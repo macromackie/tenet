@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "verify-then-parse",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/verify-then-parse",
+      "why": "The handler reads the raw bytes, verifies the HMAC over them with a constant-time check, and only then parses JSON."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parse-then-verify",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/parse-then-verify",
+      "why": "The body is parsed by the `Json` extractor first, and the signature is checked against a re-serialized copy."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "equality-on-hex",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/equality-on-hex",
+      "why": "The signature covers the raw body, but the two hex strings are compared with `==`, which stops at the first difference."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "verified-extractor",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/verified-extractor",
+      "why": "An extractor verifies the raw bytes with `ct_eq` and hands them on; the handler parses only what the extractor accepted."
+    }
+  ],
+  "clause": "a-webhook-handler-verifies-the-signature-over-the-exact-raw-body",
+  "schema": "tenet.cases/1"
+}

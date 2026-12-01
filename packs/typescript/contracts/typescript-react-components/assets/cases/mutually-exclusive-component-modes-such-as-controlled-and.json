@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "union-with-never",
+      "tree": "cases/mutually-exclusive-component-modes-such-as-controlled-and/union-with-never",
+      "why": "Controlled and uncontrolled props are two union members, and each types the other member's props `never`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "both-optional",
+      "tree": "cases/mutually-exclusive-component-modes-such-as-controlled-and/both-optional",
+      "why": "Every mode prop is optional, so a caller can pass a value and a default value together."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "union-without-never",
+      "tree": "cases/mutually-exclusive-component-modes-such-as-controlled-and/union-without-never",
+      "why": "The two modes are a union, but neither member types the other member's props `never`, so both can be passed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-modes-with-shared-props",
+      "tree": "cases/mutually-exclusive-component-modes-such-as-controlled-and/named-modes-with-shared-props",
+      "why": "Each mode is a named type that types the other mode's props `never`, joined with the shared props by an intersection."
+    }
+  ],
+  "clause": "mutually-exclusive-component-modes-such-as-controlled-and",
+  "schema": "tenet.cases/1"
+}

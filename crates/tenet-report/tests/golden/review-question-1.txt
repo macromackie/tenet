@@ -1,0 +1,8 @@
+1 of 3   packages/api/src/export.ts   asked by the keeper of api-export
+
+  export() used to return [] for an empty input. It now throws EmptyInput.
+  Nothing in the docs or tests says which is intended.
+
+  [y] intended: update the clause
+  [n] not intended: restore the old behavior
+  [s] skip

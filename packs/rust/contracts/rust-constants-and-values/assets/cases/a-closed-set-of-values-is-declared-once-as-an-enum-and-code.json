@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "enum-set",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-and-code/enum-set",
+      "why": "The three states are one enum, parsed once and matched on its variants."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "repeated-strings",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-and-code/repeated-strings",
+      "why": "The same three state strings are matched in two functions and no enum names the set."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "repeated-integers",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-and-code/repeated-integers",
+      "why": "The numbers 1, 2 and 3 stand for modes and are matched in two functions without an enum."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "enum-with-aliases",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-and-code/enum-with-aliases",
+      "why": "The same states as an enum with a const-free lookup table, and plain strings matched only once with no set behind them."
+    }
+  ],
+  "clause": "a-closed-set-of-values-is-declared-once-as-an-enum-and-code",
+  "schema": "tenet.cases/1"
+}

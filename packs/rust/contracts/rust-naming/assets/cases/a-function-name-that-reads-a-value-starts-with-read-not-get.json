@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "read-names",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/read-names",
+      "why": "The functions that read a value start with `read_`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "get-prefix",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/get-prefix",
+      "why": "The function `get_config` reads a value and starts with `get_`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fetch-prefix",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/fetch-prefix",
+      "why": "The function `fetch_user` starts with `fetch_`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "load-method",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/load-method",
+      "why": "The method `load_table` starts with `load_`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "look-alike-names-and-fixed-names",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/look-alike-names-and-fixed-names",
+      "why": "The same reads named with `read_`, names that merely contain `get` or `load`, a trait method the trait names, and a string with the old verb."
+    }
+  ],
+  "clause": "a-function-name-that-reads-a-value-starts-with-read-not-get",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "readonly-types",
+      "tree": "cases/an-array-type-is-written-readonly-t-and-a-tuple-type-readonly-a/readonly-types",
+      "why": "Arrays are `readonly T[]`, a tuple is `readonly [A, B]`, and nested arrays are read-only at each level."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mutable-array-type",
+      "tree": "cases/an-array-type-is-written-readonly-t-and-a-tuple-type-readonly-a/mutable-array-type",
+      "why": "A parameter and a return type use `string[]`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "generic-array-spelling",
+      "tree": "cases/an-array-type-is-written-readonly-t-and-a-tuple-type-readonly-a/generic-array-spelling",
+      "why": "A type is written `Array<string>` and another `ReadonlyArray<string>`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mutable-tuple",
+      "tree": "cases/an-array-type-is-written-readonly-t-and-a-tuple-type-readonly-a/mutable-tuple",
+      "why": "A tuple type is not `readonly`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "private-annotations-and-values",
+      "tree": "cases/an-array-type-is-written-readonly-t-and-a-tuple-type-readonly-a/private-annotations-and-values",
+      "why": "Array literals, indexing and destructuring are values, and a local variable and a `#` field may hold a mutable array."
+    }
+  ],
+  "clause": "an-array-type-is-written-readonly-t-and-a-tuple-type-readonly-a",
+  "schema": "tenet.cases/1"
+}

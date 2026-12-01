@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "let-is-reassigned",
+      "tree": "cases/a-binding-that-is-never-reassigned-is-declared-with-const/let-is-reassigned",
+      "why": "The only `let` is changed by a later statement, and the rest is `const`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "let-never-changed",
+      "tree": "cases/a-binding-that-is-never-reassigned-is-declared-with-const/let-never-changed",
+      "why": "A `let` takes its value once and is never assigned again."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loop-variable-never-changed",
+      "tree": "cases/a-binding-that-is-never-reassigned-is-declared-with-const/loop-variable-never-changed",
+      "why": "A `for...of` loop declares its variable with `let` and never assigns it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "destructured-let",
+      "tree": "cases/a-binding-that-is-never-reassigned-is-declared-with-const/destructured-let",
+      "why": "Both names of a destructuring `let` are never assigned."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "changed-elsewhere",
+      "tree": "cases/a-binding-that-is-never-reassigned-is-declared-with-const/changed-elsewhere",
+      "why": "Each `let` is assigned later: in a swap, in a callback, and by a compound assignment."
+    }
+  ],
+  "clause": "a-binding-that-is-never-reassigned-is-declared-with-const",
+  "schema": "tenet.cases/1"
+}

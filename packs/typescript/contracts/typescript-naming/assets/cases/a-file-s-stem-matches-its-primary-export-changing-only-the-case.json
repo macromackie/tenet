@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "matching-function",
+      "tree": "cases/a-file-s-stem-matches-its-primary-export-changing-only-the-case/matching-function",
+      "why": "`read-invoice-total.ts` exports `readInvoiceTotal`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unrelated-stem",
+      "tree": "cases/a-file-s-stem-matches-its-primary-export-changing-only-the-case/unrelated-stem",
+      "why": "`totals.ts` exports `readInvoiceTotal`, so the name and the file differ."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "matching-class",
+      "tree": "cases/a-file-s-stem-matches-its-primary-export-changing-only-the-case/matching-class",
+      "why": "`invoice-total.ts` exports the class `InvoiceTotal`, with its input type beside it."
+    }
+  ],
+  "clause": "a-file-s-stem-matches-its-primary-export-changing-only-the-case",
+  "schema": "tenet.cases/1"
+}

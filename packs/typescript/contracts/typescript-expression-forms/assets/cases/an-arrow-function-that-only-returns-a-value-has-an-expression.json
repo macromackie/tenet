@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "expression-body",
+      "tree": "cases/an-arrow-function-that-only-returns-a-value-has-an-expression/expression-body",
+      "why": "The arrow function has an expression body."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "block-return",
+      "tree": "cases/an-arrow-function-that-only-returns-a-value-has-an-expression/block-return",
+      "why": "The arrow function is a block that only returns a value."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "returned-object",
+      "tree": "cases/an-arrow-function-that-only-returns-a-value-has-an-expression/returned-object",
+      "why": "The arrow function is a block that only returns an object."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "blocks-that-do-more",
+      "tree": "cases/an-arrow-function-that-only-returns-a-value-has-an-expression/blocks-that-do-more",
+      "why": "Blocks with two statements, a bare return, a function expression and a method are not arrow functions that only return."
+    }
+  ],
+  "clause": "an-arrow-function-that-only-returns-a-value-has-an-expression",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "installation-id",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/installation-id",
+      "why": "The tenant is found by the numeric installation id of the payload."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "owner-login",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/owner-login",
+      "why": "The tenant is chosen by the repository owner login in the payload, which an account owner can rename."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sender-email",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/sender-email",
+      "why": "The tenant is chosen by the email address of the sender in the payload."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "account-id-and-display-name",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/account-id-and-display-name",
+      "why": "The tenant is found by the immutable account id, and the account login is only copied into the log line."
+    }
+  ],
+  "clause": "a-webhook-handler-binds-each-delivery-to-its-configured-source",
+  "schema": "tenet.cases/1"
+}

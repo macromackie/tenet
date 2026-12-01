@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exact-id-set",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/exact-id-set",
+      "why": "The reply is rejected unless its identifiers are exactly the identifiers that were asked."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "skips-missing",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/skips-missing",
+      "why": "Questions the reply left out are skipped and the others are accepted."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "keeps-extra-ids",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/keeps-extra-ids",
+      "why": "Every asked id must be present, but identifiers nobody asked are kept in the result."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "drain-by-removal",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/drain-by-removal",
+      "why": "Each asked id is removed from the reply, and the reply is rejected if one is missing or any id is left over."
+    }
+  ],
+  "clause": "a-response-to-several-questions-is-accepted-or-rejected-as-a",
+  "schema": "tenet.cases/1"
+}

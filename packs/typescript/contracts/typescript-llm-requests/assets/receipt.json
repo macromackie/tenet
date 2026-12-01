@@ -1,0 +1,228 @@
+{
+  "clauses": {
+    "a-model-request-has-a-declared-maximum-number-of-attempts-and": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:0ac33a767034b685963f1ea434242a3bd08d36b2b8245bc4390c5362f742f057",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "one-budget",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "client-retries-too",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "deadline-per-attempt",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "no-attempt-limit",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "remaining-time-budget",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:d6c030856f2839beb78a4f7ba538e0ad86cbf11823ab0239eb0491d024ab783a",
+      "settled_by": "reading"
+    },
+    "a-response-to-several-questions-is-accepted-or-rejected-as-a": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:8f7df6a143ee2640a97c052e60b728e1a38cc980914f40ea66566ed5713a6e97",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "exact-identifier-set",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "missing-filled-in",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "extra-identifiers-kept",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "list-of-answers-checked-whole",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:a4211bb374b74e1c8ee1c44ca621a195e1d21dace561173dcf380a89bb10fc63",
+      "settled_by": "reading"
+    },
+    "code-retries-only-transient-model-failures-and-never-retries": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:b93d0c65911578bf4b43956448f13241fc4556c2380c5a94b6161dcdc795ffa9",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "retry-transient-only",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "retry-until-liked",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "switch-model-on-answer",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "transient-set-and-fail-on-bad-answer",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b05e989b7971b1e54ffa1b6ae056db38b79b51af7d949004981ddbda8b82e2ff",
+      "settled_by": "reading"
+    },
+    "each-structured-field-of-a-model-response-is-checked-against-its": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:2a4f7c1757f20c26293d385ffeb37ef58efe1d83afac1094957f6cfef437a280",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "fields-checked",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "cast-and-use",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "type-only-check",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "schema-library",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:fdc8b785187857e251ad2701d6f9665e696c05cd464bd521c1898471eb64a378",
+      "settled_by": "reading"
+    }
+  },
+  "contract": "typescript-llm-requests",
+  "schema": "tenet.receipt/1"
+}

@@ -1,0 +1,512 @@
+{
+  "clauses": {
+    "a-program-reads-secrets-from-a-file-or-standard-input-never-from": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:5866c85f08f1f91294047e7cf66c76cf1aa236a966be8934b966975ab7a557fd",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "token-file",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "literal-token-argument",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "prints-header",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "token-from-stdin",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:56aaac296d72624a345c553cf9d0f13ab8ea65c066f88e20ebb9d7f90967e7a1",
+      "settled_by": "reading"
+    },
+    "a-program-sends-a-stored-credential-only-to-the-origin-that": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:acd71ba9d6f2b50c76b4e831da6f7d54a510326aba219f187865ee793f70f00b",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "fixed-origin-no-redirects",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "follows-redirects",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "any-url-over-http",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "origin-check-before-send",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:e2b7dc171873d8846f6260fb0cc8163371e73bc3ede5076aafb66cb7984884e3",
+      "settled_by": "reading"
+    },
+    "a-program-writes-credential-files-readable-only-by-their-owner": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:55f465880ace9c6610ca552cfa9cd87291393c90fd3a45c7574ebd30a7003d9a",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "private-temp-then-replace",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "default-mode",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "chmod-after-write",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "mkstemp-then-replace",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:754feab73895b2017874ecc2f6f5621f350c711c2dc9a781520ca39ebbe3b381",
+      "settled_by": "reading"
+    },
+    "a-secret-wrapper-type-such-as-a-redacted-value-is-unwrapped-only": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:fe9d9b9099ff80b7f2444e4f2cd796bab67a0333c599ae9c522562d4696422a0",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "unwrapped-in-the-call",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "unwrapped-early",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "plain-property",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "own-wrapper-revealed-in-call",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:7122d8d542bc16c06d3d75f44068a54abcd9ee6f316c3fb6de35f843452ec52d",
+      "settled_by": "reading"
+    },
+    "code-encrypts-every-held-secret-with-authenticated-encryption-a": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:872cbfabdc77be4f400dedf61e8a6cb769d0a61fcd7c8fe96414afed73c8f663",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "aes-gcm-fresh-nonce",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "constant-nonce",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "key-beside-ciphertext",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "chacha-with-key-provider",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:4f05ddf6c252ed484e1553fd4b059e7b64ee5231202eb72abb2831589447ee87",
+      "settled_by": "reading"
+    },
+    "code-generates-keys-and-tokens-from-a-cryptographically-secure": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:37e3eb56f6c519e8b21a62b2ab80b842ad86b07f5af8b67ebac339489f8f663e",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "secrets-module",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "random-choices",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "time-seeded-hash",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "urandom-with-jitter",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b892b920f80ada7b5cdb609582c332f9f193646ce8fd660991b54fba86407b85",
+      "settled_by": "reading"
+    },
+    "code-never-logs-a-secret-value-and-refers-to-secret-holding": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:fa3c69a93d2f3052a9a6b0dbdf349c89075149b3b584c9b987942c21fb455291",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "logs-the-identifier",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "logs-the-value",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "logs-the-record",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "secret-named-record",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:9efd78f7ea120b2205381c2504dad9193bc69b3ed6c787849753b2d4c45bf7f6",
+      "settled_by": "reading"
+    },
+    "code-never-uses-the-ecb-cipher-mode-or-hashlib-md5-sha1-to": {
+      "checks": [
+        {
+          "files": {
+            "checks/lib/find-definitions.mjs": "blake3:415a8cecb55c1a5178e757930f6d211797a96d5cf0a048869d91453c66b7d30e",
+            "checks/lib/find-imports.mjs": "blake3:5c7914a6c6d1863aff71e80c7c800d801f584a0e3fd70eb25fe51e24ce7a37ad",
+            "checks/lib/index.mjs": "blake3:92f6e3e984215dd6f33e4bc8b863e26a0723639da27b0cfa4262eddf8569b3e8",
+            "checks/lib/is-test-path.mjs": "blake3:bc2d0f7a780fb19f42285d1a81301940da1c3cb9ee5ae3ab5556e7bf97e3b679",
+            "checks/lib/list-files.mjs": "blake3:5a16a520a92532c3036d538c6bbde56c2dd13cfecced9fd3ec1f144e92f8f924",
+            "checks/lib/list-source-files.mjs": "blake3:00545fde1af54223b8f538238a2df73922b7f56e0c738e52ddcf93e8124683ab",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:a70aeefe76e320a721e0ead3dabc486143ef8b3d15dd808978fcafa6d8daea2c",
+            "checks/lib/read-source.mjs": "blake3:08e67b511600fe6928e91d7ffaa53558833388e965646f458a5984d43fa5fcce",
+            "checks/lib/read-statements.mjs": "blake3:6389a40cbf0f80f47d204d6b3299f41fb5167e93582c23cef453503f9f4045ff",
+            "checks/lib/read-string-body.mjs": "blake3:14fbd6c61745e86d1f4060d099d667793badd1a73c6795a3cfd6ecbd25410824",
+            "checks/lib/run-check.mjs": "blake3:a868e678cd6de99b16b0d461c638c49ea3337e6bef69f3a397098d2c55e2e23f",
+            "checks/lib/scan-string.mjs": "blake3:a62cde2381f0e69da71ae53824a378954b232b7170df94c50497d67f40447554",
+            "checks/lib/skip-unreadable.mjs": "blake3:a46779d5d82c4b758624f9a0335039db24e014d1defd231e4ee10ef81cc8c8e0",
+            "checks/lib/source-error.mjs": "blake3:b7ca2e31f537377e3d34db5bb6ff9b54813575d6edc1fec250bb9865e33767cd",
+            "checks/lib/split-arguments.mjs": "blake3:31238576ea37f2dfff9589624d858e19d7df011c146367f63ffe51337df4b830",
+            "checks/lib/tokenize-source.mjs": "blake3:d0b19d1d3c58c3b7a00a84944a9e7fab1066a613b1c6629114802dba8617d149",
+            "checks/lib/walk-statements.mjs": "blake3:d40d8e4abbcb5ca458728d94e9ada9e39c243a715138e020bbd8f2290aa1efae",
+            "checks/weak-crypto.mjs": "blake3:976b81d26644cd7dd24de46f9d6bfc1b0e002df07d0a18159f0008f14472ffe6"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/weak-crypto.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:f9f9397ce249fa0b2cfbdb02690281ea5fe0e17e39bb3901592ef8fc65d72513",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "sha256-and-scrypt",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "aliased-md5",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "ecb-mode",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "named-sha256-and-deny-list",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:e286f1ddf456032ac0b6c08652c01d87c393557249fc56699f3921ac44bafa22",
+      "settled_by": "script"
+    },
+    "code-stores-only-a-hash-of-each-issued-api-key-with-its-owner": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:1bbc9c033148fff514e22a3d4c5ae78cf1936fe88720dffc3e4d0353fc30ee6b",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "hash-stored-secret-returned",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "raw-secret-stored",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "hash-without-scope-and-expiry",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "keyed-digest-response-model",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:d04d401556ea7dc428e17b72e258a972c69888b284d0fc59dcc61ea19da84f53",
+      "settled_by": "reading"
+    }
+  },
+  "contract": "python-credentials",
+  "schema": "tenet.receipt/1"
+}

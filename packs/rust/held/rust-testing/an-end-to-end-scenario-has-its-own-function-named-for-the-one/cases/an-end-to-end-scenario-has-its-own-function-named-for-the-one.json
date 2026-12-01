@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-function-per-guarantee",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/one-function-per-guarantee",
+      "why": "Each scenario is a function named for its guarantee, and `main` starts the shop, calls them and stops it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "scenarios-inline-in-main",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/scenarios-inline-in-main",
+      "why": "`main` holds both scenarios itself, so a failure names no guarantee."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-function-for-everything",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/one-function-for-everything",
+      "why": "`run_all` checks refunds, stock limits and unknown products in one function that no guarantee names."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "scenario-table",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/scenario-table",
+      "why": "The scenarios are named functions listed in a table that `main` walks; `main` still only starts, runs and stops."
+    }
+  ],
+  "clause": "an-end-to-end-scenario-has-its-own-function-named-for-the-one",
+  "schema": "tenet.cases/1"
+}

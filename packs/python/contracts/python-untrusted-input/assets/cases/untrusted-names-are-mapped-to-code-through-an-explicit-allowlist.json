@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "dict-and-placeholder",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/dict-and-placeholder",
+      "why": "The export format picks a function from a dictionary and the email is a bound query parameter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "getattr-on-request-name",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/getattr-on-request-name",
+      "why": "The request chooses the function with `getattr`, so the caller can name any attribute of the module."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "concatenated-query",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/concatenated-query",
+      "why": "The email is joined into the SQL text."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "checked-getattr-and-named-parameter",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/checked-getattr-and-named-parameter",
+      "why": "The name is checked against a fixed set before `getattr`, and the email is a named query parameter."
+    }
+  ],
+  "clause": "untrusted-names-are-mapped-to-code-through-an-explicit-allowlist",
+  "schema": "tenet.cases/1"
+}

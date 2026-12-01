@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exactly-300",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/exactly-300",
+      "why": "The module holds exactly 300 lines."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-line-over",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/one-line-over",
+      "why": "The module holds 301 lines."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "long-string-and-blanks",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/long-string-and-blanks",
+      "why": "Most of the 360 lines are a multi-line string and blank lines, which still count."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "split-into-two",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/split-into-two",
+      "why": "The same rules are split over two modules of 150 lines each, which together exceed 300 lines."
+    }
+  ],
+  "clause": "a-source-file-holds-at-most-300-lines",
+  "schema": "tenet.cases/1"
+}

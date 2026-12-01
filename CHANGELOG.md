@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.50.0
+
+- Rebuilt Tenet around contracts with keepers. A contract is a named folder `.contracts/<name>/CONTRACT.md` whose second-level headings are its clauses, each with a source line (`Stated by`, `Derived from`, `Observed.` or `Pack.`). Everything Tenet generates for a contract (checks, exam cases, `notes.md`, `questions.json` and `receipt.json`) lives in its `assets/` folder.
+- Every contract has a keeper, a small model agent that checks, explains, answers and maintains it. A gate examines each keeper on planted bugs and equivalent rewrites before its verdict on a clause counts, and records whether a script or a reading settles the clause.
+- The CLI is a home screen and seven verbs: `tenet`, `scan`, `check`, `fix`, `review`, `require`, `ask` and `improve`, with only the flags `--all`, `--json`, `--budget` and `--private`. Exit codes are 0 (every clause holds), 1 (violated), 2 (unverified or a question is open) and 3 (Tenet failed). The report goes to standard output, and the terminal, JSON (`tenet.report/1`) and pull request renderings come from one report value.
+- Added the TypeScript, Python and Rust packs, embedded in the binary. `tenet scan` syncs each pack contract that governs a project file into the root `.contracts/`. Sync replaces the pack's files and never touches `notes.md` or `questions.json`, and an edited copy becomes the project's own.
+- The packs live in `packs/`: `typescript` (29 contracts, 276 clauses), `python` (21, 152) and `rust` (20, 127). Each contract has `Pack.` clauses, the checks that settle them, tree exam cases and a receipt. They replace the 182 contracts of the separate contract library, which is retired.
+- A pack ships only clauses that passed their exam. The 66 clauses whose keeper failed, or that had no receipt entry, wait in each pack's `held/` folder with their cases and the reason, and the binary does not carry them.
+- Added five agent skills in `skills/`: `tenet`, `tenet-contract-curation`, `tenet-code-curation`, `tenet-architecture-curation` and `tenet-test-curation`. Copy a skill's folder into a repository's `.agents/skills/`.
+- Added `tenet.toml` for packs, models, budget, fixed constraints (`suite`, `surface`, `reshape`) and exemptions, and a state directory `.tenet/` that holds the verdict cache, keeper conversations and resumable runs.
+- Added a Node worker, embedded in the binary, that owns the sandbox, the gate and every agent. `TENET_REPLAY` replays recorded model turns with no network request.
+- Removed `init`, `audit`, `status`, `show`, `record`, `log`, `export`, `validate`, `doctor`, `contracts`, `skills`, `--deep`, `--shallow`, `--offline`, `--skip-semantic`, `--replay` and `--from-audit`, with no aliases. Removed numbered contract folders, `## Rules` and `## Local adaptations` sections, `scripts/.lock.json`, `.tenet.lock`, library adoption and three-way merge, and `.tenet/events.jsonl` and `.tenet/offline-check.json`.
+
 ## v0.37.0
 
 - Renamed `tenet check --offline` to `tenet check --skip-semantic` (moved under the `Fallback` help heading and hidden from short help, with hidden `--offline` and `--replay` compatibility aliases) so skipping semantic contract review is explicit and unmistakable; updated terminal output and `tenet status` summaries to state clearly that semantic contract review was skipped while keeping `.tenet/offline-check.json` and JSON keys (`offline_checks`, `"mode": "offline-check"`) backwards-compatible.

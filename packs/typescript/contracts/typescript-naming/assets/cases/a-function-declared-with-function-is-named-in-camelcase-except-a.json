@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "camel-case-functions",
+      "tree": "cases/a-function-declared-with-function-is-named-in-camelcase-except-a/camel-case-functions",
+      "why": "Every function name is camelCase."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pascal-case-function",
+      "tree": "cases/a-function-declared-with-function-is-named-in-camelcase-except-a/pascal-case-function",
+      "why": "A function is named like a class."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "snake-case-generator",
+      "tree": "cases/a-function-declared-with-function-is-named-in-camelcase-except-a/snake-case-generator",
+      "why": "A generator function is named in snake case."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "anonymous-and-text",
+      "tree": "cases/a-function-declared-with-function-is-named-in-camelcase-except-a/anonymous-and-text",
+      "why": "Anonymous functions, a function type and the word function in text."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "component-in-tsx",
+      "tree": "cases/a-function-declared-with-function-is-named-in-camelcase-except-a/component-in-tsx",
+      "why": "A PascalCase function in a `.tsx` file that returns markup is a component."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pascal-case-helper-in-tsx",
+      "tree": "cases/a-function-declared-with-function-is-named-in-camelcase-except-a/pascal-case-helper-in-tsx",
+      "why": "A PascalCase function in a `.tsx` file that returns no markup is not a component."
+    }
+  ],
+  "clause": "a-function-declared-with-function-is-named-in-camelcase-except-a",
+  "schema": "tenet.cases/1"
+}

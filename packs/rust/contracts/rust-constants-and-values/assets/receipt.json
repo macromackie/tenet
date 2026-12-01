@@ -1,0 +1,261 @@
+{
+  "clauses": {
+    "a-closed-set-of-values-is-declared-once-as-an-enum-and-code": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:1f50bc7e5fa9fdc48336a0d4e7178a51771ebc9ec1609944db7574e1e5a64e32",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "enum-set",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "repeated-strings",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "repeated-integers",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "enum-with-aliases",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:f6423109ca2840dc90d23c4e5a8ea554592510192a652ea1b5deaec50cc5b1a4",
+      "settled_by": "reading"
+    },
+    "a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of": {
+      "checks": [
+        {
+          "files": {
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/magic-numbers.mjs": "blake3:0579b9124d0db43f432b598287e2a188a0b2229e22251f58a92c7df19d1ba9cd",
+            "checks/status-literals.mjs": "blake3:4bb64398fe07f685462fcd4633d95c69d6ad6104d683d40d2820ed5655b92f22"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/magic-numbers.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:e4da66cd3c09bd8134d4d64e8c63ea423eca5eafa73358c53de377bebede82ed",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "named-and-indexed",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "compared-with-literal",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "argument-and-float",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "hex-mask",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "named-in-other-places",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "types-and-fields",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "array-repeat-value",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:abb940519680aaab98a62ebe920f1dd91d35792ecc6f7d968ec3b57c79e0d251",
+      "settled_by": "script"
+    },
+    "code-names-an-http-status-code-through-statuscode-constants": {
+      "checks": [
+        {
+          "files": {
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/magic-numbers.mjs": "blake3:0579b9124d0db43f432b598287e2a188a0b2229e22251f58a92c7df19d1ba9cd",
+            "checks/status-literals.mjs": "blake3:4bb64398fe07f685462fcd4633d95c69d6ad6104d683d40d2820ed5655b92f22"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/status-literals.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:899eeea8d811b080d58346ae3e1796e72d40c80e0a6a9edbaae98f78b836dc50",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "constants",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "from-u16-literal",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "builder-status-literal",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "compared-with-literal",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "numbers-that-are-no-status",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:849201ec97059b4ebee5888b2069f2e1215f04705ea802ad89710107f0cba0aa",
+      "settled_by": "script"
+    }
+  },
+  "contract": "rust-constants-and-values",
+  "schema": "tenet.receipt/1"
+}

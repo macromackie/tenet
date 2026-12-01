@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "preference-in-storage",
+      "tree": "cases/code-never-stores-a-token-in-localstorage-or-sessionstorage/preference-in-storage",
+      "why": "Browser storage holds only a display preference, and the session stays in a cookie."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "token-key",
+      "tree": "cases/code-never-stores-a-token-in-localstorage-or-sessionstorage/token-key",
+      "why": "The access token is written to `localStorage` under the key `authToken`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "token-value",
+      "tree": "cases/code-never-stores-a-token-in-localstorage-or-sessionstorage/token-value",
+      "why": "A neutral key hides that the value written to `sessionStorage` is the access token."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "property-write-of-a-preference",
+      "tree": "cases/code-never-stores-a-token-in-localstorage-or-sessionstorage/property-write-of-a-preference",
+      "why": "The preference is written as a property, and the word `theme` names no secret."
+    }
+  ],
+  "clause": "code-never-stores-a-token-in-localstorage-or-sessionstorage",
+  "schema": "tenet.cases/1"
+}

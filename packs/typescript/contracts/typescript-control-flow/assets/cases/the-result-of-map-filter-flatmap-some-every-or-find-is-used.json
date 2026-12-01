@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "results-used",
+      "tree": "cases/the-result-of-map-filter-flatmap-some-every-or-find-is-used/results-used",
+      "why": "Each result is stored, returned or passed on."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "map-for-effects",
+      "tree": "cases/the-result-of-map-filter-flatmap-some-every-or-find-is-used/map-for-effects",
+      "why": "`map` runs for its effect and the array it returns is dropped."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "chained-filter-map",
+      "tree": "cases/the-result-of-map-filter-flatmap-some-every-or-find-is-used/chained-filter-map",
+      "why": "A chain across several lines ends in `map` and its result is dropped."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arrow-body-and-argument",
+      "tree": "cases/the-result-of-map-filter-flatmap-some-every-or-find-is-used/arrow-body-and-argument",
+      "why": "The result is the body of an arrow, an argument, or the start of a longer chain."
+    }
+  ],
+  "clause": "the-result-of-map-filter-flatmap-some-every-or-find-is-used",
+  "schema": "tenet.cases/1"
+}

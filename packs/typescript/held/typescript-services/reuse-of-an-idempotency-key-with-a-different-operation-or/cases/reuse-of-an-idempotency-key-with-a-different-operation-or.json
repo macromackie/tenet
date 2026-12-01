@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "fingerprint-compared",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/fingerprint-compared",
+      "why": "A known key with the same fingerprint returns the stored response, and one with another fingerprint is a conflict."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "different-content-replayed",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/different-content-replayed",
+      "why": "A known key returns the stored response whatever the new request contains."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exact-retry-rejected",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/exact-retry-rejected",
+      "why": "Every known key is a conflict, so an exact retry is refused instead of getting the stored response."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "fields-compared",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/fields-compared",
+      "why": "The stored operation and amount are compared field by field, with the same outcomes as a fingerprint."
+    }
+  ],
+  "clause": "reuse-of-an-idempotency-key-with-a-different-operation-or",
+  "schema": "tenet.cases/1"
+}

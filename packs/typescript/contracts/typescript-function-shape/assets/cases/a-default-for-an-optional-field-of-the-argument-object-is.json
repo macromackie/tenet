@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "default-in-signature",
+      "tree": "cases/a-default-for-an-optional-field-of-the-argument-object-is/default-in-signature",
+      "why": "The page size default sits in the signature."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "default-in-body",
+      "tree": "cases/a-default-for-an-optional-field-of-the-argument-object-is/default-in-body",
+      "why": "The body applies the default where it reads `size`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arrow-with-signature-default",
+      "tree": "cases/a-default-for-an-optional-field-of-the-argument-object-is/arrow-with-signature-default",
+      "why": "The same function as an arrow, with the default still in the signature."
+    }
+  ],
+  "clause": "a-default-for-an-optional-field-of-the-argument-object-is",
+  "schema": "tenet.cases/1"
+}

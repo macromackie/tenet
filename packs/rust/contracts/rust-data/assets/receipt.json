@@ -1,0 +1,488 @@
+{
+  "clauses": {
+    "a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:93c1178cad46edc4015265a16f3624d2af0b2e77da3e5bfa10d04e67228a5655",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "random-and-retry-derived",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "derived-from-name",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "hashed-title",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "newtype-constructors",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:8dedb05dd7991a8daddc311e6eaeb53a2a771342f9bfc6a5e83fcee31c8c3004",
+      "settled_by": "reading"
+    },
+    "a-sql-statement-is-one-whole-literal-whose-values-are-bound": {
+      "checks": [
+        {
+          "files": {
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/sql-built-by-text.mjs": "blake3:e82cf183ca470449ebf867c94cdd087d163c831d99d6c4132440fd7e065ab166",
+            "checks/sql-outside-store.mjs": "blake3:f0e39a0e2e8c3dcaf30db9a4dba45beac5d9a5560fde31ef3276c6c215191bf4",
+            "checks/sql-text.mjs": "blake3:1587fd73bfa8edbe928028992807ec5063277ff1d1971be96ed3caff7c84eed7"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/sql-built-by-text.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:3f6ad311b710d8a32fa904fd8b4698154a77474aa0cbfdc08328312612efae2a",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "whole-literals",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "format-statement",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "push-str-filter",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "continued-literal-and-messages",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:de2a132a4c6f6daac10606f65f38a180e8c4c8c9ec34c1b0e90ea61a4b15991f",
+      "settled_by": "script"
+    },
+    "a-store-module-never-exposes-its-database-client-and-no-function": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:3603c7a81af04d90e2bb45c88d34821497e943433a859dec55cecffbbf792d82",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "private-pool-typed-functions",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "pool-getter",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "caller-supplied-sql",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "tuple-struct-and-fixed-health-check",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:02ccd937bc01ad848a1fcfae192e13cd8b4d5b7978b31b7a80ed7519c2860180",
+      "settled_by": "reading"
+    },
+    "code-never-splits-an-id-takes-a-substring-of-it-matches-a": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:a25e3dc1e61c68ae55f5368b4ed62690925bf7dc9d64a92f1697918427467b6a",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "parts-as-fields",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "split-on-colon",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "prefix-grants-role",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "whole-id-comparisons",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:faddd161c983f48db34c1d1b008c4af1cc0ae8c93c9b8e8702760858f8b0bfb4",
+      "settled_by": "reading"
+    },
+    "code-never-turns-an-error-or-incomplete-coverage-into-a-zero": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:393db01c9e7d3e75f781e8d94af7d2aba3766a78667e82b07ac6b6f99472a399",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "errors-propagate",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "unwrap-or-zero",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "partial-sum",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "explicit-match",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:0df184ea18b74ac1750ac1de34558e40e6453b29aa54eed44458280c458c076a",
+      "settled_by": "reading"
+    },
+    "each-table-stored-file-and-storage-key-is-named-only-inside-its": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:2c73b730c4c9de6e4931a92c54b541063a2b2110f3117415548f236bf1056a76",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "key-in-store-only",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "key-built-in-middleware",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "state-file-in-cli",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "names-in-nested-store",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:38b7403bf47456cb4bfd37be6c3e100c4bff7b9c72e48856df384870124e1ebd",
+      "settled_by": "reading"
+    },
+    "sql-statement-text-appears-only-in-a-store-module-a-file-or": {
+      "checks": [
+        {
+          "files": {
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/sql-built-by-text.mjs": "blake3:e82cf183ca470449ebf867c94cdd087d163c831d99d6c4132440fd7e065ab166",
+            "checks/sql-outside-store.mjs": "blake3:f0e39a0e2e8c3dcaf30db9a4dba45beac5d9a5560fde31ef3276c6c215191bf4",
+            "checks/sql-text.mjs": "blake3:1587fd73bfa8edbe928028992807ec5063277ff1d1971be96ed3caff7c84eed7"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/sql-outside-store.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:3f7bb42acb320776bfe1699b13f21b4dd242f77643ebac7f18e795bb07e48417",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "queries-in-store",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "query-in-handler",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "lowercase-in-job",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "store-folder-and-prose",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:802c9796a30e1fd7e1e8af436413f78af8cfc35462190335f52241c0972e688e",
+      "settled_by": "script"
+    },
+    "untrusted-input-is-validated-at-its-entry-point-and-code-behind": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:fb43a2a87d2f293ae23b18251b950a161a36b6c34a730294a66cefab132255a4",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "parsed-at-edge",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "raw-string-deep",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "settings-map",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "deserialize-into-domain-type",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:1a1734def6e6fbb042de18df0f53ebbff2a3a3a5740621cf10e85a9566868662",
+      "settled_by": "reading"
+    }
+  },
+  "contract": "rust-data",
+  "schema": "tenet.receipt/1"
+}

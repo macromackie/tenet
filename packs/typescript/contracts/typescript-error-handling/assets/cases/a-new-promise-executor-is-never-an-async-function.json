@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "wrapped-callback",
+      "tree": "cases/a-new-promise-executor-is-never-an-async-function/wrapped-callback",
+      "why": "The executor wraps a timer callback."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "async-arrow-executor",
+      "tree": "cases/a-new-promise-executor-is-never-an-async-function/async-arrow-executor",
+      "why": "The executor is an async arrow function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "async-function-executor",
+      "tree": "cases/a-new-promise-executor-is-never-an-async-function/async-function-executor",
+      "why": "The executor is an async function expression with a type argument on the constructor."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "async-caller",
+      "tree": "cases/a-new-promise-executor-is-never-an-async-function/async-caller",
+      "why": "The async work is awaited outside the constructor, which only wraps a timer."
+    }
+  ],
+  "clause": "a-new-promise-executor-is-never-an-async-function",
+  "schema": "tenet.cases/1"
+}

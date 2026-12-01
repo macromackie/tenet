@@ -1,152 +1,147 @@
-//! Why a model request returned no answer, and whether sending it again may succeed.
+use tenet_contracts::Problem;
+use tenet_report::{DocumentProblem, Failure};
+use tenet_worker::{ErrorCode, JobError, MINIMUM_NODE, WorkerError};
 
-use ev_grep_core::Failure;
-use serde::{Deserialize, Serialize};
+/// What to do after a failure that is Tenet's own bug.
+const REPORT_BUG: &str =
+    "Run the command again. If it fails again, report this message as a bug in Tenet.";
 
-/// An evaluator error that names its failure. The provider's adapter knows its errors and its
-/// retry table; the engine decides what each kind means for the review.
-pub trait ClassifyRequest: Failure {
-    /// Return the kind of failure the error reports, and whether another request may succeed.
-    fn classify_request(&self) -> RequestFailure;
+/// A failure with a stable code, a message that says what failed and where, and what to do.
+pub(crate) fn build_failure(code: &str, message: String, help: &str) -> Box<Failure> {
+    Box::new(Failure {
+        code: code.to_owned(),
+        document: None,
+        help: Some(help.to_owned()),
+        message,
+    })
 }
 
-/// The kind of failure a model request met. The provider's adapter names it from the provider's
-/// error; the names are stable in JSON output.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FailureKind {
-    /// HTTP 401 or ordinary 403: the provider rejected the credential,
-    /// so every request would fail and the check stops.
-    Authentication,
-    /// Provider funds are temporarily committed to other requests.
-    BudgetBusy,
-    /// HTTP 404, 405, a redirect, or an answer from another model: the endpoint or model does not
-    /// exist, so every request would fail and the check stops.
-    Configuration,
-    /// No attempt received an HTTP response, or the connection failed during the exchange.
-    Connection,
-    /// HTTP 413, or a request larger than the provider's adapter sends.
-    InputTooLarge,
-    /// Available credits cannot cover the attempted request.
-    InsufficientCredits,
-    /// HTTP 499: the connection closed before the provider answered.
-    Interrupted,
-    /// Any other HTTP status the provider refused the request with.
-    InvalidRequest,
-    /// The provider's answer failed validation, or exceeded the size the adapter accepts.
-    InvalidResponse,
-    /// The child credential has reached its spending limit.
-    KeyBudgetExceeded,
-    /// HTTP 403 with a body that names moderation reasons: only this request is refused.
-    Moderation,
-    /// The provider refused payment without a recognized budget source.
-    PaymentRequired,
-    /// HTTP 429.
-    RateLimited,
-    /// HTTP 5xx.
-    ServerError,
-    /// A configured provider spending budget blocks the credential.
-    SpendingBudgetExceeded,
-    /// The request used its whole time budget, or the provider answered HTTP 408.
-    Timeout,
-    /// A failure the provider's adapter does not recognize.
-    Unknown,
+/// The failure for a file Tenet could not read or write, drawn with its offending line when the
+/// problem names one.
+pub(crate) fn build_document_failure(problem: &Problem) -> Box<Failure> {
+    let help = problem
+        .help
+        .clone()
+        .unwrap_or_else(|| "Fix the file, then run the command again.".to_owned());
+    let (document, message) = match problem.line {
+        Some(line) => {
+            let located = DocumentProblem {
+                column: problem.column,
+                label: None,
+                line,
+                path: problem.path.clone(),
+            };
+            (Some(located), problem.message.clone())
+        },
+        None => (None, render_problem_line(problem)),
+    };
+    Box::new(Failure {
+        code: "document".to_owned(),
+        document,
+        help: Some(help),
+        message,
+    })
 }
 
-impl FailureKind {
-    /// Return the failure kind's stable name, as JSON output spells it.
-    #[must_use]
-    #[inline]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Timeout => "timeout",
-            Self::Connection => "connection",
-            Self::RateLimited => "rate_limited",
-            Self::Interrupted => "interrupted",
-            Self::ServerError => "server_error",
-            Self::Authentication => "authentication",
-            Self::BudgetBusy => "budget_busy",
-            Self::InsufficientCredits => "insufficient_credits",
-            Self::KeyBudgetExceeded => "key_budget_exceeded",
-            Self::PaymentRequired => "payment_required",
-            Self::SpendingBudgetExceeded => "spending_budget_exceeded",
-            Self::Configuration => "configuration",
-            Self::InputTooLarge => "input_too_large",
-            Self::InvalidRequest => "invalid_request",
-            Self::InvalidResponse => "invalid_response",
-            Self::Moderation => "moderation",
-            Self::Unknown => "unknown",
-        }
+/// The failure for a job the worker ended with `ok: false`.
+pub(crate) fn build_job_failure(error: &JobError) -> Box<Failure> {
+    let (code, help) = match error.code {
+        ErrorCode::BadRequest | ErrorCode::Internal | ErrorCode::Protocol => {
+            (name_code(error.code), REPORT_BUG.to_owned())
+        },
+        ErrorCode::Budget => {
+            (
+                "budget",
+                "Raise the budget with --budget, then run the command again.".to_owned(),
+            )
+        },
+        ErrorCode::Cancelled => ("cancelled", "Run the command again.".to_owned()),
+        ErrorCode::NoModel => {
+            (
+                "no_model",
+                "Set OPENROUTER_API_KEY, then run the command again.".to_owned(),
+            )
+        },
+        ErrorCode::Provider => {
+            (
+                "provider",
+                "The model provider failed. Run the command again later.".to_owned(),
+            )
+        },
+        ErrorCode::SandboxUnavailable => {
+            (
+                "sandbox_unavailable",
+                "Install bubblewrap 0.7 or later, or run Tenet where Docker is available."
+                    .to_owned(),
+            )
+        },
+    };
+    build_failure(code, error.message.clone(), &help)
+}
+
+/// The failure for a worker event that breaks a rule of the protocol. The event is not applied,
+/// and every other event still is.
+pub(crate) fn build_protocol_failure(message: String) -> Box<Failure> {
+    build_failure("protocol", message, REPORT_BUG)
+}
+
+/// One line for a located problem, for a notice.
+pub(crate) fn render_problem_line(problem: &Problem) -> String {
+    problem.to_string()
+}
+
+/// The failure for a worker that could not start or broke the protocol.
+pub(crate) fn build_worker_failure(error: &WorkerError) -> Box<Failure> {
+    let install = format!(
+        "Install Node {MINIMUM_NODE} or later from https://nodejs.org and put it first on PATH."
+    );
+    let (code, help) = match error {
+        WorkerError::Broken { .. } => ("worker_broken", REPORT_BUG.to_owned()),
+        WorkerError::NoCache => {
+            (
+                "no_cache",
+                "Set HOME or XDG_CACHE_HOME to a folder outside the project.".to_owned(),
+            )
+        },
+        WorkerError::NodeMissing => ("node_missing", install),
+        WorkerError::NodeTooOld { .. } => ("node_too_old", install),
+        WorkerError::NodeUnreadable { .. } => ("node_unreadable", install),
+        WorkerError::Request { .. } => ("worker_request", REPORT_BUG.to_owned()),
+        WorkerError::Spawn { .. } => {
+            (
+                "worker_spawn",
+                "Check that `node --version` runs, then run the command again.".to_owned(),
+            )
+        },
+        WorkerError::Stage { .. } => {
+            (
+                "worker_stage",
+                "Check that the user cache folder is writable.".to_owned(),
+            )
+        },
+    };
+    build_failure(code, error.to_string(), &help)
+}
+
+/// The snake case name of a worker's error code.
+const fn name_code(code: ErrorCode) -> &'static str {
+    match code {
+        ErrorCode::BadRequest => "bad_request",
+        ErrorCode::Budget => "budget",
+        ErrorCode::Cancelled => "cancelled",
+        ErrorCode::Internal => "internal",
+        ErrorCode::NoModel => "no_model",
+        ErrorCode::Protocol => "protocol",
+        ErrorCode::Provider => "provider",
+        ErrorCode::SandboxUnavailable => "sandbox_unavailable",
     }
 }
 
-/// A failed model request: its kind, and whether rerunning the check unchanged may succeed.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct RequestFailure {
-    kind: FailureKind,
-    /// Taken from the provider adapter's retry table.
-    retryable: bool,
-}
-
-impl RequestFailure {
-    /// Why the failure stops the check, when no request can succeed until the configuration
-    /// changes.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "The remaining variants take no action here, and listing each would repeat the \
-                  enum."
-    )]
-    pub(crate) const fn explain_stop(self) -> Option<&'static str> {
-        match self.kind {
-            FailureKind::Authentication => {
-                Some("the provider refused the request: credential rejected")
-            },
-            FailureKind::KeyBudgetExceeded => {
-                Some(
-                    "the review key exhausted its budget; check its allowance and wait for a \
-                     reset or ask its owner to raise the limit",
-                )
-            },
-            FailureKind::InsufficientCredits => {
-                Some(
-                    "available provider credits cannot cover this request; reduce its size or \
-                     fund the account",
-                )
-            },
-            FailureKind::SpendingBudgetExceeded => {
-                Some(
-                    "a provider spending budget is exhausted; wait for reset or ask its \
-                     administrator",
-                )
-            },
-            FailureKind::PaymentRequired => {
-                Some("the provider refused payment without identifying the exhausted budget")
-            },
-            FailureKind::Configuration => {
-                Some("the provider has no such endpoint or model; check --endpoint and --model")
-            },
-            _ => None,
-        }
-    }
-
-    /// Return what kind of failure ended the request.
-    #[must_use]
-    #[inline]
-    pub const fn kind(self) -> FailureKind {
-        self.kind
-    }
-
-    /// Name a failure of `kind`, which another request may answer when `retryable`.
-    #[must_use]
-    #[inline]
-    pub const fn new(kind: FailureKind, retryable: bool) -> Self {
-        Self { kind, retryable }
-    }
-
-    /// Return whether a later request may succeed where this one failed.
-    #[must_use]
-    #[inline]
-    pub const fn retryable(self) -> bool {
-        self.retryable
-    }
+/// The failure for a problem, for use with `map_err`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "`map_err` passes the problem by value."
+)]
+pub(crate) fn from_problem(problem: Problem) -> Box<Failure> {
+    build_document_failure(&problem)
 }

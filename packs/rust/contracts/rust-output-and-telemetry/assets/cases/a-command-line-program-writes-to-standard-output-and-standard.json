@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "output-module",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/output-module",
+      "why": "Every line the program prints goes through functions of one `output` module."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "println-in-report",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/println-in-report",
+      "why": "A report module prints with `println!` although an output module exists."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-writers",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/two-writers",
+      "why": "Two modules each print on their own, one with `print!` and one with `eprintln!`, and nothing owns the streams."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "terminal-module",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/terminal-module",
+      "why": "The one module that writes is called `term` and takes an enum; the other files only mention the macros in docs and strings."
+    }
+  ],
+  "clause": "a-command-line-program-writes-to-standard-output-and-standard",
+  "schema": "tenet.cases/1"
+}

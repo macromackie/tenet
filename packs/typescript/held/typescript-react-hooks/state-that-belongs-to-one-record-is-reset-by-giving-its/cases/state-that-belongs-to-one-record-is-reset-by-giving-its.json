@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "keyed-editor",
+      "tree": "cases/state-that-belongs-to-one-record-is-reset-by-giving-its/keyed-editor",
+      "why": "The editor is keyed by the order id, so its draft starts fresh for each order."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "draft-carried-over",
+      "tree": "cases/state-that-belongs-to-one-record-is-reset-by-giving-its/draft-carried-over",
+      "why": "The editor has no key, so the draft of one order stays when another order is shown."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "keyed-wrapper",
+      "tree": "cases/state-that-belongs-to-one-record-is-reset-by-giving-its/keyed-wrapper",
+      "why": "A wrapper element carries the key, which resets the editor inside it the same way."
+    }
+  ],
+  "clause": "state-that-belongs-to-one-record-is-reset-by-giving-its",
+  "schema": "tenet.cases/1"
+}

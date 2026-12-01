@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reexports-in-index",
+      "tree": "cases/code-re-exports-only-from-an-entry-point/reexports-in-index",
+      "why": "Only `index.ts` re-exports, and the module exports what it declares."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "reexport-from-module",
+      "tree": "cases/code-re-exports-only-from-an-entry-point/reexport-from-module",
+      "why": "`cart.ts` re-exports `readPrice` from another module."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imported-name-exported",
+      "tree": "cases/code-re-exports-only-from-an-entry-point/imported-name-exported",
+      "why": "`cart.ts` imports `readPrice` and exports it again in a list."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "own-names-in-a-list",
+      "tree": "cases/code-re-exports-only-from-an-entry-point/own-names-in-a-list",
+      "why": "`cart.ts` exports only its own names in a list, and uses the import inside."
+    }
+  ],
+  "clause": "code-re-exports-only-from-an-entry-point",
+  "schema": "tenet.cases/1"
+}

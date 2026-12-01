@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "public-behavior-only",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/public-behavior-only",
+      "why": "The test converts through the public method and asserts the euro cents and the error for an unknown code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "private-helper-and-field",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/private-helper-and-field",
+      "why": "The tests call the private `round_half_up` and read the private `rates` map."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "call-count-and-message-copy",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/call-count-and-message-copy",
+      "why": "The test counts how often the lookup closure ran, and compares the whole wording of the error text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "dependency-formatting",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/dependency-formatting",
+      "why": "The test asserts how `serde_json` prints a float, which `serde_json` owns, not the crate."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "through-the-public-api-and-parse",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/through-the-public-api-and-parse",
+      "why": "The test reads the quote back as data and asserts the code and the rate, which the crate promises."
+    }
+  ],
+  "clause": "a-test-does-not-assert-private-helpers-internal-data-shapes",
+  "schema": "tenet.cases/1"
+}

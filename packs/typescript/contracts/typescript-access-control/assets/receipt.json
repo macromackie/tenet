@@ -1,0 +1,298 @@
+{
+  "clauses": {
+    "a-login-logout-or-session-request-is-accepted-only-as-post-with": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:c82890fc00afbe74a4032795facda3ba915396abdacda0d033db67566c440caa",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "post-and-exact-origin",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "get-and-loose-origin",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "guard-function",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:0682382d95c26649501b5c702a12053a279860e1768718f5900d27c4aeaec0c5",
+      "settled_by": "reading"
+    },
+    "a-missing-credential-yields-401-an-unknown-or-hidden-resource": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:8a71d07ee0d617ef8fb1064cec30ff4ad5fe542936eaa65a5be5fbf4d04546dd",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "one-not-found",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "forbidden-reveals-record",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "owner-first",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:de381ad8cd3ba1b2889abbf239f763dac6a221ea7cc29629d7647158303974a7",
+      "settled_by": "reading"
+    },
+    "a-response-specific-to-one-principal-is-never-stored-in-a-cache": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:90add88d0401c8fbd9fe7f9c0f030adbc3d061ba8943b3315c485fa74de11dd5",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "private-response",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "public-account-page",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "cache-keyed-by-principal",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:21cdf27365a1006978184f2e427652fb6c505d068a5dcd2f9a1048e85f7bcada",
+      "settled_by": "reading"
+    },
+    "a-session-cookie-is-httponly-host-only-samesite-strict-and": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:94db924539106938f9c9541c6b8a16eeaa144b87d31389e6b9da3f2eb36d5212",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "strict-opaque-cookie",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "readable-token-cookie",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "attribute-list",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:855e79feff5780d0a09a92a695cc700df55b8f332ed15d969508634cb6a45a72",
+      "settled_by": "reading"
+    },
+    "code-never-stores-a-token-in-localstorage-or-sessionstorage": {
+      "checks": [
+        {
+          "files": {
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/web-storage-token.mjs": "blake3:c0f05fcd5e71c515ba85d51100959fc8ef7122469f3c83edffdea746c59dc8d7"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/web-storage-token.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:3ca398ab9b51e99aa10a36197533ef48df7d95882105ec162cec950b2d995316",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "preference-in-storage",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "token-key",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "token-value",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "property-write-of-a-preference",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:063a42ac0ef4a6a14976805e1527cfa09b2f02f37d1324fbebf31fa7f75428a6",
+      "settled_by": "script"
+    },
+    "every-request-handler-authorizes-the-principal-on-the-server": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:45ed494e29599f898ef8bd50b3e6d58768231aac04ec36dd33773650f9d17dec",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "grant-store-check",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "caller-flag",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "required-grant-helper",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:7fe964dfd72931c8ad20e2eb7fdc6753a532907f13dbda52a552a921ca9383f8",
+      "settled_by": "reading"
+    }
+  },
+  "contract": "typescript-access-control",
+  "schema": "tenet.receipt/1"
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "tenet.receipt/1",
+  "contract": "refunds",
+  "clauses": {
+    "a-refund-never-exceeds-its-charge": {
+      "sentence": "blake3:9f2c0a",
+      "checks": [
+        {
+          "run": ["node", "--test", "{assets}/checks/refund-cap.test.mjs"],
+          "files": { "checks/refund-cap.test.mjs": "blake3:41aa0b" }
+        }
+      ],
+      "settled_by": "script",
+      "exam": {
+        "passed": true,
+        "examiner": "openai/gpt-6.2-sol",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "cases": "blake3:77b0c1",
+        "results": [
+          { "case": "as-is", "expected": "holds", "got": ["holds"], "by": "script" },
+          { "case": "ceil-instead-of-floor", "expected": "violated", "got": ["violated"], "by": "script" },
+          { "case": "inline-cap-helper", "expected": "holds", "got": ["holds"], "by": "script" }
+        ]
+      }
+    }
+  },
+  "pack": { "name": "typescript", "version": "1", "document": "blake3:d0c5" }
+}

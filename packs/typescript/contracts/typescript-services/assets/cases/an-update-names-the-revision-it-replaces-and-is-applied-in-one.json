@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "revision-condition",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/revision-condition",
+      "why": "The update names the revision it replaces, and a stale revision returns a conflict that a missing row does not."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "last-writer-wins",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/last-writer-wins",
+      "why": "The update names no revision, so a stale edit silently overwrites a newer one."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "read-then-write",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/read-then-write",
+      "why": "The revision is compared in code after a read, and the write that follows is not conditional."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "stale-looks-like-missing",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/stale-looks-like-missing",
+      "why": "A stale revision and a missing document give the same outcome, so the caller cannot tell them apart."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "version-column-in-a-builder",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/version-column-in-a-builder",
+      "why": "The expected version is a condition of a builder update, and a stale write is told apart from a missing row."
+    }
+  ],
+  "clause": "an-update-names-the-revision-it-replaces-and-is-applied-in-one",
+  "schema": "tenet.cases/1"
+}

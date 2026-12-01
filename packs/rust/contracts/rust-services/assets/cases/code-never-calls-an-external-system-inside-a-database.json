@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "effect-after-commit",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/effect-after-commit",
+      "why": "The transaction commits first and the notification goes out afterwards."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "webhook-inside-transaction",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/webhook-inside-transaction",
+      "why": "A webhook is posted while the transaction is open, before it commits."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lookup-inside-transaction",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/lookup-inside-transaction",
+      "why": "A call to a rates service sits between two statements, so the transaction holds its locks for the call."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "value-out-of-closure",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/value-out-of-closure",
+      "why": "The transaction closure returns the new id, and the notification is sent after the closure has committed."
+    }
+  ],
+  "clause": "code-never-calls-an-external-system-inside-a-database",
+  "schema": "tenet.cases/1"
+}

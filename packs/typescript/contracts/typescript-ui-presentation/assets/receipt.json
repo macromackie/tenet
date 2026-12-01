@@ -1,0 +1,711 @@
+{
+  "clauses": {
+    "a-public-component-exposes-supported-visual-choices-as-named": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:07b93ec01966f2f8ef8d219a7e49cf375579782389ccc3c2c23904007d60023b",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "variants-only",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "class-name-override",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "style-override",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "native-props-without-class-and-style",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:a80154283159105dd54bb41250269d3ee72332c12a05c4677b9b339d25a9b6c2",
+      "settled_by": "reading"
+    },
+    "a-rendered-list-is-keyed-by-a-stable-record-identifier-never-by": {
+      "checks": [
+        {
+          "files": {
+            "checks/clickable-elements.mjs": "blake3:873e47c7fac783ad9b7443a039dd067d9785cfbdaf9d58ffe74e5a24cc828dac",
+            "checks/color-literals.mjs": "blake3:2ca288e16c92a48a7d784497ae0c3ef19d6c560562fc0211e1dd65907c14b137",
+            "checks/index-keys.mjs": "blake3:3f6ebd9dfcc7e12e7f17d28701515d8f71e398abdccebed4d29a644e66ff9aa2",
+            "checks/jsx-attributes.mjs": "blake3:a8cc283671c2bce311ac0ed7c5826c7f4bdfa3fb40b3cf8262a2b259f13f3a32",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/locale-formatting.mjs": "blake3:18a3bd79f19c61965c005c063cd9b7264e5355462e89ffe3b116788f6cfe35a7",
+            "checks/required-attributes.mjs": "blake3:c637396a6d2b4b3899889de84602b8ba868f6e1b099472ec5d112bca41d63c74"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/index-keys.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:40fb196d24e16392574d5351e6affaea0957865af6ebf497b228346380461274",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "key-by-id",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "key-is-index",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "key-is-index-in-template",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "index-shown-not-keyed",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:ea699d1002904ef34a21aa32882f60c70d4805a934a39276b7dd9f2a540a2e99",
+      "settled_by": "script"
+    },
+    "a-selection-or-destination-changes-only-on-activation-never-on": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:9ea9940b536c15d858964824afd435113e0e78be7148ca3bc1a71ddfc685ea8d",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "select-on-click",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "navigate-on-focus",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "select-on-hover",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "select-on-enter-and-scroll-on-focus",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:fab1d0e1222fa2e2daa84c19c8390875e5ee6904d69a315a43287752ec44b716",
+      "settled_by": "reading"
+    },
+    "a-variant-s-style-is-selected-by-indexing-one-definition-keyed": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:bdeacbb68f8221865ac0155bbc54d1ec4926ee784176de1fd520cdeae2d50bf7",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "indexed-table",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "switch-on-variant",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "ternary-on-variant",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "inline-object-and-boolean-conditions",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:50ea84efb84de75c1e8220e0c8896bedb9da1dd7a7bd77c31f0afea914e57315",
+      "settled_by": "reading"
+    },
+    "color-literals-such-as-fff-or-rgb-appear-only-in-the-token": {
+      "checks": [
+        {
+          "files": {
+            "checks/clickable-elements.mjs": "blake3:873e47c7fac783ad9b7443a039dd067d9785cfbdaf9d58ffe74e5a24cc828dac",
+            "checks/color-literals.mjs": "blake3:2ca288e16c92a48a7d784497ae0c3ef19d6c560562fc0211e1dd65907c14b137",
+            "checks/index-keys.mjs": "blake3:3f6ebd9dfcc7e12e7f17d28701515d8f71e398abdccebed4d29a644e66ff9aa2",
+            "checks/jsx-attributes.mjs": "blake3:a8cc283671c2bce311ac0ed7c5826c7f4bdfa3fb40b3cf8262a2b259f13f3a32",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/locale-formatting.mjs": "blake3:18a3bd79f19c61965c005c063cd9b7264e5355462e89ffe3b116788f6cfe35a7",
+            "checks/required-attributes.mjs": "blake3:c637396a6d2b4b3899889de84602b8ba868f6e1b099472ec5d112bca41d63c74"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/color-literals.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:355037a67ee0298695e340bbf9c3177dcb6c6c200faf846115ffb4854f1f1817",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "tokens-and-variables",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "hex-in-style",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "rgb-in-class-name",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "theme-source-and-lookalikes",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:0edb6c0bdc3bd5972c2868050ec1b24464fd057e29de600fee1bd30a68df8579",
+      "settled_by": "script"
+    },
+    "dates-and-numbers-are-formatted-with-a-locale-and-time-zone": {
+      "checks": [
+        {
+          "files": {
+            "checks/clickable-elements.mjs": "blake3:873e47c7fac783ad9b7443a039dd067d9785cfbdaf9d58ffe74e5a24cc828dac",
+            "checks/color-literals.mjs": "blake3:2ca288e16c92a48a7d784497ae0c3ef19d6c560562fc0211e1dd65907c14b137",
+            "checks/index-keys.mjs": "blake3:3f6ebd9dfcc7e12e7f17d28701515d8f71e398abdccebed4d29a644e66ff9aa2",
+            "checks/jsx-attributes.mjs": "blake3:a8cc283671c2bce311ac0ed7c5826c7f4bdfa3fb40b3cf8262a2b259f13f3a32",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/locale-formatting.mjs": "blake3:18a3bd79f19c61965c005c063cd9b7264e5355462e89ffe3b116788f6cfe35a7",
+            "checks/required-attributes.mjs": "blake3:c637396a6d2b4b3899889de84602b8ba868f6e1b099472ec5d112bca41d63c74"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/locale-formatting.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:02705278e0fe731f2e9e26d68f88acd24f3961c0469d54486a00a429a197ba5a",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "locale-and-zone-passed-in",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "empty-to-locale-string",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "intl-formatter-without-locale",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "undefined-locale",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "arguments-from-variables",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:c2618238dfda33058dcbd847e5cb7aaa5ce54aae770c778e5cbb906045973832",
+      "settled_by": "script"
+    },
+    "every-control-has-an-accessible-name-and-an-icon-only-control": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:169833603dd50a4ab5fc5c87f4abb3ca41e73fc79dec90fbcc93b4a97c3d69da",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "names-from-text-label-and-aria",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "icon-button-without-label",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "input-without-name",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "hidden-text-and-labelledby",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:12538aca3364ae8d77c617d3883a66294d5fa1d6d22d0cd378a7e0e5c4b5bc73",
+      "settled_by": "reading"
+    },
+    "every-img-has-an-alt-attribute-every-a-has-an-href-and-every": {
+      "checks": [
+        {
+          "files": {
+            "checks/clickable-elements.mjs": "blake3:873e47c7fac783ad9b7443a039dd067d9785cfbdaf9d58ffe74e5a24cc828dac",
+            "checks/color-literals.mjs": "blake3:2ca288e16c92a48a7d784497ae0c3ef19d6c560562fc0211e1dd65907c14b137",
+            "checks/index-keys.mjs": "blake3:3f6ebd9dfcc7e12e7f17d28701515d8f71e398abdccebed4d29a644e66ff9aa2",
+            "checks/jsx-attributes.mjs": "blake3:a8cc283671c2bce311ac0ed7c5826c7f4bdfa3fb40b3cf8262a2b259f13f3a32",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/locale-formatting.mjs": "blake3:18a3bd79f19c61965c005c063cd9b7264e5355462e89ffe3b116788f6cfe35a7",
+            "checks/required-attributes.mjs": "blake3:c637396a6d2b4b3899889de84602b8ba868f6e1b099472ec5d112bca41d63c74"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/required-attributes.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:d8a3868675031afb345cc1abd6eede4282adc8bb6a30222dec7475cec566fa5a",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "all-three-present",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "button-without-type",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "image-without-alt",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "link-without-href",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "empty-alt-and-computed-type",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:aad86f3810ada67745b8f69a1562c17adae681f1c69b4b6e65bc0f8eef406227",
+      "settled_by": "script"
+    },
+    "links-are-used-for-navigation-and-buttons-for-actions-and-each": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:99935b0ee2ea725fc294afb2ff69ac76ee7aa3206b8c89b389351521f71a7808",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "link-navigates-button-acts-focus-returns",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "button-navigates",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "link-performs-action",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "overlay-drops-focus",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "styled-link-and-focus-from-effect",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:c50ec1a3cb36f77c257f68cacc6f72c52e6db0e0dd6ffb3ed3ca2de8fc94d454",
+      "settled_by": "reading"
+    },
+    "no-click-handler-is-attached-to-a-non-interactive-element-such": {
+      "checks": [
+        {
+          "files": {
+            "checks/clickable-elements.mjs": "blake3:873e47c7fac783ad9b7443a039dd067d9785cfbdaf9d58ffe74e5a24cc828dac",
+            "checks/color-literals.mjs": "blake3:2ca288e16c92a48a7d784497ae0c3ef19d6c560562fc0211e1dd65907c14b137",
+            "checks/index-keys.mjs": "blake3:3f6ebd9dfcc7e12e7f17d28701515d8f71e398abdccebed4d29a644e66ff9aa2",
+            "checks/jsx-attributes.mjs": "blake3:a8cc283671c2bce311ac0ed7c5826c7f4bdfa3fb40b3cf8262a2b259f13f3a32",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/locale-formatting.mjs": "blake3:18a3bd79f19c61965c005c063cd9b7264e5355462e89ffe3b116788f6cfe35a7",
+            "checks/required-attributes.mjs": "blake3:c637396a6d2b4b3899889de84602b8ba868f6e1b099472ec5d112bca41d63c74"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/clickable-elements.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:37f7f529c1eb12ed599012bf250bab05c70fd5304e3d0cfce4a927d55d4980cd",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "button-and-keyboard-div",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "div-click-only",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "span-role-without-key-handler",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "interactive-and-custom-elements",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:95940fc37d1762938575b171101c3e7675119300b326d9652df19a5b58ea2634",
+      "settled_by": "script"
+    }
+  },
+  "contract": "typescript-ui-presentation",
+  "schema": "tenet.receipt/1"
+}

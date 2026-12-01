@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-shared-function",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/one-shared-function",
+      "why": "One summary function serves both callers."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "same-file-copy",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/same-file-copy",
+      "why": "Two functions in one file have the same twelve-line body."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "other-file-copy",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/other-file-copy",
+      "why": "A second file holds the same body with different comments and line breaks."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "renamed-twin",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/renamed-twin",
+      "why": "The refund summary has the same shape as the order summary but different names throughout, so no run of 100 tokens repeats."
+    }
+  ],
+  "clause": "no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are",
+  "schema": "tenet.cases/1"
+}

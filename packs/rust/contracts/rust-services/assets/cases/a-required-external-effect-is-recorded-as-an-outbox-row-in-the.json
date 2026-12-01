@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "outbox-row-and-dispatcher",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/outbox-row-and-dispatcher",
+      "why": "The charge request is an outbox row written with the order, and a separate dispatcher sends it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "direct-call-after-commit",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/direct-call-after-commit",
+      "why": "The required charge is called directly after the commit, so a crash in between loses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "outbox-outside-transaction",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/outbox-outside-transaction",
+      "why": "The outbox row is inserted with its own statement after the order committed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "typed-effect-enqueue",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/typed-effect-enqueue",
+      "why": "A typed effect is enqueued through a helper on the open transaction, and the dispatcher reads the same table."
+    }
+  ],
+  "clause": "a-required-external-effect-is-recorded-as-an-outbox-row-in-the",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "static-import",
+      "tree": "cases/code-uses-import-and-export-never-require-or-module-exports/static-import",
+      "why": "The module is imported statically."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "require-call",
+      "tree": "cases/code-uses-import-and-export-never-require-or-module-exports/require-call",
+      "why": "The module is loaded with require."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "module-exports",
+      "tree": "cases/code-uses-import-and-export-never-require-or-module-exports/module-exports",
+      "why": "The value is exported through module.exports."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "late-import",
+      "tree": "cases/code-uses-import-and-export-never-require-or-module-exports/late-import",
+      "why": "A dynamic import, and require only as a property and as text."
+    }
+  ],
+  "clause": "code-uses-import-and-export-never-require-or-module-exports",
+  "schema": "tenet.cases/1"
+}

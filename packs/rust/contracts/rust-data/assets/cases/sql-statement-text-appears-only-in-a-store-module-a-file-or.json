@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "queries-in-store",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/queries-in-store",
+      "why": "The statements live in `store.rs`, and the handler calls a store function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "query-in-handler",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/query-in-handler",
+      "why": "The handler file holds a `SELECT` statement."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lowercase-in-job",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/lowercase-in-job",
+      "why": "A cleanup job keeps a lowercase `delete` statement in a constant."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "store-folder-and-prose",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/store-folder-and-prose",
+      "why": "The statements sit in a file of a `store` folder; elsewhere only prose, a comment and a test mention SQL words."
+    }
+  ],
+  "clause": "sql-statement-text-appears-only-in-a-store-module-a-file-or",
+  "schema": "tenet.cases/1"
+}

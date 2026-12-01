@@ -1,0 +1,7 @@
+3 of 3   packages/importer/src/parse.ts:88   asked by the keeper of importer
+
+  parseRow() now trims spaces in quoted fields.
+
+  [y] intended: update the clause
+  [n] not intended: restore the old behavior
+  [s] skip

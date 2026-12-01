@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "limit-in-one-module",
+      "tree": "cases/a-pattern-bound-or-key-derivation-that-two-modules-must-keep/limit-in-one-module",
+      "why": "The name limit is declared in `limits.rs`, and both the form and the store import it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bound-copied-with-comment",
+      "tree": "cases/a-pattern-bound-or-key-derivation-that-two-modules-must-keep/bound-copied-with-comment",
+      "why": "The form and the store each declare the number 64 for the name limit; the comment in the store says it must match the form."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cache-key-built-twice",
+      "tree": "cases/a-pattern-bound-or-key-derivation-that-two-modules-must-keep/cache-key-built-twice",
+      "why": "The writer and the reader each build the cache key from the user id with their own `format!`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "key-function-and-unrelated-equal-numbers",
+      "tree": "cases/a-pattern-bound-or-key-derivation-that-two-modules-must-keep/key-function-and-unrelated-equal-numbers",
+      "why": "Both modules call `cache_key` from `keys.rs` through `pub use`; the two 64s are an icon size and a page size, which nothing ties together."
+    }
+  ],
+  "clause": "a-pattern-bound-or-key-derivation-that-two-modules-must-keep",
+  "schema": "tenet.cases/1"
+}

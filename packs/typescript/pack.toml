@@ -1,0 +1,4 @@
+description = "Tenet's opinion of a TypeScript codebase."
+detect = ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "!**/*.d.ts", "!**/*.d.mts", "!**/*.d.cts"]
+name = "typescript"
+version = "1"

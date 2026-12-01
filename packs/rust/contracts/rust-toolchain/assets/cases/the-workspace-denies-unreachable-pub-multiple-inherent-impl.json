@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "four-lints-denied",
+      "tree": "cases/the-workspace-denies-unreachable-pub-multiple-inherent-impl/four-lints-denied",
+      "why": "Each of the four lints is set to `deny`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unreachable-pub-missing",
+      "tree": "cases/the-workspace-denies-unreachable-pub-multiple-inherent-impl/unreachable-pub-missing",
+      "why": "`unreachable_pub` is not in the rust lint table."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "warn-and-missing",
+      "tree": "cases/the-workspace-denies-unreachable-pub-multiple-inherent-impl/warn-and-missing",
+      "why": "`partial_pub_fields` only warns, and `multiple_inherent_impl` is not set."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "restriction-group",
+      "tree": "cases/the-workspace-denies-unreachable-pub-multiple-inherent-impl/restriction-group",
+      "why": "A denied `restriction` group covers the three Clippy lints, and `unreachable_pub` is forbidden with a dotted key."
+    }
+  ],
+  "clause": "the-workspace-denies-unreachable-pub-multiple-inherent-impl",
+  "schema": "tenet.cases/1"
+}

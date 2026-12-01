@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-path-per-test",
+      "tree": "cases/a-test-function-body-contains-no-if-match-or/one-path-per-test",
+      "why": "Each test runs one path and asserts one result."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "if-and-match-in-a-test",
+      "tree": "cases/a-test-function-body-contains-no-if-match-or/if-and-match-in-a-test",
+      "why": "The test branches with `if let` and `match`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "logic-operators-in-async-test",
+      "tree": "cases/a-test-function-body-contains-no-if-match-or/logic-operators-in-async-test",
+      "why": "An async test joins its conditions with `&&` and `||`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "closures-and-references",
+      "tree": "cases/a-test-function-body-contains-no-if-match-or/closures-and-references",
+      "why": "The same checks as separate tests that use closures and references; `if`, `match` and `&&` appear only in a helper, a string and a comment."
+    }
+  ],
+  "clause": "a-test-function-body-contains-no-if-match-or",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-budget",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/one-budget",
+      "why": "The client has retries off, the attempt limit is a constant, and every attempt shares one deadline."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "client-retries-too",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/client-retries-too",
+      "why": "The client keeps its own retries, so each of the 3 attempts can be retried again inside the client."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "deadline-per-attempt",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/deadline-per-attempt",
+      "why": "Each attempt starts its own 60 second timeout, so the total wait is up to 180 seconds and no deadline is shared."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-attempt-limit",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/no-attempt-limit",
+      "why": "The request repeats until it succeeds, with no maximum number of attempts."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "remaining-time-budget",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/remaining-time-budget",
+      "why": "The attempt limit and the end time are fixed once, and each attempt gets only the time that is left of the same budget."
+    }
+  ],
+  "clause": "a-model-request-has-a-declared-maximum-number-of-attempts-and",
+  "schema": "tenet.cases/1"
+}

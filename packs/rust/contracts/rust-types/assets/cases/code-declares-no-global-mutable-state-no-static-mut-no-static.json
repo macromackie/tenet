@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "state-passed-in",
+      "tree": "cases/code-declares-no-global-mutable-state-no-static-mut-no-static/state-passed-in",
+      "why": "The counter lives in a value that the caller owns and passes in."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "static-atomic",
+      "tree": "cases/code-declares-no-global-mutable-state-no-static-mut-no-static/static-atomic",
+      "why": "A global `static` atomic counts carts for every caller."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lazy-mutex-and-thread-local",
+      "tree": "cases/code-declares-no-global-mutable-state-no-static-mut-no-static/lazy-mutex-and-thread-local",
+      "why": "A lazy global map behind a mutex, and a thread-local buffer."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "immutable-statics-and-text",
+      "tree": "cases/code-declares-no-global-mutable-state-no-static-mut-no-static/immutable-statics-and-text",
+      "why": "The same counter passed in; statics hold only immutable data, and the forbidden forms appear in a constant, a comment and a string."
+    }
+  ],
+  "clause": "code-declares-no-global-mutable-state-no-static-mut-no-static",
+  "schema": "tenet.cases/1"
+}

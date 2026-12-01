@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-notice",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/no-notice",
+      "why": "The file has no notice and a comment about the footer text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copyright-line",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/copyright-line",
+      "why": "A comment at the top is a Copyright line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "spdx-line",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/spdx-line",
+      "why": "A comment carries an SPDX license identifier."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "license-in-docstring",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/license-in-docstring",
+      "why": "The module docstring holds a license notice."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "notice-words-in-code",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/notice-words-in-code",
+      "why": "The same footer is built from pieces, and the words copyright and license appear only in names, strings and prose."
+    }
+  ],
+  "clause": "a-source-file-never-carries-a-copyright-or-license-notice-such",
+  "schema": "tenet.cases/1"
+}

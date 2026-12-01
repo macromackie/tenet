@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "continue-in-the-middle",
+      "tree": "cases/a-loop-body-never-ends-with-continue-and-an-if-is-never-the-only/continue-in-the-middle",
+      "why": "`continue` skips work that follows it, and the loop body ends with other code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "trailing-continue",
+      "tree": "cases/a-loop-body-never-ends-with-continue-and-an-if-is-never-the-only/trailing-continue",
+      "why": "The loop body ends with `continue`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lone-if-in-else",
+      "tree": "cases/a-loop-body-never-ends-with-continue-and-an-if-is-never-the-only/lone-if-in-else",
+      "why": "The only statement of an `else` block is an `if`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "labeled-continue-and-busy-else",
+      "tree": "cases/a-loop-body-never-ends-with-continue-and-an-if-is-never-the-only/labeled-continue-and-busy-else",
+      "why": "A labeled `continue` ends an inner loop, and an `else` block holds an `if` beside another statement."
+    }
+  ],
+  "clause": "a-loop-body-never-ends-with-continue-and-an-if-is-never-the-only",
+  "schema": "tenet.cases/1"
+}

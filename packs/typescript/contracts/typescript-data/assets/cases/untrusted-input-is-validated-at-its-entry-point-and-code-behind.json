@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "validated-at-the-edge",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/validated-at-the-edge",
+      "why": "The handler parses the body into an `Order` first, and `price` takes an `Order`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cast-instead-of-validation",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/cast-instead-of-validation",
+      "why": "The handler casts the request body to `Order` and passes it on unchecked."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "file-and-environment-used-raw",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/file-and-environment-used-raw",
+      "why": "A settings file and an environment variable are used as typed values with no check."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "narrowing-guard-at-the-entry",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/narrowing-guard-at-the-entry",
+      "why": "A type guard checks the body at the entry, and the code behind it takes the guarded type."
+    }
+  ],
+  "clause": "untrusted-input-is-validated-at-its-entry-point-and-code-behind",
+  "schema": "tenet.cases/1"
+}

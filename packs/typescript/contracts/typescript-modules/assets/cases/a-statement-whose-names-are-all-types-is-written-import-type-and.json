@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "marked-imports",
+      "tree": "cases/a-statement-whose-names-are-all-types-is-written-import-type-and/marked-imports",
+      "why": "The type-only import says `import type`, and a mixed import marks its one type inline."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unmarked-type-import",
+      "tree": "cases/a-statement-whose-names-are-all-types-is-written-import-type-and/unmarked-type-import",
+      "why": "`Cart` is used only as a type, but the import does not say so."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "every-name-inline",
+      "tree": "cases/a-statement-whose-names-are-all-types-is-written-import-type-and/every-name-inline",
+      "why": "Every name carries an inline `type`, which `import type` says once."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "value-used-in-code",
+      "tree": "cases/a-statement-whose-names-are-all-types-is-written-import-type-and/value-used-in-code",
+      "why": "A name used as a value keeps a plain import, even when it also appears in a type."
+    }
+  ],
+  "clause": "a-statement-whose-names-are-all-types-is-written-import-type-and",
+  "schema": "tenet.cases/1"
+}

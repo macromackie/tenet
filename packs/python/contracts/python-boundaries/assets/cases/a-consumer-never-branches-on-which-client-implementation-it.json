@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "method-on-abstract-type",
+      "tree": "cases/a-consumer-never-branches-on-which-client-implementation-it/method-on-abstract-type",
+      "why": "The difference between storages sits in a method of the abstract type, and the consumer only calls it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "isinstance-branch",
+      "tree": "cases/a-consumer-never-branches-on-which-client-implementation-it/isinstance-branch",
+      "why": "The consumer branches with `isinstance` on which storage it received."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "class-pattern-branch",
+      "tree": "cases/a-consumer-never-branches-on-which-client-implementation-it/class-pattern-branch",
+      "why": "The consumer branches with a `match` class pattern on which storage it received."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "isinstance-on-plain-values",
+      "tree": "cases/a-consumer-never-branches-on-which-client-implementation-it/isinstance-on-plain-values",
+      "why": "The consumer uses `isinstance` only to normalise a key that is either text or bytes, and still calls the abstract method for the link."
+    }
+  ],
+  "clause": "a-consumer-never-branches-on-which-client-implementation-it",
+  "schema": "tenet.cases/1"
+}

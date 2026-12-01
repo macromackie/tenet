@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "gcm-with-iv",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-the-deprecated/gcm-with-iv",
+      "why": "`createCipheriv` with `aes-256-gcm` is the allowed form."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "create-cipher",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-the-deprecated/create-cipher",
+      "why": "`createCipher` derives the key and nonce from a password."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "create-decipher",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-the-deprecated/create-decipher",
+      "why": "`createDecipher` is the deprecated reading side."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ecb-mode",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-the-deprecated/ecb-mode",
+      "why": "The cipher name ends in `-ecb`, both as a string and in a template."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lookalike-names",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-the-deprecated/lookalike-names",
+      "why": "Comments, a similar function name and a string that only contains `ecb` are not cipher calls."
+    }
+  ],
+  "clause": "code-never-uses-the-ecb-cipher-mode-or-the-deprecated",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,7 @@
+error  Unknown key `govern` in the frontmatter.
+   ╭─[packages/api/.contracts/api-timeouts/CONTRACT.md:4:1]
+ 4 │ govern:
+   │ ───────  did you mean `governs`?
+   ╰─
+  code      document
+  help      Fix the file, then run the command again.

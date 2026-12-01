@@ -1,0 +1,5 @@
+{"event": "piece", "path": "packages/billing/src/refunds", "kind": "function"}
+{"event": "progress", "contract": "refunds", "text": "Comparing two clean rewrites with the original."}
+{"event": "patch", "fixes": [{"contract": "refunds", "clause": "a-refund-never-exceeds-its-charge"}], "files": [{"path": "packages/billing/src/refunds/refund.ts", "content": "export function refund(cents: number): number {\n  return Math.floor(cents);\n}\n", "original": "blake3:c0de"}], "accepted_by": ["refunds"], "diff": "--- a/packages/billing/src/refunds/refund.ts\n+++ b/packages/billing/src/refunds/refund.ts\n@@ -1,3 +1,3 @@\n export function refund(cents: number): number {\n-  return Math.ceil(cents);\n+  return Math.floor(cents);\n }\n"}
+{"event": "funnel", "pieces_visited": 4, "clauses_passed": 9, "candidates": 3, "bugs_confirmed": 1, "fixes_kept": 1}
+{"event": "done", "ok": true, "cost_usd": 2.37, "requests": 212}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "random-and-derived",
+      "tree": "cases/a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where/random-and-derived",
+      "why": "A new invoice gets a random UUID, and an import derives its id from the feed row so a retry writes the same record."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "timestamp-and-counter",
+      "tree": "cases/a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where/timestamp-and-counter",
+      "why": "New records get an id from the clock and from a counter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hash-of-a-name",
+      "tree": "cases/a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where/hash-of-a-name",
+      "why": "A new user gets an id hashed from the name, and nothing needs to reproduce it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "aliased-uuid-source",
+      "tree": "cases/a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where/aliased-uuid-source",
+      "why": "A new record takes its UUID from a renamed import, and a rebuild derives the same id from the source key."
+    }
+  ],
+  "clause": "a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where",
+  "schema": "tenet.cases/1"
+}

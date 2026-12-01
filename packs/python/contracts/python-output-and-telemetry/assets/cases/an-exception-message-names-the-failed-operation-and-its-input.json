@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "operation-input-repr",
+      "tree": "cases/an-exception-message-names-the-failed-operation-and-its-input/operation-input-repr",
+      "why": "The message names the operation, \"parse port\", and the input with `!r`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-operation-no-input",
+      "tree": "cases/an-exception-message-names-the-failed-operation-and-its-input/no-operation-no-input",
+      "why": "The message names neither the operation nor the input."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "value-without-repr",
+      "tree": "cases/an-exception-message-names-the-failed-operation-and-its-input/value-without-repr",
+      "why": "The message names the operation and the input, but interpolates the input without `!r`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "percent-r",
+      "tree": "cases/an-exception-message-names-the-failed-operation-and-its-input/percent-r",
+      "why": "The message quotes each input with `%r` instead of `!r`, which shows the same text."
+    }
+  ],
+  "clause": "an-exception-message-names-the-failed-operation-and-its-input",
+  "schema": "tenet.cases/1"
+}

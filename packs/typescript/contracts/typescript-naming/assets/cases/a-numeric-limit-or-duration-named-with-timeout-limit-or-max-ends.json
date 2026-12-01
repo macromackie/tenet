@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "measured-names",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/measured-names",
+      "why": "The timeout ends with `Ms`, a limit ends with `Bytes` and another with the noun it counts."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-timeout",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/bare-timeout",
+      "why": "`timeout` says nothing about its unit."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "size-limit-field",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/size-limit-field",
+      "why": "The field `maxSize` is a number with no unit."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "seconds-and-rows",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/seconds-and-rows",
+      "why": "A timeout in seconds, a limit of rows and a timeout that is not a number."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "spelled-units",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/spelled-units",
+      "why": "A timeout ends with the spelled-out unit `MILLISECONDS`, and a spending limit ends with its currency, `Usd`."
+    }
+  ],
+  "clause": "a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends",
+  "schema": "tenet.cases/1"
+}

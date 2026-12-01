@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-definition-full-key",
+      "tree": "cases/interactive-server-data-lives-in-one-client-cache-with-each-read/one-definition-full-key",
+      "why": "One query definition keys the read by viewer and status, and the component uses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "key-misses-inputs",
+      "tree": "cases/interactive-server-data-lives-in-one-client-cache-with-each-read/key-misses-inputs",
+      "why": "The key is a constant, though the response depends on the status and on who is asking."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "same-read-defined-twice",
+      "tree": "cases/interactive-server-data-lives-in-one-client-cache-with-each-read/same-read-defined-twice",
+      "why": "Two components define the same read inline under different keys, so the cache holds two copies."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "key-factory",
+      "tree": "cases/interactive-server-data-lives-in-one-client-cache-with-each-read/key-factory",
+      "why": "A key factory builds the full key from viewer and status, and a second component reuses the same definition with select."
+    }
+  ],
+  "clause": "interactive-server-data-lives-in-one-client-cache-with-each-read",
+  "schema": "tenet.cases/1"
+}

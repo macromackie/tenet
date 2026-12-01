@@ -1,4 +1,5 @@
 [package]
+description = "The tenet command line."
 edition.workspace = true
 homepage.workspace = true
 license.workspace = true
@@ -9,31 +10,23 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-annotate-snippets.workspace = true
-anyhow.workspace = true
 clap.workspace = true
 console.workspace = true
-ev-grep-core.workspace = true
-ev-grep-jev.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
-similar.workspace = true
-tempfile.workspace = true
-tenet-adoption.workspace = true
-tenet-checks.workspace = true
+futures-util.workspace = true
 tenet-contracts.workspace = true
 tenet-engine.workspace = true
-thiserror.workspace = true
+tenet-packs.workspace = true
+tenet-report.workspace = true
+tenet-worker.workspace = true
 tokio.workspace = true
-tracing.workspace = true
-tracing-subscriber.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true
 
+# The workspace is not published to crates.io, so dist ships this binary only because of this setting.
 [package.metadata.dist]
 dist = true

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "script-with-usage",
+      "tree": "cases/a-module-opens-with-a-docstring-that-summarizes-it-and-an/script-with-usage",
+      "why": "The script opens with a docstring that summarizes it and says how to run it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-module-docstring",
+      "tree": "cases/a-module-opens-with-a-docstring-that-summarizes-it-and-an/no-module-docstring",
+      "why": "The module starts with imports and has no docstring."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "script-without-usage",
+      "tree": "cases/a-module-opens-with-a-docstring-that-summarizes-it-and-an/script-without-usage",
+      "why": "The script has a summary but never says how to run it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "usage-in-prose",
+      "tree": "cases/a-module-opens-with-a-docstring-that-summarizes-it-and-an/usage-in-prose",
+      "why": "The same script gives its usage as a second paragraph of the docstring."
+    }
+  ],
+  "clause": "a-module-opens-with-a-docstring-that-summarizes-it-and-an",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "allowlist-and-bind",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/allowlist-and-bind",
+      "why": "The format name selects one of two known functions, and the owner and the sort are a bound value and an allowlisted column."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sort-in-query-text",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/sort-in-query-text",
+      "why": "The sort column from the request is spliced into the statement text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "tool-name-is-program",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/tool-name-is-program",
+      "why": "The program that runs is the tool name from the request."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "enum-and-placeholders",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/enum-and-placeholders",
+      "why": "The name parses into an enum of known formats and the values are placeholders: the same mapping as the match."
+    }
+  ],
+  "clause": "untrusted-names-are-mapped-to-code-through-an-explicit-allowlist",
+  "schema": "tenet.cases/1"
+}

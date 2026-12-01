@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "union-of-literals",
+      "tree": "cases/source-uses-only-typescript-syntax-that-erases-to-plain/union-of-literals",
+      "why": "A union type erases."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "enum",
+      "tree": "cases/source-uses-only-typescript-syntax-that-erases-to-plain/enum",
+      "why": "An enum is compiled into an object."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parameter-property",
+      "tree": "cases/source-uses-only-typescript-syntax-that-erases-to-plain/parameter-property",
+      "why": "A parameter property assigns a field that the source does not spell out."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "const-object-and-type-namespace",
+      "tree": "cases/source-uses-only-typescript-syntax-that-erases-to-plain/const-object-and-type-namespace",
+      "why": "A const object and a namespace that holds only types both erase."
+    }
+  ],
+  "clause": "source-uses-only-typescript-syntax-that-erases-to-plain",
+  "schema": "tenet.cases/1"
+}

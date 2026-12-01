@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "indexed-table",
+      "tree": "cases/a-variant-s-style-is-selected-by-indexing-one-definition-keyed/indexed-table",
+      "why": "One record keyed by the variant gives each style, and the component indexes it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "switch-on-variant",
+      "tree": "cases/a-variant-s-style-is-selected-by-indexing-one-definition-keyed/switch-on-variant",
+      "why": "The style is chosen by a `switch` over the members of `tone`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ternary-on-variant",
+      "tree": "cases/a-variant-s-style-is-selected-by-indexing-one-definition-keyed/ternary-on-variant",
+      "why": "The style is chosen by comparing `tone` with a member in a conditional expression."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "inline-object-and-boolean-conditions",
+      "tree": "cases/a-variant-s-style-is-selected-by-indexing-one-definition-keyed/inline-object-and-boolean-conditions",
+      "why": "The style is read from an object keyed by the variant, and the only comparisons are on booleans and numbers."
+    }
+  ],
+  "clause": "a-variant-s-style-is-selected-by-indexing-one-definition-keyed",
+  "schema": "tenet.cases/1"
+}

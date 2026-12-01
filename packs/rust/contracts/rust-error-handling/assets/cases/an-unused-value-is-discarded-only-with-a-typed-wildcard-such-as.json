@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "typed-wildcard",
+      "tree": "cases/an-unused-value-is-discarded-only-with-a-typed-wildcard-such-as/typed-wildcard",
+      "why": "The discarded write count is named by its type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "untyped-wildcard",
+      "tree": "cases/an-unused-value-is-discarded-only-with-a-typed-wildcard-such-as/untyped-wildcard",
+      "why": "The flush result is thrown away with `let _ =`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "untyped-in-loop",
+      "tree": "cases/an-unused-value-is-discarded-only-with-a-typed-wildcard-such-as/untyped-in-loop",
+      "why": "Every send result in a loop is dropped with `let _ =`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "handled-and-named",
+      "tree": "cases/an-unused-value-is-discarded-only-with-a-typed-wildcard-such-as/handled-and-named",
+      "why": "The flush result is handled with `if let`; `_name` bindings and `_` in patterns are not discards."
+    }
+  ],
+  "clause": "an-unused-value-is-discarded-only-with-a-typed-wildcard-such-as",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "extra-forbid",
+      "tree": "cases/a-request-model-whose-shape-is-closed-forbids-unexpected-fields/extra-forbid",
+      "why": "The closed request model forbids extra fields."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "default-ignores-extras",
+      "tree": "cases/a-request-model-whose-shape-is-closed-forbids-unexpected-fields/default-ignores-extras",
+      "why": "The request model has a fixed set of fields and pydantic's default, which silently drops unknown ones."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "extra-allow",
+      "tree": "cases/a-request-model-whose-shape-is-closed-forbids-unexpected-fields/extra-allow",
+      "why": "The request model has a fixed set of fields and accepts any others."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "strict-base-class",
+      "tree": "cases/a-request-model-whose-shape-is-closed-forbids-unexpected-fields/strict-base-class",
+      "why": "The request model inherits `extra=\"forbid\"` from a shared base class."
+    }
+  ],
+  "clause": "a-request-model-whose-shape-is-closed-forbids-unexpected-fields",
+  "schema": "tenet.cases/1"
+}

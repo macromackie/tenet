@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "bound-first",
+      "tree": "cases/an-await-or-yield-value-is-bound-to-a-name-before-a-member-is/bound-first",
+      "why": "The awaited value is bound to a name before a member is read."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "member-of-await",
+      "tree": "cases/an-await-or-yield-value-is-bound-to-a-name-before-a-member-is/member-of-await",
+      "why": "A member is read from a parenthesized `await`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "member-of-yield-star",
+      "tree": "cases/an-await-or-yield-value-is-bound-to-a-name-before-a-member-is/member-of-yield-star",
+      "why": "An index and a member are read from parenthesized `await` and `yield*` values."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "await-without-member-read",
+      "tree": "cases/an-await-or-yield-value-is-bound-to-a-name-before-a-member-is/await-without-member-read",
+      "why": "The awaited value is destructured, read through its own members before awaiting, or used without a member read."
+    }
+  ],
+  "clause": "an-await-or-yield-value-is-bound-to-a-name-before-a-member-is",
+  "schema": "tenet.cases/1"
+}

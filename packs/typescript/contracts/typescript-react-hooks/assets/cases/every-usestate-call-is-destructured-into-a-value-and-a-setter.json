@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "value-and-setter",
+      "tree": "cases/every-usestate-call-is-destructured-into-a-value-and-a-setter/value-and-setter",
+      "why": "Each state is destructured as a value and `set` plus its name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mismatched-setter",
+      "tree": "cases/every-usestate-call-is-destructured-into-a-value-and-a-setter/mismatched-setter",
+      "why": "The setter of `draft` is called `updateDraft`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "state-object",
+      "tree": "cases/every-usestate-call-is-destructured-into-a-value-and-a-setter/state-object",
+      "why": "The state is kept as one array, so value and setter have no names."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "typed-and-qualified",
+      "tree": "cases/every-usestate-call-is-destructured-into-a-value-and-a-setter/typed-and-qualified",
+      "why": "A typed `React.useState` call with the same pair of names."
+    }
+  ],
+  "clause": "every-usestate-call-is-destructured-into-a-value-and-a-setter",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "additive-change",
+      "tree": "cases/a-migration-never-drops-renames-or-narrows-a-column-or-table/additive-change",
+      "why": "The revision only adds a nullable column, which the running code ignores."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "drop-used-column",
+      "tree": "cases/a-migration-never-drops-renames-or-narrows-a-column-or-table/drop-used-column",
+      "why": "The revision drops `nickname`, which the model the running code maps still reads and writes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "narrow-used-column",
+      "tree": "cases/a-migration-never-drops-renames-or-narrows-a-column-or-table/narrow-used-column",
+      "why": "The revision shortens `email` from 320 to 100 characters while the running code still writes addresses up to 320."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "drop-after-release",
+      "tree": "cases/a-migration-never-drops-renames-or-narrows-a-column-or-table/drop-after-release",
+      "why": "The same kind of revision drops `nickname` only after the code stopped mapping it, so the running release no longer reads it."
+    }
+  ],
+  "clause": "a-migration-never-drops-renames-or-narrows-a-column-or-table",
+  "schema": "tenet.cases/1"
+}

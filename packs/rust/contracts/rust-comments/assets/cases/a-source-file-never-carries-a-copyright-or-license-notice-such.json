@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-notice",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/no-notice",
+      "why": "The file opens with its summary and no notice."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "spdx-line",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/spdx-line",
+      "why": "The file opens with an `SPDX-License-Identifier` line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copyright-block",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/copyright-block",
+      "why": "A block comment holds a copyright line with a year."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-about-licenses",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/words-about-licenses",
+      "why": "The same code; the word copyright and a license name appear only as data the code handles."
+    }
+  ],
+  "clause": "a-source-file-never-carries-a-copyright-or-license-notice-such",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "http-status-name",
+      "tree": "cases/code-names-an-http-status-code-through-http-httpstatus-or/http-status-name",
+      "why": "The route names its status through `HTTPStatus`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "keyword-literal",
+      "tree": "cases/code-names-an-http-status-code-through-http-httpstatus-or/keyword-literal",
+      "why": "The exception passes the number 404 as its status code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "compared-literal",
+      "tree": "cases/code-names-an-http-status-code-through-http-httpstatus-or/compared-literal",
+      "why": "The client compares the response status with the number 200."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "status-module-and-tests",
+      "tree": "cases/code-names-an-http-status-code-through-http-httpstatus-or/status-module-and-tests",
+      "why": "The route uses `fastapi.status` under an alias, the number appears only in a docstring and a string, and the test asserts the wire value."
+    }
+  ],
+  "clause": "code-names-an-http-status-code-through-http-httpstatus-or",
+  "schema": "tenet.cases/1"
+}

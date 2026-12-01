@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "key-in-store-only",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/key-in-store-only",
+      "why": "Only the store builds the Redis key; the middleware calls `store::load`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "key-built-in-middleware",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/key-built-in-middleware",
+      "why": "The middleware builds the same `session:` key and reads Redis itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "state-file-in-cli",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/state-file-in-cli",
+      "why": "The command line reads the state file by name, though the state module owns it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "names-in-nested-store",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/names-in-nested-store",
+      "why": "The key and file names sit in a nested store module; other code uses its functions and only reuses the word `session` in routes and types."
+    }
+  ],
+  "clause": "each-table-stored-file-and-storage-key-is-named-only-inside-its",
+  "schema": "tenet.cases/1"
+}

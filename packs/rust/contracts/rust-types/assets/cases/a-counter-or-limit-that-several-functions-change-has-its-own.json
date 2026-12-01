@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "budget-type",
+      "tree": "cases/a-counter-or-limit-that-several-functions-change-has-its-own/budget-type",
+      "why": "The remaining budget is a private field of `Budget`, changed only by `spend`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shared-raw-counter",
+      "tree": "cases/a-counter-or-limit-that-several-functions-change-has-its-own/shared-raw-counter",
+      "why": "Two functions each subtract from the same plain `u64`, each with its own check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shared-atomic-field",
+      "tree": "cases/a-counter-or-limit-that-several-functions-change-has-its-own/shared-atomic-field",
+      "why": "Handlers share a public `Arc<AtomicU64>` limit and each one changes it directly."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "budget-with-early-exit",
+      "tree": "cases/a-counter-or-limit-that-several-functions-change-has-its-own/budget-with-early-exit",
+      "why": "The same budget type, its method written with `if` and an early return."
+    }
+  ],
+  "clause": "a-counter-or-limit-that-several-functions-change-has-its-own",
+  "schema": "tenet.cases/1"
+}

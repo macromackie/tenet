@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "path-from-paths-module",
+      "tree": "cases/code-never-writes-a-request-path-as-a-template-literal-or/path-from-paths-module",
+      "why": "The component calls a function of the paths module, and only the paths module builds the string."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "template-in-component",
+      "tree": "cases/code-never-writes-a-request-path-as-a-template-literal-or/template-in-component",
+      "why": "The component builds the request path in a template literal."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "concatenation-in-module",
+      "tree": "cases/code-never-writes-a-request-path-as-a-template-literal-or/concatenation-in-module",
+      "why": "A client module builds the request path with + concatenation."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "paths-file-and-lookalikes",
+      "tree": "cases/code-never-writes-a-request-path-as-a-template-literal-or/paths-file-and-lookalikes",
+      "why": "Another paths file may build paths, and strings that do not start with a slash or have no variable part are not paths built in place."
+    }
+  ],
+  "clause": "code-never-writes-a-request-path-as-a-template-literal-or",
+  "schema": "tenet.cases/1"
+}

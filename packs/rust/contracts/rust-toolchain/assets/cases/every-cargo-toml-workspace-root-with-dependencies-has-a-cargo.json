@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "lock-beside-root",
+      "tree": "cases/every-cargo-toml-workspace-root-with-dependencies-has-a-cargo/lock-beside-root",
+      "why": "The workspace root has a Cargo.lock beside it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-lock",
+      "tree": "cases/every-cargo-toml-workspace-root-with-dependencies-has-a-cargo/no-lock",
+      "why": "The workspace has dependencies and no Cargo.lock."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "package-outside-workspace",
+      "tree": "cases/every-cargo-toml-workspace-root-with-dependencies-has-a-cargo/package-outside-workspace",
+      "why": "A package outside the workspace members has a dependency and no lockfile of its own."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "table-forms-and-no-dependencies",
+      "tree": "cases/every-cargo-toml-workspace-root-with-dependencies-has-a-cargo/table-forms-and-no-dependencies",
+      "why": "Dependencies are written as a table in a member only, and a package with no dependencies needs no lockfile."
+    }
+  ],
+  "clause": "every-cargo-toml-workspace-root-with-dependencies-has-a-cargo",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "scope-in-statement",
+      "tree": "cases/a-query-update-or-delete-statement-applies-the-owner-or/scope-in-statement",
+      "why": "The owner is part of the `WHERE` clause, so another user's row is never loaded."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "compare-after-load",
+      "tree": "cases/a-query-update-or-delete-statement-applies-the-owner-or/compare-after-load",
+      "why": "The row is loaded by id alone and its owner is compared afterwards."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "delete-after-check",
+      "tree": "cases/a-query-update-or-delete-statement-applies-the-owner-or/delete-after-check",
+      "why": "The delete first loads the row without the owner, checks the owner in Python and then deletes it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "scope-clause-helper",
+      "tree": "cases/a-query-update-or-delete-statement-applies-the-owner-or/scope-clause-helper",
+      "why": "The owner or visibility scope comes from a helper that returns a clause, and the update and delete carry it in the statement."
+    }
+  ],
+  "clause": "a-query-update-or-delete-statement-applies-the-owner-or",
+  "schema": "tenet.cases/1"
+}

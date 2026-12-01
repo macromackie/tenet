@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "select-on-click",
+      "tree": "cases/a-selection-or-destination-changes-only-on-activation-never-on/select-on-click",
+      "why": "A tab is selected by a click, and hover only shows a hint."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "navigate-on-focus",
+      "tree": "cases/a-selection-or-destination-changes-only-on-activation-never-on/navigate-on-focus",
+      "why": "Moving focus to a link navigates to its page."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "select-on-hover",
+      "tree": "cases/a-selection-or-destination-changes-only-on-activation-never-on/select-on-hover",
+      "why": "Hovering a tab selects it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "select-on-enter-and-scroll-on-focus",
+      "tree": "cases/a-selection-or-destination-changes-only-on-activation-never-on/select-on-enter-and-scroll-on-focus",
+      "why": "Enter or a click selects a tab, while focus and hover only scroll and highlight."
+    }
+  ],
+  "clause": "a-selection-or-destination-changes-only-on-activation-never-on",
+  "schema": "tenet.cases/1"
+}

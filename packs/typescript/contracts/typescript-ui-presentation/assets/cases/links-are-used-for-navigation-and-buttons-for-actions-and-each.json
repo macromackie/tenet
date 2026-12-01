@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "link-navigates-button-acts-focus-returns",
+      "tree": "cases/links-are-used-for-navigation-and-buttons-for-actions-and-each/link-navigates-button-acts-focus-returns",
+      "why": "A link goes to a page, a button deletes, and the overlay focuses its invoker when it closes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "button-navigates",
+      "tree": "cases/links-are-used-for-navigation-and-buttons-for-actions-and-each/button-navigates",
+      "why": "A button changes the page address, so it cannot be opened in a new tab."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "link-performs-action",
+      "tree": "cases/links-are-used-for-navigation-and-buttons-for-actions-and-each/link-performs-action",
+      "why": "A link with `href=\"#\"` deletes a record through its click handler."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "overlay-drops-focus",
+      "tree": "cases/links-are-used-for-navigation-and-buttons-for-actions-and-each/overlay-drops-focus",
+      "why": "The overlay closes and nothing returns focus to the button that opened it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "styled-link-and-focus-from-effect",
+      "tree": "cases/links-are-used-for-navigation-and-buttons-for-actions-and-each/styled-link-and-focus-from-effect",
+      "why": "A link styled as a button navigates, and the overlay returns focus from an effect cleanup."
+    }
+  ],
+  "clause": "links-are-used-for-navigation-and-buttons-for-actions-and-each",
+  "schema": "tenet.cases/1"
+}

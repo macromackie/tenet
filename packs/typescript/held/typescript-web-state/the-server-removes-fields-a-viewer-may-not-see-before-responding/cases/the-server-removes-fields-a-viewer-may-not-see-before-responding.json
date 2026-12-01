@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "public-shape-and-cache-clear",
+      "tree": "cases/the-server-removes-fields-a-viewer-may-not-see-before-responding/public-shape-and-cache-clear",
+      "why": "The handler sends only public fields, and sign-out clears the client cache."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sends-whole-row",
+      "tree": "cases/the-server-removes-fields-a-viewer-may-not-see-before-responding/sends-whole-row",
+      "why": "The handler sends the whole database row, including fields the page hides from the viewer."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cache-survives-sign-out",
+      "tree": "cases/the-server-removes-fields-a-viewer-may-not-see-before-responding/cache-survives-sign-out",
+      "why": "Sign-out ends the session and leaves the query cache full of the previous user's data."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "omit-by-destructuring-and-remove-queries",
+      "tree": "cases/the-server-removes-fields-a-viewer-may-not-see-before-responding/omit-by-destructuring-and-remove-queries",
+      "why": "The serializer drops private fields by destructuring, and sign-out removes every cached query."
+    }
+  ],
+  "clause": "the-server-removes-fields-a-viewer-may-not-see-before-responding",
+  "schema": "tenet.cases/1"
+}

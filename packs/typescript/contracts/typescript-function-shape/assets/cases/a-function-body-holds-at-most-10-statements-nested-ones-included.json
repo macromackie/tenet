@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "ten-statements",
+      "tree": "cases/a-function-body-holds-at-most-10-statements-nested-ones-included/ten-statements",
+      "why": "The body holds ten statements, the two inside the loop included."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "eleven-statements",
+      "tree": "cases/a-function-body-holds-at-most-10-statements-nested-ones-included/eleven-statements",
+      "why": "One more step makes eleven statements."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "eleven-without-semicolons",
+      "tree": "cases/a-function-body-holds-at-most-10-statements-nested-ones-included/eleven-without-semicolons",
+      "why": "Eleven statements written without semicolons, ended by line breaks."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "split-into-steps",
+      "tree": "cases/a-function-body-holds-at-most-10-statements-nested-ones-included/split-into-steps",
+      "why": "The same work in two functions, and a callback's statements count only for the callback."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "case-blocks-and-else-if",
+      "tree": "cases/a-function-body-holds-at-most-10-statements-nested-ones-included/case-blocks-and-else-if",
+      "why": "The body holds ten statements when the braces of each `case` body and the `if` of an `else if` are part of the statement they continue."
+    }
+  ],
+  "clause": "a-function-body-holds-at-most-10-statements-nested-ones-included",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "three-operators",
+      "tree": "cases/one-expression-holds-at-most-the-declared-maximum-of-logical/three-operators",
+      "why": "Each expression holds at most three logical operators."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "four-in-a-condition",
+      "tree": "cases/one-expression-holds-at-most-the-declared-maximum-of-logical/four-in-a-condition",
+      "why": "One condition holds four logical operators."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "four-nullish",
+      "tree": "cases/one-expression-holds-at-most-the-declared-maximum-of-logical/four-nullish",
+      "why": "One expression chains four nullish operators."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "operators-spread-over-expressions",
+      "tree": "cases/one-expression-holds-at-most-the-declared-maximum-of-logical/operators-spread-over-expressions",
+      "why": "Six logical operators are split over three expressions of two operators each."
+    }
+  ],
+  "clause": "one-expression-holds-at-most-the-declared-maximum-of-logical",
+  "schema": "tenet.cases/1"
+}

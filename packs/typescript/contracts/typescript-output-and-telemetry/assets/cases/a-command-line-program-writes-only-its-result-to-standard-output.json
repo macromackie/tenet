@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "result-out-rest-err",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/result-out-rest-err",
+      "why": "The result goes to standard output and the progress and the error go to standard error."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "progress-on-stdout",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/progress-on-stdout",
+      "why": "A progress line is printed to standard output before the result."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "error-on-stdout",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/error-on-stdout",
+      "why": "A failure message is printed to standard output."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "stderr-for-everything-else",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/stderr-for-everything-else",
+      "why": "A header, a warning and an error use `console.error`, `console.warn` and `process.stderr`, and the result alone uses `console.log`."
+    }
+  ],
+  "clause": "a-command-line-program-writes-only-its-result-to-standard-output",
+  "schema": "tenet.cases/1"
+}

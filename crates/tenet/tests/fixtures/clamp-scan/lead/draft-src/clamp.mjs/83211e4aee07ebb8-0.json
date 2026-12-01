@@ -1,0 +1,59 @@
+{
+  "model": "anthropic/claude-sonnet-5.5",
+  "turns": [
+    {
+      "calls": [
+        {
+          "arguments": {
+            "clauses": [
+              {
+                "source": "derived",
+                "from": "the doc comment on clamp()",
+                "sentence": "`clamp(value, low, high)` never returns a number below `low` when `low` is at most `high`.",
+                "prose": ""
+              },
+              {
+                "source": "derived",
+                "from": "the doc comment on clamp()",
+                "sentence": "`clamp(value, low, high)` never returns a number above `high` when `low` is at most `high`.",
+                "prose": ""
+              },
+              {
+                "source": "derived",
+                "from": "the doc comment: closed range [low, high]",
+                "sentence": "`clamp` returns `value` unchanged when `value` lies within `low` and `high`, including when it equals either bound.",
+                "prose": ""
+              },
+              {
+                "source": "derived",
+                "from": "the law that clamping is idempotent",
+                "sentence": "Clamping an already clamped result with the same bounds gives the same result.",
+                "prose": ""
+              },
+              {
+                "source": "derived",
+                "from": "the doc comment on clamp()",
+                "sentence": "`clamp` returns `low` when `value` is below `low`, and `high` when `value` is above `high`.",
+                "prose": ""
+              },
+              {
+                "source": "observed",
+                "from": "",
+                "sentence": "When `low` is greater than `high`, `clamp` returns `high`.",
+                "prose": "Math.min(high, Math.max(low, value)) gives high in this case; the docs do not cover it."
+              }
+            ],
+            "description": "clamp keeps a value inside the closed range [low, high] and leaves in-range values unchanged.",
+            "governs": [
+              "src/clamp.mjs"
+            ],
+            "kind": "function",
+            "name": "clamp-range",
+            "title": "Clamp range"
+          },
+          "tool": "submit"
+        }
+      ]
+    }
+  ]
+}

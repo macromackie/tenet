@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "upgrade-head",
+      "tree": "cases/a-migration-runner-only-upgrades-and-never-downgrades-on-its-own/upgrade-head",
+      "why": "The deploy runner upgrades to the head and does nothing else."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "downgrade-on-failure",
+      "tree": "cases/a-migration-runner-only-upgrades-and-never-downgrades-on-its-own/downgrade-on-failure",
+      "why": "When the smoke check fails, the runner downgrades one revision on its own."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sync-to-target",
+      "tree": "cases/a-migration-runner-only-upgrades-and-never-downgrades-on-its-own/sync-to-target",
+      "why": "The runner moves the database to whatever revision the deployed code expects, downgrading when that is older."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "cli-upgrade",
+      "tree": "cases/a-migration-runner-only-upgrades-and-never-downgrades-on-its-own/cli-upgrade",
+      "why": "The same runner calls the Alembic command line to upgrade, and a downgrade exists only in a test that checks the revision reverses."
+    }
+  ],
+  "clause": "a-migration-runner-only-upgrades-and-never-downgrades-on-its-own",
+  "schema": "tenet.cases/1"
+}

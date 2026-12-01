@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "map-lookup",
+      "tree": "cases/a-lookup-that-code-fills-at-run-time-is-a-map-never-an-object/map-lookup",
+      "why": "A `Map` collects users by id."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "object-index",
+      "tree": "cases/a-lookup-that-code-fills-at-run-time-is-a-map-never-an-object/object-index",
+      "why": "An object collects users through the key `user.id`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "object-counter",
+      "tree": "cases/a-lookup-that-code-fills-at-run-time-is-a-map-never-an-object/object-counter",
+      "why": "A parameter typed as a string-keyed object is filled through a key from the input."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "array-closed-set-and-literal-keys",
+      "tree": "cases/a-lookup-that-code-fills-at-run-time-is-a-map-never-an-object/array-closed-set-and-literal-keys",
+      "why": "Writes go to an array by position, to a record of a closed set, and to named fields."
+    }
+  ],
+  "clause": "a-lookup-that-code-fills-at-run-time-is-a-map-never-an-object",
+  "schema": "tenet.cases/1"
+}

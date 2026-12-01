@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "private-helper",
+      "tree": "cases/every-public-name-that-no-other-module-imports-is-made-private/private-helper",
+      "why": "The public function is imported by another module, the entry point is listed in `__all__`, and the helper nobody imports is private."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-helper",
+      "tree": "cases/every-public-name-that-no-other-module-imports-is-made-private/public-helper",
+      "why": "The function `format_cents` is public but only its own module uses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-constant",
+      "tree": "cases/every-public-name-that-no-other-module-imports-is-made-private/public-constant",
+      "why": "The constant `DEFAULT_RATE` is public but no other module imports it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "declared-exports",
+      "tree": "cases/every-public-name-that-no-other-module-imports-is-made-private/declared-exports",
+      "why": "Names that no module imports by name are listed in `__all__`, and another module reaches the rest through the module object."
+    }
+  ],
+  "clause": "every-public-name-that-no-other-module-imports-is-made-private",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-once",
+      "tree": "cases/a-pattern-string-passed-to-regex-new-of-20-or-more-characters/declared-once",
+      "why": "The long pattern is declared once in `patterns.rs`, and two files pass the constant to `Regex::new`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "same-literal-in-two-files",
+      "tree": "cases/a-pattern-string-passed-to-regex-new-of-20-or-more-characters/same-literal-in-two-files",
+      "why": "Both files build `Regex::new` from the same 24-character raw string."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "escaped-and-qualified",
+      "tree": "cases/a-pattern-string-passed-to-regex-new-of-20-or-more-characters/escaped-and-qualified",
+      "why": "The same pattern, once as a raw string and once as an escaped string behind the path `regex::Regex::new`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tests-and-short-patterns",
+      "tree": "cases/a-pattern-string-passed-to-regex-new-of-20-or-more-characters/tests-and-short-patterns",
+      "why": "The long pattern is built in one source file and again in test code only; two files share a pattern shorter than 20 characters."
+    }
+  ],
+  "clause": "a-pattern-string-passed-to-regex-new-of-20-or-more-characters",
+  "schema": "tenet.cases/1"
+}

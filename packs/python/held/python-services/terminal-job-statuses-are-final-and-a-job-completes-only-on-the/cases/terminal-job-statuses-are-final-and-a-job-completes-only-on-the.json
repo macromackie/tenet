@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "attempt-fenced-completion",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/attempt-fenced-completion",
+      "why": "A result is stored only when its attempt number is the job's current one and the job is still running."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "late-result-overwrites",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/late-result-overwrites",
+      "why": "The attempt number is accepted but not used, so a result from a timed-out attempt completes the job of the next attempt."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "failure-overwrites-success",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/failure-overwrites-success",
+      "why": "A failure report is written to any job by id, so it replaces a job that already succeeded."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lease-and-terminal-guard",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/lease-and-terminal-guard",
+      "why": "The attempt is a lease id, and the update names the statuses that are not final."
+    }
+  ],
+  "clause": "terminal-job-statuses-are-final-and-a-job-completes-only-on-the",
+  "schema": "tenet.cases/1"
+}

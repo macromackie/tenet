@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "append-only-and-dedupe",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/append-only-and-dedupe",
+      "why": "Events are only inserted, and the consumer records each event id and skips an id it has seen."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "edits-stored-event",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/edits-stored-event",
+      "why": "A correction rewrites the payload of an event that consumers may already have read."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "consumer-without-dedupe",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/consumer-without-dedupe",
+      "why": "The consumer counts every delivery and never looks at the event id, so a repeated delivery is counted twice."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "correction-as-new-event",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/correction-as-new-event",
+      "why": "A correction is a new event that points at the old one, and the consumer skips ids it has stored."
+    }
+  ],
+  "clause": "a-stored-event-is-never-edited-and-consumers-deduplicate-events",
+  "schema": "tenet.cases/1"
+}

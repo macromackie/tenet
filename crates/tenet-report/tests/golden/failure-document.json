@@ -1,0 +1,40 @@
+{
+  "changes": [],
+  "command": "check",
+  "contracts": [],
+  "failure": {
+    "code": "document",
+    "document": {
+      "column": 1,
+      "label": "did you mean `governs`?",
+      "line": 4,
+      "path": "packages/api/.contracts/api-timeouts/CONTRACT.md"
+    },
+    "help": "Fix the file, then run the command again.",
+    "message": "Unknown key `govern` in the frontmatter."
+  },
+  "next": [],
+  "notices": [],
+  "pieces": [],
+  "project": {
+    "contracts": 9,
+    "name": "my-app",
+    "packs": [
+      "typescript"
+    ],
+    "root": "/work/my-app"
+  },
+  "questions": [],
+  "schema": "tenet.report/1",
+  "summary": {
+    "by_reading": 0,
+    "by_script": 0,
+    "cached": 0,
+    "cost_usd": 0.0,
+    "duration_ms": 0,
+    "holds": 0,
+    "questions": 0,
+    "unverified": 0,
+    "violated": 0
+  }
+}

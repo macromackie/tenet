@@ -1,0 +1,23 @@
+  pieces visited   3
+  clauses passed  14
+  candidates       4
+  bugs confirmed   2
+  fixes kept       1
+  spent           $1.84 of $2.00
+
+violated  refunds: A refund never exceeds its charge.
+    ╭─[packages/billing/src/refunds/refund.ts:41:17]
+ 41 │   const cents = Math.ceil(amount);
+    │                 ─────────────────  rounds up, so a refund can exceed its charge
+    ╰─
+  observed  refund(1000.5) returned 1001, expected at most 1000
+  source    stated by @macromackie on 2026-11-30
+  found by  script checks/refund-cap.test.mjs
+  fix       round down                       tenet fix refunds
+
+  created  packages/importer/.contracts/importer/CONTRACT.md   drafted 5 clauses
+  updated  packages/billing/src/refunds/refund.ts              fix kept: round down
+
+17 clauses: 16 hold, 1 violated   65% by script   $1.84   6m 52s
+
+  1 bug is confirmed and not fixed yet.   Next: tenet fix refunds

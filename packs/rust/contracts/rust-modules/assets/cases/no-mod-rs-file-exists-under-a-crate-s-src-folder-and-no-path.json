@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-module-files",
+      "tree": "cases/no-mod-rs-file-exists-under-a-crate-s-src-folder-and-no-path/named-module-files",
+      "why": "`billing.rs` sits beside the `billing/` folder that holds its child."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mod-rs-file",
+      "tree": "cases/no-mod-rs-file-exists-under-a-crate-s-src-folder-and-no-path/mod-rs-file",
+      "why": "The billing module lives in `src/billing/mod.rs`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "path-attribute",
+      "tree": "cases/no-mod-rs-file-exists-under-a-crate-s-src-folder-and-no-path/path-attribute",
+      "why": "A `cfg_attr` sets the file of a module with `path`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "test-support-and-text",
+      "tree": "cases/no-mod-rs-file-exists-under-a-crate-s-src-folder-and-no-path/test-support-and-text",
+      "why": "The same modules, plus `tests/common/mod.rs` outside `src`; `path` and `mod.rs` appear only in other attributes and text."
+    }
+  ],
+  "clause": "no-mod-rs-file-exists-under-a-crate-s-src-folder-and-no-path",
+  "schema": "tenet.cases/1"
+}

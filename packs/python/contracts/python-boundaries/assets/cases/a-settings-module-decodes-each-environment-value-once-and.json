@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-typed-object",
+      "tree": "cases/a-settings-module-decodes-each-environment-value-once-and/one-typed-object",
+      "why": "The settings module decodes every value once into a model and the server receives that model."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "decode-per-call",
+      "tree": "cases/a-settings-module-decodes-each-environment-value-once-and/decode-per-call",
+      "why": "The settings module has no settings object; each consumer calls a function that decodes the value again."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-dict",
+      "tree": "cases/a-settings-module-decodes-each-environment-value-once-and/raw-dict",
+      "why": "The settings module returns raw strings in a dict and each consumer converts them again."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "mapping-in",
+      "tree": "cases/a-settings-module-decodes-each-environment-value-once-and/mapping-in",
+      "why": "The model decodes a mapping that the entry point passes in, once, and the server receives the result."
+    }
+  ],
+  "clause": "a-settings-module-decodes-each-environment-value-once-and",
+  "schema": "tenet.cases/1"
+}

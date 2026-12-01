@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "static-args",
+      "tree": "cases/stories-render-from-fixed-synthetic-data-without-application/static-args",
+      "why": "The story passes a fixed list of orders as its only data."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "app-providers-and-client",
+      "tree": "cases/stories-render-from-fixed-synthetic-data-without-application/app-providers-and-client",
+      "why": "The story wraps the component in the application's providers and reads orders from the live API client."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "credential-in-story",
+      "tree": "cases/stories-render-from-fixed-synthetic-data-without-application/credential-in-story",
+      "why": "The story calls a live service with a token read from the environment."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "layout-decorator-and-generated-data",
+      "tree": "cases/stories-render-from-fixed-synthetic-data-without-application/layout-decorator-and-generated-data",
+      "why": "The story's decorator only sets a width, and its data comes from a pure function with fixed inputs."
+    }
+  ],
+  "clause": "stories-render-from-fixed-synthetic-data-without-application",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "present-tense",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/present-tense",
+      "why": "The comment describes the code as it is."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "used-to",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/used-to",
+      "why": "The comment tells what the threshold used to be and when it changed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "history-in-doc",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/history-in-doc",
+      "why": "The doc comment says the function was rewritten and what it replaced."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "present-tense-in-doc",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/present-tense-in-doc",
+      "why": "The same present-tense reason, placed in the doc comment."
+    }
+  ],
+  "clause": "a-comment-never-narrates-change-history-such-as-what-the-code",
+  "schema": "tenet.cases/1"
+}

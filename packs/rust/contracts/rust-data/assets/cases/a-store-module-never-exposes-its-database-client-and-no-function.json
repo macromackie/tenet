@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "private-pool-typed-functions",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/private-pool-typed-functions",
+      "why": "The pool is a private field, and each public function runs its own statement."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pool-getter",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/pool-getter",
+      "why": "A public method hands out the pool, so any caller can run any query."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "caller-supplied-sql",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/caller-supplied-sql",
+      "why": "A public function runs whatever statement text its caller passes."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tuple-struct-and-fixed-health-check",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/tuple-struct-and-fixed-health-check",
+      "why": "The pool sits in a private tuple field, and every public function runs a statement fixed inside the module."
+    }
+  ],
+  "clause": "a-store-module-never-exposes-its-database-client-and-no-function",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "guard-clauses",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/guard-clauses",
+      "why": "Each branch that leaves is followed by the rest of the code, with no `else`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "else-after-return",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/else-after-return",
+      "why": "An `else` block follows a branch that ends in `return`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "else-after-continue-and-throw",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/else-after-continue-and-throw",
+      "why": "An `else if` follows a `continue` branch and an `else` follows a `throw` branch."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "branches-that-do-not-leave",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/branches-that-do-not-leave",
+      "why": "Each `else` follows a branch that does not end in an exit, even where a `return` appears inside it."
+    }
+  ],
+  "clause": "an-else-never-follows-a-branch-whose-last-statement-is-return",
+  "schema": "tenet.cases/1"
+}

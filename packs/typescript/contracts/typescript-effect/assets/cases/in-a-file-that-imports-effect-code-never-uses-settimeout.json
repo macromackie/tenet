@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "effect-scheduling",
+      "tree": "cases/in-a-file-that-imports-effect-code-never-uses-settimeout/effect-scheduling",
+      "why": "Waiting, repeating and combining use `Effect.sleep`, `Schedule` and `Effect.all`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "timer",
+      "tree": "cases/in-a-file-that-imports-effect-code-never-uses-settimeout/timer",
+      "why": "A `setTimeout` and a `setInterval` run beside Effect."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "new-promise",
+      "tree": "cases/in-a-file-that-imports-effect-code-never-uses-settimeout/new-promise",
+      "why": "A `new Promise` wraps a callback outside Effect."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "promise-all",
+      "tree": "cases/in-a-file-that-imports-effect-code-never-uses-settimeout/promise-all",
+      "why": "`Promise.all` and `Promise.race` combine tasks outside Effect."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "allowed-lookalikes",
+      "tree": "cases/in-a-file-that-imports-effect-code-never-uses-settimeout/allowed-lookalikes",
+      "why": "`Promise.resolve`, a method named `race`, and a file that does not import `effect` break nothing."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "file-without-effect",
+      "tree": "cases/in-a-file-that-imports-effect-code-never-uses-settimeout/file-without-effect",
+      "why": "A file that does not import `effect` is not governed, so it may use `setTimeout`."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-code-never-uses-settimeout",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "raises-on-failed-shard",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/raises-on-failed-shard",
+      "why": "A shard that reports an error stops the sum with an exception instead of counting as zero."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "failed-shard-skipped",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/failed-shard-skipped",
+      "why": "A shard with an error is skipped, so the total is reported as complete although part of it is missing."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "timeout-gives-empty-list",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/timeout-gives-empty-list",
+      "why": "A timed-out lookup returns an empty list, which tells the caller the customer has no invoices."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "collects-then-raises",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/collects-then-raises",
+      "why": "The same refusal to report a partial total, written with an accumulator and a check after the loop."
+    }
+  ],
+  "clause": "code-never-turns-an-error-or-incomplete-coverage-into-a-zero",
+  "schema": "tenet.cases/1"
+}

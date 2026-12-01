@@ -1,0 +1,9 @@
+holds  api-timeouts: Retries stop after three attempts.
+  source    stated by @macromackie on 2026-11-30
+  checked   by script
+
+  updated  packages/api/.contracts/api-timeouts/CONTRACT.md                      added the clause
+  created  packages/api/.contracts/api-timeouts/assets/checks/retries.test.mjs   check for the clause
+  updated  packages/api/.contracts/api-timeouts/assets/receipt.json              the keeper passed its exam
+
+1 clause: 1 holds   100% by script   $0.09   18.4s

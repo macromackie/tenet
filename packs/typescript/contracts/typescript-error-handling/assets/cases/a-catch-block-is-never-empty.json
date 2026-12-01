@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "recorded-and-rethrown",
+      "tree": "cases/a-catch-block-is-never-empty/recorded-and-rethrown",
+      "why": "The catch block wraps and rethrows the error."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "empty-block",
+      "tree": "cases/a-catch-block-is-never-empty/empty-block",
+      "why": "The catch block is empty."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "comment-only-block",
+      "tree": "cases/a-catch-block-is-never-empty/comment-only-block",
+      "why": "The catch block holds only a comment."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "fallback-and-method-named-catch",
+      "tree": "cases/a-catch-block-is-never-empty/fallback-and-method-named-catch",
+      "why": "The catch block returns a fallback, and an empty method merely shares the name."
+    }
+  ],
+  "clause": "a-catch-block-is-never-empty",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "union-of-models",
+      "tree": "cases/a-result-type-is-a-union-of-distinct-models-or-an-enum-when/union-of-models",
+      "why": "The lookup result is a union of a success model and a failure model, each with only the fields that belong to it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ok-flag-and-optionals",
+      "tree": "cases/a-result-type-is-a-union-of-distinct-models-or-an-enum-when/ok-flag-and-optionals",
+      "why": "One model carries `ok`, an optional price and an optional error, so it can say both or neither."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "state-booleans",
+      "tree": "cases/a-result-type-is-a-union-of-distinct-models-or-an-enum-when/state-booleans",
+      "why": "Two booleans and an optional count describe an import, so \"finished and failed\" or \"skipped with rows\" can be built."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tagged-union",
+      "tree": "cases/a-result-type-is-a-union-of-distinct-models-or-an-enum-when/tagged-union",
+      "why": "The same outcomes as a discriminated union of dataclasses, with a literal tag instead of a shared base model."
+    }
+  ],
+  "clause": "a-result-type-is-a-union-of-distinct-models-or-an-enum-when",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "plain-assert",
+      "tree": "cases/tests-assert-with-plain-assert-and-pytest-raises-never-with/plain-assert",
+      "why": "The tests use `assert` and `pytest.raises`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "testcase-class",
+      "tree": "cases/tests-assert-with-plain-assert-and-pytest-raises-never-with/testcase-class",
+      "why": "The tests subclass `unittest.TestCase` and use its assertion methods."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imported-testcase",
+      "tree": "cases/tests-assert-with-plain-assert-and-pytest-raises-never-with/imported-testcase",
+      "why": "A class subclasses `TestCase` imported by name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "test-class-and-own-asserts",
+      "tree": "cases/tests-assert-with-plain-assert-and-pytest-raises-never-with/test-class-and-own-asserts",
+      "why": "The same checks grouped in a plain class, with a production method named `assert_valid` that is not a `TestCase` method."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "snake-case-helper",
+      "tree": "cases/tests-assert-with-plain-assert-and-pytest-raises-never-with/snake-case-helper",
+      "why": "A test helper class names its own check `assert_clean`, which is no `TestCase` method."
+    }
+  ],
+  "clause": "tests-assert-with-plain-assert-and-pytest-raises-never-with",
+  "schema": "tenet.cases/1"
+}

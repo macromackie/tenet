@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "unknown-narrowed",
+      "tree": "cases/code-never-writes-the-any-type/unknown-narrowed",
+      "why": "The input is unknown and narrowed with typeof."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "any-parameter",
+      "tree": "cases/code-never-writes-the-any-type/any-parameter",
+      "why": "The parameter is typed any, so value.port is never checked."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "any-in-array-assertion",
+      "tree": "cases/code-never-writes-the-any-type/any-in-array-assertion",
+      "why": "The parsed rows are typed any[] by an assertion."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "any-as-a-word",
+      "tree": "cases/code-never-writes-the-any-type/any-as-a-word",
+      "why": "The word any appears only as a property name, in a string and in a comment."
+    }
+  ],
+  "clause": "code-never-writes-the-any-type",
+  "schema": "tenet.cases/1"
+}

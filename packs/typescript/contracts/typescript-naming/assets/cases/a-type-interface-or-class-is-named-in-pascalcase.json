@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "pascal-case-types",
+      "tree": "cases/a-type-interface-or-class-is-named-in-pascalcase/pascal-case-types",
+      "why": "Every type name is PascalCase."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "snake-case-type",
+      "tree": "cases/a-type-interface-or-class-is-named-in-pascalcase/snake-case-type",
+      "why": "A type alias is named in snake case."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lower-case-class",
+      "tree": "cases/a-type-interface-or-class-is-named-in-pascalcase/lower-case-class",
+      "why": "A class and a generic interface start with a lower-case letter."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-that-look-like-declarations",
+      "tree": "cases/a-type-interface-or-class-is-named-in-pascalcase/words-that-look-like-declarations",
+      "why": "type, class and interface appear as a property, in imports, in text and in a class expression."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "anonymous-class-expressions",
+      "tree": "cases/a-type-interface-or-class-is-named-in-pascalcase/anonymous-class-expressions",
+      "why": "A class expression without a name is not a type name, and `extends` and `implements` are keywords."
+    }
+  ],
+  "clause": "a-type-interface-or-class-is-named-in-pascalcase",
+  "schema": "tenet.cases/1"
+}

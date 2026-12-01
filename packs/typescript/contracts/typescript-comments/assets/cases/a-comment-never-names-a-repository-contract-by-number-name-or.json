@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reason-stated",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/reason-stated",
+      "why": "A comment gives the real reason for the rounding."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "contract-path",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/contract-path",
+      "why": "A comment cites a contract file by its path as the reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "contract-name",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/contract-name",
+      "why": "A comment names a contract by its folder name as the reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "review-tool",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/review-tool",
+      "why": "A comment gives a review tool as the reason for the guard."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "contract-word-in-prose",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/contract-word-in-prose",
+      "why": "A comment uses the word contract for a function's promise, and the contract name appears only in code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-word-contract",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/one-word-contract",
+      "why": "A comment gives the one-word contract `rounding` as the reason, next to the word contract."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "one-word-name-as-word",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/one-word-name-as-word",
+      "why": "The one-word contract name `rounding` is a plain word in a comment, and a test cites the clause it proves."
+    }
+  ],
+  "clause": "a-comment-never-names-a-repository-contract-by-number-name-or",
+  "schema": "tenet.cases/1"
+}

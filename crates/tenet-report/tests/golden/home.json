@@ -1,0 +1,70 @@
+{
+  "changes": [],
+  "command": "home",
+  "contracts": [],
+  "next": [
+    {
+      "command": "tenet review",
+      "why": "3 questions need you."
+    }
+  ],
+  "notices": [],
+  "pieces": [
+    {
+      "holds": 10,
+      "kind": "function",
+      "path": "packages/billing/",
+      "split": [],
+      "unverified": 0,
+      "violated": 0
+    },
+    {
+      "holds": 5,
+      "kind": "boundary",
+      "path": "packages/api/",
+      "split": [],
+      "unverified": 0,
+      "violated": 2
+    },
+    {
+      "holds": 1,
+      "kind": "mixed",
+      "path": "packages/importer/",
+      "split": [
+        {
+          "kind": "function",
+          "path": "packages/importer/parse/"
+        },
+        {
+          "kind": "machine",
+          "path": "packages/importer/jobs/"
+        }
+      ],
+      "unverified": 4,
+      "violated": 0
+    }
+  ],
+  "project": {
+    "contracts": 38,
+    "name": "my-app",
+    "packs": [
+      "typescript"
+    ],
+    "root": "/work/my-app"
+  },
+  "questions": [],
+  "schema": "tenet.report/1",
+  "summary": {
+    "by_reading": 0,
+    "by_script": 0,
+    "cached": 0,
+    "catch_rate": 0.81,
+    "cost_usd": 0.0,
+    "duration_ms": 0,
+    "holds": 0,
+    "questions": 3,
+    "script_share": 0.74,
+    "unverified": 0,
+    "violated": 0
+  }
+}

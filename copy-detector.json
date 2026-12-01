@@ -29,6 +29,10 @@
       "reason": "These frozen repository projects are test inputs, rather than imported test implementations."
     },
     {
+      "pattern": "packs/**",
+      "reason": "Each pack ships whole, so its lib repeats helpers another pack has, and its exam cases plant copies on purpose. Each pack's tests check them."
+    },
+    {
       "pattern": "**/.checks/**",
       "reason": "The committed provenance lock verifies these unchanged released checker dependencies."
     },
@@ -39,6 +43,10 @@
     {
       "pattern": "**/.contracts/**",
       "reason": "The installer locks these released third-party contract assets."
+    },
+    {
+      "pattern": "**/.config/lint/**",
+      "reason": "The lint tools moved out of the old contract folders are checked as they were there."
     },
     {
       "pattern": "**/__pycache__/**",

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-disabled-code",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/no-disabled-code",
+      "why": "The comment explains the code and there is no disabled code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "disabled-statement",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/disabled-statement",
+      "why": "A comment holds a disabled assignment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "earlier-implementation",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/earlier-implementation",
+      "why": "A comment block keeps the earlier loop implementation."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "code-named-in-prose",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/code-named-in-prose",
+      "why": "The same sum has comments that name code in backticks as prose and a doctest-style example in the docstring, none of it disabled code."
+    }
+  ],
+  "clause": "committed-code-never-contains-commented-out-code-such-as-a",
+  "schema": "tenet.cases/1"
+}

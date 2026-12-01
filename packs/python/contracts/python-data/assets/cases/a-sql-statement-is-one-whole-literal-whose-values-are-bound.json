@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "bound-parameters",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/bound-parameters",
+      "why": "Each statement is one literal with `%s` markers and the values travel in the parameter tuple."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "f-string-statement",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/f-string-statement",
+      "why": "The order id is placed into the statement with an f-string."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "percent-and-concatenation",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/percent-and-concatenation",
+      "why": "One statement is formatted with `%` and another is joined with `+` before it runs."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parenthesized-format",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/parenthesized-format",
+      "why": "Adjacent literals in parentheses are filled with `.format`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-parameters-and-like",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/named-parameters-and-like",
+      "why": "Named parameters, a `LIKE` pattern bound as a value and an f-string that is a log line, not a statement."
+    }
+  ],
+  "clause": "a-sql-statement-is-one-whole-literal-whose-values-are-bound",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "is-none-fallback",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/is-none-fallback",
+      "why": "The fallback applies only when limit is None, so an explicit 0 is kept."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "or-replaces-zero",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/or-replaces-zero",
+      "why": "The or fallback turns an explicit limit of 0 into 100."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "or-replaces-empty-list",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/or-replaces-empty-list",
+      "why": "The or fallback replaces an empty list of tags that the caller passed on purpose."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "get-or-default",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/get-or-default",
+      "why": "The settings value 0 is lost because the or fallback follows dict.get."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "match-on-none",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/match-on-none",
+      "why": "The same page uses match to apply the fallback only for None."
+    }
+  ],
+  "clause": "a-fallback-is-used-only-when-an-input-is-absent-so-zero-false",
+  "schema": "tenet.cases/1"
+}

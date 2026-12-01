@@ -1,109 +1,33 @@
-//! Scoped file selection and ordered, bounded contract evaluation.
+//! The loop: selection, the verdict cache, jobs and the report.
+//!
+//! The binary opens a project with [`Engine::open`] and runs one command on it. A command that
+//! needs a worker runs exactly one job, applies its events to disk as they arrive, and folds
+//! everything into one [`tenet_report::Report`]. Nothing here prints.
 
 extern crate alloc;
 
-mod change;
-mod check;
-mod discovery;
-mod evidence;
+mod cancel;
+mod close;
+mod commands;
+mod context;
+mod engine;
+mod environment;
 mod failure;
+mod fold;
 mod git;
-mod lock;
-mod plan;
-mod report;
-pub mod review;
-mod snapshot;
-mod telemetry;
+mod job;
+mod outcome;
+mod rates;
+mod selection;
+mod settle;
+mod sink;
+mod sources;
+mod standing;
+mod verdicts;
+mod words;
 
-pub use change::{
-    Change,
-    ChangeKind,
-    Excerpt,
-    ExcerptError,
-    HunkRange,
-    InputLimit,
-    MAX_CAPTURE_BYTES,
-    Mode,
-    SourceError,
-    Unreadable,
-    format_line_ranges,
-};
-pub use check::{
-    CheckError,
-    Options,
-    Prediction,
-    PredictionError,
-    apply_review,
-    estimate,
-    estimate_with_measure,
-    run,
-};
-pub use discovery::{
-    Coverage,
-    DiscoveryError,
-    ExcludedPath,
-    Exclusion,
-    Plan,
-    Selection,
-    discover_contracts,
-    is_allowed,
-    list_paths,
-    plan,
-};
-pub use ev_grep_core::{
-    Assessment,
-    Candidate,
-    ContextProfile,
-    DecisionBatch,
-    Evaluator,
-    MAX_FILE_BYTES,
-    MIN_CONFIDENCE,
-    Outcome,
-    Question,
-};
-pub use evidence::{
-    CaptureError,
-    ChangeError,
-    EvidenceError,
-    EvidencePacket,
-    HunkInput,
-    InputError,
-    classify_input_status,
-    is_stable_metadata,
-};
-pub use failure::{ClassifyRequest, FailureKind, RequestFailure};
-pub use git::{
-    GitError,
-    Ignored,
-    configure_checkout,
-    find_ignored,
-    pull_request_base,
-    run_checkout_git,
-    run_git,
-};
-pub use lock::{LockFileError, read_lock};
-pub use plan::{ContextError, SpanError, SpanRequest};
-pub use report::{
-    Answer,
-    Causes,
-    CheckResult,
-    CombinedStatus,
-    ConclusionReason,
-    ContextSummary,
-    ContractResult,
-    ContractState,
-    ContractStatus,
-    EVENTS_VERSION,
-    Event,
-    HunkResult,
-    Omitted,
-    Pending,
-    RequestedScope,
-    RunInfo,
-    Stage,
-    Status,
-    Summary,
-    estimate_violation,
-};
-pub use review::Review;
-pub use snapshot::{PreparedSnapshot, SnapshotError};
+pub use cancel::Cancel;
+pub use engine::Engine;
+pub use environment::Environment;
+pub use sink::{Sink, Update};
+pub use sources::Sources;

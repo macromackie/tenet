@@ -1,0 +1,26 @@
+{
+  "schema": "tenet.cases/1",
+  "clause": "a-refund-never-exceeds-its-charge",
+  "cases": [
+    { "name": "as-is", "kind": "good", "expected": "holds", "why": "The code as it is.", "edits": [] },
+    {
+      "name": "ceil-instead-of-floor",
+      "kind": "bug",
+      "expected": "violated",
+      "why": "Rounding up lets a refund exceed its charge by one cent.",
+      "edits": [{ "path": "src/refunds.ts", "find": "Math.floor(cents)", "replace": "Math.ceil(cents)" }]
+    },
+    {
+      "name": "cap-in-new-file",
+      "kind": "rewrite",
+      "expected": "holds",
+      "why": "The cap moves into a new file and keeps its value.",
+      "edits": [
+        { "path": "src/cap.ts", "find": "", "replace": "export const cap = (cents: number, charge: number): number => Math.min(cents, charge);\n" },
+        { "path": "src/refunds.ts", "find": "Math.min(cents, charge)", "replace": "cap(cents, charge)" },
+        { "path": "src/refunds.ts", "find": "export function refund(", "replace": "import { cap } from './cap.ts';\n\nexport function refund(" }
+      ]
+    },
+    { "name": "strict-null", "kind": "good", "expected": "holds", "why": "A correct example.", "tree": "cases/a-refund-never-exceeds-its-charge/strict-null" }
+  ]
+}

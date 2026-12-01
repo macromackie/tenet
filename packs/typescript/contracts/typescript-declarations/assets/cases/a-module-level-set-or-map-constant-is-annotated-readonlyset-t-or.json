@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "readonly-collections",
+      "tree": "cases/a-module-level-set-or-map-constant-is-annotated-readonlyset-t-or/readonly-collections",
+      "why": "Module-level collections are annotated `ReadonlySet` and `ReadonlyMap`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unannotated-set",
+      "tree": "cases/a-module-level-set-or-map-constant-is-annotated-readonlyset-t-or/unannotated-set",
+      "why": "A module-level `Set` has no type annotation."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mutable-map-type",
+      "tree": "cases/a-module-level-set-or-map-constant-is-annotated-readonlyset-t-or/mutable-map-type",
+      "why": "A module-level `Map` is annotated as a mutable `Map`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "object-freeze",
+      "tree": "cases/a-module-level-set-or-map-constant-is-annotated-readonlyset-t-or/object-freeze",
+      "why": "A literal is wrapped in `Object.freeze`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "local-and-argument",
+      "tree": "cases/a-module-level-set-or-map-constant-is-annotated-readonlyset-t-or/local-and-argument",
+      "why": "A `Set` inside a function, a `Set` passed as an argument and `Object.freeze` of a variable are not module-level collections or frozen literals."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tests-and-scripts",
+      "tree": "cases/a-module-level-set-or-map-constant-is-annotated-readonlyset-t-or/tests-and-scripts",
+      "why": "A test builds a `Map` fixture and a script fills a `Set` at its top level, and both are left out."
+    }
+  ],
+  "clause": "a-module-level-set-or-map-constant-is-annotated-readonlyset-t-or",
+  "schema": "tenet.cases/1"
+}

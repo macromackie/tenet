@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "allowlist-inline",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/allowlist-inline",
+      "why": "Only three image types are served inline, and every response carries `nosniff`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "always-inline",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/always-inline",
+      "why": "Every type is served inline, so an uploaded page runs on the site's origin."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-nosniff",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/no-nosniff",
+      "why": "Other formats are downloads, but the response has no `nosniff` header."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "denylist",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/denylist",
+      "why": "Only one type is blocked, so SVG and other active formats are still served inline."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "switch-and-shared-headers",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/switch-and-shared-headers",
+      "why": "A switch lists the passive types, and one function adds `nosniff` to every response."
+    }
+  ],
+  "clause": "code-serves-user-content-inline-only-for-an-allowlist-of-passive",
+  "schema": "tenet.cases/1"
+}

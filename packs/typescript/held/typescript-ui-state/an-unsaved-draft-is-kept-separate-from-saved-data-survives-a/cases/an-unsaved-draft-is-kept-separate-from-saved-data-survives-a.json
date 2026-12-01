@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "clear-after-await",
+      "tree": "cases/an-unsaved-draft-is-kept-separate-from-saved-data-survives-a/clear-after-await",
+      "why": "The draft is kept apart from the saved title and cleared only after the save call resolves."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cleared-before-save",
+      "tree": "cases/an-unsaved-draft-is-kept-separate-from-saved-data-survives-a/cleared-before-save",
+      "why": "The draft is cleared before the save call, so a failed save loses what the user typed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shown-saved-early",
+      "tree": "cases/an-unsaved-draft-is-kept-separate-from-saved-data-survives-a/shown-saved-early",
+      "why": "The typed text overwrites the local saved title and shows Saved before the save call finishes."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "promise-chain-and-field-draft",
+      "tree": "cases/an-unsaved-draft-is-kept-separate-from-saved-data-survives-a/promise-chain-and-field-draft",
+      "why": "A promise chain clears the draft only in the success handler, and a failed save leaves it in place."
+    }
+  ],
+  "clause": "an-unsaved-draft-is-kept-separate-from-saved-data-survives-a",
+  "schema": "tenet.cases/1"
+}

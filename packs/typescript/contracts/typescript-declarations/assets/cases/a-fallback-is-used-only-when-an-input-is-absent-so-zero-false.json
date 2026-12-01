@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "nullish-fallback",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/nullish-fallback",
+      "why": "Each option falls back only when it is undefined, so a caller's `0` and `false` stay."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "or-fallback-on-number",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/or-fallback-on-number",
+      "why": "The fallback `||` replaces a `retries` of `0` that the caller passed on purpose."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "truthiness-guard",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/truthiness-guard",
+      "why": "A truthiness test replaces a `false` and an empty label that the caller passed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "explicit-undefined",
+      "tree": "cases/a-fallback-is-used-only-when-an-input-is-absent-so-zero-false/explicit-undefined",
+      "why": "The fallback is chosen with an explicit `undefined` test, and `||` only joins two conditions."
+    }
+  ],
+  "clause": "a-fallback-is-used-only-when-an-input-is-absent-so-zero-false",
+  "schema": "tenet.cases/1"
+}

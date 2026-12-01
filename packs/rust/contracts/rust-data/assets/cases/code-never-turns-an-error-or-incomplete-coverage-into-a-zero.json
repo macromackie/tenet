@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "errors-propagate",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/errors-propagate",
+      "why": "A failed read is returned to the caller, and a total is returned only when every shard answered."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unwrap-or-zero",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/unwrap-or-zero",
+      "why": "A failed balance read becomes a balance of zero."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "partial-sum",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/partial-sum",
+      "why": "Shards that fail are dropped, so the sum of the rest is returned as the total."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "explicit-match",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/explicit-match",
+      "why": "The same behavior with explicit matches: errors are returned, and a missing map key means zero."
+    }
+  ],
+  "clause": "code-never-turns-an-error-or-incomplete-coverage-into-a-zero",
+  "schema": "tenet.cases/1"
+}

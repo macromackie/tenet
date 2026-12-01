@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "controlled-table",
+      "tree": "cases/a-data-table-receives-rows-already-filtered-ordered-and-windowed/controlled-table",
+      "why": "The table renders the rows it is given and reports sort and page changes through callbacks."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sorts-itself",
+      "tree": "cases/a-data-table-receives-rows-already-filtered-ordered-and-windowed/sorts-itself",
+      "why": "The table keeps its own sort state and sorts the rows it receives."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pages-itself",
+      "tree": "cases/a-data-table-receives-rows-already-filtered-ordered-and-windowed/pages-itself",
+      "why": "The table keeps its own page number and slices the rows it receives."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "single-view-value",
+      "tree": "cases/a-data-table-receives-rows-already-filtered-ordered-and-windowed/single-view-value",
+      "why": "Sort and page arrive as one controlled view value with one change callback, and the rows render as given."
+    }
+  ],
+  "clause": "a-data-table-receives-rows-already-filtered-ordered-and-windowed",
+  "schema": "tenet.cases/1"
+}

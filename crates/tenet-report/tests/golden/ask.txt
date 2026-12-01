@@ -1,0 +1,7 @@
+refunds
+
+  No. A charge of 10.005 would refund 10.01, which breaks
+  "A refund never exceeds its charge."
+  @macromackie stated that clause on 2026-11-30, so only a person can change it.
+
+  What would hold: round down, or cap the refund at the charge.

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "post-with-origin",
+      "tree": "cases/a-login-logout-or-session-request-is-accepted-only-as-post-with/post-with-origin",
+      "why": "Login and logout are `POST` routes behind a dependency that compares the whole `Origin` with the app's origin."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "get-logout",
+      "tree": "cases/a-login-logout-or-session-request-is-accepted-only-as-post-with/get-logout",
+      "why": "Logout is a `GET` route, so any page can sign a user out with an image tag."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "prefix-origin",
+      "tree": "cases/a-login-logout-or-session-request-is-accepted-only-as-post-with/prefix-origin",
+      "why": "The origin check accepts any origin that starts with the app's, such as `https://app.example.com.evil.test`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "router-level-guard",
+      "tree": "cases/a-login-logout-or-session-request-is-accepted-only-as-post-with/router-level-guard",
+      "why": "The same rule, set once on a router that holds only the session routes, each declared with `api_route(methods=[\"POST\"])`."
+    }
+  ],
+  "clause": "a-login-logout-or-session-request-is-accepted-only-as-post-with",
+  "schema": "tenet.cases/1"
+}

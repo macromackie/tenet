@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "retry-transient-only",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/retry-transient-only",
+      "why": "Only a timeout, a rate limit and a server error are retried, and any other failure ends the request."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "retry-until-liked",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/retry-until-liked",
+      "why": "The request is sent again whenever the answer does not look right, until it does."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "switch-model-on-answer",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/switch-model-on-answer",
+      "why": "When the answer fails a check, the request moves to a larger model to get a different answer."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "transient-set-and-fail-on-bad-answer",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/transient-set-and-fail-on-bad-answer",
+      "why": "A set of transient status codes decides the retries, and an answer that fails its check ends the request."
+    }
+  ],
+  "clause": "code-retries-only-transient-model-failures-and-never-retries",
+  "schema": "tenet.cases/1"
+}

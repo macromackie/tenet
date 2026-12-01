@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "url-state-resets-cursor",
+      "tree": "cases/shareable-view-state-such-as-filters-sort-and-cursor-lives-in/url-state-resets-cursor",
+      "why": "The filter lives in the URL search value, and changing it clears the cursor."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "filter-in-component-state",
+      "tree": "cases/shareable-view-state-such-as-filters-sort-and-cursor-lives-in/filter-in-component-state",
+      "why": "The filter is held in useState, so a reload or a shared link loses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cursor-kept",
+      "tree": "cases/shareable-view-state-such-as-filters-sort-and-cursor-lives-in/cursor-kept",
+      "why": "Changing the filter keeps the old cursor, which points into the previous list."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "one-change-function",
+      "tree": "cases/shareable-view-state-such-as-filters-sort-and-cursor-lives-in/one-change-function",
+      "why": "One change function drops the cursor unless the patch sets it, for both the sort and the next page."
+    }
+  ],
+  "clause": "shareable-view-state-such-as-filters-sort-and-cursor-lives-in",
+  "schema": "tenet.cases/1"
+}

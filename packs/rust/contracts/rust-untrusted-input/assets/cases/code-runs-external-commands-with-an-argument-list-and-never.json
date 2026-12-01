@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "argument-lists",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-never/argument-lists",
+      "why": "Each command is a program with a list of arguments; a shell runs only a script file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sh-c-format",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-never/sh-c-format",
+      "why": "The command line is formatted into one string and run with `sh -c`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bound-bash-lc",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-never/bound-bash-lc",
+      "why": "The command is built in a variable and `bash` is told to read a command string with `-lc`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "docker-exec-sh",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-never/docker-exec-sh",
+      "why": "The program is `docker`, but its arguments start `sh -c` inside the container."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "similar-flags-and-words",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-never/similar-flags-and-words",
+      "why": "Programs get argument lists; `-c` goes to `git`, and `sh -c` appears only in a comment and a message."
+    }
+  ],
+  "clause": "code-runs-external-commands-with-an-argument-list-and-never",
+  "schema": "tenet.cases/1"
+}

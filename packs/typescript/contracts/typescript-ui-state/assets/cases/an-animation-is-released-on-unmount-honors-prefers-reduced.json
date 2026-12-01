@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "cleanup-motion-and-visibility",
+      "tree": "cases/an-animation-is-released-on-unmount-honors-prefers-reduced/cleanup-motion-and-visibility",
+      "why": "The effect skips motion for reduced-motion users, stops while off screen and releases both on unmount."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "never-cancelled",
+      "tree": "cases/an-animation-is-released-on-unmount-honors-prefers-reduced/never-cancelled",
+      "why": "The frame loop is never cancelled, so it keeps running after unmount."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ignores-reduced-motion",
+      "tree": "cases/an-animation-is-released-on-unmount-honors-prefers-reduced/ignores-reduced-motion",
+      "why": "The loop is released on unmount and paused off screen, but it never asks about reduced motion."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "runs-off-screen",
+      "tree": "cases/an-animation-is-released-on-unmount-honors-prefers-reduced/runs-off-screen",
+      "why": "The loop is released on unmount and respects reduced motion, but it keeps running while the element is off screen."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "web-animations-api",
+      "tree": "cases/an-animation-is-released-on-unmount-honors-prefers-reduced/web-animations-api",
+      "why": "A Web Animations animation is cancelled on unmount, skipped for reduced motion and paused by the observer."
+    }
+  ],
+  "clause": "an-animation-is-released-on-unmount-honors-prefers-reduced",
+  "schema": "tenet.cases/1"
+}

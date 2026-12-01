@@ -1,0 +1,2 @@
+{"event": "progress", "text": "testing the sandbox"}
+{"event": "done", "ok": false, "cost_usd": 0, "requests": 0, "error": {"code": "sandbox_unavailable", "message": "Install bubblewrap 0.7 or later."}}

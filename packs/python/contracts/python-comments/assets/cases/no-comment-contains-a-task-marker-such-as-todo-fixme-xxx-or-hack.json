@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-markers",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/no-markers",
+      "why": "The comments hold no task marker."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "todo-comment",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/todo-comment",
+      "why": "A comment carries a TODO marker."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fixme-docstring",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/fixme-docstring",
+      "why": "A docstring carries a FIXME marker."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inline-hack",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/inline-hack",
+      "why": "A comment after code carries a HACK marker."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "markers-in-values",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/markers-in-values",
+      "why": "The same function uses TODO as a status value, in an enum member and a string, not in a comment."
+    }
+  ],
+  "clause": "no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack",
+  "schema": "tenet.cases/1"
+}

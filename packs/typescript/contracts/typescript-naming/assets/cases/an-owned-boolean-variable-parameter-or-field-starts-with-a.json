@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "prefixed-booleans",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/prefixed-booleans",
+      "why": "Every boolean field, parameter and variable starts with a listed prefix."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-field",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/bare-field",
+      "why": "The field `paid` is a boolean with no prefix."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-flag-variable",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/bare-flag-variable",
+      "why": "The variable `done` starts as `false` and has no prefix."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "attribute-prop-and-computed-value",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/attribute-prop-and-computed-value",
+      "why": "A prop named for a markup attribute keeps its name, and a computed boolean is not annotated."
+    }
+  ],
+  "clause": "an-owned-boolean-variable-parameter-or-field-starts-with-a",
+  "schema": "tenet.cases/1"
+}

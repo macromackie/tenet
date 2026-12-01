@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-functions-listed",
+      "tree": "cases/an-object-literal-never-holds-a-method-or-a-function-valued/named-functions-listed",
+      "why": "The functions are declared by name and listed in the object."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "method-shorthand",
+      "tree": "cases/an-object-literal-never-holds-a-method-or-a-function-valued/method-shorthand",
+      "why": "An object literal holds a method written in shorthand."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "arrow-and-function-properties",
+      "tree": "cases/an-object-literal-never-holds-a-method-or-a-function-valued/arrow-and-function-properties",
+      "why": "An object literal holds an arrow property and a function expression property."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "signatures-classes-and-values",
+      "tree": "cases/an-object-literal-never-holds-a-method-or-a-function-valued/signatures-classes-and-values",
+      "why": "Method signatures in a type, class methods and plain values are not functions in an object literal."
+    }
+  ],
+  "clause": "an-object-literal-never-holds-a-method-or-a-function-valued",
+  "schema": "tenet.cases/1"
+}

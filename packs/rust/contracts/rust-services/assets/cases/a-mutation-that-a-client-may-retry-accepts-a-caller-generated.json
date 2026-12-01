@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "receipt-in-transaction",
+      "tree": "cases/a-mutation-that-a-client-may-retry-accepts-a-caller-generated/receipt-in-transaction",
+      "why": "The handler takes the client's key and writes the receipt in the transaction that creates the payment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-key",
+      "tree": "cases/a-mutation-that-a-client-may-retry-accepts-a-caller-generated/no-key",
+      "why": "The handler takes no key and keeps no receipt, so a retry creates a second payment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "receipt-after-commit",
+      "tree": "cases/a-mutation-that-a-client-may-retry-accepts-a-caller-generated/receipt-after-commit",
+      "why": "The receipt is written after the payment committed, so a crash between the two lets a retry pay twice."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "header-key-closure",
+      "tree": "cases/a-mutation-that-a-client-may-retry-accepts-a-caller-generated/header-key-closure",
+      "why": "The key comes from a request header and the payment and receipt are written inside one transaction closure."
+    }
+  ],
+  "clause": "a-mutation-that-a-client-may-retry-accepts-a-caller-generated",
+  "schema": "tenet.cases/1"
+}

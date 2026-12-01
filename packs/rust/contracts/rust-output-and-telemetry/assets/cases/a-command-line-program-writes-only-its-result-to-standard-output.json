@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "result-only-on-stdout",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/result-only-on-stdout",
+      "why": "The result goes to standard output; progress and errors go to standard error."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "progress-on-stdout",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/progress-on-stdout",
+      "why": "Progress lines are written to standard output beside the result."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "banner-and-errors-on-stdout",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/banner-and-errors-on-stdout",
+      "why": "A version banner and the error lines go to standard output."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "stream-chosen-by-kind",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/stream-chosen-by-kind",
+      "why": "One function picks the stream from the kind of line; only `Result` lines reach standard output."
+    }
+  ],
+  "clause": "a-command-line-program-writes-only-its-result-to-standard-output",
+  "schema": "tenet.cases/1"
+}

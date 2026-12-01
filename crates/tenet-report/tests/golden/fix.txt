@@ -1,0 +1,16 @@
+fixed  refunds: A refund never exceeds its charge.
+
+  applied   packages/billing/src/refunds/refund.ts
+  created   packages/billing/src/refunds/cap.ts
+  skipped   packages/billing/src/ledger.ts           changed since the patch was made
+  accepted  by refunds, fixed-suite
+
+    --- a/packages/billing/src/refunds/refund.ts
+    +++ b/packages/billing/src/refunds/refund.ts
+    @@ -41,3 +41,3 @@
+    -  const cents = Math.ceil(amount);
+    +  const cents = Math.floor(amount);
+
+1 clause: 1 holds   100% by script   $0.12   21.3s
+
+  Confirm that every contract still holds.   Next: tenet check

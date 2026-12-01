@@ -1,0 +1,3 @@
+{"event": "clause", "contract": "refunds", "clause": "a-refund-never-exceeds-its-charge", "state": "holds", "by": "script", "findings": [], "cost_usd": 0}
+{"event": "clause", "contract": "refunds", "clause": "an-empty-batch-returns-an-empty-result", "state": "unverified", "reason": "no_model", "by": "none", "findings": [], "cost_usd": 0}
+{"event": "done", "ok": true, "cost_usd": 0, "requests": 0}

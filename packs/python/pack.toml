@@ -1,0 +1,4 @@
+description = "Tenet's opinion of a Python codebase."
+detect = ["**/*.py", "**/pyproject.toml", "**/ruff.toml", "**/.ruff.toml"]
+name = "python"
+version = "1"

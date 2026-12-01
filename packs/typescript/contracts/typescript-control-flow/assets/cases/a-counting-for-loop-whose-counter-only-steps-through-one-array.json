@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "for-of",
+      "tree": "cases/a-counting-for-loop-whose-counter-only-steps-through-one-array/for-of",
+      "why": "The loop reads each item with `for...of`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "index-only-reads",
+      "tree": "cases/a-counting-for-loop-whose-counter-only-steps-through-one-array/index-only-reads",
+      "why": "The counter `i` is used only as `names[i]`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "member-array-and-plus-equals",
+      "tree": "cases/a-counting-for-loop-whose-counter-only-steps-through-one-array/member-array-and-plus-equals",
+      "why": "The counter `index` is used only as `order.lines[index]`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "counter-does-more",
+      "tree": "cases/a-counting-for-loop-whose-counter-only-steps-through-one-array/counter-does-more",
+      "why": "Each loop uses its counter for something besides one array read."
+    }
+  ],
+  "clause": "a-counting-for-loop-whose-counter-only-steps-through-one-array",
+  "schema": "tenet.cases/1"
+}

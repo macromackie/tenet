@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "protocol-annotation",
+      "tree": "cases/a-consumer-annotates-a-client-with-an-abstract-type-an-abc-abc/protocol-annotation",
+      "why": "The consumer is annotated with the `Mailer` protocol, not with the SMTP class."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "concrete-parameter",
+      "tree": "cases/a-consumer-annotates-a-client-with-an-abstract-type-an-abc-abc/concrete-parameter",
+      "why": "The consumer is annotated with the production `SmtpMailer` class."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "concrete-field",
+      "tree": "cases/a-consumer-annotates-a-client-with-an-abstract-type-an-abc-abc/concrete-field",
+      "why": "A service stores its client in a field annotated with the production `SmtpMailer` class."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "abc-with-type-checking-import",
+      "tree": "cases/a-consumer-annotates-a-client-with-an-abstract-type-an-abc-abc/abc-with-type-checking-import",
+      "why": "The abstract type is an ABC, the consumer imports it under `TYPE_CHECKING` and quotes the annotation, and a config class is annotated by its concrete type."
+    }
+  ],
+  "clause": "a-consumer-annotates-a-client-with-an-abstract-type-an-abc-abc",
+  "schema": "tenet.cases/1"
+}

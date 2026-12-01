@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "copying-forms",
+      "tree": "cases/code-never-calls-sort-or-reverse-on-an-array-and-never-uses-the/copying-forms",
+      "why": "The code sorts and reverses copies with `toSorted` and `toReversed` and drops a key with rest destructuring."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sort-call",
+      "tree": "cases/code-never-calls-sort-or-reverse-on-an-array-and-never-uses-the/sort-call",
+      "why": "The function sorts an array in place with `sort`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "delete-operator",
+      "tree": "cases/code-never-calls-sort-or-reverse-on-an-array-and-never-uses-the/delete-operator",
+      "why": "The function removes a key with the `delete` operator."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "reverse-call",
+      "tree": "cases/code-never-calls-sort-or-reverse-on-an-array-and-never-uses-the/reverse-call",
+      "why": "The function reverses an array in place with `reverse`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "same-words-elsewhere",
+      "tree": "cases/code-never-calls-sort-or-reverse-on-an-array-and-never-uses-the/same-words-elsewhere",
+      "why": "`delete` and `sort` appear as a method of another type, a property name, a string and a comment, never as an in-place change of an array or object."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "effect-array-sort",
+      "tree": "cases/code-never-calls-sort-or-reverse-on-an-array-and-never-uses-the/effect-array-sort",
+      "why": "Effect's `Array.sort(items, order)` takes the array as an argument and returns a new one."
+    }
+  ],
+  "clause": "code-never-calls-sort-or-reverse-on-an-array-and-never-uses-the",
+  "schema": "tenet.cases/1"
+}

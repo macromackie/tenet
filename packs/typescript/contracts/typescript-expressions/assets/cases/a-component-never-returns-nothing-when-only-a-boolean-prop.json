@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "parent-decides",
+      "tree": "cases/a-component-never-returns-nothing-when-only-a-boolean-prop/parent-decides",
+      "why": "The component always renders, and the parent decides whether to show it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "destructured-flag",
+      "tree": "cases/a-component-never-returns-nothing-when-only-a-boolean-prop/destructured-flag",
+      "why": "A component returns null when its destructured boolean prop is false."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "props-member-flag",
+      "tree": "cases/a-component-never-returns-nothing-when-only-a-boolean-prop/props-member-flag",
+      "why": "A component returns null when a boolean prop read from `props` is false."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-reasons-for-null",
+      "tree": "cases/a-component-never-returns-nothing-when-only-a-boolean-prop/other-reasons-for-null",
+      "why": "A component returns null for a missing object, for two conditions together, and a plain function returns null on a flag."
+    }
+  ],
+  "clause": "a-component-never-returns-nothing-when-only-a-boolean-prop",
+  "schema": "tenet.cases/1"
+}

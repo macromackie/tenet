@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-way",
+      "tree": "cases/the-dependency-graph-between-a-crate-s-top-level-modules-is/one-way",
+      "why": "`invoice` uses `currency`, and `currency` uses nothing of the crate."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-module-cycle",
+      "tree": "cases/the-dependency-graph-between-a-crate-s-top-level-modules-is/two-module-cycle",
+      "why": "`invoice` uses `currency`, and `currency` uses `invoice` back to format a total."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cycle-through-paths",
+      "tree": "cases/the-dependency-graph-between-a-crate-s-top-level-modules-is/cycle-through-paths",
+      "why": "Three modules form a cycle, one edge a full `crate::` path in an expression rather than a `use`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "super-paths-one-way",
+      "tree": "cases/the-dependency-graph-between-a-crate-s-top-level-modules-is/super-paths-one-way",
+      "why": "The same one-way graph, written with `super::` and a grouped import; `invoice` is named in `currency` only in a doc comment."
+    }
+  ],
+  "clause": "the-dependency-graph-between-a-crate-s-top-level-modules-is",
+  "schema": "tenet.cases/1"
+}

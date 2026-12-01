@@ -1,0 +1,6 @@
+{
+  "devDependencies": {
+    "storybook": "8.0.0"
+  },
+  "name": "ui"
+}

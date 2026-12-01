@@ -1,0 +1,1179 @@
+{
+  "$defs": {
+    "Action": {
+      "description": "What Tenet did to a file it wrote.",
+      "enum": [
+        "created",
+        "removed",
+        "updated"
+      ],
+      "type": "string"
+    },
+    "Answer": {
+      "additionalProperties": false,
+      "description": "A keeper's answer from `tenet ask`. `clauses` are the ids it rests on.",
+      "properties": {
+        "clauses": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "contract": {
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "type": "array"
+        },
+        "suggestion": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verdict"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "clauses",
+        "contract",
+        "evidence",
+        "text"
+      ],
+      "type": "object"
+    },
+    "Change": {
+      "additionalProperties": false,
+      "description": "A file Tenet wrote. `what` says why, in a few words. `clause` is set when the change rewrote\na clause sentence.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "clause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClauseEdit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "what": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "path",
+        "what"
+      ],
+      "type": "object"
+    },
+    "ClauseEdit": {
+      "additionalProperties": false,
+      "description": "A clause sentence before and after a change.",
+      "properties": {
+        "after": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "after",
+        "before"
+      ],
+      "type": "object"
+    },
+    "ClauseReport": {
+      "additionalProperties": false,
+      "description": "One clause as a command saw it: its state, what decided it, and what was found.",
+      "properties": {
+        "by": {
+          "$ref": "#/$defs/DecidedBy"
+        },
+        "cached": {
+          "type": "boolean"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/FindingReport"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        }
+      },
+      "required": [
+        "by",
+        "cached",
+        "findings",
+        "id",
+        "sentence",
+        "source",
+        "state"
+      ],
+      "type": "object"
+    },
+    "Command": {
+      "description": "The command that built a report.",
+      "enum": [
+        "ask",
+        "check",
+        "fix",
+        "home",
+        "improve",
+        "require",
+        "review",
+        "scan"
+      ],
+      "type": "string"
+    },
+    "ContractReport": {
+      "additionalProperties": false,
+      "description": "One contract and the clauses a command considered. `dir` is relative to the project root.",
+      "properties": {
+        "clauses": {
+          "items": {
+            "$ref": "#/$defs/ClauseReport"
+          },
+          "type": "array"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Kind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "pack": {
+          "description": "The pack that shipped the contract, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "clauses",
+        "dir",
+        "name"
+      ],
+      "type": "object"
+    },
+    "DecidedBy": {
+      "description": "What decided a clause in one job: a script, a reading, a second reader after a disagreement,\nor nothing.",
+      "enum": [
+        "none",
+        "reading",
+        "script",
+        "second_reader"
+      ],
+      "type": "string"
+    },
+    "DocumentProblem": {
+      "additionalProperties": false,
+      "description": "A malformed file that Tenet could not read, located at a line. Lines and columns are\n1-based. The problem is underlined from its column to the end of the line.",
+      "properties": {
+        "column": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "path"
+      ],
+      "type": "object"
+    },
+    "Edit": {
+      "additionalProperties": false,
+      "description": "One exact replacement in one file. `path` is relative to the contract's scope. `line` or\n`occurrence` picks one of several matches.",
+      "properties": {
+        "find": {
+          "type": "string"
+        },
+        "line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "occurrence": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "replace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "find",
+        "path",
+        "replace"
+      ],
+      "type": "object"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "description": "One line of source an answer rests on.",
+      "properties": {
+        "line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "path",
+        "text"
+      ],
+      "type": "object"
+    },
+    "Failure": {
+      "additionalProperties": false,
+      "description": "Tenet itself failed. `code` is a stable snake case name, `message` says what failed, and\n`help` says what to do.",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "document": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocumentProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "help": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "FileOutcome": {
+      "description": "What `tenet fix` did with one file of its patch. A file that changed since the patch was made\nis left alone.",
+      "enum": [
+        "applied",
+        "created",
+        "left_alone"
+      ],
+      "type": "string"
+    },
+    "FindingReport": {
+      "additionalProperties": false,
+      "description": "A located finding, with how it was found.\n\n`found_by` reads like\n`script checks/zero-disables.test.ts` or `reading`. `output` is the tail of a failing check's\noutput, set when no keeper explained the failure.",
+      "properties": {
+        "column": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "end_column": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "end_line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "expected": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fix": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fix"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "found_by": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "observed": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "line",
+        "path",
+        "found_by"
+      ],
+      "type": "object"
+    },
+    "Fix": {
+      "additionalProperties": false,
+      "description": "A repair a keeper proposes. It is reported only after the failing check passes with it.",
+      "properties": {
+        "edits": {
+          "items": {
+            "$ref": "#/$defs/Edit"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "edits",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "FixedClause": {
+      "additionalProperties": false,
+      "description": "A clause a patch repairs.",
+      "properties": {
+        "clause": {
+          "type": "string"
+        },
+        "contract": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clause",
+        "contract"
+      ],
+      "type": "object"
+    },
+    "Funnel": {
+      "additionalProperties": false,
+      "description": "What one `tenet improve` run got through.",
+      "properties": {
+        "budget_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bugs_confirmed": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "candidates": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "clauses_passed": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fixes_kept": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pieces_visited": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bugs_confirmed",
+        "candidates",
+        "clauses_passed",
+        "fixes_kept",
+        "pieces_visited"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "description": "The kind of a piece of code that a contract is about.",
+      "enum": [
+        "boundary",
+        "function",
+        "machine",
+        "package"
+      ],
+      "type": "string"
+    },
+    "Next": {
+      "additionalProperties": false,
+      "description": "A command to run next, and why.",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "why"
+      ],
+      "type": "object"
+    },
+    "Patch": {
+      "additionalProperties": false,
+      "description": "The patch of `tenet fix`, with the keepers and suites that accepted it.",
+      "properties": {
+        "accepted_by": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "diff": {
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/PatchedFile"
+          },
+          "type": "array"
+        },
+        "fixes": {
+          "items": {
+            "$ref": "#/$defs/FixedClause"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "accepted_by",
+        "diff",
+        "files",
+        "fixes"
+      ],
+      "type": "object"
+    },
+    "PatchedFile": {
+      "additionalProperties": false,
+      "description": "One file of a patch and what happened to it.",
+      "properties": {
+        "outcome": {
+          "$ref": "#/$defs/FileOutcome"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "path"
+      ],
+      "type": "object"
+    },
+    "Piece": {
+      "additionalProperties": false,
+      "description": "One row of the map: a scope folder or file, its kind, its clause counts and a proposed split.",
+      "properties": {
+        "holds": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/PieceKind"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "split": {
+          "items": {
+            "$ref": "#/$defs/Split"
+          },
+          "type": "array"
+        },
+        "unverified": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "violated": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "holds",
+        "kind",
+        "path",
+        "split",
+        "unverified",
+        "violated"
+      ],
+      "type": "object"
+    },
+    "PieceKind": {
+      "description": "The kind of a piece found by a scan: a [`Kind`], a mix to split, or exempt.",
+      "enum": [
+        "boundary",
+        "exempt",
+        "function",
+        "machine",
+        "mixed",
+        "package"
+      ],
+      "type": "string"
+    },
+    "Project": {
+      "additionalProperties": false,
+      "description": "The project a report is about. `root` is the absolute project root, `contracts` the number\nof contracts and `packs` the configured packs.",
+      "properties": {
+        "contracts": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "packs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "contracts",
+        "name",
+        "packs",
+        "root"
+      ],
+      "type": "object"
+    },
+    "QuestionEffect": {
+      "description": "What a person may choose for a question, tagged by `do`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Remove the clause.",
+          "properties": {
+            "do": {
+              "const": "drop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "do"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Change nothing in the contract, because the code is wrong.",
+          "properties": {
+            "do": {
+              "const": "fix",
+              "type": "string"
+            }
+          },
+          "required": [
+            "do"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Append `text` to the keeper's notes.",
+          "properties": {
+            "do": {
+              "const": "note",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "do",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Add or replace the clause with this sentence, as stated.",
+          "properties": {
+            "do": {
+              "const": "state",
+              "type": "string"
+            },
+            "sentence": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "do",
+            "sentence"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QuestionKind": {
+      "description": "The kind of an open question for a person.",
+      "enum": [
+        "behavior_change",
+        "disagreement",
+        "failing_derived",
+        "new_clause",
+        "pack_update",
+        "split",
+        "unclear_bug"
+      ],
+      "type": "string"
+    },
+    "QuestionOption": {
+      "additionalProperties": false,
+      "description": "One choice offered for a question, with the key a person presses.",
+      "properties": {
+        "effect": {
+          "$ref": "#/$defs/QuestionEffect"
+        },
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "effect",
+        "key",
+        "label"
+      ],
+      "type": "object"
+    },
+    "QuestionReport": {
+      "additionalProperties": false,
+      "description": "An open question and the contract whose keeper, or the lead, asked it.",
+      "properties": {
+        "asked_by": {
+          "$ref": "#/$defs/Role"
+        },
+        "clause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contract": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/QuestionKind"
+        },
+        "line": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/QuestionOption"
+          },
+          "type": "array"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "contract",
+        "asked_by",
+        "id",
+        "kind",
+        "options",
+        "text"
+      ],
+      "type": "object"
+    },
+    "Reason": {
+      "description": "Why a clause is unverified.",
+      "enum": [
+        "behavior_changed",
+        "budget",
+        "check_error",
+        "disagreement",
+        "exam_failed",
+        "keeper_error",
+        "no_model",
+        "not_examined",
+        "receipt_stale"
+      ],
+      "type": "string"
+    },
+    "ReportSchema": {
+      "description": "The fixed `schema` value of a report, `tenet.report/1`.",
+      "enum": [
+        "tenet.report/1"
+      ],
+      "type": "string"
+    },
+    "Role": {
+      "description": "The role of an agent, which picks its model.",
+      "enum": [
+        "examiner",
+        "keeper",
+        "lead"
+      ],
+      "type": "string"
+    },
+    "Source": {
+      "description": "Who wrote a clause, tagged by `type`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Tenet derived it from the named evidence.",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "type": {
+              "const": "derived",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "from"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Tenet observed it in the code.",
+          "properties": {
+            "type": {
+              "const": "observed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A pack shipped it.",
+          "properties": {
+            "type": {
+              "const": "pack",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A person stated it. A clause with no source line has neither author nor date.",
+          "properties": {
+            "by": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "on": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "stated",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Split": {
+      "additionalProperties": false,
+      "description": "One part of a proposed split.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path"
+      ],
+      "type": "object"
+    },
+    "State": {
+      "description": "The state of one clause.",
+      "enum": [
+        "holds",
+        "unverified",
+        "violated"
+      ],
+      "type": "string"
+    },
+    "Summary": {
+      "additionalProperties": false,
+      "description": "The counts of a run. `catch_rate` and `script_share` are shares from 0 to 1, absent until\nknown.",
+      "properties": {
+        "by_reading": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "by_script": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cached": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "catch_rate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": "number"
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "holds": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "questions": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "script_share": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unverified": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "violated": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "by_reading",
+        "by_script",
+        "cached",
+        "cost_usd",
+        "duration_ms",
+        "holds",
+        "questions",
+        "unverified",
+        "violated"
+      ],
+      "type": "object"
+    },
+    "Verdict": {
+      "description": "A keeper's short verdict on a question.",
+      "enum": [
+        "depends",
+        "no",
+        "yes"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The one value every command builds.\n\nThe terminal, JSON and pull request renderings are\nproduced from it alone. `notices` are things the reader should know that are not about a\nclause, such as a missing Node or sandbox.",
+  "properties": {
+    "answer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Answer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "changes": {
+      "items": {
+        "$ref": "#/$defs/Change"
+      },
+      "type": "array"
+    },
+    "command": {
+      "$ref": "#/$defs/Command"
+    },
+    "contracts": {
+      "items": {
+        "$ref": "#/$defs/ContractReport"
+      },
+      "type": "array"
+    },
+    "failure": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Failure"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "funnel": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Funnel"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "next": {
+      "items": {
+        "$ref": "#/$defs/Next"
+      },
+      "type": "array"
+    },
+    "notices": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "patch": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Patch"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "pieces": {
+      "items": {
+        "$ref": "#/$defs/Piece"
+      },
+      "type": "array"
+    },
+    "project": {
+      "$ref": "#/$defs/Project"
+    },
+    "questions": {
+      "items": {
+        "$ref": "#/$defs/QuestionReport"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "$ref": "#/$defs/ReportSchema"
+    },
+    "summary": {
+      "$ref": "#/$defs/Summary"
+    }
+  },
+  "required": [
+    "changes",
+    "command",
+    "contracts",
+    "next",
+    "notices",
+    "pieces",
+    "project",
+    "questions",
+    "schema",
+    "summary"
+  ],
+  "title": "Report",
+  "type": "object"
+}

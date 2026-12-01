@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "plural-collections",
+      "tree": "cases/a-name-that-holds-a-map-or-set-ends-with-a-plural-noun-of-what/plural-collections",
+      "why": "Each map and set is named with a plural noun."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cache-map",
+      "tree": "cases/a-name-that-holds-a-map-or-set-ends-with-a-plural-noun-of-what/cache-map",
+      "why": "The map `cache` does not say what it holds."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "singular-field",
+      "tree": "cases/a-name-that-holds-a-map-or-set-ends-with-a-plural-noun-of-what/singular-field",
+      "why": "The field `index` is annotated as a map and is singular."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "annotated-and-irregular",
+      "tree": "cases/a-name-that-holds-a-map-or-set-ends-with-a-plural-noun-of-what/annotated-and-irregular",
+      "why": "An annotated read-only set, an irregular plural and a value that is not a collection."
+    }
+  ],
+  "clause": "a-name-that-holds-a-map-or-set-ends-with-a-plural-noun-of-what",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "typed-call",
+      "tree": "cases/no-comment-silences-the-compiler-with-ts-ignore-or-ts-nocheck/typed-call",
+      "why": "The call is typed correctly."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ignored-line",
+      "tree": "cases/no-comment-silences-the-compiler-with-ts-ignore-or-ts-nocheck/ignored-line",
+      "why": "A @ts-ignore hides the wrong argument type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unchecked-file",
+      "tree": "cases/no-comment-silences-the-compiler-with-ts-ignore-or-ts-nocheck/unchecked-file",
+      "why": "A @ts-nocheck turns off checking for the whole file."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "expected-error-with-reason",
+      "tree": "cases/no-comment-silences-the-compiler-with-ts-ignore-or-ts-nocheck/expected-error-with-reason",
+      "why": "A @ts-expect-error with a reason, and the directive names only in prose and text."
+    }
+  ],
+  "clause": "no-comment-silences-the-compiler-with-ts-ignore-or-ts-nocheck",
+  "schema": "tenet.cases/1"
+}

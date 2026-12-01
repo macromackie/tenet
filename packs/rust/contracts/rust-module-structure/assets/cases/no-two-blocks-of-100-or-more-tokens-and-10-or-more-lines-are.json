@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shared-function",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/shared-function",
+      "why": "One `report` function holds the loop, and both callers use it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copied-between-files",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/copied-between-files",
+      "why": "The loop of `invoice_report` is copied token for token into `credit_note_report`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "commented-copy-in-one-file",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/commented-copy-in-one-file",
+      "why": "One file holds the loop twice; the second copy has other line breaks and comments but the same tokens."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "near-copies",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/near-copies",
+      "why": "The two reports have the same shape, but a literal or a call differs every few lines, so no 100 tokens in a row are equal."
+    }
+  ],
+  "clause": "no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are",
+  "schema": "tenet.cases/1"
+}

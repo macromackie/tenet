@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "try-and-fail",
+      "tree": "cases/in-a-file-that-imports-effect-code-has-no-catch-clause-no/try-and-fail",
+      "why": "A throwing call is wrapped in `Effect.try`, and `tryPromise` names its handler with a `catch` key."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "catch-clause",
+      "tree": "cases/in-a-file-that-imports-effect-code-has-no-catch-clause-no/catch-clause",
+      "why": "A `try` and `catch` clause handles the failure outside Effect."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "promise-chain",
+      "tree": "cases/in-a-file-that-imports-effect-code-has-no-catch-clause-no/promise-chain",
+      "why": "A promise chain with `.then` and `.catch` runs beside Effect."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "new-error",
+      "tree": "cases/in-a-file-that-imports-effect-code-has-no-catch-clause-no/new-error",
+      "why": "A failure is built with `new Error`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "effect-catch-names",
+      "tree": "cases/in-a-file-that-imports-effect-code-has-no-catch-clause-no/effect-catch-names",
+      "why": "Effect's own `catchTag` and `andThen`, a `catch` object key, and an `Error` type annotation break nothing."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-code-has-no-catch-clause-no",
+  "schema": "tenet.cases/1"
+}

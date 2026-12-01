@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "ignore-with-reason",
+      "tree": "cases/an-ignored-test-names-the-reason-for-the-ignore/ignore-with-reason",
+      "why": "The slow test is ignored with a reason string, and the others run."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-ignore",
+      "tree": "cases/an-ignored-test-names-the-reason-for-the-ignore/bare-ignore",
+      "why": "`#[ignore]` has no reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "conditional-and-empty-ignore",
+      "tree": "cases/an-ignored-test-names-the-reason-for-the-ignore/conditional-and-empty-ignore",
+      "why": "Windows skips one test with `cfg_attr` and no reason, and another test has an empty reason."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "reasons-and-lookalikes",
+      "tree": "cases/an-ignored-test-names-the-reason-for-the-ignore/reasons-and-lookalikes",
+      "why": "The same tests with a raw-string reason and a `cfg_attr` reason; `ignore` appears elsewhere only in a string, a comment, a name and another attribute."
+    }
+  ],
+  "clause": "an-ignored-test-names-the-reason-for-the-ignore",
+  "schema": "tenet.cases/1"
+}

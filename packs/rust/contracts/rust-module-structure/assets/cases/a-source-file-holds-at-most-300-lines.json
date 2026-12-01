@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exactly-300",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/exactly-300",
+      "why": "The file holds 300 lines, header included."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "301-lines",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/301-lines",
+      "why": "The module file holds 301 lines."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "long-test-file",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/long-test-file",
+      "why": "An integration test file of 340 lines, with no trailing newline."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "split-modules-and-wide-line",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/split-modules-and-wide-line",
+      "why": "The same 300 numbers in two modules of 150 lines, and one 600-character line in a third file."
+    }
+  ],
+  "clause": "a-source-file-holds-at-most-300-lines",
+  "schema": "tenet.cases/1"
+}

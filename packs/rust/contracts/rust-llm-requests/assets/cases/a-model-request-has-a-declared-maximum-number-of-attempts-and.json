@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-budget",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/one-budget",
+      "why": "The client has retries off, and the attempt loop sits inside one timeout with a declared attempt limit."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "retries-in-two-layers",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/retries-in-two-layers",
+      "why": "The client keeps two of its own retries and the code loops three times on top, with no deadline."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "deadline-per-attempt",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/deadline-per-attempt",
+      "why": "Each attempt gets its own 30 second timeout, so three attempts can run for 90 seconds."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "budget-struct",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/budget-struct",
+      "why": "The declared attempt limit and one absolute deadline live in a `Budget` value, the client has retries off, and each attempt times out at that same instant."
+    }
+  ],
+  "clause": "a-model-request-has-a-declared-maximum-number-of-attempts-and",
+  "schema": "tenet.cases/1"
+}

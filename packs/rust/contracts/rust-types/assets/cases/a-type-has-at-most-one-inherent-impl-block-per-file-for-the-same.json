@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-block",
+      "tree": "cases/a-type-has-at-most-one-inherent-impl-block-per-file-for-the-same/one-block",
+      "why": "`Cart` has one inherent block, and its trait implementation is a separate block."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-blocks",
+      "tree": "cases/a-type-has-at-most-one-inherent-impl-block-per-file-for-the-same/two-blocks",
+      "why": "A second inherent `impl Cart` block adds a method further down the file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "generic-blocks",
+      "tree": "cases/a-type-has-at-most-one-inherent-impl-block-per-file-for-the-same/generic-blocks",
+      "why": "A generic type gets two inherent blocks with the same self type `Basket<T>`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "blocks-for-different-types",
+      "tree": "cases/a-type-has-at-most-one-inherent-impl-block-per-file-for-the-same/blocks-for-different-types",
+      "why": "The same methods in one block; other blocks are for another type, a trait, or sit in a nested function as text."
+    }
+  ],
+  "clause": "a-type-has-at-most-one-inherent-impl-block-per-file-for-the-same",
+  "schema": "tenet.cases/1"
+}

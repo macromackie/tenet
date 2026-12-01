@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "replace-all",
+      "tree": "cases/code-replaces-every-match-with-replaceall-never-with-replace-and/replace-all",
+      "why": "Every match is replaced with `replaceAll`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "replace-global-literal",
+      "tree": "cases/code-replaces-every-match-with-replaceall-never-with-replace-and/replace-global-literal",
+      "why": "`replace` is given a regular expression literal with the `g` flag."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "replace-global-variable",
+      "tree": "cases/code-replaces-every-match-with-replaceall-never-with-replace-and/replace-global-variable",
+      "why": "`replace` is given a named regular expression that has the `g` flag."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "replace-built-pattern",
+      "tree": "cases/code-replaces-every-match-with-replaceall-never-with-replace-and/replace-built-pattern",
+      "why": "`replace` is given a regular expression built with the `g` flag."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "first-match-and-text-patterns",
+      "tree": "cases/code-replaces-every-match-with-replaceall-never-with-replace-and/first-match-and-text-patterns",
+      "why": "A regular expression without `g`, a text pattern and `replaceAll` replace one match or all of them as intended."
+    }
+  ],
+  "clause": "code-replaces-every-match-with-replaceall-never-with-replace-and",
+  "schema": "tenet.cases/1"
+}

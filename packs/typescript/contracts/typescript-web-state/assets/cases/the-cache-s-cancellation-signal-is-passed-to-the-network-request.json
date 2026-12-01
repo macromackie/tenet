@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "signal-reaches-fetch",
+      "tree": "cases/the-cache-s-cancellation-signal-is-passed-to-the-network-request/signal-reaches-fetch",
+      "why": "The query function passes the cache signal to fetch."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "signal-ignored",
+      "tree": "cases/the-cache-s-cancellation-signal-is-passed-to-the-network-request/signal-ignored",
+      "why": "The query function never reads the signal, so a request for an old key runs on."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "late-response-overwrites",
+      "tree": "cases/the-cache-s-cancellation-signal-is-passed-to-the-network-request/late-response-overwrites",
+      "why": "An effect fetches by id and writes whatever comes back, so a slow answer for an old id replaces the current one."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "signal-through-wrapper",
+      "tree": "cases/the-cache-s-cancellation-signal-is-passed-to-the-network-request/signal-through-wrapper",
+      "why": "The query function hands the signal to a wrapper, which passes it on to fetch."
+    }
+  ],
+  "clause": "the-cache-s-cancellation-signal-is-passed-to-the-network-request",
+  "schema": "tenet.cases/1"
+}

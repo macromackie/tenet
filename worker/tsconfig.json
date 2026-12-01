@@ -1,0 +1,23 @@
+{
+  "extends": "../../../.config/lint/code-lint-strictness/typescript/tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "lib": [
+      "es2024"
+    ],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "noEmit": true,
+    "target": "es2024",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "**/*.mts",
+    "**/*.d.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

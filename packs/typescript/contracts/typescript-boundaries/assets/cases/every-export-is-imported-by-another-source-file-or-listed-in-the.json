@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "every-export-imported",
+      "tree": "cases/every-export-is-imported-by-another-source-file-or-listed-in-the/every-export-imported",
+      "why": "Each export is imported by another file, a type by `import type`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "used-only-in-own-file",
+      "tree": "cases/every-export-is-imported-by-another-source-file-or-listed-in-the/used-only-in-own-file",
+      "why": "An exported helper is called only inside its own file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unlisted-barrel",
+      "tree": "cases/every-export-is-imported-by-another-source-file-or-listed-in-the/unlisted-barrel",
+      "why": "A barrel re-exports a helper that no file imports and the `exports` map does not list."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "listed-with-alias-never-imported",
+      "tree": "cases/every-export-is-imported-by-another-source-file-or-listed-in-the/listed-with-alias-never-imported",
+      "why": "A name exported under another name in an `export { }` list is never imported."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "entry-namespace-and-alias",
+      "tree": "cases/every-export-is-imported-by-another-source-file-or-listed-in-the/entry-namespace-and-alias",
+      "why": "Names are used through the `exports` map, a namespace import, `export *`, a `tsconfig` alias and a dynamic import."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "barrel-and-test-support",
+      "tree": "cases/every-export-is-imported-by-another-source-file-or-listed-in-the/barrel-and-test-support",
+      "why": "A folder entry point re-exports `readPage`, which its sibling imports from the file itself, and a test support file exports a type only its own file uses."
+    }
+  ],
+  "clause": "every-export-is-imported-by-another-source-file-or-listed-in-the",
+  "schema": "tenet.cases/1"
+}

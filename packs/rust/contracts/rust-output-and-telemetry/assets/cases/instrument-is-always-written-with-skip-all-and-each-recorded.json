@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "skip-all-fields",
+      "tree": "cases/instrument-is-always-written-with-skip-all-and-each-recorded/skip-all-fields",
+      "why": "Both attributes use `skip_all` and name what they record."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-instrument",
+      "tree": "cases/instrument-is-always-written-with-skip-all-and-each-recorded/bare-instrument",
+      "why": "A bare `#[instrument]` records every argument, the card number included."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "skip-some-only",
+      "tree": "cases/instrument-is-always-written-with-skip-all-and-each-recorded/skip-some-only",
+      "why": "The path-qualified attribute skips one argument by name, so every other argument is still recorded."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lookalikes",
+      "tree": "cases/instrument-is-always-written-with-skip-all-and-each-recorded/lookalikes",
+      "why": "The only attributes are guarded or reordered ones that still use `skip_all`; the other mentions are a comment, a string and a method call."
+    }
+  ],
+  "clause": "instrument-is-always-written-with-skip-all-and-each-recorded",
+  "schema": "tenet.cases/1"
+}

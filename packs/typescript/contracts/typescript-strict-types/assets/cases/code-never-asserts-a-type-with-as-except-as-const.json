@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "checked-narrowing",
+      "tree": "cases/code-never-asserts-a-type-with-as-except-as-const/checked-narrowing",
+      "why": "The value is narrowed with checks the compiler follows."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "as-invoice",
+      "tree": "cases/code-never-asserts-a-type-with-as-except-as-const/as-invoice",
+      "why": "The value is asserted to be an invoice without a check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "double-assertion",
+      "tree": "cases/code-never-asserts-a-type-with-as-except-as-const/double-assertion",
+      "why": "Two assertions force a string into a number type."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "const-rename-and-remap",
+      "tree": "cases/code-never-asserts-a-type-with-as-except-as-const/const-rename-and-remap",
+      "why": "as const, a renamed type import and a key remap are not assertions."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "members-named-as",
+      "tree": "cases/code-never-asserts-a-type-with-as-except-as-const/members-named-as",
+      "why": "A property or field named `as` is a member name, not an assertion."
+    }
+  ],
+  "clause": "code-never-asserts-a-type-with-as-except-as-const",
+  "schema": "tenet.cases/1"
+}

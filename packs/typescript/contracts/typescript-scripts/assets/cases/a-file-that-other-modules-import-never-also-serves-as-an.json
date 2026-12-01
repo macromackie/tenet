@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "separate-program",
+      "tree": "cases/a-file-that-other-modules-import-never-also-serves-as-an/separate-program",
+      "why": "The script imports the report module, and the module only exports."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "module-that-runs",
+      "tree": "cases/a-file-that-other-modules-import-never-also-serves-as-an/module-that-runs",
+      "why": "`report.mts` is imported by the server and also runs its own `main` when loaded."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "program-in-bin",
+      "tree": "cases/a-file-that-other-modules-import-never-also-serves-as-an/program-in-bin",
+      "why": "The same program lives in `bin/`, and the module stays import-only."
+    }
+  ],
+  "clause": "a-file-that-other-modules-import-never-also-serves-as-an",
+  "schema": "tenet.cases/1"
+}

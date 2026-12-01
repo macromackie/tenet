@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "units-and-duration",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/units-and-duration",
+      "why": "The limits end with `_ms`, `_bytes` and a counted noun, and the timeout is a `Duration`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-timeout",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/bare-timeout",
+      "why": "The field `timeout` is a `u64` with no unit in its name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-max-parameter",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/bare-max-parameter",
+      "why": "The parameter `max` is a `u32` with no unit in its name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "limit-constant",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/limit-constant",
+      "why": "The constant `DEFAULT_LIMIT` is a `u64` and ends in no unit."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-types-and-units",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/other-types-and-units",
+      "why": "The same limits with an optional number, a unit word in another case, a counted noun, and names with `max` that are no numbers."
+    }
+  ],
+  "clause": "a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends",
+  "schema": "tenet.cases/1"
+}

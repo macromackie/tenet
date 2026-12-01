@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "tagged-outcome",
+      "tree": "cases/a-result-type-is-a-discriminated-union-when-independent-optional/tagged-outcome",
+      "why": "The result is a union tagged by `ok`, so a value and an error never appear together."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "optional-value-and-error",
+      "tree": "cases/a-result-type-is-a-discriminated-union-when-independent-optional/optional-value-and-error",
+      "why": "The result has an `ok` flag, an optional `value` and an optional `error`, and the caller reads `value` after checking only `ok`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-independent-flags",
+      "tree": "cases/a-result-type-is-a-discriminated-union-when-independent-optional/two-independent-flags",
+      "why": "The state is two booleans and an optional `data`, which allow `loading` and `failed` together."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "status-tag-and-one-optional",
+      "tree": "cases/a-result-type-is-a-discriminated-union-when-independent-optional/status-tag-and-one-optional",
+      "why": "The states are tagged by `status`, and the one optional field is independent of them."
+    }
+  ],
+  "clause": "a-result-type-is-a-discriminated-union-when-independent-optional",
+  "schema": "tenet.cases/1"
+}

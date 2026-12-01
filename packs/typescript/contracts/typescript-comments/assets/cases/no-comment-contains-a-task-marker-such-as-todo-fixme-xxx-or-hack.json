@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "plain-comments",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/plain-comments",
+      "why": "Comments hold reasons, and a name that only starts with a marker word is not a marker."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "todo-line",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/todo-line",
+      "why": "A line comment holds TODO."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fixme-in-block-and-xxx",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/fixme-in-block-and-xxx",
+      "why": "A block comment holds FIXME and a line comment holds XXX."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "marker-words-in-code",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/marker-words-in-code",
+      "why": "Marker words appear only in strings and names, never in a comment."
+    }
+  ],
+  "clause": "no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack",
+  "schema": "tenet.cases/1"
+}

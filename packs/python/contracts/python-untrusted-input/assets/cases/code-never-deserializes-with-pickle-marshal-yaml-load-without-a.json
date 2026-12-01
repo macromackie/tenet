@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "safe-formats",
+      "tree": "cases/code-never-deserializes-with-pickle-marshal-yaml-load-without-a/safe-formats",
+      "why": "The files are read as JSON, with `yaml.safe_load`, with `yaml.load` and `SafeLoader`, and with `torch.load` and `weights_only=True`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pickle-loads",
+      "tree": "cases/code-never-deserializes-with-pickle-marshal-yaml-load-without-a/pickle-loads",
+      "why": "The bytes of a cache file are loaded with `pickle`, imported under another name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "yaml-load-default-loader",
+      "tree": "cases/code-never-deserializes-with-pickle-marshal-yaml-load-without-a/yaml-load-default-loader",
+      "why": "`yaml.load` is called without a safe loader."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "torch-load-default",
+      "tree": "cases/code-never-deserializes-with-pickle-marshal-yaml-load-without-a/torch-load-default",
+      "why": "`torch.load` is called without `weights_only=True`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "aliases-and-local-loader",
+      "tree": "cases/code-never-deserializes-with-pickle-marshal-yaml-load-without-a/aliases-and-local-loader",
+      "why": "The safe loaders are reached through aliases and a subclass of `SafeLoader`, and a docstring and a local `load` function only mention pickle."
+    }
+  ],
+  "clause": "code-never-deserializes-with-pickle-marshal-yaml-load-without-a",
+  "schema": "tenet.cases/1"
+}

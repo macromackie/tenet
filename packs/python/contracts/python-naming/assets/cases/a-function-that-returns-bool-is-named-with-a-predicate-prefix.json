@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "predicate-names",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/predicate-names",
+      "why": "Each function that returns bool starts with a predicate prefix."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-adjective",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/plain-adjective",
+      "why": "A function that returns bool is named expired."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bool-property",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/bool-property",
+      "why": "A method that returns bool is named active, with no prefix."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "verb-name",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/verb-name",
+      "why": "An async function that returns bool is named with the verb check."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "private-predicate-and-lists",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/private-predicate-and-lists",
+      "why": "The same rules use a private predicate, and a function named like a predicate that returns a list."
+    }
+  ],
+  "clause": "a-function-that-returns-bool-is-named-with-a-predicate-prefix",
+  "schema": "tenet.cases/1"
+}

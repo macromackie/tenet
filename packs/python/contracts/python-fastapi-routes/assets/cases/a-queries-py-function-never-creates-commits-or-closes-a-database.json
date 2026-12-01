@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "caller-owns-the-session",
+      "tree": "cases/a-queries-py-function-never-creates-commits-or-closes-a-database/caller-owns-the-session",
+      "why": "Query functions take the session, add and flush, and leave the commit to the caller."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "commits",
+      "tree": "cases/a-queries-py-function-never-creates-commits-or-closes-a-database/commits",
+      "why": "The query function commits the session it was given."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "creates-a-session",
+      "tree": "cases/a-queries-py-function-never-creates-commits-or-closes-a-database/creates-a-session",
+      "why": "The query function opens its own session on the engine."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "closes-in-finally",
+      "tree": "cases/a-queries-py-function-never-creates-commits-or-closes-a-database/closes-in-finally",
+      "why": "The query function closes the session in a `finally` block."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "service-commits-queries-do-not",
+      "tree": "cases/a-queries-py-function-never-creates-commits-or-closes-a-database/service-commits-queries-do-not",
+      "why": "Queries only flush and refresh and close an export file, while the service module, not governed here, commits."
+    }
+  ],
+  "clause": "a-queries-py-function-never-creates-commits-or-closes-a-database",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "checks-key-and-owner",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/checks-key-and-owner",
+      "why": "The key's expiry and revocation are checked, and the owner's current state is read on every call."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "owner-not-rechecked",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/owner-not-rechecked",
+      "why": "The owner is never read, so a key keeps working after its owner loses access."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "owner-flag-from-issuance",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/owner-flag-from-issuance",
+      "why": "Eligibility is a flag copied into the key row when it was issued, not the owner's current state."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "one-joined-query",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/one-joined-query",
+      "why": "One query joins the owner and keeps only a live key of an active owner, and no row means unauthenticated."
+    }
+  ],
+  "clause": "code-rejects-an-expired-revoked-or-invalid-key-as",
+  "schema": "tenet.cases/1"
+}

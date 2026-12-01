@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "all-declared",
+      "tree": "cases/every-crate-that-a-rust-crate-uses-is-declared-in-its-own-cargo/all-declared",
+      "why": "Each crate the source names is a dependency of its own package, or the standard library."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "use-of-an-undeclared-crate",
+      "tree": "cases/every-crate-that-a-rust-crate-uses-is-declared-in-its-own-cargo/use-of-an-undeclared-crate",
+      "why": "The source names `serde_json` but the manifest declares only `serde`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sibling-crate-not-declared",
+      "tree": "cases/every-crate-that-a-rust-crate-uses-is-declared-in-its-own-cargo/sibling-crate-not-declared",
+      "why": "In a workspace the app crate uses its sibling `util` without listing it in its own manifest."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "extern-crate-undeclared",
+      "tree": "cases/every-crate-that-a-rust-crate-uses-is-declared-in-its-own-cargo/extern-crate-undeclared",
+      "why": "An `extern crate regex;` names a crate that no dependency table lists."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-ways-to-declare",
+      "tree": "cases/every-crate-that-a-rust-crate-uses-is-declared-in-its-own-cargo/other-ways-to-declare",
+      "why": "The same dependencies declared as a dashed name, a renamed package, a table, a target table and a workspace entry, plus local modules and a group `use`."
+    }
+  ],
+  "clause": "every-crate-that-a-rust-crate-uses-is-declared-in-its-own-cargo",
+  "schema": "tenet.cases/1"
+}

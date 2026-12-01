@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "short-summary",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code-and-at-most-10/short-summary",
+      "why": "The function holds 7 statements on 8 lines."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "eleven-statements",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code-and-at-most-10/eleven-statements",
+      "why": "The same summary also counts, averages and rounds inline, which makes 11 statements."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "long-table",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code-and-at-most-10/long-table",
+      "why": "One statement builds a table literal that spans more than 50 lines of code."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "docstring-comments-and-helper",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code-and-at-most-10/docstring-comments-and-helper",
+      "why": "The same summary has a long docstring, comment lines and a nested helper; none of them counts against the outer function, which holds 6 statements."
+    }
+  ],
+  "clause": "a-function-body-holds-at-most-50-lines-of-code-and-at-most-10",
+  "schema": "tenet.cases/1"
+}

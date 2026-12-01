@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "throws-error",
+      "tree": "cases/code-throws-only-error-objects-never-a-string-number-or-other/throws-error",
+      "why": "The failure is an Error with a message."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "throws-string",
+      "tree": "cases/code-throws-only-error-objects-never-a-string-number-or-other/throws-string",
+      "why": "A template string is thrown."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "throws-object-literal",
+      "tree": "cases/code-throws-only-error-objects-never-a-string-number-or-other/throws-object-literal",
+      "why": "An object literal is thrown in place of an error."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "throws-error-subclass",
+      "tree": "cases/code-throws-only-error-objects-never-a-string-number-or-other/throws-error-subclass",
+      "why": "An Error subclass, a rethrown error, and throw only as text or a method name."
+    }
+  ],
+  "clause": "code-throws-only-error-objects-never-a-string-number-or-other",
+  "schema": "tenet.cases/1"
+}

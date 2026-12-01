@@ -1,0 +1,8 @@
+[package]
+name = "sizes_and_flags"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+http = "1"
+tracing = "0.1"

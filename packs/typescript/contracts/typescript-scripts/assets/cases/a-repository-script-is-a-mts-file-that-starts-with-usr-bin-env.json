@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shebang-mts",
+      "tree": "cases/a-repository-script-is-a-mts-file-that-starts-with-usr-bin-env/shebang-mts",
+      "why": "The script is an `.mts` file with the exact shebang."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-ts-script",
+      "tree": "cases/a-repository-script-is-a-mts-file-that-starts-with-usr-bin-env/plain-ts-script",
+      "why": "A file directly in `scripts/` is a `.ts` file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loader-shebang",
+      "tree": "cases/a-repository-script-is-a-mts-file-that-starts-with-usr-bin-env/loader-shebang",
+      "why": "The shebang runs the script through a loader."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "helper-in-subfolder",
+      "tree": "cases/a-repository-script-is-a-mts-file-that-starts-with-usr-bin-env/helper-in-subfolder",
+      "why": "The script lives in `bin/`, and its helper in `scripts/lib/` is a module, not an executable."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "scripts-entry-point",
+      "tree": "cases/a-repository-script-is-a-mts-file-that-starts-with-usr-bin-env/scripts-entry-point",
+      "why": "A `scripts` folder of build code has an `index.mts` entry point that modules import, which is not an executable."
+    }
+  ],
+  "clause": "a-repository-script-is-a-mts-file-that-starts-with-usr-bin-env",
+  "schema": "tenet.cases/1"
+}

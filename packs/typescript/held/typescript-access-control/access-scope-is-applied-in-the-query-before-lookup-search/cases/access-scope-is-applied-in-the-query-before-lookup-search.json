@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "scope-in-where",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/scope-in-where",
+      "why": "The account scope is part of the query, before the limit."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "filter-after-load",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/filter-after-load",
+      "why": "Every account's invoices are loaded and paged, then filtered, so pages come out short and counts leak."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "scope-in-query-object",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/scope-in-query-object",
+      "why": "The scope is a named part of the same query."
+    }
+  ],
+  "clause": "access-scope-is-applied-in-the-query-before-lookup-search",
+  "schema": "tenet.cases/1"
+}

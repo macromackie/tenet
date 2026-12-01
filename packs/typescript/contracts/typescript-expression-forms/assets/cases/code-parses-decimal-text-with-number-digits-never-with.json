@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "number-call",
+      "tree": "cases/code-parses-decimal-text-with-number-digits-never-with/number-call",
+      "why": "The text is parsed with `Number`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parse-float",
+      "tree": "cases/code-parses-decimal-text-with-number-digits-never-with/parse-float",
+      "why": "The text is parsed with `parseFloat`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parse-int-radix-ten",
+      "tree": "cases/code-parses-decimal-text-with-number-digits-never-with/parse-int-radix-ten",
+      "why": "The text is parsed with the global `parseInt` and radix 10."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parse-int-callback",
+      "tree": "cases/code-parses-decimal-text-with-number-digits-never-with/parse-int-callback",
+      "why": "The global `parseInt` is passed to `map` as a callback."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "number-and-lookalike-names",
+      "tree": "cases/code-parses-decimal-text-with-number-digits-never-with/number-and-lookalike-names",
+      "why": "Names that only start with `parse`, a method of another object and words in a string or comment are not the global functions."
+    }
+  ],
+  "clause": "code-parses-decimal-text-with-number-digits-never-with",
+  "schema": "tenet.cases/1"
+}

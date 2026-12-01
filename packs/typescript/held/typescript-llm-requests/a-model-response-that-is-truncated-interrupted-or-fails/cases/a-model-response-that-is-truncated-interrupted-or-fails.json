@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "only-complete-answers",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/only-complete-answers",
+      "why": "A response that stopped early or does not match its schema throws, so the attempt fails and nothing is recorded."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "truncated-recorded",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/truncated-recorded",
+      "why": "A response cut off at the token limit is stored as the answer."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "interrupted-stream-kept",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/interrupted-stream-kept",
+      "why": "A stream that ends with an error returns the text received so far as the answer."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "invalid-kept-as-text",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/invalid-kept-as-text",
+      "why": "A reply that fails validation is kept as plain text instead of failing the attempt."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "attempt-outcomes",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/attempt-outcomes",
+      "why": "Each attempt returns either an answer or a failure, and only a complete valid response becomes an answer."
+    }
+  ],
+  "clause": "a-model-response-that-is-truncated-interrupted-or-fails",
+  "schema": "tenet.cases/1"
+}

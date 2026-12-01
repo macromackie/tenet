@@ -1,0 +1,7 @@
+[package]
+name = "retry_helper_and_separate_prompts"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+modelkit = "0.4"

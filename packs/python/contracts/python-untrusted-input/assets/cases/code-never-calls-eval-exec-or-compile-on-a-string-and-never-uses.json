@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "literal-eval-and-arg-lists",
+      "tree": "cases/code-never-calls-eval-exec-or-compile-on-a-string-and-never-uses/literal-eval-and-arg-lists",
+      "why": "Data is read with `ast.literal_eval`, the command is an argument list and the model method `eval` and `re.compile` are not dynamic code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "eval-and-exec",
+      "tree": "cases/code-never-calls-eval-exec-or-compile-on-a-string-and-never-uses/eval-and-exec",
+      "why": "A formula from the caller is run with `eval` and a script with `exec`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "aliased-shell-true",
+      "tree": "cases/code-never-calls-eval-exec-or-compile-on-a-string-and-never-uses/aliased-shell-true",
+      "why": "The command line is a joined string run by `subprocess` with `shell=True` through an alias of the module."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "os-system-alias",
+      "tree": "cases/code-never-calls-eval-exec-or-compile-on-a-string-and-never-uses/os-system-alias",
+      "why": "The command is passed to `os.system` imported under another name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "safe-forms-that-look-risky",
+      "tree": "cases/code-never-calls-eval-exec-or-compile-on-a-string-and-never-uses/safe-forms-that-look-risky",
+      "why": "The words appear only in text, in a comment, as a method and as `shell=False`, and the regular expression is compiled by `re`."
+    }
+  ],
+  "clause": "code-never-calls-eval-exec-or-compile-on-a-string-and-never-uses",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,3 @@
+// The packs format their Markdown with oxfmt's defaults: each receipt records the hash of the CONTRACT.md it shipped.
+// This file keeps the repository's oxfmt config from applying here.
+{}

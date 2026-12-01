@@ -1,0 +1,10 @@
+[package]
+name = "comments"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+html-escape = "0.2"
+maud = "0.26"
+pulldown-cmark = "0.12"
+uuid = { version = "1", features = ["v4"] }

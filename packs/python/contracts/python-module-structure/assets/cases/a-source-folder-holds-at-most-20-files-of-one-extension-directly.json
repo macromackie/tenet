@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "twenty-files-four-deep",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/twenty-files-four-deep",
+      "why": "A folder holds exactly 20 `.py` files and the deepest folder is 4 levels below `src`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "twenty-one-files",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/twenty-one-files",
+      "why": "A folder holds 21 `.py` files."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "five-levels-deep",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/five-levels-deep",
+      "why": "The deepest folder is 5 levels below `src`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "mixed-extensions",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/mixed-extensions",
+      "why": "A folder holds 20 `.py` and 20 `.json` files, no extension reaching 21."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "nested-projects",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/nested-projects",
+      "why": "Two projects sit deep in the tree, each at most 4 levels below its own `src` or package folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "deep-in-nested-project",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/deep-in-nested-project",
+      "why": "A module sits 5 levels below the `src` folder of a project that is itself deep in the tree."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "deep-package",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/deep-package",
+      "why": "A package nests 5 levels below the folder that holds it, with no `src` folder or project file."
+    }
+  ],
+  "clause": "a-source-folder-holds-at-most-20-files-of-one-extension-directly",
+  "schema": "tenet.cases/1"
+}

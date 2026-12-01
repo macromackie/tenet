@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sql-in-store",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/sql-in-store",
+      "why": "The statement lives in `store.py` and the service calls the store function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sql-in-service",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/sql-in-service",
+      "why": "The service runs a `SELECT` itself instead of calling a store."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "joined-literals-in-restore",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/joined-literals-in-restore",
+      "why": "A module named `restore.py` is not a store module and holds an UPDATE written as adjacent literals."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "store-folder-and-exempt-files",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/store-folder-and-exempt-files",
+      "why": "SQL sits in a module under a `store` folder, in a migration and in a test, while the service only mentions the words in prose."
+    }
+  ],
+  "clause": "sql-statement-text-appears-only-in-a-store-module-a-file-or",
+  "schema": "tenet.cases/1"
+}

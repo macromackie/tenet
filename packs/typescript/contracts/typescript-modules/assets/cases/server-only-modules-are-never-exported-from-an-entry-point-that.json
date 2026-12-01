@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "separate-entry-points",
+      "tree": "cases/server-only-modules-are-never-exported-from-an-entry-point-that/separate-entry-points",
+      "why": "The browser entry point exports only the formatter, and the database reader has a server entry point."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "server-module-in-browser-entry",
+      "tree": "cases/server-only-modules-are-never-exported-from-an-entry-point-that/server-module-in-browser-entry",
+      "why": "The entry point that the browser cart imports also exports a reader built on `node:fs`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "server-folder",
+      "tree": "cases/server-only-modules-are-never-exported-from-an-entry-point-that/server-folder",
+      "why": "The same split with the server reader in its own folder behind a server entry point."
+    }
+  ],
+  "clause": "server-only-modules-are-never-exported-from-an-entry-point-that",
+  "schema": "tenet.cases/1"
+}

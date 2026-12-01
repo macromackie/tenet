@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "lockfile-beside",
+      "tree": "cases/every-package-json-with-dependencies-has-a-package-lock-json/lockfile-beside",
+      "why": "The manifest has a `package-lock.json` beside it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-lockfile",
+      "tree": "cases/every-package-json-with-dependencies-has-a-package-lock-json/no-lockfile",
+      "why": "The manifest lists a dependency and no lockfile exists anywhere."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "workspace-member-without-lockfile",
+      "tree": "cases/every-package-json-with-dependencies-has-a-package-lock-json/workspace-member-without-lockfile",
+      "why": "A member package lists a dependency, and the only lockfile sits in a sibling folder."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lockfile-in-parent-and-empty-manifest",
+      "tree": "cases/every-package-json-with-dependencies-has-a-package-lock-json/lockfile-in-parent-and-empty-manifest",
+      "why": "A member package uses the root `pnpm-lock.yaml`, and a manifest with no dependencies needs no lockfile."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "unreadable-manifest-skipped",
+      "tree": "cases/every-package-json-with-dependencies-has-a-package-lock-json/unreadable-manifest-skipped",
+      "why": "A manifest that does not parse is skipped, and the manifest with a lockfile beside it holds."
+    }
+  ],
+  "clause": "every-package-json-with-dependencies-has-a-package-lock-json",
+  "schema": "tenet.cases/1"
+}

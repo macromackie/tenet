@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "plain-links",
+      "tree": "cases/navigation-destinations-are-links-with-real-urls-and-modified/plain-links",
+      "why": "Destinations are anchors with real hrefs, and an external link and a download keep their own attributes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "click-handler-navigates",
+      "tree": "cases/navigation-destinations-are-links-with-real-urls-and-modified/click-handler-navigates",
+      "why": "A button navigates with window.location, so the destination cannot be opened in a new tab or copied."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "always-prevents-default",
+      "tree": "cases/navigation-destinations-are-links-with-real-urls-and-modified/always-prevents-default",
+      "why": "The anchor has an href but its handler always prevents the default, so a command-click opens nothing."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "client-routing-that-yields",
+      "tree": "cases/navigation-destinations-are-links-with-real-urls-and-modified/client-routing-that-yields",
+      "why": "The anchor keeps its href and leaves modified clicks, new-tab targets and downloads to the browser."
+    }
+  ],
+  "clause": "navigation-destinations-are-links-with-real-urls-and-modified",
+  "schema": "tenet.cases/1"
+}

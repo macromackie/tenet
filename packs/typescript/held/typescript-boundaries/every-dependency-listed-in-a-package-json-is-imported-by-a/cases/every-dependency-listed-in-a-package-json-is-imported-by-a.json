@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "every-dependency-used",
+      "tree": "cases/every-dependency-listed-in-a-package-json-is-imported-by-a/every-dependency-used",
+      "why": "The dependency is imported, the test runner is named in `scripts`, and `@types/node` backs Node."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "never-imported",
+      "tree": "cases/every-dependency-listed-in-a-package-json-is-imported-by-a/never-imported",
+      "why": "The manifest lists `lodash` and nothing imports or names it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imported-by-another-package",
+      "tree": "cases/every-dependency-listed-in-a-package-json-is-imported-by-a/imported-by-another-package",
+      "why": "The `chalk` import sits in `packages/ui`, so the manifest of `apps/shop` lists a dependency its own code never uses."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-by-config-and-scripts",
+      "tree": "cases/every-dependency-listed-in-a-package-json-is-imported-by-a/named-by-config-and-scripts",
+      "why": "One dependency is named in a config file, another in a lint config and another in `scripts`, and none is imported."
+    }
+  ],
+  "clause": "every-dependency-listed-in-a-package-json-is-imported-by-a",
+  "schema": "tenet.cases/1"
+}

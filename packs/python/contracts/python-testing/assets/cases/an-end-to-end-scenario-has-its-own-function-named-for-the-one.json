@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-guarantee-per-scenario",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/one-guarantee-per-scenario",
+      "why": "Each scenario function protects one guarantee, and `main` only starts, runs and stops."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "everything-in-main",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/everything-in-main",
+      "why": "`main` itself posts orders and asserts two guarantees, so a failure has no name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-guarantees-in-one",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/two-guarantees-in-one",
+      "why": "One scenario function checks both the warehouse and the held order under a vague name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "scenario-list",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/scenario-list",
+      "why": "The same two scenarios, run by `main` from a list, with the server closed by a context manager."
+    }
+  ],
+  "clause": "an-end-to-end-scenario-has-its-own-function-named-for-the-one",
+  "schema": "tenet.cases/1"
+}

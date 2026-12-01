@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "capitalized",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/capitalized",
+      "why": "Each comment starts with a capital letter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lower-case-line",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/lower-case-line",
+      "why": "A line comment starts with a lower-case letter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lower-case-block",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/lower-case-block",
+      "why": "A block comment starts with a lower-case letter."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "continuations-and-directives",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/continuations-and-directives",
+      "why": "A comment continues on the next lines, starts with a symbol, or is a tool directive."
+    }
+  ],
+  "clause": "every-comment-is-one-or-more-sentences-that-start-with-a-capital",
+  "schema": "tenet.cases/1"
+}

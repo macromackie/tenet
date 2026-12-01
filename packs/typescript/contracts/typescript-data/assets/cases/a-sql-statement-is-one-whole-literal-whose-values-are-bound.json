@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "bound-parameters",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/bound-parameters",
+      "why": "One literal holds the statement, and each value is passed as a parameter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "template-interpolation",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/template-interpolation",
+      "why": "A value is put into the statement with `${owner}`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "concatenation",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/concatenation",
+      "why": "A value is joined to the statement text with `+`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "table-interpolation",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/table-interpolation",
+      "why": "The table name is put into an `UPDATE` with `${table}`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tagged-binding-and-messages",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/tagged-binding-and-messages",
+      "why": "A tag function turns the template into text and bound values, and other templates are plain messages."
+    }
+  ],
+  "clause": "a-sql-statement-is-one-whole-literal-whose-values-are-bound",
+  "schema": "tenet.cases/1"
+}

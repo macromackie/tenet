@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-object",
+      "tree": "cases/an-owned-function-takes-at-most-one-parameter-an-object/one-object",
+      "why": "Each function takes one destructured object, and callbacks are written inline."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-positional",
+      "tree": "cases/an-owned-function-takes-at-most-one-parameter-an-object/two-positional",
+      "why": "`readTotal` takes two positional parameters."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "callback-by-name",
+      "tree": "cases/an-owned-function-takes-at-most-one-parameter-an-object/callback-by-name",
+      "why": "`formatLine` is passed to `map` by name, so it receives the index and the array too."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arrow-with-object",
+      "tree": "cases/an-owned-function-takes-at-most-one-parameter-an-object/arrow-with-object",
+      "why": "The same functions written as arrows bound to constants, each with one destructured object."
+    }
+  ],
+  "clause": "an-owned-function-takes-at-most-one-parameter-an-object",
+  "schema": "tenet.cases/1"
+}

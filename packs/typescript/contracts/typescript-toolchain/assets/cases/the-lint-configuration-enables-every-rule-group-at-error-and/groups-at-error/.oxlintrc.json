@@ -1,0 +1,16 @@
+{
+  "categories": {
+    "correctness": "error",
+    "pedantic": "error",
+    "perf": "error",
+    "restriction": "error",
+    "style": "error",
+    "suspicious": "error"
+  },
+  "rules": {
+    // Files name their one export, so a default export would duplicate that name.
+    "import/no-default-export": "error",
+    // The scripts print reports to standard output.
+    "no-console": "off"
+  }
+}

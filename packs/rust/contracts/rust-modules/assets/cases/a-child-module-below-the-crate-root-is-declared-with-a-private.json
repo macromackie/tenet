@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "private-children",
+      "tree": "cases/a-child-module-below-the-crate-root-is-declared-with-a-private/private-children",
+      "why": "The root declares `pub mod billing;`, and billing keeps its child private and re-exports it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-child",
+      "tree": "cases/a-child-module-below-the-crate-root-is-declared-with-a-private/public-child",
+      "why": "billing declares its child `pub mod invoice;`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "crate-visible-inline-module",
+      "tree": "cases/a-child-module-below-the-crate-root-is-declared-with-a-private/crate-visible-inline-module",
+      "why": "An inline module inside the crate root declares its own child `pub(crate) mod`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "inline-private-and-text",
+      "tree": "cases/a-child-module-below-the-crate-root-is-declared-with-a-private/inline-private-and-text",
+      "why": "The child is an inline private module, a test module is private, and `pub mod` appears only in a comment and a string."
+    }
+  ],
+  "clause": "a-child-module-below-the-crate-root-is-declared-with-a-private",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "checks-key-and-owner",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/checks-key-and-owner",
+      "why": "An unknown, revoked or expired key is unauthenticated, and the owner is checked on every call."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "expiry-ignored",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/expiry-ignored",
+      "why": "A key that has expired still authenticates."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "owner-never-rechecked",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/owner-never-rechecked",
+      "why": "The owner was eligible when the key was issued, and the check never looks at the owner again."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unknown-key-is-anonymous",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/unknown-key-is-anonymous",
+      "why": "An unknown key does not fail and gives an anonymous caller."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "checks-in-helper-order-swapped",
+      "tree": "cases/code-rejects-an-expired-revoked-or-invalid-key-as/checks-in-helper-order-swapped",
+      "why": "The same three checks run in a helper and in another order, and each failure is unauthenticated."
+    }
+  ],
+  "clause": "code-rejects-an-expired-revoked-or-invalid-key-as",
+  "schema": "tenet.cases/1"
+}

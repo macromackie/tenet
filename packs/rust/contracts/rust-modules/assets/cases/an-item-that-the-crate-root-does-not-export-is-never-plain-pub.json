@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exported-and-narrow",
+      "tree": "cases/an-item-that-the-crate-root-does-not-export-is-never-plain-pub/exported-and-narrow",
+      "why": "The exported `Invoice` is `pub`; the helper that the root does not export is `pub(crate)`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-helper-not-exported",
+      "tree": "cases/an-item-that-the-crate-root-does-not-export-is-never-plain-pub/public-helper-not-exported",
+      "why": "The helper is plain `pub` in a private module, and the root never re-exports it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-type-in-nested-module",
+      "tree": "cases/an-item-that-the-crate-root-does-not-export-is-never-plain-pub/public-type-in-nested-module",
+      "why": "A plain `pub` struct sits in a private child module, and no `pub use` reaches it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "super-visible-helper",
+      "tree": "cases/an-item-that-the-crate-root-does-not-export-is-never-plain-pub/super-visible-helper",
+      "why": "The helper is `pub(super)` in a nested module and private in its use; the exported type is re-exported under a grouped path."
+    }
+  ],
+  "clause": "an-item-that-the-crate-root-does-not-export-is-never-plain-pub",
+  "schema": "tenet.cases/1"
+}

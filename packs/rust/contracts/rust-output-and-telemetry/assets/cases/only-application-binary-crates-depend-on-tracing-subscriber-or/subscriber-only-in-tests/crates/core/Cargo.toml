@@ -1,0 +1,14 @@
+[package]
+name = "core"
+version = "0.1.0"
+edition = "2024"
+description = "records through tracing; installs no tracing-subscriber"
+
+[dependencies]
+tracing = "0.1"
+
+[dev-dependencies]
+tracing-subscriber = "0.3"
+
+[features]
+no-tracing-subscriber = []

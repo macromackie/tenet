@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "post-and-exact-origin",
+      "tree": "cases/a-login-logout-or-session-request-is-accepted-only-as-post-with/post-and-exact-origin",
+      "why": "Logout accepts only `POST` from the exact application origin."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "get-and-loose-origin",
+      "tree": "cases/a-login-logout-or-session-request-is-accepted-only-as-post-with/get-and-loose-origin",
+      "why": "Logout also accepts `GET`, and the origin check accepts any origin that starts with the right text."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "guard-function",
+      "tree": "cases/a-login-logout-or-session-request-is-accepted-only-as-post-with/guard-function",
+      "why": "The same two checks in a guard that the handler calls first."
+    }
+  ],
+  "clause": "a-login-logout-or-session-request-is-accepted-only-as-post-with",
+  "schema": "tenet.cases/1"
+}

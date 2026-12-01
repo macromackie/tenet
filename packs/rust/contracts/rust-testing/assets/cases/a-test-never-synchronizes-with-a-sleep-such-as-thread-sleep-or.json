@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "wait-on-the-channel",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-thread-sleep-or/wait-on-the-channel",
+      "why": "The test waits for the result on the channel, up to a limit."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "thread-sleep-in-a-test",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-thread-sleep-or/thread-sleep-in-a-test",
+      "why": "The test sleeps 50 ms with `std::thread::sleep` and hopes the worker is done."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imported-sleep-in-a-test-helper",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-thread-sleep-or/imported-sleep-in-a-test-helper",
+      "why": "A helper of the test file calls `pause`, an import of `std::thread::sleep`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "sleep-in-production-and-lookalikes",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-thread-sleep-or/sleep-in-production-and-lookalikes",
+      "why": "The test waits on the channel. A sleep in a retry loop of production code is not test code, and the test defines its own `sleep` on a fake clock."
+    }
+  ],
+  "clause": "a-test-never-synchronizes-with-a-sleep-such-as-thread-sleep-or",
+  "schema": "tenet.cases/1"
+}

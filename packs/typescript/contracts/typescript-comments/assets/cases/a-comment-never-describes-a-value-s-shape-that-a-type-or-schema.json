@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shape-in-type",
+      "tree": "cases/a-comment-never-describes-a-value-s-shape-that-a-type-or-schema/shape-in-type",
+      "why": "The shape is declared as a type and the comment gives an invariant."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fields-listed",
+      "tree": "cases/a-comment-never-describes-a-value-s-shape-that-a-type-or-schema/fields-listed",
+      "why": "A comment lists the fields of a value that is not typed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "allowed-values-listed",
+      "tree": "cases/a-comment-never-describes-a-value-s-shape-that-a-type-or-schema/allowed-values-listed",
+      "why": "A comment lists the allowed values of a variable typed as a plain string."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "comment-names-fields-for-a-reason",
+      "tree": "cases/a-comment-never-describes-a-value-s-shape-that-a-type-or-schema/comment-names-fields-for-a-reason",
+      "why": "A comment names fields but states a rule that a type cannot declare."
+    }
+  ],
+  "clause": "a-comment-never-describes-a-value-s-shape-that-a-type-or-schema",
+  "schema": "tenet.cases/1"
+}

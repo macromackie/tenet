@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "css-opacity-transform",
+      "tree": "cases/a-component-transition-animates-only-opacity-and-transforms-and/css-opacity-transform",
+      "why": "Only opacity and transform change and transition, and the browser retargets a transition from its current value."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "animates-width",
+      "tree": "cases/a-component-transition-animates-only-opacity-and-transforms-and/animates-width",
+      "why": "The drawer transitions its width, which changes layout on every frame."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "restarts-from-fixed-value",
+      "tree": "cases/a-component-transition-animates-only-opacity-and-transforms-and/restarts-from-fixed-value",
+      "why": "Each state change replays the fade from opacity 0, so a change mid-animation jumps instead of retargeting."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "keyframes-from-computed-style",
+      "tree": "cases/a-component-transition-animates-only-opacity-and-transforms-and/keyframes-from-computed-style",
+      "why": "Each change starts the fade from the opacity the element has now, using only opacity."
+    }
+  ],
+  "clause": "a-component-transition-animates-only-opacity-and-transforms-and",
+  "schema": "tenet.cases/1"
+}

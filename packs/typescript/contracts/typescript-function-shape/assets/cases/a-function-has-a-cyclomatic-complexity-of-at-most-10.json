@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "complexity-ten",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10/complexity-ten",
+      "why": "Nine branches give a complexity of ten."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "complexity-eleven",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10/complexity-eleven",
+      "why": "Ten branches give a complexity of eleven."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "branches-split-out",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10/branches-split-out",
+      "why": "The coupon branch moves into its own function, and a nested callback's branches count for the callback."
+    }
+  ],
+  "clause": "a-function-has-a-cyclomatic-complexity-of-at-most-10",
+  "schema": "tenet.cases/1"
+}

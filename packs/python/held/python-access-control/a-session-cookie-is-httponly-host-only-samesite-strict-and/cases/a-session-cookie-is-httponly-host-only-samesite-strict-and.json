@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "opaque-strict-cookie",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/opaque-strict-cookie",
+      "why": "The cookie holds an opaque session id with every flag set, no `Domain`, and `Secure` everywhere but loopback."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shared-domain",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/shared-domain",
+      "why": "The cookie is sent to every subdomain because it sets `domain=\".example.com\"`, so it is not host-only."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "token-in-cookie",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/token-in-cookie",
+      "why": "The cookie carries the provider's access token itself, and uses `SameSite=Lax`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "raw-header",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/raw-header",
+      "why": "The same opaque cookie, written as a raw `Set-Cookie` header with the same flags and no `Domain`."
+    }
+  ],
+  "clause": "a-session-cookie-is-httponly-host-only-samesite-strict-and",
+  "schema": "tenet.cases/1"
+}

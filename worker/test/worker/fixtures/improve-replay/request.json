@@ -1,0 +1,483 @@
+{
+ "contracts": [
+  {
+   "clauses": [
+    {
+     "id": "clamp-value-low-high-returns-low-when-value-is-less-than-low",
+     "line": 10,
+     "prose": "",
+     "sentence": "`clamp(value, low, high)` returns `low` when `value` is less than `low`.",
+     "source": {
+      "from": "the doc comment on clamp(): \"A value below `low` becomes `low`\"",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "clamp-value-low-high-returns-value-unchanged-whenever-low-value",
+     "line": 14,
+     "prose": "This includes the endpoints: `value === low` and `value === high` both come back unchanged.",
+     "sentence": "`clamp(value, low, high)` returns `value` unchanged whenever `low <= value <= high`.",
+     "source": {
+      "from": "the doc comment on clamp(): \"A value inside the range, `low` and `high` included, is returned unchanged\"",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "clamp-value-low-high-returns-high-when-value-is-greater-than",
+     "line": 20,
+     "prose": "",
+     "sentence": "`clamp(value, low, high)` returns `high` when `value` is greater than `high`.",
+     "source": {
+      "from": "the doc comment on clamp(): \"a value above `high` becomes `high`\"",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "whenever-low-high-the-result-of-clamp-value-low-high-lies",
+     "line": 24,
+     "prose": "No input may make clamp return a number outside the closed range it is asked to clamp into.",
+     "sentence": "Whenever `low <= high`, the result of `clamp(value, low, high)` lies between `low` and `high` inclusive.",
+     "source": {
+      "from": "the doc comment on clamp(): \"Clamps `value` into the closed range [`low`, `high`]\"",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "clamp-clamp-value-low-high-low-high-equals-clamp-value-low-high",
+     "line": 30,
+     "prose": "",
+     "sentence": "`clamp(clamp(value, low, high), low, high)` equals `clamp(value, low, high)` for every value.",
+     "source": {
+      "from": "the law that clamping into a range is idempotent, given the doc comment's guarantee that the result is inside the range",
+      "type": "derived"
+     }
+    }
+   ],
+   "description": "clamp() maps any number into the closed range [low, high], leaving in-range values, endpoints included, unchanged.",
+   "dir": ".contracts/clamp-closed-range",
+   "document": "---\nname: clamp-closed-range\ndescription: clamp() maps any number into the closed range [low, high], leaving in-range values, endpoints included, unchanged.\ngoverns: src/clamp.mjs\nkind: function\n---\n\n# Clamp to a closed range\n\n## `clamp(value, low, high)` returns `low` when `value` is less than `low`.\n\nDerived from the doc comment on clamp(): \"A value below `low` becomes `low`\".\n\n## `clamp(value, low, high)` returns `value` unchanged whenever `low <= value <= high`.\n\nDerived from the doc comment on clamp(): \"A value inside the range, `low` and `high` included, is returned unchanged\".\n\nThis includes the endpoints: `value === low` and `value === high` both come back unchanged.\n\n## `clamp(value, low, high)` returns `high` when `value` is greater than `high`.\n\nDerived from the doc comment on clamp(): \"a value above `high` becomes `high`\".\n\n## Whenever `low <= high`, the result of `clamp(value, low, high)` lies between `low` and `high` inclusive.\n\nDerived from the doc comment on clamp(): \"Clamps `value` into the closed range [`low`, `high`]\".\n\nNo input may make clamp return a number outside the closed range it is asked to clamp into.\n\n## `clamp(clamp(value, low, high), low, high)` equals `clamp(value, low, high)` for every value.\n\nDerived from the law that clamping into a range is idempotent, given the doc comment's guarantee that the result is inside the range.\n",
+   "governed": [
+    "src/clamp.mjs"
+   ],
+   "governs": [
+    "src/clamp.mjs"
+   ],
+   "kind": "function",
+   "name": "clamp-closed-range",
+   "notes": "## Learned\n\n- `src/clamp.mjs:16-18` reads `if (value >= high) { return high - 1; }`. Real defect, not an edge case: every `value > high` comes back as `high - 1`, and `value === high` never returns `value`. Verified `clamp(5,0,3) === 2`, `clamp(0.5,0,0.25) === -0.75`, `clamp(0,0,0) === -1`, `clamp(0.6,0,0.2) === -0.8`.\n- The bug is invisible for wide ranges: `clamp(1,0,1e9) === 1` and `clamp(10,0,5) === 4` are both inside `[low, high]`. Only `low === high` and spans narrower than 1 unit (e.g. `[0,0.2]`, `[-0.5,0]`) put the result below `low`, so a closed-range check must include exactly those.\n- `clamp(NaN, low, high)` is `NaN`; `NaN` compares false against both bounds, so NaN inputs escape the in-range guarantee. Not probed by the check (finite inputs only); whether NaN is in the contract is unverified. NaN is safe to probe for idempotency: `Object.is(NaN, NaN)` is true, so `clamp(NaN)` passes the law.\n- `clamp(Infinity, 0, 1) === 0` and `clamp(-Infinity, 0, 1) === 0` \u2014 the `high - 1` bug again, not genuine infinity handling.\n- Only `package.json` (`\"type\": \"module\"`, private, no deps, no test script) and `src/clamp.mjs` exist. Node 22, no test runner: checks are plain `node <file>`, exit 0 = holds, exit 1 = violated.\n- Checks live under `.contracts/<contract>/assets/checks/`, outside the project root, so `'../src/clamp.mjs'` fails with `ERR_MODULE_NOT_FOUND`. `checks/closed-range.mjs` resolves it as `new URL('../../../../src/clamp.mjs', import.meta.url)` (four levels up), which is cwd-independent; walking up from `import.meta.url` also works.\n- Run `node .contracts/clamp-closed-range/assets/checks/closed-range.mjs`; the receipt form is `node {assets}/checks/closed-range.mjs`. `{assets}` is expanded by the receipt runner but not by the local `run` tool, which needs the literal path. Both ~95 ms (cold start ~50-60 ms of that).\n- Speed recipe in use: one node process, no fixtures (inline case arrays built in code), deterministic mulberry32 PRNG with a fixed seed so failures reproduce, and `failures.length < 10` cap so a broken function cannot flood output. 5886 probes fit in ~40 ms of work.\n- Idempotency is violated by that same one line: `clamp(0.5, 0, 0.5) === -0.5`, and `clamp(-0.5, 0, 0.5) === 0`, so the second clamp moves the value. Any range narrower than 1 unit (`high - 1 < low`) and any `low === high` range breaks the law; wide ranges hide it. `checks/idempotent.mjs` reports 131/3177 probes failing.\n- The idempotency clause says \"for every value\" and does not restrict `low <= high`; inverted ranges break it too (`clamp(5,10,0) === 10`, then `clamp(10,10,0) === -1`). `checks/idempotent.mjs` sticks to well-formed ranges (`low <= high`) because the clause derives from the promise that the result lies inside the range, so its failure is fair evidence on valid input.\n- `checks/idempotent.mjs` is the fastest of the five here: ~40-55 ms, 3177 probes, one import, cases as inline arrays plus a 600-iteration seeded sweep that always includes both endpoints.\n",
+   "pack": null,
+   "receipt": {
+    "clauses": {
+     "clamp-clamp-value-low-high-low-high-equals-clamp-value-low-high": {
+      "checks": [
+       {
+        "files": {
+         "checks/above-high.mjs": "blake3:093563762821271e64a79877cd56ae7bae123a390f5d5333822ad778d70c23d7",
+         "checks/below-low.mjs": "blake3:cdc135d3908100f9baf4634963515167b5ba8ca56aa6c609bab531de1fab5eb8",
+         "checks/closed-range.mjs": "blake3:b30d54b152b75dfeb8b8cd1cf08ef98296b6f4f9ce250e3f9a9c21487d340689",
+         "checks/idempotent.mjs": "blake3:511335be3e5346243aa8a2478c759bf94481b28fefe86333dae4050be521d3ee",
+         "checks/unchanged-inside-range.mjs": "blake3:2b1db7f8d68d8db2cbdd6fafb4b09507a59c21f9e13a07647590b684df528d2f"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/idempotent.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:0d40404afcf32a8a20f4458f4d5000d7ba728e5f6441c0467b3722dee240c9d1",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "fix-upper-bound",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "math-min-max",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "ternary-operator",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "nudge-down-above-high",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:fc591cb755dc012e9a2003b91719391b8bab9f8d42adacdf853f0b0ccf160462",
+      "settled_by": "script"
+     },
+     "clamp-value-low-high-returns-high-when-value-is-greater-than": {
+      "checks": [],
+      "exam": {
+       "cases": "blake3:e3f79cc5ecbdc77a1dfb0c5247fdd7e2da8e923340b3ed2a3c6824c3a8a52ca5",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "reading",
+         "case": "as-is",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "reading",
+         "case": "return-high",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "reading",
+         "case": "copy-paste-returns-low",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "reading",
+         "case": "math-min-max",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "reading",
+         "case": "ternary-expression",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:05c61a5f3e851565b041d8fce2693609bee049ad9c301caeef95a32fc517f5fb",
+      "settled_by": "reading"
+     },
+     "clamp-value-low-high-returns-low-when-value-is-less-than-low": {
+      "checks": [
+       {
+        "files": {
+         "checks/above-high.mjs": "blake3:093563762821271e64a79877cd56ae7bae123a390f5d5333822ad778d70c23d7",
+         "checks/below-low.mjs": "blake3:cdc135d3908100f9baf4634963515167b5ba8ca56aa6c609bab531de1fab5eb8",
+         "checks/closed-range.mjs": "blake3:b30d54b152b75dfeb8b8cd1cf08ef98296b6f4f9ce250e3f9a9c21487d340689",
+         "checks/idempotent.mjs": "blake3:511335be3e5346243aa8a2478c759bf94481b28fefe86333dae4050be521d3ee",
+         "checks/unchanged-inside-range.mjs": "blake3:2b1db7f8d68d8db2cbdd6fafb4b09507a59c21f9e13a07647590b684df528d2f"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/below-low.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:b76c0acd2094ee30774434afd177b0757f82d315091737f6e6388ddf2b6aa15e",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "inverted-operand-order",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "ternary-return",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "flipped-comparison",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "return-high-instead-of-low",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:d37d2f1b7fe8e7a8ddf154deffcdea160db895d05f45bb5affb75f71dc812035",
+      "settled_by": "script"
+     },
+     "clamp-value-low-high-returns-value-unchanged-whenever-low-value": {
+      "checks": [
+       {
+        "files": {
+         "checks/above-high.mjs": "blake3:093563762821271e64a79877cd56ae7bae123a390f5d5333822ad778d70c23d7",
+         "checks/below-low.mjs": "blake3:cdc135d3908100f9baf4634963515167b5ba8ca56aa6c609bab531de1fab5eb8",
+         "checks/closed-range.mjs": "blake3:b30d54b152b75dfeb8b8cd1cf08ef98296b6f4f9ce250e3f9a9c21487d340689",
+         "checks/idempotent.mjs": "blake3:511335be3e5346243aa8a2478c759bf94481b28fefe86333dae4050be521d3ee",
+         "checks/unchanged-inside-range.mjs": "blake3:2b1db7f8d68d8db2cbdd6fafb4b09507a59c21f9e13a07647590b684df528d2f"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/unchanged-inside-range.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:3975df6b8cb56d329497a84e3e5357eb4d7f8e750077883c1d5a125bc5554cdd",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "current-code-decrements-upper-endpoint",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "swap-min-max",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "fix-upper-bound-check",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "rewrite-min-max",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "rewrite-explicit-range-guard",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:84b7d75248da9ff78d822a09ebd960d4c603b754b01ada5d58d2ca93dbb8eb9f",
+      "settled_by": "script"
+     },
+     "whenever-low-high-the-result-of-clamp-value-low-high-lies": {
+      "checks": [
+       {
+        "files": {
+         "checks/above-high.mjs": "blake3:093563762821271e64a79877cd56ae7bae123a390f5d5333822ad778d70c23d7",
+         "checks/below-low.mjs": "blake3:cdc135d3908100f9baf4634963515167b5ba8ca56aa6c609bab531de1fab5eb8",
+         "checks/closed-range.mjs": "blake3:b30d54b152b75dfeb8b8cd1cf08ef98296b6f4f9ce250e3f9a9c21487d340689",
+         "checks/idempotent.mjs": "blake3:511335be3e5346243aa8a2478c759bf94481b28fefe86333dae4050be521d3ee",
+         "checks/unchanged-inside-range.mjs": "blake3:2b1db7f8d68d8db2cbdd6fafb4b09507a59c21f9e13a07647590b684df528d2f"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/closed-range.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:3dce09fd25bf69d2426bd6227ff6f0689339e30c61a6fffe33ae4133862b49b9",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "code-as-is",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "fix-clamp-bounds",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "rewrite-math-min-max",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "rewrite-nested-ternary",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "omit-upper-clamp",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "omit-lower-clamp",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:7dd6283f3569838e1539850d721a7965231e34a213e1ca4d4a161e07e1906e4e",
+      "settled_by": "script"
+     }
+    },
+    "contract": "clamp-closed-range",
+    "schema": "tenet.receipt/1"
+   },
+   "scope": "",
+   "title": "Clamp to a closed range"
+  }
+ ],
+ "payload": {
+  "files": [
+   ".contracts/clamp-closed-range/CONTRACT.md",
+   ".contracts/clamp-closed-range/assets/cases/clamp-clamp-value-low-high-low-high-equals-clamp-value-low-high.json",
+   ".contracts/clamp-closed-range/assets/cases/clamp-value-low-high-returns-high-when-value-is-greater-than.json",
+   ".contracts/clamp-closed-range/assets/cases/clamp-value-low-high-returns-low-when-value-is-less-than-low.json",
+   ".contracts/clamp-closed-range/assets/cases/clamp-value-low-high-returns-value-unchanged-whenever-low-value.json",
+   ".contracts/clamp-closed-range/assets/cases/whenever-low-high-the-result-of-clamp-value-low-high-lies.json",
+   ".contracts/clamp-closed-range/assets/checks/above-high.mjs",
+   ".contracts/clamp-closed-range/assets/checks/below-low.mjs",
+   ".contracts/clamp-closed-range/assets/checks/closed-range.mjs",
+   ".contracts/clamp-closed-range/assets/checks/idempotent.mjs",
+   ".contracts/clamp-closed-range/assets/checks/unchanged-inside-range.mjs",
+   ".contracts/clamp-closed-range/assets/notes.md",
+   ".contracts/clamp-closed-range/assets/questions.json",
+   ".contracts/clamp-closed-range/assets/receipt.json",
+   "package.json",
+   "src/clamp.mjs"
+  ],
+  "paths": [
+   "."
+  ]
+ }
+}

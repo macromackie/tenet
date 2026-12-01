@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "current-grants",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/current-grants",
+      "why": "The handler loads the principal's current grants and checks the refund action for the order's shop."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "caller-flag",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/caller-flag",
+      "why": "The handler trusts an `is_admin` flag that the request body sends."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "login-is-enough",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/login-is-enough",
+      "why": "Any logged-in user may refund any order; the handler checks only that a session exists."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "authorizing-extractor",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/authorizing-extractor",
+      "why": "The same check moves into an extractor that reads current grants before the handler runs."
+    }
+  ],
+  "clause": "every-request-handler-authorizes-the-principal-on-the-server",
+  "schema": "tenet.cases/1"
+}

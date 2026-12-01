@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "union-of-modes",
+      "tree": "cases/a-value-control-accepts-either-a-controlled-value-with-a/union-of-modes",
+      "why": "A control is either controlled with `value` and a required `onChange`, or takes `initialValue`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "controlled-without-callback",
+      "tree": "cases/a-value-control-accepts-either-a-controlled-value-with-a/controlled-without-callback",
+      "why": "A controlled `value` is accepted with an optional `onChange`, so the control can be stuck."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "value-and-initial-value-together",
+      "tree": "cases/a-value-control-accepts-either-a-controlled-value-with-a/value-and-initial-value-together",
+      "why": "Both `value` and `initialValue` are optional, so a caller can pass both."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-controlled-and-initial",
+      "tree": "cases/a-value-control-accepts-either-a-controlled-value-with-a/named-controlled-and-initial",
+      "why": "Two named types hold the two modes, and `Slider` accepts their union."
+    }
+  ],
+  "clause": "a-value-control-accepts-either-a-controlled-value-with-a",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-owned-base",
+      "tree": "cases/no-class-is-abstract-and-no-class-extends-another-class-that-the/no-owned-base",
+      "why": "One class extends `Error` and one extends a platform class, and no class is `abstract`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abstract-class",
+      "tree": "cases/no-class-is-abstract-and-no-class-extends-another-class-that-the/abstract-class",
+      "why": "A class is declared `abstract`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "extends-owned-class",
+      "tree": "cases/no-class-is-abstract-and-no-class-extends-another-class-that-the/extends-owned-class",
+      "why": "A class extends a class that another file of the repository declares."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "same-name-from-package",
+      "tree": "cases/no-class-is-abstract-and-no-class-extends-another-class-that-the/same-name-from-package",
+      "why": "The base class has the same name as a class of the repository but is imported from a package."
+    }
+  ],
+  "clause": "no-class-is-abstract-and-no-class-extends-another-class-that-the",
+  "schema": "tenet.cases/1"
+}

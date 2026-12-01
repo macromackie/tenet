@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "limit-in-take-type",
+      "tree": "cases/a-limit-count-or-size-is-declared-in-the-type-its-consumers-take/limit-in-take-type",
+      "why": "The byte limit is a `u64`, the type `Read::take` takes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "limit-converted-at-each-use",
+      "tree": "cases/a-limit-count-or-size-is-declared-in-the-type-its-consumers-take/limit-converted-at-each-use",
+      "why": "The limit is a `usize`, so both uses convert it to the `u64` that `take` and the comparison need."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "count-parsed-wrong-type",
+      "tree": "cases/a-limit-count-or-size-is-declared-in-the-type-its-consumers-take/count-parsed-wrong-type",
+      "why": "A worker count is kept as a `u32` and widened at each of its two uses as a `usize`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "limit-written-as-shift",
+      "tree": "cases/a-limit-count-or-size-is-declared-in-the-type-its-consumers-take/limit-written-as-shift",
+      "why": "The same `u64` limit, written as a shift and passed to `take` through the trait."
+    }
+  ],
+  "clause": "a-limit-count-or-size-is-declared-in-the-type-its-consumers-take",
+  "schema": "tenet.cases/1"
+}

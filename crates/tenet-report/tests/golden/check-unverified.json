@@ -1,0 +1,132 @@
+{
+  "changes": [],
+  "command": "check",
+  "contracts": [
+    {
+      "clauses": [
+        {
+          "by": "script",
+          "cached": false,
+          "findings": [],
+          "id": "an-export-lists-rows-in-id-order",
+          "sentence": "An export lists rows in id order.",
+          "source": {
+            "by": "@macromackie",
+            "on": "2026-11-02",
+            "type": "stated"
+          },
+          "state": "holds"
+        },
+        {
+          "by": "none",
+          "cached": false,
+          "findings": [],
+          "id": "an-empty-input-returns-an-empty-export",
+          "reason": "receipt_stale",
+          "sentence": "An empty input returns an empty export.",
+          "source": {
+            "type": "observed"
+          },
+          "state": "unverified"
+        },
+        {
+          "by": "second_reader",
+          "cached": false,
+          "findings": [],
+          "id": "exports-never-include-a-deleted-row",
+          "reason": "disagreement",
+          "sentence": "Exports never include a deleted row.",
+          "source": {
+            "from": "the export tests",
+            "type": "derived"
+          },
+          "state": "unverified"
+        },
+        {
+          "by": "reading",
+          "cached": false,
+          "findings": [
+            {
+              "found_by": "reading",
+              "label": "The check's stand-in user lacks the email that the export now reads.",
+              "line": 14,
+              "path": "packages/api-export/.contracts/api-export/CONTRACT.md"
+            }
+          ],
+          "id": "an-export-names-the-user-who-asked-for-it",
+          "reason": "check_error",
+          "sentence": "An export names the user who asked for it.",
+          "source": {
+            "by": "@macromackie",
+            "on": "2026-11-02",
+            "type": "stated"
+          },
+          "state": "unverified"
+        }
+      ],
+      "dir": "packages/api-export/.contracts/api-export",
+      "kind": "boundary",
+      "name": "api-export"
+    }
+  ],
+  "next": [
+    {
+      "command": "tenet scan",
+      "why": "1 clause changed after its exam. 1 clause has a check that cannot be trusted on the code as it is."
+    },
+    {
+      "command": "tenet review",
+      "why": "1 question needs you."
+    }
+  ],
+  "notices": [],
+  "pieces": [],
+  "project": {
+    "contracts": 1,
+    "name": "my-app",
+    "packs": [
+      "typescript"
+    ],
+    "root": "/work/my-app"
+  },
+  "questions": [
+    {
+      "asked_by": "keeper",
+      "contract": "api-export",
+      "detail": "Which one is right?",
+      "id": "q-5be0a1c4",
+      "kind": "disagreement",
+      "options": [
+        {
+          "effect": {
+            "do": "state",
+            "sentence": "An empty input throws EmptyInput."
+          },
+          "key": "y",
+          "label": "intended: update the clause"
+        },
+        {
+          "effect": {
+            "do": "fix"
+          },
+          "key": "n",
+          "label": "not intended: restore the old behavior"
+        }
+      ],
+      "path": "packages/api/src/export.ts",
+      "text": "The keeper saw a deleted row in an export, and the second reader did not."
+    }
+  ],
+  "schema": "tenet.report/1",
+  "summary": {
+    "by_reading": 2,
+    "by_script": 1,
+    "cached": 0,
+    "cost_usd": 0.0021,
+    "duration_ms": 3400,
+    "holds": 1,
+    "questions": 1,
+    "unverified": 3,
+    "violated": 0
+  }
+}

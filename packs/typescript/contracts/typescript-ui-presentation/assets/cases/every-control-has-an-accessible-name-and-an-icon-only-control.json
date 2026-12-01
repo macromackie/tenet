@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "names-from-text-label-and-aria",
+      "tree": "cases/every-control-has-an-accessible-name-and-an-icon-only-control/names-from-text-label-and-aria",
+      "why": "A button has text, an icon button has `aria-label`, and an input is wrapped by a label."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "icon-button-without-label",
+      "tree": "cases/every-control-has-an-accessible-name-and-an-icon-only-control/icon-button-without-label",
+      "why": "The delete button holds only an icon, and nothing gives it a name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "input-without-name",
+      "tree": "cases/every-control-has-an-accessible-name-and-an-icon-only-control/input-without-name",
+      "why": "The search input has no label, `aria-label` or `aria-labelledby`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "hidden-text-and-labelledby",
+      "tree": "cases/every-control-has-an-accessible-name-and-an-icon-only-control/hidden-text-and-labelledby",
+      "why": "The icon button holds text that only screen readers see, and the input is named by another element."
+    }
+  ],
+  "clause": "every-control-has-an-accessible-name-and-an-icon-only-control",
+  "schema": "tenet.cases/1"
+}

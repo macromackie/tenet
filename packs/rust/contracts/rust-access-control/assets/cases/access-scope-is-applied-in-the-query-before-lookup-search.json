@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "scoped-queries",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/scoped-queries",
+      "why": "Both the page and the count filter by shop in the `WHERE` clause."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "filtered-after-load",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/filtered-after-load",
+      "why": "A page of every shop's orders is loaded, and the principal's shop is filtered out afterwards."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unscoped-count",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/unscoped-count",
+      "why": "The page is scoped, but the count covers every shop."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "scope-by-membership-join",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/scope-by-membership-join",
+      "why": "The same scope, applied through a join on the principal's memberships in both queries."
+    }
+  ],
+  "clause": "access-scope-is-applied-in-the-query-before-lookup-search",
+  "schema": "tenet.cases/1"
+}

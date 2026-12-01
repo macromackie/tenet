@@ -1,0 +1,18 @@
+violated  refunds: A refund never exceeds its charge.
+  at        .contracts/refunds/assets/checks/refund-cap.test.mjs:1   the check failed
+  output    TAP version 13
+            # refund never exceeds charge
+            not ok 1 - refund never exceeds charge
+              ---
+              expected: 1000
+              actual: 1001
+              ...
+  source    stated by @macromackie on 2026-11-30
+  found by  script checks/refund-cap.test.mjs
+
+unverified  refunds: A refund names its charge in the ledger.
+  why       the clause needs reading, and no model key is set
+
+6 clauses: 4 hold, 1 violated, 1 unverified   83% by script   $0   910ms
+
+  Set OPENROUTER_API_KEY to read the clause that needs it.   Next: tenet check

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-and-strict",
+      "tree": "cases/in-a-file-that-imports-effect-a-schema-constant-is-named-in/named-and-strict",
+      "why": "A schema is named in PascalCase and its decode refuses excess properties."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lowercase-schema",
+      "tree": "cases/in-a-file-that-imports-effect-a-schema-constant-is-named-in/lowercase-schema",
+      "why": "A schema constant is named in camelCase."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "default-excess",
+      "tree": "cases/in-a-file-that-imports-effect-a-schema-constant-is-named-in/default-excess",
+      "why": "A decode passes no `onExcessProperty`, and another sets it to 'ignore'."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "options-in-first-call",
+      "tree": "cases/in-a-file-that-imports-effect-a-schema-constant-is-named-in/options-in-first-call",
+      "why": "The options go in the first call, and a decoder constant starts with `Schema.` but is not a schema."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-a-schema-constant-is-named-in",
+  "schema": "tenet.cases/1"
+}

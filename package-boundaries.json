@@ -4,8 +4,71 @@
       "name": "tenet-contracts",
       "manifest": "crates/tenet-contracts/Cargo.toml",
       "manager": "cargo",
-      "ownership": "Contract documents, discovery metadata, and parsing.",
+      "ownership": "Formats on disk: contracts, receipts, cases, questions, settings, discovery and hashes.",
       "dependencies": [],
+      "testSources": [
+        "test/**",
+        "tests/**",
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "testSupport": false,
+      "tsconfig": "",
+      "builtins": []
+    },
+    {
+      "name": "tenet-packs",
+      "manifest": "crates/tenet-packs/Cargo.toml",
+      "manager": "cargo",
+      "ownership": "Embedded packs and the one-way sync.",
+      "dependencies": [
+        {
+          "manifest": "crates/tenet-contracts/Cargo.toml",
+          "testOnly": false
+        }
+      ],
+      "testSources": [
+        "test/**",
+        "tests/**",
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "testSupport": false,
+      "tsconfig": "",
+      "builtins": []
+    },
+    {
+      "name": "tenet-report",
+      "manifest": "crates/tenet-report/Cargo.toml",
+      "manager": "cargo",
+      "ownership": "The report value, its three renderings and its JSON Schema.",
+      "dependencies": [
+        {
+          "manifest": "crates/tenet-contracts/Cargo.toml",
+          "testOnly": false
+        }
+      ],
+      "testSources": [
+        "test/**",
+        "tests/**",
+        "**/*.test.*",
+        "**/*.spec.*"
+      ],
+      "testSupport": false,
+      "tsconfig": "",
+      "builtins": []
+    },
+    {
+      "name": "tenet-worker",
+      "manifest": "crates/tenet-worker/Cargo.toml",
+      "manager": "cargo",
+      "ownership": "Starting the Node worker and speaking the job protocol.",
+      "dependencies": [
+        {
+          "manifest": "crates/tenet-contracts/Cargo.toml",
+          "testOnly": false
+        }
+      ],
       "testSources": [
         "test/**",
         "tests/**",
@@ -20,60 +83,18 @@
       "name": "tenet-engine",
       "manifest": "crates/tenet-engine/Cargo.toml",
       "manager": "cargo",
-      "ownership": "Scope discovery, evidence capture, model evaluation, and review state.",
-      "dependencies": [
-        {
-          "manifest": "crates/tenet-contracts/Cargo.toml",
-          "testOnly": false
-        }
-      ],
-      "testSources": [
-        "test/**",
-        "tests/**",
-        "**/*.test.*",
-        "**/*.spec.*"
-      ],
-      "testSupport": false,
-      "tsconfig": "",
-      "builtins": []
-    },
-    {
-      "name": "tenet-adoption",
-      "manifest": "crates/tenet-adoption/Cargo.toml",
-      "manager": "cargo",
-      "ownership": "Catalog recommendation, shared contract and skill installation, and adoption lock management.",
+      "ownership": "Selection, the verdict cache, running jobs and folding events into a report.",
       "dependencies": [
         {
           "manifest": "crates/tenet-contracts/Cargo.toml",
           "testOnly": false
         },
         {
-          "manifest": "crates/tenet-engine/Cargo.toml",
-          "testOnly": false
-        }
-      ],
-      "testSources": [
-        "test/**",
-        "tests/**",
-        "**/*.test.*",
-        "**/*.spec.*"
-      ],
-      "testSupport": false,
-      "tsconfig": "",
-      "builtins": []
-    },
-    {
-      "name": "tenet-checks",
-      "manifest": "crates/tenet-checks/Cargo.toml",
-      "manager": "cargo",
-      "ownership": "Executable behavior checks, local project checkers, qualification, receipts, and native fixes.",
-      "dependencies": [
-        {
-          "manifest": "crates/tenet-contracts/Cargo.toml",
+          "manifest": "crates/tenet-report/Cargo.toml",
           "testOnly": false
         },
         {
-          "manifest": "crates/tenet-engine/Cargo.toml",
+          "manifest": "crates/tenet-worker/Cargo.toml",
           "testOnly": false
         }
       ],
@@ -91,22 +112,26 @@
       "name": "tenet",
       "manifest": "crates/tenet/Cargo.toml",
       "manager": "cargo",
-      "ownership": "Command-line composition, reporting, and process exit.",
+      "ownership": "The command model, argument parsing, the output streams and prompts.",
       "dependencies": [
-        {
-          "manifest": "crates/tenet-adoption/Cargo.toml",
-          "testOnly": false
-        },
-        {
-          "manifest": "crates/tenet-checks/Cargo.toml",
-          "testOnly": false
-        },
         {
           "manifest": "crates/tenet-contracts/Cargo.toml",
           "testOnly": false
         },
         {
           "manifest": "crates/tenet-engine/Cargo.toml",
+          "testOnly": false
+        },
+        {
+          "manifest": "crates/tenet-packs/Cargo.toml",
+          "testOnly": false
+        },
+        {
+          "manifest": "crates/tenet-report/Cargo.toml",
+          "testOnly": false
+        },
+        {
+          "manifest": "crates/tenet-worker/Cargo.toml",
           "testOnly": false
         }
       ],
@@ -121,10 +146,10 @@
       "builtins": []
     },
     {
-      "name": "tenet-checker-runtime",
-      "manifest": "checker/package.json",
+      "name": "tenet-worker",
+      "manifest": "worker/package.json",
       "manager": "npm",
-      "ownership": "Embedded checker discovery, verification, and replay.",
+      "ownership": "The embedded Node worker: the sandbox, the gate and every agent.",
       "dependencies": [],
       "testSources": [
         "test/**",
@@ -133,7 +158,7 @@
         "**/*.spec.*"
       ],
       "testSupport": false,
-      "tsconfig": "checker/tsconfig.json",
+      "tsconfig": "worker/tsconfig.json",
       "builtins": []
     }
   ],
@@ -187,6 +212,10 @@
       "reason": "The adoption lock verifies these released third-party contract assets."
     },
     {
+      "pattern": "**/.config/lint/**",
+      "reason": "The lint tools moved out of the old contract folders are checked as they were there."
+    },
+    {
       "pattern": "**/.checks/**",
       "reason": "The provenance lock verifies these released third-party checker bundles."
     },
@@ -199,12 +228,20 @@
       "reason": "Wrangler generates binding declarations from configuration."
     },
     {
+      "pattern": "packs/**",
+      "reason": "Packs are contract content, not packages: their checks, helpers and tests are Node modules without a manifest, and their exam case trees are input projects. Each pack's tests run them."
+    },
+    {
       "pattern": "crates/*/tests/fixtures/**",
       "reason": "These repository projects are test inputs rather than imported test code."
     },
     {
       "pattern": "**/.codex-local/**",
       "reason": "Task-local verification files are disposable generated evidence rather than application source."
+    },
+    {
+      "pattern": "crates/*/tests/workers/**",
+      "reason": "These fake workers are test inputs that the worker client and the engine start, rather than imported code."
     }
   ]
 }

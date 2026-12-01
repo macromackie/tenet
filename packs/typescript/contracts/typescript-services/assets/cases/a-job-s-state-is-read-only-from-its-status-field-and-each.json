@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "conditional-edge",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/conditional-edge",
+      "why": "The status moves only along a declared edge, in one update that names the status it expects."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unconditional-status-write",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/unconditional-status-write",
+      "why": "The status is written for any job id, whatever status the job has now."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "state-from-timestamps",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/state-from-timestamps",
+      "why": "Whether a job can be cancelled is decided from its timestamps, not its status."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "timestamps-written-and-shown-only",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/timestamps-written-and-shown-only",
+      "why": "Timestamps are set by the same conditional update and only displayed, while every decision reads the status."
+    }
+  ],
+  "clause": "a-job-s-state-is-read-only-from-its-status-field-and-each",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "conditional-transition",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/conditional-transition",
+      "why": "The update names the expected status in its WHERE clause and is allowed only along declared transitions."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "read-then-write",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/read-then-write",
+      "why": "The status is read first and the update names only the id, so two workers can both claim the job."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "state-from-other-columns",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/state-from-other-columns",
+      "why": "The job's state is inferred from the worker and finish columns instead of being read from status."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "predecessor-set",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/predecessor-set",
+      "why": "One conditional update lists the statuses a job may come from, which are derived from the target status."
+    }
+  ],
+  "clause": "a-job-s-state-is-read-only-from-its-status-field-and-each",
+  "schema": "tenet.cases/1"
+}

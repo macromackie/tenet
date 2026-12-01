@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "store-owns-the-names",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/store-owns-the-names",
+      "why": "The table is named in the store module and the report calls the store function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "file-name-outside-store",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/file-name-outside-store",
+      "why": "A state file is read by name in the store and again in a command module."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "storage-key-in-component",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/storage-key-in-component",
+      "why": "A browser storage key is written in the store and read again in a view."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "same-word-other-meaning",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/same-word-other-meaning",
+      "why": "The word `invoices` appears outside the store only as a route, a label and a function name."
+    }
+  ],
+  "clause": "each-table-stored-file-and-storage-key-is-named-only-inside-its",
+  "schema": "tenet.cases/1"
+}

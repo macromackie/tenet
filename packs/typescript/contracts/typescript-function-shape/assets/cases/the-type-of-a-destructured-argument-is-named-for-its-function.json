@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-inputs-and-props",
+      "tree": "cases/the-type-of-a-destructured-argument-is-named-for-its-function/named-inputs-and-props",
+      "why": "The function's argument type is `ReadTotalInput`, and the component's is `InvoiceCardProps`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "other-name",
+      "tree": "cases/the-type-of-a-destructured-argument-is-named-for-its-function/other-name",
+      "why": "The argument type of `readTotal` is called `TotalInput`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inline-type",
+      "tree": "cases/the-type-of-a-destructured-argument-is-named-for-its-function/inline-type",
+      "why": "The argument type of `readTotal` is written inline and has no name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arrow-default-and-plain-parameter",
+      "tree": "cases/the-type-of-a-destructured-argument-is-named-for-its-function/arrow-default-and-plain-parameter",
+      "why": "An arrow bound to `readTotal` with a default, and a plain parameter that this clause leaves alone."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "generic-and-private",
+      "tree": "cases/the-type-of-a-destructured-argument-is-named-for-its-function/generic-and-private",
+      "why": "A generic input type `SplitChunksInput<Item>` is named for its function, and the private method `#addLine` takes `AddLineInput`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "wrapped-type",
+      "tree": "cases/the-type-of-a-destructured-argument-is-named-for-its-function/wrapped-type",
+      "why": "The argument type of `readTotal` is wrapped in `Readonly<…>`, so the parameter has no named type of its own."
+    }
+  ],
+  "clause": "the-type-of-a-destructured-argument-is-named-for-its-function",
+  "schema": "tenet.cases/1"
+}

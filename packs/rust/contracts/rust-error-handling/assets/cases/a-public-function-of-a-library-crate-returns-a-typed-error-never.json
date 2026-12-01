@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "typed-error",
+      "tree": "cases/a-public-function-of-a-library-crate-returns-a-typed-error-never/typed-error",
+      "why": "The public parser returns `EntryError`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "string-error",
+      "tree": "cases/a-public-function-of-a-library-crate-returns-a-typed-error-never/string-error",
+      "why": "The public parser returns `Result<Entry, String>`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "boxed-and-static-str",
+      "tree": "cases/a-public-function-of-a-library-crate-returns-a-typed-error-never/boxed-and-static-str",
+      "why": "One public method returns `Box<dyn Error>`, another a `&'static str`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "private-and-binary-helpers",
+      "tree": "cases/a-public-function-of-a-library-crate-returns-a-typed-error-never/private-and-binary-helpers",
+      "why": "The public API returns the typed error with a nested result type; string errors appear only in a private helper and in the binary."
+    }
+  ],
+  "clause": "a-public-function-of-a-library-crate-returns-a-typed-error-never",
+  "schema": "tenet.cases/1"
+}

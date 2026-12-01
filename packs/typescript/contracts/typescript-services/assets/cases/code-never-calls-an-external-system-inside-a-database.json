@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "effect-after-commit",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/effect-after-commit",
+      "why": "The transaction only writes to the database, and the best-effort email is sent after it has committed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fetch-inside-transaction",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/fetch-inside-transaction",
+      "why": "A payment provider is called with `fetch` while the transaction is open."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "helper-calls-out",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/helper-calls-out",
+      "why": "A helper that sends an email is called inside the transaction callback."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "pure-work-inside-and-effect-after",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/pure-work-inside-and-effect-after",
+      "why": "The transaction callback calls only the database and a local function, and the remote call is made after the transaction returns."
+    }
+  ],
+  "clause": "code-never-calls-an-external-system-inside-a-database",
+  "schema": "tenet.cases/1"
+}

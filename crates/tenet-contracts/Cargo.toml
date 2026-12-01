@@ -1,4 +1,5 @@
 [package]
+description = "Contract documents, receipts, cases, questions and project settings on disk."
 edition.workspace = true
 homepage.workspace = true
 license.workspace = true
@@ -11,11 +12,16 @@ version.workspace = true
 [dependencies]
 blake3.workspace = true
 globset.workspace = true
-pulldown-cmark.workspace = true
+ignore.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

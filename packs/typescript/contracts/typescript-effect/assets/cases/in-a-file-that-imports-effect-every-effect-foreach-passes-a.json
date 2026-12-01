@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "numeric-limit",
+      "tree": "cases/in-a-file-that-imports-effect-every-effect-foreach-passes-a/numeric-limit",
+      "why": "`Effect.forEach` declares a number in data-first and data-last form."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unbounded",
+      "tree": "cases/in-a-file-that-imports-effect-every-effect-foreach-passes-a/unbounded",
+      "why": "`concurrency` is the string 'unbounded'."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-option",
+      "tree": "cases/in-a-file-that-imports-effect-every-effect-foreach-passes-a/no-option",
+      "why": "The call passes no options, and another passes options without `concurrency`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "array-for-each-and-shorthand",
+      "tree": "cases/in-a-file-that-imports-effect-every-effect-foreach-passes-a/array-for-each-and-shorthand",
+      "why": "Array `forEach` is not Effect, and a shorthand `concurrency` names its number."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-every-effect-foreach-passes-a",
+  "schema": "tenet.cases/1"
+}

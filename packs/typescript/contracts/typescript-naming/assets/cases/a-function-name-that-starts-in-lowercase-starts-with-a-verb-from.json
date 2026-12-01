@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "verb-names",
+      "tree": "cases/a-function-name-that-starts-in-lowercase-starts-with-a-verb-from/verb-names",
+      "why": "Every function starts with a listed verb, a predicate prefix, `on` or `use`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "noun-function",
+      "tree": "cases/a-function-name-that-starts-in-lowercase-starts-with-a-verb-from/noun-function",
+      "why": "`invoiceTotal` names what the function returns, not what it does."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "noun-method",
+      "tree": "cases/a-function-name-that-starts-in-lowercase-starts-with-a-verb-from/noun-method",
+      "why": "The method `totals` starts with no verb."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arrows-classes-and-getters",
+      "tree": "cases/a-function-name-that-starts-in-lowercase-starts-with-a-verb-from/arrows-classes-and-getters",
+      "why": "An arrow bound to a verb name, a class and a getter, which is read as a field."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "field-methods-and-conversions",
+      "tree": "cases/a-function-name-that-starts-in-lowercase-starts-with-a-verb-from/field-methods-and-conversions",
+      "why": "A method that only returns a field is named for it, `valueOf` and `toJSON` are named by the language, and `judge` is a verb."
+    }
+  ],
+  "clause": "a-function-name-that-starts-in-lowercase-starts-with-a-verb-from",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,7 @@
+my-app   38 contracts   catches 81% of planted bugs   74% settled by script
+
+  packages/billing/    function   ██████████   all hold
+  packages/api/        boundary   ███████░░░   2 violated
+  packages/importer/   mixed      ██░░░░░░░░   split proposed
+
+  3 questions need you.   Next: tenet review

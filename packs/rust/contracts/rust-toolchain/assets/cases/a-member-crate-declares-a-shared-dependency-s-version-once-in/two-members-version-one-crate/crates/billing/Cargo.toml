@@ -1,0 +1,10 @@
+[package]
+name = "billing"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+regex = { version = "1.12", default-features = false }
+
+[lints]
+workspace = true

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "helper-above",
+      "tree": "cases/a-function-or-class-is-defined-above-every-function-and/helper-above",
+      "why": "The helper is defined above `price_basket`, which calls it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "caller-first",
+      "tree": "cases/a-function-or-class-is-defined-above-every-function-and/caller-first",
+      "why": "`price_basket` is written above `apply_discount`, the function it calls."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "class-last",
+      "tree": "cases/a-function-or-class-is-defined-above-every-function-and/class-last",
+      "why": "`make_order` creates an `Order` but the class is written below it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "class-and-helper-above",
+      "tree": "cases/a-function-or-class-is-defined-above-every-function-and/class-and-helper-above",
+      "why": "The same discount is a method of a class, and the helper and the class sit above the function that uses them."
+    }
+  ],
+  "clause": "a-function-or-class-is-defined-above-every-function-and",
+  "schema": "tenet.cases/1"
+}

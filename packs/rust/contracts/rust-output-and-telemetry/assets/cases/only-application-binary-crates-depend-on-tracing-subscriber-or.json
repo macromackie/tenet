@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "subscriber-in-binary",
+      "tree": "cases/only-application-binary-crates-depend-on-tracing-subscriber-or/subscriber-in-binary",
+      "why": "The binary crate installs the subscriber; the library crate depends only on `tracing`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "subscriber-in-library",
+      "tree": "cases/only-application-binary-crates-depend-on-tracing-subscriber-or/subscriber-in-library",
+      "why": "A library crate lists `tracing-subscriber` as a dependency."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "renamed-sdk-in-library",
+      "tree": "cases/only-application-binary-crates-depend-on-tracing-subscriber-or/renamed-sdk-in-library",
+      "why": "A library crate pulls `opentelemetry_sdk` in under another name, in a target-specific table."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "subscriber-only-in-tests",
+      "tree": "cases/only-application-binary-crates-depend-on-tracing-subscriber-or/subscriber-only-in-tests",
+      "why": "The library records through `tracing`; `tracing-subscriber` appears only as a dev-dependency, in a feature name and in a description."
+    }
+  ],
+  "clause": "only-application-binary-crates-depend-on-tracing-subscriber-or",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-reexports",
+      "tree": "cases/an-index-ts-entry-point-holds-only-named-re-exports-such-as/named-reexports",
+      "why": "The entry point re-exports names, a type and a namespace, with a comment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "logic-in-entry-point",
+      "tree": "cases/an-index-ts-entry-point-holds-only-named-re-exports-such-as/logic-in-entry-point",
+      "why": "The entry point declares a function of its own."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "import-then-export",
+      "tree": "cases/an-index-ts-entry-point-holds-only-named-re-exports-such-as/import-then-export",
+      "why": "The entry point imports a name and exports it in a second statement."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "logic-in-a-module",
+      "tree": "cases/an-index-ts-entry-point-holds-only-named-re-exports-such-as/logic-in-a-module",
+      "why": "The function moves into its own module, and the entry point re-exports it."
+    }
+  ],
+  "clause": "an-index-ts-entry-point-holds-only-named-re-exports-such-as",
+  "schema": "tenet.cases/1"
+}

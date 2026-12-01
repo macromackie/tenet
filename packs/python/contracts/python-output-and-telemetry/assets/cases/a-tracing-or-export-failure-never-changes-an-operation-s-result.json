@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "queued-export",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/queued-export",
+      "why": "The operation runs once, and the span is queued without waiting; the worker logs an export failure and goes on."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "export-error-escapes",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/export-error-escapes",
+      "why": "The export is called inline with no guard, so a failing exporter raises out of the request after the work is done."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "operation-retried",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/operation-retried",
+      "why": "The operation and the export share one `try`, so an export error runs the operation a second time."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "executor-export",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/executor-export",
+      "why": "The span is handed to an executor that logs an export failure, while the operation runs once and returns at once."
+    }
+  ],
+  "clause": "a-tracing-or-export-failure-never-changes-an-operation-s-result",
+  "schema": "tenet.cases/1"
+}

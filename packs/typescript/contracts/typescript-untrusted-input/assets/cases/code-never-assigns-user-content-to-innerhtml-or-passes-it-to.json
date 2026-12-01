@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sanitized-and-text",
+      "tree": "cases/code-never-assigns-user-content-to-innerhtml-or-passes-it-to/sanitized-and-text",
+      "why": "A visitor's comment is cleaned by a sanitizer before it is rendered as HTML, and a name is assigned as text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "query-in-inner-html",
+      "tree": "cases/code-never-assigns-user-content-to-innerhtml-or-passes-it-to/query-in-inner-html",
+      "why": "A value read from the page address is placed in a template and assigned to `innerHTML`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "comment-in-dangerous-html",
+      "tree": "cases/code-never-assigns-user-content-to-innerhtml-or-passes-it-to/comment-in-dangerous-html",
+      "why": "A comment written by a visitor is passed to `dangerouslySetInnerHTML` as it is."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "message-in-insert-adjacent",
+      "tree": "cases/code-never-assigns-user-content-to-innerhtml-or-passes-it-to/message-in-insert-adjacent",
+      "why": "A chat message sent by another user is inserted into the list with `insertAdjacentHTML`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "fixed-markup-and-cleaned-variable",
+      "tree": "cases/code-never-assigns-user-content-to-innerhtml-or-passes-it-to/fixed-markup-and-cleaned-variable",
+      "why": "Fixed markup, escaped developer data, a value cleaned in a variable and a read of `innerHTML` are all safe."
+    }
+  ],
+  "clause": "code-never-assigns-user-content-to-innerhtml-or-passes-it-to",
+  "schema": "tenet.cases/1"
+}

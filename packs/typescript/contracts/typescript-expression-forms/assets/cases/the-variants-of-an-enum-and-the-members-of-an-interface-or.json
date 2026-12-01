@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sorted-members",
+      "tree": "cases/the-variants-of-an-enum-and-the-members-of-an-interface-or/sorted-members",
+      "why": "The variants of an enum and the members of an interface and of an object type are in ascending order."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "interface-out-of-order",
+      "tree": "cases/the-variants-of-an-enum-and-the-members-of-an-interface-or/interface-out-of-order",
+      "why": "The interface declares `total` before `id`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "enum-out-of-order",
+      "tree": "cases/the-variants-of-an-enum-and-the-members-of-an-interface-or/enum-out-of-order",
+      "why": "The enum declares `Draft` after `Sent`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inline-type-out-of-order",
+      "tree": "cases/the-variants-of-an-enum-and-the-members-of-an-interface-or/inline-type-out-of-order",
+      "why": "The object type of a parameter declares `limit` after `table`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "capitals-signatures-and-one-line",
+      "tree": "cases/the-variants-of-an-enum-and-the-members-of-an-interface-or/capitals-signatures-and-one-line",
+      "why": "Capitals sort before lower case, an index signature starts a new group, and members on one line are in order."
+    }
+  ],
+  "clause": "the-variants-of-an-enum-and-the-members-of-an-interface-or",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "thin-main",
+      "tree": "cases/a-binary-s-main-function-only-parses-arguments-builds/thin-main",
+      "why": "`main` reads the argument, calls the library and maps the result to an exit code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "logic-in-main",
+      "tree": "cases/a-binary-s-main-function-only-parses-arguments-builds/logic-in-main",
+      "why": "`main` parses the line and sums the amounts itself instead of calling the library."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "retry-loop-in-main",
+      "tree": "cases/a-binary-s-main-function-only-parses-arguments-builds/retry-loop-in-main",
+      "why": "`main` holds the retry policy and the business rule for a negative balance."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "main-calls-run",
+      "tree": "cases/a-binary-s-main-function-only-parses-arguments-builds/main-calls-run",
+      "why": "The same wiring through a `run` function that returns a result, which `main` maps to an exit code."
+    }
+  ],
+  "clause": "a-binary-s-main-function-only-parses-arguments-builds",
+  "schema": "tenet.cases/1"
+}

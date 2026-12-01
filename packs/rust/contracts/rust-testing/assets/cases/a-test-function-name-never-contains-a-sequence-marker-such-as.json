@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-for-guarantees",
+      "tree": "cases/a-test-function-name-never-contains-a-sequence-marker-such-as/named-for-guarantees",
+      "why": "Each name states what the test protects."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "step-numbers",
+      "tree": "cases/a-test-function-name-never-contains-a-sequence-marker-such-as/step-numbers",
+      "why": "The names number their steps: `step_1_` and `_step_2`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "numbered-prefix",
+      "tree": "cases/a-test-function-name-never-contains-a-sequence-marker-such-as/numbered-prefix",
+      "why": "Names start with a counter after `test_` and `t`, in a plain and an async test."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "digits-inside-names",
+      "tree": "cases/a-test-function-name-never-contains-a-sequence-marker-such-as/digits-inside-names",
+      "why": "The same tests named for the guarantee; digits appear only inside words, and `step_1` names a helper, a string and a comment."
+    }
+  ],
+  "clause": "a-test-function-name-never-contains-a-sequence-marker-such-as",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "prefixed-booleans",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/prefixed-booleans",
+      "why": "Each boolean parameter, variable and field has a predicate or option prefix."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-parameter",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/bare-parameter",
+      "why": "A boolean parameter is named verbose, with no prefix."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-field",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/bare-field",
+      "why": "A dataclass field annotated bool is named done."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "looks-like-a-prefix",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/looks-like-a-prefix",
+      "why": "The name isolated starts with the letters is but is not an is_ prefix."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "prefixes-and-plain-values",
+      "tree": "cases/an-owned-boolean-variable-parameter-or-field-starts-with-a/prefixes-and-plain-values",
+      "why": "The same selection uses option prefixes, a private prefixed name, and plain names only for values that are not booleans."
+    }
+  ],
+  "clause": "an-owned-boolean-variable-parameter-or-field-starts-with-a",
+  "schema": "tenet.cases/1"
+}

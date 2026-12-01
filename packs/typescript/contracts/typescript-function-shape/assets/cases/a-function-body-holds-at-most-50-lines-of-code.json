@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "fifty-lines",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/fifty-lines",
+      "why": "The body holds exactly 50 lines of code, plus a comment and a blank line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fifty-two-lines",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/fifty-two-lines",
+      "why": "The body holds 52 lines of code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "long-method",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/long-method",
+      "why": "A class method body holds 52 lines of code."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "split-into-steps",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/split-into-steps",
+      "why": "The same sum is split into two named steps."
+    }
+  ],
+  "clause": "a-function-body-holds-at-most-50-lines-of-code",
+  "schema": "tenet.cases/1"
+}

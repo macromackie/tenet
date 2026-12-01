@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "segment-and-query-encoded",
+      "tree": "cases/a-path-function-percent-encodes-each-text-part-and-builds-the/segment-and-query-encoded",
+      "why": "The path function encodes the segment, builds the query with URLSearchParams and receives raw values."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "segment-not-encoded",
+      "tree": "cases/a-path-function-percent-encodes-each-text-part-and-builds-the/segment-not-encoded",
+      "why": "A folder name with a slash in it changes the path, because the segment is not encoded."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "query-by-hand",
+      "tree": "cases/a-path-function-percent-encodes-each-text-part-and-builds-the/query-by-hand",
+      "why": "The query is joined by hand, so a term containing & or # breaks it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "private-helper-and-entries",
+      "tree": "cases/a-path-function-percent-encodes-each-text-part-and-builds-the/private-helper-and-entries",
+      "why": "A private helper encodes each segment, and the query comes from URLSearchParams over the defined fields."
+    }
+  ],
+  "clause": "a-path-function-percent-encodes-each-text-part-and-builds-the",
+  "schema": "tenet.cases/1"
+}

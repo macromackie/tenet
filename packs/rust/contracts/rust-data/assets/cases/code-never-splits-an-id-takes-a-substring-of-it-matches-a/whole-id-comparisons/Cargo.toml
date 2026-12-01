@@ -1,0 +1,7 @@
+[package]
+name = "tenancy"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+uuid = "1"

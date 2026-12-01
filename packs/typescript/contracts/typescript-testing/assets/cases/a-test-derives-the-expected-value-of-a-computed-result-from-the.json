@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "spec-literal",
+      "tree": "cases/a-test-derives-the-expected-value-of-a-computed-result-from-the/spec-literal",
+      "why": "The expected total is worked out by hand from the prices and quantities."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "expected-from-production-helper",
+      "tree": "cases/a-test-derives-the-expected-value-of-a-computed-result-from-the/expected-from-production-helper",
+      "why": "The expected value comes from a production helper that the function under test also uses."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "expected-from-the-operation",
+      "tree": "cases/a-test-derives-the-expected-value-of-a-computed-result-from-the/expected-from-the-operation",
+      "why": "The expected value is the operation under test called on the same input."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "independent-arithmetic",
+      "tree": "cases/a-test-derives-the-expected-value-of-a-computed-result-from-the/independent-arithmetic",
+      "why": "The expected total is computed in the test with plain arithmetic on the original inputs."
+    }
+  ],
+  "clause": "a-test-derives-the-expected-value-of-a-computed-result-from-the",
+  "schema": "tenet.cases/1"
+}

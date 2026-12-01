@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "route-template-name",
+      "tree": "cases/a-request-span-is-named-by-its-registered-route-or-operation/route-template-name",
+      "why": "The span name is the method plus the matched route template."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-uri-name",
+      "tree": "cases/a-request-span-is-named-by-its-registered-route-or-operation/raw-uri-name",
+      "why": "The span is named with the full request URI, query string included."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-path-name",
+      "tree": "cases/a-request-span-is-named-by-its-registered-route-or-operation/raw-path-name",
+      "why": "The span name is the method plus the actual path, which holds ids."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "raw-url-as-attribute",
+      "tree": "cases/a-request-span-is-named-by-its-registered-route-or-operation/raw-url-as-attribute",
+      "why": "The span name is the route template; the raw path is only a separate attribute, not the name."
+    }
+  ],
+  "clause": "a-request-span-is-named-by-its-registered-route-or-operation",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "status-set",
+      "tree": "cases/code-names-an-http-status-code-through-a-declared-closed-set/status-set",
+      "why": "The handler sends and compares statuses through `HttpStatus`, declared in `http-status.ts`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "status-property",
+      "tree": "cases/code-names-an-http-status-code-through-a-declared-closed-set/status-property",
+      "why": "The handler writes `status: 404` as a bare number."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "status-compared-and-sent",
+      "tree": "cases/code-names-an-http-status-code-through-a-declared-closed-set/status-compared-and-sent",
+      "why": "A client compares `response.status` with `404`, and a server sends `.status(204)`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "aliased-set-and-other-numbers",
+      "tree": "cases/code-names-an-http-status-code-through-a-declared-closed-set/aliased-set-and-other-numbers",
+      "why": "Statuses come from the set under another name, and numbers that are not statuses are left alone."
+    }
+  ],
+  "clause": "code-names-an-http-status-code-through-a-declared-closed-set",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "states-the-reason",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/states-the-reason",
+      "why": "The comment gives the reason itself: the shop terms."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cites-a-contract",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/cites-a-contract",
+      "why": "The comment gives a contract folder as the reason for the branch."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cites-a-review-tool",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/cites-a-review-tool",
+      "why": "The comment says the code is written this way because a review bot asked."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "reason-in-doc-comment",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/reason-in-doc-comment",
+      "why": "The same reason moves into the doc comment; the word contract here means the shop terms, not a repository contract."
+    }
+  ],
+  "clause": "a-comment-never-names-a-repository-contract-by-number-name-or",
+  "schema": "tenet.cases/1"
+}

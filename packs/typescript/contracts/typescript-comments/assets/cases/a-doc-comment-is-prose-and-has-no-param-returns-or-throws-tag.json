@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "prose-doc",
+      "tree": "cases/a-doc-comment-is-prose-and-has-no-param-returns-or-throws-tag/prose-doc",
+      "why": "A doc comment is prose that says what the function does and why."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "param-and-returns",
+      "tree": "cases/a-doc-comment-is-prose-and-has-no-param-returns-or-throws-tag/param-and-returns",
+      "why": "A doc comment lists parameters and a return value with tags."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "empty-doc-comment",
+      "tree": "cases/a-doc-comment-is-prose-and-has-no-param-returns-or-throws-tag/empty-doc-comment",
+      "why": "A doc comment has no text at all."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-tags-and-inline-links",
+      "tree": "cases/a-doc-comment-is-prose-and-has-no-param-returns-or-throws-tag/other-tags-and-inline-links",
+      "why": "A doc comment uses a deprecation tag and a link, and a block comment holds a tag-like word."
+    }
+  ],
+  "clause": "a-doc-comment-is-prose-and-has-no-param-returns-or-throws-tag",
+  "schema": "tenet.cases/1"
+}

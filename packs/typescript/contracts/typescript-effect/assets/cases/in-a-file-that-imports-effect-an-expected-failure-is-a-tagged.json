@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "tagged-and-wrapped",
+      "tree": "cases/in-a-file-that-imports-effect-an-expected-failure-is-a-tagged/tagged-and-wrapped",
+      "why": "A tagged error class is the expected failure and `JSON.parse` is wrapped once by `Effect.try`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-class",
+      "tree": "cases/in-a-file-that-imports-effect-an-expected-failure-is-a-tagged/plain-class",
+      "why": "The expected failure is a plain class with no tag, so callers cannot match it by name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unwrapped-foreign-call",
+      "tree": "cases/in-a-file-that-imports-effect-an-expected-failure-is-a-tagged/unwrapped-foreign-call",
+      "why": "`JSON.parse` can throw inside `Effect.sync`, and no `Effect.try` wraps it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "schema-tagged-class",
+      "tree": "cases/in-a-file-that-imports-effect-an-expected-failure-is-a-tagged/schema-tagged-class",
+      "why": "The tagged error is declared with `Schema.TaggedError`, and the foreign call is wrapped once in `Effect.tryPromise`."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-an-expected-failure-is-a-tagged",
+  "schema": "tenet.cases/1"
+}

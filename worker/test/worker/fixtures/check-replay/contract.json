@@ -1,0 +1,38 @@
+{
+  "clauses": [
+    {
+      "id": "refunding-an-empty-batch-returns-an-empty-list",
+      "line": 5,
+      "prose": "Stated.",
+      "sentence": "Refunding an empty batch returns an empty list.",
+      "source": {
+        "type": "stated"
+      }
+    },
+    {
+      "id": "a-refund-is-never-larger-than-the-amount-that-was-charged",
+      "line": 9,
+      "prose": "Stated.",
+      "sentence": "A refund is never larger than the amount that was charged.",
+      "source": {
+        "type": "stated"
+      }
+    }
+  ],
+  "description": "How refunds of charges behave.",
+  "dir": ".contracts/refunds",
+  "document": "# Refunds\n\nHow refunds of charges behave.\n\n## Refunding an empty batch returns an empty list.\n\nStated.\n\n## A refund is never larger than the amount that was charged.\n\nStated.\n",
+  "governed": [
+    "src/refund.mjs"
+  ],
+  "governs": [
+    "src/**"
+  ],
+  "kind": null,
+  "name": "refunds",
+  "notes": null,
+  "pack": null,
+  "receipt": null,
+  "scope": "",
+  "title": "Refunds"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "allowlist-and-attachment",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/allowlist-and-attachment",
+      "why": "Only PNG and JPEG are served inline; everything else is an attachment with `nosniff`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "svg-inline",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/svg-inline",
+      "why": "The inline allowlist holds `image/svg+xml`, which can carry script."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "attachment-without-nosniff",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/attachment-without-nosniff",
+      "why": "Other formats are attachments, but the response has no `X-Content-Type-Options` header."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "headers-for-every-response",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/headers-for-every-response",
+      "why": "Every response carries `nosniff`, and the disposition is chosen in one helper that allows only PNG and JPEG inline."
+    }
+  ],
+  "clause": "code-serves-user-content-inline-only-for-an-allowlist-of-passive",
+  "schema": "tenet.cases/1"
+}

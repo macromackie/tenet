@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "ids-and-times-only",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/ids-and-times-only",
+      "why": "The event holds ids and times, and its handler only updates a metric."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "handler-changes-state",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/handler-changes-state",
+      "why": "The handler of a payment event sets the order's status, so replaying the event changes state again."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "payload-holds-content",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/payload-holds-content",
+      "why": "The event payload carries the customer's message text and an API token."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "enum-with-log-handler",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/enum-with-log-handler",
+      "why": "An enum event with ids and a time, and a handler that only appends a line to an audit log."
+    }
+  ],
+  "clause": "events-record-occurrences-only-and-never-change-business-state",
+  "schema": "tenet.cases/1"
+}

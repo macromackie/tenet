@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "insert-or-ignore",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/insert-or-ignore",
+      "why": "The delivery is inserted under its unique delivery id and committed before the 202 is returned, and a repeated id is ignored."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "store-after-ack",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/store-after-ack",
+      "why": "The response is returned first and the delivery is stored later in a background task, so a crash loses an acknowledged event."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-dedup",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/no-dedup",
+      "why": "Each delivery is appended with a generated key and the provider delivery id is never used, so a redelivery is stored and applied twice."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "unique-violation",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/unique-violation",
+      "why": "The insert fails on the unique delivery id and the handler acknowledges the repeat, which gives the same result as `INSERT OR IGNORE`."
+    }
+  ],
+  "clause": "a-webhook-handler-stores-each-accepted-delivery-before",
+  "schema": "tenet.cases/1"
+}

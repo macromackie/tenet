@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "line-level",
+      "tree": "cases/no-suppression-silences-a-whole-file-such-as-ruff-noqa-or-flake8/line-level",
+      "why": "Only the line that needs it is silenced."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ruff-noqa-header",
+      "tree": "cases/no-suppression-silences-a-whole-file-such-as-ruff-noqa-or-flake8/ruff-noqa-header",
+      "why": "`# ruff: noqa` at the top silences every rule in the file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "flake8-noqa-with-codes",
+      "tree": "cases/no-suppression-silences-a-whole-file-such-as-ruff-noqa-or-flake8/flake8-noqa-with-codes",
+      "why": "`# flake8: noqa: S101` in the middle of the file silences that rule for the whole file."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "directive-in-string-and-prose",
+      "tree": "cases/no-suppression-silences-a-whole-file-such-as-ruff-noqa-or-flake8/directive-in-string-and-prose",
+      "why": "The same code silences its one line, and the directive text appears only in a docstring, a string and a line suppression."
+    }
+  ],
+  "clause": "no-suppression-silences-a-whole-file-such-as-ruff-noqa-or-flake8",
+  "schema": "tenet.cases/1"
+}

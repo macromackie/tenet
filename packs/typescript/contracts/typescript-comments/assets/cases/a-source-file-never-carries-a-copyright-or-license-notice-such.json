@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-notice",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/no-notice",
+      "why": "A source file holds only code and a plain description."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copyright-line",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/copyright-line",
+      "why": "A block comment at the top of the file holds a Copyright line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "spdx-identifier",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/spdx-identifier",
+      "why": "A line comment holds an SPDX license identifier."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "copyright-as-a-topic",
+      "tree": "cases/a-source-file-never-carries-a-copyright-or-license-notice-such/copyright-as-a-topic",
+      "why": "Copyright appears as a name in code and in the middle of a comment, and no notice is carried."
+    }
+  ],
+  "clause": "a-source-file-never-carries-a-copyright-or-license-notice-such",
+  "schema": "tenet.cases/1"
+}

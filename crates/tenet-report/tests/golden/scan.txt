@@ -1,0 +1,31 @@
+my-app   1 contract   catches 78% of planted bugs   67% settled by script
+
+  packages/billing/src/refunds/    function   ███░░░░░░░   1 violated
+  packages/billing/src/export.ts   mixed      ░░░░░░░░░░   split proposed
+  packages/legacy/                 exempt                  Generated client.
+
+split proposed  packages/billing/src/export.ts
+  Formats rows and writes files in one function.
+    packages/billing/src/export/format.ts   function
+    packages/billing/src/export/write.ts    boundary
+
+violated  refunds: A refund never exceeds its charge.
+    ╭─[packages/billing/src/refunds/refund.ts:41:17]
+ 41 │   const cents = Math.ceil(amount);
+    │                 ─────────────────  rounds up, so a refund can exceed its charge
+    ╰─
+  observed  refund(1000.5) returned 1001, expected at most 1000
+  source    stated by @macromackie on 2026-11-30
+  found by  script checks/refund-cap.test.mjs
+  fix       round down                       tenet fix refunds
+
+unverified  refunds: An empty batch returns an empty result.
+  why       the keeper failed its exam on this clause
+
+  created  packages/billing/.contracts/refunds/CONTRACT.md                         drafted 3 clauses
+  created  packages/billing/.contracts/refunds/assets/checks/refund-cap.test.mjs   check for a refund never exceeding its charge
+  created  tenet.toml                                                              detected the pack typescript
+
+3 clauses: 1 holds, 1 violated, 1 unverified   67% by script   $0.41   48.2s
+
+  1 clause is violated on today's code.   Next: tenet fix refunds

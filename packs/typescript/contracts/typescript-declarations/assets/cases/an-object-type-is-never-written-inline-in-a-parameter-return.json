@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-aliases",
+      "tree": "cases/an-object-type-is-never-written-inline-in-a-parameter-return/named-aliases",
+      "why": "Every object type has a name, and the functions use the names."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inline-parameter-and-return",
+      "tree": "cases/an-object-type-is-never-written-inline-in-a-parameter-return/inline-parameter-and-return",
+      "why": "The parameter and the return type are object types written inline."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inline-property-and-argument",
+      "tree": "cases/an-object-type-is-never-written-inline-in-a-parameter-return/inline-property-and-argument",
+      "why": "A property and a type argument are object types written inline."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "aliases-values-and-function-types",
+      "tree": "cases/an-object-type-is-never-written-inline-in-a-parameter-return/aliases-values-and-function-types",
+      "why": "Destructuring, object values, a function type, a record and a union of aliases are not inline object types."
+    }
+  ],
+  "clause": "an-object-type-is-never-written-inline-in-a-parameter-return",
+  "schema": "tenet.cases/1"
+}

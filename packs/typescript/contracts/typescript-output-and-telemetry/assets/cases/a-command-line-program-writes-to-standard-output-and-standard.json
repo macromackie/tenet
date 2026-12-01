@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "output-module",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/output-module",
+      "why": "Every write goes through `print` and `warn` of one output module."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "console-in-main",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/console-in-main",
+      "why": "The program calls `console.log` itself next to an output module that it does not use."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "stream-in-command",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/stream-in-command",
+      "why": "A command module writes to `process.stderr` directly."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "wrapper-named-stdout",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/wrapper-named-stdout",
+      "why": "A wrapper named `stdout` has a `write` method, and the real streams are touched only in the output module."
+    }
+  ],
+  "clause": "a-command-line-program-writes-to-standard-output-and-standard",
+  "schema": "tenet.cases/1"
+}

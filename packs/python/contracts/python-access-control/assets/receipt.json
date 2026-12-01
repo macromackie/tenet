@@ -1,0 +1,271 @@
+{
+  "clauses": {
+    "a-login-logout-or-session-request-is-accepted-only-as-post-with": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:4f73bf5404a0cb25da408c8894f34bad28521e03efacf644ee0add255a89ba51",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "post-with-origin",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "get-logout",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "prefix-origin",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "router-level-guard",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:0682382d95c26649501b5c702a12053a279860e1768718f5900d27c4aeaec0c5",
+      "settled_by": "reading"
+    },
+    "a-missing-credential-yields-401-an-unknown-or-hidden-resource": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:05c70e2c8dd63bb9b6a6657149c1a87ba507e95d56f7e714d2d9189c361123bb",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "one-not-found",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "hidden-is-forbidden",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "two-not-founds",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "visibility-first",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:de381ad8cd3ba1b2889abbf239f763dac6a221ea7cc29629d7647158303974a7",
+      "settled_by": "reading"
+    },
+    "a-response-specific-to-one-principal-is-never-stored-in-a-cache": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:3832d7845f2ea986460130ca9714dc6ac7ca6aae7d870035310a34033d9444f1",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "private-response",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "public-header",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "cache-by-path",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "tuple-key",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:21cdf27365a1006978184f2e427652fb6c505d068a5dcd2f9a1048e85f7bcada",
+      "settled_by": "reading"
+    },
+    "access-scope-is-applied-in-the-query-before-lookup-search": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:ba65801d5735c4454fdbbf90e296dc5e03be0b88f33af363097d606d2e4e2eef",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "scoped-query",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "filter-after-load",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "unscoped-count",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "scope-helper",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:71135c975e085c98e58f92039c01705767788d4ef9801890a888480e4f3caf08",
+      "settled_by": "reading"
+    },
+    "every-request-handler-authorizes-the-principal-on-the-server": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:f00ee074e3bce22f926c78ad6f2dabd30bcfcab18135a3d57467f2ff1c92cf23",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "grant-lookup",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "caller-flag",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "roles-from-login",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "grant-dependency",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:7fe964dfd72931c8ad20e2eb7fdc6753a532907f13dbda52a552a921ca9383f8",
+      "settled_by": "reading"
+    }
+  },
+  "contract": "python-access-control",
+  "schema": "tenet.receipt/1"
+}

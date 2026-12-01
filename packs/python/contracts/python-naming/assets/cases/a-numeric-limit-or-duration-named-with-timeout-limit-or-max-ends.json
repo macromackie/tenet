@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "units-in-names",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/units-in-names",
+      "why": "Each numeric limit or duration ends with a unit."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-timeout",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/bare-timeout",
+      "why": "A module value named timeout holds 30 with no unit."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-limit-parameter",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/bare-limit-parameter",
+      "why": "A parameter annotated int is named limit."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-max-field",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/bare-max-field",
+      "why": "A dataclass field annotated int is named max_size."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "limit-words-without-numbers",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/limit-words-without-numbers",
+      "why": "The same settings spell the unit as seconds, and names with limit or max hold objects, not numbers."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "status-and-multiplier",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/status-and-multiplier",
+      "why": "An exit status and a multiplier carry the word timeout but hold no limit or duration."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "limit-beside-status",
+      "tree": "cases/a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends/limit-beside-status",
+      "why": "Beside an exit status, the time limit itself is named `RUN_TIMEOUT` with no unit."
+    }
+  ],
+  "clause": "a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends",
+  "schema": "tenet.cases/1"
+}

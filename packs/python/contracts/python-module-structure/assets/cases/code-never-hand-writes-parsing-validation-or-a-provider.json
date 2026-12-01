@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-parser",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/declared-parser",
+      "why": "The config is read with PyYAML, which `pyproject.toml` declares, and checked with Pydantic."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-written-yaml",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/hand-written-yaml",
+      "why": "The settings are split line by line by hand although `pyyaml` is a declared dependency."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-written-provider",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/hand-written-provider",
+      "why": "The model request is written with raw HTTP although the `openai` client is a declared dependency."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "aliased-library-and-small-format",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/aliased-library-and-small-format",
+      "why": "The declared libraries do the parsing and validation; only a size such as 3x4, which no dependency parses, is split by hand."
+    }
+  ],
+  "clause": "code-never-hand-writes-parsing-validation-or-a-provider",
+  "schema": "tenet.cases/1"
+}

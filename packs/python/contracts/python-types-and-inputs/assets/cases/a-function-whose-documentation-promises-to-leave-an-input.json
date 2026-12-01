@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sorted-copy",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/sorted-copy",
+      "why": "The docstring promises to leave items unchanged and the function sorts a copy."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sorts-in-place",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/sorts-in-place",
+      "why": "The docstring promises to leave items unchanged, but sort() reorders the caller's list."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "changed-before-error",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/changed-before-error",
+      "why": "The function removes a row and then raises, so the input changes on the error path the docstring covers."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shallow-copy-changes-nested-value",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/shallow-copy-changes-nested-value",
+      "why": "The function copies the dict but writes into a nested dict that the copy shares with the caller."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "copy-then-change",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/copy-then-change",
+      "why": "The same function copies the list and changes the copy, so the input and its contents stay as they were, even when it raises."
+    }
+  ],
+  "clause": "a-function-whose-documentation-promises-to-leave-an-input",
+  "schema": "tenet.cases/1"
+}

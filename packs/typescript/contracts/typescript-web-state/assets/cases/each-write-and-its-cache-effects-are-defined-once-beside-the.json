@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "mutation-beside-resource",
+      "tree": "cases/each-write-and-its-cache-effects-are-defined-once-beside-the/mutation-beside-resource",
+      "why": "The rename mutation and its cache effect live in the resource module, and Saved shows after success."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "defined-at-call-sites",
+      "tree": "cases/each-write-and-its-cache-effects-are-defined-once-beside-the/defined-at-call-sites",
+      "why": "Two components define the same write inline, each with its own cache update."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "saved-before-answer",
+      "tree": "cases/each-write-and-its-cache-effects-are-defined-once-beside-the/saved-before-answer",
+      "why": "The component shows Saved before the server has answered the write."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "options-factory-and-call-callback",
+      "tree": "cases/each-write-and-its-cache-effects-are-defined-once-beside-the/options-factory-and-call-callback",
+      "why": "The resource module exports the write as an options factory with its cache effect, and Saved is set from the success callback."
+    }
+  ],
+  "clause": "each-write-and-its-cache-effects-are-defined-once-beside-the",
+  "schema": "tenet.cases/1"
+}

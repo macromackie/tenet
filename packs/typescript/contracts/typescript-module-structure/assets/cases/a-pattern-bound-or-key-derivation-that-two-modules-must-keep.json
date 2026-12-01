@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shared-bound",
+      "tree": "cases/a-pattern-bound-or-key-derivation-that-two-modules-must-keep/shared-bound",
+      "why": "The name length bound is declared once and imported by the validator and the store."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "repeated-bound",
+      "tree": "cases/a-pattern-bound-or-key-derivation-that-two-modules-must-keep/repeated-bound",
+      "why": "The validator and the store each write the length 64, and a comment says they must agree."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "repeated-key",
+      "tree": "cases/a-pattern-bound-or-key-derivation-that-two-modules-must-keep/repeated-key",
+      "why": "The cache reader and the cache writer each build the key from the tenant and the id by hand."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "shared-key-function-and-unrelated-numbers",
+      "tree": "cases/a-pattern-bound-or-key-derivation-that-two-modules-must-keep/shared-key-function-and-unrelated-numbers",
+      "why": "The key comes from one imported function, and the other file uses 64 for an unrelated purpose."
+    }
+  ],
+  "clause": "a-pattern-bound-or-key-derivation-that-two-modules-must-keep",
+  "schema": "tenet.cases/1"
+}

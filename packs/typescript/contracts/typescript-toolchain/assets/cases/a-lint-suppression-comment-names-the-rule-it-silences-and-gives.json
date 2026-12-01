@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "rule-and-reason",
+      "tree": "cases/a-lint-suppression-comment-names-the-rule-it-silences-and-gives/rule-and-reason",
+      "why": "The suppression names `no-console` and says why after `--`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-reason",
+      "tree": "cases/a-lint-suppression-comment-names-the-rule-it-silences-and-gives/no-reason",
+      "why": "The suppression names the rule but gives no reason."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "block-comment-and-oxlint",
+      "tree": "cases/a-lint-suppression-comment-names-the-rule-it-silences-and-gives/block-comment-and-oxlint",
+      "why": "An `oxlint` suppression in a block comment, and text that only mentions a directive inside a string."
+    }
+  ],
+  "clause": "a-lint-suppression-comment-names-the-rule-it-silences-and-gives",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "keyword-only",
+      "tree": "cases/every-parameter-of-an-owned-function-other-than-self-and-cls-is/keyword-only",
+      "why": "Every parameter after `self` is declared after `*`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "positional-function",
+      "tree": "cases/every-parameter-of-an-owned-function-other-than-self-and-cls-is/positional-function",
+      "why": "The first parameter of a function can be passed by position."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "positional-method",
+      "tree": "cases/every-parameter-of-an-owned-function-other-than-self-and-cls-is/positional-method",
+      "why": "A method takes its value by position after `self`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "fixed-signatures",
+      "tree": "cases/every-parameter-of-an-owned-function-other-than-self-and-cls-is/fixed-signatures",
+      "why": "The same functions, plus a dunder method, an `@override` method and a property setter, whose signatures are fixed elsewhere."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "suppressed-callback",
+      "tree": "cases/every-parameter-of-an-owned-function-other-than-self-and-cls-is/suppressed-callback",
+      "why": "A callback whose positional signature asyncio fixes carries the ruff suppression that names the rule."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "callback-without-suppression",
+      "tree": "cases/every-parameter-of-an-owned-function-other-than-self-and-cls-is/callback-without-suppression",
+      "why": "The same callback explains its positional streams in a comment but suppresses no rule, so nothing marks the signature as fixed."
+    }
+  ],
+  "clause": "every-parameter-of-an-owned-function-other-than-self-and-cls-is",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "summary-and-run-line",
+      "tree": "cases/a-file-opens-with-a-doc-comment-that-summarizes-it-and-an/summary-and-run-line",
+      "why": "A module opens with a summary and a script opens with a summary and the command that runs it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "module-without-summary",
+      "tree": "cases/a-file-opens-with-a-doc-comment-that-summarizes-it-and-an/module-without-summary",
+      "why": "A module starts with its imports and has no opening comment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "script-without-run-line",
+      "tree": "cases/a-file-opens-with-a-doc-comment-that-summarizes-it-and-an/script-without-run-line",
+      "why": "A script opens with a summary but never says how to run it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "shebang-then-summary-with-usage",
+      "tree": "cases/a-file-opens-with-a-doc-comment-that-summarizes-it-and-an/shebang-then-summary-with-usage",
+      "why": "A script puts its summary and usage after the shebang line in one block, and a module opens with a multi-line summary."
+    }
+  ],
+  "clause": "a-file-opens-with-a-doc-comment-that-summarizes-it-and-an",
+  "schema": "tenet.cases/1"
+}

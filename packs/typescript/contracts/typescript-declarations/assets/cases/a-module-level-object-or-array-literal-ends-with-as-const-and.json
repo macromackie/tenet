@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "as-const-literals",
+      "tree": "cases/a-module-level-object-or-array-literal-ends-with-as-const-and/as-const-literals",
+      "why": "Module-level literals end with `as const` and carry no annotation."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-as-const",
+      "tree": "cases/a-module-level-object-or-array-literal-ends-with-as-const-and/missing-as-const",
+      "why": "A module-level object literal has no `as const`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "annotated-constant",
+      "tree": "cases/a-module-level-object-or-array-literal-ends-with-as-const-and/annotated-constant",
+      "why": "A module-level array literal carries a type annotation."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "not-a-bare-literal",
+      "tree": "cases/a-module-level-object-or-array-literal-ends-with-as-const-and/not-a-bare-literal",
+      "why": "Calls, spread arguments and literals inside functions are not module-level literals, and `satisfies` follows `as const`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tests-and-scripts",
+      "tree": "cases/a-module-level-object-or-array-literal-ends-with-as-const-and/tests-and-scripts",
+      "why": "A test fixture and a script hold module-level literals without `as const`, and both are left out."
+    }
+  ],
+  "clause": "a-module-level-object-or-array-literal-ends-with-as-const-and",
+  "schema": "tenet.cases/1"
+}

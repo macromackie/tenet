@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "screaming-names",
+      "tree": "cases/a-module-level-constant-whose-value-is-a-number-or-string/screaming-names",
+      "why": "Literal constants are in SCREAMING_SNAKE_CASE, dunders are exempt and a non-literal value may use any case."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lowercase-number",
+      "tree": "cases/a-module-level-constant-whose-value-is-a-number-or-string/lowercase-number",
+      "why": "The number constant is written in lower case."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "annotated-string",
+      "tree": "cases/a-module-level-constant-whose-value-is-a-number-or-string/annotated-string",
+      "why": "The annotated string constant is written in lower case."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "private-final-and-locals",
+      "tree": "cases/a-module-level-constant-whose-value-is-a-number-or-string/private-final-and-locals",
+      "why": "Private and `Final` constants keep SCREAMING_SNAKE_CASE; lower-case names hold a call, a list, a local or a class attribute."
+    }
+  ],
+  "clause": "a-module-level-constant-whose-value-is-a-number-or-string",
+  "schema": "tenet.cases/1"
+}

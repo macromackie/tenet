@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "cleanup-and-guard",
+      "tree": "cases/an-effect-sets-up-and-tears-down-its-subscription-listener-or/cleanup-and-guard",
+      "why": "The effect removes its listener and ignores a result that arrives after unmount."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "listener-left-behind",
+      "tree": "cases/an-effect-sets-up-and-tears-down-its-subscription-listener-or/listener-left-behind",
+      "why": "The effect adds a listener and never removes it, and writes a late result after unmount."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "abort-signal",
+      "tree": "cases/an-effect-sets-up-and-tears-down-its-subscription-listener-or/abort-signal",
+      "why": "An abort controller removes the listener and stops late results in one cleanup."
+    }
+  ],
+  "clause": "an-effect-sets-up-and-tears-down-its-subscription-listener-or",
+  "schema": "tenet.cases/1"
+}

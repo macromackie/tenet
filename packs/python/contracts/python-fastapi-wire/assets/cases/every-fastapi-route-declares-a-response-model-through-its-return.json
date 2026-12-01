@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "annotated-routes",
+      "tree": "cases/every-fastapi-route-declares-a-response-model-through-its-return/annotated-routes",
+      "why": "One route annotates its return type, one passes `response_model`, and the delete route has status 204 and no body."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-annotation",
+      "tree": "cases/every-fastapi-route-declares-a-response-model-through-its-return/no-annotation",
+      "why": "The route has neither a return annotation nor a `response_model`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "async-route-with-response-class",
+      "tree": "cases/every-fastapi-route-declares-a-response-model-through-its-return/async-route-with-response-class",
+      "why": "The async route on the app sets only a `response_class`, which is not a model, and returns an unannotated value."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "quoted-and-no-content",
+      "tree": "cases/every-fastapi-route-declares-a-response-model-through-its-return/quoted-and-no-content",
+      "why": "The routes use a quoted annotation, a generic annotation and a `status.HTTP_204_NO_CONTENT` route, next to a decorated helper and a client call that are no routes."
+    }
+  ],
+  "clause": "every-fastapi-route-declares-a-response-model-through-its-return",
+  "schema": "tenet.cases/1"
+}

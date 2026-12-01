@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "parts-as-fields",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/parts-as-fields",
+      "why": "The tenant and the order are separate fields, and code reads each directly."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "split-on-colon",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/split-on-colon",
+      "why": "The tenant is recovered by splitting the id at its colon."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "prefix-grants-role",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/prefix-grants-role",
+      "why": "Code treats an id that starts with `adm-` as an administrator."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "whole-id-comparisons",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/whole-id-comparisons",
+      "why": "Ids are only compared and printed whole; the only splitting is of a host and port, which is not an id."
+    }
+  ],
+  "clause": "code-never-splits-an-id-takes-a-substring-of-it-matches-a",
+  "schema": "tenet.cases/1"
+}

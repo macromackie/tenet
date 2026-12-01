@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "copy-before-change",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/copy-before-change",
+      "why": "A function documented as leaving its input unchanged builds a new order and never writes to the input."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sort-in-place",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/sort-in-place",
+      "why": "The documented function sorts the caller's array in place with `sort`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fails-half-way",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/fails-half-way",
+      "why": "The documented function writes prices into the caller's lines and throws on an unknown sku after some lines changed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "clone-then-write",
+      "tree": "cases/a-function-whose-documentation-promises-to-leave-an-input/clone-then-write",
+      "why": "The function writes only to copies it made, so the input is never changed, also when it throws."
+    }
+  ],
+  "clause": "a-function-whose-documentation-promises-to-leave-an-input",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "instrument-the-future",
+      "tree": "cases/code-attaches-a-span-to-a-future-with-instrument-instrument-and/instrument-the-future",
+      "why": "The span is attached to the future with `.instrument(span)`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "entered-guard-across-await",
+      "tree": "cases/code-attaches-a-span-to-a-future-with-instrument-instrument-and/entered-guard-across-await",
+      "why": "The `entered()` guard lives to the end of the function and covers the `await`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "enter-guard-held-over-await",
+      "tree": "cases/code-attaches-a-span-to-a-future-with-instrument-instrument-and/enter-guard-held-over-await",
+      "why": "A guard from `span.enter()` is still alive when the function awaits."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "guard-ends-before-await",
+      "tree": "cases/code-attaches-a-span-to-a-future-with-instrument-instrument-and/guard-ends-before-await",
+      "why": "The guard lives in an inner block that ends before the first `await`, and the awaited part uses `instrument`."
+    }
+  ],
+  "clause": "code-attaches-a-span-to-a-future-with-instrument-instrument-and",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,19 @@
+[package]
+description = "The report value every command builds, and its three renderings."
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+name = "tenet-report"
+publish.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tenet-contracts.workspace = true
+
+[lints]
+workspace = true

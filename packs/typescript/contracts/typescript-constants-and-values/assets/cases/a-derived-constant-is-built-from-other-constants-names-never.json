@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-factors",
+      "tree": "cases/a-derived-constant-is-built-from-other-constants-names-never/named-factors",
+      "why": "An hour in milliseconds is built from named parts."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-arithmetic",
+      "tree": "cases/a-derived-constant-is-built-from-other-constants-names-never/bare-arithmetic",
+      "why": "An hour in milliseconds is written as `60 * 60 * 1000`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "function-and-offset",
+      "tree": "cases/a-derived-constant-is-built-from-other-constants-names-never/function-and-offset",
+      "why": "A module-level function and a constant offset by one are not arithmetic on bare numbers."
+    }
+  ],
+  "clause": "a-derived-constant-is-built-from-other-constants-names-never",
+  "schema": "tenet.cases/1"
+}

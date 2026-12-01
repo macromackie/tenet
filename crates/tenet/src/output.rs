@@ -1,66 +1,103 @@
-//! The program's only handles to standard output and standard error.
+//! The program's only handles to standard output, standard error and the terminal.
 //!
-//! A command writes its result, such as a report or a JSON document, to [`open_stdout`], and every
-//! other line, such as a warning, an error, progress, or a check's human report, to [`open_stderr`]
-//! or the [`open_terminal`] on it. A function that receives one of these writers may write to it.
+//! Standard output carries only the report. Progress, prompts and Tenet's own failures go to
+//! standard error.
 
-use std::io::{self, Write};
+use core::fmt;
+use std::io::{self, IsTerminal as _, Write};
 
-use console::{StyledObject, Term};
-use serde_json::Value;
+use console::Term;
 
-/// Standard output, which carries only the command's result.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "this module holds the program's only handle to standard output"
-)]
-pub(crate) fn open_stdout() -> io::Stdout {
-    io::stdout()
+/// The character a terminal sends for Ctrl-C when it reads keys one at a time.
+pub(crate) const INTERRUPT_KEY: char = '\u{3}';
+
+/// The keys a person presses, one at a time. `None` means the input ended.
+pub(crate) trait Keys: fmt::Debug {
+    /// The next key.
+    fn read_key(&mut self) -> io::Result<Option<char>>;
 }
 
-/// Standard error, which carries every line that is not the result.
+/// A stream a run writes to, which tells what it is when debugged.
+pub(crate) trait Stream: Write + fmt::Debug + Send {}
+
+impl<Writer: Write + fmt::Debug + Send> Stream for Writer {}
+
+/// The terminal width when standard output is not a terminal.
+const DEFAULT_WIDTH: usize = 80;
+
+/// Which standard streams are terminals, and how wide standard output is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Terminals {
+    pub is_stderr_terminal: bool,
+    pub is_stdin_terminal: bool,
+    pub is_stdout_terminal: bool,
+    pub width: usize,
+}
+
+/// The keys a person presses at a prompt, read from the terminal one at a time.
+#[derive(Debug)]
+pub(crate) struct TerminalKeys {
+    term: Term,
+}
+
+impl Keys for TerminalKeys {
+    fn read_key(&mut self) -> io::Result<Option<char>> {
+        match self.term.read_char() {
+            Ok(key) => Ok(Some(key)),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(Some(INTERRUPT_KEY)),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// The keys a person presses, read from the terminal.
+pub(crate) fn open_keys() -> TerminalKeys {
+    TerminalKeys {
+        term: Term::stderr(),
+    }
+}
+
+/// Standard error, which carries progress, prompts and Tenet's own failures.
 #[expect(
     clippy::disallowed_methods,
-    reason = "this module holds the program's only handle to standard error"
+    reason = "This module holds the program's only handle to standard error."
 )]
 pub(crate) fn open_stderr() -> io::Stderr {
     io::stderr()
 }
 
-/// The terminal on standard error that the human reporters write and redraw.
+/// Standard output, which carries only the report.
 #[expect(
     clippy::disallowed_methods,
-    reason = "this module holds the program's only handle to standard error"
+    reason = "This module holds the program's only handle to standard output."
 )]
-pub(crate) fn open_terminal() -> Term {
-    Term::buffered_stderr()
+pub(crate) fn open_stdout() -> io::Stdout {
+    io::stdout()
 }
 
-/// Whether standard error emits ANSI styling.
-pub(crate) fn is_stderr_styled() -> bool {
-    console::colors_enabled_stderr()
+/// Which streams are terminals now.
+pub(crate) fn read_terminals() -> Terminals {
+    let stdout = open_stdout().is_terminal();
+    let width = Term::stdout()
+        .size_checked()
+        .map_or(DEFAULT_WIDTH, |(_, columns)| usize::from(columns));
+    Terminals {
+        is_stderr_terminal: open_stderr().is_terminal(),
+        is_stdin_terminal: io::stdin().is_terminal(),
+        is_stdout_terminal: stdout,
+        width: if stdout { width } else { DEFAULT_WIDTH },
+    }
 }
 
-/// Active terminal width in columns when standard error is attached to a terminal.
-pub(crate) fn read_terminal_columns() -> Option<u16> {
-    open_terminal().size_checked().map(|(_, columns)| columns)
+/// Print `text` on standard error and nothing else. A panic uses it, so it ignores a failed
+/// write: there is nowhere left to report one.
+pub(crate) fn write_error(text: &str) {
+    drop(open_stderr().write_all(text.as_bytes()));
 }
 
-/// Text styled for standard error, colored only when standard error shows colors.
-pub(crate) fn format_styled<Value>(value: Value) -> StyledObject<Value> {
-    console::style(value).for_stderr()
-}
-
-/// Write one JSON document as a line, with `version` set to its format's schema version.
-#[expect(
-    clippy::indexing_slicing,
-    reason = "Every document is a JSON object, so the key assignment inserts a field."
-)]
-pub(crate) fn write_document(
-    out: &mut impl Write,
-    version: u64,
-    mut value: Value,
-) -> io::Result<()> {
-    value["version"] = version.into();
-    writeln!(out, "{value}")
+/// Print `text` on standard output and nothing else, ignoring a failed write: after a panic
+/// there is nowhere left to report one.
+pub(crate) fn write_report(text: &str) {
+    drop(open_stdout().write_all(text.as_bytes()));
 }

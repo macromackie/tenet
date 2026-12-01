@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-function",
+      "tree": "cases/code-never-computes-a-value-with-an-immediately-invoked-function/named-function",
+      "why": "The value comes from a declared function that is called by name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "arrow-called-in-place",
+      "tree": "cases/code-never-computes-a-value-with-an-immediately-invoked-function/arrow-called-in-place",
+      "why": "An arrow function is called where it is written to compute a constant."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "function-called-in-parentheses",
+      "tree": "cases/code-never-computes-a-value-with-an-immediately-invoked-function/function-called-in-parentheses",
+      "why": "A function expression is called inside its own parentheses."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "callbacks-and-grouped-calls",
+      "tree": "cases/code-never-computes-a-value-with-an-immediately-invoked-function/callbacks-and-grouped-calls",
+      "why": "Functions are passed as callbacks or returned by a call, and no function is called where it is written."
+    }
+  ],
+  "clause": "code-never-computes-a-value-with-an-immediately-invoked-function",
+  "schema": "tenet.cases/1"
+}

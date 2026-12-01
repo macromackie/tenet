@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "if-statement",
+      "tree": "cases/code-never-imitates-a-conditional-operator-with-logical/if-statement",
+      "why": "The branch is an `if` statement."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "and-or-fallback",
+      "tree": "cases/code-never-imitates-a-conditional-operator-with-logical/and-or-fallback",
+      "why": "A value is chosen with `condition && value || fallback`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "property-and-or",
+      "tree": "cases/code-never-imitates-a-conditional-operator-with-logical/property-and-or",
+      "why": "A property is read behind `&&` with a string fallback."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "boolean-logic-and-single-operators",
+      "tree": "cases/code-never-imitates-a-conditional-operator-with-logical/boolean-logic-and-single-operators",
+      "why": "Logical operators combine booleans or stand alone."
+    }
+  ],
+  "clause": "code-never-imitates-a-conditional-operator-with-logical",
+  "schema": "tenet.cases/1"
+}

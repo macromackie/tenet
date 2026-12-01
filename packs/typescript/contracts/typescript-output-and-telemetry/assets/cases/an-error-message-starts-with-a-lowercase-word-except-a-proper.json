@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "lowercase-start",
+      "tree": "cases/an-error-message-starts-with-a-lowercase-word-except-a-proper/lowercase-start",
+      "why": "Each message starts with a lowercase word."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "capital-start-literal",
+      "tree": "cases/an-error-message-starts-with-a-lowercase-word-except-a-proper/capital-start-literal",
+      "why": "A message starts with a capital letter and no proper noun."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "capital-start-template",
+      "tree": "cases/an-error-message-starts-with-a-lowercase-word-except-a-proper/capital-start-template",
+      "why": "A message in a template starts with a capital word before its value."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "names-and-values-first",
+      "tree": "cases/an-error-message-starts-with-a-lowercase-word-except-a-proper/names-and-values-first",
+      "why": "Messages start with an identifier, a proper noun and an interpolated value, which may be capitalized."
+    }
+  ],
+  "clause": "an-error-message-starts-with-a-lowercase-word-except-a-proper",
+  "schema": "tenet.cases/1"
+}

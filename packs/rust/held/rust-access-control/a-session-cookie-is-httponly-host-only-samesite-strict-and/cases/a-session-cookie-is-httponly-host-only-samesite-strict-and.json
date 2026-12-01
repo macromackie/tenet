@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "strict-session-cookie",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/strict-session-cookie",
+      "why": "The cookie is HttpOnly, has no domain, is strict, is secure except on loopback, and holds only a session id."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shared-domain-and-lax",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/shared-domain-and-lax",
+      "why": "The cookie is sent to every subdomain and uses `SameSite::Lax`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "token-in-cookie",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/token-in-cookie",
+      "why": "The cookie holds the OAuth access token itself."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "header-text",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/header-text",
+      "why": "The same cookie written as a `Set-Cookie` header value by hand."
+    }
+  ],
+  "clause": "a-session-cookie-is-httponly-host-only-samesite-strict-and",
+  "schema": "tenet.cases/1"
+}

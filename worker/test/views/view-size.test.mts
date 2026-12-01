@@ -1,0 +1,49 @@
+/** A run on an overlay writes only the case's own files, whatever the size of the project. */
+import { strict as assert } from 'node:assert';
+import { describe, it, type TestContext } from 'node:test';
+import type { Edit } from '../../protocol/index.mts';
+import { createRunIsolated, type ViewKind } from '../../sandbox/index.mts';
+import { hasStarted } from './has-started.mts';
+import { BIG_BYTES, makeBigProject } from './make-big-project.mts';
+import { makeTempFolder } from './make-temp-folder.mts';
+import { measureBytes } from './measure-bytes.mts';
+import { waitUntil } from './wait-until.mts';
+
+/** What a run on an overlay may write to the temporary folder: far less than the project. */
+const BOUND_BYTES = 1_024 * 1_024;
+const EDIT = [{ find: 'a', path: 'src/a.txt', replace: 'b' }];
+
+/** Input of `measureRun`: the test's context, the kind of view, and the case's edits, none for a plain run. */
+type MeasureRunInput = Readonly<{ context: TestContext; edits: readonly Edit[]; kind: ViewKind }>;
+
+/** What a run on a large project wrote to the temporary folder while its command ran. */
+async function measureRun({ context, edits, kind }: MeasureRunInput): Promise<number> {
+  const root = await makeBigProject({ context });
+  const temp = await makeTempFolder({ context });
+  const runIsolated = createRunIsolated({ stateDirectory: '.tenet', view: kind });
+  const running = runIsolated({ argv: ['sleep', '2'], cwd: '', edits, root });
+
+  await waitUntil(async () => await hasStarted(temp));
+
+  const bytes = await measureBytes(temp);
+  const result = await running;
+
+  assert.equal(result.exit, 0, result.output);
+
+  return bytes;
+}
+
+async function checkPlainRunAndCaseRun(context: TestContext): Promise<void> {
+  const plain = await measureRun({ context, edits: [], kind: 'overlay' });
+  const withCase = await measureRun({ context, edits: EDIT, kind: 'overlay' });
+  const copied = await measureRun({ context, edits: [], kind: 'copy' });
+
+  assert.ok(plain < BOUND_BYTES, 'a plain run wrote more than its bound');
+  assert.ok(withCase < BOUND_BYTES, 'a case run wrote more than its bound');
+  assert.ok(copied > BIG_BYTES, 'a copy wrote less than the project, so the measure misses what a view writes');
+}
+
+void describe('view size', () => {
+  // Clause: A sandboxed command sees a view of the project whose writes are discarded when it ends.
+  void it('a plain run and a case run on an overlay write less than 1 MiB for a project of 32 MiB', async (context) => await checkPlainRunAndCaseRun(context));
+});

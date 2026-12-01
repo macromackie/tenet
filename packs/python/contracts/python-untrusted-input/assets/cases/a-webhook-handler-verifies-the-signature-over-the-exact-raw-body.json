@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "raw-body-compare-digest",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/raw-body-compare-digest",
+      "why": "The signature is computed over the raw bytes and compared with `hmac.compare_digest` before the body is parsed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "reserialized-body",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/reserialized-body",
+      "why": "The body is parsed first and the signature is computed over the re-serialized JSON, which are not the bytes the provider signed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "equality-compare",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/equality-compare",
+      "why": "The signatures are compared with `!=`, which stops at the first differing byte."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "verify-helper",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/verify-helper",
+      "why": "A helper checks the raw bytes with `compare_digest` on decoded digests, and the handler calls it before `json.loads`."
+    }
+  ],
+  "clause": "a-webhook-handler-verifies-the-signature-over-the-exact-raw-body",
+  "schema": "tenet.cases/1"
+}

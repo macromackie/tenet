@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "documented-public-names",
+      "tree": "cases/every-public-module-class-function-method-and-init-has-a/documented-public-names",
+      "why": "Every public name has a docstring, and the private helper has none."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "function-without-docstring",
+      "tree": "cases/every-public-module-class-function-method-and-init-has-a/function-without-docstring",
+      "why": "A public function has no docstring."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "init-without-docstring",
+      "tree": "cases/every-public-module-class-function-method-and-init-has-a/init-without-docstring",
+      "why": "The __init__ of a public class has no docstring, though the class has one."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "module-without-docstring",
+      "tree": "cases/every-public-module-class-function-method-and-init-has-a/module-without-docstring",
+      "why": "The public module has no docstring."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exported-without-docstring",
+      "tree": "cases/every-public-module-class-function-method-and-init-has-a/exported-without-docstring",
+      "why": "The function is listed in __all__, so it is public without a docstring."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "private-and-local-names",
+      "tree": "cases/every-public-module-class-function-method-and-init-has-a/private-and-local-names",
+      "why": "The same total has no docstring only where the name is private, nested, not exported, an overload stub or a setter."
+    }
+  ],
+  "clause": "every-public-module-class-function-method-and-init-has-a",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-path-dependency",
+      "tree": "cases/a-crate-uses-another-crate-only-through-its-declared-dependency/declared-path-dependency",
+      "why": "The app crate declares its sibling as a path dependency and uses only its public function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "module-file-from-a-sibling",
+      "tree": "cases/a-crate-uses-another-crate-only-through-its-declared-dependency/module-file-from-a-sibling",
+      "why": "The app crate pulls the source file of its sibling crate in with a `#[path]` that leaves its own folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "include-from-a-sibling",
+      "tree": "cases/a-crate-uses-another-crate-only-through-its-declared-dependency/include-from-a-sibling",
+      "why": "The app crate includes a file of its sibling crate with `include!` and a relative path outside its folder."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "renamed-import-and-in-folder-dots",
+      "tree": "cases/a-crate-uses-another-crate-only-through-its-declared-dependency/renamed-import-and-in-folder-dots",
+      "why": "The same call through a renamed import, and a `..` path that stays inside the app crate own folder."
+    }
+  ],
+  "clause": "a-crate-uses-another-crate-only-through-its-declared-dependency",
+  "schema": "tenet.cases/1"
+}

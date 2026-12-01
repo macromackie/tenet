@@ -1,0 +1,7 @@
+[project]
+name = "shop"
+version = "1.0.0"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/shop", "tests/fixtures"]

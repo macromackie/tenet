@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "outbox-and-dispatcher",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/outbox-and-dispatcher",
+      "why": "The order and its outbox row commit together, and a separate dispatcher sends the rows and marks them delivered."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "send-after-commit-only",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/send-after-commit-only",
+      "why": "The warehouse is called after the commit with nothing stored, so a crash in between loses the reservation for good."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "outbox-row-in-second-transaction",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/outbox-row-in-second-transaction",
+      "why": "The outbox row is inserted in a second transaction after the order commits, so a crash in between leaves an order with no row."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "orm-outbox-and-polling-loop",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/orm-outbox-and-polling-loop",
+      "why": "The outbox row is an ORM object added in the same `begin` block, and the dispatcher is a polling loop that marks rows sent."
+    }
+  ],
+  "clause": "a-required-external-effect-is-recorded-as-an-outbox-row-in-the",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "plural-names",
+      "tree": "cases/a-name-that-holds-a-dict-set-or-frozenset-ends-with-a-plural/plural-names",
+      "why": "Each dict and set is named with a plural noun, or with a plural before by."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mapping",
+      "tree": "cases/a-name-that-holds-a-dict-set-or-frozenset-ends-with-a-plural/mapping",
+      "why": "A dict is named mapping, which is not a plural noun."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "annotated-parameter",
+      "tree": "cases/a-name-that-holds-a-dict-set-or-frozenset-ends-with-a-plural/annotated-parameter",
+      "why": "A parameter annotated dict is named lookup."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "set-constructor",
+      "tree": "cases/a-name-that-holds-a-dict-set-or-frozenset-ends-with-a-plural/set-constructor",
+      "why": "A name assigned set() is named visited."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "irregular-and-singular",
+      "tree": "cases/a-name-that-holds-a-dict-set-or-frozenset-ends-with-a-plural/irregular-and-singular",
+      "why": "The same lookup uses an irregular plural, a frozenset constant, and singular names for values that are not collections."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "written-records",
+      "tree": "cases/a-name-that-holds-a-dict-set-or-frozenset-ends-with-a-plural/written-records",
+      "why": "Written dicts, `dict` with keywords, a `dict[str, Any]` parameter and an empty typed record hold records, not collections."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "counter-constructor",
+      "tree": "cases/a-name-that-holds-a-dict-set-or-frozenset-ends-with-a-plural/counter-constructor",
+      "why": "A name assigned `Counter(roles)` is named tally, a singular noun."
+    }
+  ],
+  "clause": "a-name-that-holds-a-dict-set-or-frozenset-ends-with-a-plural",
+  "schema": "tenet.cases/1"
+}

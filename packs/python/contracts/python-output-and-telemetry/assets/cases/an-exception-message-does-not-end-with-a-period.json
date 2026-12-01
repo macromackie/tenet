@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-final-period",
+      "tree": "cases/an-exception-message-does-not-end-with-a-period/no-final-period",
+      "why": "No exception message ends with a period, though one holds a version number and one a formatted number."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-period",
+      "tree": "cases/an-exception-message-does-not-end-with-a-period/plain-period",
+      "why": "The message of the `ValueError` ends with a period."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "joined-strings",
+      "tree": "cases/an-exception-message-does-not-end-with-a-period/joined-strings",
+      "why": "The message is two adjacent string literals and the last one ends with a period."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "periods-elsewhere",
+      "tree": "cases/an-exception-message-does-not-end-with-a-period/periods-elsewhere",
+      "why": "The messages end without a period; a log line, a docstring and a comment end with one, and a message that only mentions a period is not one."
+    }
+  ],
+  "clause": "an-exception-message-does-not-end-with-a-period",
+  "schema": "tenet.cases/1"
+}

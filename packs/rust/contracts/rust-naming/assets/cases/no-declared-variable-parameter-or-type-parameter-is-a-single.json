@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-values",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/named-values",
+      "why": "Variables, parameters and type parameters have full names, and `_` marks values that are never read."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loop-variable",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/loop-variable",
+      "why": "The loop variable is the single letter `i`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-parameter",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/type-parameter",
+      "why": "The type parameter is the single letter `T`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "closure-parameter",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/closure-parameter",
+      "why": "The closure parameter is the single letter `x`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "two-letters-and-wildcards",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/two-letters-and-wildcards",
+      "why": "The same code with two-letter names, `_` wildcards in a closure and a pattern, and single letters only in a char literal, a string and a comment."
+    }
+  ],
+  "clause": "no-declared-variable-parameter-or-type-parameter-is-a-single",
+  "schema": "tenet.cases/1"
+}

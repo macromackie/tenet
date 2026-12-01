@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "annotated-type",
+      "tree": "cases/a-comment-never-describes-a-value-s-shape-that-a-type-annotation/annotated-type",
+      "why": "The shape is a type annotation, and the comment gives a reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "dict-shape-comment",
+      "tree": "cases/a-comment-never-describes-a-value-s-shape-that-a-type-annotation/dict-shape-comment",
+      "why": "The comment describes the dict as a mapping of user id to roles, which an annotation can declare."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "tuple-shape-comment",
+      "tree": "cases/a-comment-never-describes-a-value-s-shape-that-a-type-annotation/tuple-shape-comment",
+      "why": "The comment spells out the tuple fields of a list that a model can declare."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "model-with-reason",
+      "tree": "cases/a-comment-never-describes-a-value-s-shape-that-a-type-annotation/model-with-reason",
+      "why": "The same total reads typed lines from a dataclass, and the one comment gives a reason."
+    }
+  ],
+  "clause": "a-comment-never-describes-a-value-s-shape-that-a-type-annotation",
+  "schema": "tenet.cases/1"
+}

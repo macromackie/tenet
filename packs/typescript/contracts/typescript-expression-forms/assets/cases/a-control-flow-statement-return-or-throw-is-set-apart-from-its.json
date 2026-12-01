@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "spaced-branches",
+      "tree": "cases/a-control-flow-statement-return-or-throw-is-set-apart-from-its/spaced-branches",
+      "why": "Each branch and the return are set apart by a blank line, and the first statement of a block needs none."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "return-after-declaration",
+      "tree": "cases/a-control-flow-statement-return-or-throw-is-set-apart-from-its/return-after-declaration",
+      "why": "The `return` follows a declaration on the next line with no blank line between them."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "throw-in-nested-block",
+      "tree": "cases/a-control-flow-statement-return-or-throw-is-set-apart-from-its/throw-in-nested-block",
+      "why": "Inside an `if` block, the `throw` follows a declaration with no blank line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "branch-after-assignment",
+      "tree": "cases/a-control-flow-statement-return-or-throw-is-set-apart-from-its/branch-after-assignment",
+      "why": "An `if` starts on the line after a declaration, and the `return` follows the `if` directly."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "block-edges-and-comments",
+      "tree": "cases/a-control-flow-statement-return-or-throw-is-set-apart-from-its/block-edges-and-comments",
+      "why": "Statements that start or end a block, case clauses, a comment after the blank line and an unbraced `if` need no extra blank line."
+    }
+  ],
+  "clause": "a-control-flow-statement-return-or-throw-is-set-apart-from-its",
+  "schema": "tenet.cases/1"
+}

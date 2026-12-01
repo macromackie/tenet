@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "tokens-and-variables",
+      "tree": "cases/color-literals-such-as-fff-or-rgb-appear-only-in-the-token/tokens-and-variables",
+      "why": "The component names a design token and a CSS variable, and the color lives in the token file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hex-in-style",
+      "tree": "cases/color-literals-such-as-fff-or-rgb-appear-only-in-the-token/hex-in-style",
+      "why": "A style sets `color` to `#fff` inside the component."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "rgb-in-class-name",
+      "tree": "cases/color-literals-such-as-fff-or-rgb-appear-only-in-the-token/rgb-in-class-name",
+      "why": "A class name carries an `rgba(` color in an arbitrary value."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "theme-source-and-lookalikes",
+      "tree": "cases/color-literals-such-as-fff-or-rgb-appear-only-in-the-token/theme-source-and-lookalikes",
+      "why": "The theme file holds the colors, and the component has an anchor, an entity and an issue number that are not colors."
+    }
+  ],
+  "clause": "color-literals-such-as-fff-or-rgb-appear-only-in-the-token",
+  "schema": "tenet.cases/1"
+}

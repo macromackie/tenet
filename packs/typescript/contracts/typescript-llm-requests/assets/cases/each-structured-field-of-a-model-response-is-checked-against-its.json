@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "fields-checked",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/fields-checked",
+      "why": "The label is checked against the allowed values and the score against its type and range before either is used."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cast-and-use",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/cast-and-use",
+      "why": "The parsed reply is cast to the verdict type and used with no check of its fields."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-only-check",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/type-only-check",
+      "why": "The fields are checked for their type, but the label is not checked against the allowed values and the score has no range."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "schema-library",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/schema-library",
+      "why": "A schema decodes the reply with an enum and an integer range before the fields are used."
+    }
+  ],
+  "clause": "each-structured-field-of-a-model-response-is-checked-against-its",
+  "schema": "tenet.cases/1"
+}

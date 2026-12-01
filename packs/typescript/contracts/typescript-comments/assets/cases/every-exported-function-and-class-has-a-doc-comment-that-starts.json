@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "documented-exports",
+      "tree": "cases/every-exported-function-and-class-has-a-doc-comment-that-starts/documented-exports",
+      "why": "Each exported function, class and arrow function has a doc comment that starts with a description."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "function-without-doc",
+      "tree": "cases/every-exported-function-and-class-has-a-doc-comment-that-starts/function-without-doc",
+      "why": "An exported function has no doc comment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "doc-starts-with-tag",
+      "tree": "cases/every-exported-function-and-class-has-a-doc-comment-that-starts/doc-starts-with-tag",
+      "why": "An exported class has a doc comment that starts with a tag, and an exported arrow function has only a line comment."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "overloads-and-non-functions",
+      "tree": "cases/every-exported-function-and-class-has-a-doc-comment-that-starts/overloads-and-non-functions",
+      "why": "Overloads share one doc comment above the first, and values, types and private functions need none."
+    }
+  ],
+  "clause": "every-exported-function-and-class-has-a-doc-comment-that-starts",
+  "schema": "tenet.cases/1"
+}

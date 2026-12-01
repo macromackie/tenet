@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "translated-error",
+      "tree": "cases/an-except-block-never-holds-only-pass-and-code-never-calls/translated-error",
+      "why": "The handler raises a domain error from the cause."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pass-handler",
+      "tree": "cases/an-except-block-never-holds-only-pass-and-code-never-calls/pass-handler",
+      "why": "The handler only passes, so a broken config turns into an empty one."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "suppress-call",
+      "tree": "cases/an-except-block-never-holds-only-pass-and-code-never-calls/suppress-call",
+      "why": "The error is silenced with `suppress`, imported under another name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "message-first-and-pass-in-class",
+      "tree": "cases/an-except-block-never-holds-only-pass-and-code-never-calls/message-first-and-pass-in-class",
+      "why": "The same translation names its message first, and the only `pass` is the body of the error class, not of a handler."
+    }
+  ],
+  "clause": "an-except-block-never-holds-only-pass-and-code-never-calls",
+  "schema": "tenet.cases/1"
+}

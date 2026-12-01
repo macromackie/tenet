@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "generic-list",
+      "tree": "cases/a-collection-component-is-generic-over-its-record-type-so-its/generic-list",
+      "why": "The list is generic over its record, and its callback receives that record type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loose-record",
+      "tree": "cases/a-collection-component-is-generic-over-its-record-type-so-its/loose-record",
+      "why": "The list takes records typed as a loose object, so the callback gives back a loose object that callers cast."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unknown-rows",
+      "tree": "cases/a-collection-component-is-generic-over-its-record-type-so-its/unknown-rows",
+      "why": "The table takes `unknown` rows and returns `unknown` from its callback."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "generic-arrow-with-constraint",
+      "tree": "cases/a-collection-component-is-generic-over-its-record-type-so-its/generic-arrow-with-constraint",
+      "why": "The table is an arrow function generic over a constrained record type, and its callback receives that type."
+    }
+  ],
+  "clause": "a-collection-component-is-generic-over-its-record-type-so-its",
+  "schema": "tenet.cases/1"
+}

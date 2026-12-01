@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-for-the-job",
+      "tree": "cases/no-module-is-named-helpers-common-misc-or-utils-and-no/named-for-the-job",
+      "why": "Modules and items are named for what they hold; `Item` in the `Iterator` impl is the name the trait requires."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "helpers-module",
+      "tree": "cases/no-module-is-named-helpers-common-misc-or-utils-and-no/helpers-module",
+      "why": "The file `helpers.rs` holds a module named `helpers`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "generic-items",
+      "tree": "cases/no-module-is-named-helpers-common-misc-or-utils-and-no/generic-items",
+      "why": "`Manager`, `data` and `ITEM` each name a declaration with one generic word, in a module with a fine name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "generic-words-inside-longer-names",
+      "tree": "cases/no-module-is-named-helpers-common-misc-or-utils-and-no/generic-words-inside-longer-names",
+      "why": "The same code with longer names that hold generic words, and the banned words only in a string and a comment."
+    }
+  ],
+  "clause": "no-module-is-named-helpers-common-misc-or-utils-and-no",
+  "schema": "tenet.cases/1"
+}

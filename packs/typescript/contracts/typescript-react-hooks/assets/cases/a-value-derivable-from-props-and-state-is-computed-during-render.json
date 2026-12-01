@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "computed-in-render",
+      "tree": "cases/a-value-derivable-from-props-and-state-is-computed-during-render/computed-in-render",
+      "why": "The visible count is computed from props during render."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mirrored-in-effect",
+      "tree": "cases/a-value-derivable-from-props-and-state-is-computed-during-render/mirrored-in-effect",
+      "why": "An effect copies the derived count into state, one render late."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "memoized-in-render",
+      "tree": "cases/a-value-derivable-from-props-and-state-is-computed-during-render/memoized-in-render",
+      "why": "The same count computed during render through `useMemo`."
+    }
+  ],
+  "clause": "a-value-derivable-from-props-and-state-is-computed-during-render",
+  "schema": "tenet.cases/1"
+}

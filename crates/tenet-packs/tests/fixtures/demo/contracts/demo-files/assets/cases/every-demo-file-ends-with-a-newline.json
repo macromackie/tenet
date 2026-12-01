@@ -1,0 +1,13 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "holds",
+      "tree": "cases/every-demo-file-ends-with-a-newline/holds",
+      "why": "The only file ends with a newline."
+    }
+  ],
+  "clause": "every-demo-file-ends-with-a-newline",
+  "schema": "tenet.cases/1"
+}

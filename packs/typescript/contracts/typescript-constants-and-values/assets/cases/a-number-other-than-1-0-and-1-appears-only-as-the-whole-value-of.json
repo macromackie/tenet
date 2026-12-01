@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-numbers",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/named-numbers",
+      "why": "The page size is a named constant, and the other numbers are an index and an object property."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-page-size",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/bare-page-size",
+      "why": "The page size `20` is written twice inside expressions."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "negative-static-and-types",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/negative-static-and-types",
+      "why": "A negative constant, a static class constant, a number in a type and a ternary that yields `-1` hold no bare number."
+    }
+  ],
+  "clause": "a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of",
+  "schema": "tenet.cases/1"
+}

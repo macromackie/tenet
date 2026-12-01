@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "fixtures-in-test-folder",
+      "tree": "cases/test-fixtures-never-appear-in-production-code-or-builds/fixtures-in-test-folder",
+      "why": "The fixture lives under `test/` and only a test imports it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "production-imports-fixture",
+      "tree": "cases/test-fixtures-never-appear-in-production-code-or-builds/production-imports-fixture",
+      "why": "A production module falls back on fixture data from the test folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fixture-in-entry-point",
+      "tree": "cases/test-fixtures-never-appear-in-production-code-or-builds/fixture-in-entry-point",
+      "why": "The package entry point exports a sample cart that ships to users."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "domain-word-and-nested-tests",
+      "tree": "cases/test-fixtures-never-appear-in-production-code-or-builds/domain-word-and-nested-tests",
+      "why": "A product list that names fixtures in the building sense, and a test folder inside `src`, hold no test fixture in production."
+    }
+  ],
+  "clause": "test-fixtures-never-appear-in-production-code-or-builds",
+  "schema": "tenet.cases/1"
+}

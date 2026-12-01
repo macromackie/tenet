@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "settings-module",
+      "tree": "cases/code-reads-os-environ-os-getenv-and-sys-argv-only-in-a-settings/settings-module",
+      "why": "Only the settings module reads the environment, and the server receives the decoded settings."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "deep-getenv",
+      "tree": "cases/code-reads-os-environ-os-getenv-and-sys-argv-only-in-a-settings/deep-getenv",
+      "why": "A billing function reads the tax rate from the environment with `os.getenv` far from any settings module."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "aliased-argv",
+      "tree": "cases/code-reads-os-environ-os-getenv-and-sys-argv-only-in-a-settings/aliased-argv",
+      "why": "A command module imports `sys.argv` under another name and reads the program arguments itself."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "folder-settings",
+      "tree": "cases/code-reads-os-environ-os-getenv-and-sys-argv-only-in-a-settings/folder-settings",
+      "why": "The environment is read through an aliased import in a module inside a `settings` folder, and the other module only mentions the names."
+    }
+  ],
+  "clause": "code-reads-os-environ-os-getenv-and-sys-argv-only-in-a-settings",
+  "schema": "tenet.cases/1"
+}

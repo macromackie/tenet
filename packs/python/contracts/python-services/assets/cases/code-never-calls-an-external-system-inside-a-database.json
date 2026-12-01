@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "effect-after-commit",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/effect-after-commit",
+      "why": "The rate is fetched before the transaction, and the notification is sent after the transaction block has ended."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "call-inside-transaction",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/call-inside-transaction",
+      "why": "The charge request is sent while the transaction is open and holds its locks."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "announce-before-commit",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/announce-before-commit",
+      "why": "The chat message is sent before the commit, so a failed commit leaves an announcement of an order that does not exist."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "deferred-effects-list",
+      "tree": "cases/code-never-calls-an-external-system-inside-a-database/deferred-effects-list",
+      "why": "Effects are queued as callables inside the block and run after it has ended."
+    }
+  ],
+  "clause": "code-never-calls-an-external-system-inside-a-database",
+  "schema": "tenet.cases/1"
+}

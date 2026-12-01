@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "locale-and-zone-passed-in",
+      "tree": "cases/dates-and-numbers-are-formatted-with-a-locale-and-time-zone/locale-and-zone-passed-in",
+      "why": "The component formats with a locale and a time zone it receives."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "empty-to-locale-string",
+      "tree": "cases/dates-and-numbers-are-formatted-with-a-locale-and-time-zone/empty-to-locale-string",
+      "why": "`toLocaleString()` is called with no arguments."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "intl-formatter-without-locale",
+      "tree": "cases/dates-and-numbers-are-formatted-with-a-locale-and-time-zone/intl-formatter-without-locale",
+      "why": "An `Intl.NumberFormat` is built with no arguments."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "undefined-locale",
+      "tree": "cases/dates-and-numbers-are-formatted-with-a-locale-and-time-zone/undefined-locale",
+      "why": "`toLocaleDateString` is called with `undefined` as the locale, which falls back to the machine."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arguments-from-variables",
+      "tree": "cases/dates-and-numbers-are-formatted-with-a-locale-and-time-zone/arguments-from-variables",
+      "why": "The locale and options come from variables and a spread, and the other number formats take no locale."
+    }
+  ],
+  "clause": "dates-and-numbers-are-formatted-with-a-locale-and-time-zone",
+  "schema": "tenet.cases/1"
+}

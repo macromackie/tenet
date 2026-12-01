@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "errors-returned",
+      "tree": "cases/production-code-never-calls-unwrap-or-expect-and-never-leaves/errors-returned",
+      "why": "Every failure is returned with `?`, and the tests may unwrap."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unwrap-in-parse",
+      "tree": "cases/production-code-never-calls-unwrap-or-expect-and-never-leaves/unwrap-in-parse",
+      "why": "The parser unwraps the amount, so a bad line panics."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "expect-and-dbg",
+      "tree": "cases/production-code-never-calls-unwrap-or-expect-and-never-leaves/expect-and-dbg",
+      "why": "A production function calls `expect`, and a `dbg!` is left in the parser."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "test-module-and-lookalikes",
+      "tree": "cases/production-code-never-calls-unwrap-or-expect-and-never-leaves/test-module-and-lookalikes",
+      "why": "The same parser, with unwraps only in a `#[cfg(test)]` module file, an example and a bench, and `unwrap_or` and the word in text."
+    }
+  ],
+  "clause": "production-code-never-calls-unwrap-or-expect-and-never-leaves",
+  "schema": "tenet.cases/1"
+}

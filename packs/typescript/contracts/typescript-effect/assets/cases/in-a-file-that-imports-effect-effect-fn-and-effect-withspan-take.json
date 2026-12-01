@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "literal-names",
+      "tree": "cases/in-a-file-that-imports-effect-effect-fn-and-effect-withspan-take/literal-names",
+      "why": "`Effect.fn` and `Effect.withSpan` take string literals."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "computed-and-empty",
+      "tree": "cases/in-a-file-that-imports-effect-effect-fn-and-effect-withspan-take/computed-and-empty",
+      "why": "A span name is a template with a substitution, and another is empty."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unnamed-fn",
+      "tree": "cases/in-a-file-that-imports-effect-effect-fn-and-effect-withspan-take/unnamed-fn",
+      "why": "`Effect.fn` is given the function and no operation name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "data-first-and-untraced",
+      "tree": "cases/in-a-file-that-imports-effect-effect-fn-and-effect-withspan-take/data-first-and-untraced",
+      "why": "A data-first `withSpan` names its span with a literal, and `Effect.fnUntraced` is a different function."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-effect-fn-and-effect-withspan-take",
+  "schema": "tenet.cases/1"
+}

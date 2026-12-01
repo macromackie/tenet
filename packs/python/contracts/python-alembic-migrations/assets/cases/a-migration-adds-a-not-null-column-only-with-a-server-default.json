@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "with-server-default",
+      "tree": "cases/a-migration-adds-a-not-null-column-only-with-a-server-default/with-server-default",
+      "why": "The `NOT NULL` column comes with a server default, so existing rows get a value."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-default",
+      "tree": "cases/a-migration-adds-a-not-null-column-only-with-a-server-default/no-default",
+      "why": "The `NOT NULL` column has no default, so the migration fails on a table with rows."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "batch-without-default",
+      "tree": "cases/a-migration-adds-a-not-null-column-only-with-a-server-default/batch-without-default",
+      "why": "A batch operation adds a `NOT NULL` column with only a Python-side `default`, which the database never sees."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "default-as-sql-text",
+      "tree": "cases/a-migration-adds-a-not-null-column-only-with-a-server-default/default-as-sql-text",
+      "why": "The same column with its default written as SQL text and its arguments in another order; a new table may declare `nullable=False` freely."
+    }
+  ],
+  "clause": "a-migration-adds-a-not-null-column-only-with-a-server-default",
+  "schema": "tenet.cases/1"
+}

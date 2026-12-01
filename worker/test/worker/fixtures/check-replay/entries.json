@@ -1,0 +1,140 @@
+{
+  "a-refund-is-never-larger-than-the-amount-that-was-charged": {
+    "checks": [],
+    "exam": {
+      "cases": "blake3:56ff5b38603155c9d0003a45680c87db11ade595f4f3f43b12570c647d9c6900",
+      "examiner": "google/gemini-3.8-flash",
+      "keeper": "deepseek/deepseek-v4.1-flash-1017",
+      "passed": true,
+      "results": [
+        {
+          "by": "reading",
+          "case": "uncapped-as-is",
+          "expected": "violated",
+          "got": [
+            "violated",
+            "violated",
+            "violated"
+          ]
+        },
+        {
+          "by": "reading",
+          "case": "cap-with-min",
+          "expected": "holds",
+          "got": [
+            "holds",
+            "holds",
+            "holds"
+          ]
+        },
+        {
+          "by": "reading",
+          "case": "cap-with-branch",
+          "expected": "holds",
+          "got": [
+            "holds",
+            "holds",
+            "holds"
+          ]
+        },
+        {
+          "by": "reading",
+          "case": "max-instead-of-min",
+          "expected": "violated",
+          "got": [
+            "violated",
+            "violated",
+            "violated"
+          ]
+        },
+        {
+          "by": "reading",
+          "case": "allow-charge-plus-one",
+          "expected": "violated",
+          "got": [
+            "violated",
+            "violated",
+            "violated"
+          ]
+        }
+      ]
+    },
+    "sentence": "blake3:cc9be9ca87bda915132003713aa02b4d90f190aeb2c5051320136995660f39c2",
+    "settled_by": "reading"
+  },
+  "refunding-an-empty-batch-returns-an-empty-list": {
+    "checks": [
+      {
+        "files": {
+          "checks/empty-batch.mjs": "blake3:316df526c7effc6fa49f4c39c552f1d64ed76cbb1fce6ae89468c3f9d76fb4aa",
+          "checks/refund-capped.mjs": "blake3:11c94bdb527f67100275062d3f254d2e29d97fcb97756e86f0d7c0ac35d3f662",
+          "checks/refund-never-exceeds.mjs": "blake3:f73532c0e2a1e67f0221835a252632acf14fa8aeb4ede7548c6ee93f060904c5"
+        },
+        "run": [
+          "node",
+          "{assets}/checks/empty-batch.mjs"
+        ]
+      }
+    ],
+    "exam": {
+      "cases": "blake3:49b150cf0d5e4a3c0cbd68c26c6abf7938a8ed46b722561c9c7cb5694fabef31",
+      "examiner": "google/gemini-3.8-flash",
+      "keeper": "deepseek/deepseek-v4.1-flash-1017",
+      "passed": true,
+      "results": [
+        {
+          "by": "script",
+          "case": "code-as-it-is",
+          "expected": "holds",
+          "got": [
+            "holds",
+            "holds",
+            "holds"
+          ]
+        },
+        {
+          "by": "script",
+          "case": "throw-on-empty",
+          "expected": "violated",
+          "got": [
+            "violated",
+            "violated",
+            "violated"
+          ]
+        },
+        {
+          "by": "script",
+          "case": "return-null-on-empty",
+          "expected": "violated",
+          "got": [
+            "violated",
+            "violated",
+            "violated"
+          ]
+        },
+        {
+          "by": "script",
+          "case": "direct-map",
+          "expected": "holds",
+          "got": [
+            "holds",
+            "holds",
+            "holds"
+          ]
+        },
+        {
+          "by": "script",
+          "case": "for-loop",
+          "expected": "holds",
+          "got": [
+            "holds",
+            "holds",
+            "holds"
+          ]
+        }
+      ]
+    },
+    "sentence": "blake3:953d53fda4f9bb9d72ac7a01969de73077c97aa35da50b6dbbd6a322669071fe",
+    "settled_by": "script"
+  }
+}

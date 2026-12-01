@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "by-installation-id",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/by-installation-id",
+      "why": "The delivery is matched to a tenant by the numeric installation id, which the provider assigns."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "by-repository-name",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/by-repository-name",
+      "why": "The tenant is chosen by the repository name in the payload, which an owner can rename."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "by-sender-email",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/by-sender-email",
+      "why": "The tenant is chosen by the email of the sender in the payload."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "by-account-id-names-for-logs",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/by-account-id-names-for-logs",
+      "why": "The tenant is found by the numeric account id in a lookup built from configuration; the login name is only printed."
+    }
+  ],
+  "clause": "a-webhook-handler-binds-each-delivery-to-its-configured-source",
+  "schema": "tenet.cases/1"
+}

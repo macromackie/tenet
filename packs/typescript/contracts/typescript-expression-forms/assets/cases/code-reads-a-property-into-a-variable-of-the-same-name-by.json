@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "destructured",
+      "tree": "cases/code-reads-a-property-into-a-variable-of-the-same-name-by/destructured",
+      "why": "The property is read by destructuring."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "same-name-read",
+      "tree": "cases/code-reads-a-property-into-a-variable-of-the-same-name-by/same-name-read",
+      "why": "The variable `usage` is assigned `response.data.usage`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "quoted-key-read",
+      "tree": "cases/code-reads-a-property-into-a-variable-of-the-same-name-by/quoted-key-read",
+      "why": "The variable `limit` is assigned the quoted key `limit` of an object."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "renamed-computed-and-called",
+      "tree": "cases/code-reads-a-property-into-a-variable-of-the-same-name-by/renamed-computed-and-called",
+      "why": "A renamed read, a computed key and a method call that shares the name read nothing into a same-name variable."
+    }
+  ],
+  "clause": "code-reads-a-property-into-a-variable-of-the-same-name-by",
+  "schema": "tenet.cases/1"
+}

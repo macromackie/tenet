@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "digest-checked-plugin",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/digest-checked-plugin",
+      "why": "A plugin file is read once, and those bytes are loaded only after their SHA-256 digest equals the pinned one."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unverified-plugin-folder",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/unverified-plugin-folder",
+      "why": "Every file in the plugin folder is loaded with no digest or signature check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "downloaded-script",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/downloaded-script",
+      "why": "A script that is downloaded from a URL is run with no check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "checked-after-loading",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/checked-after-loading",
+      "why": "The digest is compared only after the plugin has been imported and has run."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "signature-checked-model",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/signature-checked-model",
+      "why": "An executable model file is loaded only after `crypto.verify` accepts its signature."
+    }
+  ],
+  "clause": "code-loads-code-bearing-artifacts-such-as-plugins-and-executable",
+  "schema": "tenet.cases/1"
+}

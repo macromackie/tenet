@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "enum-events",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/enum-events",
+      "why": "Every line is a JSON object and its `event` is a member of the `Event` enum."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "free-text-line",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/free-text-line",
+      "why": "The line is a sentence, not a JSON object with an `event` field."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "open-event-names",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/open-event-names",
+      "why": "The lines are JSON, but `event` is any string and the callers spell the same event three ways."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "literal-events",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/literal-events",
+      "why": "The closed set is a `Literal` type and each line is written as JSON to standard error."
+    }
+  ],
+  "clause": "each-log-line-is-one-json-object-whose-event-field-names-a",
+  "schema": "tenet.cases/1"
+}

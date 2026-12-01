@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+
+[workspace.lints]
+rust.unreachable_pub = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+restriction = { level = "deny", priority = -1 }
+# Restriction lints that conflict with each other; the house style picks the other one.
+blanket_clippy_restriction_lints = "allow"
+implicit_return = "allow"

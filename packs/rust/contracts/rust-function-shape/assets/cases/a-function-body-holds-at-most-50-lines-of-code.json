@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exactly-at-the-limit",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/exactly-at-the-limit",
+      "why": "The body has exactly 50 lines of code."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-line-too-long",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/one-line-too-long",
+      "why": "The body has 51 lines of code, one more than the limit."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "eleven-short-statements",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/eleven-short-statements",
+      "why": "A method body of 11 one-line statements is short, and Rust sets no limit on statements."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "comments-and-blank-lines",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/comments-and-blank-lines",
+      "why": "A function of 50 lines of code grows past 60 physical lines through comments and blank lines."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "suppressed-with-reason",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/suppressed-with-reason",
+      "why": "The same long table carries an `#[expect(clippy::too_many_lines)]` with its reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "other-lint-suppressed",
+      "tree": "cases/a-function-body-holds-at-most-50-lines-of-code/other-lint-suppressed",
+      "why": "The long table suppresses a different lint, so nothing excuses its 51 lines."
+    }
+  ],
+  "clause": "a-function-body-holds-at-most-50-lines-of-code",
+  "schema": "tenet.cases/1"
+}

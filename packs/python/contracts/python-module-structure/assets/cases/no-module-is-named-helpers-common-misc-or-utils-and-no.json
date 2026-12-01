@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-roles",
+      "tree": "cases/no-module-is-named-helpers-common-misc-or-utils-and-no/named-roles",
+      "why": "Every module and declaration names its role."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "utils-module",
+      "tree": "cases/no-module-is-named-helpers-common-misc-or-utils-and-no/utils-module",
+      "why": "The module is named `utils`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "manager-class",
+      "tree": "cases/no-module-is-named-helpers-common-misc-or-utils-and-no/manager-class",
+      "why": "The class is named `Manager`, one generic word."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-inside-names",
+      "tree": "cases/no-module-is-named-helpers-common-misc-or-utils-and-no/words-inside-names",
+      "why": "Generic words appear only inside longer names, a string and a docstring."
+    }
+  ],
+  "clause": "no-module-is-named-helpers-common-misc-or-utils-and-no",
+  "schema": "tenet.cases/1"
+}

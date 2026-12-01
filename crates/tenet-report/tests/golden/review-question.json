@@ -1,0 +1,111 @@
+{
+  "changes": [],
+  "command": "review",
+  "contracts": [],
+  "next": [
+    {
+      "command": "tenet review q-3fa9c1d2 y",
+      "why": "Answer one without a prompt."
+    }
+  ],
+  "notices": [],
+  "pieces": [],
+  "project": {
+    "contracts": 3,
+    "name": "my-app",
+    "packs": [
+      "typescript"
+    ],
+    "root": "/work/my-app"
+  },
+  "questions": [
+    {
+      "asked_by": "keeper",
+      "contract": "api-export",
+      "detail": "Nothing in the docs or tests says which is intended.",
+      "id": "q-3fa9c1d2",
+      "kind": "behavior_change",
+      "options": [
+        {
+          "effect": {
+            "do": "state",
+            "sentence": "An empty input throws EmptyInput."
+          },
+          "key": "y",
+          "label": "intended: update the clause"
+        },
+        {
+          "effect": {
+            "do": "fix"
+          },
+          "key": "n",
+          "label": "not intended: restore the old behavior"
+        }
+      ],
+      "path": "packages/api/src/export.ts",
+      "text": "export() used to return [] for an empty input. It now throws EmptyInput."
+    },
+    {
+      "asked_by": "lead",
+      "contract": "refunds",
+      "id": "q-7d01e9aa",
+      "kind": "new_clause",
+      "options": [
+        {
+          "effect": {
+            "do": "state",
+            "sentence": "An empty input throws EmptyInput."
+          },
+          "key": "y",
+          "label": "intended: update the clause"
+        },
+        {
+          "effect": {
+            "do": "fix"
+          },
+          "key": "n",
+          "label": "not intended: restore the old behavior"
+        }
+      ],
+      "text": "Should a refund of a disputed charge wait for the dispute to close?"
+    },
+    {
+      "asked_by": "keeper",
+      "contract": "importer",
+      "id": "q-c2b84f10",
+      "kind": "behavior_change",
+      "line": 88,
+      "options": [
+        {
+          "effect": {
+            "do": "state",
+            "sentence": "An empty input throws EmptyInput."
+          },
+          "key": "y",
+          "label": "intended: update the clause"
+        },
+        {
+          "effect": {
+            "do": "fix"
+          },
+          "key": "n",
+          "label": "not intended: restore the old behavior"
+        }
+      ],
+      "path": "packages/importer/src/parse.ts",
+      "text": "parseRow() now trims spaces in quoted fields."
+    }
+  ],
+  "schema": "tenet.report/1",
+  "summary": {
+    "by_reading": 0,
+    "by_script": 0,
+    "cached": 0,
+    "cost_usd": 0.0,
+    "duration_ms": 0,
+    "holds": 0,
+    "questions": 3,
+    "unverified": 0,
+    "violated": 0
+  }
+}

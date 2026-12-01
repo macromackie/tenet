@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "real-conditions",
+      "tree": "cases/code-never-tests-a-condition-that-is-constant-as-written-such-as/real-conditions",
+      "why": "Each condition depends on a value."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "if-false",
+      "tree": "cases/code-never-tests-a-condition-that-is-constant-as-written-such-as/if-false",
+      "why": "The `if` tests the constant `false`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "while-one",
+      "tree": "cases/code-never-tests-a-condition-that-is-constant-as-written-such-as/while-one",
+      "why": "The `while` tests the constant `1`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "or-true",
+      "tree": "cases/code-never-tests-a-condition-that-is-constant-as-written-such-as/or-true",
+      "why": "The condition ends in `|| true`, so it is always true."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "literals-inside-comparisons",
+      "tree": "cases/code-never-tests-a-condition-that-is-constant-as-written-such-as/literals-inside-comparisons",
+      "why": "Literals that are compared, a named flag and a loop with no condition do not make a constant condition."
+    }
+  ],
+  "clause": "code-never-tests-a-condition-that-is-constant-as-written-such-as",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "prose-docs",
+      "tree": "cases/a-doc-comment-is-prose-and-has-no-errors-panics-or-examples/prose-docs",
+      "why": "Every doc comment is prose."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "errors-section",
+      "tree": "cases/a-doc-comment-is-prose-and-has-no-errors-panics-or-examples/errors-section",
+      "why": "A doc comment has an `# Errors` section."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "examples-section",
+      "tree": "cases/a-doc-comment-is-prose-and-has-no-errors-panics-or-examples/examples-section",
+      "why": "A doc comment has a `## Examples` section with a code block."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "safety-section-and-hash-lines",
+      "tree": "cases/a-doc-comment-is-prose-and-has-no-errors-panics-or-examples/safety-section-and-hash-lines",
+      "why": "Prose docs, a `# Safety` section on an unsafe function, and `#` lines only inside a code fence and in a plain comment."
+    }
+  ],
+  "clause": "a-doc-comment-is-prose-and-has-no-errors-panics-or-examples",
+  "schema": "tenet.cases/1"
+}

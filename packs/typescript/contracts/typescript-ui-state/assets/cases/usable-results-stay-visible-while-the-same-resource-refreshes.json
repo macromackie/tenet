@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "stale-rows-and-retry",
+      "tree": "cases/usable-results-stay-visible-while-the-same-resource-refreshes/stale-rows-and-retry",
+      "why": "Rows stay on screen with a refreshing note, and a failed first read shows a retry button."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "blank-on-refresh",
+      "tree": "cases/usable-results-stay-visible-while-the-same-resource-refreshes/blank-on-refresh",
+      "why": "Every refresh replaces the rows with a spinner."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "failure-without-retry",
+      "tree": "cases/usable-results-stay-visible-while-the-same-resource-refreshes/failure-without-retry",
+      "why": "A failed first read shows a message and offers no way to try again."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "previous-rows-in-state",
+      "tree": "cases/usable-results-stay-visible-while-the-same-resource-refreshes/previous-rows-in-state",
+      "why": "The read state carries the previous rows while loading, and a failed first read has a retry action."
+    }
+  ],
+  "clause": "usable-results-stay-visible-while-the-same-resource-refreshes",
+  "schema": "tenet.cases/1"
+}

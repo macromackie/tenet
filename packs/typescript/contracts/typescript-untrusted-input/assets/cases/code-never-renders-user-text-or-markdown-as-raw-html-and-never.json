@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "escaped-text-hashed-key",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/escaped-text-hashed-key",
+      "why": "The comment is escaped before it enters the page, and the file is stored under a random key."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "text-in-markup",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/text-in-markup",
+      "why": "The comment text is placed in the page markup as it is."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "markdown-to-page",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/markdown-to-page",
+      "why": "Markdown from a user is turned into HTML and sent with no cleaning."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "filename-as-path",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/filename-as-path",
+      "why": "The uploaded file name is joined to the storage folder and used as the path."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "content-hash-key",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/content-hash-key",
+      "why": "The file is stored under a hash of its bytes, and its name is only a label in the response."
+    }
+  ],
+  "clause": "code-never-renders-user-text-or-markdown-as-raw-html-and-never",
+  "schema": "tenet.cases/1"
+}

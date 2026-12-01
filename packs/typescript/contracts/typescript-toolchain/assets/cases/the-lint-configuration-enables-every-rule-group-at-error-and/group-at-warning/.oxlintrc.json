@@ -1,0 +1,13 @@
+{
+  "categories": {
+    "correctness": "error",
+    "pedantic": "error",
+    "perf": "error",
+    "restriction": "error",
+    "style": "warn",
+    "suspicious": "error"
+  },
+  "rules": {
+    "no-console": "off"
+  }
+}

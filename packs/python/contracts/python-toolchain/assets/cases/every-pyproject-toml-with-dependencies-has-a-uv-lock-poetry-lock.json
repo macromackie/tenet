@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "lock-beside",
+      "tree": "cases/every-pyproject-toml-with-dependencies-has-a-uv-lock-poetry-lock/lock-beside",
+      "why": "The project with dependencies has a `uv.lock` in its own folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-lockfile",
+      "tree": "cases/every-pyproject-toml-with-dependencies-has-a-uv-lock-poetry-lock/no-lockfile",
+      "why": "The project declares `fastapi` and no lockfile is committed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lock-in-sibling",
+      "tree": "cases/every-pyproject-toml-with-dependencies-has-a-uv-lock-poetry-lock/lock-in-sibling",
+      "why": "The worker has dependencies and the only lockfile sits in its sibling folder, not beside it or above it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lock-in-parent",
+      "tree": "cases/every-pyproject-toml-with-dependencies-has-a-uv-lock-poetry-lock/lock-in-parent",
+      "why": "A `poetry.lock` at the root covers a member with Poetry dependencies, and a member without dependencies needs none."
+    }
+  ],
+  "clause": "every-pyproject-toml-with-dependencies-has-a-uv-lock-poetry-lock",
+  "schema": "tenet.cases/1"
+}

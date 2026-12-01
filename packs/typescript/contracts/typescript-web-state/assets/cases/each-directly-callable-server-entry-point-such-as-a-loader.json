@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "check-before-read",
+      "tree": "cases/each-directly-callable-server-entry-point-such-as-a-loader/check-before-read",
+      "why": "The loader checks the viewer role first and reads the reports only after that."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-check",
+      "tree": "cases/each-directly-callable-server-entry-point-such-as-a-loader/no-check",
+      "why": "The loader returns every report to any caller, with no check of who asks."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "read-before-check",
+      "tree": "cases/each-directly-callable-server-entry-point-such-as-a-loader/read-before-check",
+      "why": "The loader reads the reports first and checks the role after."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "guard-wrapper",
+      "tree": "cases/each-directly-callable-server-entry-point-such-as-a-loader/guard-wrapper",
+      "why": "A wrapper runs the role check before it calls the loader body."
+    }
+  ],
+  "clause": "each-directly-callable-server-entry-point-such-as-a-loader",
+  "schema": "tenet.cases/1"
+}

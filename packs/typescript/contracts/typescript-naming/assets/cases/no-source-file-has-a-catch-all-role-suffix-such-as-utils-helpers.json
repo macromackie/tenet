@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "role-names",
+      "tree": "cases/no-source-file-has-a-catch-all-role-suffix-such-as-utils-helpers/role-names",
+      "why": "The file names carry `.test`, which names a role, and no catch-all suffix."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "utils-suffix",
+      "tree": "cases/no-source-file-has-a-catch-all-role-suffix-such-as-utils-helpers/utils-suffix",
+      "why": "`invoice.utils.ts` names no role."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-in-the-stem",
+      "tree": "cases/no-source-file-has-a-catch-all-role-suffix-such-as-utils-helpers/words-in-the-stem",
+      "why": "`utilization` and `common-terms` hold the words in the stem, not as a dotted suffix."
+    }
+  ],
+  "clause": "no-source-file-has-a-catch-all-role-suffix-such-as-utils-helpers",
+  "schema": "tenet.cases/1"
+}

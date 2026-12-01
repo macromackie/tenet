@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "static-first",
+      "tree": "cases/a-route-with-a-static-path-segment-is-registered-before-a/static-first",
+      "why": "The static path `/items/export` is registered before `/items/{item_id}`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "param-first",
+      "tree": "cases/a-route-with-a-static-path-segment-is-registered-before-a/param-first",
+      "why": "The parameterized route is registered first, so a request for `/items/export` is read as an item id."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "me-after-user-id",
+      "tree": "cases/a-route-with-a-static-path-segment-is-registered-before-a/me-after-user-id",
+      "why": "The `/users/me` and `/users/active` routes come after `/users/{user_id}` in the same file."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "add-api-route-order",
+      "tree": "cases/a-route-with-a-static-path-segment-is-registered-before-a/add-api-route-order",
+      "why": "The static path is registered by `add_api_route` before the parameter route, and a longer parameter path comes first because it cannot match the static one."
+    }
+  ],
+  "clause": "a-route-with-a-static-path-segment-is-registered-before-a",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exports-map",
+      "tree": "cases/a-package-lists-its-supported-entry-points-in-the-exports-map-of/exports-map",
+      "why": "The package lists its entry points in `exports`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-exports-map",
+      "tree": "cases/a-package-lists-its-supported-entry-points-in-the-exports-map-of/no-exports-map",
+      "why": "A package that the shop imports has no `exports` map, so every file is reachable."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "entry-point-missing",
+      "tree": "cases/a-package-lists-its-supported-entry-points-in-the-exports-map-of/entry-point-missing",
+      "why": "The shop imports `@acme/pricing/format`, but the `exports` map does not list it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "conditions-and-pattern",
+      "tree": "cases/a-package-lists-its-supported-entry-points-in-the-exports-map-of/conditions-and-pattern",
+      "why": "The entry points are listed with conditions and a pattern, and nothing imports the app that has no `exports`."
+    }
+  ],
+  "clause": "a-package-lists-its-supported-entry-points-in-the-exports-map-of",
+  "schema": "tenet.cases/1"
+}

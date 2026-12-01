@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-suite",
+      "tree": "cases/every-case-and-hook-of-a-test-file-is-inside-one-top-level/one-suite",
+      "why": "The hook and both cases are inside the file's one `describe`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loose-case-beside-suite",
+      "tree": "cases/every-case-and-hook-of-a-test-file-is-inside-one-top-level/loose-case-beside-suite",
+      "why": "One case sits outside the suite, at the top level of the file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-suite-with-hook",
+      "tree": "cases/every-case-and-hook-of-a-test-file-is-inside-one-top-level/no-suite-with-hook",
+      "why": "The file has a top-level hook and top-level cases and no suite at all."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "nested-and-generated-cases",
+      "tree": "cases/every-case-and-hook-of-a-test-file-is-inside-one-top-level/nested-and-generated-cases",
+      "why": "Nested suites, a table suite and cases made in a loop all sit inside the one top-level suite."
+    }
+  ],
+  "clause": "every-case-and-hook-of-a-test-file-is-inside-one-top-level",
+  "schema": "tenet.cases/1"
+}

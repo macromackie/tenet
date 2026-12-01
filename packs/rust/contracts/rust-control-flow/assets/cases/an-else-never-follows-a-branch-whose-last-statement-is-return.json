@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "early-return",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/early-return",
+      "why": "The branch returns and the rest of the code follows the `if` without an `else`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "return-else",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/return-else",
+      "why": "The `if` branch ends with `return` and an `else` block follows it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "continue-else-if",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/continue-else-if",
+      "why": "A loop branch ends with `continue` and an `else if` follows it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "break-with-value",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/break-with-value",
+      "why": "A branch ends with `break` carrying a value and an `else` follows it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "value-branches",
+      "tree": "cases/an-else-never-follows-a-branch-whose-last-statement-is-return/value-branches",
+      "why": "The same sign test as two value branches, with near misses: `return` not last in the branch, `return` in a string and a let-else."
+    }
+  ],
+  "clause": "an-else-never-follows-a-branch-whose-last-statement-is-return",
+  "schema": "tenet.cases/1"
+}

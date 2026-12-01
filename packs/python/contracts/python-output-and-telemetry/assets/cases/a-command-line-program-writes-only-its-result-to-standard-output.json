@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "result-only",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/result-only",
+      "why": "Progress and the error line go to standard error, and only the JSON result goes to standard output."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "progress-on-stdout",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/progress-on-stdout",
+      "why": "The progress line is written to standard output before the result."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "error-on-stdout",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/error-on-stdout",
+      "why": "The error line is written to standard output, where a pipe reads it as part of the result."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "logging-to-stderr",
+      "tree": "cases/a-command-line-program-writes-only-its-result-to-standard-output/logging-to-stderr",
+      "why": "Progress and errors go through a logger whose handler writes to standard error, and the result goes to standard output through `print`."
+    }
+  ],
+  "clause": "a-command-line-program-writes-only-its-result-to-standard-output",
+  "schema": "tenet.cases/1"
+}

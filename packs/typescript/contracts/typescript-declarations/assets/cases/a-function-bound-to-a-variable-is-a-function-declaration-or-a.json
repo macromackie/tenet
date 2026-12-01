@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declaration-and-annotated",
+      "tree": "cases/a-function-bound-to-a-variable-is-a-function-declaration-or-a/declaration-and-annotated",
+      "why": "Functions are a declaration and constants annotated with a function type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "untyped-arrow",
+      "tree": "cases/a-function-bound-to-a-variable-is-a-function-declaration-or-a/untyped-arrow",
+      "why": "A constant holds an arrow function with no annotation."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "function-expression",
+      "tree": "cases/a-function-bound-to-a-variable-is-a-function-declaration-or-a/function-expression",
+      "why": "A constant holds a function expression with no annotation."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "single-parameter-arrow",
+      "tree": "cases/a-function-bound-to-a-variable-is-a-function-declaration-or-a/single-parameter-arrow",
+      "why": "A constant holds an arrow function with one bare parameter and no annotation."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "functions-as-values",
+      "tree": "cases/a-function-bound-to-a-variable-is-a-function-declaration-or-a/functions-as-values",
+      "why": "Arrow functions appear as an argument, in an object, in an array and in a call that runs at once, not bound to a constant."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arrow-reads-this",
+      "tree": "cases/a-function-bound-to-a-variable-is-a-function-declaration-or-a/arrow-reads-this",
+      "why": "An arrow bound to `decide` reads `this`, which a function declaration would lose."
+    }
+  ],
+  "clause": "a-function-bound-to-a-variable-is-a-function-declaration-or-a",
+  "schema": "tenet.cases/1"
+}

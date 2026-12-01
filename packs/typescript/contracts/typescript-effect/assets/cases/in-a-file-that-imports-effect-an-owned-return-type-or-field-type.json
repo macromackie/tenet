@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "option-types",
+      "tree": "cases/in-a-file-that-imports-effect-an-owned-return-type-or-field-type/option-types",
+      "why": "A return type and a field type are `Option`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "undefined-return",
+      "tree": "cases/in-a-file-that-imports-effect-an-owned-return-type-or-field-type/undefined-return",
+      "why": "A return type is `string | undefined`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "null-field",
+      "tree": "cases/in-a-file-that-imports-effect-an-owned-return-type-or-field-type/null-field",
+      "why": "A field type is `string | null`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "null-only-in-parameter",
+      "tree": "cases/in-a-file-that-imports-effect-an-owned-return-type-or-field-type/null-only-in-parameter",
+      "why": "A parameter may be `null` while the owned return and field types are `Option`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "file-without-effect",
+      "tree": "cases/in-a-file-that-imports-effect-an-owned-return-type-or-field-type/file-without-effect",
+      "why": "A file that does not import `effect` is not governed, so it may return `null`."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-an-owned-return-type-or-field-type",
+  "schema": "tenet.cases/1"
+}

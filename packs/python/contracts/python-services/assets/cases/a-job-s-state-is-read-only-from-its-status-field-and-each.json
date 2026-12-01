@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "status-guarded-update",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/status-guarded-update",
+      "why": "The state is read from `status`, and a worker moves a job only through an update that names the status it expects."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "state-from-timestamps",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/state-from-timestamps",
+      "why": "The state of a job is worked out from its timestamps, which can disagree with each other."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "read-then-write",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/read-then-write",
+      "why": "The status is read and then written without a condition, so two workers can both claim the job."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "orm-transition-table",
+      "tree": "cases/a-job-s-state-is-read-only-from-its-status-field-and-each/orm-transition-table",
+      "why": "The same guard written with an ORM update whose condition comes from a table of allowed transitions."
+    }
+  ],
+  "clause": "a-job-s-state-is-read-only-from-its-status-field-and-each",
+  "schema": "tenet.cases/1"
+}

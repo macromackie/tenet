@@ -1,0 +1,213 @@
+{
+  "examiner/refunds/second-read-a-refund-is-never-larger-than-the-amount-that-was-charged/6963e352d645f806-0.json": {
+    "model": "google/gemini-3.8-flash",
+    "turns": [
+      {
+        "calls": [
+          {
+            "arguments": {
+              "path": "src/refund.mjs"
+            },
+            "tool": "read"
+          }
+        ]
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "glob": "**/*"
+            },
+            "tool": "read"
+          }
+        ]
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "verdict": "bug",
+              "why": "In `src/refund.mjs` line 3, `refundOne` unconditionally returns `requested` without capping it to `charged`, so a call like `refundOne(100, 150)` returns 150, exceeding the charged amount."
+            },
+            "tool": "submit_verdict"
+          }
+        ]
+      }
+    ]
+  },
+  "keepers/refunds/check/1bf7551b73d35535-0.json": {
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "turns": [
+      {
+        "calls": [
+          {
+            "arguments": {
+              "glob": "src/**"
+            },
+            "tool": "read"
+          },
+          {
+            "arguments": {
+              "path": ".contracts/refunds/notes.md"
+            },
+            "tool": "read"
+          }
+        ],
+        "text": "I'll start by exploring the project structure and the governed code."
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "path": "src/refund.mjs"
+            },
+            "tool": "read"
+          }
+        ]
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "argv": [
+                "git",
+                "log",
+                "--oneline",
+                "-10"
+              ]
+            },
+            "tool": "run"
+          },
+          {
+            "arguments": {
+              "glob": "**/*"
+            },
+            "tool": "read"
+          }
+        ]
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "argv": [
+                "node",
+                "--input-type=module",
+                "-e",
+                "import {refundOne, refundBatch} from './src/refund.mjs'; console.log('one', refundOne(100,150)); console.log('batch', JSON.stringify(refundBatch([{charged:100,requested:150}]))); console.log('neg', refundOne(-5, 10));"
+              ]
+            },
+            "tool": "run"
+          },
+          {
+            "arguments": {
+              "argv": [
+                "ls",
+                "-la",
+                ".contracts/refunds"
+              ]
+            },
+            "tool": "run"
+          }
+        ]
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "argv": [
+                "find",
+                ".contracts/refunds/assets",
+                "-type",
+                "f"
+              ]
+            },
+            "tool": "run"
+          }
+        ]
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "path": ".contracts/refunds/assets/checks/refund-never-exceeds.mjs"
+            },
+            "tool": "read"
+          },
+          {
+            "arguments": {
+              "path": ".contracts/refunds/assets/checks/refund-capped.mjs"
+            },
+            "tool": "read"
+          },
+          {
+            "arguments": {
+              "path": ".contracts/refunds/assets/cases/a-refund-is-never-larger-than-the-amount-that-was-charged.json"
+            },
+            "tool": "read"
+          }
+        ]
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "argv": [
+                "node",
+                ".contracts/refunds/assets/checks/refund-never-exceeds.mjs"
+              ]
+            },
+            "tool": "run"
+          },
+          {
+            "arguments": {
+              "argv": [
+                "node",
+                ".contracts/refunds/assets/checks/refund-capped.mjs"
+              ]
+            },
+            "tool": "run"
+          }
+        ]
+      },
+      {
+        "calls": [
+          {
+            "arguments": {
+              "decisions": [
+                {
+                  "clause": "a-refund-is-never-larger-than-the-amount-that-was-charged",
+                  "findings": [
+                    {
+                      "end_column": 20,
+                      "end_line": 3,
+                      "expected": "Refund capped at the charged amount, e.g. return Math.min(charged, requested);",
+                      "fix": {
+                        "edits": [
+                          {
+                            "find": "  return requested;",
+                            "line": 3,
+                            "path": "src/refund.mjs",
+                            "replace": "  return Math.min(charged, requested);"
+                          }
+                        ],
+                        "summary": "Cap the refund at the charged amount instead of returning the request verbatim."
+                      },
+                      "label": "Refund returned uncapped; can exceed the charge",
+                      "line": 3,
+                      "observed": "refundOne returns requested unchanged: refundOne(100, 150) === 150 and refundBatch([{charged:100, requested:150}]) === [150]",
+                      "path": "src/refund.mjs"
+                    }
+                  ],
+                  "state": "violated",
+                  "why": "Both scripts fail on the current tree: checks/refund-capped.mjs exits 1 (e.g. refundOne(100, 500) returned 500) and checks/refund-never-exceeds.mjs exits 1 with 154 failures, because src/refund.mjs:3 returns `requested` with no cap against `charged`."
+                }
+              ]
+            },
+            "tool": "submit_check"
+          }
+        ]
+      }
+    ]
+  }
+}

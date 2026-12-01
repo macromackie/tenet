@@ -1,0 +1,430 @@
+{
+  "clauses": {
+    "a-mutation-that-a-client-may-retry-accepts-a-caller-generated": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:d0a0b5d52c035855c3035f658742689b184c55961c86aa4b3e141ba8ace1444f",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "receipt-in-transaction",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "no-key",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "receipt-after-commit",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "header-key-closure",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:f6a6f9095278ef4559f8ad46d9bbadf12e63c629a93e758bfbf699d4394e5191",
+      "settled_by": "reading"
+    },
+    "a-record-and-the-children-it-owns-are-saved-in-one-transaction": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:a1403a999973d72a3ade37150adfcae0cec9dec3f7d5492abf3a2c4491febfe6",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "one-transaction",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "separate-statements",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "result-ignored",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "lock-then-write",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:6c83bd7588b7d7ba4d540b44b69fc3dee1aa982916266420bf6c2c92730eb519",
+      "settled_by": "reading"
+    },
+    "a-required-external-effect-is-recorded-as-an-outbox-row-in-the": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:bac0b2e941a5dd2ec78e81f2a4be5ad04e1f834534e9b184c902e5c47ff43f4e",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "outbox-row-and-dispatcher",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "direct-call-after-commit",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "outbox-outside-transaction",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "typed-effect-enqueue",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:deb64ee1a2f4a7cdbfedd871277874bec0787675953cd5e15d4c749223e66417",
+      "settled_by": "reading"
+    },
+    "a-stored-event-is-never-edited-and-consumers-deduplicate-events": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:b570ef33bd0b6d033d70bb2f23fab9d2592985118aab18760df4b8b4dce7fee4",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "append-and-dedupe",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "edits-stored-event",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "no-deduplication",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "database-dedupe",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:e02b1a9349f2f1d797cdaa53129231961a7cfd858062a00149438f5a1e5a2c62",
+      "settled_by": "reading"
+    },
+    "an-update-names-the-revision-it-replaces-and-is-applied-in-one": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:4ec5bd3aab931d9dac0f4bdcc3c75c6b1245e4689c07f0ee66985ff9f98b3cbf",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "revision-in-where",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "check-then-write",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "stale-looks-missing",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "rows-affected-stale",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:25617ed1337119e19def062fbc97a29ba5c6eb67eeb2eadf2ba6e271b274c53a",
+      "settled_by": "reading"
+    },
+    "code-never-calls-an-external-system-inside-a-database": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:ddd9ba678ea5d09e8eb0232f0d47eb52755914664ca007c21fc6e355624ee270",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "effect-after-commit",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "webhook-inside-transaction",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "lookup-inside-transaction",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "value-out-of-closure",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:1f7ba7a0b1666bcec5b6b826424b299077d48447daa25e7f213dac27232d1bf8",
+      "settled_by": "reading"
+    },
+    "events-record-occurrences-only-and-never-change-business-state": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:d5ddc32801718b8a004e8a01a1bb4e53832c7b561ae45c4836a7d944106e4121",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "ids-and-times-only",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "handler-changes-state",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "payload-holds-content",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "enum-with-log-handler",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:e1d7a7ca11946d26c122cbe037b551f6820050aa6b1d1762666260fe965939b7",
+      "settled_by": "reading"
+    },
+    "terminal-job-statuses-are-final-and-a-job-completes-only-on-the": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:e0145ee324897acc5a4364e7bd0175115656627a6f379de142351e98370a754e",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "running-and-current-attempt",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "any-attempt-completes",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "overwrites-terminal-status",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "locked-row-check",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:8335ac19987214ca96c5622431798cdd8ba4002bb91587b17b03aeceea3cade4",
+      "settled_by": "reading"
+    }
+  },
+  "contract": "rust-services",
+  "schema": "tenet.receipt/1"
+}

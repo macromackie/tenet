@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "failed-attempts",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/failed-attempts",
+      "why": "A cut-off reply, a broken stream and a reply that fails validation are all failed attempts."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "repaired-truncation",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/repaired-truncation",
+      "why": "A reply that stopped at the token limit is repaired and returned as the answer."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "partial-stream-returned",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/partial-stream-returned",
+      "why": "When the stream breaks, the text received so far is returned as the answer."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "checks-in-a-chain",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/checks-in-a-chain",
+      "why": "The same three failures are found with early returns and `?`, and each ends the attempt without an answer."
+    }
+  ],
+  "clause": "a-model-response-that-is-truncated-interrupted-or-fails",
+  "schema": "tenet.cases/1"
+}

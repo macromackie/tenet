@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "verb-names",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list-a/verb-names",
+      "why": "Each function starts with a verb, a predicate prefix, `new`, `into`, `from` or `as`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "noun-method",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list-a/noun-method",
+      "why": "The method `total` starts with a noun and no verb."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "noun-phrase-function",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list-a/noun-phrase-function",
+      "why": "The free function `header_line` is a noun phrase."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unlisted-word",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list-a/unlisted-word",
+      "why": "The function `frobnicate` starts with a word that is on no list."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "fixed-names-and-tests",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list-a/fixed-names-and-tests",
+      "why": "The same naming where the trait sets the name, `main` and a test are exempt, and a foreign function keeps its C name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "house-list-verbs",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list-a/house-list-verbs",
+      "why": "Methods start with `describe` and `answer`, verbs of the house list that a shorter list leaves out."
+    }
+  ],
+  "clause": "a-function-name-starts-with-a-verb-from-the-declared-verb-list-a",
+  "schema": "tenet.cases/1"
+}

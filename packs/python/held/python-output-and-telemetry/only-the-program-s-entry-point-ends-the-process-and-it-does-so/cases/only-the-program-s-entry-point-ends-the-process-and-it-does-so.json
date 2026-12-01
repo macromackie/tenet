@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "entry-point-maps-errors",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/entry-point-maps-errors",
+      "why": "The library raises `ConfigError`, and only `main` in `cli.py` maps it to a member of `ExitCode`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "library-exits",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/library-exits",
+      "why": "The config module ends the process itself with `sys.exit`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "open-ended-status",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/open-ended-status",
+      "why": "The entry point exits with the number of failures, which is not a status from a declared set."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "raise-system-exit",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/raise-system-exit",
+      "why": "The entry point ends the run with `raise SystemExit` and a member of the status set, and the library only mentions `sys.exit` in a docstring."
+    }
+  ],
+  "clause": "only-the-program-s-entry-point-ends-the-process-and-it-does-so",
+  "schema": "tenet.cases/1"
+}

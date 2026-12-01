@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "type-alias",
+      "tree": "cases/an-object-type-is-declared-as-a-type-alias-never-as-an-interface/type-alias",
+      "why": "Object types are `type` aliases."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "interface-declaration",
+      "tree": "cases/an-object-type-is-declared-as-a-type-alias-never-as-an-interface/interface-declaration",
+      "why": "An object type is declared with `interface`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "interface-extends",
+      "tree": "cases/an-object-type-is-declared-as-a-type-alias-never-as-an-interface/interface-extends",
+      "why": "An `interface` extends another type."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "augmentation-and-lookalike",
+      "tree": "cases/an-object-type-is-declared-as-a-type-alias-never-as-an-interface/augmentation-and-lookalike",
+      "why": "An `interface` inside `declare global` and `declare module` augments a declaration, and `interface` appears as a property name and a string."
+    }
+  ],
+  "clause": "an-object-type-is-declared-as-a-type-alias-never-as-an-interface",
+  "schema": "tenet.cases/1"
+}

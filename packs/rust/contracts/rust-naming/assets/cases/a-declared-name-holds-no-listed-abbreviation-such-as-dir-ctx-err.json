@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "full-words",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/full-words",
+      "why": "Every name spells out `directory`, `context`, `error`, `message`, `config` and `request`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-parameter",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-parameter",
+      "why": "The parameter `dir` abbreviates `directory`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-field",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-field",
+      "why": "The field `msg` abbreviates `message`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-function-word",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-function-word",
+      "why": "The function `parse_cfg` holds `cfg` as its second word."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-that-only-contain-letters",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/words-that-only-contain-letters",
+      "why": "The same spelled-out names, plus words that merely contain the letters `dir`, `err`, `num` and `req`, a trait method `fmt`, and abbreviations only in text."
+    }
+  ],
+  "clause": "a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err",
+  "schema": "tenet.cases/1"
+}

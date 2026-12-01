@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "helpers-first",
+      "tree": "cases/a-function-is-defined-above-the-functions-that-call-it-so-a-file/helpers-first",
+      "why": "Each function is defined above the one that calls it, and `total` comes last."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-first",
+      "tree": "cases/a-function-is-defined-above-the-functions-that-call-it-so-a-file/public-first",
+      "why": "`total` is defined above `net` and `tax`, which it calls."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "helper-calls-later-helper",
+      "tree": "cases/a-function-is-defined-above-the-functions-that-call-it-so-a-file/helper-calls-later-helper",
+      "why": "`label` is above `rounded`, which it calls, although the public function is last."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "methods-and-recursion",
+      "tree": "cases/a-function-is-defined-above-the-functions-that-call-it-so-a-file/methods-and-recursion",
+      "why": "The same quote as methods: each helper method is above the method that calls it, and `gcd` calls only itself."
+    }
+  ],
+  "clause": "a-function-is-defined-above-the-functions-that-call-it-so-a-file",
+  "schema": "tenet.cases/1"
+}

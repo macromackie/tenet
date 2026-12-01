@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "hash-stored-secret-returned-once",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/hash-stored-secret-returned-once",
+      "why": "Only a hash is stored with owner, scope and expiry, and the secret is returned once by the issuing call."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-secret-stored",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/plain-secret-stored",
+      "why": "The key itself is stored in the table."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "secret-returned-again",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/secret-returned-again",
+      "why": "A hash is stored, but a later lookup returns the secret again from a copy kept beside it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hash-without-expiry-and-scope",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/hash-without-expiry-and-scope",
+      "why": "The stored record has a hash and an owner but no scope and no expiry."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "hash-in-helper-module",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/hash-in-helper-module",
+      "why": "The hash is made in a helper module and a storage function, and the secret leaves only in the issuing response."
+    }
+  ],
+  "clause": "code-stores-only-a-hash-of-each-issued-api-key-with-its-owner",
+  "schema": "tenet.cases/1"
+}

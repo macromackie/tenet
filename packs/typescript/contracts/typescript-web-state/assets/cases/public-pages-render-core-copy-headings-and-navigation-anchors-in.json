@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "static-render",
+      "tree": "cases/public-pages-render-core-copy-headings-and-navigation-anchors-in/static-render",
+      "why": "The page renders its heading, copy and navigation anchors from props during render and reads no browser global."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "window-in-render",
+      "tree": "cases/public-pages-render-core-copy-headings-and-navigation-anchors-in/window-in-render",
+      "why": "The render reads window.innerWidth, which does not exist during server rendering."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "content-after-mount",
+      "tree": "cases/public-pages-render-core-copy-headings-and-navigation-anchors-in/content-after-mount",
+      "why": "The page renders nothing until an effect has run, so the server HTML has no heading or copy."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "session-in-public-render",
+      "tree": "cases/public-pages-render-core-copy-headings-and-navigation-anchors-in/session-in-public-render",
+      "why": "The public page reads the session while rendering to choose its copy."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "browser-code-in-effect",
+      "tree": "cases/public-pages-render-core-copy-headings-and-navigation-anchors-in/browser-code-in-effect",
+      "why": "Browser globals are read only inside an effect and an event handler, so the server render is plain markup."
+    }
+  ],
+  "clause": "public-pages-render-core-copy-headings-and-navigation-anchors-in",
+  "schema": "tenet.cases/1"
+}

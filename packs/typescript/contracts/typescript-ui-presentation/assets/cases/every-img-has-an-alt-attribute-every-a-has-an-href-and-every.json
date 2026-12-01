@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "all-three-present",
+      "tree": "cases/every-img-has-an-alt-attribute-every-a-has-an-href-and-every/all-three-present",
+      "why": "The image has `alt`, the link has `href` and the button has `type`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "button-without-type",
+      "tree": "cases/every-img-has-an-alt-attribute-every-a-has-an-href-and-every/button-without-type",
+      "why": "The `button` has no `type`, so inside a form it submits."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "image-without-alt",
+      "tree": "cases/every-img-has-an-alt-attribute-every-a-has-an-href-and-every/image-without-alt",
+      "why": "The `img` has no `alt` attribute."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "link-without-href",
+      "tree": "cases/every-img-has-an-alt-attribute-every-a-has-an-href-and-every/link-without-href",
+      "why": "The `a` has no `href` and works only through its click handler."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "empty-alt-and-computed-type",
+      "tree": "cases/every-img-has-an-alt-attribute-every-a-has-an-href-and-every/empty-alt-and-computed-type",
+      "why": "The image has an empty `alt`, the button type is an expression, and components are not the elements the clause names."
+    }
+  ],
+  "clause": "every-img-has-an-alt-attribute-every-a-has-an-href-and-every",
+  "schema": "tenet.cases/1"
+}
