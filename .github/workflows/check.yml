@@ -1,13 +1,13 @@
 ---
 "concurrency":
   "cancel-in-progress": true
-  # A release calls this workflow too; its own workflow name keeps its run out of the push group.
+  # Start release calls this workflow too; its own workflow name keeps its run out of the push group.
   "group": "${{ github.workflow }}-check-${{ github.ref }}"
 "env":
   "CARGO_INCREMENTAL": 0
   "CARGO_PROFILE_DEV_DEBUG": 0
 # A pull request and a push start the jobs `packs`, `rust`, `static` and `worker`: the product's tests and its
-# compile checks, each within 3 minutes. Only a release starts the job `release`.
+# compile checks, each within 3 minutes. Only Start release starts the job `release`, before it tags a version.
 "jobs":
   "packs":
     "name": "packs"
@@ -28,10 +28,10 @@
             (cd "${pack}" && node --test 'tests/*.test.mjs')
           done
     "timeout-minutes": 3
-  # What only a release needs: its source, the locked copies of the house checks, and the dependency policies.
+  # What only a release needs: the locked copies of the house checks and the dependency policies.
   # Release builds and smoke-tests the production binary for every target.
   "release":
-    "if": "github.workflow == 'Release'"
+    "if": "github.workflow == 'Start release'"
     "name": "release"
     "runs-on": "ubuntu-22.04"
     "steps":
@@ -43,17 +43,6 @@
           "enable-cache": false
           "python-version": "3.14.7"
           "version": "0.12.9"
-      - "env":
-          "RELEASE_TAG": "${{ github.event.inputs.tag }}"
-        "if": "github.event_name == 'workflow_dispatch' && github.event.inputs.tag != 'dry-run' && github.event.inputs.tag != ''"
-        "name": "Verify release source"
-        "run": |
-          set -euo pipefail
-          version=$(uv run --no-project --managed-python --python 3.14.7 python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
-          test "${RELEASE_TAG}" = "v${version}"
-          test "${GITHUB_REF}" = "refs/tags/${RELEASE_TAG}"
-          head=$(git rev-parse HEAD)
-          test "${head}" = "${GITHUB_SHA}"
       - "name": "Check source duplication"
         "run": |
           shasum -a 256 --check .checks/clone-detector/SHA256SUMS
@@ -144,11 +133,7 @@
 "on":
   "pull_request": {}
   "push": {}
-  "workflow_call":
-    "inputs":
-      "plan":
-        "required": false
-        "type": "string"
+  "workflow_call": {}
 "permissions":
   "contents": "read"
 ...
