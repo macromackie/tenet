@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "bounded-batches",
+      "tree": "cases/a-migration-that-rewrites-data-runs-in-bounded-committed-batches/bounded-batches",
+      "why": "Each statement updates at most 1000 rows that still need it, outside one long transaction, so a rerun finishes the rest."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-statement",
+      "tree": "cases/a-migration-that-rewrites-data-runs-in-bounded-committed-batches/one-statement",
+      "why": "One `UPDATE` rewrites the whole table in a single transaction."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "rerun-doubles",
+      "tree": "cases/a-migration-that-rewrites-data-runs-in-bounded-committed-batches/rerun-doubles",
+      "why": "The batches are bounded, but each scales the value in place, so a rerun after a failure multiplies rows that were already done."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "id-ranges-with-condition",
+      "tree": "cases/a-migration-that-rewrites-data-runs-in-bounded-committed-batches/id-ranges-with-condition",
+      "why": "The same backfill walks id ranges of 1000 and still updates only rows that need it, so it is bounded and converges."
+    }
+  ],
+  "clause": "a-migration-that-rewrites-data-runs-in-bounded-committed-batches",
+  "schema": "tenet.cases/1"
+}

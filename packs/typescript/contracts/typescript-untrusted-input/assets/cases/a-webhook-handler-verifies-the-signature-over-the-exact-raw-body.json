@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "raw-bytes-timing-safe",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/raw-bytes-timing-safe",
+      "why": "The signature is computed over the raw bytes and compared with `timingSafeEqual` before the body is parsed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "reserialized-body",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/reserialized-body",
+      "why": "The body is parsed first and the signature is computed over the re-serialized JSON, which is not the signed bytes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "string-equality",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/string-equality",
+      "why": "The hex signatures are compared with `!==`, which stops at the first differing character."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parsed-before-verified",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/parsed-before-verified",
+      "why": "The payload is parsed and used to pick the secret before any signature is checked."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "web-crypto-verify",
+      "tree": "cases/a-webhook-handler-verifies-the-signature-over-the-exact-raw-body/web-crypto-verify",
+      "why": "The raw bytes are verified with `crypto.subtle.verify`, which compares in constant time, before the body is parsed."
+    }
+  ],
+  "clause": "a-webhook-handler-verifies-the-signature-over-the-exact-raw-body",
+  "schema": "tenet.cases/1"
+}

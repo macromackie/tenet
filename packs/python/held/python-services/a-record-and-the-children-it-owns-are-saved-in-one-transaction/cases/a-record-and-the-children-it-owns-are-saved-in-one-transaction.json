@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-transaction",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/one-transaction",
+      "why": "The order update with its revision check and the replacement of its lines happen in one transaction."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "children-in-own-commit",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/children-in-own-commit",
+      "why": "The lines are replaced and committed on their own after the order row, so a failure between them leaves a new note with old lines."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lines-before-revision-check",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/lines-before-revision-check",
+      "why": "The lines are changed and committed before the revision is checked, so a rejected edit still alters them."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "orm-begin-block",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/orm-begin-block",
+      "why": "The same single transaction as an ORM `begin` block, where the stale error leaves the block and rolls everything back."
+    }
+  ],
+  "clause": "a-record-and-the-children-it-owns-are-saved-in-one-transaction",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,26 @@
+1 of 3   packages/api/src/export.ts   asked by the keeper of api-export
+
+  export() used to return [] for an empty input. It now throws EmptyInput.
+  Nothing in the docs or tests says which is intended.
+
+  [y] intended: update the clause
+  [n] not intended: restore the old behavior
+  [s] skip
+
+2 of 3   asked by the lead
+
+  Should a refund of a disputed charge wait for the dispute to close?
+
+  [y] intended: update the clause
+  [n] not intended: restore the old behavior
+  [s] skip
+
+3 of 3   packages/importer/src/parse.ts:88   asked by the keeper of importer
+
+  parseRow() now trims spaces in quoted fields.
+
+  [y] intended: update the clause
+  [n] not intended: restore the old behavior
+  [s] skip
+
+  Answer one without a prompt.   Next: tenet review q-3fa9c1d2 y

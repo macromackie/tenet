@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "os-rng",
+      "tree": "cases/code-generates-keys-and-tokens-from-a-cryptographically-secure/os-rng",
+      "why": "The token bytes come from the operating system's random source."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "clock-seeded-generator",
+      "tree": "cases/code-generates-keys-and-tokens-from-a-cryptographically-secure/clock-seeded-generator",
+      "why": "The token comes from a generator seeded with the clock, so an attacker can guess it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-rolled-xorshift",
+      "tree": "cases/code-generates-keys-and-tokens-from-a-cryptographically-secure/hand-rolled-xorshift",
+      "why": "The key is built from a hand-written xorshift generator that starts from the current time."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "getrandom-alphabet",
+      "tree": "cases/code-generates-keys-and-tokens-from-a-cryptographically-secure/getrandom-alphabet",
+      "why": "The key is built from bytes that getrandom reads from the operating system."
+    }
+  ],
+  "clause": "code-generates-keys-and-tokens-from-a-cryptographically-secure",
+  "schema": "tenet.cases/1"
+}

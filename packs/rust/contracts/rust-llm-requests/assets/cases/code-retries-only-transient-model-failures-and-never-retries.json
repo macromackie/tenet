@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "transient-only",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/transient-only",
+      "why": "The loop retries only a timeout, a rate limit or a server error, and returns every answer it gets."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "resample-until-approved",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/resample-until-approved",
+      "why": "The request is repeated until the model says \"approved\"."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bigger-model-on-unknown",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/bigger-model-on-unknown",
+      "why": "When the small model answers \"unknown\", the same question goes to a larger model."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "retry-helper-and-separate-prompts",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/retry-helper-and-separate-prompts",
+      "why": "Retries go through a helper that tests only `is_transient`; a loop over different prompts asks different questions and repeats none."
+    }
+  ],
+  "clause": "code-retries-only-transient-model-failures-and-never-retries",
+  "schema": "tenet.cases/1"
+}

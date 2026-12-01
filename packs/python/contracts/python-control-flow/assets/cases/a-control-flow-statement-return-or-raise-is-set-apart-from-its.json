@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "spaced-branches",
+      "tree": "cases/a-control-flow-statement-return-or-raise-is-set-apart-from-its/spaced-branches",
+      "why": "Each `if`, `for` and `return` has a blank line on the sides where it has a neighbor."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "crowded-return",
+      "tree": "cases/a-control-flow-statement-return-or-raise-is-set-apart-from-its/crowded-return",
+      "why": "The `return` sits right under the loop it follows."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "crowded-if",
+      "tree": "cases/a-control-flow-statement-return-or-raise-is-set-apart-from-its/crowded-if",
+      "why": "The `if` touches the assignment above it inside the loop body."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "docstring-comment-and-one-liner",
+      "tree": "cases/a-control-flow-statement-return-or-raise-is-set-apart-from-its/docstring-comment-and-one-liner",
+      "why": "The same count with a one-line `if` alone in its block and a comment between a blank line and the `return`; a second function opens with a loop right after its docstring."
+    }
+  ],
+  "clause": "a-control-flow-statement-return-or-raise-is-set-apart-from-its",
+  "schema": "tenet.cases/1"
+}

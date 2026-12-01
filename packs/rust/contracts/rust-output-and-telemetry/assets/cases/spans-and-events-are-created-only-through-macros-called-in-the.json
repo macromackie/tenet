@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "telemetry-module",
+      "tree": "cases/spans-and-events-are-created-only-through-macros-called-in-the/telemetry-module",
+      "why": "Only `telemetry.rs` calls `tracing` macros; `orders.rs` calls its functions."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "qualified-macro-in-orders",
+      "tree": "cases/spans-and-events-are-created-only-through-macros-called-in-the/qualified-macro-in-orders",
+      "why": "The `orders` module calls `tracing::info!` itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imported-macros-in-client",
+      "tree": "cases/spans-and-events-are-created-only-through-macros-called-in-the/imported-macros-in-client",
+      "why": "The `client` module imports `warn` and `info_span` and calls them bare."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "telemetry-folder",
+      "tree": "cases/spans-and-events-are-created-only-through-macros-called-in-the/telemetry-folder",
+      "why": "The macros are called in files of a `telemetry` folder; `orders` only mentions them in a comment and a string."
+    }
+  ],
+  "clause": "spans-and-events-are-created-only-through-macros-called-in-the",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,10 @@
+[package]
+name = "core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tracing = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+otel = { package = "opentelemetry_sdk", version = "0.27" }

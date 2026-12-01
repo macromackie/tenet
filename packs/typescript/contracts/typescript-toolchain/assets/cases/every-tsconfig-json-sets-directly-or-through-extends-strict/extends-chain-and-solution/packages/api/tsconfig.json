@@ -1,0 +1,5 @@
+{
+  /* Node settings with every strict option. */
+  "extends": ["../../config/node.json"],
+  "include": ["src"]
+}

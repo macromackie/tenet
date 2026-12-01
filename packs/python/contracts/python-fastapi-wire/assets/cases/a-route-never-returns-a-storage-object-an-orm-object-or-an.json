@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "response-model-built",
+      "tree": "cases/a-route-never-returns-a-storage-object-an-orm-object-or-an/response-model-built",
+      "why": "The route builds a response model from the row and returns that."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "returns-the-row",
+      "tree": "cases/a-route-never-returns-a-storage-object-an-orm-object-or-an/returns-the-row",
+      "why": "The route returns the storage object, so every column, including the internal note, goes out."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "returns-a-dict",
+      "tree": "cases/a-route-never-returns-a-storage-object-an-orm-object-or-an/returns-a-dict",
+      "why": "The route returns an untyped dictionary assembled from the row."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "model-validate-from-attributes",
+      "tree": "cases/a-route-never-returns-a-storage-object-an-orm-object-or-an/model-validate-from-attributes",
+      "why": "The route returns a response model that validates itself from the row's attributes."
+    }
+  ],
+  "clause": "a-route-never-returns-a-storage-object-an-orm-object-or-an",
+  "schema": "tenet.cases/1"
+}

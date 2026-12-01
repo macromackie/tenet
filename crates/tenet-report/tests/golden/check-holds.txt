@@ -1,0 +1,1 @@
+12 clauses: 12 hold   75% by script   4 cached   $0   640ms

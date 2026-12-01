@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-imports",
+      "tree": "cases/every-package-that-a-typescript-package-imports-is-declared-as-a/declared-imports",
+      "why": "Each package import is declared, and a built-in and a relative import need no declaration."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-package",
+      "tree": "cases/every-package-that-a-typescript-package-imports-is-declared-as-a/missing-package",
+      "why": "The code imports `lodash-es` that the manifest does not declare."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "declared-by-the-root-only",
+      "tree": "cases/every-package-that-a-typescript-package-imports-is-declared-as-a/declared-by-the-root-only",
+      "why": "The root manifest declares `lodash-es`, but the nearest manifest of the file does not."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "scoped-subpath-and-dynamic",
+      "tree": "cases/every-package-that-a-typescript-package-imports-is-declared-as-a/scoped-subpath-and-dynamic",
+      "why": "A scoped package is imported by a subpath and another is loaded with `import()`, and neither is declared."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "declared-in-other-forms",
+      "tree": "cases/every-package-that-a-typescript-package-imports-is-declared-as-a/declared-in-other-forms",
+      "why": "Dev dependencies, `@types` twins, subpaths, type imports, the package itself and a `tsconfig` alias are all covered."
+    }
+  ],
+  "clause": "every-package-that-a-typescript-package-imports-is-declared-as-a",
+  "schema": "tenet.cases/1"
+}

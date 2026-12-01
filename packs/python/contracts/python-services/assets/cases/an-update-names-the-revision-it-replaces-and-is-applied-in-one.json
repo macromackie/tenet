@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "revision-conditional-update",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/revision-conditional-update",
+      "why": "The update names the expected revision, a stale one changes no row, and that raises a conflict different from not-found."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-revision",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/no-revision",
+      "why": "The update does not name a revision, so the last of two editors silently wins."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "check-then-write",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/check-then-write",
+      "why": "The revision is compared in Python after a read, and the write does not repeat it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "stale-is-not-found",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/stale-is-not-found",
+      "why": "A stale revision changes no row and raises the same `DocumentNotFound` as a missing document."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "orm-version-column",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/orm-version-column",
+      "why": "The same rule with an ORM update on a `version` column that tells conflict from not-found."
+    }
+  ],
+  "clause": "an-update-names-the-revision-it-replaces-and-is-applied-in-one",
+  "schema": "tenet.cases/1"
+}

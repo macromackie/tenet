@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "own-extension",
+      "tree": "cases/a-relative-import-names-an-existing-file-by-its-own-name-and/own-extension",
+      "why": "The import names the file with its extension."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-path",
+      "tree": "cases/a-relative-import-names-an-existing-file-by-its-own-name-and/bare-path",
+      "why": "The import leaves out the extension."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "emitted-name",
+      "tree": "cases/a-relative-import-names-an-existing-file-by-its-own-name-and/emitted-name",
+      "why": "The import names the emitted .js file, which does not exist in the source."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "type-dynamic-and-packages",
+      "tree": "cases/a-relative-import-names-an-existing-file-by-its-own-name-and/type-dynamic-and-packages",
+      "why": "Type-only, dynamic, re-export, side-effect and package imports that all name real files."
+    }
+  ],
+  "clause": "a-relative-import-names-an-existing-file-by-its-own-name-and",
+  "schema": "tenet.cases/1"
+}

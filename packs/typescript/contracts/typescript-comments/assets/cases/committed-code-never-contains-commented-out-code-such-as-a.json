@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "live-code-only",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/live-code-only",
+      "why": "The file holds code and comments in prose."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "disabled-statement",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/disabled-statement",
+      "why": "A disabled statement stays in the file as a comment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "earlier-implementation",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/earlier-implementation",
+      "why": "An earlier implementation stays in a block comment above the new one."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "code-words-in-prose",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/code-words-in-prose",
+      "why": "A comment mentions code names and a formula in prose, and holds no disabled code."
+    }
+  ],
+  "clause": "committed-code-never-contains-commented-out-code-such-as-a",
+  "schema": "tenet.cases/1"
+}

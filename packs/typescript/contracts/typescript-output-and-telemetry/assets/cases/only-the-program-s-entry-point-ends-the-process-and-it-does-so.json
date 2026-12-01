@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "entry-maps-to-declared-codes",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/entry-maps-to-declared-codes",
+      "why": "Library code throws, and the entry point sets one status from a declared set."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exit-in-library",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/exit-in-library",
+      "why": "A parsing function ends the process itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "undeclared-statuses",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/undeclared-statuses",
+      "why": "The entry point ends the process with numbers that no declared set holds."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "exit-code-property-and-method",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/exit-code-property-and-method",
+      "why": "The entry point sets `process.exitCode` from the set, and a session's own `exit` method and a message with the word are not the process ending."
+    }
+  ],
+  "clause": "only-the-program-s-entry-point-ends-the-process-and-it-does-so",
+  "schema": "tenet.cases/1"
+}

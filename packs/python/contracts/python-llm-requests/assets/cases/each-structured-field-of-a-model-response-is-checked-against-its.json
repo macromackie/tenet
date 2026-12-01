@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "validated-model",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/validated-model",
+      "why": "The reply is parsed by a model that bounds the score to 0-10 and limits the label to the two words the prompt allows."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-json-fields",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/raw-json-fields",
+      "why": "The fields of the parsed JSON are used as they come, so a score of 11 or a label \"maybe\" passes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "model-without-bounds",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/model-without-bounds",
+      "why": "The reply is parsed by a model, but its fields are a bare `int` and `str`, so the range 0 to 10 and the two labels are never enforced."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "annotated-enum-and-validator",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/annotated-enum-and-validator",
+      "why": "The same limits are written as an annotated range, an enum and a validator, and checked with a type adapter."
+    }
+  ],
+  "clause": "each-structured-field-of-a-model-response-is-checked-against-its",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "listed-names",
+      "tree": "cases/source-folders-never-use-wildcard-re-exports-export-from/listed-names",
+      "why": "The entry point lists each name it re-exports."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "wildcard",
+      "tree": "cases/source-folders-never-use-wildcard-re-exports-export-from/wildcard",
+      "why": "`export *` publishes every name of `price.ts`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-wildcard",
+      "tree": "cases/source-folders-never-use-wildcard-re-exports-export-from/type-wildcard",
+      "why": "`export type *` publishes every type of a module."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "namespace-reexport",
+      "tree": "cases/source-folders-never-use-wildcard-re-exports-export-from/namespace-reexport",
+      "why": "`export * as price` names its namespace."
+    }
+  ],
+  "clause": "source-folders-never-use-wildcard-re-exports-export-from",
+  "schema": "tenet.cases/1"
+}

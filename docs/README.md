@@ -1,70 +1,117 @@
-# Tenet
+# Start
 
-Tenet checks code against requirements stored in `.contracts/`. Each contract folder pairs a Markdown specification (`CONTRACT.md`) with materialized runnable scripts (`scripts/` and `scripts/.lock.json`) or catalog tool configuration (`assets/`).
+Tenet keeps rules about your code true. A rule is one sentence called a clause. A folder of clauses for one piece of code is a contract. Each contract has a keeper, a small model agent that checks the contract, explains it, answers questions about it and keeps it up to date.
 
-[Install Tenet](./installation.md), set your provider key, then run the core loop: `tenet scan`, `tenet check`, `tenet fix`, and `tenet status` / `tenet show`.
-
-## Scan a repository
+## Install
 
 ```sh
-tenet doctor
-tenet scan
-tenet scan --apply
-tenet scan --ephemeral
+curl -fsSL https://tenet-contracts.com/install.sh | bash
+tenet --version
 ```
 
-`tenet scan` inspects production modules, recommends catalog contracts, and runs deep adversarial edge-case synthesis by default to build per-module behavioral contracts that Tenet falsifies inside a local OS sandbox. Pass `--shallow` for a lighter, faster scan without adversarial edge-case synthesis. Pass `--apply` (or `--yes`) to write contracts and runnable scripts into `.contracts/`, or `--ephemeral` to materialize them into `.tenet/scan/.contracts/` without touching tracked repository files. `tenet init` and `tenet audit` remain supported as compatibility aliases.
+To pin a release, use its path, such as `/v0.50.0/install.sh`.
 
-## Check the repository or a change
+Tenet also needs these on the machine:
+
+- Node 22.19 or later on `PATH`. Tenet runs its checks in a Node worker.
+- A sandbox for running checks. Linux needs bubblewrap 0.7 or later. macOS uses `sandbox-exec`.
+- Optionally, `OPENROUTER_API_KEY`. Without it, clauses that a script settles still get a verdict. The rest are reported as unverified.
+
+## The first five minutes
+
+Run all commands from your project root.
+
+### 1. Look at the home screen
+
+```sh
+tenet
+```
+
+The home screen calls no model and changes no file. In a project with no contracts it looks like this:
+
+<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/home-empty.txt -->
+
+```text
+my-app   no contracts yet
+
+  Tenet sorts this code into pieces, drafts a contract for each,
+  and examines a keeper on planted bugs before trusting its verdicts.
+
+  note  Node 22.19 or later is not on PATH, and tenet scan needs it.
+
+  Nothing is under contract yet.   Next: tenet scan
+```
+
+The `note` line names anything missing from your machine. The last line names the next command.
+
+### 2. Scan
+
+```sh
+tenet scan
+```
+
+Scan sorts your code into pieces, drafts one contract per piece, appoints a keeper for each and examines it. It also syncs any [pack](./packs.md) that applies. Drafted clauses are marked derived or observed, never stated. The report ends with what Tenet wrote:
+
+<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/scan.txt (last lines) -->
+
+```text
+  created  packages/billing/.contracts/refunds/CONTRACT.md                         drafted 3 clauses
+  created  packages/billing/.contracts/refunds/assets/checks/refund-cap.test.mjs   check for a refund never exceeding its charge
+  created  tenet.toml                                                              detected the pack typescript
+
+3 clauses: 1 holds, 1 violated, 1 unverified   67% by script   $0.41   48.2s
+
+  1 clause is violated on today's code.   Next: tenet fix refunds
+```
+
+Commit the new `.contracts/` folders and `tenet.toml`. They are ordinary files.
+
+### 3. Look at the home screen again
+
+<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/home.txt -->
+
+```text
+my-app   38 contracts   catches 81% of planted bugs   74% settled by script
+
+  packages/billing/    function   ██████████   all hold
+  packages/api/        boundary   ███████░░░   2 violated
+  packages/importer/   mixed      ██░░░░░░░░   split proposed
+
+  3 questions need you.   Next: tenet review
+```
+
+Each row is a folder. The bar shows the share of its clauses that hold.
+
+### 4. Check a change
+
+Edit some code, then run:
 
 ```sh
 tenet check
-tenet check --base origin/main
 ```
 
-- `tenet check` runs semantic review, static checks, and locked runtime scripts across the repository without assuming existing code complies.
-- `tenet check --base origin/main` compares staged, unstaged, and untracked changes against the base revision, assuming the base complies.
+<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/check-violated.txt (first lines) -->
 
-As an explicit fallback for air-gapped environments, pre-commit hooks, or CI gates without provider credentials, `tenet check --skip-semantic` skips semantic contract review and only replays deterministic static checks, declared local checks, and locked runtime scripts in `scripts/`, saving its receipt to `.tenet/offline-check.json` (`--offline` and `--replay` remain supported as compatibility aliases).
-
-Each contract finishes with one semantic conclusion:
-
-| Full check                    | Diff check                   |
-| ----------------------------- | ---------------------------- |
-| `verified`                    | `preserved` or `unaffected`  |
-| `clear` for selected subjects | `clear` for selected changes |
-| `failed`                      | `failed`                     |
-| `unresolved`                  | `unresolved`                 |
-
-Failures include the requirement and evidence. A `clear` result applies only to the requested selection. Because model judgments can err, a model's `failed` or `unresolved` result stays pending until a reviewer records a conclusion. See [Output](./output.md).
-
-## Fix findings
-
-```sh
-tenet fix
-tenet fix --severity high
+```text
+violated  api-timeouts: An explicit timeout of 0 disables the timeout.
+    ╭─[packages/api/src/timeouts.ts:41:14]
+ 41 │   const ms = opts.timeout || DEFAULT_MS
+    │              ──────────────────────────  0 falls through to the default
+    ╰─
+  observed  resolveTimeout({ timeout: 0 }) returned 30000, expected 0
+  source    stated by @macromackie on 2026-11-30
+  found by  script checks/zero-disables.test.ts
+  fix       use ?? in place of ||            tenet fix api-timeouts
 ```
 
-`tenet fix` applies safe native lint fixes from adopted contracts and repairs failing runtime scripts or witnesses in a bounded, sandboxed patch-and-reverify loop. Filter runtime repairs with `--severity`, or target one rule with `--contract NAME`. See [Behavior checks](./behavior-checks.md) and [Local checks](./local-checks.md).
+Read it top to bottom. The header names the broken clause. The box shows the line. `observed` says what happened against what was expected. `source` says who wrote the clause. `found by` says how Tenet knows. The last row is the next command.
 
-## Inspect status and review changes
+Check looks only at contracts whose code changed. The exit code is 1 when a clause is violated and 0 when every clause holds. [Commands](./commands.md) lists all exit codes.
 
-```sh
-tenet status
-tenet show database-failures
-tenet record database-failures --conclusion failed --evidence src/storage/query.ts:40-52 -m "returns [] when the query fails"
-```
+## Where to go next
 
-`tenet status` prints a repository `Coverage` block, any persisted offline check receipt from `.tenet/offline-check.json`, and settled or pending contract health without calling a model. `tenet show NAME` prints the rule, diff, model answer, history, and direct path to any runnable script under `.contracts/<NNN>-<name>/scripts/`.
-
-`tenet check` stores review state in `.tenet/`, keyed by the exact code it assessed. A [reviewing agent](./reviews.md) settles each pending contract by recording a conclusion with evidence. Editing a scoped file marks earlier records outdated. Model checks send selected code and contract rules to Jev through OpenRouter or TypeSafe.
-
-## Shared contracts and automation
-
-```sh
-tenet contracts add tenet/code-comment-attribution --scope .
-tenet check --dry-run
-tenet export src/ --base origin/main > evidence.json
-```
-
-Install contracts from the [shared library](./guidance.md) into the directory they govern, preview planned requests with `--dry-run`, or export contracts and source offline with [`tenet export`](./export.md). Compare compliant code against a breaking change in [Evaluation](./evaluation.md), and parse any command's output as versioned [JSON](./json.md).
+- [Contracts](./contracts.md): what is in a contract and who may change each part.
+- [Keepers](./keepers.md): what a keeper does and what to do when a clause is unverified.
+- [Commands](./commands.md): the seven verbs, flags and exit codes.
+- [Pull requests](./pull-requests.md): how check works on a change and in CI.
+- [Packs](./packs.md): Tenet's own opinions and how to override them.

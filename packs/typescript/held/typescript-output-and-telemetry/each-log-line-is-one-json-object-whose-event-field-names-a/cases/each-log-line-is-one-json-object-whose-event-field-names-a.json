@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "closed-event-set",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/closed-event-set",
+      "why": "Each line is one JSON object, and its `event` must be one of two declared names."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "free-text-line",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/free-text-line",
+      "why": "A log line is a sentence and not a JSON object."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "open-event-name",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/open-event-name",
+      "why": "The line is JSON, but `event` is any string and callers build names from data."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "object-without-event",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/object-without-event",
+      "why": "The line is JSON but has a `message` field and no `event` field."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "const-object-events",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/const-object-events",
+      "why": "The declared set is a constant object, and the time field comes before `event` in each line."
+    }
+  ],
+  "clause": "each-log-line-is-one-json-object-whose-event-field-names-a",
+  "schema": "tenet.cases/1"
+}

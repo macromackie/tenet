@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "append-and-dedupe",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/append-and-dedupe",
+      "why": "Events are only inserted, and the consumer skips an event whose id it has already handled."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "edits-stored-event",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/edits-stored-event",
+      "why": "A correction rewrites the payload of an event that was already stored."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-deduplication",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/no-deduplication",
+      "why": "The consumer handles every delivery, so an event delivered twice is counted twice."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "database-dedupe",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/database-dedupe",
+      "why": "The consumer inserts the event id into a processed table and skips the event when the row already exists."
+    }
+  ],
+  "clause": "a-stored-event-is-never-edited-and-consumers-deduplicate-events",
+  "schema": "tenet.cases/1"
+}

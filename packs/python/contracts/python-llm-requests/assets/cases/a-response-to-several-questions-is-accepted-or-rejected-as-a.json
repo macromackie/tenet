@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exact-ids-or-reject",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/exact-ids-or-reject",
+      "why": "The batch is accepted only when the answered ids are exactly the requested ids; otherwise the whole batch is rejected."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "skipped-questions-dropped",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/skipped-questions-dropped",
+      "why": "Answers are matched to the requested ids and the questions that got none are silently left out."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "extra-ids-accepted",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/extra-ids-accepted",
+      "why": "Missing ids are rejected but an id that was never asked is returned with the rest."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "counter-comparison",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/counter-comparison",
+      "why": "The same all-or-nothing rule is a comparison of counts of ids, which also rejects a repeated id."
+    }
+  ],
+  "clause": "a-response-to-several-questions-is-accepted-or-rejected-as-a",
+  "schema": "tenet.cases/1"
+}

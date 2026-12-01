@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "predicate-functions",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/predicate-functions",
+      "why": "Every function that returns `bool` starts with `is_`, `has_`, `can_` or `should_`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-adjective",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/bare-adjective",
+      "why": "The method `valid` returns `bool` and starts with no predicate prefix."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "verb-name",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/verb-name",
+      "why": "The free function `check` returns `bool`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "generic-function",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/generic-function",
+      "why": "The generic function `accept` returns `bool` after a long signature."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "fixed-names-and-other-returns",
+      "tree": "cases/a-function-that-returns-bool-is-named-with-a-predicate-prefix/fixed-names-and-other-returns",
+      "why": "The same predicates in other forms, a trait impl whose name the trait sets, and functions that return other types."
+    }
+  ],
+  "clause": "a-function-that-returns-bool-is-named-with-a-predicate-prefix",
+  "schema": "tenet.cases/1"
+}

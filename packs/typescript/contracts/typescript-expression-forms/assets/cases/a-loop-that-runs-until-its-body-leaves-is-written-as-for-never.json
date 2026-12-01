@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "for-forever",
+      "tree": "cases/a-loop-that-runs-until-its-body-leaves-is-written-as-for-never/for-forever",
+      "why": "The loop with no condition is written `for (;;)`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "while-true",
+      "tree": "cases/a-loop-that-runs-until-its-body-leaves-is-written-as-for-never/while-true",
+      "why": "The loop is written `while (true)`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "do-while-true",
+      "tree": "cases/a-loop-that-runs-until-its-body-leaves-is-written-as-for-never/do-while-true",
+      "why": "The loop is written `do { } while (true)`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "loops-with-real-conditions",
+      "tree": "cases/a-loop-that-runs-until-its-body-leaves-is-written-as-for-never/loops-with-real-conditions",
+      "why": "Loops that stop on a condition, and a name that contains `true`, are not endless loops."
+    }
+  ],
+  "clause": "a-loop-that-runs-until-its-body-leaves-is-written-as-for-never",
+  "schema": "tenet.cases/1"
+}

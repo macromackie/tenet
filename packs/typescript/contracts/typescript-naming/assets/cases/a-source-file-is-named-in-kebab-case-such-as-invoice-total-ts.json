@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "kebab-case-files",
+      "tree": "cases/a-source-file-is-named-in-kebab-case-such-as-invoice-total-ts/kebab-case-files",
+      "why": "Every file name is kebab-case."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pascal-case-file",
+      "tree": "cases/a-source-file-is-named-in-kebab-case-such-as-invoice-total-ts/pascal-case-file",
+      "why": "A file is named in PascalCase."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "snake-case-module",
+      "tree": "cases/a-source-file-is-named-in-kebab-case-such-as-invoice-total-ts/snake-case-module",
+      "why": "An .mts file is named in snake case."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "roles-and-numbers",
+      "tree": "cases/a-source-file-is-named-in-kebab-case-such-as-invoice-total-ts/roles-and-numbers",
+      "why": "Dotted roles, digits and a declaration file, which the clause does not govern."
+    }
+  ],
+  "clause": "a-source-file-is-named-in-kebab-case-such-as-invoice-total-ts",
+  "schema": "tenet.cases/1"
+}

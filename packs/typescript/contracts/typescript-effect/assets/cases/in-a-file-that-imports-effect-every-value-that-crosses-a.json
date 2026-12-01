@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "decoded-body",
+      "tree": "cases/in-a-file-that-imports-effect-every-value-that-crosses-a/decoded-body",
+      "why": "The request body is decoded with a schema, and only the decoded value is read."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cast-body",
+      "tree": "cases/in-a-file-that-imports-effect-every-value-that-crosses-a/cast-body",
+      "why": "The request body is cast to a type and read without decoding."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "stored-record",
+      "tree": "cases/in-a-file-that-imports-effect-every-value-that-crosses-a/stored-record",
+      "why": "A stored record is parsed from JSON and read at once."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "decoded-in-helper",
+      "tree": "cases/in-a-file-that-imports-effect-every-value-that-crosses-a/decoded-in-helper",
+      "why": "The raw value is decoded in a helper module, so the handler reads only the decoded type."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-every-value-that-crosses-a",
+  "schema": "tenet.cases/1"
+}

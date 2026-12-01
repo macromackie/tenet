@@ -1,0 +1,14 @@
+unverified  api-export: An empty input returns an empty export.
+  why       the clause, a check or a case changed after the exam
+
+unverified  api-export: Exports never include a deleted row.
+  why       the keeper saw a violation that the second reader did not confirm
+
+unverified  api-export: An export names the user who asked for it.
+  why       a check ended with an error or hit a limit, or its keeper found it at fault
+  at        packages/api-export/.contracts/api-export/CONTRACT.md:14   The check's stand-in user lacks the email that the export now reads.
+
+4 clauses: 1 holds, 3 unverified   25% by script   $0.002   3.4s
+
+  1 clause changed after its exam. 1 clause has a check that cannot be trusted on the code as it is.   Next: tenet scan
+  1 question needs you.   Next: tenet review

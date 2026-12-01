@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "checked-sum",
+      "tree": "cases/integer-arithmetic-that-can-overflow-uses-checked-methods-rather/checked-sum",
+      "why": "The total adds two `u64` byte counts with `checked_add` and reports an overflow."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-addition",
+      "tree": "cases/integer-arithmetic-that-can-overflow-uses-checked-methods-rather/plain-addition",
+      "why": "Two `u64` byte counts that come from callers are added with `+`, which panics or wraps on overflow."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "multiplied-sizes",
+      "tree": "cases/integer-arithmetic-that-can-overflow-uses-checked-methods-rather/multiplied-sizes",
+      "why": "A chunk count from the request is multiplied by the chunk size with `*`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "checked-through-question-mark",
+      "tree": "cases/integer-arithmetic-that-can-overflow-uses-checked-methods-rather/checked-through-question-mark",
+      "why": "The same sum with `u64::checked_add` called as a function and `?`; float arithmetic with `+` is not integer arithmetic."
+    }
+  ],
+  "clause": "integer-arithmetic-that-can-overflow-uses-checked-methods-rather",
+  "schema": "tenet.cases/1"
+}

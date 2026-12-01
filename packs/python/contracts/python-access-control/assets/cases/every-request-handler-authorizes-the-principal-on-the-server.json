@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "grant-lookup",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/grant-lookup",
+      "why": "The handler reads the caller's grant for this project from the database on every request."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "caller-flag",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/caller-flag",
+      "why": "The handler trusts an `is_admin` field that the caller sends in the body."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "roles-from-login",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/roles-from-login",
+      "why": "The handler checks roles copied into the session at login, so a revoked grant keeps working until the session ends."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "grant-dependency",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/grant-dependency",
+      "why": "The same per-request grant lookup moves into a dependency that the route declares."
+    }
+  ],
+  "clause": "every-request-handler-authorizes-the-principal-on-the-server",
+  "schema": "tenet.cases/1"
+}

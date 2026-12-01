@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reasons-given",
+      "tree": "cases/a-skipped-or-expected-to-fail-test-names-its-reason/reasons-given",
+      "why": "Every skip and expected failure names why."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-skip",
+      "tree": "cases/a-skipped-or-expected-to-fail-test-names-its-reason/bare-skip",
+      "why": "`pytest.mark.skip` is used without a reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "skipif-without-reason",
+      "tree": "cases/a-skipped-or-expected-to-fail-test-names-its-reason/skipif-without-reason",
+      "why": "`skipif` has a condition but no `reason=`, and an `xfail` gives an empty reason."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "imported-mark-and-constant",
+      "tree": "cases/a-skipped-or-expected-to-fail-test-names-its-reason/imported-mark-and-constant",
+      "why": "The same skips, through an imported `mark`, a positional reason and a reason held in a constant."
+    }
+  ],
+  "clause": "a-skipped-or-expected-to-fail-test-names-its-reason",
+  "schema": "tenet.cases/1"
+}

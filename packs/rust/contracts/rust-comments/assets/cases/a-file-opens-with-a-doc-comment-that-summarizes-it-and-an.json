@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "summaries-and-usage",
+      "tree": "cases/a-file-opens-with-a-doc-comment-that-summarizes-it-and-an/summaries-and-usage",
+      "why": "Each module opens with a summary, and the binary says how to run it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-summary",
+      "tree": "cases/a-file-opens-with-a-doc-comment-that-summarizes-it-and-an/no-summary",
+      "why": "The cost module has no `//!` summary at the top."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "binary-without-usage",
+      "tree": "cases/a-file-opens-with-a-doc-comment-that-summarizes-it-and-an/binary-without-usage",
+      "why": "The binary's summary does not say how to run it or what it takes."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "block-summaries",
+      "tree": "cases/a-file-opens-with-a-doc-comment-that-summarizes-it-and-an/block-summaries",
+      "why": "The same summaries, written as `/*! */` blocks."
+    }
+  ],
+  "clause": "a-file-opens-with-a-doc-comment-that-summarizes-it-and-an",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,19 @@
+{
+  "schema": "tenet.questions/1",
+  "questions": [
+    {
+      "id": "q-3fa9c1d2",
+      "clause": "an-empty-batch-returns-an-empty-result",
+      "kind": "behavior_change",
+      "asked_by": "keeper",
+      "text": "export() used to return [] for an empty input. It now throws EmptyInput.",
+      "detail": "Nothing in the docs or tests says which is intended.",
+      "path": "src/export.ts",
+      "line": 12,
+      "options": [
+        { "key": "y", "label": "intended: update the clause", "effect": { "do": "state", "sentence": "An empty batch throws EmptyInput." } },
+        { "key": "n", "label": "not intended: restore the old behavior", "effect": { "do": "fix" } }
+      ]
+    }
+  ]
+}

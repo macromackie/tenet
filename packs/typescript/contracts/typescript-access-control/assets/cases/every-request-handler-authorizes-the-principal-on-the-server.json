@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "grant-store-check",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/grant-store-check",
+      "why": "The handler asks the grant store whether this principal may delete invoices."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "caller-flag",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/caller-flag",
+      "why": "The handler trusts an `isAdmin` flag that the caller sends in the request body."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "required-grant-helper",
+      "tree": "cases/every-request-handler-authorizes-the-principal-on-the-server/required-grant-helper",
+      "why": "A helper asks the grant store, and the handler calls it before acting."
+    }
+  ],
+  "clause": "every-request-handler-authorizes-the-principal-on-the-server",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "template-literal",
+      "tree": "cases/code-joins-text-with-a-value-using-a-template-literal-never-with/template-literal",
+      "why": "The text and the value are joined by a template literal."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "string-plus-number",
+      "tree": "cases/code-joins-text-with-a-value-using-a-template-literal-never-with/string-plus-number",
+      "why": "A string literal and a number are joined with `+`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "value-plus-suffix",
+      "tree": "cases/code-joins-text-with-a-value-using-a-template-literal-never-with/value-plus-suffix",
+      "why": "A number and a string suffix are joined with `+`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "sums-and-plus-in-text",
+      "tree": "cases/code-joins-text-with-a-value-using-a-template-literal-never-with/sums-and-plus-in-text",
+      "why": "Number sums, a sum inside a template, and a plus sign inside strings, a regular expression and a comment are not joins."
+    }
+  ],
+  "clause": "code-joins-text-with-a-value-using-a-template-literal-never-with",
+  "schema": "tenet.cases/1"
+}

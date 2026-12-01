@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "argument-lists",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-no-shell/argument-lists",
+      "why": "Commands are run with `execFile` and `spawn`, each with an argument list."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exec-with-template",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-no-shell/exec-with-template",
+      "why": "A command line with a file name in it is run through `exec`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exec-sync-on-namespace",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-no-shell/exec-sync-on-namespace",
+      "why": "`execSync` is reached through a namespace import."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shell-option",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-no-shell/shell-option",
+      "why": "`spawn` is given an argument list but `shell: true` still starts a shell."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "aliased-exec",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-no-shell/aliased-exec",
+      "why": "`exec` is imported under another name and wrapped with `promisify`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "no-shell-and-lookalikes",
+      "tree": "cases/code-runs-external-commands-with-an-argument-list-and-no-shell/no-shell-and-lookalikes",
+      "why": "Shell is switched off, and `exec` is only the method of a regular expression and a local function."
+    }
+  ],
+  "clause": "code-runs-external-commands-with-an-argument-list-and-no-shell",
+  "schema": "tenet.cases/1"
+}

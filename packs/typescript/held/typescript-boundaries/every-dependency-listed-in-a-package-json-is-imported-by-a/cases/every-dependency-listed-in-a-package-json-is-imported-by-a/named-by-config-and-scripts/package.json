@@ -1,0 +1,12 @@
+{
+  "dependencies": {
+    "eslint-plugin-react": "7.34.0",
+    "prettier-plugin-organize-imports": "4.0.0",
+    "rimraf": "5.0.5"
+  },
+  "name": "@acme/shop",
+  "private": true,
+  "scripts": {
+    "clean": "rimraf dist"
+  }
+}

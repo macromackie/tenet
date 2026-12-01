@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "strict-comparisons",
+      "tree": "cases/code-compares-with-and-never-or/strict-comparisons",
+      "why": "The values are compared with `===` and `!==`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loose-null-check",
+      "tree": "cases/code-compares-with-and-never-or/loose-null-check",
+      "why": "A value is compared to `null` with `==`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loose-not-equal",
+      "tree": "cases/code-compares-with-and-never-or/loose-not-equal",
+      "why": "A count is compared to zero with `!=`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "ordering-arrows-and-text",
+      "tree": "cases/code-compares-with-and-never-or/ordering-arrows-and-text",
+      "why": "Ordering comparisons, an arrow, an assignment and `==` inside text are not loose comparisons."
+    }
+  ],
+  "clause": "code-compares-with-and-never-or",
+  "schema": "tenet.cases/1"
+}

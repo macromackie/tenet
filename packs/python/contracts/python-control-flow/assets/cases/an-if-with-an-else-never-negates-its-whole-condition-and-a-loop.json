@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "positive-condition",
+      "tree": "cases/an-if-with-an-else-never-negates-its-whole-condition-and-a-loop/positive-condition",
+      "why": "The condition is positive, and the loop body ends with real work."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "negated-with-else",
+      "tree": "cases/an-if-with-an-else-never-negates-its-whole-condition-and-a-loop/negated-with-else",
+      "why": "The `if` negates its whole condition and has an `else`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "trailing-continue",
+      "tree": "cases/an-if-with-an-else-never-negates-its-whole-condition-and-a-loop/trailing-continue",
+      "why": "The loop body ends with a `continue` that does nothing."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "partial-negations",
+      "tree": "cases/an-if-with-an-else-never-negates-its-whole-condition-and-a-loop/partial-negations",
+      "why": "The same sending, where `not` covers only part of a condition, `is not` and `not in` compare, and the negated `if` has no `else`."
+    }
+  ],
+  "clause": "an-if-with-an-else-never-negates-its-whole-condition-and-a-loop",
+  "schema": "tenet.cases/1"
+}

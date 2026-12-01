@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "capitalized",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/capitalized",
+      "why": "Every comment starts with a capital letter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lower-case-line-comment",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/lower-case-line-comment",
+      "why": "A line comment starts in lower case."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lower-case-trailing-and-doc",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/lower-case-trailing-and-doc",
+      "why": "A trailing comment and a doc comment start in lower case."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "code-links-and-continuations",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/code-links-and-continuations",
+      "why": "Comments open with inline code or an intra-doc link, and lower-case words only continue a sentence on the next line."
+    }
+  ],
+  "clause": "every-comment-is-one-or-more-sentences-that-start-with-a-capital",
+  "schema": "tenet.cases/1"
+}

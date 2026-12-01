@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "not-valid-then-validate",
+      "tree": "cases/a-migration-bounds-its-ddl-lock-wait-with-lock-timeout-and-adds/not-valid-then-validate",
+      "why": "The revision sets `lock_timeout`, adds the foreign key as `NOT VALID`, and validates it in a second statement."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "direct-foreign-key",
+      "tree": "cases/a-migration-bounds-its-ddl-lock-wait-with-lock-timeout-and-adds/direct-foreign-key",
+      "why": "The foreign key is added in one step, which scans every row while holding the lock."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-lock-timeout",
+      "tree": "cases/a-migration-bounds-its-ddl-lock-wait-with-lock-timeout-and-adds/no-lock-timeout",
+      "why": "The constraint is added `NOT VALID`, but nothing bounds how long the `ALTER TABLE` waits for its lock."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "check-constraint-local-timeout",
+      "tree": "cases/a-migration-bounds-its-ddl-lock-wait-with-lock-timeout-and-adds/check-constraint-local-timeout",
+      "why": "The same steps for a check constraint, with the timeout set by `SET LOCAL` through `sa.text`."
+    }
+  ],
+  "clause": "a-migration-bounds-its-ddl-lock-wait-with-lock-timeout-and-adds",
+  "schema": "tenet.cases/1"
+}

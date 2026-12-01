@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "through-entry-points",
+      "tree": "cases/a-file-imports-another-source-folder-only-through-that-folder-s/through-entry-points",
+      "why": "The cart imports billing through its entry point and its own folder directly."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "past-entry-point",
+      "tree": "cases/a-file-imports-another-source-folder-only-through-that-folder-s/past-entry-point",
+      "why": "The cart reaches into `billing/price.ts` past the folder's entry point."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "parent-folder-module",
+      "tree": "cases/a-file-imports-another-source-folder-only-through-that-folder-s/parent-folder-module",
+      "why": "A module in a containing folder and a child folder's entry point are both allowed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "entry-point-reaches-down",
+      "tree": "cases/a-file-imports-another-source-folder-only-through-that-folder-s/entry-point-reaches-down",
+      "why": "An entry point re-exports a file from a folder below it, and a module imports a generated file from a hidden folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "reaches-into-sibling-from-entry",
+      "tree": "cases/a-file-imports-another-source-folder-only-through-that-folder-s/reaches-into-sibling-from-entry",
+      "why": "An entry point reaches past the entry point of a sibling folder, which is not below it."
+    }
+  ],
+  "clause": "a-file-imports-another-source-folder-only-through-that-folder-s",
+  "schema": "tenet.cases/1"
+}

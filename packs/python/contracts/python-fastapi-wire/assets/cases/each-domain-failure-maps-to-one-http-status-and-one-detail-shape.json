@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-handler",
+      "tree": "cases/each-domain-failure-maps-to-one-http-status-and-one-detail-shape/one-handler",
+      "why": "Services and routes raise the domain error, and one exception handler turns it into the response."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "routes-translate-differently",
+      "tree": "cases/each-domain-failure-maps-to-one-http-status-and-one-detail-shape/routes-translate-differently",
+      "why": "Two routes catch the same domain error and answer it with different statuses and details."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "service-and-route-both-translate",
+      "tree": "cases/each-domain-failure-maps-to-one-http-status-and-one-detail-shape/service-and-route-both-translate",
+      "why": "The service raises an HTTP error for one failure and the route translates another failure of the same service."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "status-table-and-base-handler",
+      "tree": "cases/each-domain-failure-maps-to-one-http-status-and-one-detail-shape/status-table-and-base-handler",
+      "why": "A table gives each domain error its status, one handler for the base class applies it, and the routes contain no translation."
+    }
+  ],
+  "clause": "each-domain-failure-maps-to-one-http-status-and-one-detail-shape",
+  "schema": "tenet.cases/1"
+}

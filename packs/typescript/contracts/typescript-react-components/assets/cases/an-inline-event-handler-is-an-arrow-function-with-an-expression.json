@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "expression-arrows",
+      "tree": "cases/an-inline-event-handler-is-an-arrow-function-with-an-expression/expression-arrows",
+      "why": "Each inline handler is an arrow function with an expression body that calls one function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "block-arrow",
+      "tree": "cases/an-inline-event-handler-is-an-arrow-function-with-an-expression/block-arrow",
+      "why": "The click handler is an arrow function with a block body."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "comma-sequence",
+      "tree": "cases/an-inline-event-handler-is-an-arrow-function-with-an-expression/comma-sequence",
+      "why": "The handler runs two calls as a comma sequence in parentheses."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "function-expression",
+      "tree": "cases/an-inline-event-handler-is-an-arrow-function-with-an-expression/function-expression",
+      "why": "The submit handler is a `function` expression."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-and-nested-commas",
+      "tree": "cases/an-inline-event-handler-is-an-arrow-function-with-an-expression/named-and-nested-commas",
+      "why": "Handlers are named functions or one call whose arguments hold commas, and none is a block, a `function` or a sequence."
+    }
+  ],
+  "clause": "an-inline-event-handler-is-an-arrow-function-with-an-expression",
+  "schema": "tenet.cases/1"
+}

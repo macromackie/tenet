@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-and-listed",
+      "tree": "cases/a-function-written-as-a-field-or-element-of-an-object-or-array/named-and-listed",
+      "why": "Each function is declared by name and listed in the object or array."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "arrow-field-in-object",
+      "tree": "cases/a-function-written-as-a-field-or-element-of-an-object-or-array/arrow-field-in-object",
+      "why": "An object passed to a call holds an arrow function as a field."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "arrow-elements-in-array",
+      "tree": "cases/a-function-written-as-a-field-or-element-of-an-object-or-array/arrow-elements-in-array",
+      "why": "An array passed to a call holds arrow functions as elements."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "callbacks-as-arguments",
+      "tree": "cases/a-function-written-as-a-field-or-element-of-an-object-or-array/callbacks-as-arguments",
+      "why": "Functions are passed directly as arguments, and an object passed to a call holds only values."
+    }
+  ],
+  "clause": "a-function-written-as-a-field-or-element-of-an-object-or-array",
+  "schema": "tenet.cases/1"
+}

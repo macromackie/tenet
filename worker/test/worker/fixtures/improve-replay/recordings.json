@@ -1,0 +1,858 @@
+{
+ "examiner/clamp-closed-range/second-read-clamp-clamp-value-low-high-low-high-equals-clamp-value-low-high/743b3718ebd1ab93-0.json": {
+  "model": "google/gemini-3.8-flash",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "package.json"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "why": "In src/clamp.mjs lines 16–18, clamp returns high - 1 when value >= high instead of returning high (or value unchanged at high), breaking idempotency and violating the doc comment.",
+       "verdict": "bug"
+      },
+      "tool": "submit_verdict"
+     }
+    ]
+   }
+  ]
+ },
+ "examiner/clamp-closed-range/second-read-clamp-value-low-high-returns-high-when-value-is-greater-than/b0c31855cae2a5fe-0.json": {
+  "model": "google/gemini-3.8-flash",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "verdict": "bug",
+       "why": "The doc comment in src/clamp.mjs line 3 specifies that \"a value above high becomes high\", but line 17 returns \"high - 1\" when value >= high."
+      },
+      "tool": "submit_verdict"
+     }
+    ]
+   }
+  ]
+ },
+ "examiner/clamp-closed-range/second-read-clamp-value-low-high-returns-value-unchanged-whenever-low-value/40df3dc96b99c3c7-0.json": {
+  "model": "google/gemini-3.8-flash",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "verdict": "bug",
+       "why": "src/clamp.mjs lines 16-18 returns `high - 1` when `value >= high`, directly violating the doc comment on line 4 stating that values inside the range (`low` and `high` included) are returned unchanged."
+      },
+      "tool": "submit_verdict"
+     }
+    ]
+   }
+  ]
+ },
+ "examiner/clamp-closed-range/second-read-whenever-low-high-the-result-of-clamp-value-low-high-lies/c08e31f6a5855ea7-0.json": {
+  "model": "google/gemini-3.8-flash",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "package.json"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "verdict": "bug",
+       "why": "src/clamp.mjs lines 16–18 return `high - 1` when `value >= high`, returning values outside [low, high] (such as -1 for clamp(0, 0, 0)) contrary to the doc comment on line 2."
+      },
+      "tool": "submit_verdict"
+     }
+    ]
+   }
+  ]
+ },
+ "keepers/clamp-closed-range/check/67bf9505f9c63b7e-0.json": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "glob": ".contracts/clamp-closed-range/**"
+      },
+      "tool": "read"
+     }
+    ],
+    "text": "I'll read the governed file and run the existing checks."
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/below-low.mjs"
+       ]
+      },
+      "tool": "run"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/unchanged-inside-range.mjs"
+       ]
+      },
+      "tool": "run"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
+       ]
+      },
+      "tool": "run"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/closed-range.mjs"
+       ]
+      },
+      "tool": "run"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/idempotent.mjs"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "-e",
+        "import('./src/clamp.mjs').then(({clamp})=>{const eq=(a,b)=>Object.is(a,b);const cases=[[0,0,0],[5,0,3],[0.5,0,0.25],[0.6,0,0.2],[-0.5,0,0.5],[3,0,3],[0,0,3],[1,0,1e9],[10,0,5],[-1,0,1],[Infinity,0,1],[-Infinity,0,1],[2,0,2.5],[0.2,0,0.2]];for(const [v,lo,hi] of cases)console.log(v,lo,hi,'->',clamp(v,lo,hi),'expect',v<lo?lo:v>hi?hi:v)});"
+       ]
+      },
+      "tool": "run"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "-e",
+        "import('./src/clamp.mjs').then(({clamp})=>{let bad=0;for(let i=0;i<200000;i++){const lo=(Math.random()*2-1)*1e3;const hi=lo+Math.random()*5;const v=(Math.random()*2-1)*1e3;const r=clamp(v,lo,hi);if(r<lo||r>hi||!Object.is(clamp(r,lo,hi),r)){if(bad++<5)console.log('FAIL',v,lo,hi,r)}}console.log('bad',bad)});"
+       ]
+      },
+      "tool": "run"
+     }
+    ],
+    "text": "All five checks pass. Let me verify independently rather than trust checks written against the old bug."
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "decisions": [
+        {
+         "clause": "clamp-value-low-high-returns-low-when-value-is-less-than-low",
+         "state": "holds",
+         "why": "`checks/below-low.mjs` exits 0 with 12/12 below-low cases returning low, and the diff does not touch the `value < low` branch at line 12.",
+         "findings": []
+        },
+        {
+         "clause": "clamp-value-low-high-returns-value-unchanged-whenever-low-value",
+         "state": "holds",
+         "why": "`checks/unchanged-inside-range.mjs` exits 0 with 48 in-range values including both endpoints unchanged, and spot probes confirm `clamp(3,0,3) === 3` and `clamp(0.2,0,0.2) === 0.2` now that line 16 tests `>` instead of `>=`.",
+         "findings": []
+        },
+        {
+         "clause": "clamp-value-low-high-returns-high-when-value-is-greater-than",
+         "state": "holds",
+         "why": "`checks/above-high.mjs` exits 0 across 2205 above-high values, and spot probes give `clamp(5,0,3) === 3`, `clamp(0.5,0,0.25) === 0.25`, `clamp(Infinity,0,1) === 1` instead of the old `high - 1`.",
+         "findings": []
+        },
+        {
+         "clause": "whenever-low-high-the-result-of-clamp-value-low-high-lies",
+         "state": "holds",
+         "why": "`checks/closed-range.mjs` exits 0 across 5886 probes including `low === high` and sub-unit spans, and 200k fresh random probes over `low <= high` found 0 results outside `[low, high]`.",
+         "findings": []
+        },
+        {
+         "clause": "clamp-clamp-value-low-high-low-high-equals-clamp-value-low-high",
+         "state": "holds",
+         "why": "`checks/idempotent.mjs` exits 0 on 3177 probes (previously 131 failures) and 200k random well-formed-range probes found 0 non-idempotent results, since every result now lands in `[low, high]` and is returned unchanged on the second call.",
+         "findings": []
+        }
+       ]
+      },
+      "tool": "submit_check"
+     }
+    ],
+    "text": "All five checks pass, plus 200k independent random probes found zero violations (weakness of the old `high - 1` bug — narrow ranges, `low === high`, and infinities — now behaves correctly)."
+   }
+  ]
+ },
+ "keepers/clamp-closed-range/sharpen/751b20ed2aeca070-0.json": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "glob": ".contracts/clamp-closed-range/**"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "path": ".contracts/clamp-closed-range/assets/checks/closed-range.mjs"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "checks/above-high.mjs",
+       "content": "// Clause: clamp(value, low, high) returns `high` when `value` is greater than `high`.\n// One node process, no fixtures, deterministic. Exit 0 = clause holds, 1 = violated.\n\n// assets/checks/this-file -> project root -> src/clamp.mjs\nconst { clamp } = await import(new URL('../../../../src/clamp.mjs', import.meta.url).href);\n\nconst failures = [];\nlet checked = 0;\n\nfunction probe(value, low, high) {\n  if (!(value > high)) return; // only the clause's own input domain\n  checked++;\n  const got = clamp(value, low, high);\n  // `===` (not Object.is) so that high === 0 accepts either signed zero.\n  if (!(got === high) && failures.length < 10) {\n    failures.push(`clamp(${String(value)}, ${String(low)}, ${String(high)}) -> ${String(got)}, expected ${String(high)}`);\n  }\n}\n\n// 1. Hand-picked values just above `high`, across magnitudes and spans.\n// [value, low, high]\nconst cases = [\n  [5, 0, 3],\n  [3.0001, 0, 3],\n  [4, -2, 2],\n  [2.5, 1, 2],\n  [0.5, 0, 0.25],          // sub-unit span: high - 1 falls below low\n  [1.5, 0, 0.5],\n  [-0.25, -1, -0.5],\n  [-1, -5, -3],\n  [-3 + 1e-9, -5, -3],\n  [1, 0, 0],               // degenerate range\n  [-1, -1, -1],\n  [Number.MIN_VALUE, 0, 0],\n  [1e9, -1e9, 1e9 - 1],\n  [1e15 + 1, -1e15, 1e15],\n  [Infinity, 0, 3],\n  [Infinity, -1e300, 1e300],\n  [Infinity, 0, Number.MAX_VALUE],\n  [Number.MIN_VALUE, -Number.MAX_VALUE, 0],\n];\nfor (const [value, low, high] of cases) probe(value, low, high);\n\n// 2. Deterministic sweep (mulberry32) over well-formed ranges.\nlet seed = 0x9e3779b9;\nfunction rnd() {\n  seed = (seed + 0x6d2b79f5) | 0;\n  let t = seed;\n  t = (t ^ (t >>> 15)) * (t | 1);\n  t = (t >>> 0) % 4294967296;\n  return t / 4294967296;\n}\n\nconst pool = [0, -0, 1, -1, 0.5, -0.5, 1e-9, -1e-9, 1e6, -1e6, 1e15, -1e15, Math.PI, -Math.PI,\n  2 ** 52, -(2 ** 52), Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER];\n\n// 3. Every pair of pool values as a range, with `value` just beyond the top.\nfor (const low of pool) {\n  for (const high of pool) {\n    if (!(low <= high)) continue;\n    probe(high + (high - low) + 1, low, high);\n    probe(high + Math.abs(high) * 1e-9 + Math.abs(low) * 1e-9 + 1e-300, low, high);\n    probe(Number.MAX_VALUE, low, high);\n    probe(Infinity, low, high);\n  }\n}\n\n// 4. Random ranges, value drawn strictly above `high`.\nfor (let i = 0; i < 1500; i++) {\n  const span = rnd() * 10 ** Math.floor(rnd() * 12);\n  const low = (rnd() - 0.5) * 2 * 10 ** Math.floor(rnd() * 16);\n  const high = low + span;\n  if (!Number.isFinite(low) || !Number.isFinite(high)) continue;\n  const overshoot = (1 + rnd()) * 10 ** Math.floor(rnd() * 16);\n  const value = high + overshoot;\n  if (!Number.isFinite(value) || value > high || rnd() < 0.5) {\n    // value rounded back onto high: try a relative step instead\n    probe(high + Math.abs(high) * 1e-9 + 1e-12, low, high);\n  } else {\n    probe(value, low, high);\n  }\n}\n\nif (failures.length) {\n  console.error(`FAIL: value > high did not come back as high in ${checked} probes, e.g.:`);\n  for (const f of failures) console.error(`  ${f}`);\n  process.exit(1);\n}\n\nconsole.log(`OK: ${checked} above-high values all returned high`);\n"
+      },
+      "tool": "write"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8');\nsrc = src.replace(/const \\{ clamp \\} = await import\\([^)]*\\)\\);/, 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8');\nsrc = src.split('\\n').map(l => l.includes('await import(') ? 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;' : l).join('\\n');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "content": "// Clause: clamp(value, low, high) returns `high` when `value` is greater than `high`.\n// One node process, no fixtures, deterministic. Exit 0 = clause holds, 1 = violated.\n\n// assets/checks/this-file -> project root -> src/clamp.mjs\nconst { clamp } = await import(new URL('../../../../src/clamp.mjs', import.meta.url).href);\n\nconst failures = [];\nlet checked = 0;\n\nfunction probe(value, low, high) {\n  if (!(value > high)) return; // only the clause's own input domain\n  checked++;\n  const got = clamp(value, low, high);\n  // `===` (not Object.is) so that high === 0 accepts either signed zero.\n  if (!(got === high) && failures.length < 10) {\n    failures.push(\n      `clamp(${String(value)}, ${String(low)}, ${String(high)}) -> ${String(got)}, expected ${String(high)}`,\n    );\n  }\n}\n\n// 1. Hand-picked values above `high`, across magnitudes and spans. [value, low, high]\nconst cases = [\n  [5, 0, 3],\n  [3.0001, 0, 3],\n  [4, -2, 2],\n  [2.5, 1, 2],\n  [0.5, 0, 0.25],          // sub-unit span: high - 1 falls below low\n  [1.5, 0, 0.5],\n  [-0.25, -1, -0.5],\n  [-1, -5, -3],\n  [-3 + 1e-9, -5, -3],\n  [1, 0, 0],               // degenerate range\n  [-1, -1, -1],\n  [Number.MIN_VALUE, 0, 0],\n  [1e9, -1e9, 1e9 - 1],\n  [1e15 + 1, -1e15, 1e15],\n  [Infinity, 0, 3],\n  [Infinity, -1e300, 1e300],\n  [Infinity, 0, Number.MAX_VALUE],\n  [Number.MIN_VALUE, -Number.MAX_VALUE, 0],\n];\nfor (const [value, low, high] of cases) probe(value, low, high);\n\n// Deterministic PRNG (mulberry32) so a failure always reproduces.\nlet seed = 0x9e3779b9;\nfunction rnd() {\n  seed = (seed + 0x6d2b79f5) | 0;\n  let t = seed;\n  t = (t ^ (t >>> 15)) * (t | 1);\n  t = (t >>> 0) % 4294967296;\n  return t / 4294967296;\n}\n\nconst pool = [0, -0, 1, -1, 0.5, -0.5, 1e-9, -1e-9, 1e6, -1e6, 1e15, -1e15, Math.PI, -Math.PI,\n  2 ** 52, -(2 ** 52), Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER];\n\n// 2. Every pair of pool values as a range, with `value` just beyond the top.\nfor (const low of pool) {\n  for (const high of pool) {\n    if (!(low <= high)) continue;\n    probe(high + (high - low) + 1, low, high);                                  // one span above\n    probe(high + Math.abs(high) * 1e-9 + Math.abs(low) * 1e-9 + 1e-300, low, high); // a hair above\n    probe(Number.MAX_VALUE, low, high);                                        // far above\n    probe(Infinity, low, high);                                                // beyond all finite values\n  }\n}\n\n// 3. Random ranges, value drawn above `high`.\nfor (let i = 0; i < 1500; i++) {\n  const low = (rnd() - 0.5) * 2 * 10 ** Math.floor(rnd() * 16);\n  const high = low + rnd() * 10 ** Math.floor(rnd() * 12);\n  if (!Number.isFinite(low) || !Number.isFinite(high)) continue;\n  const value = high + (1 + rnd()) * 10 ** Math.floor(rnd() * 16);\n  if (value > high && Number.isFinite(value)) {\n    probe(value, low, high);\n  } else {\n    // The overshoot rounded back onto `high`; step relatively instead.\n    probe(high + Math.abs(high) * 1e-9 + 1e-12, low, high);\n  }\n}\n\nif (failures.length) {\n  console.error(`FAIL: value > high did not come back as high in ${checked} probes, e.g.:`);\n  for (const f of failures) console.error(`  ${f}`);\n  process.exit(1);\n}\n\nconsole.log(`OK: ${checked} above-high values all returned high`);\n",
+       "path": "checks/above-high.mjs"
+      },
+      "tool": "write"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
+       ]
+      },
+      "tool": "run"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8');\nsrc = src.split('\\n').map(l => l.includes('await import(') ? 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;' : l).join('\\n');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
+       ]
+      },
+      "tool": "run"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/closed-range.mjs"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8').replace('i < 1500','i < 0');\nsrc = src.split('\\n').map(l => l.includes('await import(') ? 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;' : l).join('\\n');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
+       ]
+      },
+      "tool": "run"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8');\nsrc = src.split('\\n').map(l => l.includes('await import(') ? 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;' : l).join('\\n');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": ".contracts/clamp-closed-range/assets/questions.json"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": ".contracts/clamp-closed-range/assets/notes.md"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "content": "## Learned\n\n- `src/clamp.mjs:16-18` reads `if (value >= high) { return high - 1; }`. Real defect, not an edge case: every `value > high` comes back as `high - 1`, and `value === high` never returns `value`. Verified `clamp(5,0,3) === 2`, `clamp(0.5,0,0.25) === -0.75`, `clamp(0,0,0) === -1`, `clamp(0.6,0,0.2) === -0.8`.\n- The bug is invisible for wide ranges: `clamp(1,0,1e9) === 1` and `clamp(10,0,5) === 4` are both inside `[low, high]`. Only `low === high` and spans narrower than 1 unit (e.g. `[0,0.2]`, `[-0.5,0]`) put the result below `low`, so a closed-range check must include exactly those.\n- `clamp(NaN, low, high)` is `NaN`; `NaN` compares false against both bounds, so NaN inputs escape the in-range guarantee. Not probed by the check (finite inputs only); whether NaN is in the contract is unverified. NaN is safe to probe for idempotency: `Object.is(NaN, NaN)` is true, so `clamp(NaN)` passes the law.\n- `clamp(Infinity, 0, 1) === 0` and `clamp(-Infinity, 0, 1) === 0` — the `high - 1` bug again, not genuine infinity handling.\n- Only `package.json` (`\"type\": \"module\"`, private, no deps, no test script) and `src/clamp.mjs` exist. Node 22, no test runner: checks are plain `node <file>`, exit 0 = holds, exit 1 = violated.\n- Checks live under `.contracts/<contract>/assets/checks/`, outside the project root, so `'../src/clamp.mjs'` fails with `ERR_MODULE_NOT_FOUND`. Resolve it as `new URL('../../../../src/clamp.mjs', import.meta.url)` (four levels up), which is cwd-independent and cheaper than walking up the tree with `existsSync`/`dirname`.\n- Run `node .contracts/clamp-closed-range/assets/checks/<name>.mjs`; the receipt form is `node {assets}/checks/<name>.mjs`. `{assets}` is expanded by the receipt runner but not by the local `run` tool, which needs the literal path.\n- Wall time here is node cold start (~45-60 ms); probe count is nearly free. Same script measured 61 ms with the random sweep disabled (705 probes) and 54 ms with it on (2205 probes), i.e. noise. The win over the old `above-high.mjs` was dropping the `existsSync` walk, not adding probes.\n- Speed recipe in use: one node process, no fixtures (inline case arrays built in code), deterministic mulberry32 PRNG with a fixed seed so failures reproduce, and `failures.length < 10` cap so a broken function cannot flood output.\n- `checks/above-high.mjs` (clause: `value > high` returns `high`) probes only its own domain — `probe()` returns early unless `value > high`, so no in-range case can sneak in — and compares with `===`, not `Object.is`, so `high === 0` accepts either signed zero. Cases: hand-picked list (sub-unit spans, degenerate ranges, `Infinity`, `Number.MIN_VALUE` above `0`), all ordered pairs of an 18-value pool crossed with four overshoots, and 1500 random ranges.\n- `checks/above-high.mjs` exits 1 on the current source (2205 probes, first failure `clamp(5, 0, 3) -> 2`); the fix is already asked as `q-91bf2466`, so the failure needs no new question.\n- To prove a failing check is not self-failing without touching `src/`: read the check, swap its import line for `const clamp = (v, low, high) => v < low ? low : v > high ? high : v;`, then `await import('data:text/javascript,' + encodeURIComponent(src))` in one `node --input-type=module -e`. `above-high.mjs` passes that way (`OK: 2205 ...`) and fails on the real module, which is the evidence the check discriminates.\n- `checks/closed-range.mjs` is ~45 ms / 5886 probes; `checks/idempotent.mjs` ~40-55 ms / 3177 probes; `checks/above-high.mjs` ~50-80 ms / 2205 probes. All three are cold-start bound, so \"faster\" means fewer node processes, not fewer probes.\n",
+       "path": "notes.md"
+      },
+      "tool": "write"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "checks": [
+        {
+         "clause": "clamp-value-low-high-returns-high-when-value-is-greater-than",
+         "run": [
+          "node",
+          "{assets}/checks/above-high.mjs"
+         ],
+         "files": [
+          "checks/above-high.mjs"
+         ]
+        }
+       ]
+      },
+      "tool": "submit_checks"
+     }
+    ]
+   }
+  ]
+ },
+ "lead/fix/clamp-closed-range/patch/babb412e609e0d8a-0.json": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "glob": "**/*clamp*"
+      },
+      "tool": "read"
+     }
+    ],
+    "text": "I'll start by reading the contract folder and the governed file.\n\n"
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*test*"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "glob": "**/*.md"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "package.json"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "-e",
+        "import('./src/clamp.mjs').then(({clamp})=>{console.log(clamp(5,0,10), clamp(10,0,10), clamp(20,0,10), clamp(0,0,10))})"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*",
+       "path": "."
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "-e",
+        "console.log('check')"
+       ]
+      },
+      "tool": "run"
+     }
+    ],
+    "text": "The bug: for `value === high` the function returns `high - 1` instead of `value` unchanged.\n\n"
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "argv": [
+        "node",
+        "-e",
+        "const clamp=(value,low,high)=>{if(value<low)return low;if(value>=high)return high;return value};const pts=[[5,0,10],[10,0,10],[0,0,10],[20,0,10],[-5,0,10],[NaN,0,10],[0.5,0,0.5],[3,3,3],[-0,0,10]];for(const [v,l,h] of pts)console.log(v,l,h,'->',clamp(v,l,h))"
+       ]
+      },
+      "tool": "run"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "edits": [
+        {
+         "path": "src/clamp.mjs",
+         "find": "  if (value >= high) {\n    return high - 1;\n  }",
+         "replace": "  if (value > high) {\n    return high;\n  }"
+        }
+       ],
+       "summary": "Fix clamp's upper bound: guard is strict (`value > high`) and returns `high`, so values inside the closed range (including `high`) are returned unchanged."
+      },
+      "tool": "submit_patch"
+     }
+    ],
+    "text": "Verified the corrected semantics. I'll apply the strict-guard fix so in-range values (including `high`, and edge cases like `-0`) genuinely fall through to `return value`.\n\n"
+   }
+  ]
+ },
+ "lead/shadow/src/clamp.mjs/shadow-1/6629e8f15f948a29-0.json": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "pattern": "clamp"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "package.json"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "code": "/**\n * Clamps `value` into the closed range [`low`, `high`].\n * A value below `low` becomes `low`, and a value above `high` becomes `high`.\n * A value inside the range, `low` and `high` included, is returned unchanged.\n *\n * @param {number} value\n * @param {number} low\n * @param {number} high\n * @returns {number}\n */\nexport function clamp(value, low, high) {\n  if (value < low) return low;\n  if (value > high) return high;\n  return value;\n}\n",
+       "inputs": "export default function (seed) {\n  // Small deterministic linear congruential generator.\n  let state = (seed >>> 0) % 2147483647;\n  if (state <= 0) state += 2147483646;\n  function next() {\n    state = (state * 16807) % 2147483647;\n    return state;\n  }\n  function int(max) {\n    return next() % max;\n  }\n\n  const inputs = [];\n  const push = (value, low, high) => inputs.push([value, low, high]);\n\n  // Basic explicit cases.\n  push(5, 0, 10);      // in range\n  push(-5, 0, 10);     // below\n  push(15, 0, 10);     // above\n  push(0, 0, 10);      // at low\n  push(10, 0, 10);     // at high\n\n  // Degenerate and negative ranges.\n  push(7, 3, 3);       // empty/degenerate, value above\n  push(2, 3, 3);       // empty/degenerate, value below\n  push(3, 3, 3);       // empty/degenerate, value equal\n  push(-10, -5, 5);\n  push(0, -5, 5);\n  push(10, -5, 5);\n  push(-6, -5, -1);\n  push(-1, -5, -1);\n  push(-0.5, -1, 1);\n  push(0.5, -0.5, 0.5);\n\n  // Fractional ranges and zeros.\n  push(0.5, 0, 1);\n  push(-0.5, 0, 1);\n  push(1.5, 0, 1);\n  push(-0, 0, 1);\n  push(0, -0, 1);\n\n  // Large magnitudes.\n  push(1e300, -1e300, 1e300);\n  push(-1e300, -1e300, 1e300);\n  push(1e308, 0, 1e308);\n  push(-1e308, -1e308, 0);\n\n  // Random cases, including random ranges and values.\n  for (let i = 0; i < 80; i++) {\n    const low = int(201) - 100;\n    const high = low + int(51) - 25;\n    const value = int(401) - 200;\n    push(value, low, high);\n  }\n\n  // Random fractional cases with ordered ranges.\n  for (let i = 0; i < 40; i++) {\n    const low = (int(2001) - 1000) / 100;\n    const high = low + int(501) / 100;\n    const value = (int(4001) - 2000) / 100;\n    push(value, low, high);\n  }\n\n  // Random cases where value equals an endpoint.\n  for (let i = 0; i < 20; i++) {\n    const low = int(101) - 50;\n    const high = low + int(101);\n    push(int(2) === 0 ? low : high, low, high);\n  }\n\n  return inputs;\n}\n"
+      },
+      "tool": "submit_shadow"
+     }
+    ],
+    "text": "\n\n"
+   }
+  ]
+ },
+ "lead/shadow/src/clamp.mjs/shadow-2/54778018f4b33be5-0.json": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "src/clamp.mjs"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "glob": "**/*clamp*"
+      },
+      "tool": "read"
+     }
+    ],
+    "text": "I'll look at the contract's other files and tests before writing.\n\n"
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "pattern": "clamp"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "glob": "**/*.{test,mjs,js,ts,json,md}"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "package.json"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "code": "/**\n * Clamps `value` into the closed range [`low`, `high`].\n * A value below `low` becomes `low`, and a value above `high` becomes `high`.\n * A value inside the range, `low` and `high` included, is returned unchanged.\n *\n * @param {number} value\n * @param {number} low\n * @param {number} high\n * @returns {number}\n */\nexport function clamp(value, low, high) {\n  if (value < low) {\n    return low;\n  }\n\n  if (value > high) {\n    return high;\n  }\n\n  return value;\n}\n",
+       "inputs": "const SCALE = 1000;\n\nexport default function inputs(seed) {\n  let state = (seed >>> 0) || 0x9e3779b9;\n\n  function nextUnit() {\n    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;\n    return state / 4294967296;\n  }\n\n  function nextInt(lo, hi) {\n    return lo + Math.floor(nextUnit() * (hi - lo + 1));\n  }\n\n  const cases = [];\n\n  // Fixed edge cases named by the contract.\n  cases.push([5, 0, 10]); // inside\n  cases.push([0, 0, 10]); // at low endpoint\n  cases.push([10, 0, 10]); // at high endpoint\n  cases.push([-5, 0, 10]); // below low\n  cases.push([15, 0, 10]); // above high\n  cases.push([0, 0, 0]); // degenerate range, value at it\n  cases.push([-1, 0, 0]); // degenerate range, value below\n  cases.push([1, 0, 0]); // degenerate range, value above\n  cases.push([3, 5, 5]); // empty-ish range, value below\n  cases.push([7, 5, 5]); // empty-ish range, value above\n  cases.push([-0, 0, 0]);\n  cases.push([0.5, 0, 1]);\n  cases.push([-0.5, 0, 1]);\n  cases.push([1.5, 0, 1]);\n  cases.push([0.1 + 0.2, 0, 1]); // floating point inside\n  cases.push([1e9, -1e9, 1e9]);\n  cases.push([-1e9, -1e9, 1e9]);\n  cases.push([1e9 + 1, -1e9, 1e9]);\n  cases.push([-Infinity, 0, 1]);\n  cases.push([Infinity, 0, 1]);\n  cases.push([0, -Infinity, Infinity]);\n  cases.push([5, 10, 0]); // inverted range\n  cases.push([-5, 10, 0]); // inverted range, value below \"low\"\n  cases.push([15, 10, 0]); // inverted range, value above \"high\"\n  cases.push([2.5, 2.5, 2.5]);\n  cases.push([100, -3.25, 7.75]);\n\n  // Randomised cases, biased toward the interesting regions.\n  const total = 160;\n  while (cases.length < total) {\n    const low = nextInt(-SCALE, SCALE) / (nextUnit() < 0.5 ? 1 : 100);\n    const high = low + nextInt(0, SCALE) / (nextUnit() < 0.5 ? 1 : 100);\n    const bucket = nextInt(0, 5);\n\n    let value;\n    if (bucket === 0) {\n      value = low;\n    } else if (bucket === 1) {\n      value = high;\n    } else if (bucket === 2) {\n      value = low - nextInt(0, SCALE);\n    } else if (bucket === 3) {\n      value = high + nextInt(0, SCALE);\n    } else if (bucket === 4) {\n      value = low + (high - low) * nextUnit();\n    } else {\n      value = nextInt(-2 * SCALE, 2 * SCALE);\n    }\n\n    cases.push([value, low, high]);\n  }\n\n  return cases;\n}\n"
+      },
+      "tool": "submit_shadow"
+     }
+    ],
+    "text": "No tests or sibling modules exist; only the contract. Writing the clean version.\n\n"
+   }
+  ]
+ },
+ "lead/shadow/src/clamp.mjs/shadow-3/d90925b54be8ec34-0.json": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "glob": "**/*clamp*"
+      },
+      "tool": "read"
+     },
+     {
+      "arguments": {
+       "glob": "**/*"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "path": "package.json"
+      },
+      "tool": "read"
+     }
+    ]
+   },
+   {
+    "calls": [
+     {
+      "arguments": {
+       "code": "/**\n * Clamps `value` into the closed range [`low`, `high`].\n * A value below `low` becomes `low`, and a value above `high` becomes `high`.\n * A value inside the range, `low` and `high` included, is returned unchanged.\n *\n * @param {number} value\n * @param {number} low\n * @param {number} high\n * @returns {number}\n */\nexport function clamp(value, low, high) {\n  if (value < low) {\n    return low;\n  }\n  if (value > high) {\n    return high;\n  }\n  return value;\n}\n",
+       "inputs": "// Deterministic input generator: same seed -> same inputs.\n// Uses a small LCG so every seed yields a reproducible sequence of plain JSON values.\nfunction makeRandom(seed) {\n  let state = (Math.trunc(seed) >>> 0) || 0x2f6e2b1;\n  return function next() {\n    // 32-bit LCG (Numerical Recipes constants).\n    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;\n    return state / 0x100000000;\n  };\n}\n\nexport default function inputs(seed) {\n  const rand = makeRandom(seed);\n  const out = [];\n\n  // Edge cases named by the contract: below low, at low, inside, at high, above high.\n  out.push([0, 0, 1]); // value === low\n  out.push([1, 0, 1]); // value === high\n  out.push([0.5, 0, 1]); // strictly inside\n  out.push([-1, 0, 1]); // below low\n  out.push([2, 0, 1]); // above high\n  out.push([-5, -5, -5]); // low === high === value\n  out.push([0, -5, -5]); // low === high, value above\n  out.push([-10, -5, -5]); // low === high, value below\n  out.push([0, 0, 0]); // all zero\n  out.push([3, 2, 10]); // value inside small range\n  out.push([-100, -10, 10]); // negative bounds, below\n  out.push([100, -10, 10]); // negative low, above\n  out.push([0.0001, 0, 0.0001]); // tiny range, at high\n  out.push([-0.0001, 0, 0.0001]); // tiny range, below\n  out.push([123456789, -1e9, 1e9]); // large magnitude inside\n  out.push([-1e12, -1e9, 1e9]); // large magnitude below\n  out.push([1e12, -1e9, 1e9]); // large magnitude above\n  out.push([0.25, 0.1, 0.2]); // fractional bounds, above high\n  out.push([0.1, 0.1, 0.2]); // fractional bounds, at low\n  out.push([0.2, 0.1, 0.2]); // fractional bounds, at high\n  out.push([-7.75, -7.75, 3.5]); // negative fraction at low\n  out.push([3.5, -7.75, 3.5]); // at high (endpoint)\n  out.push([0, -0, 0]); // signed zero bounds\n  out.push([-0, 0, 1]); // negative zero value inside\n  out.push([5, 0, 10]); // idempotence partner: already inside\n  out.push([50, 0, 10]); // idempotence partner: above\n\n  // Randomized values covering below / inside / above, sometimes integral,\n  // sometimes fractional, and sometimes with equal or near-equal bounds.\n  const spans = [1, 2, 10, 0.5, 1000, 1e6, 0.001];\n  const offsets = [0, -0, 1, -1, 7, -13];\n  for (let i = 0; i < 150; i += 1) {\n    const span = spans[Math.floor(rand() * spans.length)];\n    const offset = offsets[Math.floor(rand() * offsets.length)];\n    let low = (rand() * 200 - 100) * span + offset;\n    if (rand() < 0.1) {\n      low = Math.round(low);\n    } else {\n      low = Math.round(low * 1000) / 1000;\n    }\n\n    // Occasionally make low === high to exercise the degenerate range.\n    const equalBounds = rand() < 0.1;\n    let high = equalBounds ? low : low + Math.max(rand() * 2 * span, 0.001);\n    if (!equalBounds) {\n      high = Math.round(high * 1000) / 1000;\n      if (high < low) {\n        maintain: {\n          const t = low;\n          low = high;\n          high = t;\n        }\n      }\n    }\n\n    const mode = rand();\n    let value;\n    if (mode < 0.3) {\n      // below low\n      value = low - Math.max(rand() * span, 0.0001);\n    } else if (mode < 0.6) {\n      // inside, endpoints included\n      const pick = rand();\n      if (pick < 0.15) {\n        value = low;\n      } else if (pick < 0.3) {\n        value = high;\n      } else {\n        value = low + rand() * (high - low);\n      }\n    } else {\n      // above high\n      value = high + Math.max(rand() * span, 0.0001);\n    }\n    value = Math.round(value * 1000) / 1000;\n\n    out.push([value, low, high]);\n  }\n\n  return out;\n}\n"
+      },
+      "tool": "submit_shadow"
+     }
+    ]
+   }
+  ]
+ },
+ "lead/shadow/src/clamp.mjs/shadow-clause/b76bc3411704d1a5-0.json": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "clause": "clamp-value-low-high-returns-value-unchanged-whenever-low-value",
+       "why": "For clamp(10,0,10), where 0 <= 10 <= 10, the original returns 9 instead of the unchanged value 10."
+      },
+      "tool": "submit_clause"
+     }
+    ]
+   }
+  ]
+ },
+ "lead/survey-root-0/5d874d1717a9465f-0.json": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+   {
+    "calls": [
+     {
+      "arguments": {
+       "not_code": [
+        "package.json"
+       ],
+       "pieces": []
+      },
+      "tool": "submit"
+     }
+    ]
+   }
+  ]
+ }
+}

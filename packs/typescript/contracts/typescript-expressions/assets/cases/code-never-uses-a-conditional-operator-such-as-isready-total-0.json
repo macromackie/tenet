@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "if-statement",
+      "tree": "cases/code-never-uses-a-conditional-operator-such-as-isready-total-0/if-statement",
+      "why": "The branch is an `if` statement and a lookup."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "simple-conditional",
+      "tree": "cases/code-never-uses-a-conditional-operator-such-as-isready-total-0/simple-conditional",
+      "why": "A conditional operator picks between two values."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "nested-conditional",
+      "tree": "cases/code-never-uses-a-conditional-operator-such-as-isready-total-0/nested-conditional",
+      "why": "A conditional operator is nested in the else branch of another."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "optional-and-nullish",
+      "tree": "cases/code-never-uses-a-conditional-operator-such-as-isready-total-0/optional-and-nullish",
+      "why": "The code uses optional chaining, nullish operators, optional types and question marks in text."
+    }
+  ],
+  "clause": "code-never-uses-a-conditional-operator-such-as-isready-total-0",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "frozenset-constant",
+      "tree": "cases/code-never-tests-membership-with-a-collection-written-at-the/frozenset-constant",
+      "why": "The states are a module-level `frozenset` and the test names it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "tuple-at-the-test",
+      "tree": "cases/code-never-tests-membership-with-a-collection-written-at-the/tuple-at-the-test",
+      "why": "The test builds the tuple of final states where it asks."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "list-in-comprehension",
+      "tree": "cases/code-never-tests-membership-with-a-collection-written-at-the/list-in-comprehension",
+      "why": "A comprehension filter tests membership in a list written inside it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-set-and-loops",
+      "tree": "cases/code-never-tests-membership-with-a-collection-written-at-the/named-set-and-loops",
+      "why": "The set is a named constant built from a tuple; a loop over a tuple, a parenthesized name and a generator are not membership tests."
+    }
+  ],
+  "clause": "code-never-tests-membership-with-a-collection-written-at-the",
+  "schema": "tenet.cases/1"
+}

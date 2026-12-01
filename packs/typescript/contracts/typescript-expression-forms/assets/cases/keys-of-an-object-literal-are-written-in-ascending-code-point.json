@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sorted-keys",
+      "tree": "cases/keys-of-an-object-literal-are-written-in-ascending-code-point/sorted-keys",
+      "why": "The keys of the literal are in ascending order."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "swapped-pair",
+      "tree": "cases/keys-of-an-object-literal-are-written-in-ascending-code-point/swapped-pair",
+      "why": "The keys of a call argument are `table` then `limit`, which is out of order."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "upper-case-after-lower",
+      "tree": "cases/keys-of-an-object-literal-are-written-in-ascending-code-point/upper-case-after-lower",
+      "why": "A key that starts with a capital belongs before `alpha` in code point order, and it comes after."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "spreads-computed-and-patterns",
+      "tree": "cases/keys-of-an-object-literal-are-written-in-ascending-code-point/spreads-computed-and-patterns",
+      "why": "A spread or a computed key starts a new group, a capital sorts before lower case, and destructuring is not a literal."
+    }
+  ],
+  "clause": "keys-of-an-object-literal-are-written-in-ascending-code-point",
+  "schema": "tenet.cases/1"
+}

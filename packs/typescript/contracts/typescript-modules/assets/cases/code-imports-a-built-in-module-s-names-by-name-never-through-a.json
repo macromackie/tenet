@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-builtins",
+      "tree": "cases/code-imports-a-built-in-module-s-names-by-name-never-through-a/named-builtins",
+      "why": "Built-in modules are imported by name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "default-path",
+      "tree": "cases/code-imports-a-built-in-module-s-names-by-name-never-through-a/default-path",
+      "why": "`node:path` is imported whole as a default."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "namespace-fs",
+      "tree": "cases/code-imports-a-built-in-module-s-names-by-name-never-through-a/namespace-fs",
+      "why": "`fs` is imported whole as a namespace."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "packages-whole",
+      "tree": "cases/code-imports-a-built-in-module-s-names-by-name-never-through-a/packages-whole",
+      "why": "A package may be imported whole; only built-in modules must be named."
+    }
+  ],
+  "clause": "code-imports-a-built-in-module-s-names-by-name-never-through-a",
+  "schema": "tenet.cases/1"
+}

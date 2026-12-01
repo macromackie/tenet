@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "private-response",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/private-response",
+      "why": "The account page is marked `private, no-store`, and the server cache is keyed by user."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-header",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/public-header",
+      "why": "The per-user page tells shared caches and proxies to keep it for five minutes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cache-by-path",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/cache-by-path",
+      "why": "The server cache is keyed by the request path only, so the first user's summary is served to everyone."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tuple-key",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/tuple-key",
+      "why": "The same private header, and a server cache keyed by user and path together."
+    }
+  ],
+  "clause": "a-response-specific-to-one-principal-is-never-stored-in-a-cache",
+  "schema": "tenet.cases/1"
+}

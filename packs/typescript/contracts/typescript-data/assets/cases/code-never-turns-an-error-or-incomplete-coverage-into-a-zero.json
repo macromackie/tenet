@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "failure-is-raised",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/failure-is-raised",
+      "why": "A failed request throws, and a missing price is reported."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "failure-becomes-zero",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/failure-becomes-zero",
+      "why": "A failed request returns `0` and a failed list request returns `[]`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-price-becomes-zero",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/missing-price-becomes-zero",
+      "why": "An id without a price is counted as `0`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "genuine-zero-and-empty",
+      "tree": "cases/code-never-turns-an-error-or-incomplete-coverage-into-a-zero/genuine-zero-and-empty",
+      "why": "An input with no rows gives an empty list, a counter starts from `0`, and a failure still throws."
+    }
+  ],
+  "clause": "code-never-turns-an-error-or-incomplete-coverage-into-a-zero",
+  "schema": "tenet.cases/1"
+}

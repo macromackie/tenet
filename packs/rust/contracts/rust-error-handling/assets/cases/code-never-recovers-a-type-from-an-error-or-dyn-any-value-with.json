@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "match-on-enum",
+      "tree": "cases/code-never-recovers-a-type-from-an-error-or-dyn-any-value-with/match-on-enum",
+      "why": "The caller matches on the variants of the typed error."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "downcast-ref",
+      "tree": "cases/code-never-recovers-a-type-from-an-error-or-dyn-any-value-with/downcast-ref",
+      "why": "The caller recovers `EntryError` from a boxed error with `downcast_ref`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "any-is",
+      "tree": "cases/code-never-recovers-a-type-from-an-error-or-dyn-any-value-with/any-is",
+      "why": "A panic payload is tested with `is::<String>` and recovered through a path call to `downcast_ref`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "match-with-display",
+      "tree": "cases/code-never-recovers-a-type-from-an-error-or-dyn-any-value-with/match-with-display",
+      "why": "The same reasons from a `match` with bindings; methods named like downcasts appear only as text and as other names."
+    }
+  ],
+  "clause": "code-never-recovers-a-type-from-an-error-or-dyn-any-value-with",
+  "schema": "tenet.cases/1"
+}

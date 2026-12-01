@@ -1,0 +1,115 @@
+{
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "turns": [
+    {
+      "calls": [
+        {
+          "arguments": {
+            "path": "src/clamp.mjs"
+          },
+          "tool": "read"
+        },
+        {
+          "arguments": {
+            "glob": "**/*"
+          },
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "path": "package.json"
+          },
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "content": "// Clause: clamp(value, low, high) never returns a number above high when low <= high.\n// Exits 0 when the clause holds, 1 when violated.\nimport { clamp } from '../src/clamp.mjs';\n\nlet failures = 0;\nlet cases = 0;\n\nfunction check(value, low, high) {\n  if (!(low <= high)) return;\n  cases++;\n  const result = clamp(value, low, high);\n  if (typeof result !== 'number' || Number.isNaN(result) || result > high) {\n    failures++;\n    if (failures <= 10) {\n      console.error(`FAIL clamp(${value}, ${low}, ${high}) = ${result} > high=${high}`);\n    }\n  }\n}\n\n// Exhaustive over a small integer grid, including both bounds and out-of-range values.\nfor (let value = -12; value <= 12; value++) {\n  for (let low = -6; low <= 6; low++) {\n    for (let high = low; high <= 6; high++) {\n      check(value, low, high);\n    }\n  }\n}\n\n// Seeded pseudo-random floats, so the check is fast and reproducible.\nlet seed = 0x2f6e2b1;\nfunction rand() {\n  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;\n  return seed / 0x100000000;\n}\nfor (let i = 0; i < 2000; i++) {\n  const a = (rand() - 0.5) * 2000;\n  const b = (rand() - 0.5) * 2000;\n  const low = Math.min(a, b);\n  const high = Math.max(a, b);\n  const value = (rand() - 0.5) * 4000;\n  check(value, low, high);\n}\n\n// Edge cases: infinities, equal bounds, zero.\ncheck(Infinity, 0, 1);\ncheck(-Infinity, 0, 1);\ncheck(0, 0, 0);\ncheck(5, 5, 5);\ncheck(1e308, -1e308, 1e308);\ncheck(-1e308, -1e308, 1e308);\n\nif (failures > 0) {\n  console.error(`${failures} of ${cases} cases returned a number above high`);\n  process.exit(1);\n}\nconsole.log(`ok: ${cases} cases stayed at or below high`);\n",
+            "path": "checks/above-high.mjs"
+          },
+          "tool": "write"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "content": "// Clause: clamp(value, low, high) never returns a number above high when low <= high.\n// Exits 0 when the clause holds, 1 when violated. Run from the project root.\nimport { pathToFileURL } from 'node:url';\nimport { resolve } from 'node:path';\n\nconst { clamp } = await import(pathToFileURL(resolve(process.cwd(), 'src/clamp.mjs')).href);\n\nlet failures = 0;\nlet cases = 0;\n\nfunction check(value, low, high) {\n  if (!(low <= high)) return;\n  cases++;\n  const result = clamp(value, low, high);\n  if (typeof result !== 'number' || Number.isNaN(result) || result > high) {\n    failures++;\n    if (failures <= 10) {\n      console.error(`FAIL clamp(${value}, ${low}, ${high}) = ${result} > high=${high}`);\n    }\n  }\n}\n\n// Exhaustive over a small integer grid, including both bounds and out-of-range values.\nfor (let value = -12; value <= 12; value++) {\n  for (let low = -6; low <= 6; low++) {\n    for (let high = low; high <= 6; high++) {\n      check(value, low, high);\n    }\n  }\n}\n\n// Seeded pseudo-random floats, so the check is fast and reproducible.\nlet seed = 0x2f6e2b1;\nfunction rand() {\n  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;\n  return seed / 0x100000000;\n}\nfor (let i = 0; i < 2000; i++) {\n  const a = (rand() - 0.5) * 2000;\n  const b = (rand() - 0.5) * 2000;\n  const low = Math.min(a, b);\n  const high = Math.max(a, b);\n  const value = (rand() - 0.5) * 4000;\n  check(value, low, high);\n}\n\n// Edge cases: infinities, equal bounds, zero.\ncheck(Infinity, 0, 1);\ncheck(-Infinity, 0, 1);\ncheck(0, 0, 0);\ncheck(5, 5, 5);\ncheck(1e308, -1e308, 1e308);\ncheck(-1e308, -1e308, 1e308);\n\nif (failures > 0) {\n  console.error(`${failures} of ${cases} cases returned a number above high`);\n  process.exit(1);\n}\nconsole.log(`ok: ${cases} cases stayed at or below high`);\n",
+            "path": "checks/above-high.mjs"
+          },
+          "tool": "write"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "argv": [
+              "node",
+              ".contracts/clamp-range/assets/checks/above-high.mjs"
+            ]
+          },
+          "tool": "run"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "argv": [
+              "node",
+              "-e",
+              "const clamp=(v,l,h)=>Math.max(h,Math.min(l,v));let f=0;for(let v=-12;v<=12;v++)for(let l=-6;l<=6;l++)for(let h=l;h<=6;h++){const r=clamp(v,l,h);if(r>h)f++;}console.log('buggy clamp above-high failures:',f);process.exit(f>0?0:1)"
+            ]
+          },
+          "tool": "run"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "argv": [
+              "node",
+              "-e",
+              "const clamp=(v,l,h)=>v;let f=0;for(let v=-12;v<=12;v++)for(let l=-6;l<=6;l++)for(let h=l;h<=6;h++){const r=clamp(v,l,h);if(r>h)f++;}console.log('identity clamp above-high failures:',f);process.exit(f>0?0:1)"
+            ]
+          },
+          "tool": "run"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "checks": [
+              {
+                "clause": "clamp-value-low-high-never-returns-a-number-above-high-when-low",
+                "files": [
+                  "checks/above-high.mjs"
+                ],
+                "run": [
+                  "node",
+                  "{assets}/checks/above-high.mjs"
+                ]
+              }
+            ]
+          },
+          "tool": "submit_checks"
+        }
+      ]
+    }
+  ]
+}

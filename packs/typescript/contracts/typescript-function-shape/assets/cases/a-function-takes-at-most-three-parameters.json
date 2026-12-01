@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "options-object",
+      "tree": "cases/a-function-takes-at-most-three-parameters/options-object",
+      "why": "The inputs travel in one object."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "four-parameters",
+      "tree": "cases/a-function-takes-at-most-three-parameters/four-parameters",
+      "why": "The function takes four positional parameters."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "four-parameter-method",
+      "tree": "cases/a-function-takes-at-most-three-parameters/four-parameter-method",
+      "why": "A class method and an arrow function each take four parameters."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "three-with-defaults-and-generics",
+      "tree": "cases/a-function-takes-at-most-three-parameters/three-with-defaults-and-generics",
+      "why": "Three parameters with defaults, generics and destructuring that hold commas, and a this parameter."
+    }
+  ],
+  "clause": "a-function-takes-at-most-three-parameters",
+  "schema": "tenet.cases/1"
+}

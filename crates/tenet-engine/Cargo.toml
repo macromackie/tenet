@@ -1,4 +1,5 @@
 [package]
+description = "The loop: selection, the verdict cache, jobs and the report."
 edition.workspace = true
 homepage.workspace = true
 license.workspace = true
@@ -9,23 +10,16 @@ rust-version.workspace = true
 version.workspace = true
 
 [dependencies]
-blake3.workspace = true
-ev-grep-core.workspace = true
-futures-util.workspace = true
-ignore.workspace = true
-memchr.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-similar.workspace = true
-tempfile.workspace = true
 tenet-contracts.workspace = true
-thiserror.workspace = true
-
+tenet-report.workspace = true
+tenet-worker.workspace = true
 tokio.workspace = true
-tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { features = ["macros", "rt"], workspace = true }
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-anyhow.workspace = true

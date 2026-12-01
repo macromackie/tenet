@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reverses-the-upgrade",
+      "tree": "cases/a-downgrade-is-empty-only-in-a-merge-revision-or-with-a-comment/reverses-the-upgrade",
+      "why": "The downgrade drops the column the upgrade adds."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "silent-pass",
+      "tree": "cases/a-downgrade-is-empty-only-in-a-merge-revision-or-with-a-comment/silent-pass",
+      "why": "The downgrade is only `pass`, with no word on why the column stays."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "docstring-only",
+      "tree": "cases/a-downgrade-is-empty-only-in-a-merge-revision-or-with-a-comment/docstring-only",
+      "why": "The downgrade holds only a docstring that does not reverse anything, and no comment."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "explained-and-merge",
+      "tree": "cases/a-downgrade-is-empty-only-in-a-merge-revision-or-with-a-comment/explained-and-merge",
+      "why": "The same reversal, next to a backfill whose empty downgrade says why in a comment and a merge revision whose downgrade is empty."
+    }
+  ],
+  "clause": "a-downgrade-is-empty-only-in-a-merge-revision-or-with-a-comment",
+  "schema": "tenet.cases/1"
+}

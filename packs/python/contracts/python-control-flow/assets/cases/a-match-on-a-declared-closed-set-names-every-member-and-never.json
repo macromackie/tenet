@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "every-member",
+      "tree": "cases/a-match-on-a-declared-closed-set-names-every-member-and-never/every-member",
+      "why": "The match names each of the three members of the enum."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "wildcard-case",
+      "tree": "cases/a-match-on-a-declared-closed-set-names-every-member-and-never/wildcard-case",
+      "why": "The match ends with `case _`, so `Carrier.COURIER` and any carrier added later silently get one day."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-member",
+      "tree": "cases/a-match-on-a-declared-closed-set-names-every-member-and-never/missing-member",
+      "why": "The match leaves out `Carrier.LOCKER`, so it returns `None` for it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "or-pattern",
+      "tree": "cases/a-match-on-a-declared-closed-set-names-every-member-and-never/or-pattern",
+      "why": "The same days, with the two members that take three days joined in one `case` by an or-pattern, still name every member."
+    }
+  ],
+  "clause": "a-match-on-a-declared-closed-set-names-every-member-and-never",
+  "schema": "tenet.cases/1"
+}

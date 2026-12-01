@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "decoded-once",
+      "tree": "cases/a-settings-module-decodes-each-environment-value-once-and/decoded-once",
+      "why": "Settings are decoded once into one named type, and the server receives it as an input."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-env-handed-out",
+      "tree": "cases/a-settings-module-decodes-each-environment-value-once-and/raw-env-handed-out",
+      "why": "The settings module hands out raw strings, and the server decodes the port on every call."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "environment-read-again",
+      "tree": "cases/a-settings-module-decodes-each-environment-value-once-and/environment-read-again",
+      "why": "The server ignores the decoded settings and reads `process.env.PORT` a second time."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "module-constant-and-parameter",
+      "tree": "cases/a-settings-module-decodes-each-environment-value-once-and/module-constant-and-parameter",
+      "why": "The settings module exports one decoded constant, and the server takes it as a parameter."
+    }
+  ],
+  "clause": "a-settings-module-decodes-each-environment-value-once-and",
+  "schema": "tenet.cases/1"
+}

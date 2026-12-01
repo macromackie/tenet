@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "settings-reads",
+      "tree": "cases/code-reads-std-env-var-env-args-and-env-vars-only-in-a-settings/settings-reads",
+      "why": "Only the settings module reads the environment, and the rest of the crate receives the struct."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "var-in-a-handler",
+      "tree": "cases/code-reads-std-env-var-env-args-and-env-vars-only-in-a-settings/var-in-a-handler",
+      "why": "A function outside settings calls `std::env::var` with the full path."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "args-in-main",
+      "tree": "cases/code-reads-std-env-var-env-args-and-env-vars-only-in-a-settings/args-in-main",
+      "why": "The binary reads `env::args` in `main.rs` after `use std::env`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imported-vars",
+      "tree": "cases/code-reads-std-env-var-env-args-and-env-vars-only-in-a-settings/imported-vars",
+      "why": "A module outside settings imports `vars` and `var` from `std::env` in a group."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "settings-folder-and-near-misses",
+      "tree": "cases/code-reads-std-env-var-env-args-and-env-vars-only-in-a-settings/settings-folder-and-near-misses",
+      "why": "The reads sit in a file below a `settings` folder, and elsewhere only strings, comments, `env!` and other `env` functions appear."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "build-script",
+      "tree": "cases/code-reads-std-env-var-env-args-and-env-vars-only-in-a-settings/build-script",
+      "why": "The build script reads `OUT_DIR`, which Cargo passes to it only through the environment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "build-module-in-src",
+      "tree": "cases/code-reads-std-env-var-env-args-and-env-vars-only-in-a-settings/build-module-in-src",
+      "why": "A library module named `build.rs` under `src` reads `OUT_DIR` at run time."
+    }
+  ],
+  "clause": "code-reads-std-env-var-env-args-and-env-vars-only-in-a-settings",
+  "schema": "tenet.cases/1"
+}

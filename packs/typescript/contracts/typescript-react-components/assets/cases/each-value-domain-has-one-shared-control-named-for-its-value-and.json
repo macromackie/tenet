@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shared-money-input",
+      "tree": "cases/each-value-domain-has-one-shared-control-named-for-its-value-and/shared-money-input",
+      "why": "One `MoneyInput` serves both forms, and its callback receives the amount in cents."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "money-parsed-per-form",
+      "tree": "cases/each-value-domain-has-one-shared-control-named-for-its-value-and/money-parsed-per-form",
+      "why": "Two forms each write their own money input and parse the text themselves."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-event-callback",
+      "tree": "cases/each-value-domain-has-one-shared-control-named-for-its-value-and/raw-event-callback",
+      "why": "The shared `MoneyInput` hands its callback the change event, so each caller parses the text itself."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "amount-field-with-alias",
+      "tree": "cases/each-value-domain-has-one-shared-control-named-for-its-value-and/amount-field-with-alias",
+      "why": "One control named for the amount hands its callback a value in cents, and reads the event inside itself."
+    }
+  ],
+  "clause": "each-value-domain-has-one-shared-control-named-for-its-value-and",
+  "schema": "tenet.cases/1"
+}

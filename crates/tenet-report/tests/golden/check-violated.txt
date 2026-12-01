@@ -1,0 +1,19 @@
+violated  api-timeouts: An explicit timeout of 0 disables the timeout.
+    ╭─[packages/api/src/timeouts.ts:41:14]
+ 41 │   const ms = opts.timeout || DEFAULT_MS
+    │              ──────────────────────────  0 falls through to the default
+    ╰─
+  observed  resolveTimeout({ timeout: 0 }) returned 30000, expected 0
+  source    stated by @macromackie on 2026-11-30
+  found by  script checks/zero-disables.test.ts
+  fix       use ?? in place of ||            tenet fix api-timeouts
+
+unverified  api-timeouts: Retries stop after three attempts.
+  why       the clause needs reading, and no model key is set
+
+unverified  api-timeouts: A request without a deadline gets the default deadline.
+  why       the budget was spent, or what was left could not cover this clause
+
+41 clauses: 38 hold, 1 violated, 2 unverified   83% by script   $0.004   1.2s
+
+  1 clause is violated.   Next: tenet fix api-timeouts

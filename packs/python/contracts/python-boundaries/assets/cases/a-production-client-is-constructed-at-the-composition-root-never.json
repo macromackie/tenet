@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "built-at-start",
+      "tree": "cases/a-production-client-is-constructed-at-the-composition-root-never/built-at-start",
+      "why": "The entry point builds the payments client once and passes it to the service."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "built-in-handler",
+      "tree": "cases/a-production-client-is-constructed-at-the-composition-root-never/built-in-handler",
+      "why": "The checkout function builds a new production client on every call."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "built-at-import",
+      "tree": "cases/a-production-client-is-constructed-at-the-composition-root-never/built-at-import",
+      "why": "The checkout module builds the production client as a module constant, when it is imported."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "service-with-request-objects",
+      "tree": "cases/a-production-client-is-constructed-at-the-composition-root-never/service-with-request-objects",
+      "why": "The entry point builds the client and a service that holds it; the service only builds plain request values."
+    }
+  ],
+  "clause": "a-production-client-is-constructed-at-the-composition-root-never",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "public-import",
+      "tree": "cases/a-package-imports-another-package-only-through-its-declared/public-import",
+      "why": "The orders package imports the public module of billing, which its pyproject declares."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "private-module",
+      "tree": "cases/a-package-imports-another-package-only-through-its-declared/private-module",
+      "why": "The orders package imports `billing._ledger`, a private module of the other package."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "undeclared-dependency",
+      "tree": "cases/a-package-imports-another-package-only-through-its-declared/undeclared-dependency",
+      "why": "The orders package imports the public module of billing but its pyproject does not declare billing."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "aliased-public-import",
+      "tree": "cases/a-package-imports-another-package-only-through-its-declared/aliased-public-import",
+      "why": "The orders package imports billing under an alias and keeps its own private module, while the docstring only names the private one."
+    }
+  ],
+  "clause": "a-package-imports-another-package-only-through-its-declared",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "capturing-helper",
+      "tree": "cases/a-named-function-declared-inside-another-function-captures-a/capturing-helper",
+      "why": "The nested `addLine` changes the enclosing `total`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "self-contained-helper",
+      "tree": "cases/a-named-function-declared-inside-another-function-captures-a/self-contained-helper",
+      "why": "The nested `formatCents` uses only its own parameter."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "helper-at-top-level",
+      "tree": "cases/a-named-function-declared-inside-another-function-captures-a/helper-at-top-level",
+      "why": "`formatCents` moves to the top level of the file."
+    }
+  ],
+  "clause": "a-named-function-declared-inside-another-function-captures-a",
+  "schema": "tenet.cases/1"
+}

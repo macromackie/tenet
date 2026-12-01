@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "decoded-union",
+      "tree": "cases/code-never-writes-a-type-predicate-such-as-x-is-t-or-an/decoded-union",
+      "why": "The decoder returns the value or `undefined`, so the caller narrows a checked union."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-predicate",
+      "tree": "cases/code-never-writes-a-type-predicate-such-as-x-is-t-or-an/type-predicate",
+      "why": "`isInvoice` claims `value is Invoice` after checking only one field."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "assertion-signature",
+      "tree": "cases/code-never-writes-a-type-predicate-such-as-x-is-t-or-an/assertion-signature",
+      "why": "`assertText` declares `asserts value is string`, an unchecked claim."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "is-as-a-word",
+      "tree": "cases/code-never-writes-a-type-predicate-such-as-x-is-t-or-an/is-as-a-word",
+      "why": "`is` appears as a property name and in a string, and the check returns a boolean."
+    }
+  ],
+  "clause": "code-never-writes-a-type-predicate-such-as-x-is-t-or-an",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "factory-and-error",
+      "tree": "cases/a-class-is-declared-only-where-a-runtime-or-library-requires-one/factory-and-error",
+      "why": "State lives in a factory function, and the only class extends `Error`, which callers match with `instanceof`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "class-for-state",
+      "tree": "cases/a-class-is-declared-only-where-a-runtime-or-library-requires-one/class-for-state",
+      "why": "A plain class holds a counter, and nothing in the code requires a class."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "class-service",
+      "tree": "cases/a-class-is-declared-only-where-a-runtime-or-library-requires-one/class-service",
+      "why": "A service class only wraps a dependency and its methods, and nothing in the code requires a class."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "factory-over-class",
+      "tree": "cases/a-class-is-declared-only-where-a-runtime-or-library-requires-one/factory-over-class",
+      "why": "The same counter as a factory function, with an error class that extends `Error`."
+    }
+  ],
+  "clause": "a-class-is-declared-only-where-a-runtime-or-library-requires-one",
+  "schema": "tenet.cases/1"
+}

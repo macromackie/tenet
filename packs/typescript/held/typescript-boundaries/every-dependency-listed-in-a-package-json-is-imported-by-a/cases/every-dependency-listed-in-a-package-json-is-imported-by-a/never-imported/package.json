@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "lodash": "4.17.21",
+    "zod": "3.23.8"
+  },
+  "name": "@acme/shop",
+  "private": true
+}

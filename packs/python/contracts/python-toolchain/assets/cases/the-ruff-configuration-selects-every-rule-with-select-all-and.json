@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "select-all-with-reasons",
+      "tree": "cases/the-ruff-configuration-selects-every-rule-with-select-all-and/select-all-with-reasons",
+      "why": "`ruff.toml` selects `ALL` and each ignored rule has a comment on its line or the line above."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "select-some",
+      "tree": "cases/the-ruff-configuration-selects-every-rule-with-select-all-and/select-some",
+      "why": "`select` lists two families, not `ALL`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ignore-without-reason",
+      "tree": "cases/the-ruff-configuration-selects-every-rule-with-select-all-and/ignore-without-reason",
+      "why": "The configuration selects `ALL` but `D213` is ignored with no comment on its line, and the line above holds only the previous entry."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "pyproject-form",
+      "tree": "cases/the-ruff-configuration-selects-every-rule-with-select-all-and/pyproject-form",
+      "why": "The same rules live in `pyproject.toml`, with a shared comment on one line, a comment line above, and per-file ignores that need no reason."
+    }
+  ],
+  "clause": "the-ruff-configuration-selects-every-rule-with-select-all-and",
+  "schema": "tenet.cases/1"
+}

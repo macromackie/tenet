@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "injected-fake",
+      "tree": "cases/tests-substitute-a-client-by-injecting-an-implementation-of-its/injected-fake",
+      "why": "The test passes a fake mailer that implements the protocol."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "patch-decorator",
+      "tree": "cases/tests-substitute-a-client-by-injecting-an-implementation-of-its/patch-decorator",
+      "why": "The test replaces the production class by import path with a `patch` decorator."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "patch-context-manager",
+      "tree": "cases/tests-substitute-a-client-by-injecting-an-implementation-of-its/patch-context-manager",
+      "why": "The test replaces a function of the module with `mock.patch.object` in a `with` block."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "fake-with-mock-matchers",
+      "tree": "cases/tests-substitute-a-client-by-injecting-an-implementation-of-its/fake-with-mock-matchers",
+      "why": "The test injects a fake and only imports `ANY` from `unittest.mock` to compare calls."
+    }
+  ],
+  "clause": "tests-substitute-a-client-by-injecting-an-implementation-of-its",
+  "schema": "tenet.cases/1"
+}

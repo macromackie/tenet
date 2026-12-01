@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "caption-and-message",
+      "tree": "cases/a-data-table-has-a-caption-that-names-its-records-and-a-caller/caption-and-message",
+      "why": "The table has a caption naming its records, and the caller supplies the empty message."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-caption",
+      "tree": "cases/a-data-table-has-a-caption-that-names-its-records-and-a-caller/no-caption",
+      "why": "The table has no caption element, though the caller supplies the empty message."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fixed-empty-text",
+      "tree": "cases/a-data-table-has-a-caption-that-names-its-records-and-a-caller/fixed-empty-text",
+      "why": "The table has a caption, but its empty message is fixed text the caller cannot change."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "hidden-caption-and-node",
+      "tree": "cases/a-data-table-has-a-caption-that-names-its-records-and-a-caller/hidden-caption-and-node",
+      "why": "A visually hidden caption names the records, and the empty state is a node the caller passes in."
+    }
+  ],
+  "clause": "a-data-table-has-a-caption-that-names-its-records-and-a-caller",
+  "schema": "tenet.cases/1"
+}

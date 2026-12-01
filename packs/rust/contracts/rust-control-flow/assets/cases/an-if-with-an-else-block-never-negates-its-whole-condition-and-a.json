@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "positive-branches",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/positive-branches",
+      "why": "The `if` tests a positive condition, and the loop body ends with a statement other than `continue`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "negated-flag",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/negated-flag",
+      "why": "The `if` negates its whole condition with `!` and has an `else` block."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "not-equal",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/not-equal",
+      "why": "The condition is one `!=` comparison and the `if` has an `else` block."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "trailing-continue",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/trailing-continue",
+      "why": "The body of the `for` loop ends with `continue;`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "own-label-continue",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/own-label-continue",
+      "why": "The body of a labeled loop ends with `continue` of its own label."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "near-misses",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/near-misses",
+      "why": "The same picking with near misses that hold: a negation inside a larger condition, a negated `if` without `else`, and a `continue` of an outer loop."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "negated-else-if",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/negated-else-if",
+      "why": "A negated `else if` keeps its place in the chain, which Clippy also leaves alone."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "negated-if-inside-else",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/negated-if-inside-else",
+      "why": "A negated `if` with an `else` sits alone inside an `else` block rather than in the chain."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "continue-after-for-pattern",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/continue-after-for-pattern",
+      "why": "The body of a `for` loop over a struct pattern with braces ends with `continue;`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "continue-after-while-let-pattern",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition-and-a/continue-after-while-let-pattern",
+      "why": "The body of a `while let` loop over a struct pattern with braces ends with `continue;`."
+    }
+  ],
+  "clause": "an-if-with-an-else-block-never-negates-its-whole-condition-and-a",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-first",
+      "tree": "cases/a-function-or-class-is-declared-above-every-function-and/declared-first",
+      "why": "Each helper and the class are declared above the code that uses them."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "helper-below-caller",
+      "tree": "cases/a-function-or-class-is-declared-above-every-function-and/helper-below-caller",
+      "why": "The exported function calls a helper that is declared further down the file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "class-below-statement",
+      "tree": "cases/a-function-or-class-is-declared-above-every-function-and/class-below-statement",
+      "why": "A module-level statement and a callback use a class and a function that are declared after them."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "same-names-elsewhere",
+      "tree": "cases/a-function-or-class-is-declared-above-every-function-and/same-names-elsewhere",
+      "why": "Each helper is declared above its caller, and the later function names appear earlier only as property names and a local shadow."
+    }
+  ],
+  "clause": "a-function-or-class-is-declared-above-every-function-and",
+  "schema": "tenet.cases/1"
+}

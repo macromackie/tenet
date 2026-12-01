@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "plain-types-and-constants",
+      "tree": "cases/a-types-file-declares-only-types-and-a-constants-file-declares/plain-types-and-constants",
+      "why": "The types file holds only types and the constants file only named constants."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "types-with-function",
+      "tree": "cases/a-types-file-declares-only-types-and-a-constants-file-declares/types-with-function",
+      "why": "The types file also holds a function that computes a value."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "constants-with-side-effect",
+      "tree": "cases/a-types-file-declares-only-types-and-a-constants-file-declares/constants-with-side-effect",
+      "why": "The constants file also registers a listener when it loads."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "derived-constants-and-function-types",
+      "tree": "cases/a-types-file-declares-only-types-and-a-constants-file-declares/derived-constants-and-function-types",
+      "why": "The constants are derived from other constants and a frozen object, and the types include function types."
+    }
+  ],
+  "clause": "a-types-file-declares-only-types-and-a-constants-file-declares",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "derived",
+      "tree": "cases/error-types-derive-std-error-error-and-never-implement-it-by/derived",
+      "why": "The error enum derives `Error` with `thiserror`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-written-impl",
+      "tree": "cases/error-types-derive-std-error-error-and-never-implement-it-by/hand-written-impl",
+      "why": "The error writes `Display` and `impl std::error::Error` by hand."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imported-trait-impl",
+      "tree": "cases/error-types-derive-std-error-error-and-never-implement-it-by/imported-trait-impl",
+      "why": "A second error type implements the imported `Error` trait by hand."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "derived-struct-and-other-traits",
+      "tree": "cases/error-types-derive-std-error-error-and-never-implement-it-by/derived-struct-and-other-traits",
+      "why": "A struct error also derives `Error`; hand-written impls are for other traits, such as `serde::de::Error` and `From`."
+    }
+  ],
+  "clause": "error-types-derive-std-error-error-and-never-implement-it-by",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "literal-unions",
+      "tree": "cases/visual-choices-such-as-size-tone-and-density-are-string-literal/literal-unions",
+      "why": "`size` and `tone` are unions of the values the component supports."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "open-size",
+      "tree": "cases/visual-choices-such-as-size-tone-and-density-are-string-literal/open-size",
+      "why": "`size` accepts any string, so `\"larg\"` compiles."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "open-tone-and-density",
+      "tree": "cases/visual-choices-such-as-size-tone-and-density-are-string-literal/open-tone-and-density",
+      "why": "`tone` and `density` are typed `string` in an interface."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "derived-union-and-text-props",
+      "tree": "cases/visual-choices-such-as-size-tone-and-density-are-string-literal/derived-union-and-text-props",
+      "why": "The visual choice is a union derived from a constant list, and the `string` props are text, not a visual choice."
+    }
+  ],
+  "clause": "visual-choices-such-as-size-tone-and-density-are-string-literal",
+  "schema": "tenet.cases/1"
+}

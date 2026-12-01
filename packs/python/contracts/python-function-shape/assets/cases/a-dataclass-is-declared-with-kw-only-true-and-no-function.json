@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "keyword-only-dataclass",
+      "tree": "cases/a-dataclass-is-declared-with-kw-only-true-and-no-function/keyword-only-dataclass",
+      "why": "The dataclass passes `kw_only=True`, and the function takes keyword-only parameters and `**options`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-dataclass",
+      "tree": "cases/a-dataclass-is-declared-with-kw-only-true-and-no-function/bare-dataclass",
+      "why": "The dataclass has no `kw_only=True`, so `Event(\"a\", 1)` builds it by position."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "star-args-and-slash",
+      "tree": "cases/a-dataclass-is-declared-with-kw-only-true-and-no-function/star-args-and-slash",
+      "why": "One function takes `*names`, and another declares a positional-only parameter with `/`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "module-dataclass-and-override",
+      "tree": "cases/a-dataclass-is-declared-with-kw-only-true-and-no-function/module-dataclass-and-override",
+      "why": "The same dataclass is declared through the module with its options in another order, and an `@override` method keeps the `*args` of the method it overrides."
+    }
+  ],
+  "clause": "a-dataclass-is-declared-with-kw-only-true-and-no-function",
+  "schema": "tenet.cases/1"
+}

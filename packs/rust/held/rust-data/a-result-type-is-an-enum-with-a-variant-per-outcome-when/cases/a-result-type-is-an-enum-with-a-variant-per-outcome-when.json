@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "outcome-enum",
+      "tree": "cases/a-result-type-is-an-enum-with-a-variant-per-outcome-when/outcome-enum",
+      "why": "Each outcome of a charge is a variant that carries only its own data."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ok-flag-and-error",
+      "tree": "cases/a-result-type-is-an-enum-with-a-variant-per-outcome-when/ok-flag-and-error",
+      "why": "A boolean and two options let a charge be paid with an error, or unpaid with a receipt."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-flags-and-note",
+      "tree": "cases/a-result-type-is-an-enum-with-a-variant-per-outcome-when/two-flags-and-note",
+      "why": "Two booleans and an optional note allow a sync that is both updated and skipped."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "std-result-and-range",
+      "tree": "cases/a-result-type-is-an-enum-with-a-variant-per-outcome-when/std-result-and-range",
+      "why": "The same outcomes as a `Result`, which is an enum; the range holds independent options that every combination makes valid."
+    }
+  ],
+  "clause": "a-result-type-is-an-enum-with-a-variant-per-outcome-when",
+  "schema": "tenet.cases/1"
+}

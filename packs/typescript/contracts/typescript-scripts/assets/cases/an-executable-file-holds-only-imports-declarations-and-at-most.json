@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declare-then-start",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/declare-then-start",
+      "why": "The script imports, declares a constant and a function, and ends with one call of `main`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "work-at-top-level",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/work-at-top-level",
+      "why": "The script reads its argument and prints at the top level."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-calls",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/two-calls",
+      "why": "A second call follows the call of `main`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "class-and-plain-call",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/class-and-plain-call",
+      "why": "A class and a computed constant are declarations, and the final call is written without `await`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "test-file-in-scripts",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/test-file-in-scripts",
+      "why": "A test file in the scripts folder is run by the test runner and is not an executable."
+    }
+  ],
+  "clause": "an-executable-file-holds-only-imports-declarations-and-at-most",
+  "schema": "tenet.cases/1"
+}

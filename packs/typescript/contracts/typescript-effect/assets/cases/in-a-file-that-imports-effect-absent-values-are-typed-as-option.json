@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "option-pipeline",
+      "tree": "cases/in-a-file-that-imports-effect-absent-values-are-typed-as-option/option-pipeline",
+      "why": "A lookup returns an `Option` and callers read it with `Option.map` and `Option.getOrElse`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "option-match",
+      "tree": "cases/in-a-file-that-imports-effect-absent-values-are-typed-as-option/option-match",
+      "why": "`Option.match` branches on absence by hand."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "return-undefined",
+      "tree": "cases/in-a-file-that-imports-effect-absent-values-are-typed-as-option/return-undefined",
+      "why": "A function says \"nothing found\" with `return undefined`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "same-words-elsewhere",
+      "tree": "cases/in-a-file-that-imports-effect-absent-values-are-typed-as-option/same-words-elsewhere",
+      "why": "Other `Option` functions, `match` on a non-Option value, a comment and a string that only mention the forbidden forms do not break the clause."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-absent-values-are-typed-as-option",
+  "schema": "tenet.cases/1"
+}

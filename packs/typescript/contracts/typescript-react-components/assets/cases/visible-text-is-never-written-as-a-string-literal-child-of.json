@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "constants",
+      "tree": "cases/visible-text-is-never-written-as-a-string-literal-child-of/constants",
+      "why": "The visible text comes from named constants and from props."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "string-child",
+      "tree": "cases/visible-text-is-never-written-as-a-string-literal-child-of/string-child",
+      "why": "The hint is a string literal in braces."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "text-child",
+      "tree": "cases/visible-text-is-never-written-as-a-string-literal-child-of/text-child",
+      "why": "The heading text is written between the tags."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "strings-that-are-not-text",
+      "tree": "cases/visible-text-is-never-written-as-a-string-literal-child-of/strings-that-are-not-text",
+      "why": "The strings are attribute values and spacing, and the text comes from a message module."
+    }
+  ],
+  "clause": "visible-text-is-never-written-as-a-string-literal-child-of",
+  "schema": "tenet.cases/1"
+}

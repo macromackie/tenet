@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "hash-stored-secret-returned",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/hash-stored-secret-returned",
+      "why": "The row keeps a hash with owner, scope and expiry, and the secret appears only in the issuance response."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-secret-stored",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/raw-secret-stored",
+      "why": "The row stores the key itself instead of a hash of it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hash-without-scope-and-expiry",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/hash-without-scope-and-expiry",
+      "why": "The row keeps a hash and an owner but no scope and no expiry, so the key can do anything for ever."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "keyed-digest-response-model",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/keyed-digest-response-model",
+      "why": "The row keeps a keyed digest under another name, and a response model carries the secret once."
+    }
+  ],
+  "clause": "code-stores-only-a-hash-of-each-issued-api-key-with-its-owner",
+  "schema": "tenet.cases/1"
+}

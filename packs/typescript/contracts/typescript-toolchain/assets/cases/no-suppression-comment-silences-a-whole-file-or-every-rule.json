@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-rule-one-line",
+      "tree": "cases/no-suppression-comment-silences-a-whole-file-or-every-rule/one-rule-one-line",
+      "why": "The suppression covers one rule on the next line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "file-wide-disable",
+      "tree": "cases/no-suppression-comment-silences-a-whole-file-or-every-rule/file-wide-disable",
+      "why": "A block comment at the top turns every rule off for the whole file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "every-rule-on-a-line",
+      "tree": "cases/no-suppression-comment-silences-a-whole-file-or-every-rule/every-rule-on-a-line",
+      "why": "A line suppression names no rule, so it silences every rule on that line."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "jsx-comment-in-tsx",
+      "tree": "cases/no-suppression-comment-silences-a-whole-file-or-every-rule/jsx-comment-in-tsx",
+      "why": "A suppression of one rule on the next line, written as a JSX comment inside a component."
+    }
+  ],
+  "clause": "no-suppression-comment-silences-a-whole-file-or-every-rule",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shared-inspect-with-text",
+      "tree": "cases/a-chart-gives-pointer-touch-and-keyboard-users-the-same/shared-inspect-with-text",
+      "why": "Pointer and arrow keys both call `inspect`, the plot is focusable, and the inspected value is shown as text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mouse-only-tooltip",
+      "tree": "cases/a-chart-gives-pointer-touch-and-keyboard-users-the-same/mouse-only-tooltip",
+      "why": "The value appears only in a tooltip on mouse move, with no focus, key or touch path and no text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-text-readout",
+      "tree": "cases/a-chart-gives-pointer-touch-and-keyboard-users-the-same/no-text-readout",
+      "why": "Pointer and keyboard both move the marker, but the current value is drawn only as a marker, never as text."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "mouse-touch-focus-and-output",
+      "tree": "cases/a-chart-gives-pointer-touch-and-keyboard-users-the-same/mouse-touch-focus-and-output",
+      "why": "Mouse, touch and focus all call one `show` function, keys step through the same values, and an `output` holds the text."
+    }
+  ],
+  "clause": "a-chart-gives-pointer-touch-and-keyboard-users-the-same",
+  "schema": "tenet.cases/1"
+}

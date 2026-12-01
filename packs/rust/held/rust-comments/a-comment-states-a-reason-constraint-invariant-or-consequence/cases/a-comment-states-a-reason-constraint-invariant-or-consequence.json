@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reason-comment",
+      "tree": "cases/a-comment-states-a-reason-constraint-invariant-or-consequence/reason-comment",
+      "why": "The comment says why the threshold uses the order before discounts."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "restates-the-branch",
+      "tree": "cases/a-comment-states-a-reason-constraint-invariant-or-consequence/restates-the-branch",
+      "why": "The comment repeats what the `if` already says."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "restates-the-assignment",
+      "tree": "cases/a-comment-states-a-reason-constraint-invariant-or-consequence/restates-the-assignment",
+      "why": "Each comment repeats the statement below it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "reason-as-invariant",
+      "tree": "cases/a-comment-states-a-reason-constraint-invariant-or-consequence/reason-as-invariant",
+      "why": "The same reason, stated as the invariant on the constant instead of above the branch."
+    }
+  ],
+  "clause": "a-comment-states-a-reason-constraint-invariant-or-consequence",
+  "schema": "tenet.cases/1"
+}

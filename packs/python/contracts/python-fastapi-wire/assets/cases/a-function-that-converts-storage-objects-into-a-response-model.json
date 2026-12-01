@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "pure-mapping",
+      "tree": "cases/a-function-that-converts-storage-objects-into-a-response-model/pure-mapping",
+      "why": "The converter only copies fields from the row; the route does the query."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "converter-queries",
+      "tree": "cases/a-function-that-converts-storage-objects-into-a-response-model/converter-queries",
+      "why": "The converter runs a query for each row it converts."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "converter-signs-and-commits",
+      "tree": "cases/a-function-that-converts-storage-objects-into-a-response-model/converter-signs-and-commits",
+      "why": "The converter signs a download link with a client and commits a counter."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "pure-classmethod-with-joined-data",
+      "tree": "cases/a-function-that-converts-storage-objects-into-a-response-model/pure-classmethod-with-joined-data",
+      "why": "The converter is a classmethod that only computes from the row and its already loaded lines; the caller loads both."
+    }
+  ],
+  "clause": "a-function-that-converts-storage-objects-into-a-response-model",
+  "schema": "tenet.cases/1"
+}

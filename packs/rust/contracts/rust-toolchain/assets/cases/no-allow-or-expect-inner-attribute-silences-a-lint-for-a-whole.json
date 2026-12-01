@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "item-level-suppression",
+      "tree": "cases/no-allow-or-expect-inner-attribute-silences-a-lint-for-a-whole/item-level-suppression",
+      "why": "The crate denies lints with inner attributes, and silences one only on an item."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "module-wide-allow",
+      "tree": "cases/no-allow-or-expect-inner-attribute-silences-a-lint-for-a-whole/module-wide-allow",
+      "why": "A module file opens with `#![allow(...)]`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "conditional-inner-expect",
+      "tree": "cases/no-allow-or-expect-inner-attribute-silences-a-lint-for-a-whole/conditional-inner-expect",
+      "why": "A test module opens with `#![cfg_attr(test, expect(...))]`, which silences the lint for the whole module."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "outer-suppressions-and-inner-denials",
+      "tree": "cases/no-allow-or-expect-inner-attribute-silences-a-lint-for-a-whole/outer-suppressions-and-inner-denials",
+      "why": "Suppressions are outer attributes on items; inner attributes only deny or warn, and one appears in a string."
+    }
+  ],
+  "clause": "no-allow-or-expect-inner-attribute-silences-a-lint-for-a-whole",
+  "schema": "tenet.cases/1"
+}

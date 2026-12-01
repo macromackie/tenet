@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "time-from-props-zero-and-missing-text",
+      "tree": "cases/render-code-never-reads-the-current-time-or-a-random-value-and/time-from-props-zero-and-missing-text",
+      "why": "The current time arrives as a prop, zero shows as `0`, and a missing note shows as text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-note-is-blank",
+      "tree": "cases/render-code-never-reads-the-current-time-or-a-random-value-and/missing-note-is-blank",
+      "why": "A missing note renders nothing, so the reader cannot tell it from an empty note."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "random-id-in-render",
+      "tree": "cases/render-code-never-reads-the-current-time-or-a-random-value-and/random-id-in-render",
+      "why": "The component calls `Math.random()` while it renders."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "reads-current-time",
+      "tree": "cases/render-code-never-reads-the-current-time-or-a-random-value-and/reads-current-time",
+      "why": "The component calls `Date.now()` while it renders."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "zero-shown-as-dash",
+      "tree": "cases/render-code-never-reads-the-current-time-or-a-random-value-and/zero-shown-as-dash",
+      "why": "A count of zero is shown as a dash, the same as a missing count."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "time-in-effect-and-handler",
+      "tree": "cases/render-code-never-reads-the-current-time-or-a-random-value-and/time-in-effect-and-handler",
+      "why": "The time is read in an effect, a random id is made in a click handler, and absence is tested with `undefined`."
+    }
+  ],
+  "clause": "render-code-never-reads-the-current-time-or-a-random-value-and",
+  "schema": "tenet.cases/1"
+}

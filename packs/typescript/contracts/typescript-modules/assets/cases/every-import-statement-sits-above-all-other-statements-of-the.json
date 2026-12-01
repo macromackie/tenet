@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "import-block",
+      "tree": "cases/every-import-statement-sits-above-all-other-statements-of-the/import-block",
+      "why": "The imports form one block at the top."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "late-import",
+      "tree": "cases/every-import-statement-sits-above-all-other-statements-of-the/late-import",
+      "why": "An import follows a constant."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "gap-in-block",
+      "tree": "cases/every-import-statement-sits-above-all-other-statements-of-the/gap-in-block",
+      "why": "A blank line splits the import block."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "comment-and-dynamic-import",
+      "tree": "cases/every-import-statement-sits-above-all-other-statements-of-the/comment-and-dynamic-import",
+      "why": "A comment sits inside the block, and a dynamic import later is an expression, not an import statement."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "directive-and-side-effect",
+      "tree": "cases/every-import-statement-sits-above-all-other-statements-of-the/directive-and-side-effect",
+      "why": "A `'use client'` directive comes before the imports, and a blank line follows an import for side effects."
+    }
+  ],
+  "clause": "every-import-statement-sits-above-all-other-statements-of-the",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "injected-clock",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-such-as-by/injected-clock",
+      "why": "The service takes its clock as an input, and the test passes a fixed one."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pytest-current-test",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-such-as-by/pytest-current-test",
+      "why": "The service reads `PYTEST_CURRENT_TEST` to freeze its clock under test."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sys-modules",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-such-as-by/sys-modules",
+      "why": "The service checks `sys.modules` for pytest."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "test-side-reads",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-such-as-by/test-side-reads",
+      "why": "The same injected clock, while only the tests read pytest's variables and `sys.modules`; production code mentions pytest only in a docstring."
+    }
+  ],
+  "clause": "production-code-never-detects-that-it-runs-under-test-such-as-by",
+  "schema": "tenet.cases/1"
+}

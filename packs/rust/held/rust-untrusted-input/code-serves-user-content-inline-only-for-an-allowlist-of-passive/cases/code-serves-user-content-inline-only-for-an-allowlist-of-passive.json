@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "passive-inline-else-download",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/passive-inline-else-download",
+      "why": "Three image types are inline, and every other type is an attachment with `nosniff`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "always-inline",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/always-inline",
+      "why": "Every upload is shown in the page whatever its type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "html-only-denylist",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/html-only-denylist",
+      "why": "Only `text/html` is downloaded, so an SVG or XML upload is shown inline."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "download-without-nosniff",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/download-without-nosniff",
+      "why": "Unknown types are attachments, but no response carries `nosniff`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "disposition-enum",
+      "tree": "cases/code-serves-user-content-inline-only-for-an-allowlist-of-passive/disposition-enum",
+      "why": "The disposition is an enum chosen by `matches!` on the passive types, and the headers are set from it for both outcomes."
+    }
+  ],
+  "clause": "code-serves-user-content-inline-only-for-an-allowlist-of-passive",
+  "schema": "tenet.cases/1"
+}

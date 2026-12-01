@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "support-module",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/support-module",
+      "why": "Both test files import `shop_with_tea` from `tests/support/mod.rs`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "helper-copied",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/helper-copied",
+      "why": "The same `shop_with_tea` function is written in both test files."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "renamed-copy-and-fixture-constant",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/renamed-copy-and-fixture-constant",
+      "why": "The two files build the shop with the same body under different names, and both declare the same fixture constants."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "shared-helper-and-local-helper",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/shared-helper-and-local-helper",
+      "why": "The shared shop comes from `support` through a re-export; `refund_all` serves only `refunds.rs`, so it stays there."
+    }
+  ],
+  "clause": "a-test-helper-or-fixture-used-by-two-test-files-is-declared-once",
+  "schema": "tenet.cases/1"
+}

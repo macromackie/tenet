@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "read-names",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/read-names",
+      "why": "The functions that read a value start with read_, and dict.get is called without a get_ function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "get-function",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/get-function",
+      "why": "The reading function is named get_user."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fetch-async",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/fetch-async",
+      "why": "The async reading function is named fetch_orders."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "load-method",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/load-method",
+      "why": "A method is named load_config."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lookalike-verbs",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/lookalike-verbs",
+      "why": "The same reads use names that only start with the letters of get, fetch or load, and a private read_ function."
+    }
+  ],
+  "clause": "a-function-name-that-reads-a-value-starts-with-read-not-get",
+  "schema": "tenet.cases/1"
+}

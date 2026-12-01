@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "panel-handler-skips-inputs",
+      "tree": "cases/a-keyboard-command-is-registered-beside-the-application-code/panel-handler-skips-inputs",
+      "why": "The shortcut is handled on the thread panel that owns the action, and key events from text fields are ignored."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "window-listener-eats-typing",
+      "tree": "cases/a-keyboard-command-is-registered-beside-the-application-code/window-listener-eats-typing",
+      "why": "A window listener runs the archive action on every e, including while the user types in a field."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "central-registry-far-from-action",
+      "tree": "cases/a-keyboard-command-is-registered-beside-the-application-code/central-registry-far-from-action",
+      "why": "A global shortcut file reaches into the threads code to archive, apart from the panel that owns the action."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "ref-listener-with-closest",
+      "tree": "cases/a-keyboard-command-is-registered-beside-the-application-code/ref-listener-with-closest",
+      "why": "The listener sits on the panel element itself, ignores text fields through closest, and is removed on cleanup."
+    }
+  ],
+  "clause": "a-keyboard-command-is-registered-beside-the-application-code",
+  "schema": "tenet.cases/1"
+}

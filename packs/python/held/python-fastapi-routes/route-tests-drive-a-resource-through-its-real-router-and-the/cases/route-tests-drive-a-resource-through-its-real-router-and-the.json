@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "client-and-mirrored-tree",
+      "tree": "cases/route-tests-drive-a-resource-through-its-real-router-and-the/client-and-mirrored-tree",
+      "why": "The test sends a request through the app with `TestClient`, and sits at `tests/items/test_router.py` beside `app/items/router.py`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "test-calls-service",
+      "tree": "cases/route-tests-drive-a-resource-through-its-real-router-and-the/test-calls-service",
+      "why": "The test calls the service function and never sends a request, so the route and its status codes are not exercised."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "flat-test-file",
+      "tree": "cases/route-tests-drive-a-resource-through-its-real-router-and-the/flat-test-file",
+      "why": "The route is tested through the client, but in one flat file that does not follow the `app/items` tree."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "async-client-fixture",
+      "tree": "cases/route-tests-drive-a-resource-through-its-real-router-and-the/async-client-fixture",
+      "why": "The same request through an async client built in a fixture, in the mirrored test file."
+    }
+  ],
+  "clause": "route-tests-drive-a-resource-through-its-real-router-and-the",
+  "schema": "tenet.cases/1"
+}

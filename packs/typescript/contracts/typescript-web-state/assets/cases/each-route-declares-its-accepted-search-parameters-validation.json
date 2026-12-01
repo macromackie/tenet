@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "parse-and-omit-defaults",
+      "tree": "cases/each-route-declares-its-accepted-search-parameters-validation/parse-and-omit-defaults",
+      "why": "Parsing replaces invalid values with defaults, and formatting leaves out values equal to the default."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unvalidated",
+      "tree": "cases/each-route-declares-its-accepted-search-parameters-validation/unvalidated",
+      "why": "Parsing casts the raw status and accepts any number as the page, so ?page=abc gives NaN."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "defaults-written",
+      "tree": "cases/each-route-declares-its-accepted-search-parameters-validation/defaults-written",
+      "why": "Formatting writes every parameter, so each URL carries the default status and page."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "declaration-table",
+      "tree": "cases/each-route-declares-its-accepted-search-parameters-validation/declaration-table",
+      "why": "Each parameter is declared once with its parser and default, and one loop parses and formats them all."
+    }
+  ],
+  "clause": "each-route-declares-its-accepted-search-parameters-validation",
+  "schema": "tenet.cases/1"
+}

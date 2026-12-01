@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-transaction-one-revision",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/one-transaction-one-revision",
+      "why": "The invoice and its lines are written in one transaction, and a stale revision throws before any line is touched."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "separate-writes",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/separate-writes",
+      "why": "The invoice and its lines are written by separate statements, so a failure on the lines leaves a half-saved invoice."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "rejected-edit-commits-children",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/rejected-edit-commits-children",
+      "why": "The lines are replaced before the revision is checked, and a stale revision returns normally, so the transaction commits the new lines."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lock-then-compare",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/lock-then-compare",
+      "why": "The invoice row is locked and its revision compared first, a mismatch throws, and only then are the lines replaced."
+    }
+  ],
+  "clause": "a-record-and-the-children-it-owns-are-saved-in-one-transaction",
+  "schema": "tenet.cases/1"
+}

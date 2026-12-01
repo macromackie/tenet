@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "all-used",
+      "tree": "cases/every-dependency-listed-in-a-cargo-toml-is-used-by-a-source-file/all-used",
+      "why": "Both listed dependencies are named by a source file of the package."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unused-dependency",
+      "tree": "cases/every-dependency-listed-in-a-cargo-toml-is-used-by-a-source-file/unused-dependency",
+      "why": "The manifest lists `regex` and no source file uses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unused-dev-dependency-in-a-member",
+      "tree": "cases/every-dependency-listed-in-a-cargo-toml-is-used-by-a-source-file/unused-dev-dependency-in-a-member",
+      "why": "A workspace member lists `tempfile` as a dev-dependency and its test folder never uses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "named-only-in-text",
+      "tree": "cases/every-dependency-listed-in-a-cargo-toml-is-used-by-a-source-file/named-only-in-text",
+      "why": "The crate `regex` appears only in a comment and a string, never in code."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "used-in-other-forms",
+      "tree": "cases/every-dependency-listed-in-a-cargo-toml-is-used-by-a-source-file/used-in-other-forms",
+      "why": "The same dependencies used through a dashed name, a renamed package, an attribute path, a build script, an example and a test folder."
+    }
+  ],
+  "clause": "every-dependency-listed-in-a-cargo-toml-is-used-by-a-source-file",
+  "schema": "tenet.cases/1"
+}

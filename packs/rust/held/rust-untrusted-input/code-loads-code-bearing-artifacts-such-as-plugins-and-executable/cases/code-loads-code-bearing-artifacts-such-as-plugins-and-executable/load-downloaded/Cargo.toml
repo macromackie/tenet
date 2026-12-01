@@ -1,0 +1,10 @@
+[package]
+name = "plugins"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+reqwest = { version = "0.12", features = ["blocking"] }
+libloading = "0.8"
+sha2 = "0.10"
+ed25519-dalek = "2"

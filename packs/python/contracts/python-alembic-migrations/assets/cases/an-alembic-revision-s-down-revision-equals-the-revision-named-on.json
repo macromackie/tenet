@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "matching-lines",
+      "tree": "cases/an-alembic-revision-s-down-revision-equals-the-revision-named-on/matching-lines",
+      "why": "Both revisions name the same parent in `down_revision` and on the `Revises:` line; the first has an empty line and `None`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "edited-down-revision",
+      "tree": "cases/an-alembic-revision-s-down-revision-equals-the-revision-named-on/edited-down-revision",
+      "why": "The `down_revision` was edited by hand to another parent, but the docstring still names the old one."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-revises-line",
+      "tree": "cases/an-alembic-revision-s-down-revision-equals-the-revision-named-on/missing-revises-line",
+      "why": "The docstring has no `Revises:` line at all."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "annotated-and-merge",
+      "tree": "cases/an-alembic-revision-s-down-revision-equals-the-revision-named-on/annotated-and-merge",
+      "why": "The same history with annotated assignments, and a merge revision whose `Revises:` line lists its two parents in another order."
+    }
+  ],
+  "clause": "an-alembic-revision-s-down-revision-equals-the-revision-named-on",
+  "schema": "tenet.cases/1"
+}

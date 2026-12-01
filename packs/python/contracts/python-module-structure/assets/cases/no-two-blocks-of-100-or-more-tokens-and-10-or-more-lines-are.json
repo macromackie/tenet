@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shared-function",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/shared-function",
+      "why": "The summary is written once in `totals.py` and `invoice.py` calls it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copied-across-files",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/copied-across-files",
+      "why": "The same summary function is written out in both `invoice.py` and `quote.py`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "reformatted-copy",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/reformatted-copy",
+      "why": "One file holds the same body twice, the second under a comment, extra blank lines and a deeper indent."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "similar-not-copied",
+      "tree": "cases/no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are/similar-not-copied",
+      "why": "Both modules compute the same totals, one with a loop and one with `sum`, so no block repeats."
+    }
+  ],
+  "clause": "no-two-blocks-of-100-or-more-tokens-and-10-or-more-lines-are",
+  "schema": "tenet.cases/1"
+}

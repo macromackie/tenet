@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "uniform-fields",
+      "tree": "cases/a-struct-has-either-all-private-fields-or-all-public-fields-and/uniform-fields",
+      "why": "A plain data struct has only public fields, and a struct with rules has only private ones."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mixed-fields",
+      "tree": "cases/a-struct-has-either-all-private-fields-or-all-public-fields-and/mixed-fields",
+      "why": "One field is public and the other private, so code can change the quantity without the check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "crate-visible-tuple-field",
+      "tree": "cases/a-struct-has-either-all-private-fields-or-all-public-fields-and/crate-visible-tuple-field",
+      "why": "A tuple struct gives its field `pub(crate)` visibility."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "attributes-generics-and-tuples",
+      "tree": "cases/a-struct-has-either-all-private-fields-or-all-public-fields-and/attributes-generics-and-tuples",
+      "why": "Uniform fields written with attributes, generic types with commas, a `where` clause and a tuple struct."
+    }
+  ],
+  "clause": "a-struct-has-either-all-private-fields-or-all-public-fields-and",
+  "schema": "tenet.cases/1"
+}

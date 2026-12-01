@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "guard-clauses",
+      "tree": "cases/an-else-or-elif-never-follows-a-branch-whose-last-statement-is/guard-clauses",
+      "why": "Each branch that leaves is followed by the main path at the outer indent."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "else-after-return",
+      "tree": "cases/an-else-or-elif-never-follows-a-branch-whose-last-statement-is/else-after-return",
+      "why": "An `else` follows a branch that returns."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "elif-after-continue",
+      "tree": "cases/an-else-or-elif-never-follows-a-branch-whose-last-statement-is/elif-after-continue",
+      "why": "In a loop, an `elif` follows a branch that ends with `continue`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "branches-that-fall-through",
+      "tree": "cases/an-else-or-elif-never-follows-a-branch-whose-last-statement-is/branches-that-fall-through",
+      "why": "The same balance chooses its value in branches that do not leave, so its `elif` is needed; a `try` with an `else` after a `return` is not an `if` chain."
+    }
+  ],
+  "clause": "an-else-or-elif-never-follows-a-branch-whose-last-statement-is",
+  "schema": "tenet.cases/1"
+}

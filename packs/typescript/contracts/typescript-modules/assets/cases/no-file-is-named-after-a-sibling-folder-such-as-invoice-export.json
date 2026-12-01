@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "folder-with-index",
+      "tree": "cases/no-file-is-named-after-a-sibling-folder-such-as-invoice-export/folder-with-index",
+      "why": "The folder holds its own `index.ts`, and no file beside it shares its name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "file-beside-folder",
+      "tree": "cases/no-file-is-named-after-a-sibling-folder-such-as-invoice-export/file-beside-folder",
+      "why": "`invoice-export.ts` sits beside the folder `invoice-export/`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "similar-names",
+      "tree": "cases/no-file-is-named-after-a-sibling-folder-such-as-invoice-export/similar-names",
+      "why": "`invoice-exports.ts` and `invoice-export.test.ts` in another folder do not share a sibling folder's name."
+    }
+  ],
+  "clause": "no-file-is-named-after-a-sibling-folder-such-as-invoice-export",
+  "schema": "tenet.cases/1"
+}

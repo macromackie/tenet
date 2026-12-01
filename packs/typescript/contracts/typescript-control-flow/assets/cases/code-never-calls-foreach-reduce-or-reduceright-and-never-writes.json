@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "for-of-loops",
+      "tree": "cases/code-never-calls-foreach-reduce-or-reduceright-and-never-writes/for-of-loops",
+      "why": "Every loop is a `for...of` and the transforms are named methods."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "for-each",
+      "tree": "cases/code-never-calls-foreach-reduce-or-reduceright-and-never-writes/for-each",
+      "why": "A callback loop with `forEach`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "reduce-and-reduce-right",
+      "tree": "cases/code-never-calls-foreach-reduce-or-reduceright-and-never-writes/reduce-and-reduce-right",
+      "why": "Loops hidden in `reduce` and `reduceRight` accumulators."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "for-in",
+      "tree": "cases/code-never-calls-foreach-reduce-or-reduceright-and-never-writes/for-in",
+      "why": "A `for...in` loop walks the keys of an object."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "names-that-are-not-calls",
+      "tree": "cases/code-never-calls-foreach-reduce-or-reduceright-and-never-writes/names-that-are-not-calls",
+      "why": "The words appear in text and as names, and a counting `for` has an `in` test after the first `;`."
+    }
+  ],
+  "clause": "code-never-calls-foreach-reduce-or-reduceright-and-never-writes",
+  "schema": "tenet.cases/1"
+}

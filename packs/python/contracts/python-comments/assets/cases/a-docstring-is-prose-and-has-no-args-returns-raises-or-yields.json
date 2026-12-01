@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "prose-docstrings",
+      "tree": "cases/a-docstring-is-prose-and-has-no-args-returns-raises-or-yields/prose-docstrings",
+      "why": "Each docstring is prose."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "args-and-returns",
+      "tree": "cases/a-docstring-is-prose-and-has-no-args-returns-raises-or-yields/args-and-returns",
+      "why": "The docstring has Args and Returns sections."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raises-in-method",
+      "tree": "cases/a-docstring-is-prose-and-has-no-args-returns-raises-or-yields/raises-in-method",
+      "why": "A method docstring has a Raises section."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "empty-docstring",
+      "tree": "cases/a-docstring-is-prose-and-has-no-args-returns-raises-or-yields/empty-docstring",
+      "why": "The docstring has no text."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "section-words-in-prose",
+      "tree": "cases/a-docstring-is-prose-and-has-no-args-returns-raises-or-yields/section-words-in-prose",
+      "why": "The same split has prose docstrings that use the section words in sentences, and a usage string that holds them as data."
+    }
+  ],
+  "clause": "a-docstring-is-prose-and-has-no-args-returns-raises-or-yields",
+  "schema": "tenet.cases/1"
+}

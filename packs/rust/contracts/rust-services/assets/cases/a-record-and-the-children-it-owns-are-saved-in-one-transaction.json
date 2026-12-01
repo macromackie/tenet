@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-transaction",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/one-transaction",
+      "why": "The order update checks the revision, and the lines are replaced in the same transaction only when it matched."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "separate-statements",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/separate-statements",
+      "why": "The order and its lines are written with separate statements on the pool, so a failure leaves them out of step."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "result-ignored",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/result-ignored",
+      "why": "The transaction ignores the order update's row count, so a stale edit still replaces the lines and commits."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lock-then-write",
+      "tree": "cases/a-record-and-the-children-it-owns-are-saved-in-one-transaction/lock-then-write",
+      "why": "The order row is locked and its revision compared first, and the lines and note are written only after that."
+    }
+  ],
+  "clause": "a-record-and-the-children-it-owns-are-saved-in-one-transaction",
+  "schema": "tenet.cases/1"
+}

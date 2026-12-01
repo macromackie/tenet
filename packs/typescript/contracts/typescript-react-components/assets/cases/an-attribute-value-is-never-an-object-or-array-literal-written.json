@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "module-constant-and-memo",
+      "tree": "cases/an-attribute-value-is-never-an-object-or-array-literal-written/module-constant-and-memo",
+      "why": "The object attribute is a module-level constant and the array is a `useMemo` result."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "array-literal",
+      "tree": "cases/an-attribute-value-is-never-an-object-or-array-literal-written/array-literal",
+      "why": "The `ticks` attribute is an array literal written in the component."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "object-literal",
+      "tree": "cases/an-attribute-value-is-never-an-object-or-array-literal-written/object-literal",
+      "why": "The `style` attribute is an object literal written in the component."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "literals-outside-attributes",
+      "tree": "cases/an-attribute-value-is-never-an-object-or-array-literal-written/literals-outside-attributes",
+      "why": "Literals sit in calls and in a `useMemo` callback, and no attribute value is itself a literal."
+    }
+  ],
+  "clause": "an-attribute-value-is-never-an-object-or-array-literal-written",
+  "schema": "tenet.cases/1"
+}

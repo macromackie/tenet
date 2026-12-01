@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reason-comment",
+      "tree": "cases/a-comment-or-docstring-states-a-reason-constraint-invariant-or/reason-comment",
+      "why": "The comment says why the count is capped, which the code cannot show."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "restates-statement",
+      "tree": "cases/a-comment-or-docstring-states-a-reason-constraint-invariant-or/restates-statement",
+      "why": "The comment says what the next line does and nothing about why."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "restates-in-docstring",
+      "tree": "cases/a-comment-or-docstring-states-a-reason-constraint-invariant-or/restates-in-docstring",
+      "why": "The docstring only repeats the body in words."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "reason-in-docstring",
+      "tree": "cases/a-comment-or-docstring-states-a-reason-constraint-invariant-or/reason-in-docstring",
+      "why": "The same capped counter gives its reason in the docstring and has no comment."
+    }
+  ],
+  "clause": "a-comment-or-docstring-states-a-reason-constraint-invariant-or",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "table-of-contents",
+      "tree": "cases/a-library-crate-root-holds-only-module-declarations-re-exports/table-of-contents",
+      "why": "lib.rs holds a doc comment, an inner attribute, a module and a re-export."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "function-in-root",
+      "tree": "cases/a-library-crate-root-holds-only-module-declarations-re-exports/function-in-root",
+      "why": "lib.rs defines the parsing function itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-and-import-in-root",
+      "tree": "cases/a-library-crate-root-holds-only-module-declarations-re-exports/type-and-import-in-root",
+      "why": "lib.rs imports privately and defines a struct with its impl, beside a correct module."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "public-module-and-extern-crate",
+      "tree": "cases/a-library-crate-root-holds-only-module-declarations-re-exports/public-module-and-extern-crate",
+      "why": "lib.rs uses `extern crate`, a public module, a renamed grouped re-export and an inline test module; a binary root defines its own `fn main`."
+    }
+  ],
+  "clause": "a-library-crate-root-holds-only-module-declarations-re-exports",
+  "schema": "tenet.cases/1"
+}

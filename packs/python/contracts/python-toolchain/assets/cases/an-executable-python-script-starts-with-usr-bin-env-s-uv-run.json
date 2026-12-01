@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "uv-script",
+      "tree": "cases/an-executable-python-script-starts-with-usr-bin-env-s-uv-run/uv-script",
+      "why": "The script starts with the `uv run --script` shebang and has a closed PEP 723 block."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-python-shebang",
+      "tree": "cases/an-executable-python-script-starts-with-usr-bin-env-s-uv-run/plain-python-shebang",
+      "why": "The script has the metadata block but starts with `#!/usr/bin/env python3`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-metadata-block",
+      "tree": "cases/an-executable-python-script-starts-with-usr-bin-env-s-uv-run/no-metadata-block",
+      "why": "The shebang is right but no `# /// script` block follows."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "block-after-docstring-and-plain-module",
+      "tree": "cases/an-executable-python-script-starts-with-usr-bin-env-s-uv-run/block-after-docstring-and-plain-module",
+      "why": "The block follows other comment lines with a blank `#` line inside it, and a module without a shebang needs no block."
+    }
+  ],
+  "clause": "an-executable-python-script-starts-with-usr-bin-env-s-uv-run",
+  "schema": "tenet.cases/1"
+}

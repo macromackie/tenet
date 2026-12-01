@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "append-and-dedupe",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/append-and-dedupe",
+      "why": "Events are only inserted, and the consumer skips an event whose id it has already recorded."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "event-edited",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/event-edited",
+      "why": "A stored event is changed with an UPDATE to correct it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "delivery-applied-twice",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/delivery-applied-twice",
+      "why": "The consumer applies every delivery and never records which event ids it has seen."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "dedupe-by-time",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/dedupe-by-time",
+      "why": "The consumer treats two events of the same type and time as one, which is not their identity."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "correction-is-a-new-event",
+      "tree": "cases/a-stored-event-is-never-edited-and-consumers-deduplicate-events/correction-is-a-new-event",
+      "why": "A correction is appended as a new event that names the old one, and the consumer keys its seen set by event id under another name."
+    }
+  ],
+  "clause": "a-stored-event-is-never-edited-and-consumers-deduplicate-events",
+  "schema": "tenet.cases/1"
+}

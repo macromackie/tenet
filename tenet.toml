@@ -1,0 +1,3 @@
+[[exempt]]
+path = "packs/**"
+reason = "Pack sources and their exam case trees, which hold sample contracts. Each pack's tests examine them."

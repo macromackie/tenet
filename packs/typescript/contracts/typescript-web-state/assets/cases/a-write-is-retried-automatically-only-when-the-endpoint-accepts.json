@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "retry-with-one-key-and-disabled-button",
+      "tree": "cases/a-write-is-retried-automatically-only-when-the-endpoint-accepts/retry-with-one-key-and-disabled-button",
+      "why": "Each submit makes one key that every retry reuses, and the button is disabled while the write is pending."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "retry-without-key",
+      "tree": "cases/a-write-is-retried-automatically-only-when-the-endpoint-accepts/retry-without-key",
+      "why": "The write is retried three times and sends no idempotency key, so a retry can apply it twice."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "new-key-per-attempt",
+      "tree": "cases/a-write-is-retried-automatically-only-when-the-endpoint-accepts/new-key-per-attempt",
+      "why": "The key is created inside the mutation function, so each retry sends a different key."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "double-submit-allowed",
+      "tree": "cases/a-write-is-retried-automatically-only-when-the-endpoint-accepts/double-submit-allowed",
+      "why": "The button stays active while the write is pending, so a double click sends the transfer twice."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "no-retry-fieldset-disabled",
+      "tree": "cases/a-write-is-retried-automatically-only-when-the-endpoint-accepts/no-retry-fieldset-disabled",
+      "why": "The write is never retried automatically, and the pending state disables the whole form."
+    }
+  ],
+  "clause": "a-write-is-retried-automatically-only-when-the-endpoint-accepts",
+  "schema": "tenet.cases/1"
+}

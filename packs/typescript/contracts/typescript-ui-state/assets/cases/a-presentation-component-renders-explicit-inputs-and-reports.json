@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "props-and-callbacks",
+      "tree": "cases/a-presentation-component-renders-explicit-inputs-and-reports/props-and-callbacks",
+      "why": "The card renders its props and reports the click through a callback."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imports-router",
+      "tree": "cases/a-presentation-component-renders-explicit-inputs-and-reports/imports-router",
+      "why": "The card imports a router hook and navigates by itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imports-data-fetching",
+      "tree": "cases/a-presentation-component-renders-explicit-inputs-and-reports/imports-data-fetching",
+      "why": "The card reads its own data through a query library."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "router-words-in-names",
+      "tree": "cases/a-presentation-component-renders-explicit-inputs-and-reports/router-words-in-names",
+      "why": "Prop names mention fetching and routes, but the card imports nothing and only calls callbacks."
+    }
+  ],
+  "clause": "a-presentation-component-renders-explicit-inputs-and-reports",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "loop-carry-and-lookup",
+      "tree": "cases/a-let-is-reassigned-only-inside-a-loop-that-carries-its-value-or/loop-carry-and-lookup",
+      "why": "A `let` is carried by a loop and by a callback, and the chosen value comes from a lookup."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "branch-assignment",
+      "tree": "cases/a-let-is-reassigned-only-inside-a-loop-that-carries-its-value-or/branch-assignment",
+      "why": "The value of `label` is chosen by assigning it in each branch of an `if`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "switch-assignment",
+      "tree": "cases/a-let-is-reassigned-only-inside-a-loop-that-carries-its-value-or/switch-assignment",
+      "why": "The value of `delay` is chosen by assigning it in each case of a `switch`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "ternary-and-loop-cursor",
+      "tree": "cases/a-let-is-reassigned-only-inside-a-loop-that-carries-its-value-or/ternary-and-loop-cursor",
+      "why": "One value is chosen by a conditional expression, and a `let` cursor advances through a `while` loop."
+    }
+  ],
+  "clause": "a-let-is-reassigned-only-inside-a-loop-that-carries-its-value-or",
+  "schema": "tenet.cases/1"
+}

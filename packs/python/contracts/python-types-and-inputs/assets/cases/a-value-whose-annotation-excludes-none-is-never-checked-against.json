@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "trusts-the-annotation",
+      "tree": "cases/a-value-whose-annotation-excludes-none-is-never-checked-against/trusts-the-annotation",
+      "why": "The required parameter is used directly, and the optional one is checked for None."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "none-check-on-str",
+      "tree": "cases/a-value-whose-annotation-excludes-none-is-never-checked-against/none-check-on-str",
+      "why": "The parameter is annotated str but is compared with None."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "none-fallback-on-int",
+      "tree": "cases/a-value-whose-annotation-excludes-none-is-never-checked-against/none-fallback-on-int",
+      "why": "The int field is given a fallback that only applies to None."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "assert-not-none",
+      "tree": "cases/a-value-whose-annotation-excludes-none-is-never-checked-against/assert-not-none",
+      "why": "The annotation excludes None, yet an assert checks the value against None."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "match-on-optional",
+      "tree": "cases/a-value-whose-annotation-excludes-none-is-never-checked-against/match-on-optional",
+      "why": "The same greeting checks only the optional title, written with match, and trusts name."
+    }
+  ],
+  "clause": "a-value-whose-annotation-excludes-none-is-never-checked-against",
+  "schema": "tenet.cases/1"
+}

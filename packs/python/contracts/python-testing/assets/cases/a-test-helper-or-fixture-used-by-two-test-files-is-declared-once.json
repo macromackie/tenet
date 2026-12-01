@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shared-fixture",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/shared-fixture",
+      "why": "Both test files use one fixture from the package's `tests/support` folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copied-helper",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/copied-helper",
+      "why": "Each test file declares its own copy of `make_user`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "test-imports-test",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/test-imports-test",
+      "why": "One test file imports the helper from the other test file instead of from the support folder."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "support-package",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/support-package",
+      "why": "The same single helper, kept in the support package's `__init__.py` and reached through the package name."
+    }
+  ],
+  "clause": "a-test-helper-or-fixture-used-by-two-test-files-is-declared-once",
+  "schema": "tenet.cases/1"
+}

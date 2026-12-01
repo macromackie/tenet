@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "operation-and-quoted-input",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/operation-and-quoted-input",
+      "why": "Each message names the operation and prints its input with `{:?}`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "display-placeholder",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/display-placeholder",
+      "why": "The input is interpolated with `{}`, so an empty or odd value is not visible."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-operation-no-input",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/no-operation-no-input",
+      "why": "The message says only that something failed, with no operation and no input."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "derived-messages",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/derived-messages",
+      "why": "The same facts are given by derived messages with positional and named `{:?}` placeholders."
+    }
+  ],
+  "clause": "an-error-message-names-the-failed-operation-and-its-input-and",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-statement",
+      "tree": "cases/each-module-specifier-is-imported-in-exactly-one-statement/one-statement",
+      "why": "Each module is imported once, with a type and a value in one statement."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "split-statements",
+      "tree": "cases/each-module-specifier-is-imported-in-exactly-one-statement/split-statements",
+      "why": "`./price.ts` is imported in two statements."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-and-value-split",
+      "tree": "cases/each-module-specifier-is-imported-in-exactly-one-statement/type-and-value-split",
+      "why": "A type import and a value import name the same module."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "similar-specifiers",
+      "tree": "cases/each-module-specifier-is-imported-in-exactly-one-statement/similar-specifiers",
+      "why": "`./price.ts` and `./prices.ts` are different modules, and a re-export does not import."
+    }
+  ],
+  "clause": "each-module-specifier-is-imported-in-exactly-one-statement",
+  "schema": "tenet.cases/1"
+}

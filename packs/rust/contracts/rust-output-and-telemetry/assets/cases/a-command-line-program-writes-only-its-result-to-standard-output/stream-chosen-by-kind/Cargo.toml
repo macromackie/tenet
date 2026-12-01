@@ -1,0 +1,4 @@
+[package]
+name = "stream_chosen_by_kind"
+version = "0.1.0"
+edition = "2024"

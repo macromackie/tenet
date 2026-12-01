@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "waits-for-event",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-time-sleep-or/waits-for-event",
+      "why": "The test waits on the worker's event, with a timeout."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "time-sleep",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-time-sleep-or/time-sleep",
+      "why": "The test sleeps and hopes the worker has finished."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imported-asyncio-sleep",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-time-sleep-or/imported-asyncio-sleep",
+      "why": "An async test yields with `sleep` imported from asyncio under another name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "injected-clock",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-time-sleep-or/injected-clock",
+      "why": "The same wait through an awaited event, while production code may sleep and the test reads a fake clock's `sleep` attribute without calling a real one."
+    }
+  ],
+  "clause": "a-test-never-synchronizes-with-a-sleep-such-as-time-sleep-or",
+  "schema": "tenet.cases/1"
+}

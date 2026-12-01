@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "predicate-names",
+      "tree": "cases/a-boolean-field-binding-or-parameter-starts-with-a-predicate-or/predicate-names",
+      "why": "The boolean field, parameter and binding start with `is_`, `include_`, `can_` and `has_`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-field",
+      "tree": "cases/a-boolean-field-binding-or-parameter-starts-with-a-predicate-or/bare-field",
+      "why": "The boolean field is called `verbose`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-parameter",
+      "tree": "cases/a-boolean-field-binding-or-parameter-starts-with-a-predicate-or/bare-parameter",
+      "why": "The boolean parameter is called `retry`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-bindings",
+      "tree": "cases/a-boolean-field-binding-or-parameter-starts-with-a-predicate-or/bare-bindings",
+      "why": "A binding set to a boolean literal and a binding typed `bool` both lack a prefix."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-prefixes-and-types",
+      "tree": "cases/a-boolean-field-binding-or-parameter-starts-with-a-predicate-or/other-prefixes-and-types",
+      "why": "The same flags with other option prefixes, a SCREAMING constant, a closure parameter, and near misses that are no `bool` or sit in text."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "discarded-insert-result",
+      "tree": "cases/a-boolean-field-binding-or-parameter-starts-with-a-predicate-or/discarded-insert-result",
+      "why": "The result of `insert` is bound to `_added`, a value that is never read."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "read-insert-result",
+      "tree": "cases/a-boolean-field-binding-or-parameter-starts-with-a-predicate-or/read-insert-result",
+      "why": "The result of `insert` is bound to `added` and read, so its name must ask a question."
+    }
+  ],
+  "clause": "a-boolean-field-binding-or-parameter-starts-with-a-predicate-or",
+  "schema": "tenet.cases/1"
+}

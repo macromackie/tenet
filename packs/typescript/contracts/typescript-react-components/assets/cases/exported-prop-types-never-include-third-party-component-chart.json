@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "own-types",
+      "tree": "cases/exported-prop-types-never-include-third-party-component-chart/own-types",
+      "why": "The exported props use types the module defines itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "animation-props-extended",
+      "tree": "cases/exported-prop-types-never-include-third-party-component-chart/animation-props-extended",
+      "why": "The exported props extend the animation library's `HTMLMotionProps`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "chart-library-data",
+      "tree": "cases/exported-prop-types-never-include-third-party-component-chart/chart-library-data",
+      "why": "The exported props take the chart library's `ChartData` type."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "library-type-kept-inside",
+      "tree": "cases/exported-prop-types-never-include-third-party-component-chart/library-type-kept-inside",
+      "why": "The library type is used inside the component, and the exported props do not mention it."
+    }
+  ],
+  "clause": "exported-prop-types-never-include-third-party-component-chart",
+  "schema": "tenet.cases/1"
+}

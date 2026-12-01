@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "explicit-conditions",
+      "tree": "cases/a-condition-tests-a-boolean-or-a-nullable-object-and-strings/explicit-conditions",
+      "why": "A boolean and a nullable object are tested directly, and the string, number and optional boolean are compared."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "string-truth",
+      "tree": "cases/a-condition-tests-a-boolean-or-a-nullable-object-and-strings/string-truth",
+      "why": "A string is tested as a truth value in an `if`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "number-truth",
+      "tree": "cases/a-condition-tests-a-boolean-or-a-nullable-object-and-strings/number-truth",
+      "why": "A number is tested as a truth value in a `while` and in a negation."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "optional-boolean-truth",
+      "tree": "cases/a-condition-tests-a-boolean-or-a-nullable-object-and-strings/optional-boolean-truth",
+      "why": "An optional boolean is tested as a truth value."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "comparisons-in-other-forms",
+      "tree": "cases/a-condition-tests-a-boolean-or-a-nullable-object-and-strings/comparisons-in-other-forms",
+      "why": "The same tests are written with comparisons, a ternary and an `&&` chain."
+    }
+  ],
+  "clause": "a-condition-tests-a-boolean-or-a-nullable-object-and-strings",
+  "schema": "tenet.cases/1"
+}

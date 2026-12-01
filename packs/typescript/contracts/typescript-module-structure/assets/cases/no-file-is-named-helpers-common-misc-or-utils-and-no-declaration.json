@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-for-what-they-hold",
+      "tree": "cases/no-file-is-named-helpers-common-misc-or-utils-and-no-declaration/named-for-what-they-hold",
+      "why": "The file, the class and the function are named for what they hold."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "utils-file",
+      "tree": "cases/no-file-is-named-helpers-common-misc-or-utils-and-no-declaration/utils-file",
+      "why": "The file is named `utils`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "generic-declarations",
+      "tree": "cases/no-file-is-named-helpers-common-misc-or-utils-and-no-declaration/generic-declarations",
+      "why": "A class, a type and a module-level constant are each named with one generic word."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "generic-word-inside-longer-name",
+      "tree": "cases/no-file-is-named-helpers-common-misc-or-utils-and-no-declaration/generic-word-inside-longer-name",
+      "why": "Generic words appear only inside longer names, as property names and in a file name that has more words."
+    }
+  ],
+  "clause": "no-file-is-named-helpers-common-misc-or-utils-and-no-declaration",
+  "schema": "tenet.cases/1"
+}

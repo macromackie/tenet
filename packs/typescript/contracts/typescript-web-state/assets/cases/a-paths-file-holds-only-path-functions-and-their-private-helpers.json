@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "namespace-reexport",
+      "tree": "cases/a-paths-file-holds-only-path-functions-and-their-private-helpers/namespace-reexport",
+      "why": "The paths file holds path functions and the entry point re-exports it as one namespace."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "paths-file-also-fetches",
+      "tree": "cases/a-paths-file-holds-only-path-functions-and-their-private-helpers/paths-file-also-fetches",
+      "why": "The paths file also holds a function that performs the request."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "named-reexports",
+      "tree": "cases/a-paths-file-holds-only-path-functions-and-their-private-helpers/named-reexports",
+      "why": "The entry point re-exports each path function by name, so callers import them one by one."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "private-helpers-and-alias-namespace",
+      "tree": "cases/a-paths-file-holds-only-path-functions-and-their-private-helpers/private-helpers-and-alias-namespace",
+      "why": "The paths file keeps private helpers beside its path functions, and the entry point exports the module as one namespace through an alias."
+    }
+  ],
+  "clause": "a-paths-file-holds-only-path-functions-and-their-private-helpers",
+  "schema": "tenet.cases/1"
+}

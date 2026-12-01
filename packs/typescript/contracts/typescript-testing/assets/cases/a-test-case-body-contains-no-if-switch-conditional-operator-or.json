@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "flat-cases",
+      "tree": "cases/a-test-case-body-contains-no-if-switch-conditional-operator-or/flat-cases",
+      "why": "Each case runs straight through and asserts one outcome."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "if-and-conditional",
+      "tree": "cases/a-test-case-body-contains-no-if-switch-conditional-operator-or/if-and-conditional",
+      "why": "One case branches with `if` and another picks its expected value with a conditional operator."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "logical-operators",
+      "tree": "cases/a-test-case-body-contains-no-if-switch-conditional-operator-or/logical-operators",
+      "why": "The case reads its input with `||` and `??` and asserts with `&&`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "branches-outside-cases",
+      "tree": "cases/a-test-case-body-contains-no-if-switch-conditional-operator-or/branches-outside-cases",
+      "why": "The branches sit in a table and a helper outside the case bodies, and the cases hold only strings and optional chaining that look like branches."
+    }
+  ],
+  "clause": "a-test-case-body-contains-no-if-switch-conditional-operator-or",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,88 @@
+{
+  "model": "google/gemini-3.8-flash",
+  "turns": [
+    {
+      "calls": [
+        {
+          "arguments": {
+            "path": "src/clamp.mjs"
+          },
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "glob": "**"
+          },
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "path": "package.json"
+          },
+          "tool": "read"
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "arguments": {
+            "cases": [
+              {
+                "why": "The existing implementation never returns a number below low when low is at most high.",
+                "kind": "good",
+                "name": "as-is",
+                "edits": []
+              },
+              {
+                "edits": [
+                  {
+                    "replace": "  return Math.min(high, value);",
+                    "path": "src/clamp.mjs",
+                    "find": "  return Math.min(high, Math.max(low, value));"
+                  }
+                ],
+                "kind": "bug",
+                "name": "omit-lower-bound",
+                "why": "Omitting the lower bound clamp allows values below low to be returned directly."
+              },
+              {
+                "why": "Using Math.min instead of Math.max allows numbers below low to pass through unclamped.",
+                "edits": [
+                  {
+                    "path": "src/clamp.mjs",
+                    "find": "  return Math.min(high, Math.max(low, value));",
+                    "replace": "  return Math.min(high, Math.min(low, value));"
+                  }
+                ],
+                "kind": "bug",
+                "name": "min-instead-of-max"
+              },
+              {
+                "edits": [
+                  {
+                    "find": "  return Math.min(high, Math.max(low, value));",
+                    "path": "src/clamp.mjs",
+                    "replace": "  const lowerBounded = value < low ? low : value;\n  return lowerBounded > high ? high : lowerBounded;"
+                  }
+                ],
+                "why": "Branching with ternary comparisons computes the identical range bounds and never returns a number below low.",
+                "name": "ternary-branches",
+                "kind": "rewrite"
+              }
+            ]
+          },
+          "tool": "submit_cases"
+        }
+      ]
+    }
+  ]
+}

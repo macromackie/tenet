@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sniffed-from-bytes",
+      "tree": "cases/code-sets-the-served-content-type-from-the-stored-bytes-or-a/sniffed-from-bytes",
+      "why": "The media type is detected from the stored bytes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-from-filename",
+      "tree": "cases/code-sets-the-served-content-type-from-the-stored-bytes-or-a/type-from-filename",
+      "why": "The media type is guessed from the file name chosen by the uploader."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "declared-type-stored",
+      "tree": "cases/code-sets-the-served-content-type-from-the-stored-bytes-or-a/declared-type-stored",
+      "why": "The type the client declared at upload time is stored and served back."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "signature-table-or-binary",
+      "tree": "cases/code-sets-the-served-content-type-from-the-stored-bytes-or-a/signature-table-or-binary",
+      "why": "The type comes from a table of byte signatures, and any other file is served as generic binary whatever its name."
+    }
+  ],
+  "clause": "code-sets-the-served-content-type-from-the-stored-bytes-or-a",
+  "schema": "tenet.cases/1"
+}

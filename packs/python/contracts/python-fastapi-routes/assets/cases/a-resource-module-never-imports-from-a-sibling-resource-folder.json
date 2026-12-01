@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shared-module",
+      "tree": "cases/a-resource-module-never-imports-from-a-sibling-resource-folder/shared-module",
+      "why": "Orders import the page model from a shared module, and items are untouched by orders."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imports-sibling-schemas",
+      "tree": "cases/a-resource-module-never-imports-from-a-sibling-resource-folder/imports-sibling-schemas",
+      "why": "The orders schemas import `ItemOut` from the items resource folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "imports-router-dependency",
+      "tree": "cases/a-resource-module-never-imports-from-a-sibling-resource-folder/imports-router-dependency",
+      "why": "The orders router takes the `CurrentUser` dependency from the users router module."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "own-folder-and-shared",
+      "tree": "cases/a-resource-module-never-imports-from-a-sibling-resource-folder/own-folder-and-shared",
+      "why": "Orders import only from their own folder, by relative and absolute path, and from a shared module; items exist but are not imported."
+    }
+  ],
+  "clause": "a-resource-module-never-imports-from-a-sibling-resource-folder",
+  "schema": "tenet.cases/1"
+}

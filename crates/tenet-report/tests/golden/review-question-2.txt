@@ -1,0 +1,7 @@
+2 of 3   asked by the lead
+
+  Should a refund of a disputed charge wait for the dispute to close?
+
+  [y] intended: update the clause
+  [n] not intended: restore the old behavior
+  [s] skip

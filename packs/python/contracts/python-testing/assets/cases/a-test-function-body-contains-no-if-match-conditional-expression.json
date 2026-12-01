@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "straight-line",
+      "tree": "cases/a-test-function-body-contains-no-if-match-conditional-expression/straight-line",
+      "why": "Each test arranges, acts and asserts in a straight line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "branch-in-test",
+      "tree": "cases/a-test-function-body-contains-no-if-match-conditional-expression/branch-in-test",
+      "why": "The test branches on its input, so each run checks only one side."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "and-in-assert",
+      "tree": "cases/a-test-function-body-contains-no-if-match-conditional-expression/and-in-assert",
+      "why": "One assertion joins two facts with `and`, so a failure does not say which one broke."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "parametrized",
+      "tree": "cases/a-test-function-body-contains-no-if-match-conditional-expression/parametrized",
+      "why": "The same two cases as one parametrized test; the branches live in production code and in a non-test helper of the test module."
+    }
+  ],
+  "clause": "a-test-function-body-contains-no-if-match-conditional-expression",
+  "schema": "tenet.cases/1"
+}

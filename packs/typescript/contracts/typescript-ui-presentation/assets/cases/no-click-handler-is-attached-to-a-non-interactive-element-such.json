@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "button-and-keyboard-div",
+      "tree": "cases/no-click-handler-is-attached-to-a-non-interactive-element-such/button-and-keyboard-div",
+      "why": "A `button` handles the click, and a clickable `div` has a `role` and a key handler."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "div-click-only",
+      "tree": "cases/no-click-handler-is-attached-to-a-non-interactive-element-such/div-click-only",
+      "why": "A `div` has `onClick` and nothing else, so a keyboard cannot reach it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "span-role-without-key-handler",
+      "tree": "cases/no-click-handler-is-attached-to-a-non-interactive-element-such/span-role-without-key-handler",
+      "why": "A `span` has a `role` and `onClick` but no key handler."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "interactive-and-custom-elements",
+      "tree": "cases/no-click-handler-is-attached-to-a-non-interactive-element-such/interactive-and-custom-elements",
+      "why": "Interactive elements and components take `onClick`, and the multi-line `li` has a `role` and `onKeyUp`."
+    }
+  ],
+  "clause": "no-click-handler-is-attached-to-a-non-interactive-element-such",
+  "schema": "tenet.cases/1"
+}

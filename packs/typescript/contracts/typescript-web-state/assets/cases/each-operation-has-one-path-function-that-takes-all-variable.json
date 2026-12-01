@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-fields",
+      "tree": "cases/each-operation-has-one-path-function-that-takes-all-variable/named-fields",
+      "why": "Each operation has one function that takes a single object of named fields and returns the whole path with its query."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "positional-arguments",
+      "tree": "cases/each-operation-has-one-path-function-that-takes-all-variable/positional-arguments",
+      "why": "The path function takes three positional strings that a caller can swap by mistake."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "caller-appends-query",
+      "tree": "cases/each-operation-has-one-path-function-that-takes-all-variable/caller-appends-query",
+      "why": "The path function returns only the base, and the caller appends the query itself."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arrow-function-with-optional-fields",
+      "tree": "cases/each-operation-has-one-path-function-that-takes-all-variable/arrow-function-with-optional-fields",
+      "why": "One arrow function takes one object, with optional fields, and returns the whole path and query."
+    }
+  ],
+  "clause": "each-operation-has-one-path-function-that-takes-all-variable",
+  "schema": "tenet.cases/1"
+}

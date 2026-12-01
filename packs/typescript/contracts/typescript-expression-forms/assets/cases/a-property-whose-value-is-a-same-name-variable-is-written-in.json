@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shorthand",
+      "tree": "cases/a-property-whose-value-is-a-same-name-variable-is-written-in/shorthand",
+      "why": "The property is written in shorthand."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "same-name-pair",
+      "tree": "cases/a-property-whose-value-is-a-same-name-variable-is-written-in/same-name-pair",
+      "why": "The property `invoice` is given the variable `invoice` in full."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pair-among-others",
+      "tree": "cases/a-property-whose-value-is-a-same-name-variable-is-written-in/pair-among-others",
+      "why": "One property of a returned object repeats its own name as the value."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "renames-and-expressions",
+      "tree": "cases/a-property-whose-value-is-a-same-name-variable-is-written-in/renames-and-expressions",
+      "why": "Renamed values, a member, a call and an assertion are not a same-name variable."
+    }
+  ],
+  "clause": "a-property-whose-value-is-a-same-name-variable-is-written-in",
+  "schema": "tenet.cases/1"
+}

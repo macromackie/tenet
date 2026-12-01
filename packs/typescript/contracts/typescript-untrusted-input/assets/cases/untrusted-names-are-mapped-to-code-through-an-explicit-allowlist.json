@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "allowlist-and-placeholders",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/allowlist-and-placeholders",
+      "why": "A report name is checked against a fixed table and the user name is a query parameter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "import-by-request-name",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/import-by-request-name",
+      "why": "The module to load is built from a name taken from the request."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "concatenated-query",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/concatenated-query",
+      "why": "The user name is pasted into the query text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "method-by-request-name",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/method-by-request-name",
+      "why": "A method of the service is called by a name that the request supplies."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "loader-map-and-tagged-query",
+      "tree": "cases/untrusted-names-are-mapped-to-code-through-an-explicit-allowlist/loader-map-and-tagged-query",
+      "why": "The loader comes from a table of fixed specifiers, and a tagged template turns each value into a parameter."
+    }
+  ],
+  "clause": "untrusted-names-are-mapped-to-code-through-an-explicit-allowlist",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "escaped-text-generated-key",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/escaped-text-generated-key",
+      "why": "The comment is escaped by `html_escape`, and the storage key is a random UUID."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "text-in-html-format",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/text-in-html-format",
+      "why": "The comment text is put into an HTML string as written."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "filename-as-path",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/filename-as-path",
+      "why": "The file is written at the folder joined with the filename the user sent."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "markdown-html-passthrough",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/markdown-html-passthrough",
+      "why": "The Markdown of the comment is converted by the parser as it is, so raw HTML in it reaches the page."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "maud-and-uuid-key",
+      "tree": "cases/code-never-renders-user-text-or-markdown-as-raw-html-and-never/maud-and-uuid-key",
+      "why": "A `maud` template escapes the text, Markdown HTML events are turned into text, and the key is a random id with the filename kept only as data."
+    }
+  ],
+  "clause": "code-never-renders-user-text-or-markdown-as-raw-html-and-never",
+  "schema": "tenet.cases/1"
+}

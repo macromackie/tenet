@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "uses-the-dependencies",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/uses-the-dependencies",
+      "why": "JSON is read with `serde_json`, the address with `url`, and the token with `base64`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-split-json",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/hand-split-json",
+      "why": "`read_port` finds `\"port\":` in the text of a JSON document by hand, with `serde_json` declared and used one function below."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-written-base64",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/hand-written-base64",
+      "why": "`decode_token` decodes base64 by hand while `base64` is a dependency."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "value-pointer-and-own-format",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/value-pointer-and-own-format",
+      "why": "The port is read through `serde_json::Value`; the `key;value` header is the gateway's own format, which no dependency parses."
+    }
+  ],
+  "clause": "code-never-hand-writes-parsing-validation-or-a-provider",
+  "schema": "tenet.cases/1"
+}

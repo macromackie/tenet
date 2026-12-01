@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "handled-by-tag",
+      "tree": "cases/in-a-file-that-imports-effect-a-failure-is-never-discarded-with/handled-by-tag",
+      "why": "The one expected error is handled by its tag, and the rest still fail."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ignore",
+      "tree": "cases/in-a-file-that-imports-effect-a-failure-is-never-discarded-with/ignore",
+      "why": "A failure is dropped with `Effect.ignore`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "or-else-succeed",
+      "tree": "cases/in-a-file-that-imports-effect-a-failure-is-never-discarded-with/or-else-succeed",
+      "why": "A failure becomes a default with `Effect.orElseSucceed`, and another is made an `Option` with `Effect.option`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "similar-names",
+      "tree": "cases/in-a-file-that-imports-effect-a-failure-is-never-discarded-with/similar-names",
+      "why": "`Effect.orElseFail`, `Effect.orElse` and `Option.getOrElse` still carry the failure in the type."
+    }
+  ],
+  "clause": "in-a-file-that-imports-effect-a-failure-is-never-discarded-with",
+  "schema": "tenet.cases/1"
+}

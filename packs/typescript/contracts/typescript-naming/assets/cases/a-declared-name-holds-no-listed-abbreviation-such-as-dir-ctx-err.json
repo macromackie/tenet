@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "spelled-out-names",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/spelled-out-names",
+      "why": "Every declared name spells its words."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "config-abbreviation",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/config-abbreviation",
+      "why": "`cfg` abbreviates `config`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "error-and-message-abbreviations",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/error-and-message-abbreviations",
+      "why": "The catch binding `err` and the parameter `msg` abbreviate their words."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-that-contain-letters",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/words-that-contain-letters",
+      "why": "`directory`, `strict` and `resolveRequest` hold no abbreviation as a whole word, and `response.req` is not declared here."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "shorthand-of-a-dependency-field",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/shorthand-of-a-dependency-field",
+      "why": "A shorthand binding keeps the name `args` of a field that a dependency's type declares."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-field",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-field",
+      "why": "A type declares the field `dir`, which abbreviates `directory`."
+    }
+  ],
+  "clause": "a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err",
+  "schema": "tenet.cases/1"
+}

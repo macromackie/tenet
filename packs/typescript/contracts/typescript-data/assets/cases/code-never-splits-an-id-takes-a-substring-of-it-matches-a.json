@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "fields-not-parsing",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/fields-not-parsing",
+      "why": "The tenant is a field of the record, and ids are only compared and looked up."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "split-the-id",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/split-the-id",
+      "why": "The tenant is recovered by splitting the invoice id at `-`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "prefix-and-pattern",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/prefix-and-pattern",
+      "why": "The kind of a record is read from the prefix of its id, and a number is pulled out with a pattern."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "string-work-on-other-values",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/string-work-on-other-values",
+      "why": "String operations work on names and paths, and ids are only compared and collected."
+    }
+  ],
+  "clause": "code-never-splits-an-id-takes-a-substring-of-it-matches-a",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "early-returns",
+      "tree": "cases/control-flow-nests-at-most-four-blocks-deep-inside-a-function/early-returns",
+      "why": "Guards return early and the loop body is shallow."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "five-levels",
+      "tree": "cases/control-flow-nests-at-most-four-blocks-deep-inside-a-function/five-levels",
+      "why": "An if sits inside a try inside two loops inside an if."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "five-levels-in-a-method",
+      "tree": "cases/control-flow-nests-at-most-four-blocks-deep-inside-a-function/five-levels-in-a-method",
+      "why": "An if inside a while inside a switch, an if and a loop nests five control blocks inside a method."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "nested-callback-and-objects",
+      "tree": "cases/control-flow-nests-at-most-four-blocks-deep-inside-a-function/nested-callback-and-objects",
+      "why": "Deep braces come from object literals and a callback, which start their own count."
+    }
+  ],
+  "clause": "control-flow-nests-at-most-four-blocks-deep-inside-a-function",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "six-deep",
+      "tree": "cases/markup-written-in-code-nests-at-most-6-elements-deep/six-deep",
+      "why": "The deepest element sits six elements deep."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "seven-deep",
+      "tree": "cases/markup-written-in-code-nests-at-most-6-elements-deep/seven-deep",
+      "why": "A `span` inside the `strong` sits seven elements deep."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "seven-deep-through-a-map",
+      "tree": "cases/markup-written-in-code-nests-at-most-6-elements-deep/seven-deep-through-a-map",
+      "why": "The list items rendered inside `{...}` sit seven elements deep."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-inner-component-and-fragments",
+      "tree": "cases/markup-written-in-code-nests-at-most-6-elements-deep/named-inner-component-and-fragments",
+      "why": "The inner markup is its own component, and fragments do not count as elements."
+    }
+  ],
+  "clause": "markup-written-in-code-nests-at-most-6-elements-deep",
+  "schema": "tenet.cases/1"
+}

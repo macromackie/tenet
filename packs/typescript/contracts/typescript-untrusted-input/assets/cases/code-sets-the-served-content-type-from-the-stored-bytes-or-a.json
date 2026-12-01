@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sniffed-type",
+      "tree": "cases/code-sets-the-served-content-type-from-the-stored-bytes-or-a/sniffed-type",
+      "why": "The served type comes from the first bytes of the file, with a generic binary type as the fallback."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-from-extension",
+      "tree": "cases/code-sets-the-served-content-type-from-the-stored-bytes-or-a/type-from-extension",
+      "why": "The served type is looked up from the extension of the uploaded file name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "declared-type-stored",
+      "tree": "cases/code-sets-the-served-content-type-from-the-stored-bytes-or-a/declared-type-stored",
+      "why": "The type that the uploader declared is saved with the file and served back."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "extension-only-names-the-download",
+      "tree": "cases/code-sets-the-served-content-type-from-the-stored-bytes-or-a/extension-only-names-the-download",
+      "why": "The extension only names the download, and the served type comes from the sniffed kind or a generic binary type."
+    }
+  ],
+  "clause": "code-sets-the-served-content-type-from-the-stored-bytes-or-a",
+  "schema": "tenet.cases/1"
+}

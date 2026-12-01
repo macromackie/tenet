@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "running-and-current-attempt",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/running-and-current-attempt",
+      "why": "The completion update matches the job's current attempt and only a running job."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "any-attempt-completes",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/any-attempt-completes",
+      "why": "The verdict of any attempt completes the job, so a late result from attempt 1 finishes attempt 2."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "overwrites-terminal-status",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/overwrites-terminal-status",
+      "why": "The attempt is checked but nothing stops the update from overwriting a cancelled or finished job."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "locked-row-check",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/locked-row-check",
+      "why": "The row is locked, then attempt and status are checked in code before the update."
+    }
+  ],
+  "clause": "terminal-job-statuses-are-final-and-a-job-completes-only-on-the",
+  "schema": "tenet.cases/1"
+}

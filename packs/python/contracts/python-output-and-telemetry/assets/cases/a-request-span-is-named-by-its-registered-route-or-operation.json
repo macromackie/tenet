@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "route-template",
+      "tree": "cases/a-request-span-is-named-by-its-registered-route-or-operation/route-template",
+      "why": "The span name is the method and the registered route template."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-path",
+      "tree": "cases/a-request-span-is-named-by-its-registered-route-or-operation/raw-path",
+      "why": "The span is named by the path of the request, which holds ids such as /users/42."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "full-url",
+      "tree": "cases/a-request-span-is-named-by-its-registered-route-or-operation/full-url",
+      "why": "The span is named by the whole URL, query string included."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "operation-names",
+      "tree": "cases/a-request-span-is-named-by-its-registered-route-or-operation/operation-names",
+      "why": "Each handler names its span by a fixed operation template, and no URL is used."
+    }
+  ],
+  "clause": "a-request-span-is-named-by-its-registered-route-or-operation",
+  "schema": "tenet.cases/1"
+}

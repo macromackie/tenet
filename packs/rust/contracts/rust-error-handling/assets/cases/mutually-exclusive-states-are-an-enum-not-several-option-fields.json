@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "state-enum",
+      "tree": "cases/mutually-exclusive-states-are-an-enum-not-several-option-fields/state-enum",
+      "why": "An import is pending, done with a count, or failed with an error, and nothing else."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "options-and-flag",
+      "tree": "cases/mutually-exclusive-states-are-an-enum-not-several-option-fields/options-and-flag",
+      "why": "Two `Option` fields and a flag allow an import that is both done and failed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-flags",
+      "tree": "cases/mutually-exclusive-states-are-an-enum-not-several-option-fields/two-flags",
+      "why": "Two flags that must never both be true stand for three states."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "enum-with-tuple-variants",
+      "tree": "cases/mutually-exclusive-states-are-an-enum-not-several-option-fields/enum-with-tuple-variants",
+      "why": "The same three states as tuple variants; independent options that may hold together are fields."
+    }
+  ],
+  "clause": "mutually-exclusive-states-are-an-enum-not-several-option-fields",
+  "schema": "tenet.cases/1"
+}

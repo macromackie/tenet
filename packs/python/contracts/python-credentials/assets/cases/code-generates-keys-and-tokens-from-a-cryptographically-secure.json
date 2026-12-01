@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "secrets-module",
+      "tree": "cases/code-generates-keys-and-tokens-from-a-cryptographically-secure/secrets-module",
+      "why": "The token comes from `secrets.token_urlsafe`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "random-choices",
+      "tree": "cases/code-generates-keys-and-tokens-from-a-cryptographically-secure/random-choices",
+      "why": "The token is built from `random.choices`, which is predictable."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "time-seeded-hash",
+      "tree": "cases/code-generates-keys-and-tokens-from-a-cryptographically-secure/time-seeded-hash",
+      "why": "The token is a hash of the clock, which anyone can guess."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "urandom-with-jitter",
+      "tree": "cases/code-generates-keys-and-tokens-from-a-cryptographically-secure/urandom-with-jitter",
+      "why": "The token comes from `os.urandom`, and `random` only spreads retry delays, which is no credential."
+    }
+  ],
+  "clause": "code-generates-keys-and-tokens-from-a-cryptographically-secure",
+  "schema": "tenet.cases/1"
+}

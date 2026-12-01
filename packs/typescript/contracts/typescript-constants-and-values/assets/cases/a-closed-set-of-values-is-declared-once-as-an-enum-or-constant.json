@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "compare-by-member",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-or-constant/compare-by-member",
+      "why": "Tones are declared once and compared by member."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "repeated-literal",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-or-constant/repeated-literal",
+      "why": "The same tone strings are repeated in a type and in two comparisons."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "switch-on-members",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-or-constant/switch-on-members",
+      "why": "A switch compares against each member instead of a literal."
+    }
+  ],
+  "clause": "a-closed-set-of-values-is-declared-once-as-an-enum-or-constant",
+  "schema": "tenet.cases/1"
+}

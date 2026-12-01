@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "twenty-files",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/twenty-files",
+      "why": "One folder holds exactly twenty `.ts` files."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "twenty-one-files",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/twenty-one-files",
+      "why": "One folder holds twenty-one `.ts` files."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "five-levels-deep",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/five-levels-deep",
+      "why": "A file sits five folders below the source root."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "two-extensions-and-four-levels",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/two-extensions-and-four-levels",
+      "why": "A folder holds twenty `.ts` and twenty `.tsx` files, and another file sits exactly four folders deep."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "package-roots",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/package-roots",
+      "why": "Files sit three folders below their package and below its `test` folder, though five and six below the project root."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "deep-in-package",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/deep-in-package",
+      "why": "A file sits five folders below the package folder, which has no `src` folder."
+    }
+  ],
+  "clause": "a-source-folder-holds-at-most-20-files-of-one-extension-directly",
+  "schema": "tenet.cases/1"
+}

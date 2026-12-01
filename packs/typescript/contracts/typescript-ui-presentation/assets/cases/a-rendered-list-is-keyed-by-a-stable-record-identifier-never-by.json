@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "key-by-id",
+      "tree": "cases/a-rendered-list-is-keyed-by-a-stable-record-identifier-never-by/key-by-id",
+      "why": "Each row is keyed by the order id."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "key-is-index",
+      "tree": "cases/a-rendered-list-is-keyed-by-a-stable-record-identifier-never-by/key-is-index",
+      "why": "The row key is the `map` index."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "key-is-index-in-template",
+      "tree": "cases/a-rendered-list-is-keyed-by-a-stable-record-identifier-never-by/key-is-index-in-template",
+      "why": "The row key is a template that holds only the index."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "index-shown-not-keyed",
+      "tree": "cases/a-rendered-list-is-keyed-by-a-stable-record-identifier-never-by/index-shown-not-keyed",
+      "why": "The index only numbers the rows, and every key is the record id."
+    }
+  ],
+  "clause": "a-rendered-list-is-keyed-by-a-stable-record-identifier-never-by",
+  "schema": "tenet.cases/1"
+}

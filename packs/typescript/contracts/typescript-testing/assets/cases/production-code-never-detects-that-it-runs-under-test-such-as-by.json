@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "injected-client",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-such-as-by/injected-client",
+      "why": "The module takes its client as an argument and never asks what runs it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "node-env-test",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-such-as-by/node-env-test",
+      "why": "The module returns a stub when `NODE_ENV` is `test`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "runner-variables",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-such-as-by/runner-variables",
+      "why": "The module reads the Jest worker id and asks whether `VITEST` is set to change its retry delay."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "config-and-comment-only",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-such-as-by/config-and-comment-only",
+      "why": "Production code reads an ordinary setting, the runner names appear in a comment and a string, and the test setup file may read them."
+    }
+  ],
+  "clause": "production-code-never-detects-that-it-runs-under-test-such-as-by",
+  "schema": "tenet.cases/1"
+}

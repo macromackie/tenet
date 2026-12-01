@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exact-identifier-set",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/exact-identifier-set",
+      "why": "The answer is accepted only when it answers exactly the requested identifiers, and otherwise rejected whole."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-filled-in",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/missing-filled-in",
+      "why": "Questions the model left out get a default answer, and the rest of the response is accepted."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "extra-identifiers-kept",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/extra-identifiers-kept",
+      "why": "Answers for identifiers that were never asked are kept next to the requested ones."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "list-of-answers-checked-whole",
+      "tree": "cases/a-response-to-several-questions-is-accepted-or-rejected-as-a/list-of-answers-checked-whole",
+      "why": "The answers are a list, and the count, the duplicates and each identifier are checked before any answer is used."
+    }
+  ],
+  "clause": "a-response-to-several-questions-is-accepted-or-rejected-as-a",
+  "schema": "tenet.cases/1"
+}

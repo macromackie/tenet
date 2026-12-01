@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "checked-lookup",
+      "tree": "cases/code-never-asserts-with-a-postfix-that-a-value-is-not-null-or/checked-lookup",
+      "why": "The missing price is checked and named."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "asserted-lookup",
+      "tree": "cases/code-never-asserts-with-a-postfix-that-a-value-is-not-null-or/asserted-lookup",
+      "why": "The lookup is asserted to exist."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "asserted-in-a-conditional",
+      "tree": "cases/code-never-asserts-with-a-postfix-that-a-value-is-not-null-or/asserted-in-a-conditional",
+      "why": "The assertion sits right before the colon of a conditional."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "negations",
+      "tree": "cases/code-never-asserts-with-a-postfix-that-a-value-is-not-null-or/negations",
+      "why": "Every ! here is a negation, an inequality or text."
+    }
+  ],
+  "clause": "code-never-asserts-with-a-postfix-that-a-value-is-not-null-or",
+  "schema": "tenet.cases/1"
+}

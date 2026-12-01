@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "narrow-try-named-constraint",
+      "tree": "cases/code-catches-an-integrity-error-only-around-the-write-that-can/narrow-try-named-constraint",
+      "why": "The try block holds only the flush, the named constraint maps to its error, and any other cause is re-raised."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "any-integrity-error-is-a-duplicate",
+      "tree": "cases/code-catches-an-integrity-error-only-around-the-write-that-can/any-integrity-error-is-a-duplicate",
+      "why": "Every integrity error is reported as a taken email, whatever constraint failed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "try-around-the-whole-function",
+      "tree": "cases/code-catches-an-integrity-error-only-around-the-write-that-can/try-around-the-whole-function",
+      "why": "The try block wraps the lookup, the hashing and the write, so an integrity error from any of them is read as the duplicate email."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "constraint-table",
+      "tree": "cases/code-catches-an-integrity-error-only-around-the-write-that-can/constraint-table",
+      "why": "A table maps constraint names to errors, and the handler re-raises any constraint the table does not name."
+    }
+  ],
+  "clause": "code-catches-an-integrity-error-only-around-the-write-that-can",
+  "schema": "tenet.cases/1"
+}

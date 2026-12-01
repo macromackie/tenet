@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "erasableSyntaxOnly": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "strict": true,
+    "verbatimModuleSyntax": true
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "background-export",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/background-export",
+      "why": "The operation runs once, and the span is exported later in the background with failures counted."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "rerun-on-failure",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/rerun-on-failure",
+      "why": "When tracing throws, the operation is run again."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "awaited-export-fails-request",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/awaited-export-fails-request",
+      "why": "The request waits for the export, and an export error becomes the request's error."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "tracing-error-becomes-500",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/tracing-error-becomes-500",
+      "why": "A failure in the tracer turns a good result into a server error."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "span-end-in-finally",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/span-end-in-finally",
+      "why": "The span is ended in `finally` and an exporter error is dropped in a callback, so the operation's result and error pass through."
+    }
+  ],
+  "clause": "a-tracing-or-export-failure-never-changes-an-operation-s-result",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "private-response",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/private-response",
+      "why": "The per-user response is marked `private, no-store`, and only the public catalog is cacheable."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-account-response",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/public-account-response",
+      "why": "The per-user orders are marked `public`, so a CDN serves them to other users."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "server-cache-by-path",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/server-cache-by-path",
+      "why": "A server-side cache keyed only by path stores the first user's orders for every later caller."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "cache-keyed-by-principal",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/cache-keyed-by-principal",
+      "why": "A server cache keyed by user and path keeps each entry to one principal, and the response stays `private`."
+    }
+  ],
+  "clause": "a-response-specific-to-one-principal-is-never-stored-in-a-cache",
+  "schema": "tenet.cases/1"
+}

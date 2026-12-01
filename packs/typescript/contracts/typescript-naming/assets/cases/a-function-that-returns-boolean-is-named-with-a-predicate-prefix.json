@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "predicate-functions",
+      "tree": "cases/a-function-that-returns-boolean-is-named-with-a-predicate-prefix/predicate-functions",
+      "why": "Each function that returns a boolean starts with `is` or `has`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "verb-named-predicate",
+      "tree": "cases/a-function-that-returns-boolean-is-named-with-a-predicate-prefix/verb-named-predicate",
+      "why": "`checkOverdue` returns a boolean but starts with a verb."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "option-named-arrow",
+      "tree": "cases/a-function-that-returns-boolean-is-named-with-a-predicate-prefix/option-named-arrow",
+      "why": "`allowRetry` returns a boolean but starts with an option prefix."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "method-getter-and-array",
+      "tree": "cases/a-function-that-returns-boolean-is-named-with-a-predicate-prefix/method-getter-and-array",
+      "why": "A predicate method, a getter and a function that returns an array of booleans."
+    }
+  ],
+  "clause": "a-function-that-returns-boolean-is-named-with-a-predicate-prefix",
+  "schema": "tenet.cases/1"
+}

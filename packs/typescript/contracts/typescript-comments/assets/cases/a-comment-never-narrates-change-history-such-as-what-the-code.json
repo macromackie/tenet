@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "states-current-behavior",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/states-current-behavior",
+      "why": "Each comment describes the code as it is."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "used-to-narration",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/used-to-narration",
+      "why": "A comment says what the code used to do before it was changed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "dated-narration",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/dated-narration",
+      "why": "A comment records when and why the code was changed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "time-words-about-behavior",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/time-words-about-behavior",
+      "why": "Comments mention dates, past events and old formats only as facts the code depends on now."
+    }
+  ],
+  "clause": "a-comment-never-narrates-change-history-such-as-what-the-code",
+  "schema": "tenet.cases/1"
+}

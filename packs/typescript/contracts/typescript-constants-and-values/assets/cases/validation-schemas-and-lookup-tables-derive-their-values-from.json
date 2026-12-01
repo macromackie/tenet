@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "values-from-declaration",
+      "tree": "cases/validation-schemas-and-lookup-tables-derive-their-values-from/values-from-declaration",
+      "why": "The list of allowed tones is built from the declaration."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "repeated-members",
+      "tree": "cases/validation-schemas-and-lookup-tables-derive-their-values-from/repeated-members",
+      "why": "The allowed list repeats each member, so a new tone is missed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "table-keyed-by-member",
+      "tree": "cases/validation-schemas-and-lookup-tables-derive-their-values-from/table-keyed-by-member",
+      "why": "A lookup table uses the members as its keys, so the compiler checks it covers each one."
+    }
+  ],
+  "clause": "validation-schemas-and-lookup-tables-derive-their-values-from",
+  "schema": "tenet.cases/1"
+}

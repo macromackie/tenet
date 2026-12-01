@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "label-from-binding",
+      "tree": "cases/a-key-binding-is-defined-once-and-every-displayed-shortcut-label/label-from-binding",
+      "why": "The key handler and the button label both read the one SAVE binding."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-typed-label",
+      "tree": "cases/a-key-binding-is-defined-once-and-every-displayed-shortcut-label/hand-typed-label",
+      "why": "The handler checks for the key itself and the button label types the shortcut by hand."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "help-list-duplicates-keymap",
+      "tree": "cases/a-key-binding-is-defined-once-and-every-displayed-shortcut-label/help-list-duplicates-keymap",
+      "why": "The help list repeats the keys that the keymap already defines, typed by hand."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "help-built-from-keymap",
+      "tree": "cases/a-key-binding-is-defined-once-and-every-displayed-shortcut-label/help-built-from-keymap",
+      "why": "The help list is built from the same keymap entries that the handler reads."
+    }
+  ],
+  "clause": "a-key-binding-is-defined-once-and-every-displayed-shortcut-label",
+  "schema": "tenet.cases/1"
+}

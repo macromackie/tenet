@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "explicit-conversions",
+      "tree": "cases/code-never-converts-a-value-with-an-operator-such-as-digits/explicit-conversions",
+      "why": "The text is converted by `Number` and the count by `String`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unary-plus",
+      "tree": "cases/code-never-converts-a-value-with-an-operator-such-as-digits/unary-plus",
+      "why": "The digits are converted with a unary `+`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "times-one",
+      "tree": "cases/code-never-converts-a-value-with-an-operator-such-as-digits/times-one",
+      "why": "The digits are converted by multiplying by 1."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "empty-string-prefix",
+      "tree": "cases/code-never-converts-a-value-with-an-operator-such-as-digits/empty-string-prefix",
+      "why": "The count is converted to text by adding it to an empty string."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "append-empty-string",
+      "tree": "cases/code-never-converts-a-value-with-an-operator-such-as-digits/append-empty-string",
+      "why": "The label is converted to text by appending an empty string."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "signs-and-plain-arithmetic",
+      "tree": "cases/code-never-converts-a-value-with-an-operator-such-as-digits/signs-and-plain-arithmetic",
+      "why": "Negation, sums, products by other numbers, increments and a plus inside a string do not convert a value."
+    }
+  ],
+  "clause": "code-never-converts-a-value-with-an-operator-such-as-digits",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-export",
+      "tree": "cases/a-module-exports-by-name-and-never-with-export-default/named-export",
+      "why": "The function is exported by name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "default-function",
+      "tree": "cases/a-module-exports-by-name-and-never-with-export-default/default-function",
+      "why": "The function is the default export."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "renamed-to-default",
+      "tree": "cases/a-module-exports-by-name-and-never-with-export-default/renamed-to-default",
+      "why": "An export list renames the function to default."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "export-list-and-config",
+      "tree": "cases/a-module-exports-by-name-and-never-with-export-default/export-list-and-config",
+      "why": "An export list that renames a default import to a name, and a tool config file that must export a default."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "framework-routes",
+      "tree": "cases/a-module-exports-by-name-and-never-with-export-default/framework-routes",
+      "why": "A Next.js page and a Storybook story export a default, because their framework loads that export."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "default-in-app-helper",
+      "tree": "cases/a-module-exports-by-name-and-never-with-export-default/default-in-app-helper",
+      "why": "A helper beside the routes in `app/` is a default export, though no framework loads it."
+    }
+  ],
+  "clause": "a-module-exports-by-name-and-never-with-export-default",
+  "schema": "tenet.cases/1"
+}

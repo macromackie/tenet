@@ -1,0 +1,269 @@
+{
+  "commands": [
+    {
+      "arguments": [],
+      "examples": [
+        {
+          "command": "tenet",
+          "why": "See the map of the project and what needs you."
+        },
+        {
+          "command": "tenet --json",
+          "why": "Read the same map as one JSON document."
+        }
+      ],
+      "name": "tenet",
+      "summary": "Shows the map and what needs you.",
+      "usage": "tenet [flags]",
+      "who_works": "Nobody"
+    },
+    {
+      "arguments": [
+        {
+          "help": "Scan only the code under this path.",
+          "many": true,
+          "name": "path",
+          "required": false
+        }
+      ],
+      "examples": [
+        {
+          "command": "tenet scan",
+          "why": "Draft contracts for the whole project and examine their keepers."
+        },
+        {
+          "command": "tenet scan packages/api",
+          "why": "Scan one folder."
+        }
+      ],
+      "name": "scan",
+      "summary": "Sorts code into pieces, drafts contracts, appoints and examines keepers, syncs the pack, and reports violations and proposed splits.",
+      "usage": "tenet scan [flags] [path]...",
+      "who_works": "Lead, examiner, keepers"
+    },
+    {
+      "arguments": [
+        {
+          "help": "A path, to check only the contracts that govern a file under it, or a contract name.",
+          "many": true,
+          "name": "target",
+          "required": false
+        }
+      ],
+      "examples": [
+        {
+          "command": "tenet check",
+          "why": "Check the contracts whose code changed."
+        },
+        {
+          "command": "tenet check --all",
+          "why": "Check every contract."
+        },
+        {
+          "command": "tenet check refunds",
+          "why": "Check one contract."
+        }
+      ],
+      "name": "check",
+      "summary": "Asks every keeper whose code changed whether its contract still holds.",
+      "usage": "tenet check [flags] [target]...",
+      "who_works": "Scripts first, then keepers"
+    },
+    {
+      "arguments": [
+        {
+          "help": "The contract or the path to repair.",
+          "many": false,
+          "name": "target",
+          "required": false
+        }
+      ],
+      "examples": [
+        {
+          "command": "tenet fix",
+          "why": "Repair every violated clause."
+        },
+        {
+          "command": "tenet fix api-timeouts",
+          "why": "Repair one contract."
+        }
+      ],
+      "name": "fix",
+      "summary": "Repairs violated clauses with patches that every affected keeper accepts.",
+      "usage": "tenet fix [flags] [target]",
+      "who_works": "Lead, keepers"
+    },
+    {
+      "arguments": [
+        {
+          "help": "The id of the question to answer.",
+          "many": false,
+          "name": "question",
+          "required": false
+        },
+        {
+          "help": "The key of the option to choose.",
+          "many": false,
+          "name": "answer",
+          "required": false
+        }
+      ],
+      "examples": [
+        {
+          "command": "tenet review",
+          "why": "Walk the open questions one at a time."
+        },
+        {
+          "command": "tenet review q-3fa9c1d2 y",
+          "why": "Answer one question without a prompt."
+        },
+        {
+          "command": "tenet review --json",
+          "why": "List the open questions."
+        }
+      ],
+      "name": "review",
+      "summary": "Walks the open questions one at a time, or answers one.",
+      "usage": "tenet review [flags] [question] [answer]",
+      "who_works": "Nobody"
+    },
+    {
+      "arguments": [
+        {
+          "help": "The clause: one sentence that ends with a full stop.",
+          "many": false,
+          "name": "sentence",
+          "required": true
+        },
+        {
+          "help": "The code the clause is about.",
+          "many": false,
+          "name": "path",
+          "required": false
+        }
+      ],
+      "examples": [
+        {
+          "command": "tenet require \"A refund never exceeds its charge.\" packages/billing",
+          "why": "State a clause for the billing code."
+        }
+      ],
+      "name": "require",
+      "summary": "Adds a stated clause to the right contract, or starts a new contract.",
+      "usage": "tenet require [flags] <sentence> [path]",
+      "who_works": "Lead, keeper"
+    },
+    {
+      "arguments": [
+        {
+          "help": "The contract whose keeper answers.",
+          "many": false,
+          "name": "contract",
+          "required": true
+        },
+        {
+          "help": "What to ask. With no question, the keeper explains the state of its contract.",
+          "many": false,
+          "name": "question",
+          "required": false
+        }
+      ],
+      "examples": [
+        {
+          "command": "tenet ask refunds \"Can I round refunds to the nearest cent?\"",
+          "why": "Ask before you write the code."
+        },
+        {
+          "command": "tenet ask refunds",
+          "why": "Hear the state of a contract."
+        }
+      ],
+      "name": "ask",
+      "summary": "Talks to a keeper. With no question, the keeper explains the state of its contract.",
+      "usage": "tenet ask [flags] <contract> [question]",
+      "who_works": "Keeper"
+    },
+    {
+      "arguments": [
+        {
+          "help": "Improve only the code under this path.",
+          "many": true,
+          "name": "path",
+          "required": false
+        }
+      ],
+      "examples": [
+        {
+          "command": "tenet improve --budget 5",
+          "why": "Improve the weakest pieces for at most five dollars."
+        }
+      ],
+      "name": "improve",
+      "summary": "Runs the whole loop on the weakest piece first, within a budget.",
+      "usage": "tenet improve [flags] [path]...",
+      "who_works": "Lead, examiner, keepers"
+    }
+  ],
+  "exit_codes": [
+    {
+      "code": 0,
+      "meaning": "Every clause holds and no question is open."
+    },
+    {
+      "code": 1,
+      "meaning": "A clause is violated."
+    },
+    {
+      "code": 2,
+      "meaning": "A clause is unverified or a question is open."
+    },
+    {
+      "code": 3,
+      "meaning": "Tenet itself failed."
+    },
+    {
+      "code": 130,
+      "meaning": "The command was interrupted. What was finished is kept."
+    }
+  ],
+  "flags": [
+    {
+      "help": "Cover the whole repository, not only what changed.",
+      "kind": "switch",
+      "name": "all",
+      "usage": "--all"
+    },
+    {
+      "help": "Print the report as one JSON document.",
+      "kind": "switch",
+      "name": "json",
+      "usage": "--json"
+    },
+    {
+      "help": "Spend at most this many dollars on models in this command.",
+      "kind": "dollars",
+      "name": "budget",
+      "usage": "--budget <dollars>"
+    },
+    {
+      "help": "Keep every Tenet file under the state directory and leave the tree untouched.",
+      "kind": "switch",
+      "name": "private",
+      "usage": "--private"
+    },
+    {
+      "help": "Print help.",
+      "kind": "help",
+      "name": "help",
+      "usage": "--help"
+    },
+    {
+      "help": "Print the version.",
+      "kind": "version",
+      "name": "version",
+      "usage": "--version"
+    }
+  ],
+  "guide": "An agent needs four sentences: read the contracts for the files you touch, ask the keeper when you are unsure, add a clause when you add behavior, and stop only at exit 0.",
+  "schema": "tenet.cli/1"
+}

@@ -1,0 +1,8 @@
+[package]
+name = "headers_and_query"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+http = "1"
+tracing = "0.1"

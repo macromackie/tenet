@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-final-period",
+      "tree": "cases/an-error-message-does-not-end-with-a-period/no-final-period",
+      "why": "Messages name the operation and end with the quoted value, with no period."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "literal-with-period",
+      "tree": "cases/an-error-message-does-not-end-with-a-period/literal-with-period",
+      "why": "A string message ends with a period."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "template-with-period",
+      "tree": "cases/an-error-message-does-not-end-with-a-period/template-with-period",
+      "why": "A template message ends with a period after its value."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "concatenated-with-period",
+      "tree": "cases/an-error-message-does-not-end-with-a-period/concatenated-with-period",
+      "why": "A message built with `+` ends with a period."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "periods-inside-and-elsewhere",
+      "tree": "cases/an-error-message-does-not-end-with-a-period/periods-inside-and-elsewhere",
+      "why": "Periods inside a message, a final period in a log line and a message held in a variable are not error messages that end with a period."
+    }
+  ],
+  "clause": "an-error-message-does-not-end-with-a-period",
+  "schema": "tenet.cases/1"
+}

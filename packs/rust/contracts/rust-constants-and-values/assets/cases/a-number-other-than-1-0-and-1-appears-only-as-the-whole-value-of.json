@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-and-indexed",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/named-and-indexed",
+      "why": "Numbers appear only as whole const and static values, discriminants and indexes, besides -1, 0 and 1."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "compared-with-literal",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/compared-with-literal",
+      "why": "The number 3 is compared with directly."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "argument-and-float",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/argument-and-float",
+      "why": "The numbers 250 and 0.75 are passed as arguments."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hex-mask",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/hex-mask",
+      "why": "The hexadecimal number 0xFF is a mask inside an expression."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-in-other-places",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/named-in-other-places",
+      "why": "The same picking with consts in an impl and a function, plain 0 and 1 in other forms, and numbers only in strings, attributes, a test module and a test folder."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "types-and-fields",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/types-and-fields",
+      "why": "Numbers appear only as array lengths in types, a const generic argument and the whole value of a struct field."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "array-repeat-value",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/array-repeat-value",
+      "why": "An array value repeats a byte a bare 4 times, outside any type."
+    }
+  ],
+  "clause": "a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of",
+  "schema": "tenet.cases/1"
+}

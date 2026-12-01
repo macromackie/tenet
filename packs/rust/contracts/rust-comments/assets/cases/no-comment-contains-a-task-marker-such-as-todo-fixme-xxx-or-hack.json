@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-markers",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/no-markers",
+      "why": "No comment holds a task marker."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "todo-comment",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/todo-comment",
+      "why": "A line comment starts with `TODO:`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lower-case-fixme-in-doc",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/lower-case-fixme-in-doc",
+      "why": "A doc comment holds `fixme(` in lower case."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "marker-words-outside-comments",
+      "tree": "cases/no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack/marker-words-outside-comments",
+      "why": "The `todo!` macro, a string and the words hacky and Todoist are not task markers."
+    }
+  ],
+  "clause": "no-comment-contains-a-task-marker-such-as-todo-fixme-xxx-or-hack",
+  "schema": "tenet.cases/1"
+}

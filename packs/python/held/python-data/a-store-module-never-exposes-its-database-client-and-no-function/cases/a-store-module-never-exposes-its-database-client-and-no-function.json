@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "store-keeps-its-connection",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/store-keeps-its-connection",
+      "why": "The store keeps its connection private and exposes functions with fixed statements."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "returns-the-connection",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/returns-the-connection",
+      "why": "A public function hands the store connection to every caller."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "runs-caller-sql",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/runs-caller-sql",
+      "why": "A store function executes whatever statement text its caller passes in."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "store-class-with-named-queries",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/store-class-with-named-queries",
+      "why": "A store class keeps its client in a private attribute and picks fixed statements from an enum the caller supplies."
+    }
+  ],
+  "clause": "a-store-module-never-exposes-its-database-client-and-no-function",
+  "schema": "tenet.cases/1"
+}

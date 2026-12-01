@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "on-names",
+      "tree": "cases/a-function-declared-for-an-event-handler-is-named-on-plus-what/on-names",
+      "why": "The functions declared for events are named `on` plus the event."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "handle-arrow",
+      "tree": "cases/a-function-declared-for-an-event-handler-is-named-on-plus-what/handle-arrow",
+      "why": "The change handler is an arrow function bound to `handleChange`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "handle-declaration",
+      "tree": "cases/a-function-declared-for-an-event-handler-is-named-on-plus-what/handle-declaration",
+      "why": "The click handler is declared as `handleClick`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "handle-only-imported",
+      "tree": "cases/a-function-declared-for-an-event-handler-is-named-on-plus-what/handle-only-imported",
+      "why": "`handle` appears only in an imported helper and in a word that is not a declaration of an event handler."
+    }
+  ],
+  "clause": "a-function-declared-for-an-event-handler-is-named-on-plus-what",
+  "schema": "tenet.cases/1"
+}

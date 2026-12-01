@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sql-in-store",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/sql-in-store",
+      "why": "The SQL text sits in `src/store/invoices.ts` and `billing.ts` calls its function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sql-in-handler",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/sql-in-handler",
+      "why": "A request handler holds a `SELECT` statement."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "update-in-job",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/update-in-job",
+      "why": "A background job holds an `UPDATE` statement in a template."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "store-file-and-prose",
+      "tree": "cases/sql-statement-text-appears-only-in-a-store-module-a-file-or/store-file-and-prose",
+      "why": "SQL sits in a file named `store.ts` and in a migration, and other files only hold prose that mentions the words."
+    }
+  ],
+  "clause": "sql-statement-text-appears-only-in-a-store-module-a-file-or",
+  "schema": "tenet.cases/1"
+}

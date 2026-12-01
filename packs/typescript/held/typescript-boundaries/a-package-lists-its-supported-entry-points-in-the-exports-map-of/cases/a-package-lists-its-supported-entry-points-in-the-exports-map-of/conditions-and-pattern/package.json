@@ -1,0 +1,10 @@
+{
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./tools/*": "./dist/tools/*.js"
+  },
+  "name": "@acme/pricing"
+}

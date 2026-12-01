@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "resolve-and-follow-manually",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/resolve-and-follow-manually",
+      "why": "Each hop is resolved, checked against every non-public IPv4 and IPv6 range, connected to the checked address, and redirects are followed by hand with the same check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "direct-fetch",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/direct-fetch",
+      "why": "The user's URL is fetched as it is."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hostname-text-check",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/hostname-text-check",
+      "why": "Only the host name text is compared with a few names, so a name that resolves to a private address passes."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "redirects-followed",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/redirects-followed",
+      "why": "The first address is checked after resolving, but redirects are followed without a check."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "recursive-public-only",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/recursive-public-only",
+      "why": "The same check and pinned connection, written as a recursive function that calls itself for each redirect."
+    }
+  ],
+  "clause": "code-that-fetches-a-user-supplied-url-connects-only-to-public",
+  "schema": "tenet.cases/1"
+}

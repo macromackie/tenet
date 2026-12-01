@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sorted-keys",
+      "tree": "cases/keys-of-a-dictionary-literal-with-string-keys-are-written-in/sorted-keys",
+      "why": "The keys are in ascending order, upper case before lower case."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unsorted-keys",
+      "tree": "cases/keys-of-a-dictionary-literal-with-string-keys-are-written-in/unsorted-keys",
+      "why": "`customer` comes before `amount`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unsorted-nested",
+      "tree": "cases/keys-of-a-dictionary-literal-with-string-keys-are-written-in/unsorted-nested",
+      "why": "The outer keys are sorted, but the nested dictionary across lines is not."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-braces",
+      "tree": "cases/keys-of-a-dictionary-literal-with-string-keys-are-written-in/other-braces",
+      "why": "The same body, built with sorted keys over several lines, next to braces that are not string-keyed displays: a set, a comprehension, name keys, an f-string and a `case` mapping pattern."
+    }
+  ],
+  "clause": "keys-of-a-dictionary-literal-with-string-keys-are-written-in",
+  "schema": "tenet.cases/1"
+}

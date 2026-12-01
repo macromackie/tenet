@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-values",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/named-values",
+      "why": "Each loop variable, parameter and type parameter is a word, and the unused value is _."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loop-index",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/loop-index",
+      "why": "The loop variable is the single letter i."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parameter-and-comprehension",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/parameter-and-comprehension",
+      "why": "A parameter is x, and a comprehension variable is v."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "type-parameter",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/type-parameter",
+      "why": "The type parameter of the class is T."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "underscore-that-is-read",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/underscore-that-is-read",
+      "why": "The name _ is read after it is assigned."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "single-letters-that-are-not-declarations",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/single-letters-that-are-not-declarations",
+      "why": "The same scaling keeps single letters only in a string key and in keyword arguments of a call, and uses _ for a value it never reads."
+    }
+  ],
+  "clause": "no-declared-variable-parameter-or-type-parameter-is-a-single",
+  "schema": "tenet.cases/1"
+}

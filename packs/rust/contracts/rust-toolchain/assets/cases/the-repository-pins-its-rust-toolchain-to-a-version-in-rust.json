@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "pinned-and-inherited",
+      "tree": "cases/the-repository-pins-its-rust-toolchain-to-a-version-in-rust/pinned-and-inherited",
+      "why": "The toolchain is pinned to 1.91.0, and the member inherits the workspace lints."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "stable-channel",
+      "tree": "cases/the-repository-pins-its-rust-toolchain-to-a-version-in-rust/stable-channel",
+      "why": "The channel is `stable`, which moves with every release."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "member-without-workspace-lints",
+      "tree": "cases/the-repository-pins-its-rust-toolchain-to-a-version-in-rust/member-without-workspace-lints",
+      "why": "A second member has no `[lints]` table."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "nested-workspace-and-forms",
+      "tree": "cases/the-repository-pins-its-rust-toolchain-to-a-version-in-rust/nested-workspace-and-forms",
+      "why": "The workspace sits in a subfolder below the pinned nightly toolchain; members inherit lints in two spellings, and an excluded fixture needs none."
+    }
+  ],
+  "clause": "the-repository-pins-its-rust-toolchain-to-a-version-in-rust",
+  "schema": "tenet.cases/1"
+}

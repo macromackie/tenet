@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "explicit-operation-ids",
+      "tree": "cases/every-fastapi-route-has-a-stable-operation-id-set-on-the-route/explicit-operation-ids",
+      "why": "Every route sets its own `operation_id`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "default-ids",
+      "tree": "cases/every-fastapi-route-has-a-stable-operation-id-set-on-the-route/default-ids",
+      "why": "The router sets no function and its routes have no `operation_id`, so FastAPI derives the IDs from the paths."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-route-missing",
+      "tree": "cases/every-fastapi-route-has-a-stable-operation-id-set-on-the-route/one-route-missing",
+      "why": "One route sets an `operation_id` and the next route on the app does not."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "id-function-at-include",
+      "tree": "cases/every-fastapi-route-has-a-stable-operation-id-set-on-the-route/id-function-at-include",
+      "why": "The routes have no `operation_id`, but the app includes the router with a `generate_unique_id_function` that names each ID after the function."
+    }
+  ],
+  "clause": "every-fastapi-route-has-a-stable-operation-id-set-on-the-route",
+  "schema": "tenet.cases/1"
+}

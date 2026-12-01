@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "validated-series-with-gaps",
+      "tree": "cases/a-chart-accepts-finite-strictly-increasing-timestamps-with-one/validated-series-with-gaps",
+      "why": "Each series is checked for finite, increasing timestamps and one value per timestamp, and a `null` value ends the line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-drawn-as-zero",
+      "tree": "cases/a-chart-accepts-finite-strictly-increasing-timestamps-with-one/missing-drawn-as-zero",
+      "why": "Validation is in place, but a missing observation is drawn as the value zero."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-validation",
+      "tree": "cases/a-chart-accepts-finite-strictly-increasing-timestamps-with-one/no-validation",
+      "why": "The chart draws whatever it is given, so unsorted, repeated or non-finite timestamps give a wrong line."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "validation-in-one-pass-gap-as-break",
+      "tree": "cases/a-chart-accepts-finite-strictly-increasing-timestamps-with-one/validation-in-one-pass-gap-as-break",
+      "why": "One loop validates each point and starts a new path at a missing value."
+    }
+  ],
+  "clause": "a-chart-accepts-finite-strictly-increasing-timestamps-with-one",
+  "schema": "tenet.cases/1"
+}

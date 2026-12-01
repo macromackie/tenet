@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "output-module",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/output-module",
+      "why": "The command prints through functions of `output.py`, the one module that touches the streams."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "direct-print",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/direct-print",
+      "why": "The command calls `print` itself although an output module exists."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "second-writer",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/second-writer",
+      "why": "A report module writes to `sys.stdout` next to the output module."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "console-object",
+      "tree": "cases/a-command-line-program-writes-to-standard-output-and-standard/console-object",
+      "why": "The command calls a method named `print` of the console object from the output module, so every line still goes through that module."
+    }
+  ],
+  "clause": "a-command-line-program-writes-to-standard-output-and-standard",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "expect-with-reason",
+      "tree": "cases/an-allow-or-expect-attribute-names-its-lint-and-gives-a-reason/expect-with-reason",
+      "why": "The suppression names its lint and says why."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "allow-without-reason",
+      "tree": "cases/an-allow-or-expect-attribute-names-its-lint-and-gives-a-reason/allow-without-reason",
+      "why": "`#[allow(dead_code)]` gives no reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-lint-and-conditional-allow",
+      "tree": "cases/an-allow-or-expect-attribute-names-its-lint-and-gives-a-reason/no-lint-and-conditional-allow",
+      "why": "An `expect` names no lint, and a `cfg_attr` allows a lint with no reason."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "several-lints-and-lookalikes",
+      "tree": "cases/an-allow-or-expect-attribute-names-its-lint-and-gives-a-reason/several-lints-and-lookalikes",
+      "why": "Suppressions name several lints or sit in `cfg_attr`, each with a reason; other attributes and a string only look similar."
+    }
+  ],
+  "clause": "an-allow-or-expect-attribute-names-its-lint-and-gives-a-reason",
+  "schema": "tenet.cases/1"
+}

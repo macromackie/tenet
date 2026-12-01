@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "hash-readonly-fields",
+      "tree": "cases/a-class-field-is-readonly-with-a-private-name-and-the-private/hash-readonly-fields",
+      "why": "Every field is `readonly` with a `#` name and no access keyword appears."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "private-keyword",
+      "tree": "cases/a-class-field-is-readonly-with-a-private-name-and-the-private/private-keyword",
+      "why": "The field is declared with the `private` keyword."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hash-field-not-readonly",
+      "tree": "cases/a-class-field-is-readonly-with-a-private-name-and-the-private/hash-field-not-readonly",
+      "why": "The `#` field is written after construction, and it is not `readonly`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "readonly-plain-name",
+      "tree": "cases/a-class-field-is-readonly-with-a-private-name-and-the-private/readonly-plain-name",
+      "why": "A `readonly` field has a plain name, so it is public at run time."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-and-members",
+      "tree": "cases/a-class-field-is-readonly-with-a-private-name-and-the-private/words-and-members",
+      "why": "The words `private` and `static` appear as names and strings, and every field is a `readonly` `#` name."
+    }
+  ],
+  "clause": "a-class-field-is-readonly-with-a-private-name-and-the-private",
+  "schema": "tenet.cases/1"
+}

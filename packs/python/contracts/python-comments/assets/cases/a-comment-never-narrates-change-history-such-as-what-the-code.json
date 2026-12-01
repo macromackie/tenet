@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "current-behavior",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/current-behavior",
+      "why": "The comment states what the code does now and why."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "used-to",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/used-to",
+      "why": "The comment says what the code used to do."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "changed-in-version",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/changed-in-version",
+      "why": "The docstring records when the return type changed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "old-and-previous-as-data",
+      "tree": "cases/a-comment-never-narrates-change-history-such-as-what-the-code/old-and-previous-as-data",
+      "why": "The same sort keeps comments about old and previous values of the data, which is not history of the code."
+    }
+  ],
+  "clause": "a-comment-never-narrates-change-history-such-as-what-the-code",
+  "schema": "tenet.cases/1"
+}

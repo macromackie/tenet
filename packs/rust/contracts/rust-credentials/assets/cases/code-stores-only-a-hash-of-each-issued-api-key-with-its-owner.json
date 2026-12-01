@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "hashed-record",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/hashed-record",
+      "why": "The key is stored as a hash with owner, scope and expiry, and the secret appears only in the issuance response."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-secret-column",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/plain-secret-column",
+      "why": "The secret itself is written to the database, so a leak exposes usable keys."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hash-without-expiry",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/hash-without-expiry",
+      "why": "The key is hashed but stored with no scope or expiry, so it never expires and has no limits."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "row-struct",
+      "tree": "cases/code-stores-only-a-hash-of-each-issued-api-key-with-its-owner/row-struct",
+      "why": "The same behavior with the stored row built as a struct and the secret returned only in the response."
+    }
+  ],
+  "clause": "code-stores-only-a-hash-of-each-issued-api-key-with-its-owner",
+  "schema": "tenet.cases/1"
+}

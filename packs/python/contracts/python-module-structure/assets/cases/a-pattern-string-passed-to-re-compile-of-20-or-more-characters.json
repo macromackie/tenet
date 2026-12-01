@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-once",
+      "tree": "cases/a-pattern-string-passed-to-re-compile-of-20-or-more-characters/declared-once",
+      "why": "The pattern is compiled once in `patterns.py` and `orders.py` imports it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "same-pattern-twice",
+      "tree": "cases/a-pattern-string-passed-to-re-compile-of-20-or-more-characters/same-pattern-twice",
+      "why": "Two modules compile the same 25-character pattern."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "aliases-and-escapes",
+      "tree": "cases/a-pattern-string-passed-to-re-compile-of-20-or-more-characters/aliases-and-escapes",
+      "why": "One module spells the pattern raw through an aliased import and the other spells it with doubled backslashes."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tests-short-and-different",
+      "tree": "cases/a-pattern-string-passed-to-re-compile-of-20-or-more-characters/tests-short-and-different",
+      "why": "A test file may repeat the pattern, a 17-character pattern may repeat, and a pattern that differs by one character is another pattern."
+    }
+  ],
+  "clause": "a-pattern-string-passed-to-re-compile-of-20-or-more-characters",
+  "schema": "tenet.cases/1"
+}

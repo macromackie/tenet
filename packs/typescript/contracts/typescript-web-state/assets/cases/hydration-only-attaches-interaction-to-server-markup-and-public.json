@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "hydrate-root",
+      "tree": "cases/hydration-only-attaches-interaction-to-server-markup-and-public/hydrate-root",
+      "why": "The entry hydrates the server markup and adds no overlay."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "replaces-server-markup",
+      "tree": "cases/hydration-only-attaches-interaction-to-server-markup-and-public/replaces-server-markup",
+      "why": "The entry renders the app from scratch into the root, discarding the server markup."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "startup-overlay",
+      "tree": "cases/hydration-only-attaches-interaction-to-server-markup-and-public/startup-overlay",
+      "why": "A full-screen loading overlay covers the public content until an effect has run."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "deferred-hydration-and-widget-fallback",
+      "tree": "cases/hydration-only-attaches-interaction-to-server-markup-and-public/deferred-hydration-and-widget-fallback",
+      "why": "Hydration is wrapped in a transition, and a loading fallback appears only for a lazy widget, never over the content."
+    }
+  ],
+  "clause": "hydration-only-attaches-interaction-to-server-markup-and-public",
+  "schema": "tenet.cases/1"
+}

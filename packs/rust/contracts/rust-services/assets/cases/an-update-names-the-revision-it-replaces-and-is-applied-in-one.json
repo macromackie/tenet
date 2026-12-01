@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "revision-in-where",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/revision-in-where",
+      "why": "The update names the expected revision in its WHERE clause and reports a conflict when no row matches."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "check-then-write",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/check-then-write",
+      "why": "The revision is compared in code and the update then names only the id, so another edit can land in between."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "stale-looks-missing",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/stale-looks-missing",
+      "why": "The write is conditional, but a stale revision is reported as not found, the same outcome as a missing document."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "rows-affected-stale",
+      "tree": "cases/an-update-names-the-revision-it-replaces-and-is-applied-in-one/rows-affected-stale",
+      "why": "The expected revision is a newtype and zero affected rows becomes a Stale error that carries it."
+    }
+  ],
+  "clause": "an-update-names-the-revision-it-replaces-and-is-applied-in-one",
+  "schema": "tenet.cases/1"
+}

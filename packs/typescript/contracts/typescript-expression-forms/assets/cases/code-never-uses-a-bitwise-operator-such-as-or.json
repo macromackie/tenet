@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "logical-operators",
+      "tree": "cases/code-never-uses-a-bitwise-operator-such-as-or/logical-operators",
+      "why": "The flags are combined with `&&` and `||`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mask-test",
+      "tree": "cases/code-never-uses-a-bitwise-operator-such-as-or/mask-test",
+      "why": "A permission is tested with `&`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shift-and-or",
+      "tree": "cases/code-never-uses-a-bitwise-operator-such-as-or/shift-and-or",
+      "why": "Three channels are packed with `<<` and `|`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "double-tilde",
+      "tree": "cases/code-never-uses-a-bitwise-operator-such-as-or/double-tilde",
+      "why": "A number is truncated with `~~`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "types-patterns-and-generics",
+      "tree": "cases/code-never-uses-a-bitwise-operator-such-as-or/types-patterns-and-generics",
+      "why": "A union, an intersection, nested generics, a pattern with `|` and a string with `&` are not bitwise operators."
+    }
+  ],
+  "clause": "code-never-uses-a-bitwise-operator-such-as-or",
+  "schema": "tenet.cases/1"
+}

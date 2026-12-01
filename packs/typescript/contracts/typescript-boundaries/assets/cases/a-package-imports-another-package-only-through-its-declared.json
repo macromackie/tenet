@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-entry-point",
+      "tree": "cases/a-package-imports-another-package-only-through-its-declared/declared-entry-point",
+      "why": "The shop imports `@acme/pricing` by its declared dependency and its entry point."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "private-module-by-name",
+      "tree": "cases/a-package-imports-another-package-only-through-its-declared/private-module-by-name",
+      "why": "The shop imports a private module of `@acme/pricing` by its file path."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "relative-across-packages",
+      "tree": "cases/a-package-imports-another-package-only-through-its-declared/relative-across-packages",
+      "why": "The shop reaches into the other package with a relative path and no dependency."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "exported-subpath",
+      "tree": "cases/a-package-imports-another-package-only-through-its-declared/exported-subpath",
+      "why": "The subpath `@acme/pricing/format` is listed in the package `exports`, so it is a public entry point."
+    }
+  ],
+  "clause": "a-package-imports-another-package-only-through-its-declared",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-results",
+      "tree": "cases/a-call-new-expression-or-await-never-appears-inside-the/named-results",
+      "why": "Each result is bound to a name before it is passed on."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "call-in-arguments",
+      "tree": "cases/a-call-new-expression-or-await-never-appears-inside-the/call-in-arguments",
+      "why": "A call is written inside the arguments of another call."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "new-and-await-in-arguments",
+      "tree": "cases/a-call-new-expression-or-await-never-appears-inside-the/new-and-await-in-arguments",
+      "why": "A `new` expression and an `await` are written inside the arguments of a call."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "chains-and-plain-arguments",
+      "tree": "cases/a-call-new-expression-or-await-never-appears-inside-the/chains-and-plain-arguments",
+      "why": "Calls are chained, and arguments are names, members, literals and arithmetic."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "pipe-steps-schemas-and-markup",
+      "tree": "cases/a-call-new-expression-or-await-never-appears-inside-the/pipe-steps-schemas-and-markup",
+      "why": "Each step of a pipe is one call, a schema file nests its builders, and calls inside markup start a fresh count."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "call-inside-pipe-step",
+      "tree": "cases/a-call-new-expression-or-await-never-appears-inside-the/call-inside-pipe-step",
+      "why": "A pipe step is one call, but that call holds another call, `Effect.log(order.id)`, in its own arguments."
+    }
+  ],
+  "clause": "a-call-new-expression-or-await-never-appears-inside-the",
+  "schema": "tenet.cases/1"
+}

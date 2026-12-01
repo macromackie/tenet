@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "at-both-limits",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/at-both-limits",
+      "why": "The function has complexity 10 and its deepest block is the fourth level."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "complexity-eleven",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/complexity-eleven",
+      "why": "A six-arm match, a for, an if with && and an if with || add up to complexity 11."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "five-levels-deep",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/five-levels-deep",
+      "why": "Five `if` blocks sit inside each other and the complexity is only 6."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "braces-that-are-no-blocks",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/braces-that-are-no-blocks",
+      "why": "Complexity 10 and four levels again, with an empty closure `||`, nested struct literals and keywords inside a string and a comment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "complexity-eleven-with-for-pattern",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/complexity-eleven-with-for-pattern",
+      "why": "The function reaches complexity 11 through a `for` loop whose pattern holds braces."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "five-levels-under-if-let-pattern",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/five-levels-under-if-let-pattern",
+      "why": "Blocks nest five deep under an `if let` whose pattern holds braces."
+    }
+  ],
+  "clause": "a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests",
+  "schema": "tenet.cases/1"
+}

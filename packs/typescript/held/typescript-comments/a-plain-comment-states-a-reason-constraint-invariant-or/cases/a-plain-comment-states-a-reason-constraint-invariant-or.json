@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reasons-and-limits",
+      "tree": "cases/a-plain-comment-states-a-reason-constraint-invariant-or/reasons-and-limits",
+      "why": "Each comment says why a line exists or what breaks without it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "restates-statement",
+      "tree": "cases/a-plain-comment-states-a-reason-constraint-invariant-or/restates-statement",
+      "why": "A comment repeats in words what the statement beside it does."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "restates-name",
+      "tree": "cases/a-plain-comment-states-a-reason-constraint-invariant-or/restates-name",
+      "why": "A doc comment says only what the function name already says."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "reason-beside-same-words",
+      "tree": "cases/a-plain-comment-states-a-reason-constraint-invariant-or/reason-beside-same-words",
+      "why": "A comment shares words with the code but gives the constraint that forces it."
+    }
+  ],
+  "clause": "a-plain-comment-states-a-reason-constraint-invariant-or",
+  "schema": "tenet.cases/1"
+}

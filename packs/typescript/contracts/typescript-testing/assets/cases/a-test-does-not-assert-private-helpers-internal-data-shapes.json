@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "public-result",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/public-result",
+      "why": "The test asserts what the public function returns."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "private-helper-and-call-count",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/private-helper-and-call-count",
+      "why": "The test imports a private helper, counts how often the store is called inside the module and checks an internal field."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "dependency-and-copy",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/dependency-and-copy",
+      "why": "The test checks how a date library adds months and the exact wording of an error message."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "boundary-effect",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/boundary-effect",
+      "why": "The test asserts the receipt that leaves through the injected mailer, which is the behavior users see."
+    }
+  ],
+  "clause": "a-test-does-not-assert-private-helpers-internal-data-shapes",
+  "schema": "tenet.cases/1"
+}

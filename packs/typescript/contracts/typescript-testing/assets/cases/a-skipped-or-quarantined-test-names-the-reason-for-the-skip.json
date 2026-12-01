@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "skip-with-comments",
+      "tree": "cases/a-skipped-or-quarantined-test-names-the-reason-for-the-skip/skip-with-comments",
+      "why": "Each skipped test has a comment that says why it is skipped."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-skip",
+      "tree": "cases/a-skipped-or-quarantined-test-names-the-reason-for-the-skip/bare-skip",
+      "why": "A test is skipped with no reason anywhere near it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "skip-option-and-x-suite",
+      "tree": "cases/a-skipped-or-quarantined-test-names-the-reason-for-the-skip/skip-option-and-x-suite",
+      "why": "A suite is turned off with `xdescribe` and a case with `skip: true`, and neither says why."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "conditional-skip-without-reason",
+      "tree": "cases/a-skipped-or-quarantined-test-names-the-reason-for-the-skip/conditional-skip-without-reason",
+      "why": "A browser test is skipped on one platform with a condition and no reason."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "reason-argument-and-string-option",
+      "tree": "cases/a-skipped-or-quarantined-test-names-the-reason-for-the-skip/reason-argument-and-string-option",
+      "why": "The skips give their reason as a string argument, a string option and a comment, and unrelated `skip` words are not test skips."
+    }
+  ],
+  "clause": "a-skipped-or-quarantined-test-names-the-reason-for-the-skip",
+  "schema": "tenet.cases/1"
+}

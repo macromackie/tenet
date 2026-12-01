@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "current-attempt-completes",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/current-attempt-completes",
+      "why": "A job completes only from running, and only when the verdict names the job's current attempt."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "late-verdict-accepted",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/late-verdict-accepted",
+      "why": "The verdict of any attempt completes the job, even one that is no longer current."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "terminal-status-reopened",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/terminal-status-reopened",
+      "why": "A failed or finished job is moved back to queued, so a terminal status is not final."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "retry-is-a-new-job-and-stale-verdict-is-skipped",
+      "tree": "cases/terminal-job-statuses-are-final-and-a-job-completes-only-on-the/retry-is-a-new-job-and-stale-verdict-is-skipped",
+      "why": "A retry inserts a new job and leaves the failed one as it is, and a verdict of another attempt is skipped under a row lock."
+    }
+  ],
+  "clause": "terminal-job-statuses-are-final-and-a-job-completes-only-on-the",
+  "schema": "tenet.cases/1"
+}

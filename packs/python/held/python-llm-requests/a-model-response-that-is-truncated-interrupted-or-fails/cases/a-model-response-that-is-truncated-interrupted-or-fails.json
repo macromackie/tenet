@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "finish-reason-and-schema",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/finish-reason-and-schema",
+      "why": "The answer is accepted only when the finish reason is a normal end and the text validates; anything else raises, so the attempt fails."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "truncated-accepted",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/truncated-accepted",
+      "why": "The text is returned although the finish reason may be `max_tokens`, so a cut-off answer reads as complete."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "interrupted-stream-returned",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/interrupted-stream-returned",
+      "why": "When the stream breaks, the text received so far is returned as the answer."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "invalid-becomes-default",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/invalid-becomes-default",
+      "why": "A response that fails validation is replaced by a default verdict that is returned as the answer."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "stream-final-message",
+      "tree": "cases/a-model-response-that-is-truncated-interrupted-or-fails/stream-final-message",
+      "why": "The stream is read to its final message, and a broken stream, a non-final stop reason and a response the type adapter rejects each fail the attempt."
+    }
+  ],
+  "clause": "a-model-response-that-is-truncated-interrupted-or-fails",
+  "schema": "tenet.cases/1"
+}

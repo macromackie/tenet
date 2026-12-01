@@ -1,0 +1,771 @@
+{
+  "clauses": {
+    "a-member-crate-declares-a-shared-dependency-s-version-once-in": {
+      "checks": [
+        {
+          "files": {
+            "checks/cargo-roots.mjs": "blake3:bc7566359810eba75037e774d873f2d9adf39de4ebe7079a8c390ca6f508eb3a",
+            "checks/clippy-groups.mjs": "blake3:cb15b876cc3e9f16e7172a375bdebc6e98746893812f8bc224b514ef838ad54b",
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/lint-attributes.mjs": "blake3:a30368e7330becaa317a270f0089529a0df912fa6a4a03ba627e9635b1267450",
+            "checks/lint-reasons.mjs": "blake3:ff62520b121bcf2f0f6ccbdfac40427f5e98275f153d360ceef618c78ad3c00a",
+            "checks/lockfile.mjs": "blake3:e15fea555b58b5cf8f1064e10e34613279f7f686ca05aa6ff7bcf90f1185913b",
+            "checks/no-inner-allow.mjs": "blake3:86131938af6d996f608be817b2d4a7a1fb9d94a65489f894965efb893bfb67a9",
+            "checks/pinned-toolchain.mjs": "blake3:257044f1f4169e2aa71e57827941f0acc85ce088f9d2d8d37531b0a9d6d32920",
+            "checks/unsafe-safety.mjs": "blake3:2fa1bc873ae9bbe75a644838e5cd3ab89b727a9940519b9ae8b2beebd06f4c40",
+            "checks/visibility-lints.mjs": "blake3:0366d3e92c2e0be69e781e0a47a01b0906dbfa0f46e3451eac3f2358dbef492b",
+            "checks/workspace-dependencies.mjs": "blake3:f6fda82c7e0211cb91b9b05aef95e2e212bc5bb2347c6a3111884fc33051e8b2"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/workspace-dependencies.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:4e9314425d880b6adc15cf5b0a4241e553bda1e4292ae0ff840bc3c0028d5aae",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "inherited-dependency",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "own-version",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "two-members-version-one-crate",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "table-forms-and-path-dependencies",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:68b698319e8014051ee652d1e9869cf818e0662e68822d6873c96bdb6ebbf0d0",
+      "settled_by": "script"
+    },
+    "an-allow-or-expect-attribute-names-its-lint-and-gives-a-reason": {
+      "checks": [
+        {
+          "files": {
+            "checks/cargo-roots.mjs": "blake3:bc7566359810eba75037e774d873f2d9adf39de4ebe7079a8c390ca6f508eb3a",
+            "checks/clippy-groups.mjs": "blake3:cb15b876cc3e9f16e7172a375bdebc6e98746893812f8bc224b514ef838ad54b",
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/lint-attributes.mjs": "blake3:a30368e7330becaa317a270f0089529a0df912fa6a4a03ba627e9635b1267450",
+            "checks/lint-reasons.mjs": "blake3:ff62520b121bcf2f0f6ccbdfac40427f5e98275f153d360ceef618c78ad3c00a",
+            "checks/lockfile.mjs": "blake3:e15fea555b58b5cf8f1064e10e34613279f7f686ca05aa6ff7bcf90f1185913b",
+            "checks/no-inner-allow.mjs": "blake3:86131938af6d996f608be817b2d4a7a1fb9d94a65489f894965efb893bfb67a9",
+            "checks/pinned-toolchain.mjs": "blake3:257044f1f4169e2aa71e57827941f0acc85ce088f9d2d8d37531b0a9d6d32920",
+            "checks/unsafe-safety.mjs": "blake3:2fa1bc873ae9bbe75a644838e5cd3ab89b727a9940519b9ae8b2beebd06f4c40",
+            "checks/visibility-lints.mjs": "blake3:0366d3e92c2e0be69e781e0a47a01b0906dbfa0f46e3451eac3f2358dbef492b",
+            "checks/workspace-dependencies.mjs": "blake3:f6fda82c7e0211cb91b9b05aef95e2e212bc5bb2347c6a3111884fc33051e8b2"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/lint-reasons.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:f31c19fd659cd2d5f09d89bc21593f269b1d25053290880c1c0f55a589f99e8a",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "expect-with-reason",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "allow-without-reason",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "no-lint-and-conditional-allow",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "several-lints-and-lookalikes",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:04b5b6341a6fc35a7c98f371a451df70e779e82e3fa811e786cc436541a1b18d",
+      "settled_by": "script"
+    },
+    "each-unsafe-block-has-a-safety-comment-above-it-and-each-unsafe": {
+      "checks": [
+        {
+          "files": {
+            "checks/cargo-roots.mjs": "blake3:bc7566359810eba75037e774d873f2d9adf39de4ebe7079a8c390ca6f508eb3a",
+            "checks/clippy-groups.mjs": "blake3:cb15b876cc3e9f16e7172a375bdebc6e98746893812f8bc224b514ef838ad54b",
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/lint-attributes.mjs": "blake3:a30368e7330becaa317a270f0089529a0df912fa6a4a03ba627e9635b1267450",
+            "checks/lint-reasons.mjs": "blake3:ff62520b121bcf2f0f6ccbdfac40427f5e98275f153d360ceef618c78ad3c00a",
+            "checks/lockfile.mjs": "blake3:e15fea555b58b5cf8f1064e10e34613279f7f686ca05aa6ff7bcf90f1185913b",
+            "checks/no-inner-allow.mjs": "blake3:86131938af6d996f608be817b2d4a7a1fb9d94a65489f894965efb893bfb67a9",
+            "checks/pinned-toolchain.mjs": "blake3:257044f1f4169e2aa71e57827941f0acc85ce088f9d2d8d37531b0a9d6d32920",
+            "checks/unsafe-safety.mjs": "blake3:2fa1bc873ae9bbe75a644838e5cd3ab89b727a9940519b9ae8b2beebd06f4c40",
+            "checks/visibility-lints.mjs": "blake3:0366d3e92c2e0be69e781e0a47a01b0906dbfa0f46e3451eac3f2358dbef492b",
+            "checks/workspace-dependencies.mjs": "blake3:f6fda82c7e0211cb91b9b05aef95e2e212bc5bb2347c6a3111884fc33051e8b2"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/unsafe-safety.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:31fe8a6b7d683a12a13cca8dd32620af96cd0d1082d1524fe93dcefa55524630",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "explained-unsafe",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "unexplained-block",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "undocumented-fn-and-distant-comment",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "long-comments-and-text",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:8c519187519a496181fa86f37e9a77ef5dc2b815cf03c517961b0bd135339578",
+      "settled_by": "script"
+    },
+    "every-cargo-toml-workspace-root-with-dependencies-has-a-cargo": {
+      "checks": [
+        {
+          "files": {
+            "checks/cargo-roots.mjs": "blake3:bc7566359810eba75037e774d873f2d9adf39de4ebe7079a8c390ca6f508eb3a",
+            "checks/clippy-groups.mjs": "blake3:cb15b876cc3e9f16e7172a375bdebc6e98746893812f8bc224b514ef838ad54b",
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/lint-attributes.mjs": "blake3:a30368e7330becaa317a270f0089529a0df912fa6a4a03ba627e9635b1267450",
+            "checks/lint-reasons.mjs": "blake3:ff62520b121bcf2f0f6ccbdfac40427f5e98275f153d360ceef618c78ad3c00a",
+            "checks/lockfile.mjs": "blake3:e15fea555b58b5cf8f1064e10e34613279f7f686ca05aa6ff7bcf90f1185913b",
+            "checks/no-inner-allow.mjs": "blake3:86131938af6d996f608be817b2d4a7a1fb9d94a65489f894965efb893bfb67a9",
+            "checks/pinned-toolchain.mjs": "blake3:257044f1f4169e2aa71e57827941f0acc85ce088f9d2d8d37531b0a9d6d32920",
+            "checks/unsafe-safety.mjs": "blake3:2fa1bc873ae9bbe75a644838e5cd3ab89b727a9940519b9ae8b2beebd06f4c40",
+            "checks/visibility-lints.mjs": "blake3:0366d3e92c2e0be69e781e0a47a01b0906dbfa0f46e3451eac3f2358dbef492b",
+            "checks/workspace-dependencies.mjs": "blake3:f6fda82c7e0211cb91b9b05aef95e2e212bc5bb2347c6a3111884fc33051e8b2"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/lockfile.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:531355b2e918192ae453b958bf5769e44444d78b4e20b5b626d660da6c302f0f",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "lock-beside-root",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "no-lock",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "package-outside-workspace",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "table-forms-and-no-dependencies",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:f17abe84503b8d6f9c12778c91bd8e5093c767898c74b204773a5a7c50025172",
+      "settled_by": "script"
+    },
+    "no-allow-or-expect-inner-attribute-silences-a-lint-for-a-whole": {
+      "checks": [
+        {
+          "files": {
+            "checks/cargo-roots.mjs": "blake3:bc7566359810eba75037e774d873f2d9adf39de4ebe7079a8c390ca6f508eb3a",
+            "checks/clippy-groups.mjs": "blake3:cb15b876cc3e9f16e7172a375bdebc6e98746893812f8bc224b514ef838ad54b",
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/lint-attributes.mjs": "blake3:a30368e7330becaa317a270f0089529a0df912fa6a4a03ba627e9635b1267450",
+            "checks/lint-reasons.mjs": "blake3:ff62520b121bcf2f0f6ccbdfac40427f5e98275f153d360ceef618c78ad3c00a",
+            "checks/lockfile.mjs": "blake3:e15fea555b58b5cf8f1064e10e34613279f7f686ca05aa6ff7bcf90f1185913b",
+            "checks/no-inner-allow.mjs": "blake3:86131938af6d996f608be817b2d4a7a1fb9d94a65489f894965efb893bfb67a9",
+            "checks/pinned-toolchain.mjs": "blake3:257044f1f4169e2aa71e57827941f0acc85ce088f9d2d8d37531b0a9d6d32920",
+            "checks/unsafe-safety.mjs": "blake3:2fa1bc873ae9bbe75a644838e5cd3ab89b727a9940519b9ae8b2beebd06f4c40",
+            "checks/visibility-lints.mjs": "blake3:0366d3e92c2e0be69e781e0a47a01b0906dbfa0f46e3451eac3f2358dbef492b",
+            "checks/workspace-dependencies.mjs": "blake3:f6fda82c7e0211cb91b9b05aef95e2e212bc5bb2347c6a3111884fc33051e8b2"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/no-inner-allow.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:86acc034838947ec9186c6f9c8ee1eadaf6db4e303a09ea41e03062db6625f38",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "item-level-suppression",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "module-wide-allow",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "conditional-inner-expect",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "outer-suppressions-and-inner-denials",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:1a08bbb628437b8b6505040aff81f6707cb225695fa8a397381fc72621190d30",
+      "settled_by": "script"
+    },
+    "tests-that-need-network-access-credentials-or-paid-services-are": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:77c212d2a8cacea0288449e76536582de9cb1ca844b2f71850ffb687fa857f18",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "ignored-live-test",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "live-call-by-default",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "credential-by-default",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "feature-gated-live-test",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:2affa61c289ad6eefe2ac7e8e77547b861b4830ecc84c5b295edc21d842cdad7",
+      "settled_by": "reading"
+    },
+    "the-repository-pins-its-rust-toolchain-to-a-version-in-rust": {
+      "checks": [
+        {
+          "files": {
+            "checks/cargo-roots.mjs": "blake3:bc7566359810eba75037e774d873f2d9adf39de4ebe7079a8c390ca6f508eb3a",
+            "checks/clippy-groups.mjs": "blake3:cb15b876cc3e9f16e7172a375bdebc6e98746893812f8bc224b514ef838ad54b",
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/lint-attributes.mjs": "blake3:a30368e7330becaa317a270f0089529a0df912fa6a4a03ba627e9635b1267450",
+            "checks/lint-reasons.mjs": "blake3:ff62520b121bcf2f0f6ccbdfac40427f5e98275f153d360ceef618c78ad3c00a",
+            "checks/lockfile.mjs": "blake3:e15fea555b58b5cf8f1064e10e34613279f7f686ca05aa6ff7bcf90f1185913b",
+            "checks/no-inner-allow.mjs": "blake3:86131938af6d996f608be817b2d4a7a1fb9d94a65489f894965efb893bfb67a9",
+            "checks/pinned-toolchain.mjs": "blake3:257044f1f4169e2aa71e57827941f0acc85ce088f9d2d8d37531b0a9d6d32920",
+            "checks/unsafe-safety.mjs": "blake3:2fa1bc873ae9bbe75a644838e5cd3ab89b727a9940519b9ae8b2beebd06f4c40",
+            "checks/visibility-lints.mjs": "blake3:0366d3e92c2e0be69e781e0a47a01b0906dbfa0f46e3451eac3f2358dbef492b",
+            "checks/workspace-dependencies.mjs": "blake3:f6fda82c7e0211cb91b9b05aef95e2e212bc5bb2347c6a3111884fc33051e8b2"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/pinned-toolchain.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:a6dc16a829a348ef3aac710a9c09c5dfaf4808e368429cbd8c232843a5139d57",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "pinned-and-inherited",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "stable-channel",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "member-without-workspace-lints",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "nested-workspace-and-forms",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:811208de9f0c14bc5ce923a6fae7bfe62d29ed244f1ee0ddf8432fb76f89706e",
+      "settled_by": "script"
+    },
+    "the-workspace-denies-unreachable-pub-multiple-inherent-impl": {
+      "checks": [
+        {
+          "files": {
+            "checks/cargo-roots.mjs": "blake3:bc7566359810eba75037e774d873f2d9adf39de4ebe7079a8c390ca6f508eb3a",
+            "checks/clippy-groups.mjs": "blake3:cb15b876cc3e9f16e7172a375bdebc6e98746893812f8bc224b514ef838ad54b",
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/lint-attributes.mjs": "blake3:a30368e7330becaa317a270f0089529a0df912fa6a4a03ba627e9635b1267450",
+            "checks/lint-reasons.mjs": "blake3:ff62520b121bcf2f0f6ccbdfac40427f5e98275f153d360ceef618c78ad3c00a",
+            "checks/lockfile.mjs": "blake3:e15fea555b58b5cf8f1064e10e34613279f7f686ca05aa6ff7bcf90f1185913b",
+            "checks/no-inner-allow.mjs": "blake3:86131938af6d996f608be817b2d4a7a1fb9d94a65489f894965efb893bfb67a9",
+            "checks/pinned-toolchain.mjs": "blake3:257044f1f4169e2aa71e57827941f0acc85ce088f9d2d8d37531b0a9d6d32920",
+            "checks/unsafe-safety.mjs": "blake3:2fa1bc873ae9bbe75a644838e5cd3ab89b727a9940519b9ae8b2beebd06f4c40",
+            "checks/visibility-lints.mjs": "blake3:0366d3e92c2e0be69e781e0a47a01b0906dbfa0f46e3451eac3f2358dbef492b",
+            "checks/workspace-dependencies.mjs": "blake3:f6fda82c7e0211cb91b9b05aef95e2e212bc5bb2347c6a3111884fc33051e8b2"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/visibility-lints.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:1f68b482d1e5454f2c4fbb6bcf9bd73e6bbdbb038e7482a3e5b6c2563a558fe8",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "four-lints-denied",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "unreachable-pub-missing",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "warn-and-missing",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "restriction-group",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:9a0c49263aa674398052bc117b07941d01405413a53bfcb76116bfb0415ec9a5",
+      "settled_by": "script"
+    },
+    "the-workspace-lint-table-sets-the-clippy-groups-all-pedantic": {
+      "checks": [
+        {
+          "files": {
+            "checks/cargo-roots.mjs": "blake3:bc7566359810eba75037e774d873f2d9adf39de4ebe7079a8c390ca6f508eb3a",
+            "checks/clippy-groups.mjs": "blake3:cb15b876cc3e9f16e7172a375bdebc6e98746893812f8bc224b514ef838ad54b",
+            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
+            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
+            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
+            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
+            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
+            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
+            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
+            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
+            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
+            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
+            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
+            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
+            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
+            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
+            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
+            "checks/lint-attributes.mjs": "blake3:a30368e7330becaa317a270f0089529a0df912fa6a4a03ba627e9635b1267450",
+            "checks/lint-reasons.mjs": "blake3:ff62520b121bcf2f0f6ccbdfac40427f5e98275f153d360ceef618c78ad3c00a",
+            "checks/lockfile.mjs": "blake3:e15fea555b58b5cf8f1064e10e34613279f7f686ca05aa6ff7bcf90f1185913b",
+            "checks/no-inner-allow.mjs": "blake3:86131938af6d996f608be817b2d4a7a1fb9d94a65489f894965efb893bfb67a9",
+            "checks/pinned-toolchain.mjs": "blake3:257044f1f4169e2aa71e57827941f0acc85ce088f9d2d8d37531b0a9d6d32920",
+            "checks/unsafe-safety.mjs": "blake3:2fa1bc873ae9bbe75a644838e5cd3ab89b727a9940519b9ae8b2beebd06f4c40",
+            "checks/visibility-lints.mjs": "blake3:0366d3e92c2e0be69e781e0a47a01b0906dbfa0f46e3451eac3f2358dbef492b",
+            "checks/workspace-dependencies.mjs": "blake3:f6fda82c7e0211cb91b9b05aef95e2e212bc5bb2347c6a3111884fc33051e8b2"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/clippy-groups.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:8e9e9c437173a819fd3f8a4e9b834a9934e10b20d3e971f22271ce196b588753",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "denied-groups",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "pedantic-warns",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "missing-group-and-bare-allow",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "dotted-keys-and-trailing-reason",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:5f71d98a06451d5aa53e86a671e9b6c294fdc2624516e3876d9e239fe7ffbe6e",
+      "settled_by": "script"
+    }
+  },
+  "contract": "rust-toolchain",
+  "schema": "tenet.receipt/1"
+}

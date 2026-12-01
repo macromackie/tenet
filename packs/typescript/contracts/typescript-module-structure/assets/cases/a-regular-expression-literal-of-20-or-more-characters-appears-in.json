@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-once",
+      "tree": "cases/a-regular-expression-literal-of-20-or-more-characters-appears-in/declared-once",
+      "why": "The long pattern is declared in one file and imported by the other."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-source-files",
+      "tree": "cases/a-regular-expression-literal-of-20-or-more-characters-appears-in/two-source-files",
+      "why": "The same long pattern is written in two source files."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ts-and-tsx",
+      "tree": "cases/a-regular-expression-literal-of-20-or-more-characters-appears-in/ts-and-tsx",
+      "why": "The same long pattern is written in a module and in a component file."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "test-copy-and-short-patterns",
+      "tree": "cases/a-regular-expression-literal-of-20-or-more-characters-appears-in/test-copy-and-short-patterns",
+      "why": "The long pattern repeats only inside one file and in its test file, and the shared patterns are short."
+    }
+  ],
+  "clause": "a-regular-expression-literal-of-20-or-more-characters-appears-in",
+  "schema": "tenet.cases/1"
+}

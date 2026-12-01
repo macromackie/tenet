@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "functions-only",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/functions-only",
+      "why": "The store keeps its client private and exports functions with typed parameters."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exported-client",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/exported-client",
+      "why": "The store exports its `Pool`, so any module can run its own queries."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "caller-supplied-sql",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/caller-supplied-sql",
+      "why": "The store exports a function that runs the query text its caller passes in."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "search-text-is-a-value",
+      "tree": "cases/a-store-module-never-exposes-its-database-client-and-no-function/search-text-is-a-value",
+      "why": "An exported function takes a `query` string that is bound as a parameter, and the client stays private."
+    }
+  ],
+  "clause": "a-store-module-never-exposes-its-database-client-and-no-function",
+  "schema": "tenet.cases/1"
+}

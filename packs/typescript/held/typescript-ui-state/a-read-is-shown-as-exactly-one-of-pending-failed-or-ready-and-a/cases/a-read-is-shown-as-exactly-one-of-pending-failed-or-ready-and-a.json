@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "three-states",
+      "tree": "cases/a-read-is-shown-as-exactly-one-of-pending-failed-or-ready-and-a/three-states",
+      "why": "Pending, failed and ready each render their own markup, and a ready empty list says so."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "default-to-empty",
+      "tree": "cases/a-read-is-shown-as-exactly-one-of-pending-failed-or-ready-and-a/default-to-empty",
+      "why": "While the read is pending or failed, the list falls back to an empty array and says there are no orders."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-count-as-zero",
+      "tree": "cases/a-read-is-shown-as-exactly-one-of-pending-failed-or-ready-and-a/missing-count-as-zero",
+      "why": "A count that has not arrived is shown as 0 unread."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "early-returns-by-flags",
+      "tree": "cases/a-read-is-shown-as-exactly-one-of-pending-failed-or-ready-and-a/early-returns-by-flags",
+      "why": "Pending, failed and ready use flags and early returns, and each is shown apart from an empty list."
+    }
+  ],
+  "clause": "a-read-is-shown-as-exactly-one-of-pending-failed-or-ready-and-a",
+  "schema": "tenet.cases/1"
+}

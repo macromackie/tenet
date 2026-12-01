@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "uuid4-and-derived-import",
+      "tree": "cases/a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where/uuid4-and-derived-import",
+      "why": "A new order gets a random UUID, and an imported order gets an id derived from its external id so a re-run reproduces it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sequential-id",
+      "tree": "cases/a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where/sequential-id",
+      "why": "A new order gets the next number from the count of existing orders, so ids collide across shards and can be guessed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "id-derived-from-email",
+      "tree": "cases/a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where/id-derived-from-email",
+      "why": "A new account id is derived from the email address, although nothing needs to reproduce it and the email leaks through the id."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "default-factory",
+      "tree": "cases/a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where/default-factory",
+      "why": "The same ids, with the random one created by a field factory under another name and the derived one used for an import."
+    }
+  ],
+  "clause": "a-new-record-gets-a-random-uuid-and-an-id-is-derived-only-where",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "hash-compare",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/hash-compare",
+      "why": "A stored receipt is returned when the request hash matches, and a different hash for the same key raises a conflict."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "returns-any-receipt",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/returns-any-receipt",
+      "why": "The stored receipt is returned for the key whatever the new request asks for."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "overwrites-receipt",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/overwrites-receipt",
+      "why": "A second request with the same key and other content runs and replaces the receipt of the first."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "early-return-and-409",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/early-return-and-409",
+      "why": "The same rule with the exact retry returned first and the mismatch turned into an HTTP 409."
+    }
+  ],
+  "clause": "reuse-of-an-idempotency-key-with-a-different-operation-or",
+  "schema": "tenet.cases/1"
+}

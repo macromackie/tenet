@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "typed-exports",
+      "tree": "cases/an-exported-function-or-method-declares-its-return-type-and-the/typed-exports",
+      "why": "The exported function, arrow and class methods declare every type, and a default stands in for a type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inferred-return",
+      "tree": "cases/an-exported-function-or-method-declares-its-return-type-and-the/inferred-return",
+      "why": "The exported `readTotal` leaves its return type to inference."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "untyped-parameters",
+      "tree": "cases/an-exported-function-or-method-declares-its-return-type-and-the/untyped-parameters",
+      "why": "An exported arrow and a method of an exported class leave a parameter untyped."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "private-helper-and-destructured-input",
+      "tree": "cases/an-exported-function-or-method-declares-its-return-type-and-the/private-helper-and-destructured-input",
+      "why": "A helper that is not exported may infer, and a destructured input is typed by its alias."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "callbacks-inside-methods",
+      "tree": "cases/an-exported-function-or-method-declares-its-return-type-and-the/callbacks-inside-methods",
+      "why": "Callbacks written inside a method of an exported class are not exported signatures, and only the method itself counts."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "typed-handler-constant",
+      "tree": "cases/an-exported-function-or-method-declares-its-return-type-and-the/typed-handler-constant",
+      "why": "An exported constant annotated with a function type takes its parameter and return types from that type."
+    }
+  ],
+  "clause": "an-exported-function-or-method-declares-its-return-type-and-the",
+  "schema": "tenet.cases/1"
+}

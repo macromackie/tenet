@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "v-flag",
+      "tree": "cases/every-regular-expression-has-the-v-flag/v-flag",
+      "why": "The regular expression has the `v` flag."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "literal-without-v",
+      "tree": "cases/every-regular-expression-has-the-v-flag/literal-without-v",
+      "why": "The regular expression literal has the `u` flag and no `v`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "built-without-v",
+      "tree": "cases/every-regular-expression-has-the-v-flag/built-without-v",
+      "why": "The regular expression is built with `RegExp` and flags that lack `v`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "built-without-flags",
+      "tree": "cases/every-regular-expression-has-the-v-flag/built-without-flags",
+      "why": "The regular expression is built with `RegExp` and no flags."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "division-text-and-more-flags",
+      "tree": "cases/every-regular-expression-has-the-v-flag/division-text-and-more-flags",
+      "why": "`v` among other flags, a division that looks like a pattern and slashes in text are not a missing flag."
+    }
+  ],
+  "clause": "every-regular-expression-has-the-v-flag",
+  "schema": "tenet.cases/1"
+}

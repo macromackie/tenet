@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "case-functions",
+      "tree": "cases/a-function-that-branches-on-a-closed-set-gives-each-case-its-own/case-functions",
+      "why": "Each shape has its own function, and the switch only chooses."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "work-inside-cases",
+      "tree": "cases/a-function-that-branches-on-a-closed-set-gives-each-case-its-own/work-inside-cases",
+      "why": "Each case computes its result inside the branching function."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lookup-of-functions",
+      "tree": "cases/a-function-that-branches-on-a-closed-set-gives-each-case-its-own/lookup-of-functions",
+      "why": "A lookup keyed by kind picks each shape's function, and the chooser only calls it."
+    }
+  ],
+  "clause": "a-function-that-branches-on-a-closed-set-gives-each-case-its-own",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "state-in-owner",
+      "tree": "cases/no-module-level-or-static-state-changes-after-the-module-loads/state-in-owner",
+      "why": "The module holds only constants, and the cache lives in the store that owns it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "module-level-cache",
+      "tree": "cases/no-module-level-or-static-state-changes-after-the-module-loads/module-level-cache",
+      "why": "A function writes to a `Map` that the module owns."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "module-level-counter",
+      "tree": "cases/no-module-level-or-static-state-changes-after-the-module-loads/module-level-counter",
+      "why": "A function changes a `let` that the module owns."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "read-only-table",
+      "tree": "cases/no-module-level-or-static-state-changes-after-the-module-loads/read-only-table",
+      "why": "A module-level `Map` is filled when the module loads and only read afterwards, and the changing state sits in a function."
+    }
+  ],
+  "clause": "no-module-level-or-static-state-changes-after-the-module-loads",
+  "schema": "tenet.cases/1"
+}

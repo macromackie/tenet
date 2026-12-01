@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "twenty-files-four-levels",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/twenty-files-four-levels",
+      "why": "Twenty `.rs` files sit in `src`, and the deepest folder is four levels below it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "twenty-one-files",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/twenty-one-files",
+      "why": "`src` holds 21 `.rs` files directly, `lib.rs` and 20 parts."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "five-levels-deep",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/five-levels-deep",
+      "why": "The leaf file sits five folders below `src`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "mixed-extensions-and-test-folder",
+      "tree": "cases/a-source-folder-holds-at-most-20-files-of-one-extension-directly/mixed-extensions-and-test-folder",
+      "why": "`src` holds 20 `.rs` and 20 `.json` files, and `tests` holds 22 files, which is not a source folder."
+    }
+  ],
+  "clause": "a-source-folder-holds-at-most-20-files-of-one-extension-directly",
+  "schema": "tenet.cases/1"
+}

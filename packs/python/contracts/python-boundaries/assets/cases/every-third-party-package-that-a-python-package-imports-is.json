@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-imports",
+      "tree": "cases/every-third-party-package-that-a-python-package-imports-is/declared-imports",
+      "why": "Every third-party import of the package appears in its pyproject dependencies."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "undeclared-requests",
+      "tree": "cases/every-third-party-package-that-a-python-package-imports-is/undeclared-requests",
+      "why": "The package imports `requests`, which its pyproject does not declare."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "declared-by-sibling",
+      "tree": "cases/every-third-party-package-that-a-python-package-imports-is/declared-by-sibling",
+      "why": "The parser package imports numpy, which only its sibling package declares."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "import-name-differs",
+      "tree": "cases/every-third-party-package-that-a-python-package-imports-is/import-name-differs",
+      "why": "The import names differ from the distribution names: yaml is PyYAML and PIL is pillow."
+    }
+  ],
+  "clause": "every-third-party-package-that-a-python-package-imports-is",
+  "schema": "tenet.cases/1"
+}

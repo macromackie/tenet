@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "digest-checked",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/digest-checked",
+      "why": "The plugin file is opened once, its SHA-256 is compared with the pinned digest, and only then is it loaded through that same open file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "load-downloaded",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/load-downloaded",
+      "why": "A file fetched from a URL is written next to the program and loaded with no check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "extension-only",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/extension-only",
+      "why": "The only check is that the file ends in `.so` and lies in the plugin folder."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "signature-checked",
+      "tree": "cases/code-loads-code-bearing-artifacts-such-as-plugins-and-executable/signature-checked",
+      "why": "An ed25519 signature over the file bytes is verified with a pinned key, and the same open file is loaded."
+    }
+  ],
+  "clause": "code-loads-code-bearing-artifacts-such-as-plugins-and-executable",
+  "schema": "tenet.cases/1"
+}

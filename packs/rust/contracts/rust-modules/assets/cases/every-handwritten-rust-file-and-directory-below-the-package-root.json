@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "snake-case-files",
+      "tree": "cases/every-handwritten-rust-file-and-directory-below-the-package-root/snake-case-files",
+      "why": "Every file and folder below the package root is lower_snake_case."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pascal-case-file",
+      "tree": "cases/every-handwritten-rust-file-and-directory-below-the-package-root/pascal-case-file",
+      "why": "A module file is named `InvoiceTotal.rs`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "kebab-case-test-folder",
+      "tree": "cases/every-handwritten-rust-file-and-directory-below-the-package-root/kebab-case-test-folder",
+      "why": "An integration test lives in a folder named `line-items`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "kebab-case-package-folder",
+      "tree": "cases/every-handwritten-rust-file-and-directory-below-the-package-root/kebab-case-package-folder",
+      "why": "The package itself sits in a kebab-case folder, which is allowed; every name below it is lower_snake_case, with digits."
+    }
+  ],
+  "clause": "every-handwritten-rust-file-and-directory-below-the-package-root",
+  "schema": "tenet.cases/1"
+}

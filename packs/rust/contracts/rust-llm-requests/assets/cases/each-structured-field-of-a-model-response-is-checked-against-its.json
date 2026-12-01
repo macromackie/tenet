@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "validated-fields",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/validated-fields",
+      "why": "The reply is parsed into types, the label must be a known value, and the confidence must lie in 0 to 1 before anything uses them."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unchecked-json-values",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/unchecked-json-values",
+      "why": "Fields are read from loose JSON with defaults and the rating indexes an array without a range check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "free-label-and-confidence",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/free-label-and-confidence",
+      "why": "The label is any string that falls through to ham, and the confidence is used without a range check."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "checked-in-constructors",
+      "tree": "cases/each-structured-field-of-a-model-response-is-checked-against-its/checked-in-constructors",
+      "why": "The same checks live in `TryFrom` and a newtype constructor, so the rest of the code only sees validated values."
+    }
+  ],
+  "clause": "each-structured-field-of-a-model-response-is-checked-against-its",
+  "schema": "tenet.cases/1"
+}

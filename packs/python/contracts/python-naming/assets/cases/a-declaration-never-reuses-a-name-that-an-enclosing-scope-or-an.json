@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "distinct-names",
+      "tree": "cases/a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an/distinct-names",
+      "why": "Every name is bound once in its scope, and two functions may use the same local name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "parameter-shadows-module-name",
+      "tree": "cases/a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an/parameter-shadows-module-name",
+      "why": "The parameter rows hides the module-level name rows."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "rebinding-in-block",
+      "tree": "cases/a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an/rebinding-in-block",
+      "why": "The second statement binds rows again in the same block, so the name means two values."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loop-variable-shadows-local",
+      "tree": "cases/a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an/loop-variable-shadows-local",
+      "why": "The loop variable total hides the running total of the function."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "sibling-scopes",
+      "tree": "cases/a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an/sibling-scopes",
+      "why": "The same sums use the name row in sibling scopes and a comprehension, with no scope that contains another binding of it."
+    }
+  ],
+  "clause": "a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an",
+  "schema": "tenet.cases/1"
+}

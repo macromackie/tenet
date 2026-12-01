@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "plural-names",
+      "tree": "cases/a-name-that-holds-a-hashmap-btreemap-hashset-or-btreeset-ends/plural-names",
+      "why": "The map, the sets and the constructed set are named `prices_by_sku`, `visited_nodes` and `names`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "singular-field",
+      "tree": "cases/a-name-that-holds-a-hashmap-btreemap-hashset-or-btreeset-ends/singular-field",
+      "why": "The field `lookup` holds a `HashMap` and is not plural."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "constructed-set",
+      "tree": "cases/a-name-that-holds-a-hashmap-btreemap-hashset-or-btreeset-ends/constructed-set",
+      "why": "The binding `seen` is built with `HashSet::new()` and is not plural."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "collected-map",
+      "tree": "cases/a-name-that-holds-a-hashmap-btreemap-hashset-or-btreeset-ends/collected-map",
+      "why": "The binding `index` collects into a `BTreeMap` and is not plural."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "qualified-and-wrapped",
+      "tree": "cases/a-name-that-holds-a-hashmap-btreemap-hashset-or-btreeset-ends/qualified-and-wrapped",
+      "why": "The same plural naming with a full type path, a wrapper, a `_by_` name, and a singular `Vec` that no clause covers."
+    }
+  ],
+  "clause": "a-name-that-holds-a-hashmap-btreemap-hashset-or-btreeset-ends",
+  "schema": "tenet.cases/1"
+}

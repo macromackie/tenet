@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-dependencies",
+      "tree": "cases/every-route-declares-its-admission-as-a-named-dependency/named-dependencies",
+      "why": "Each route lists a dependency imported from `app/admission.py`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inline-check",
+      "tree": "cases/every-route-declares-its-admission-as-a-named-dependency/inline-check",
+      "why": "The handler checks the user itself and no dependency is declared."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "local-dependency",
+      "tree": "cases/every-route-declares-its-admission-as-a-named-dependency/local-dependency",
+      "why": "The route has a dependency, but it is defined in the router module and not imported from the admission module."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "typed-alias-and-router-level",
+      "tree": "cases/every-route-declares-its-admission-as-a-named-dependency/typed-alias-and-router-level",
+      "why": "Admission comes from an `Annotated` alias and a router-wide dependency, both imported from the admission module."
+    }
+  ],
+  "clause": "every-route-declares-its-admission-as-a-named-dependency",
+  "schema": "tenet.cases/1"
+}

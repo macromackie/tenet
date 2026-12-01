@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-and-allowed",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/named-and-allowed",
+      "why": "Each number is a named constant, a keyword default, a subscript, or -1, 0 or 1."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-multiplier",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/bare-multiplier",
+      "why": "The number of seconds in a day is written inline."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-comparison",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/bare-comparison",
+      "why": "The retry limit is written as 5 in a comparison."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "finals-slices-and-tests",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/finals-slices-and-tests",
+      "why": "The numbers are named with `Final`, underscores or a signed default, sliced, or in a test file."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "keyword-argument-and-entry",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/keyword-argument-and-entry",
+      "why": "The indent is a keyword argument and the retry count a dict entry, each named by its keyword."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "keyword-argument-arithmetic",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/keyword-argument-arithmetic",
+      "why": "A keyword argument is given `2 * 2`, arithmetic on bare numbers rather than one value."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "positional-argument",
+      "tree": "cases/a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of/positional-argument",
+      "why": "The number of decimal places is passed to `round` as a bare positional 2."
+    }
+  ],
+  "clause": "a-number-other-than-1-0-and-1-appears-only-as-the-whole-value-of",
+  "schema": "tenet.cases/1"
+}

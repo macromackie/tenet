@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "operation-and-quoted-input",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/operation-and-quoted-input",
+      "why": "The message names the operation and quotes the input with `JSON.stringify`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-operation-no-input",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/no-operation-no-input",
+      "why": "The message says only that something failed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unquoted-value",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/unquoted-value",
+      "why": "The input is interpolated as it is, so an empty value leaves a blank in the message."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-written-quotes",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/hand-written-quotes",
+      "why": "The value sits between typed quotation marks instead of going through `JSON.stringify`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "quote-helper",
+      "tree": "cases/an-error-message-names-the-failed-operation-and-its-input-and/quote-helper",
+      "why": "A helper that calls `JSON.stringify` quotes each value."
+    }
+  ],
+  "clause": "an-error-message-names-the-failed-operation-and-its-input-and",
+  "schema": "tenet.cases/1"
+}

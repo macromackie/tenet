@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "check-every-hop",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/check-every-hop",
+      "why": "Each hop resolves the host, rejects a non-public address including an IPv4-mapped one, connects to the address it checked, and follows redirects itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fetch-directly",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/fetch-directly",
+      "why": "The user URL goes straight to the client, with no address check."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "first-hop-only",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/first-hop-only",
+      "why": "The first address is checked, but the client then follows redirects on its own, to any address."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "recursive-hops",
+      "tree": "cases/code-that-fetches-a-user-supplied-url-connects-only-to-public/recursive-hops",
+      "why": "The same per-hop address check, written as a recursive function that counts the hops left."
+    }
+  ],
+  "clause": "code-that-fetches-a-user-supplied-url-connects-only-to-public",
+  "schema": "tenet.cases/1"
+}

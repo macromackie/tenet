@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "exit-in-main",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/exit-in-main",
+      "why": "Only `main` calls `exit`, with a code taken from the `Status` enum."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exit-in-loader",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/exit-in-loader",
+      "why": "A config loader ends the process itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "open-status-in-main",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/open-status-in-main",
+      "why": "The entry point exits, but with whatever number the error carries, so there is no declared set of statuses."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "return-exit-code",
+      "tree": "cases/only-the-program-s-entry-point-ends-the-process-and-it-does-so/return-exit-code",
+      "why": "Nothing calls `exit`; `main` returns an `ExitCode` built from a closed `Failure` enum."
+    }
+  ],
+  "clause": "only-the-program-s-entry-point-ends-the-process-and-it-does-so",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-place-choice",
+      "tree": "cases/code-never-writes-sibling-markup-children-on-a-condition-and-its/one-place-choice",
+      "why": "The element is chosen in one place, and a lone condition guards one child."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "condition-and-negation",
+      "tree": "cases/code-never-writes-sibling-markup-children-on-a-condition-and-its/condition-and-negation",
+      "why": "Two children sit on `isPaid` and `!isPaid`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "negation-of-a-compound",
+      "tree": "cases/code-never-writes-sibling-markup-children-on-a-condition-and-its/negation-of-a-compound",
+      "why": "Two children sit on a compound condition and the parenthesized negation of it, negation first."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "different-conditions-and-parents",
+      "tree": "cases/code-never-writes-sibling-markup-children-on-a-condition-and-its/different-conditions-and-parents",
+      "why": "Siblings sit on unrelated conditions, and a condition and its negation sit in different parents."
+    }
+  ],
+  "clause": "code-never-writes-sibling-markup-children-on-a-condition-and-its",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,6 @@
+{
+  "devDependencies": {
+    "typescript": "5.4.0"
+  },
+  "name": "ui"
+}

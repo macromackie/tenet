@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "disclosure-state",
+      "tree": "cases/a-presentation-component-holds-only-ephemeral-state-such-as/disclosure-state",
+      "why": "The only state is whether the details are open, and the record is read from props."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copies-prop-into-state",
+      "tree": "cases/a-presentation-component-holds-only-ephemeral-state-such-as/copies-prop-into-state",
+      "why": "The record prop is copied into state at first render, so later updates never show."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "selected-record-copy",
+      "tree": "cases/a-presentation-component-holds-only-ephemeral-state-such-as/selected-record-copy",
+      "why": "The selection stores a copy of a supplied record instead of its id."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "draft-seeded-from-prop",
+      "tree": "cases/a-presentation-component-holds-only-ephemeral-state-such-as/draft-seeded-from-prop",
+      "why": "State seeded from a prop is an unsaved draft that only leaves through onSave, and the selection is an id."
+    }
+  ],
+  "clause": "a-presentation-component-holds-only-ephemeral-state-such-as",
+  "schema": "tenet.cases/1"
+}

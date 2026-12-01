@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "hooks-first",
+      "tree": "cases/a-hook-is-never-called-conditionally-in-a-loop-or-after-an-early/hooks-first",
+      "why": "Every hook runs on every render, before the component returns early."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hook-after-early-return",
+      "tree": "cases/a-hook-is-never-called-conditionally-in-a-loop-or-after-an-early/hook-after-early-return",
+      "why": "`useMemo` runs only when the component did not return early."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hook-in-condition",
+      "tree": "cases/a-hook-is-never-called-conditionally-in-a-loop-or-after-an-early/hook-in-condition",
+      "why": "`useState` runs only when `isEditable` is true."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hook-in-loop",
+      "tree": "cases/a-hook-is-never-called-conditionally-in-a-loop-or-after-an-early/hook-in-loop",
+      "why": "`useState` runs once per order, so the number of hooks changes with the data."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "returns-inside-callbacks",
+      "tree": "cases/a-hook-is-never-called-conditionally-in-a-loop-or-after-an-early/returns-inside-callbacks",
+      "why": "A `return` inside a callback is not an early return of the component, and hooks inside callbacks are not counted here."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "hooks-as-property-values",
+      "tree": "cases/a-hook-is-never-called-conditionally-in-a-loop-or-after-an-early/hooks-as-property-values",
+      "why": "A hook called as a property value of an object literal runs on every render, whatever operators the other properties use."
+    }
+  ],
+  "clause": "a-hook-is-never-called-conditionally-in-a-loop-or-after-an-early",
+  "schema": "tenet.cases/1"
+}

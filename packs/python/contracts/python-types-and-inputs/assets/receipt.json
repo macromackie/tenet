@@ -1,0 +1,195 @@
+{
+  "clauses": {
+    "a-fallback-is-used-only-when-an-input-is-absent-so-zero-false": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:2708a37732dd4f477f886b0496bbb99d6a223f37923da57da7be50b78757c8a9",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "is-none-fallback",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "or-replaces-zero",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "or-replaces-empty-list",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "get-or-default",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "match-on-none",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b6168c452908d0dda0d15f658a8a010933e8c4e9bbdec9a38fa4b0a74b1ed46d",
+      "settled_by": "reading"
+    },
+    "a-function-whose-documentation-promises-to-leave-an-input": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:a15c9b5202d773815afdda94cc59840041d98857d1333a7b4563e8379b2b2984",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "sorted-copy",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "sorts-in-place",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "changed-before-error",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "shallow-copy-changes-nested-value",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "copy-then-change",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:3405a7ec231578ccc7f32a2d2cf07284240be3de874baf4617937b2cbf3fec1f",
+      "settled_by": "reading"
+    },
+    "a-value-whose-annotation-excludes-none-is-never-checked-against": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:6b543c35dca7f2e441de1c33b998aafcf28363fe0d56c6fa9142c23c1463eeb5",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "trusts-the-annotation",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "none-check-on-str",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "none-fallback-on-int",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "assert-not-none",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "match-on-optional",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:dbe1411b83b3782c9e2f9e2556f21cd0b59179c1d5a5ebd543cf963428976f19",
+      "settled_by": "reading"
+    }
+  },
+  "contract": "python-types-and-inputs",
+  "schema": "tenet.receipt/1"
+}

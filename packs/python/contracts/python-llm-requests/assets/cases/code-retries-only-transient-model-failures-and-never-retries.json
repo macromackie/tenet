@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "transient-errors-only",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/transient-errors-only",
+      "why": "Only timeouts, rate limits and connection errors are retried; any other error propagates."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "resample-until-passing",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/resample-until-passing",
+      "why": "The grader asks again until the grade reaches the passing mark, so a poor grade is resampled away."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "escalate-model-on-answer",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/escalate-model-on-answer",
+      "why": "When the confidence is low the code asks a larger model for another answer."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "status-filter",
+      "tree": "cases/code-retries-only-transient-model-failures-and-never-retries/status-filter",
+      "why": "The retry is chosen by the HTTP status of the error, rate limits and server errors only, in a counted `while` loop."
+    }
+  ],
+  "clause": "code-retries-only-transient-model-failures-and-never-retries",
+  "schema": "tenet.cases/1"
+}

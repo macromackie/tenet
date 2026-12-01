@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "variants-only",
+      "tree": "cases/a-public-component-exposes-supported-visual-choices-as-named/variants-only",
+      "why": "`Button` exposes `tone` and `size` and accepts no class or style."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "class-name-override",
+      "tree": "cases/a-public-component-exposes-supported-visual-choices-as-named/class-name-override",
+      "why": "`Button` accepts a `className` from the caller and puts it on the element."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "style-override",
+      "tree": "cases/a-public-component-exposes-supported-visual-choices-as-named/style-override",
+      "why": "`Badge` accepts a `style` object from the caller and applies it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "native-props-without-class-and-style",
+      "tree": "cases/a-public-component-exposes-supported-visual-choices-as-named/native-props-without-class-and-style",
+      "why": "`Button` takes the native button props minus `className` and `style`, and adds `tone`."
+    }
+  ],
+  "clause": "a-public-component-exposes-supported-visual-choices-as-named",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "verb-names",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list/verb-names",
+      "why": "Each function name starts with a verb or a predicate prefix, and main is the entry point."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "noun-function",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list/noun-function",
+      "why": "A function is named total, a noun."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "noun-method",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list/noun-method",
+      "why": "A method is named summary, a noun."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "adjective-async",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list/adjective-async",
+      "why": "An async function is named sorted_rows, which starts with an adjective."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "values-and-private-verbs",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list/values-and-private-verbs",
+      "why": "The same report names a private function with a verb, and leaves a property and a dunder as names of values."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "house-list-verbs",
+      "tree": "cases/a-function-name-starts-with-a-verb-from-the-declared-verb-list/house-list-verbs",
+      "why": "Functions start with describe and answer, verbs of the house list that a shorter list leaves out."
+    }
+  ],
+  "clause": "a-function-name-starts-with-a-verb-from-the-declared-verb-list",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "clock-passed-in",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-with-cfg/clock-passed-in",
+      "why": "The caller passes the clock in, and the unit test supplies a fixed one."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "test-branch-in-clock",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-with-cfg/test-branch-in-clock",
+      "why": "`now` returns a fixed value when `cfg!(test)` is true."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "negated-and-combined-test-cfg",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-with-cfg/negated-and-combined-test-cfg",
+      "why": "Retry waits are shortened with `cfg!(not(test))` and `cfg!(all(unix, test))`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-cfg-and-test-code",
+      "tree": "cases/production-code-never-detects-that-it-runs-under-test-with-cfg/other-cfg-and-test-code",
+      "why": "The wait is a parameter. `cfg!` tests other options in production code; `cfg!(test)` appears only in a string, a comment, a `#[cfg(test)]` module and a test file."
+    }
+  ],
+  "clause": "production-code-never-detects-that-it-runs-under-test-with-cfg",
+  "schema": "tenet.cases/1"
+}

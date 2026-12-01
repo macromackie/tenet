@@ -1,0 +1,18 @@
+{
+  "model": "anthropic/claude-sonnet-5.5",
+  "turns": [
+    {
+      "calls": [
+        {
+          "arguments": {
+            "not_code": [
+              "package.json"
+            ],
+            "pieces": []
+          },
+          "tool": "submit"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+{"event": "answer", "contract": "refunds", "text": "Both clauses hold. One is settled by script and one by reading.", "clauses": [], "evidence": []}
+{"event": "done", "ok": true, "cost_usd": 0.0003, "requests": 1}

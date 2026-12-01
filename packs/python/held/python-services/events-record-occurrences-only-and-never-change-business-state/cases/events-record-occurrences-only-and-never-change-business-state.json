@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "facts-by-reference",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/facts-by-reference",
+      "why": "The event holds ids and the time of what happened, and writing it changes nothing else."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "payload-with-secrets-and-content",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/payload-with-secrets-and-content",
+      "why": "The event carries the API token of the caller and the full text of the user's message."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "recording-changes-balance",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/recording-changes-balance",
+      "why": "Recording a deposit event also adds the amount to the balance, so replaying the events adds it again."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "ids-and-counts-only",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/ids-and-counts-only",
+      "why": "The payload names the user and comment by id and carries counts and flags whose names look like secrets or content but are neither."
+    }
+  ],
+  "clause": "events-record-occurrences-only-and-never-change-business-state",
+  "schema": "tenet.cases/1"
+}

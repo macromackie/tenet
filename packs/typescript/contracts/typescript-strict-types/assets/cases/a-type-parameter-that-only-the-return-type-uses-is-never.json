@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "parameter-fixes-type",
+      "tree": "cases/a-type-parameter-that-only-the-return-type-uses-is-never/parameter-fixes-type",
+      "why": "The argument fixes `Item`, so the caller cannot pick it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "caller-picks-value",
+      "tree": "cases/a-type-parameter-that-only-the-return-type-uses-is-never/caller-picks-value",
+      "why": "`Value` appears only in the return type, so `parseJson<Invoice>` is an unchecked assertion."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "unknown-and-constrained-keys",
+      "tree": "cases/a-type-parameter-that-only-the-return-type-uses-is-never/unknown-and-constrained-keys",
+      "why": "The parser returns `unknown`, and a key parameter is fixed by its argument and its constraint."
+    }
+  ],
+  "clause": "a-type-parameter-that-only-the-return-type-uses-is-never",
+  "schema": "tenet.cases/1"
+}

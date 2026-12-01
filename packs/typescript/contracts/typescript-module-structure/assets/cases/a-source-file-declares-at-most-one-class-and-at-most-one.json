@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-function-one-class",
+      "tree": "cases/a-source-file-declares-at-most-one-class-and-at-most-one/one-function-one-class",
+      "why": "One file exports one function and another declares one class."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-classes",
+      "tree": "cases/a-source-file-declares-at-most-one-class-and-at-most-one/two-classes",
+      "why": "One file declares a reader class and a writer class."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-exported-functions",
+      "tree": "cases/a-source-file-declares-at-most-one-class-and-at-most-one/two-exported-functions",
+      "why": "One file exports a function declaration and a function-valued constant."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "one-export-and-entry-point",
+      "tree": "cases/a-source-file-declares-at-most-one-class-and-at-most-one/one-export-and-entry-point",
+      "why": "One exported function sits beside private helpers, plain constants and a type, and the entry point only re-exports."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "error-groups-routes-and-namespaces",
+      "tree": "cases/a-source-file-declares-at-most-one-class-and-at-most-one/error-groups-routes-and-namespaces",
+      "why": "An errors file groups its tagged error classes, an entry point re-exports a file under one namespace, and a page exports a framework name beside its component."
+    }
+  ],
+  "clause": "a-source-file-declares-at-most-one-class-and-at-most-one",
+  "schema": "tenet.cases/1"
+}

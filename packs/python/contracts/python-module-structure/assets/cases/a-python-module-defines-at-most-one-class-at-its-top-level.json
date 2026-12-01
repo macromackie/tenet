@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "one-class",
+      "tree": "cases/a-python-module-defines-at-most-one-class-at-its-top-level/one-class",
+      "why": "The module defines one class, with a nested class and a helper `Protocol` inside it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-classes",
+      "tree": "cases/a-python-module-defines-at-most-one-class-at-its-top-level/two-classes",
+      "why": "The module defines `Order` and `Invoice` side by side."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "decorated-and-error",
+      "tree": "cases/a-python-module-defines-at-most-one-class-at-its-top-level/decorated-and-error",
+      "why": "A decorated dataclass and an exception class are both top-level classes."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "one-class-and-words",
+      "tree": "cases/a-python-module-defines-at-most-one-class-at-its-top-level/one-class-and-words",
+      "why": "One class again, with the word class in a docstring, a comment and a string, and a function named like a class."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "errors-module",
+      "tree": "cases/a-python-module-defines-at-most-one-class-at-its-top-level/errors-module",
+      "why": "The error classes of the order store share its `errors.py`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "store-beside-error",
+      "tree": "cases/a-python-module-defines-at-most-one-class-at-its-top-level/store-beside-error",
+      "why": "A store class sits beside an error class in `store.py`, which is no role file."
+    }
+  ],
+  "clause": "a-python-module-defines-at-most-one-class-at-its-top-level",
+  "schema": "tenet.cases/1"
+}

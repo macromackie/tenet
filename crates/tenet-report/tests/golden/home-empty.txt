@@ -1,0 +1,8 @@
+my-app   no contracts yet
+
+  Tenet sorts this code into pieces, drafts a contract for each,
+  and examines a keeper on planted bugs before trusting its verdicts.
+
+  note  Node 22.19 or later is not on PATH, and tenet scan needs it.
+
+  Nothing is under contract yet.   Next: tenet scan

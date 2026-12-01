@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "spread-of-call",
+      "tree": "cases/a-jsx-element-spreads-only-a-call-expression-and-a-story-spreads/spread-of-call",
+      "why": "The component spreads the result of a call that picks the props it passes on."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "spread-rest",
+      "tree": "cases/a-jsx-element-spreads-only-a-call-expression-and-a-story-spreads/spread-rest",
+      "why": "The component spreads the whole rest object onto a DOM element."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "story-spreads-defaults",
+      "tree": "cases/a-jsx-element-spreads-only-a-call-expression-and-a-story-spreads/story-spreads-defaults",
+      "why": "A story spreads a shared object that is not its `args`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "story-args-and-object-spreads",
+      "tree": "cases/a-jsx-element-spreads-only-a-call-expression-and-a-story-spreads/story-args-and-object-spreads",
+      "why": "A story spreads its `args`, and the object spreads that are not in markup are not JSX spreads."
+    }
+  ],
+  "clause": "a-jsx-element-spreads-only-a-call-expression-and-a-story-spreads",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,5 @@
+{
+  // The package compiles its own sources.
+  "extends": "../../tsconfig.base.json",
+  "include": ["src"],
+}

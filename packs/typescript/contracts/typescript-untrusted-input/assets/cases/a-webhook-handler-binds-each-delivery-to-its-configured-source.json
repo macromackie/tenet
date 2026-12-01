@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "installation-id",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/installation-id",
+      "why": "The tenant is found by the numeric installation id, which the provider never reuses."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "repository-full-name",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/repository-full-name",
+      "why": "The tenant is found by the repository's full name in the payload, which changes when the repository is renamed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sender-email",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/sender-email",
+      "why": "The tenant is found by the sender's email in the payload, which the sender chooses."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "id-lookup-names-for-logs",
+      "tree": "cases/a-webhook-handler-binds-each-delivery-to-its-configured-source/id-lookup-names-for-logs",
+      "why": "The tenant is found by the immutable repository id, and the name in the payload is only printed."
+    }
+  ],
+  "clause": "a-webhook-handler-binds-each-delivery-to-its-configured-source",
+  "schema": "tenet.cases/1"
+}

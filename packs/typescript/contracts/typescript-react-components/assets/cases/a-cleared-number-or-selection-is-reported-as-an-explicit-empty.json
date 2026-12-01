@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "null-when-cleared",
+      "tree": "cases/a-cleared-number-or-selection-is-reported-as-an-explicit-empty/null-when-cleared",
+      "why": "Clearing the field reports `null`, and the type says so."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cleared-number-is-zero",
+      "tree": "cases/a-cleared-number-or-selection-is-reported-as-an-explicit-empty/cleared-number-is-zero",
+      "why": "Clearing the number field reports `0`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "cleared-selection-is-first-option",
+      "tree": "cases/a-cleared-number-or-selection-is-reported-as-an-explicit-empty/cleared-selection-is-first-option",
+      "why": "Clearing the selection reports the first option."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "parser-returns-undefined",
+      "tree": "cases/a-cleared-number-or-selection-is-reported-as-an-explicit-empty/parser-returns-undefined",
+      "why": "A separate parser returns `undefined` for empty text, and the control passes it on."
+    }
+  ],
+  "clause": "a-cleared-number-or-selection-is-reported-as-an-explicit-empty",
+  "schema": "tenet.cases/1"
+}

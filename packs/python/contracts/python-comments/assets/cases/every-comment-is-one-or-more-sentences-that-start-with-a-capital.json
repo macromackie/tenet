@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "capitalized-sentences",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/capitalized-sentences",
+      "why": "Each comment starts with a capital letter, and directives and a backtick comment are exempt."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lowercase-comment",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/lowercase-comment",
+      "why": "The comment starts with a lowercase letter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "trailing-lowercase",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/trailing-lowercase",
+      "why": "A comment after code starts with a lowercase letter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "digit-start",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/digit-start",
+      "why": "The comment starts with a digit, not a capital letter."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "wrapped-comment",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/wrapped-comment",
+      "why": "The same read has a comment wrapped over three lines whose later lines start in lowercase, and a directive."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "copy-detector-directives",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/copy-detector-directives",
+      "why": "The copy detector reads its lowercase `jscpd:ignore-start` and `jscpd:ignore-end` directives as written."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lowercase-inside-directives",
+      "tree": "cases/every-comment-is-one-or-more-sentences-that-start-with-a-capital/lowercase-inside-directives",
+      "why": "A lowercase prose comment sits between two copy detector directives."
+    }
+  ],
+  "clause": "every-comment-is-one-or-more-sentences-that-start-with-a-capital",
+  "schema": "tenet.cases/1"
+}

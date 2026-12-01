@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declarations-and-main",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/declarations-and-main",
+      "why": "The executable file holds imports, a constant, a function and one guarded call of `main`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "setup-at-top-level",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/setup-at-top-level",
+      "why": "The script configures logging at its top level, before the final call."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-statements-under-guard",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/two-statements-under-guard",
+      "why": "The guard runs two statements, not one."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "unguarded-final-call-and-plain-module",
+      "tree": "cases/an-executable-file-holds-only-imports-declarations-and-at-most/unguarded-final-call-and-plain-module",
+      "why": "The program is run by one final unguarded call with imports, a decorated function and a class above it; a module without a shebang may run code on import."
+    }
+  ],
+  "clause": "an-executable-file-holds-only-imports-declarations-and-at-most",
+  "schema": "tenet.cases/1"
+}

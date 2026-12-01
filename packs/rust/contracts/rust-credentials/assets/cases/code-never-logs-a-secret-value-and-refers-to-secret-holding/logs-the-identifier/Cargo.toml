@@ -1,0 +1,4 @@
+[package]
+name = "logs-the-identifier"
+version = "0.1.0"
+edition = "2024"

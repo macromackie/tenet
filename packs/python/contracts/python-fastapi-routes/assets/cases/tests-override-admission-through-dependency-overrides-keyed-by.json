@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "override-by-dependency",
+      "tree": "cases/tests-override-admission-through-dependency-overrides-keyed-by/override-by-dependency",
+      "why": "The test sets `dependency_overrides` with the `require_user` function the route depends on."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "patch-by-import-path",
+      "tree": "cases/tests-override-admission-through-dependency-overrides-keyed-by/patch-by-import-path",
+      "why": "The test replaces the dependency by patching a module attribute through its import path."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mock-patch-object",
+      "tree": "cases/tests-override-admission-through-dependency-overrides-keyed-by/mock-patch-object",
+      "why": "The test uses `mock.patch.object` on the admission module to change the dependency."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "fixture-with-update",
+      "tree": "cases/tests-override-admission-through-dependency-overrides-keyed-by/fixture-with-update",
+      "why": "A fixture fills `dependency_overrides` with `update`, keyed by the attribute of the admission module, and clears it afterwards."
+    }
+  ],
+  "clause": "tests-override-admission-through-dependency-overrides-keyed-by",
+  "schema": "tenet.cases/1"
+}

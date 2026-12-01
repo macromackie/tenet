@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "no-disabled-code",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/no-disabled-code",
+      "why": "Every comment is prose."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "disabled-statement",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/disabled-statement",
+      "why": "A statement that once applied a discount is commented out."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "old-implementation",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/old-implementation",
+      "why": "An earlier version of the function is kept in a block comment."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "code-in-prose",
+      "tree": "cases/committed-code-never-contains-commented-out-code-such-as-a/code-in-prose",
+      "why": "Code appears in comments only as inline code inside a sentence."
+    }
+  ],
+  "clause": "committed-code-never-contains-commented-out-code-such-as-a",
+  "schema": "tenet.cases/1"
+}

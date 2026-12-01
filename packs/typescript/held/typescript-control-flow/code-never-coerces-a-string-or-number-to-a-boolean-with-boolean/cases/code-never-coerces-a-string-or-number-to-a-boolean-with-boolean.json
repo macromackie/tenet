@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "explicit-comparisons",
+      "tree": "cases/code-never-coerces-a-string-or-number-to-a-boolean-with-boolean/explicit-comparisons",
+      "why": "A string and a number are compared explicitly."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "boolean-of-string",
+      "tree": "cases/code-never-coerces-a-string-or-number-to-a-boolean-with-boolean/boolean-of-string",
+      "why": "A string is turned into a boolean with `Boolean(name)`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "double-bang-of-number",
+      "tree": "cases/code-never-coerces-a-string-or-number-to-a-boolean-with-boolean/double-bang-of-number",
+      "why": "A number is turned into a boolean with `!!visits`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "object-and-comparisons",
+      "tree": "cases/code-never-coerces-a-string-or-number-to-a-boolean-with-boolean/object-and-comparisons",
+      "why": "A nullable object is turned into a boolean, and the string and number are compared in other forms."
+    }
+  ],
+  "clause": "code-never-coerces-a-string-or-number-to-a-boolean-with-boolean",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "billing-calls-the-store",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/billing-calls-the-store",
+      "why": "Only the orders store names the `orders` table, and billing calls its function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "billing-names-the-table",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/billing-names-the-table",
+      "why": "Billing queries the `orders` table that the orders store owns."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "job-reads-the-stored-file",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/job-reads-the-stored-file",
+      "why": "A job opens the same report file path that the reports store writes."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "names-only-as-words",
+      "tree": "cases/each-table-stored-file-and-storage-key-is-named-only-inside-its/names-only-as-words",
+      "why": "Billing uses the word \"orders\" as a variable and log text and gets the data from the store."
+    }
+  ],
+  "clause": "each-table-stored-file-and-storage-key-is-named-only-inside-its",
+  "schema": "tenet.cases/1"
+}

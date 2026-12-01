@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "store-then-ack",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/store-then-ack",
+      "why": "The delivery is stored once under the provider's delivery id before the response is sent."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ack-first",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/ack-first",
+      "why": "The response is sent before the delivery is stored, so a crash after the acknowledgement loses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fresh-key-per-delivery",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/fresh-key-per-delivery",
+      "why": "Each delivery is stored under a new random key, so a redelivery is stored again."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "check-then-store",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/check-then-store",
+      "why": "A seen delivery id is acknowledged without storing it again, and a new one is stored before the response."
+    }
+  ],
+  "clause": "a-webhook-handler-stores-each-accepted-delivery-before",
+  "schema": "tenet.cases/1"
+}

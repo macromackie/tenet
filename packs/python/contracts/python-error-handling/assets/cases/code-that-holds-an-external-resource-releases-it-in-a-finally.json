@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "closing-context-manager",
+      "tree": "cases/code-that-holds-an-external-resource-releases-it-in-a-finally/closing-context-manager",
+      "why": "The connection is opened under `closing`, so it closes when the query raises. A bare `with sqlite3.connect(...)` would only commit or roll back."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "close-on-success-only",
+      "tree": "cases/code-that-holds-an-external-resource-releases-it-in-a-finally/close-on-success-only",
+      "why": "The connection closes only when the query succeeds; an exception from `execute` leaks it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lock-without-finally",
+      "tree": "cases/code-that-holds-an-external-resource-releases-it-in-a-finally/lock-without-finally",
+      "why": "The lock is released after the work, but not when the work raises, so every later caller blocks."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "explicit-finally",
+      "tree": "cases/code-that-holds-an-external-resource-releases-it-in-a-finally/explicit-finally",
+      "why": "The connection is closed in `finally` instead of by a context manager, which also runs when the query raises."
+    }
+  ],
+  "clause": "code-that-holds-an-external-resource-releases-it-in-a-finally",
+  "schema": "tenet.cases/1"
+}

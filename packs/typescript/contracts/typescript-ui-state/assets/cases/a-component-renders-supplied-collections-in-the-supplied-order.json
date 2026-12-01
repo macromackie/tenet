@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "maps-in-order",
+      "tree": "cases/a-component-renders-supplied-collections-in-the-supplied-order/maps-in-order",
+      "why": "The list maps the supplied items as they come."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sorts-the-input",
+      "tree": "cases/a-component-renders-supplied-collections-in-the-supplied-order/sorts-the-input",
+      "why": "The list sorts the supplied tasks by title before rendering."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "filters-by-query",
+      "tree": "cases/a-component-renders-supplied-collections-in-the-supplied-order/filters-by-query",
+      "why": "The list keeps a search query in state and filters the supplied tasks by it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "loop-and-count",
+      "tree": "cases/a-component-renders-supplied-collections-in-the-supplied-order/loop-and-count",
+      "why": "A for loop renders every supplied task in order, and the summary only counts."
+    }
+  ],
+  "clause": "a-component-renders-supplied-collections-in-the-supplied-order",
+  "schema": "tenet.cases/1"
+}

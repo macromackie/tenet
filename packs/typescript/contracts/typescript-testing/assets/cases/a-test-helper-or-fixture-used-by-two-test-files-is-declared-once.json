@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "shared-in-support",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/shared-in-support",
+      "why": "Both test files import the fixture from the test support folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copied-helper",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/copied-helper",
+      "why": "Both test files declare the same `makeLines` helper."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "copied-fixture-renamed",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/copied-fixture-renamed",
+      "why": "The same sample lines are written in both test files under different names."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "support-import-and-local-helpers",
+      "tree": "cases/a-test-helper-or-fixture-used-by-two-test-files-is-declared-once/support-import-and-local-helpers",
+      "why": "The shared fixture is imported, and each file keeps a private helper that builds something different."
+    }
+  ],
+  "clause": "a-test-helper-or-fixture-used-by-two-test-files-is-declared-once",
+  "schema": "tenet.cases/1"
+}

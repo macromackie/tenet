@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "guarantee-names",
+      "tree": "cases/a-reported-check-or-test-case-is-named-for-its-guarantee-and/guarantee-names",
+      "why": "Each name says what is guaranteed."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "letter-and-number-markers",
+      "tree": "cases/a-reported-check-or-test-case-is-named-for-its-guarantee-and/letter-and-number-markers",
+      "why": "One name starts with `(a)` and another with `3.`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "step-marker",
+      "tree": "cases/a-reported-check-or-test-case-is-named-for-its-guarantee-and/step-marker",
+      "why": "A step of an end-to-end test is named `Step 2:` and a suite is named `Part 1 -`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "numbers-inside-names",
+      "tree": "cases/a-reported-check-or-test-case-is-named-for-its-guarantee-and/numbers-inside-names",
+      "why": "Numbers, letters in parentheses and the word step appear in names but not as a leading marker."
+    }
+  ],
+  "clause": "a-reported-check-or-test-case-is-named-for-its-guarantee-and",
+  "schema": "tenet.cases/1"
+}

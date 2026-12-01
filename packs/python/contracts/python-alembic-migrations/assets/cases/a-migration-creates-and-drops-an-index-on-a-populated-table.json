@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "concurrent-index",
+      "tree": "cases/a-migration-creates-and-drops-an-index-on-a-populated-table/concurrent-index",
+      "why": "The index on the existing table is created and dropped concurrently, outside a transaction."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-create-index",
+      "tree": "cases/a-migration-creates-and-drops-an-index-on-a-populated-table/plain-create-index",
+      "why": "The index on the populated `invoices` table is created with a plain `op.create_index`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-sql-drop",
+      "tree": "cases/a-migration-creates-and-drops-an-index-on-a-populated-table/plain-sql-drop",
+      "why": "The downgrade drops the index with raw SQL that lacks `CONCURRENTLY`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "sql-and-new-table",
+      "tree": "cases/a-migration-creates-and-drops-an-index-on-a-populated-table/sql-and-new-table",
+      "why": "The same concurrent index written as SQL, next to the first revision, whose index is on a table it creates and is therefore empty."
+    }
+  ],
+  "clause": "a-migration-creates-and-drops-an-index-on-a-populated-table",
+  "schema": "tenet.cases/1"
+}

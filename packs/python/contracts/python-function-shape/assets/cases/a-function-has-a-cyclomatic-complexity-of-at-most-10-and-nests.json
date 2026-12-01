@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "few-branches",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/few-branches",
+      "why": "The function has a complexity of 5 and nests two blocks deep."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "many-branches",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/many-branches",
+      "why": "The function adds a branch per country and condition, for a complexity of 11."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "deep-nesting",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/deep-nesting",
+      "why": "The loop body nests five blocks deep, though the complexity stays low."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "table-and-helper",
+      "tree": "cases/a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests/table-and-helper",
+      "why": "The same rules as the good case read a factor table, and a nested helper holds its own branches, which are measured alone."
+    }
+  ],
+  "clause": "a-function-has-a-cyclomatic-complexity-of-at-most-10-and-nests",
+  "schema": "tenet.cases/1"
+}

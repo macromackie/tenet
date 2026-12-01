@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-scenarios",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/named-scenarios",
+      "why": "Each guarantee has a function named for it, and `main` only starts the server, runs them and stops it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inline-main",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/inline-main",
+      "why": "The main function holds both scenarios inline, so a failure does not name the guarantee."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "numbered-scenarios",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/numbered-scenarios",
+      "why": "The scenarios are functions, but they are named by their position and not by what they protect."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "scenario-list",
+      "tree": "cases/an-end-to-end-scenario-has-its-own-function-named-for-the-one/scenario-list",
+      "why": "The named scenarios are listed in an array and `main` loops over it, still only starting, running and stopping."
+    }
+  ],
+  "clause": "an-end-to-end-scenario-has-its-own-function-named-for-the-one",
+  "schema": "tenet.cases/1"
+}

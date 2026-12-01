@@ -1,0 +1,4 @@
+[project]
+name = "stats"
+version = "1.0.0"
+dependencies = ["numpy>=1.26"]

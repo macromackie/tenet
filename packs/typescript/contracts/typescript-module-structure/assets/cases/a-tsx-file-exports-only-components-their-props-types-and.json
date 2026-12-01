@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "component-and-props",
+      "tree": "cases/a-tsx-file-exports-only-components-their-props-types-and/component-and-props",
+      "why": "The file exports a component and its props type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exported-formatter",
+      "tree": "cases/a-tsx-file-exports-only-components-their-props-types-and/exported-formatter",
+      "why": "The component file also exports a plain formatting function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "exported-constant-and-type",
+      "tree": "cases/a-tsx-file-exports-only-components-their-props-types-and/exported-constant-and-type",
+      "why": "The component file exports a constant and a type that is not a props type."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "page-and-wrapped-component",
+      "tree": "cases/a-tsx-file-exports-only-components-their-props-types-and/page-and-wrapped-component",
+      "why": "The exports are a wrapped component, a props type, a renamed component and the names a framework reads."
+    }
+  ],
+  "clause": "a-tsx-file-exports-only-components-their-props-types-and",
+  "schema": "tenet.cases/1"
+}

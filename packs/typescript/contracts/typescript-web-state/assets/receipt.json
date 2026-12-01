@@ -1,0 +1,792 @@
+{
+  "clauses": {
+    "a-one-time-secret-returned-by-a-write-stays-in-the-initiating": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:4ae61618223414a0be802af597413de7391bd4b52a7fb217b8828e686ac6d044",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "secret-in-form-state",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "secret-in-query-cache",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "secret-in-shared-context",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "cache-gets-metadata-only",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:c85df58279f03863f8463e1dd1599356f1cf0e735074e211c21d83530358f1c1",
+      "settled_by": "reading"
+    },
+    "a-path-function-percent-encodes-each-text-part-and-builds-the": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:e654c5829daf3b161d059b3cb62d7f3b57367ffff1702cfb576b21a7c2d280cf",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "segment-and-query-encoded",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "segment-not-encoded",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "query-by-hand",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "private-helper-and-entries",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:2f60322b8fd282b7e23c16e503d1c5710794b2179589fc79db10897a314fa7cd",
+      "settled_by": "reading"
+    },
+    "a-paths-file-holds-only-path-functions-and-their-private-helpers": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:d3a50def044c7ca6b0dd198c5ba85acc6b79b852ae9bf064c16f7b35b42fa5a5",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "namespace-reexport",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "paths-file-also-fetches",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "named-reexports",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "private-helpers-and-alias-namespace",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:083ec0f012572d48138ab6cf8b8de974cfd8fedadcd82acb5848a9e46554fa30",
+      "settled_by": "reading"
+    },
+    "a-write-is-retried-automatically-only-when-the-endpoint-accepts": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:408679214ae88edc2897d4854acad4cd6c698ea6192249e8e7947498298e5254",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "retry-with-one-key-and-disabled-button",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "retry-without-key",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "new-key-per-attempt",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "double-submit-allowed",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "no-retry-fieldset-disabled",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:66ac82f175b51c6dfe4fe80a9099f0c16734df81c7b2c04715dac483cc535b1f",
+      "settled_by": "reading"
+    },
+    "code-never-writes-a-request-path-as-a-template-literal-or": {
+      "checks": [
+        {
+          "files": {
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/request-paths.mjs": "blake3:bb9613c00ace7de4f16dc312ef2ecc897b80f8f271e1cd1b01cc199c3aadcbcb"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/request-paths.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:e8ffa107c83000b744da7f3fbd2557918246e00dacb548302ea0b2e4ef3fa068",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "path-from-paths-module",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "template-in-component",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "concatenation-in-module",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "paths-file-and-lookalikes",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:c6d9234d9e13d7c187f7c0437a41a64eaa473e2c98d78f7f43b13a6c9137608b",
+      "settled_by": "script"
+    },
+    "each-directly-callable-server-entry-point-such-as-a-loader": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:5f159a2fcd5cb04328e63c3b173433a54565a1233c88f707e3086876ecb7cf79",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "check-before-read",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "no-check",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "read-before-check",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "guard-wrapper",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:519ace6d96b75c908bb9fc9217c77b90fb65d791996cfe037e332508800ba3bd",
+      "settled_by": "reading"
+    },
+    "each-operation-has-one-path-function-that-takes-all-variable": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:221d975f00ff5907eb5a98255176f2327b612cf8f513fdf045cfa09e557384f2",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "named-fields",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "positional-arguments",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "caller-appends-query",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "arrow-function-with-optional-fields",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:2e72bfd1a3a2b93ac05866490af0a5cba3462d4f460ebd31f1ddfc0c489b17e9",
+      "settled_by": "reading"
+    },
+    "each-route-declares-its-accepted-search-parameters-validation": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:ea276968f526a0f1f62e078ec7308f683a7093e08f5cff46b0da524f40e5f100",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "parse-and-omit-defaults",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "unvalidated",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "defaults-written",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "declaration-table",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:40aadcd0b8400964f120c7b0e57d1601ce7383a05cd84e88576980e469d5893c",
+      "settled_by": "reading"
+    },
+    "each-write-and-its-cache-effects-are-defined-once-beside-the": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:4ad8c9468341156994187d514677943740a0a1e5e257954beb7f314bef4e2a4b",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "mutation-beside-resource",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "defined-at-call-sites",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "saved-before-answer",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "options-factory-and-call-callback",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:1b14375b56f6d31d4ac2af1a90ea7a39382233f8fe05b63df57ab6352338747b",
+      "settled_by": "reading"
+    },
+    "hydration-only-attaches-interaction-to-server-markup-and-public": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:6ccb4340405c6f474fd8df0e3e9755143b0cd7ec82e5ed54d8098161bd08c24b",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "hydrate-root",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "replaces-server-markup",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "startup-overlay",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "deferred-hydration-and-widget-fallback",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b17310b15157b224a14bce0bb716ac01134abe2741c659eab84e2525655ea1c4",
+      "settled_by": "reading"
+    },
+    "interactive-server-data-lives-in-one-client-cache-with-each-read": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:654ca7c32cad1d41d3a6f5338db0c10625b8a0006d4c74fd6b624a0f875689a8",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "one-definition-full-key",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "key-misses-inputs",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "same-read-defined-twice",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "key-factory",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:21956dfaa6886a9e19d67e9ff9a47d13a79f2be5161caf8f1704338146682db4",
+      "settled_by": "reading"
+    },
+    "navigation-destinations-are-links-with-real-urls-and-modified": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:b814067286ae0bc5c7a645fe9684eda6f66f8834dfd8d1ff2ed868c9951aac3f",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "plain-links",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "click-handler-navigates",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "always-prevents-default",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "client-routing-that-yields",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:3f90ef9529e9a095cf477a2fb066fcc4a3102b7e38579de7a7c4a02da0c81bc0",
+      "settled_by": "reading"
+    },
+    "public-pages-render-core-copy-headings-and-navigation-anchors-in": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:dbf95e5e2a5aa8bad64ff6866aca1c4b0e59b076bcb660f44f68f6551b779f99",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "static-render",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "window-in-render",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "content-after-mount",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "session-in-public-render",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "browser-code-in-effect",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:9f96eff30e4897e78277abfe4dbbc174db70c49bc9a0def1a68ab74e0de25b73",
+      "settled_by": "reading"
+    },
+    "the-cache-s-cancellation-signal-is-passed-to-the-network-request": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:0b615c70e6f41be1788a2c43b190b902ee976b445d2d529fc77a6d7362cc3c7f",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "signal-reaches-fetch",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "signal-ignored",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "late-response-overwrites",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "signal-through-wrapper",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b5145abc965c80d12660f73d5b53c827221d6bebf1f212cad14ea453ab1758ea",
+      "settled_by": "reading"
+    }
+  },
+  "contract": "typescript-web-state",
+  "schema": "tenet.receipt/1"
+}

@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reason-given",
+      "tree": "cases/a-ts-expect-error-directive-carries-a-reason-after-the-directive/reason-given",
+      "why": "The directive says which error the test expects."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-directive",
+      "tree": "cases/a-ts-expect-error-directive-carries-a-reason-after-the-directive/bare-directive",
+      "why": "The directive stands alone, so nobody knows which error it expects."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "reason-without-hyphens",
+      "tree": "cases/a-ts-expect-error-directive-carries-a-reason-after-the-directive/reason-without-hyphens",
+      "why": "The reason follows the directive with a colon, in a block comment."
+    }
+  ],
+  "clause": "a-ts-expect-error-directive-carries-a-reason-after-the-directive",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "inherited-dependency",
+      "tree": "cases/a-member-crate-declares-a-shared-dependency-s-version-once-in/inherited-dependency",
+      "why": "The member takes serde from the workspace."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "own-version",
+      "tree": "cases/a-member-crate-declares-a-shared-dependency-s-version-once-in/own-version",
+      "why": "The member sets its own serde version although the workspace declares serde."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-members-version-one-crate",
+      "tree": "cases/a-member-crate-declares-a-shared-dependency-s-version-once-in/two-members-version-one-crate",
+      "why": "Two members each set a version of regex, and the workspace does not declare it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "table-forms-and-path-dependencies",
+      "tree": "cases/a-member-crate-declares-a-shared-dependency-s-version-once-in/table-forms-and-path-dependencies",
+      "why": "Inherited entries in table form with extra features, a path dependency without a version, and a crate that only one member versions."
+    }
+  ],
+  "clause": "a-member-crate-declares-a-shared-dependency-s-version-once-in",
+  "schema": "tenet.cases/1"
+}

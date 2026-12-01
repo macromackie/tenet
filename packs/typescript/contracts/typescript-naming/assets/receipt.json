@@ -1,0 +1,1252 @@
+{
+  "clauses": {
+    "a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:2fdd81a5447acd69524028841bf60159c82b00fd4d1a00e5d75c4d79ef071e9e",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "distinct-names",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "shadowed-total",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "renamed-inner-value",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:d34c42773445f0287b1aef35c743b92725c029119a3a03ecb673b60a9c42da2b",
+      "settled_by": "reading"
+    },
+    "a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/abbreviations.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:9ff8a491085765cc9c8a7fe7805132870cc17866338da8ebbb0521023f99f7e7",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "spelled-out-names",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "config-abbreviation",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "error-and-message-abbreviations",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "words-that-contain-letters",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "shorthand-of-a-dependency-field",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "abbreviated-field",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b7374f991cea690833d444c9d37adfa9cf4601d08c991a1da74feb90c639be0f",
+      "settled_by": "script"
+    },
+    "a-file-s-stem-matches-its-primary-export-changing-only-the-case": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:af4f155c63c56c95bcd8689447275b110a1698eaf1e33455b729262638c73549",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "matching-function",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "unrelated-stem",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "matching-class",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:6e80bd4b2864af4302c7b9978644d5e40cd58f698970b99ba694bbabf448c248",
+      "settled_by": "reading"
+    },
+    "a-function-declared-with-function-is-named-in-camelcase-except-a": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/function-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:39618f87df4a44509bdf31b4bf9dd85c3f5f716363365f788aa394525fdd48de",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "camel-case-functions",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "pascal-case-function",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "snake-case-generator",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "anonymous-and-text",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "component-in-tsx",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "pascal-case-helper-in-tsx",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:4e183356a3191871253058004c69ec3a499e587ee1b1aa4d157ecf3903d2367e",
+      "settled_by": "script"
+    },
+    "a-function-name-that-reads-a-value-starts-with-read-not-get": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/read-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:18eaeb66c048357350ca715fa3ba60517a102cd49f85543792e5ba89e324a0e7",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "read-and-cased-acronyms",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "get-function",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "doubled-capitals",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "accessor-and-other-words",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "worker-fetch-member",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:553da04e7153e31a1bbaff963f5399c07e1961f5d1d37d37edce467039f12ce1",
+      "settled_by": "script"
+    },
+    "a-function-name-that-starts-in-lowercase-starts-with-a-verb-from": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/function-verbs.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:976df7d6fb098fd25a1660dcf22fb6695bafe1ab362ccbe239f5217084f6ffcc",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "verb-names",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "noun-function",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "noun-method",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "arrows-classes-and-getters",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "field-methods-and-conversions",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:eca812135f68ec3be49420ce5b52bc8d8d2dd8d20dce4aead5cead504e0bb075",
+      "settled_by": "script"
+    },
+    "a-function-that-returns-boolean-is-named-with-a-predicate-prefix": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/predicate-function-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:808f0a790cc92afdf9f34b1154eb544532f8d8b6520824a3db25ce5a8d1ddf6b",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "predicate-functions",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "verb-named-predicate",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "option-named-arrow",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "method-getter-and-array",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:99ded95fbe6bbed9acb721fae832fb7bf68726f37e8427323d019681ca84a206",
+      "settled_by": "script"
+    },
+    "a-name-that-holds-a-map-or-set-ends-with-a-plural-noun-of-what": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/collection-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:1da7254c6d7483b57395dbda8a2fec4a74d6cbd2ec1fd63f4f445c3c39a69333",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "plural-collections",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "cache-map",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "singular-field",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "annotated-and-irregular",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:3d5ea6ae4800b76cb122d52f7dea548efd34184fbb16293cf5b83f7a2cb16e01",
+      "settled_by": "script"
+    },
+    "a-numeric-limit-or-duration-named-with-timeout-limit-or-max-ends": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/measure-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:52385b95222c92a516784d78e8eed5b1b760e085d92754bb432916240ba5a0b8",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "measured-names",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "bare-timeout",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "size-limit-field",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "seconds-and-rows",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "spelled-units",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:3a66a1ba4a556ccee084b38df6a3fd712e2f4a43dd7c43ec00589a5c90500968",
+      "settled_by": "script"
+    },
+    "a-source-file-is-named-in-kebab-case-such-as-invoice-total-ts": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/file-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:76b2f0e02be65011df0277f537bff23faa5462506c50fc13bffd743cdd6fc6b9",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "kebab-case-files",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "pascal-case-file",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "snake-case-module",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "roles-and-numbers",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:309c0ca8d096dcd12cdf9ee09a429993046eeb147db4dbed8954e900dd17a8f1",
+      "settled_by": "script"
+    },
+    "a-type-interface-or-class-is-named-in-pascalcase": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/type-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:fc487c90d81149e152feef9c6e4782783e8f77c6c9bc9be2ab130cbb3d373b74",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "pascal-case-types",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "snake-case-type",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "lower-case-class",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "words-that-look-like-declarations",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "anonymous-class-expressions",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:ff0ca2e225cb6eaa93c55d3acbc3af0f9cb3382564dfa0edbb972e98ee67199e",
+      "settled_by": "script"
+    },
+    "an-owned-boolean-variable-parameter-or-field-starts-with-a": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/boolean-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:ece64c8e7f8467c6158ea03704565749c9fd298a5cd493c701402e5554a39674",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "prefixed-booleans",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "bare-field",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "bare-flag-variable",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "attribute-prop-and-computed-value",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b4f866ddda421c2bd54a13fa3f7c2704a4b60941d18add4a9d9eb02ce199fcde",
+      "settled_by": "script"
+    },
+    "no-declared-variable-parameter-or-type-parameter-is-a-single": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/short-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:8093dc027a2bf3f43d796a689268958f8cddb84303906e803da697e8878576bd",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "named-bindings",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "one-letter-parameter",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "one-letter-type-parameter",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "read-underscore",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "named-type-parameter",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:3b30a687e70fa362cda87bff6df4e7cfbec7252dbdece4786c47a16cd12f6c70",
+      "settled_by": "script"
+    },
+    "no-source-file-has-a-catch-all-role-suffix-such-as-utils-helpers": {
+      "checks": [
+        {
+          "files": {
+            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
+            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
+            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
+            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
+            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
+            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
+            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
+            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/role-suffixes.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:d0c92fb5a2064c6ce084823b467d0065a3cb7dc7cb04b1f9c1a99fe73739f4a0",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "role-names",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "utils-suffix",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "words-in-the-stem",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:a1f8e00ae041a7942fec1c6990ba93ac732abc162e2aaf577d41a415ecda0294",
+      "settled_by": "script"
+    }
+  },
+  "contract": "typescript-naming",
+  "schema": "tenet.receipt/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "validated-at-entry",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/validated-at-entry",
+      "why": "The raw payload is parsed into a `Signup` model once, and the function behind it takes that model."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-dict-inward",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/raw-dict-inward",
+      "why": "The raw dictionary is passed to `register`, which has to check its keys and types itself."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "validated-then-dict",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/validated-then-dict",
+      "why": "The body is validated but then dumped back to a dictionary that the next function reads by key."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "framework-validates",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/framework-validates",
+      "why": "The route parameter is typed as the model, so FastAPI validates it at the entry and the service takes the model."
+    }
+  ],
+  "clause": "untrusted-input-is-validated-at-its-entry-point-and-code-behind",
+  "schema": "tenet.cases/1"
+}

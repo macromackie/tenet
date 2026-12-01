@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "function-properties",
+      "tree": "cases/a-function-member-of-an-interface-or-object-type-is-declared-as/function-properties",
+      "why": "Function members are properties with a function type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "method-in-type-alias",
+      "tree": "cases/a-function-member-of-an-interface-or-object-type-is-declared-as/method-in-type-alias",
+      "why": "A member of an object type is written `fetchUser(id: string): Promise<User>`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "method-in-inline-type",
+      "tree": "cases/a-function-member-of-an-interface-or-object-type-is-declared-as/method-in-inline-type",
+      "why": "A parameter's inline object type declares `execute(): void` as a method."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "signatures-that-are-not-methods",
+      "tree": "cases/a-function-member-of-an-interface-or-object-type-is-declared-as/signatures-that-are-not-methods",
+      "why": "A call signature, an index signature and methods of a class and an object value are not method signatures."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "comma-in-type-arguments",
+      "tree": "cases/a-function-member-of-an-interface-or-object-type-is-declared-as/comma-in-type-arguments",
+      "why": "A comma inside the type arguments of `Record<string, readonly (readonly string[])[]>` does not start a member, and the one function member is a property."
+    }
+  ],
+  "clause": "a-function-member-of-an-interface-or-object-type-is-declared-as",
+  "schema": "tenet.cases/1"
+}

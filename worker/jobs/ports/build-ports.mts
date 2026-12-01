@@ -1,0 +1,85 @@
+/**
+ * The one place that builds the real ports of a job from its request: the real sandbox, cases, runner and gate, and,
+ * when a key or a replay folder is set, the real agent runtime, keepers and examiner.
+ */
+import { Option } from 'effect';
+import type { Emit, Request, RunIsolated } from '../../protocol/index.mts';
+import { createRunIsolated, type ViewKind } from '../../sandbox/index.mts';
+import { composePorts } from './compose-ports.mts';
+import { openEventRoute } from './open-event-route.mts';
+import { openMeter } from './open-meter.mts';
+import { openModels } from './open-models.mts';
+import type { Ports, Spend } from './types.mts';
+
+/** The ports of a job, and what closes them and reads what the job spent. */
+export type OpenedPorts = {
+  readonly close: () => Promise<void>;
+  readonly ports: Ports;
+  readonly readSpend: () => Spend;
+};
+
+/** Input of `openPorts`. `view` is the kind of view the preflight found this machine allows; left out, the sandbox decides. */
+type OpenSandboxInput = { readonly emit: Emit; readonly request: Request; readonly signal: AbortSignal; readonly view?: ViewKind };
+
+/** The sandbox of a job, and what stops every command still running in it. */
+type OpenedSandbox = { readonly runIsolated: RunIsolated; readonly stop: () => void };
+
+/** What a job without models spent. */
+const NOTHING_SPENT = { costUsd: 0, requests: 0 } as const satisfies Spend;
+
+/** Input of `readBase`. */
+type ReadBaseInput = { readonly request: Request };
+
+/** The commit a `check` job's diff starts from. Other jobs give a keeper no diff. */
+function readBase({ request }: ReadBaseInput): Option.Option<string> {
+  if (request.job === 'check') {
+    return Option.fromNullOr(request.payload.base);
+  }
+
+  return Option.none();
+}
+
+/** What a job without models spent: nothing. */
+function readNothingSpent(): Spend {
+  return NOTHING_SPENT;
+}
+
+/** Closes nothing, for a job without models. */
+async function closeNothing(): Promise<void> {
+  await Promise.resolve();
+}
+
+/**
+ * Opens the sandbox of a job. Its commands are stopped at once when the job is cancelled, and when the job ends with
+ * commands still running, such as after a failure, so no command and no view outlives the job.
+ */
+function openSandbox({ request, signal, view }: OpenSandboxInput): OpenedSandbox {
+  const closing = new AbortController();
+  const stopped = AbortSignal.any([signal, closing.signal]);
+  const runIsolated = createRunIsolated({ signal: stopped, stateDirectory: request.state_dir, ...(view !== undefined && { view }) });
+
+  function stop(): void {
+    closing.abort();
+  }
+
+  return { runIsolated, stop };
+}
+
+/** Opens the ports of a job. Models are present only when a key or a replay folder is set. Closing stops the sandbox. */
+export async function openPorts(input: OpenSandboxInput): Promise<OpenedPorts> {
+  const { runIsolated, stop } = openSandbox(input);
+  const { meter, wrapAgent } = openMeter();
+  const route = openEventRoute({ emit: input.emit });
+  const opened = openModels({ emit: route.emit, request: input.request, runIsolated, wrapAgent });
+  const models = Option.map(opened, (found) => found.models);
+  const base = readBase(input);
+  const ports = composePorts({ ...input, base, capture: route.capture, meter, models, runIsolated });
+  const closing = Option.getOrElse(opened, () => ({ close: closeNothing, readSpend: readNothingSpent }));
+
+  async function close(): Promise<void> {
+    stop();
+    await closing.close();
+  }
+
+  return { close, ports, readSpend: closing.readSpend };
+}

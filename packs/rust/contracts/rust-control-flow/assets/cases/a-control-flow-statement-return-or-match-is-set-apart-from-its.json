@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "spaced",
+      "tree": "cases/a-control-flow-statement-return-or-match-is-set-apart-from-its/spaced",
+      "why": "Every `if`, `for`, `match` and `return` has a blank line to each neighbor, or starts or ends its block."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "return-after-let",
+      "tree": "cases/a-control-flow-statement-return-or-match-is-set-apart-from-its/return-after-let",
+      "why": "The `return` follows a `let` on the next line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "call-after-match",
+      "tree": "cases/a-control-flow-statement-return-or-match-is-set-apart-from-its/call-after-match",
+      "why": "A call follows the `match` on the line after its closing brace."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "comment-is-no-gap",
+      "tree": "cases/a-control-flow-statement-return-or-match-is-set-apart-from-its/comment-is-no-gap",
+      "why": "Only a comment line, no blank line, sits between a statement and the `if` after it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-layout",
+      "tree": "cases/a-control-flow-statement-return-or-match-is-set-apart-from-its/other-layout",
+      "why": "The same spacing in another layout: blank lines with spaces, a comment after the blank line, `if` only inside a `let`, and the text `return` in a string."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "brace-patterns",
+      "tree": "cases/a-control-flow-statement-return-or-match-is-set-apart-from-its/brace-patterns",
+      "why": "An `if let`, a let chain, a `for` and a `while let` whose patterns hold braces are each set apart, since the body is the brace after the pattern."
+    }
+  ],
+  "clause": "a-control-flow-statement-return-or-match-is-set-apart-from-its",
+  "schema": "tenet.cases/1"
+}

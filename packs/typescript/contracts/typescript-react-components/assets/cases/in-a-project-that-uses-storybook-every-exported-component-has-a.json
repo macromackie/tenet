@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "story-beside-component",
+      "tree": "cases/in-a-project-that-uses-storybook-every-exported-component-has-a/story-beside-component",
+      "why": "The project uses Storybook, and `button.tsx` has `button.stories.tsx` beside it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-story-for-function",
+      "tree": "cases/in-a-project-that-uses-storybook-every-exported-component-has-a/no-story-for-function",
+      "why": "The project uses Storybook, and the exported `Card` has no story file."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-story-for-memo",
+      "tree": "cases/in-a-project-that-uses-storybook-every-exported-component-has-a/no-story-for-memo",
+      "why": "The project uses Storybook, and the exported `Tag`, wrapped in `memo`, has no story file."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "no-storybook",
+      "tree": "cases/in-a-project-that-uses-storybook-every-exported-component-has-a/no-storybook",
+      "why": "The project does not list Storybook, so a component needs no story."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "storybook-helpers-only",
+      "tree": "cases/in-a-project-that-uses-storybook-every-exported-component-has-a/storybook-helpers-only",
+      "why": "The project uses Storybook, and the other file exports a hook and a constant, which are not components."
+    }
+  ],
+  "clause": "in-a-project-that-uses-storybook-every-exported-component-has-a",
+  "schema": "tenet.cases/1"
+}

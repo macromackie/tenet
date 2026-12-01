@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "behavior-names",
+      "tree": "cases/a-test-function-name-never-contains-a-sequence-marker-such-as/behavior-names",
+      "why": "Each test is named for what it checks."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "step-numbers",
+      "tree": "cases/a-test-function-name-never-contains-a-sequence-marker-such-as/step-numbers",
+      "why": "The tests are numbered steps."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "leading-number",
+      "tree": "cases/a-test-function-name-never-contains-a-sequence-marker-such-as/leading-number",
+      "why": "A test name starts with a number."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "numbers-in-words",
+      "tree": "cases/a-test-function-name-never-contains-a-sequence-marker-such-as/numbers-in-words",
+      "why": "The same tests, plus names whose numbers belong to a word, such as `2fa` and `http2`, and a numbered helper outside the tests."
+    }
+  ],
+  "clause": "a-test-function-name-never-contains-a-sequence-marker-such-as",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "ids-as-fields",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/ids-as-fields",
+      "why": "The organization is its own field of the membership, and the ids are used whole."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "split-the-id",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/split-the-id",
+      "why": "The organization is recovered by splitting the user id at the dash."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "prefix-and-pattern",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/prefix-and-pattern",
+      "why": "The kind of a token is read from the prefix of its id, and the owner with a pattern match."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "joins-and-splits-other-strings",
+      "tree": "cases/code-never-splits-an-id-takes-a-substring-of-it-matches-a/joins-and-splits-other-strings",
+      "why": "Ids are only joined into a key and compared whole, while `split` and `startswith` act on a file name and a title."
+    }
+  ],
+  "clause": "code-never-splits-an-id-takes-a-substring-of-it-matches-a",
+  "schema": "tenet.cases/1"
+}

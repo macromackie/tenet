@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "fixtures-in-tests",
+      "tree": "cases/test-fixtures-never-appear-in-production-code-or-builds/fixtures-in-tests",
+      "why": "Fake users live under tests and only the tests import them; the build packages only the source folder."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "production-imports-fixture",
+      "tree": "cases/test-fixtures-never-appear-in-production-code-or-builds/production-imports-fixture",
+      "why": "Production code imports the fake admin from the tests folder and uses it as a default user."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fixtures-in-wheel",
+      "tree": "cases/test-fixtures-never-appear-in-production-code-or-builds/fixtures-in-wheel",
+      "why": "The wheel build lists the tests fixtures folder as a package, so the fake users ship."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "pytest-fixtures-and-match-fixtures",
+      "tree": "cases/test-fixtures-never-appear-in-production-code-or-builds/pytest-fixtures-and-match-fixtures",
+      "why": "Test data moves into pytest fixtures in conftest, and production code has a sports-fixture module that has nothing to do with test data."
+    }
+  ],
+  "clause": "test-fixtures-never-appear-in-production-code-or-builds",
+  "schema": "tenet.cases/1"
+}

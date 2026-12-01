@@ -1,0 +1,11 @@
+def send_all(*, messages: list[str], is_dry_run: bool) -> list[str]:
+    """Send messages, or list them on a dry run."""
+    sent = []
+
+    for message in messages:
+        if is_dry_run:
+            print(message)
+        else:
+            sent.append(message)
+
+    return sent

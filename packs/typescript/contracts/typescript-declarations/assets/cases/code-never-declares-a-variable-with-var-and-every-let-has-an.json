@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "const-and-valued-let",
+      "tree": "cases/code-never-declares-a-variable-with-var-and-every-let-has-an/const-and-valued-let",
+      "why": "Every binding is `const` or a `let` that starts with a value."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "var-declaration",
+      "tree": "cases/code-never-declares-a-variable-with-var-and-every-let-has-an/var-declaration",
+      "why": "The binding is declared with `var`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "let-without-value",
+      "tree": "cases/code-never-declares-a-variable-with-var-and-every-let-has-an/let-without-value",
+      "why": "A `let` has no value and each branch assigns it later."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "let-null",
+      "tree": "cases/code-never-declares-a-variable-with-var-and-every-let-has-an/let-null",
+      "why": "A `let` starts as `null`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "loop-heads-and-lookalikes",
+      "tree": "cases/code-never-declares-a-variable-with-var-and-every-let-has-an/loop-heads-and-lookalikes",
+      "why": "Loop heads declare `let` without a value, and `null` and `var` appear only inside names and strings."
+    }
+  ],
+  "clause": "code-never-declares-a-variable-with-var-and-every-let-has-an",
+  "schema": "tenet.cases/1"
+}

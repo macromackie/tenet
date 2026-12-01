@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "router-calls-service",
+      "tree": "cases/a-router-py-module-never-imports-a-database-session-type-and/router-calls-service",
+      "why": "The router imports a schema and a service and calls the service."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "session-import",
+      "tree": "cases/a-router-py-module-never-imports-a-database-session-type-and/session-import",
+      "why": "The router imports `Session` and takes it as a dependency."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "select-through-module-alias",
+      "tree": "cases/a-router-py-module-never-imports-a-database-session-type-and/select-through-module-alias",
+      "why": "The router builds a statement with `sa.select`, reaching `sqlalchemy` through an alias."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "names-that-only-look-like-it",
+      "tree": "cases/a-router-py-module-never-imports-a-database-session-type-and/names-that-only-look-like-it",
+      "why": "A session token header, a service method called `update` and a handler named `delete`, none of them database types or statements."
+    }
+  ],
+  "clause": "a-router-py-module-never-imports-a-database-session-type-and",
+  "schema": "tenet.cases/1"
+}

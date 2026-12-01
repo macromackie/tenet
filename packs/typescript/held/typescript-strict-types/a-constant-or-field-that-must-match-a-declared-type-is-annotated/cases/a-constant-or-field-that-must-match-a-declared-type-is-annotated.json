@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "annotated-theme",
+      "tree": "cases/a-constant-or-field-that-must-match-a-declared-type-is-annotated/annotated-theme",
+      "why": "The fallback theme must match `Theme` and is annotated with it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unannotated-theme",
+      "tree": "cases/a-constant-or-field-that-must-match-a-declared-type-is-annotated/unannotated-theme",
+      "why": "The fallback theme must match `Theme` but has no annotation, so a typo in it surfaces only where it is passed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "satisfies-read-narrowly",
+      "tree": "cases/a-constant-or-field-that-must-match-a-declared-type-is-annotated/satisfies-read-narrowly",
+      "why": "`satisfies` checks the routes while later code reads the literal type of one route."
+    }
+  ],
+  "clause": "a-constant-or-field-that-must-match-a-declared-type-is-annotated",
+  "schema": "tenet.cases/1"
+}

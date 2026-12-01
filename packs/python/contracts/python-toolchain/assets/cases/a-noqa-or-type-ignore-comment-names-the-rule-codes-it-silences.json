@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "codes-and-reasons",
+      "tree": "cases/a-noqa-or-type-ignore-comment-names-the-rule-codes-it-silences/codes-and-reasons",
+      "why": "Each suppression names its codes and gives a reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bare-noqa",
+      "tree": "cases/a-noqa-or-type-ignore-comment-names-the-rule-codes-it-silences/bare-noqa",
+      "why": "A bare `# NOQA` silences every rule on the line."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ignore-without-reason",
+      "tree": "cases/a-noqa-or-type-ignore-comment-names-the-rule-codes-it-silences/ignore-without-reason",
+      "why": "`# type: ignore[attr-defined]` names the code but gives no reason."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-separators-and-text",
+      "tree": "cases/a-noqa-or-type-ignore-comment-names-the-rule-codes-it-silences/other-separators-and-text",
+      "why": "Reasons follow a dash or a second `#`, and the words noqa and type: ignore appear only in a string, a docstring and prose."
+    }
+  ],
+  "clause": "a-noqa-or-type-ignore-comment-names-the-rule-codes-it-silences",
+  "schema": "tenet.cases/1"
+}

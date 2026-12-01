@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "enum-compared-by-member",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-or-strenum/enum-compared-by-member",
+      "why": "The states are one `StrEnum` and every comparison uses a member."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "literal-in-two-modules",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-or-strenum/literal-in-two-modules",
+      "why": "No enum exists: two modules each repeat the literal \"active\"."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "enum-bypassed",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-or-strenum/enum-bypassed",
+      "why": "The enum exists but the billing code compares with the literal \"suspended\"."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "match-on-members",
+      "tree": "cases/a-closed-set-of-values-is-declared-once-as-an-enum-or-strenum/match-on-members",
+      "why": "The same decision is a `match` on members of the enum imported under an alias, and the value text is used only to serialize."
+    }
+  ],
+  "clause": "a-closed-set-of-values-is-declared-once-as-an-enum-or-strenum",
+  "schema": "tenet.cases/1"
+}

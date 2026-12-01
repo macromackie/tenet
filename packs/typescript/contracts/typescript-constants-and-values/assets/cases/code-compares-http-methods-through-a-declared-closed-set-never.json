@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "method-set",
+      "tree": "cases/code-compares-http-methods-through-a-declared-closed-set-never/method-set",
+      "why": "The guard compares the method with `HttpMethod.Post`, declared in `http-method.ts`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "method-literal",
+      "tree": "cases/code-compares-http-methods-through-a-declared-closed-set-never/method-literal",
+      "why": "The guard compares `request.method` with the literal `'POST'`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "switch-and-list",
+      "tree": "cases/code-compares-http-methods-through-a-declared-closed-set-never/switch-and-list",
+      "why": "A switch on the method has literal cases, and a list of method literals is searched for the method."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "same-words-elsewhere",
+      "tree": "cases/code-compares-http-methods-through-a-declared-closed-set-never/same-words-elsewhere",
+      "why": "The same words name an action that is not an HTTP method, and a request is sent with a method option."
+    }
+  ],
+  "clause": "code-compares-http-methods-through-a-declared-closed-set-never",
+  "schema": "tenet.cases/1"
+}

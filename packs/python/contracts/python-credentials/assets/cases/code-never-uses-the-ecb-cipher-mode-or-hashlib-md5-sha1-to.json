@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sha256-and-scrypt",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-hashlib-md5-sha1-to/sha256-and-scrypt",
+      "why": "The key digest uses SHA-256 and the password hash uses scrypt."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "aliased-md5",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-hashlib-md5-sha1-to/aliased-md5",
+      "why": "A password is hashed with MD5 through an aliased `hashlib` import."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ecb-mode",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-hashlib-md5-sha1-to/ecb-mode",
+      "why": "A secret is encrypted with AES in ECB mode."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-sha256-and-deny-list",
+      "tree": "cases/code-never-uses-the-ecb-cipher-mode-or-hashlib-md5-sha1-to/named-sha256-and-deny-list",
+      "why": "SHA-256 is chosen by name, and a deny list, a comment and a docstring only mention the weak algorithms."
+    }
+  ],
+  "clause": "code-never-uses-the-ecb-cipher-mode-or-hashlib-md5-sha1-to",
+  "schema": "tenet.cases/1"
+}

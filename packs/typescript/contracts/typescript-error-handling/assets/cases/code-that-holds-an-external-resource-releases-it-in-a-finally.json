@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "release-in-finally",
+      "tree": "cases/code-that-holds-an-external-resource-releases-it-in-a-finally/release-in-finally",
+      "why": "The file handle is closed in `finally`, so a failed read closes it too."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "release-on-success-only",
+      "tree": "cases/code-that-holds-an-external-resource-releases-it-in-a-finally/release-on-success-only",
+      "why": "The handle is closed after the read, so a read that throws leaks it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "helper-with-finally",
+      "tree": "cases/code-that-holds-an-external-resource-releases-it-in-a-finally/helper-with-finally",
+      "why": "A helper opens the handle, passes it to the work and closes it in its own `finally`."
+    }
+  ],
+  "clause": "code-that-holds-an-external-resource-releases-it-in-a-finally",
+  "schema": "tenet.cases/1"
+}

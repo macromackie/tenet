@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "four-modules",
+      "tree": "cases/a-fastapi-resource-folder-holds-only-the-modules-router-py/four-modules",
+      "why": "The resource folder holds `__init__.py`, `router.py`, `schemas.py`, `queries.py` and `service.py` and nothing else."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "extra-helpers",
+      "tree": "cases/a-fastapi-resource-folder-holds-only-the-modules-router-py/extra-helpers",
+      "why": "The resource folder has a `helpers.py` next to its router."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "crud-module",
+      "tree": "cases/a-fastapi-resource-folder-holds-only-the-modules-router-py/crud-module",
+      "why": "The resource folder has a `crud.py` where its queries should be, and a `dependencies.py`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "shared-folder-is-no-resource",
+      "tree": "cases/a-fastapi-resource-folder-holds-only-the-modules-router-py/shared-folder-is-no-resource",
+      "why": "A resource with only two of the modules, and a shared folder with other modules but no `router.py`."
+    }
+  ],
+  "clause": "a-fastapi-resource-folder-holds-only-the-modules-router-py",
+  "schema": "tenet.cases/1"
+}

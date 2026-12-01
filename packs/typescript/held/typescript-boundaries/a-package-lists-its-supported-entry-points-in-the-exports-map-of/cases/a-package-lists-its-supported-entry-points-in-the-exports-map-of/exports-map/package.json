@@ -1,0 +1,7 @@
+{
+  "exports": {
+    ".": "./src/index.ts",
+    "./format": "./src/format.ts"
+  },
+  "name": "@acme/pricing"
+}

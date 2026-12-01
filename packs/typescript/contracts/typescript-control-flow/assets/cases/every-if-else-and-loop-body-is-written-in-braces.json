@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "braced-bodies",
+      "tree": "cases/every-if-else-and-loop-body-is-written-in-braces/braced-bodies",
+      "why": "Every body is a block, including the `else if` and the `do` loop."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "braceless-if",
+      "tree": "cases/every-if-else-and-loop-body-is-written-in-braces/braceless-if",
+      "why": "An `if` body is a single statement without braces."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "braceless-else-and-loop",
+      "tree": "cases/every-if-else-and-loop-body-is-written-in-braces/braceless-else-and-loop",
+      "why": "An `else` body and two loop bodies have no braces."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-that-are-not-statements",
+      "tree": "cases/every-if-else-and-loop-body-is-written-in-braces/words-that-are-not-statements",
+      "why": "The words `if`, `for` and `else` appear as keys, members and text, and a `do` loop ends in `while`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "do-as-key",
+      "tree": "cases/every-if-else-and-loop-body-is-written-in-braces/do-as-key",
+      "why": "The word `do` is an object key, not a loop."
+    }
+  ],
+  "clause": "every-if-else-and-loop-body-is-written-in-braces",
+  "schema": "tenet.cases/1"
+}

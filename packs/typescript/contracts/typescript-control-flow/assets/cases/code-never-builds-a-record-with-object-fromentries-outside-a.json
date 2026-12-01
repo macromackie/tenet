@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "map-and-literal",
+      "tree": "cases/code-never-builds-a-record-with-object-fromentries-outside-a/map-and-literal",
+      "why": "A `Map` holds the lookup built at run time, and a record is a literal with every key."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "from-entries",
+      "tree": "cases/code-never-builds-a-record-with-object-fromentries-outside-a/from-entries",
+      "why": "A record is built at run time with `Object.fromEntries`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "empty-record-lookup",
+      "tree": "cases/code-never-builds-a-record-with-object-fromentries-outside-a/empty-record-lookup",
+      "why": "A lookup is an empty `{}` typed as a `Record`, and filled later."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "typed-literal-and-empty-options",
+      "tree": "cases/code-never-builds-a-record-with-object-fromentries-outside-a/typed-literal-and-empty-options",
+      "why": "A `Record` literal names every key of its closed set, and an empty `{}` stands for an options object."
+    }
+  ],
+  "clause": "code-never-builds-a-record-with-object-fromentries-outside-a",
+  "schema": "tenet.cases/1"
+}

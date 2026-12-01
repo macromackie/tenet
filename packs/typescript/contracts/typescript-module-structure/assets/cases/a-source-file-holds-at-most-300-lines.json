@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "short-table",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/short-table",
+      "why": "The file holds 250 lines."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-line-over",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/one-line-over",
+      "why": "The file holds 301 lines."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "long-component-file",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/long-component-file",
+      "why": "A component file holds 420 lines."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "exactly-300",
+      "tree": "cases/a-source-file-holds-at-most-300-lines/exactly-300",
+      "why": "The file holds exactly 300 lines, ending with a final newline."
+    }
+  ],
+  "clause": "a-source-file-holds-at-most-300-lines",
+  "schema": "tenet.cases/1"
+}

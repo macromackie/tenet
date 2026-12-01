@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "json-and-function-table",
+      "tree": "cases/code-never-calls-eval-new-function-or-a-string-argument/json-and-function-table",
+      "why": "A formula is looked up in a table of functions and a timer gets a function."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "eval-expression",
+      "tree": "cases/code-never-calls-eval-new-function-or-a-string-argument/eval-expression",
+      "why": "A formula received from a user is run with `eval`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "new-function",
+      "tree": "cases/code-never-calls-eval-new-function-or-a-string-argument/new-function",
+      "why": "A function is built from a user string with `new Function`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "timer-string",
+      "tree": "cases/code-never-calls-eval-new-function-or-a-string-argument/timer-string",
+      "why": "A timer is given a string to run instead of a function."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lookalikes",
+      "tree": "cases/code-never-calls-eval-new-function-or-a-string-argument/lookalikes",
+      "why": "A method named `eval`, the `Function` type, a timer callback and the words in text and comments are not dynamic code."
+    }
+  ],
+  "clause": "code-never-calls-eval-new-function-or-a-string-argument",
+  "schema": "tenet.cases/1"
+}

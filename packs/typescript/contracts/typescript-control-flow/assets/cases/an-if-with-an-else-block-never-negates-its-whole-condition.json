@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "positive-condition",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition/positive-condition",
+      "why": "The `if` tests the positive condition and the `else` holds the other case."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "bang-condition",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition/bang-condition",
+      "why": "The whole condition is `!ready`, with an `else` block."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inequality-condition",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition/inequality-condition",
+      "why": "The whole condition is a single `!==`, with an `else` block."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "negated-group",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition/negated-group",
+      "why": "The whole condition is a negated group, with an `else` block."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "negation-not-whole",
+      "tree": "cases/an-if-with-an-else-block-never-negates-its-whole-condition/negation-not-whole",
+      "why": "Each negation is only part of the condition, or has no `else` block."
+    }
+  ],
+  "clause": "an-if-with-an-else-block-never-negates-its-whole-condition",
+  "schema": "tenet.cases/1"
+}

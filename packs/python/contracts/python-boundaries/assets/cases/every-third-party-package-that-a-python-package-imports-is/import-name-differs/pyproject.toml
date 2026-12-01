@@ -1,0 +1,10 @@
+[project]
+name = "fetcher"
+version = "1.0.0"
+dependencies = [
+  "PyYAML>=6",
+  "pillow>=10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]

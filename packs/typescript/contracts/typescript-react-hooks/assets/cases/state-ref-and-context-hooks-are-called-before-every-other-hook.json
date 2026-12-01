@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "three-groups",
+      "tree": "cases/state-ref-and-context-hooks-are-called-before-every-other-hook/three-groups",
+      "why": "State and refs, then a memo and a callback, then an effect."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "state-after-memo",
+      "tree": "cases/state-ref-and-context-hooks-are-called-before-every-other-hook/state-after-memo",
+      "why": "A ref is created after a memo."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "effect-before-callback",
+      "tree": "cases/state-ref-and-context-hooks-are-called-before-every-other-hook/effect-before-callback",
+      "why": "An effect runs before a callback is declared."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "custom-hook-in-the-middle",
+      "tree": "cases/state-ref-and-context-hooks-are-called-before-every-other-hook/custom-hook-in-the-middle",
+      "why": "A context hook comes first, a custom hook sits in the middle group and the effect comes last."
+    }
+  ],
+  "clause": "state-ref-and-context-hooks-are-called-before-every-other-hook",
+  "schema": "tenet.cases/1"
+}

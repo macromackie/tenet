@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "expected-from-the-spec",
+      "tree": "cases/a-test-derives-the-expected-value-of-a-computed-result-from-the/expected-from-the-spec",
+      "why": "The expected 385 is worked out by hand from the specification: 350 plus 10 percent."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "expected-from-the-helpers",
+      "tree": "cases/a-test-derives-the-expected-value-of-a-computed-result-from-the/expected-from-the-helpers",
+      "why": "The expected value is built from `net` and `tax`, the functions that `total` itself calls."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "expected-from-the-operation",
+      "tree": "cases/a-test-derives-the-expected-value-of-a-computed-result-from-the/expected-from-the-operation",
+      "why": "The expected value is the result of calling `total` itself on the same input."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "expected-by-hand-arithmetic",
+      "tree": "cases/a-test-derives-the-expected-value-of-a-computed-result-from-the/expected-by-hand-arithmetic",
+      "why": "The expected value is spelled out from the inputs and the rule in the test: lines plus a tenth of them."
+    }
+  ],
+  "clause": "a-test-derives-the-expected-value-of-a-computed-result-from-the",
+  "schema": "tenet.cases/1"
+}

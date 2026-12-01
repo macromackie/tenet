@@ -1,0 +1,9 @@
+line-length = 100
+
+[lint]
+select = ["ALL"]
+ignore = [
+  # The formatter handles this rule.
+  "COM812",
+  "D203",  # Conflicts with D211.
+]

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "read-and-cased-acronyms",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/read-and-cased-acronyms",
+      "why": "The reading function starts with `read`, and acronyms are cased as words."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "get-function",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/get-function",
+      "why": "`getInvoice` reads a value with `get`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "doubled-capitals",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/doubled-capitals",
+      "why": "`HTTPClient` and `userID` hold two capitals in a row."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "accessor-and-other-words",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/accessor-and-other-words",
+      "why": "A `get` accessor is a field, `forget` is another verb, and a number named `fetchCount` is not a function."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "worker-fetch-member",
+      "tree": "cases/a-function-name-that-reads-a-value-starts-with-read-not-get/worker-fetch-member",
+      "why": "A `fetch` method of an exported object or class is the name a worker runtime calls, so the project did not choose it."
+    }
+  ],
+  "clause": "a-function-name-that-reads-a-value-starts-with-read-not-get",
+  "schema": "tenet.cases/1"
+}

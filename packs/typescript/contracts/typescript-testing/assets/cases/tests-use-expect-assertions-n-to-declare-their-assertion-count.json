@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "declared-count",
+      "tree": "cases/tests-use-expect-assertions-n-to-declare-their-assertion-count/declared-count",
+      "why": "The test declares that exactly two assertions run."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "has-assertions-in-test",
+      "tree": "cases/tests-use-expect-assertions-n-to-declare-their-assertion-count/has-assertions-in-test",
+      "why": "The test only requires that some assertion runs."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "has-assertions-in-hook",
+      "tree": "cases/tests-use-expect-assertions-n-to-declare-their-assertion-count/has-assertions-in-hook",
+      "why": "A hook asks for some assertion to run in every test of the file."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "name-in-property-and-text",
+      "tree": "cases/tests-use-expect-assertions-n-to-declare-their-assertion-count/name-in-property-and-text",
+      "why": "The words appear only as a property name, in a string and in a comment, and the test declares its count."
+    }
+  ],
+  "clause": "tests-use-expect-assertions-n-to-declare-their-assertion-count",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "if-statement",
+      "tree": "cases/code-never-uses-a-conditional-expression-such-as-total-if-is/if-statement",
+      "why": "The choice is an `if` statement, and the comprehension filters with a plain `if`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inline-choice",
+      "tree": "cases/code-never-uses-a-conditional-expression-such-as-total-if-is/inline-choice",
+      "why": "The discount is chosen by a conditional expression."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "inside-call",
+      "tree": "cases/code-never-uses-a-conditional-expression-such-as-total-if-is/inside-call",
+      "why": "A conditional expression hides inside a call argument."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lookup-and-filters",
+      "tree": "cases/code-never-uses-a-conditional-expression-such-as-total-if-is/lookup-and-filters",
+      "why": "The same total reads the discount from a table, and nested comprehensions filter with `if` but choose nothing."
+    }
+  ],
+  "clause": "code-never-uses-a-conditional-expression-such-as-total-if-is",
+  "schema": "tenet.cases/1"
+}

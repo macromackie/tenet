@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "purpose-use-alternative",
+      "tree": "cases/each-public-component-has-a-doc-comment-next-to-its-source-that/purpose-use-alternative",
+      "why": "The exported component has a doc comment with its purpose, when to use it and an alternative."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-comment",
+      "tree": "cases/each-public-component-has-a-doc-comment-next-to-its-source-that/no-comment",
+      "why": "The exported component has no doc comment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "restates-the-name",
+      "tree": "cases/each-public-component-has-a-doc-comment-next-to-its-source-that/restates-the-name",
+      "why": "The doc comment only restates the component name and says nothing of use or alternatives."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "arrow-with-private-helper",
+      "tree": "cases/each-public-component-has-a-doc-comment-next-to-its-source-that/arrow-with-private-helper",
+      "why": "An exported arrow component carries the full doc comment, and the private helper beside it has none."
+    }
+  ],
+  "clause": "each-public-component-has-a-doc-comment-next-to-its-source-that",
+  "schema": "tenet.cases/1"
+}

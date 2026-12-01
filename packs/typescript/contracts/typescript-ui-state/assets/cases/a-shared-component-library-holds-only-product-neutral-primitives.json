@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "neutral-primitive",
+      "tree": "cases/a-shared-component-library-holds-only-product-neutral-primitives/neutral-primitive",
+      "why": "The shared library holds a Button that knows nothing of any product."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "business-rule-in-library",
+      "tree": "cases/a-shared-component-library-holds-only-product-neutral-primitives/business-rule-in-library",
+      "why": "The shared library decides when an invoice is overdue and names the invoice entity."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "product-plans-in-library",
+      "tree": "cases/a-shared-component-library-holds-only-product-neutral-primitives/product-plans-in-library",
+      "why": "The shared library has a picker that hard-codes one product's plans and prices."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "entity-lives-in-the-app",
+      "tree": "cases/a-shared-component-library-holds-only-product-neutral-primitives/entity-lives-in-the-app",
+      "why": "The invoice rule and entity live in the application, which builds on a neutral Badge from the library."
+    }
+  ],
+  "clause": "a-shared-component-library-holds-only-product-neutral-primitives",
+  "schema": "tenet.cases/1"
+}

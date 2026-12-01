@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "scoped-query",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/scoped-query",
+      "why": "Both the page and the count filter by owner in the query, before limit and offset."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "filter-after-load",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/filter-after-load",
+      "why": "Every document is loaded, then filtered by owner and paged in Python."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unscoped-count",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/unscoped-count",
+      "why": "The page is scoped, but the count is not, so it reveals how many documents exist in total."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "scope-helper",
+      "tree": "cases/access-scope-is-applied-in-the-query-before-lookup-search/scope-helper",
+      "why": "The same scope comes from one helper that both statements start from."
+    }
+  ],
+  "clause": "access-scope-is-applied-in-the-query-before-lookup-search",
+  "schema": "tenet.cases/1"
+}

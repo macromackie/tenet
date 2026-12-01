@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "parsed-at-edge",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/parsed-at-edge",
+      "why": "The handler parses the email once, and everything behind it takes the `Email` type."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "raw-string-deep",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/raw-string-deep",
+      "why": "The handler passes the raw string on, and the mailer deep behind it checks it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "settings-map",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/settings-map",
+      "why": "Config values stay raw strings in a map, and the worker parses them where it uses them."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "deserialize-into-domain-type",
+      "tree": "cases/untrusted-input-is-validated-at-its-entry-point-and-code-behind/deserialize-into-domain-type",
+      "why": "Deserializing converts the field into `Email` through `TryFrom` before the handler runs."
+    }
+  ],
+  "clause": "untrusted-input-is-validated-at-its-entry-point-and-code-behind",
+  "schema": "tenet.cases/1"
+}

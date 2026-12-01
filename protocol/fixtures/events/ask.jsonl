@@ -1,0 +1,3 @@
+{"event": "progress", "contract": "refunds", "text": "asking the keeper"}
+{"event": "answer", "contract": "refunds", "verdict": "no", "text": "A charge of 10.005 would refund 10.01, which breaks \"A refund never exceeds its charge.\"", "clauses": ["a-refund-never-exceeds-its-charge"], "evidence": [{"path": "packages/billing/src/refunds/refund.ts", "line": 41, "text": "const cents = Math.floor(amount * 100)"}], "suggestion": "Round down, or cap the refund at the charge."}
+{"event": "done", "ok": true, "cost_usd": 0.0009, "requests": 2}

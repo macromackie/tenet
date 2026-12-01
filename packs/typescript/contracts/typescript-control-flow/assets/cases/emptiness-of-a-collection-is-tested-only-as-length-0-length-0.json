@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "explicit-length-and-size",
+      "tree": "cases/emptiness-of-a-collection-is-tested-only-as-length-0-length-0/explicit-length-and-size",
+      "why": "Emptiness is tested as `length === 0`, `length > 0`, `size === 0` and `size > 0`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "negated-length",
+      "tree": "cases/emptiness-of-a-collection-is-tested-only-as-length-0-length-0/negated-length",
+      "why": "An array is tested for emptiness as `!items.length`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "truthy-size",
+      "tree": "cases/emptiness-of-a-collection-is-tested-only-as-length-0-length-0/truthy-size",
+      "why": "A set is tested for emptiness as a truth value, `seen.size`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "not-equal-zero",
+      "tree": "cases/emptiness-of-a-collection-is-tested-only-as-length-0-length-0/not-equal-zero",
+      "why": "An array is tested for emptiness as `length !== 0`, and another as `length >= 1`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "length-as-a-number",
+      "tree": "cases/emptiness-of-a-collection-is-tested-only-as-length-0-length-0/length-as-a-number",
+      "why": "`length` and `size` are used as numbers, and a truth test sits on another value."
+    }
+  ],
+  "clause": "emptiness-of-a-collection-is-tested-only-as-length-0-length-0",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "documented",
+      "tree": "cases/every-pub-item-of-a-library-crate-has-a-doc-comment/documented",
+      "why": "Every public item has a doc comment, and the private module needs none."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "undocumented-function",
+      "tree": "cases/every-pub-item-of-a-library-crate-has-a-doc-comment/undocumented-function",
+      "why": "A public method has a plain comment instead of a doc comment."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "undocumented-module-and-type",
+      "tree": "cases/every-pub-item-of-a-library-crate-has-a-doc-comment/undocumented-module-and-type",
+      "why": "A public module file has no `//!` summary, and a public enum behind a derive has no doc comment."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "doc-forms-and-private-items",
+      "tree": "cases/every-pub-item-of-a-library-crate-has-a-doc-comment/doc-forms-and-private-items",
+      "why": "Docs written as `#[doc]`, a `/** */` block, a doc between attributes and `//!` in an inline module; private, crate-visible, test and binary items need none."
+    }
+  ],
+  "clause": "every-pub-item-of-a-library-crate-has-a-doc-comment",
+  "schema": "tenet.cases/1"
+}

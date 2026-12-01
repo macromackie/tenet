@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "constants",
+      "tree": "cases/code-names-an-http-status-code-through-statuscode-constants/constants",
+      "why": "Every status code is a `StatusCode` constant or a variable."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "from-u16-literal",
+      "tree": "cases/code-names-an-http-status-code-through-statuscode-constants/from-u16-literal",
+      "why": "The code 404 is passed to `StatusCode::from_u16` as a number."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "builder-status-literal",
+      "tree": "cases/code-names-an-http-status-code-through-statuscode-constants/builder-status-literal",
+      "why": "The response builder gets the number 503 in `.status(...)`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "compared-with-literal",
+      "tree": "cases/code-names-an-http-status-code-through-statuscode-constants/compared-with-literal",
+      "why": "The code of a response is compared with the number 429."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "numbers-that-are-no-status",
+      "tree": "cases/code-names-an-http-status-code-through-statuscode-constants/numbers-that-are-no-status",
+      "why": "The same answers with constants, and literals only in a string, a comment, a test module, a test folder and calls that take no status."
+    }
+  ],
+  "clause": "code-names-an-http-status-code-through-statuscode-constants",
+  "schema": "tenet.cases/1"
+}

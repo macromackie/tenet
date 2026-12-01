@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "sorted-groups",
+      "tree": "cases/import-statements-are-sorted-by-specifier-within-groups-built-in/sorted-groups",
+      "why": "Built-in modules, then packages, then an alias, then relative paths, each sorted."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "relative-before-package",
+      "tree": "cases/import-statements-are-sorted-by-specifier-within-groups-built-in/relative-before-package",
+      "why": "A relative import comes before a package import."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unsorted-packages",
+      "tree": "cases/import-statements-are-sorted-by-specifier-within-groups-built-in/unsorted-packages",
+      "why": "`zod` sorts after `effect` but comes first."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "type-imports-and-bare-builtins",
+      "tree": "cases/import-statements-are-sorted-by-specifier-within-groups-built-in/type-imports-and-bare-builtins",
+      "why": "A bare built-in name and a type import sort in their groups like any other import."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "side-effect-import",
+      "tree": "cases/import-statements-are-sorted-by-specifier-within-groups-built-in/side-effect-import",
+      "why": "An import for side effects stays where it runs, and the imports after it are sorted on their own."
+    }
+  ],
+  "clause": "import-statements-are-sorted-by-specifier-within-groups-built-in",
+  "schema": "tenet.cases/1"
+}

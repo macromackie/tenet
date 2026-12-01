@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "fake-clock",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-settimeout-or-a/fake-clock",
+      "why": "The test moves a fake clock forward instead of waiting."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "await-promise-timeout",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-settimeout-or-a/await-promise-timeout",
+      "why": "The test waits a fixed 200 milliseconds with a promise around `setTimeout`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "await-sleep-helper",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-settimeout-or-a/await-sleep-helper",
+      "why": "The test waits with an imported `sleep` helper."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "callback-timer-asserts",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-settimeout-or-a/callback-timer-asserts",
+      "why": "The test asserts inside a `setTimeout` callback and finishes with `done`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "simulated-delay-and-wait-for",
+      "tree": "cases/a-test-never-synchronizes-with-a-sleep-such-as-settimeout-or-a/simulated-delay-and-wait-for",
+      "why": "A mock simulates a slow server and the test waits for the outcome with `vi.waitFor`, so nothing waits for a fixed time."
+    }
+  ],
+  "clause": "a-test-never-synchronizes-with-a-sleep-such-as-settimeout-or-a",
+  "schema": "tenet.cases/1"
+}

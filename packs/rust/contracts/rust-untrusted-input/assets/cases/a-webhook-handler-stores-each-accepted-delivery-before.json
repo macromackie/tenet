@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "store-then-ack",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/store-then-ack",
+      "why": "The delivery is inserted under its provider id, and `200` is returned only after the insert; a repeat id inserts nothing."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "ack-then-store",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/ack-then-store",
+      "why": "The handler returns `200` at once and stores the delivery in a spawned task, so a crash loses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "no-delivery-id",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/no-delivery-id",
+      "why": "Each delivery is stored under a fresh id, so a provider retry is stored and handled twice."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "record-returns-duplicate",
+      "tree": "cases/a-webhook-handler-stores-each-accepted-delivery-before/record-returns-duplicate",
+      "why": "A store function reports `New` or `Duplicate` by delivery id, and the handler answers `200` for both after the record exists."
+    }
+  ],
+  "clause": "a-webhook-handler-stores-each-accepted-delivery-before",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "from-and-try-from",
+      "tree": "cases/code-never-converts-between-numeric-types-with-as-such-as-len-as/from-and-try-from",
+      "why": "A length converts with `u64::try_from` and a count with `u64::from`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "length-as-u64",
+      "tree": "cases/code-never-converts-between-numeric-types-with-as-such-as-len-as/length-as-u64",
+      "why": "A length converts with `as u64`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "float-to-percent",
+      "tree": "cases/code-never-converts-between-numeric-types-with-as-such-as-len-as/float-to-percent",
+      "why": "A float ratio is truncated to an integer percent with `as u32`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "generic-conversions-and-text",
+      "tree": "cases/code-never-converts-between-numeric-types-with-as-such-as-len-as/generic-conversions-and-text",
+      "why": "The same conversions through `TryFrom::try_from` and `.into()`; `as` appears only in a rename, a trait cast, a comment and a string."
+    }
+  ],
+  "clause": "code-never-converts-between-numeric-types-with-as-such-as-len-as",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "promise-calls",
+      "tree": "cases/a-script-and-its-helper-modules-never-call-synchronous-node/promise-calls",
+      "why": "The script reads with the promise form of `readFile`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sync-read",
+      "tree": "cases/a-script-and-its-helper-modules-never-call-synchronous-node/sync-read",
+      "why": "The script reads its file with `readFileSync`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sync-in-helper",
+      "tree": "cases/a-script-and-its-helper-modules-never-call-synchronous-node/sync-in-helper",
+      "why": "A helper module that the script imports runs git with `execFileSync`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "promises-namespace-and-unrelated-module",
+      "tree": "cases/a-script-and-its-helper-modules-never-call-synchronous-node/promises-namespace-and-unrelated-module",
+      "why": "The script reads through `promises.readFile`, and a module no script imports is not a helper."
+    }
+  ],
+  "clause": "a-script-and-its-helper-modules-never-call-synchronous-node",
+  "schema": "tenet.cases/1"
+}

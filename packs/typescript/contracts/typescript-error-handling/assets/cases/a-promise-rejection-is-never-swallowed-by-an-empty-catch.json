@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reported-rejection",
+      "tree": "cases/a-promise-rejection-is-never-swallowed-by-an-empty-catch/reported-rejection",
+      "why": "The rejection is reported."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "empty-arrow",
+      "tree": "cases/a-promise-rejection-is-never-swallowed-by-an-empty-catch/empty-arrow",
+      "why": "The rejection callback is an empty block."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "returns-undefined",
+      "tree": "cases/a-promise-rejection-is-never-swallowed-by-an-empty-catch/returns-undefined",
+      "why": "The rejection callback returns undefined."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-function-and-await",
+      "tree": "cases/a-promise-rejection-is-never-swallowed-by-an-empty-catch/named-function-and-await",
+      "why": "A named callback that reports, and an awaited call in a try block."
+    }
+  ],
+  "clause": "a-promise-rejection-is-never-swallowed-by-an-empty-catch",
+  "schema": "tenet.cases/1"
+}

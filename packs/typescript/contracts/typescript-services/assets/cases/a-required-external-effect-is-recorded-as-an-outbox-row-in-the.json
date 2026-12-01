@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "outbox-row-and-dispatcher",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/outbox-row-and-dispatcher",
+      "why": "The capture request is an outbox row inserted with the order, and a dispatcher sends the unsent rows."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "sent-after-commit",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/sent-after-commit",
+      "why": "The required capture is sent directly after the commit, so a crash between the two loses it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "outbox-row-outside-transaction",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/outbox-row-outside-transaction",
+      "why": "The outbox row is inserted by a second statement after the order has committed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "enqueue-helper-and-locking-dispatcher",
+      "tree": "cases/a-required-external-effect-is-recorded-as-an-outbox-row-in-the/enqueue-helper-and-locking-dispatcher",
+      "why": "A helper writes the outbox row on the same transaction, and the dispatcher claims rows with a lock before sending."
+    }
+  ],
+  "clause": "a-required-external-effect-is-recorded-as-an-outbox-row-in-the",
+  "schema": "tenet.cases/1"
+}

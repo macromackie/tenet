@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "fingerprint-match",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/fingerprint-match",
+      "why": "A known key returns the stored receipt only when operation and body fingerprints match, otherwise a conflict."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "returns-any-receipt",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/returns-any-receipt",
+      "why": "A known key returns the stored receipt without comparing content, so a different payment gets the old answer."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "compares-operation-only",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/compares-operation-only",
+      "why": "Only the operation name is compared, so the same key with a different amount is treated as an exact retry."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "match-on-receipt",
+      "tree": "cases/reuse-of-an-idempotency-key-with-a-different-operation-or/match-on-receipt",
+      "why": "A match on the stored receipt returns it for an equal fingerprint, rejects an unequal one and runs the mutation when none exists."
+    }
+  ],
+  "clause": "reuse-of-an-idempotency-key-with-a-different-operation-or",
+  "schema": "tenet.cases/1"
+}

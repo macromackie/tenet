@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "ids-and-times",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/ids-and-times",
+      "why": "The event says that an invoice was paid, with ids and a time, after the payment itself was recorded."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "event-as-command",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/event-as-command",
+      "why": "The handler of an event sets the invoice total from the event, so the event works as a command."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "credential-in-payload",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/credential-in-payload",
+      "why": "The event payload carries the session token of the user."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "user-content-in-payload",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/user-content-in-payload",
+      "why": "The event payload copies the text of the message the user wrote."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "size-not-text",
+      "tree": "cases/events-record-occurrences-only-and-never-change-business-state/size-not-text",
+      "why": "The payload names the message and its length but not its text, and the handler only counts the event."
+    }
+  ],
+  "clause": "events-record-occurrences-only-and-never-change-business-state",
+  "schema": "tenet.cases/1"
+}

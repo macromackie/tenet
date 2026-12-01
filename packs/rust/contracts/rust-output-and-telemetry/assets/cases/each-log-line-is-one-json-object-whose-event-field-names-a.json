@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "event-enum-json",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/event-enum-json",
+      "why": "Each log call takes an `Event` enum value and prints one JSON object with it as `event`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "plain-text-line",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/plain-text-line",
+      "why": "The program logs through `tracing` with its plain text format, so each log line is a sentence of text, not a JSON object."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "open-event-names",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/open-event-names",
+      "why": "The lines are JSON, but `event` is built from free text, so the set of events is open."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "hand-written-json",
+      "tree": "cases/each-log-line-is-one-json-object-whose-event-field-names-a/hand-written-json",
+      "why": "The JSON object is written by hand, with `event` taken from a closed enum through `as_str`."
+    }
+  ],
+  "clause": "each-log-line-is-one-json-object-whose-event-field-names-a",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "ascending",
+      "tree": "cases/the-fields-of-a-struct-and-the-variants-of-an-enum-are-declared/ascending",
+      "why": "The struct fields and the enum variants are each in ascending order."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fields-out-of-order",
+      "tree": "cases/the-fields-of-a-struct-and-the-variants-of-an-enum-are-declared/fields-out-of-order",
+      "why": "The field `host` is declared after `port`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "variants-out-of-order",
+      "tree": "cases/the-fields-of-a-struct-and-the-variants-of-an-enum-are-declared/variants-out-of-order",
+      "why": "The variant `Alpha` is declared after `Beta`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "underscore-after-letter",
+      "tree": "cases/the-fields-of-a-struct-and-the-variants-of-an-enum-are-declared/underscore-after-letter",
+      "why": "The field `_cache` comes after `count`, but `_` sorts before `c` by code point."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "generics-and-attributes",
+      "tree": "cases/the-fields-of-a-struct-and-the-variants-of-an-enum-are-declared/generics-and-attributes",
+      "why": "The same kind of ordering with generic types that hold commas, attributes, comments, a one-line struct and a tuple struct."
+    }
+  ],
+  "clause": "the-fields-of-a-struct-and-the-variants-of-an-enum-are-declared",
+  "schema": "tenet.cases/1"
+}

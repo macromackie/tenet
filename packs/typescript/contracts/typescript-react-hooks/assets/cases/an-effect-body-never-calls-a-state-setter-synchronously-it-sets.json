@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "setter-in-listener",
+      "tree": "cases/an-effect-body-never-calls-a-state-setter-synchronously-it-sets/setter-in-listener",
+      "why": "The effect sets state only in the listener it registers."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "setter-in-effect-body",
+      "tree": "cases/an-effect-body-never-calls-a-state-setter-synchronously-it-sets/setter-in-effect-body",
+      "why": "The effect copies `items.length` into state as soon as it runs."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "setter-after-await",
+      "tree": "cases/an-effect-body-never-calls-a-state-setter-synchronously-it-sets/setter-after-await",
+      "why": "The effect sets state after an `await`, in an async function it starts."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "timers-in-effect-body",
+      "tree": "cases/an-effect-body-never-calls-a-state-setter-synchronously-it-sets/timers-in-effect-body",
+      "why": "`setTimeout`, `setInterval` and `setImmediate` start timers and set no state."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "methods-of-an-outside-object",
+      "tree": "cases/an-effect-body-never-calls-a-state-setter-synchronously-it-sets/methods-of-an-outside-object",
+      "why": "The effect calls `setData` and `setTitle` on a chart through `?.`, which pushes props to the chart and sets no state."
+    }
+  ],
+  "clause": "an-effect-body-never-calls-a-state-setter-synchronously-it-sets",
+  "schema": "tenet.cases/1"
+}

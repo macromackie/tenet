@@ -1,0 +1,62 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "spelled-out",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/spelled-out",
+      "why": "Each name spells out its words."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-function",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-function",
+      "why": "The function name holds cfg."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-parameter",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-parameter",
+      "why": "A parameter is named ctx."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-exception",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-exception",
+      "why": "The exception is bound to err."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-class",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-class",
+      "why": "The class name holds Req as one of its camel-case words."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "lookalike-words",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/lookalike-words",
+      "why": "The same reader uses names that only contain the letters of an abbreviation, inside longer words."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "pytest-fixture-parameter",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/pytest-fixture-parameter",
+      "why": "A test asks pytest for its `tmp_path` fixture, a name that pytest declares."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "abbreviated-test-variable",
+      "tree": "cases/a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err/abbreviated-test-variable",
+      "why": "A test names its own variable `tmp_file`, beside the `tmp_path` fixture that pytest names."
+    }
+  ],
+  "clause": "a-declared-name-holds-no-listed-abbreviation-such-as-dir-ctx-err",
+  "schema": "tenet.cases/1"
+}

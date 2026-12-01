@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "lowercase-starts",
+      "tree": "cases/an-exception-message-starts-with-a-lowercase-word-except-a/lowercase-starts",
+      "why": "Each message starts with a lowercase word, an interpolated value, a proper noun or an identifier."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "capitalized-sentence",
+      "tree": "cases/an-exception-message-starts-with-a-lowercase-word-except-a/capitalized-sentence",
+      "why": "The message starts with the capitalized word \"Cannot\"."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "capitalized-in-variable",
+      "tree": "cases/an-exception-message-starts-with-a-lowercase-word-except-a/capitalized-in-variable",
+      "why": "The message is built first and starts with the capitalized word \"The\"."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "subclass-with-message",
+      "tree": "cases/an-exception-message-starts-with-a-lowercase-word-except-a/subclass-with-message",
+      "why": "The lowercase message is set by an exception subclass, and the other messages start with an identifier and a proper noun."
+    }
+  ],
+  "clause": "an-exception-message-starts-with-a-lowercase-word-except-a",
+  "schema": "tenet.cases/1"
+}

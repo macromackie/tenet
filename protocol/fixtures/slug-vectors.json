@@ -1,0 +1,38 @@
+[
+  {
+    "sentence": "A refund never exceeds its charge.",
+    "id": "a-refund-never-exceeds-its-charge"
+  },
+  {
+    "sentence": "An explicit timeout of 0 disables the timeout.",
+    "id": "an-explicit-timeout-of-0-disables-the-timeout"
+  },
+  {
+    "sentence": "`tenet ask` never changes a contract.",
+    "id": "tenet-ask-never-changes-a-contract"
+  },
+  {
+    "sentence": "Refunding twice with the same request id changes nothing.",
+    "id": "refunding-twice-with-the-same-request-id-changes-nothing"
+  },
+  {
+    "sentence": "  Money  amounts are integers -- in cents!  ",
+    "id": "money-amounts-are-integers-in-cents"
+  },
+  {
+    "sentence": "Über-long names such as naïve café are ASCII-folded by dropping.",
+    "id": "ber-long-names-such-as-na-ve-caf-are-ascii-folded-by-dropping"
+  },
+  {
+    "sentence": "Every command builds one report value, and the terminal, JSON and pull request renderings are produced from it alone.",
+    "id": "every-command-builds-one-report-value-and-the-terminal-json-and"
+  },
+  {
+    "sentence": "A_b.c/d",
+    "id": "a-b-c-d"
+  },
+  {
+    "sentence": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.",
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+]

@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "reasons-stated",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/reasons-stated",
+      "why": "Each comment gives the reason itself, and the word contract appears only as the API contract of a client."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "contract-number",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/contract-number",
+      "why": "The comment gives a contract number as the reason for the retry."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "listed-name",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/listed-name",
+      "why": "The comment names a contract that exists under .contracts, without saying why."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "review-tool",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/review-tool",
+      "why": "The comment gives a review tool as the reason for the code."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "words-in-strings",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/words-in-strings",
+      "why": "The same capped request states its reason, and the contract words appear only in a string and in a name."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "tool-as-subject",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/tool-as-subject",
+      "why": "The comment names Tenet as the program the code runs and states its own reason."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "tool-requires-it",
+      "tree": "cases/a-comment-never-names-a-repository-contract-by-number-name-or/tool-requires-it",
+      "why": "The comment gives what Tenet requires as the reason for the working folder."
+    }
+  ],
+  "clause": "a-comment-never-names-a-repository-contract-by-number-name-or",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,8 @@
+[package]
+name = "route_template_name"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = "0.7"
+tracing = "0.1"

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "budgeted-loop",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/budgeted-loop",
+      "why": "The loop has `MAX_ATTEMPTS`, each attempt gets what remains of one deadline, and the client has `max_retries=0`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unbounded-loop",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/unbounded-loop",
+      "why": "The loop runs until a request succeeds, with no maximum number of attempts, no deadline and the default client retries."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "fresh-timeout-per-attempt",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/fresh-timeout-per-attempt",
+      "why": "The attempts are bounded and the client retries are off, but each attempt gets its own 60 seconds, so there is no deadline shared by the attempts."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "provider-retries-left-on",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/provider-retries-left-on",
+      "why": "The loop and the deadline are right, but the client keeps its own retries, so each of the 3 attempts may be tried up to 6 times."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "async-timeout-scope",
+      "tree": "cases/a-model-request-has-a-declared-maximum-number-of-attempts-and/async-timeout-scope",
+      "why": "The same budget is an `asyncio.timeout` around a counted loop, with an async client whose retries are off."
+    }
+  ],
+  "clause": "a-model-request-has-a-declared-maximum-number-of-attempts-and",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "explained-unsafe",
+      "tree": "cases/each-unsafe-block-has-a-safety-comment-above-it-and-each-unsafe/explained-unsafe",
+      "why": "The block has a `SAFETY:` comment above it, and the function documents its safety section."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "unexplained-block",
+      "tree": "cases/each-unsafe-block-has-a-safety-comment-above-it-and-each-unsafe/unexplained-block",
+      "why": "An `unsafe` block has no comment above it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "undocumented-fn-and-distant-comment",
+      "tree": "cases/each-unsafe-block-has-a-safety-comment-above-it-and-each-unsafe/undocumented-fn-and-distant-comment",
+      "why": "An `unsafe fn` has prose docs but no safety section, and the only `SAFETY:` comment sits two statements above the block."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "long-comments-and-text",
+      "tree": "cases/each-unsafe-block-has-a-safety-comment-above-it-and-each-unsafe/long-comments-and-text",
+      "why": "A `SAFETY:` comment over two lines above a multi-line statement, a block doc safety section, and `unsafe {` only in a string."
+    }
+  ],
+  "clause": "each-unsafe-block-has-a-safety-comment-above-it-and-each-unsafe",
+  "schema": "tenet.cases/1"
+}

@@ -1,10 +1,11 @@
 [workspace]
 members = [
   "crates/tenet",
-  "crates/tenet-adoption",
-  "crates/tenet-checks",
   "crates/tenet-contracts",
   "crates/tenet-engine",
+  "crates/tenet-packs",
+  "crates/tenet-report",
+  "crates/tenet-worker",
 ]
 resolver = "3"
 
@@ -15,34 +16,27 @@ license = "MIT"
 publish = false
 repository = "https://github.com/macromackie/tenet"
 rust-version = "1.98"
-version = "0.37.0"
+version = "0.50.0"
 
 [workspace.dependencies]
-annotate-snippets = "0.12"
-anyhow = "1"
 blake3 = "1"
 clap = { features = ["derive", "env"], version = "4" }
 console = "0.16"
-# deny.toml refuses a git or path dependency without a version, so each names its source's own version. A release
-# raises the tenet ones with `workspace.package.version`.
-ev-grep-core = { git = "https://github.com/macromackie/ev-grep", rev = "61a28ccca21fb91011e72d69958f5ee37454632c", version = "0.10.0" }
-ev-grep-jev = { git = "https://github.com/macromackie/ev-grep", rev = "61a28ccca21fb91011e72d69958f5ee37454632c", version = "0.10.0" }
+# deny.toml refuses a path dependency without a version. A release raises these with `workspace.package.version`.
 futures-util = "0.3"
 globset = "0.4"
 ignore = "0.4"
-memchr = "2"
-pulldown-cmark = "0.13.6"
 rustix = { features = ["process"], version = "1" }
+schemars = { default-features = false, features = ["derive"], version = "1.2.3" }
 serde = { features = ["derive"], version = "1" }
 serde-saphyr = { default-features = false, features = ["deserialize"], version = "2" }
 serde_json = "1"
-sha2 = "0.10"
-similar = "2"
 tempfile = "3"
-tenet-adoption = { path = "crates/tenet-adoption", version = "0.37.0" }
-tenet-checks = { path = "crates/tenet-checks", version = "0.37.0" }
-tenet-contracts = { path = "crates/tenet-contracts", version = "0.37.0" }
-tenet-engine = { path = "crates/tenet-engine", version = "0.37.0" }
+tenet-contracts = { path = "crates/tenet-contracts", version = "0.50.0" }
+tenet-engine = { path = "crates/tenet-engine", version = "0.50.0" }
+tenet-packs = { path = "crates/tenet-packs", version = "0.50.0" }
+tenet-report = { path = "crates/tenet-report", version = "0.50.0" }
+tenet-worker = { path = "crates/tenet-worker", version = "0.50.0" }
 thiserror = "2"
 tokio = { features = [
   "fs",
@@ -54,9 +48,7 @@ tokio = { features = [
   "sync",
   "time",
 ], version = "1.53.3" }
-# Only the tenet binary installs a subscriber; the libraries and Jev only emit spans and events.
-tracing = { default-features = false, features = ["std"], version = "0.1.44" }
-tracing-subscriber = { default-features = false, features = ["fmt", "json"], version = "0.3.23" }
+toml = { default-features = false, features = ["display", "parse", "serde", "std"], version = "1" }
 
 # The strictest Rust compiler, Clippy, and rustdoc lint levels that code-lint-strictness requires.
 # Every lint and lint group runs at deny, including Clippy's nursery and restriction groups,

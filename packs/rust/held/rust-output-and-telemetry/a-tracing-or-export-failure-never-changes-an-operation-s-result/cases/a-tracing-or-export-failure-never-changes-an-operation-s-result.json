@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "drop-on-full",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/drop-on-full",
+      "why": "The wrapper runs the operation once and hands the record to a bounded queue that drops it when full."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "export-error-propagates",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/export-error-propagates",
+      "why": "A failed export is returned with ` + \"`?`\" + `, so the request fails and waits for the exporter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "rerun-on-export-failure",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/rerun-on-export-failure",
+      "why": "When the export fails, the operation is run a second time."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "background-export",
+      "tree": "cases/a-tracing-or-export-failure-never-changes-an-operation-s-result/background-export",
+      "why": "The record is exported on a spawned task and its failure is only printed, so the caller never waits on it."
+    }
+  ],
+  "clause": "a-tracing-or-export-failure-never-changes-an-operation-s-result",
+  "schema": "tenet.cases/1"
+}

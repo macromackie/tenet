@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-steps",
+      "tree": "cases/a-comment-never-numbers-or-letters-a-step-such-as-4-or-g/named-steps",
+      "why": "Each step is a named function and no comment numbers it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "numbered-comment",
+      "tree": "cases/a-comment-never-numbers-or-letters-a-step-such-as-4-or-g/numbered-comment",
+      "why": "The comments number the steps."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "lettered-comment",
+      "tree": "cases/a-comment-never-numbers-or-letters-a-step-such-as-4-or-g/lettered-comment",
+      "why": "A comment letters a step in parentheses."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "step-word",
+      "tree": "cases/a-comment-never-numbers-or-letters-a-step-such-as-4-or-g/step-word",
+      "why": "A comment says Step 3 in words."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "numbers-in-prose",
+      "tree": "cases/a-comment-never-numbers-or-letters-a-step-such-as-4-or-g/numbers-in-prose",
+      "why": "The same report keeps comments that hold numbers and letters in prose, which do not number a step."
+    }
+  ],
+  "clause": "a-comment-never-numbers-or-letters-a-step-such-as-4-or-g",
+  "schema": "tenet.cases/1"
+}

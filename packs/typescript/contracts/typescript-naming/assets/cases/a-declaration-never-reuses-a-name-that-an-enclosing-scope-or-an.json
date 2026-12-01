@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "distinct-names",
+      "tree": "cases/a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an/distinct-names",
+      "why": "Each binding has its own name."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "shadowed-total",
+      "tree": "cases/a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an/shadowed-total",
+      "why": "The loop declares `total` again, hiding the outer `total`, so the sum never grows."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "renamed-inner-value",
+      "tree": "cases/a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an/renamed-inner-value",
+      "why": "The inner value has its own name, `amount`, and the sum is the same."
+    }
+  ],
+  "clause": "a-declaration-never-reuses-a-name-that-an-enclosing-scope-or-an",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,850 @@
+{
+ "contracts": [
+  {
+   "clauses": [
+    {
+     "id": "discount-cents-percent-returns-a-whole-number-of-cents-for",
+     "line": 5,
+     "prose": "floor() of the scaled product guarantees no fractional cents leak out.",
+     "sentence": "`discount(cents, percent)` returns a whole number of cents: for integer `cents` the result is always an integer.",
+     "source": {
+      "from": "the doc comment on discount(): 'the discounted price in whole cents'",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "for-any-non-negative-cents-and-any-percent-between-0-and-100",
+     "line": 9,
+     "prose": "A discount reduces a price; it never raises it.",
+     "sentence": "For any non-negative `cents` and any `percent` between 0 and 100, `discount(cents, percent)` is never greater than `cents`.",
+     "source": {
+      "from": "the doc comment 'percent discount from 0 to 100' and 'A price is never negative'",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "discount-cents-0-returns-cents-unchanged",
+     "line": 13,
+     "prose": "Zero percent off leaves the price alone.",
+     "sentence": "`discount(cents, 0)` returns `cents` unchanged.",
+     "source": {
+      "from": "the doc comment 'percent discount from 0 to 100'",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "discount-cents-100-returns-0-for-any-non-negative-cents",
+     "line": 17,
+     "prose": "One hundred percent off makes the price free.",
+     "sentence": "`discount(cents, 100)` returns 0 for any non-negative `cents`.",
+     "source": {
+      "from": "the doc comment 'percent discount from 0 to 100'",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "the-result-is-rounded-down-discount-99-50-returns-49-not-50",
+     "line": 21,
+     "prose": "Rounding favors the buyer, never the seller.",
+     "sentence": "The result is rounded down: `discount(99, 50)` returns 49, not 50.",
+     "source": {
+      "from": "the doc comment on discount(): 'rounded down'",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "a-percent-outside-0-100-is-clamped-discount-1000-150-equals",
+     "line": 25,
+     "prose": "The code clamps with Math.min(100, Math.max(0, percent)); the doc comment only states the 0..100 domain, so this clamping may be incidental.",
+     "sentence": "A `percent` outside 0..100 is clamped: `discount(1000, 150)` equals `discount(1000, 100)` and `discount(1000, -20)` equals `discount(1000, 0)`.",
+     "source": {
+      "type": "observed"
+     }
+    }
+   ],
+   "description": "discount() returns a whole-cent price reduced by a clamped 0..100 percent, rounded down and never above the original price.",
+   "dir": ".contracts/price-discount",
+   "document": "# Price discount\n\ndiscount() returns a whole-cent price reduced by a clamped 0..100 percent, rounded down and never above the original price.\n\n## `discount(cents, percent)` returns a whole number of cents: for integer `cents` the result is always an integer.\n\n## For any non-negative `cents` and any `percent` between 0 and 100, `discount(cents, percent)` is never greater than `cents`.\n\n## `discount(cents, 0)` returns `cents` unchanged.\n\n## `discount(cents, 100)` returns 0 for any non-negative `cents`.\n\n## The result is rounded down: `discount(99, 50)` returns 49, not 50.\n\n## A `percent` outside 0..100 is clamped: `discount(1000, 150)` equals `discount(1000, 100)` and `discount(1000, -20)` equals `discount(1000, 0)`.\n\n",
+   "governed": [
+    "src/price.mjs"
+   ],
+   "governs": [
+    "src/price.mjs"
+   ],
+   "kind": "function",
+   "name": "price-discount",
+   "notes": null,
+   "pack": null,
+   "receipt": {
+    "clauses": {
+     "discount-cents-percent-returns-a-whole-number-of-cents-for": {
+      "checks": [
+       {
+        "files": {
+         "checks/fixture-raises.mjs": "blake3:fe01c82a0e6ac5ad5fb8f7c396d95a433b0ac09ac9e65f0f521832a076f5a563",
+         "checks/integer-cents.mjs": "blake3:4152b8cf84581cf4f7b2e82e586774d29bae01889d5b0ba26a0667336126de49",
+         "checks/never-above-cents.mjs": "blake3:b8c30f1ea44f644cbfdce3d70cbb8731969aa0388356e314ac38bfce893b4124",
+         "checks/zero-percent.mjs": "blake3:d393b79ef447e41ec97d364607e31dd97c926dbc0edf91661f0848d20ff39499",
+         "checks/mutant/src/price.mjs": "blake3:f767208f417e2bd87eb7d305c77bf7f8e9df623d3459fa05064c0e87ddecb6f7"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/integer-cents.mjs",
+         "{scope}/src/price.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:999adfad09ddcefde17060aaa5345355a353d00f48b5c64eb3a1247a969a93a8",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "omit-floor",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "floor-before-division",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "subtract-ceil-discount",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "intermediate-unrounded-price",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:593dee732478b7c88e9a11ffed619bac95f67703f1b2cc3a2a2e22037ba82134",
+      "settled_by": "script"
+     },
+     "for-any-non-negative-cents-and-any-percent-between-0-and-100": {
+      "checks": [
+       {
+        "files": {
+         "checks/fixture-raises.mjs": "blake3:fe01c82a0e6ac5ad5fb8f7c396d95a433b0ac09ac9e65f0f521832a076f5a563",
+         "checks/integer-cents.mjs": "blake3:4152b8cf84581cf4f7b2e82e586774d29bae01889d5b0ba26a0667336126de49",
+         "checks/never-above-cents.mjs": "blake3:b8c30f1ea44f644cbfdce3d70cbb8731969aa0388356e314ac38bfce893b4124",
+         "checks/zero-percent.mjs": "blake3:d393b79ef447e41ec97d364607e31dd97c926dbc0edf91661f0848d20ff39499",
+         "checks/mutant/src/price.mjs": "blake3:f767208f417e2bd87eb7d305c77bf7f8e9df623d3459fa05064c0e87ddecb6f7"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/never-above-cents.mjs",
+         "{scope}/src/price.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:afd3c85ba5bbc2c0d9d4d541caf0983661675543a3717a457b8b867b69865225",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "add-percent-instead-of-subtract",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "divide-by-ten",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "inline-clamped",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "ternary-clamping",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:14f42f240736c6c7d0afa2b65a4b7499743e6a9f6d7fa20e44bf266b3754e5f7",
+      "settled_by": "script"
+     },
+     "discount-cents-0-returns-cents-unchanged": {
+      "checks": [
+       {
+        "files": {
+         "checks/fixture-raises.mjs": "blake3:fe01c82a0e6ac5ad5fb8f7c396d95a433b0ac09ac9e65f0f521832a076f5a563",
+         "checks/integer-cents.mjs": "blake3:4152b8cf84581cf4f7b2e82e586774d29bae01889d5b0ba26a0667336126de49",
+         "checks/never-above-cents.mjs": "blake3:b8c30f1ea44f644cbfdce3d70cbb8731969aa0388356e314ac38bfce893b4124",
+         "checks/zero-percent.mjs": "blake3:d393b79ef447e41ec97d364607e31dd97c926dbc0edf91661f0848d20ff39499",
+         "checks/mutant/src/price.mjs": "blake3:f767208f417e2bd87eb7d305c77bf7f8e9df623d3459fa05064c0e87ddecb6f7"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/zero-percent.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:aba51afa69dbe85be7253ca20c3a908c38697bc53e50a87145c022903ba01076",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "early-return-zero-discount",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "deduct-rounded-up-discount",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "minimum-one-percent",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "falsy-zero-fallback",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:4a2706885e9a93ca5076638009c509c67f1c9967650da1bcf8528c27bf56392b",
+      "settled_by": "script"
+     },
+     "discount-cents-100-returns-0-for-any-non-negative-cents": {
+      "checks": [],
+      "exam": {
+       "cases": "blake3:8ce91958aff7575cf99f6affa856c0432d6fa78f352e964884c46eca32a42439",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": false,
+       "results": [
+        {
+         "by": "reading",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "unverified",
+          "unverified",
+          "unverified"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:431206cdb3b411da519f10dc62805c911a8604020c846d269abef87831ab65f5",
+      "settled_by": "none"
+     }
+    },
+    "contract": "price-discount",
+    "schema": "tenet.receipt/1"
+   },
+   "scope": "",
+   "title": "Price discount"
+  },
+  {
+   "clauses": [
+    {
+     "id": "total-percent-returns-0-for-every-percent",
+     "line": 5,
+     "prose": "The sum starts at 0 and no line adds anything, so the loop leaves it untouched.",
+     "sentence": "`total([], percent)` returns 0 for every `percent`.",
+     "source": {
+      "from": "the doc comment on total(): 'An empty cart totals 0'",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "for-lines-whose-cents-and-quantity-are-integers-total-returns-an",
+     "line": 13,
+     "prose": "Multiplying an integer number of cents by an integer quantity stays whole.",
+     "sentence": "For lines whose `cents` and `quantity` are integers, `total` returns an integer.",
+     "source": {
+      "from": "the doc comment 'in whole cents' and the discount contract that the result is always an integer",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "total-lines-100-returns-0-for-every-cart-whose-line-cents-are",
+     "line": 21,
+     "prose": "",
+     "sentence": "`total(lines, 100)` returns 0 for every cart whose line `cents` are non-negative.",
+     "source": {
+      "from": "the price-discount contract clause '`discount(cents, 100)` returns 0'",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "for-non-negative-line-cents-and-percent-between-0-and-100-total",
+     "line": 25,
+     "prose": "A discount reduces each line's price, so the discounted total cannot beat the undiscounted one.",
+     "sentence": "For non-negative line `cents` and `percent` between 0 and 100, `total` never exceeds the sum of `line.cents * line.quantity`.",
+     "source": {
+      "from": "the price-discount contract clause that discount() is never greater than cents for percent 0..100",
+      "type": "derived"
+     }
+    },
+    {
+     "id": "a-line-whose-quantity-is-0-contributes-nothing-so-removing-it",
+     "line": 29,
+     "prose": "A line with quantity 0 adds nothing to the sum today; the doc comment says nothing about zero quantities.",
+     "sentence": "A line whose `quantity` is 0 contributes nothing, so removing it leaves `total` unchanged.",
+     "source": {
+      "type": "observed"
+     }
+    },
+    {
+     "id": "a-cart-total-is-never-negative",
+     "line": 99,
+     "prose": "",
+     "sentence": "A cart total is never negative.",
+     "source": {
+      "by": "smoke",
+      "on": "2026-12-01",
+      "type": "stated"
+     }
+    }
+   ],
+   "description": "total() sums each line's discounted whole-cent price times its quantity, totaling 0 for an empty cart.",
+   "dir": ".contracts/cart-total",
+   "document": "# Cart total\n\ntotal() sums each line's discounted whole-cent price times its quantity, totaling 0 for an empty cart.\n\n## `total([], percent)` returns 0 for every `percent`.\n\n## `total(a.concat(b), percent)` equals `total(a, percent) + total(b, percent)` for any two carts `a` and `b`.\n\n## For lines whose `cents` and `quantity` are integers, `total` returns an integer.\n\n## `total(lines, 0)` equals the sum of `line.cents * line.quantity` over all lines.\n\n## `total(lines, 100)` returns 0 for every cart whose line `cents` are non-negative.\n\n## For non-negative line `cents` and `percent` between 0 and 100, `total` never exceeds the sum of `line.cents * line.quantity`.\n\n## A line whose `quantity` is 0 contributes nothing, so removing it leaves `total` unchanged.\n\n## A cart total is never negative.\n\n",
+   "governed": [
+    "src/cart.mjs"
+   ],
+   "governs": [
+    "src/cart.mjs"
+   ],
+   "kind": "function",
+   "name": "cart-total",
+   "notes": null,
+   "pack": null,
+   "receipt": {
+    "clauses": {
+     "total-percent-returns-0-for-every-percent": {
+      "checks": [
+       {
+        "files": {
+         "checks/additive.mjs": "blake3:1b068c62b2724acd39c2467f88d2cd03250c6aaa5624f19501c374bd510c4f00",
+         "checks/empty-cart-zero.mjs": "blake3:726607a37e17699f83907615fc2af1b71a192437d90b60a52a611e8a1bed49ec",
+         "checks/integer-total.mjs": "blake3:99d7be95dd18e206b077400cc8809399ee53451f48d3bcdce85b26107775389f",
+         "checks/never-negative.mjs": "blake3:40a1bd5d3f237019fe7befcf720d8e073cb22dd6a09d2845480ae834768122ec",
+         "checks/total-zero-percent.mjs": "blake3:b53df673946bd490c66662425c48938c4aa7ca30814716df4c180afd1e9bff86"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/empty-cart-zero.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:a2a95072a7599872cd939673f372081472641fc7d4154c0b9d8ee19d991f9ff5",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "reduce-with-zero",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "explicit-empty-guard-indexed-loop",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "initial-shipping-fee",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "empty-cart-returns-null",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:c77bdc332f9dd0ee99d945ec75315edd4d897a21c4b45ef0137188fc294f5988",
+      "settled_by": "script"
+     },
+     "total-a-concat-b-percent-equals-total-a-percent-total-b-percent": {
+      "checks": [
+       {
+        "files": {
+         "checks/additive.mjs": "blake3:1b068c62b2724acd39c2467f88d2cd03250c6aaa5624f19501c374bd510c4f00",
+         "checks/empty-cart-zero.mjs": "blake3:726607a37e17699f83907615fc2af1b71a192437d90b60a52a611e8a1bed49ec",
+         "checks/integer-total.mjs": "blake3:99d7be95dd18e206b077400cc8809399ee53451f48d3bcdce85b26107775389f",
+         "checks/total-zero-percent.mjs": "blake3:b53df673946bd490c66662425c48938c4aa7ca30814716df4c180afd1e9bff86"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/additive.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:a169348a1621933aacfdb495b772bc9aae652fb74eafae753133b536b6bc8e4b",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "assign-instead-of-accumulate",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "base-fee-on-initial-sum",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "reduce-loop",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "for-i-loop",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:7bbd6dc73a203db688718ca0f75c2d8816a947d5b0e43e3378ad4683becffe6d",
+      "settled_by": "script"
+     },
+     "for-lines-whose-cents-and-quantity-are-integers-total-returns-an": {
+      "checks": [
+       {
+        "files": {
+         "checks/additive.mjs": "blake3:1b068c62b2724acd39c2467f88d2cd03250c6aaa5624f19501c374bd510c4f00",
+         "checks/empty-cart-zero.mjs": "blake3:726607a37e17699f83907615fc2af1b71a192437d90b60a52a611e8a1bed49ec",
+         "checks/integer-total.mjs": "blake3:99d7be95dd18e206b077400cc8809399ee53451f48d3bcdce85b26107775389f",
+         "checks/never-negative.mjs": "blake3:40a1bd5d3f237019fe7befcf720d8e073cb22dd6a09d2845480ae834768122ec",
+         "checks/total-zero-percent.mjs": "blake3:b53df673946bd490c66662425c48938c4aa7ca30814716df4c180afd1e9bff86"
+        },
+        "run": [
+         "node",
+         ".contracts/cart-total/assets/checks/integer-total.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:658e0ac607d0a468f62c83166e1e455d494ec48662dd96f73e9f4f059cb84665",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "inline-discount-unrounded",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "convert-to-dollars",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "reduce",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "destructure-line",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:25a64986e0fbaf5e4390631c993bf6fbc94054b9a5168c3a53ec551289cc56c2",
+      "settled_by": "script"
+     },
+     "total-lines-0-equals-the-sum-of-line-cents-line-quantity-over": {
+      "checks": [
+       {
+        "files": {
+         "checks/additive.mjs": "blake3:1b068c62b2724acd39c2467f88d2cd03250c6aaa5624f19501c374bd510c4f00",
+         "checks/empty-cart-zero.mjs": "blake3:726607a37e17699f83907615fc2af1b71a192437d90b60a52a611e8a1bed49ec",
+         "checks/integer-total.mjs": "blake3:99d7be95dd18e206b077400cc8809399ee53451f48d3bcdce85b26107775389f",
+         "checks/total-zero-percent.mjs": "blake3:b53df673946bd490c66662425c48938c4aa7ca30814716df4c180afd1e9bff86"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/total-zero-percent.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:d5401e2e4a237e8dffd9e7ea31e0320c5ee5877c9e2fa725c0681e0089261a55",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "swapped-discount-arguments",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "off-by-one-percent",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "reduce-accumulation",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "indexed-for-loop",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:c6ad922f12538469a0d80f9e995cdc75180356bb82a78b8c452cc0b76a44dc6a",
+      "settled_by": "script"
+     },
+     "total-lines-100-returns-0-for-every-cart-whose-line-cents-are": {
+      "checks": [],
+      "exam": {
+       "cases": "blake3:557d6fd1a4ed63063a531f074955fb4d515ccc97fd09672916ddb7c55e3d0ba9",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": false,
+       "results": [
+        {
+         "by": "reading",
+         "case": "as-is",
+         "expected": "holds",
+         "got": [
+          "unverified",
+          "unverified",
+          "unverified"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:280cd020ff578d2ed65caa763536bf07ee1d4358bb1e68e53f66411771aa9aee",
+      "settled_by": "none"
+     },
+     "a-cart-total-is-never-negative": {
+      "checks": [
+       {
+        "files": {
+         "checks/additive.mjs": "blake3:1b068c62b2724acd39c2467f88d2cd03250c6aaa5624f19501c374bd510c4f00",
+         "checks/empty-cart-zero.mjs": "blake3:726607a37e17699f83907615fc2af1b71a192437d90b60a52a611e8a1bed49ec",
+         "checks/integer-total.mjs": "blake3:99d7be95dd18e206b077400cc8809399ee53451f48d3bcdce85b26107775389f",
+         "checks/never-negative.mjs": "blake3:40a1bd5d3f237019fe7befcf720d8e073cb22dd6a09d2845480ae834768122ec",
+         "checks/total-zero-percent.mjs": "blake3:b53df673946bd490c66662425c48938c4aa7ca30814716df4c180afd1e9bff86"
+        },
+        "run": [
+         "node",
+         "{assets}/checks/never-negative.mjs"
+        ]
+       }
+      ],
+      "exam": {
+       "cases": "blake3:9f2abac688fce41d5baea5f9eb973ff2b7d2530c02e49d6d9f1c20b1e898a372",
+       "examiner": "google/gemini-3.8-flash",
+       "keeper": "deepseek/deepseek-v4.1-flash-1017",
+       "passed": true,
+       "results": [
+        {
+         "by": "script",
+         "case": "code-as-it-is",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "subtract-line-item",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "negate-total",
+         "expected": "violated",
+         "got": [
+          "violated",
+          "violated",
+          "violated"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "reduce",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        },
+        {
+         "by": "script",
+         "case": "indexed-for-loop",
+         "expected": "holds",
+         "got": [
+          "holds",
+          "holds",
+          "holds"
+         ]
+        }
+       ]
+      },
+      "sentence": "blake3:c420657ddfc378670d20fc62ce4749d5efd972f53ce8300ae53e2a9cbb837198",
+      "settled_by": "script"
+     }
+    },
+    "contract": "cart-total",
+    "schema": "tenet.receipt/1"
+   },
+   "scope": "",
+   "title": "Cart total"
+  }
+ ],
+ "payload": {
+  "targets": [
+   {
+    "clause": "a-cart-total-is-never-negative",
+    "contract": "cart-total",
+    "findings": [
+     {
+      "label": "a discount over 100 percent makes a line, and so the cart total, negative",
+      "line": 13,
+      "path": "src/cart.mjs"
+     }
+    ]
+   }
+  ]
+ }
+}

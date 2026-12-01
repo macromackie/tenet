@@ -1,0 +1,789 @@
+{
+  "clauses": {
+    "a-default-for-an-optional-field-of-the-argument-object-is": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:defa4445ee209ecbbb3331319a7237dffbfdec8341338398abe3f1c53a4e867d",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "default-in-signature",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "default-in-body",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "arrow-with-signature-default",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:ca1a0f36e5a0043ab353e17aa4b1ffd4ddf6677b8a1f79c4bcfd748801e1489d",
+      "settled_by": "reading"
+    },
+    "a-function-body-holds-at-most-10-statements-nested-ones-included": {
+      "checks": [
+        {
+          "files": {
+            "checks/body-length.mjs": "blake3:645229d366fa3591a00526e7b355c4fe98612488447002ca66372dc3bfe64396",
+            "checks/cyclomatic-complexity.mjs": "blake3:252ea808598e08444aa14cd017d06f71041e3571fb9f95ee9f2fd16f96bb688a",
+            "checks/input-type-names.mjs": "blake3:03936d295bcd5d924cf5bf933715aeca929edead2e0cd052af56ee94cb5c4a00",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/markup-depth.mjs": "blake3:db491e5618d9cce87493d2d8a052ceff308a6d1e9182066f4076ed084cdacf61",
+            "checks/nesting-depth.mjs": "blake3:a632a7cbd0d2401cb6ab8fe69a5806ca8611091882226ea76e1f5d4b9cf787fe",
+            "checks/parameter-count.mjs": "blake3:3bc6ddd5c31a2d7e16e448afdbe31d62295b0c95f7379195ea67b7e643226cec",
+            "checks/statement-count.mjs": "blake3:8dfc2af549e8f71f56eaa6113e31489c05c68d6a7a3abf11566bc96e866cd976"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/statement-count.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:7cceb89adb808e0e683b5c4b7069aedb904fc8955ff9192249bb6a5245e31539",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "ten-statements",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "eleven-statements",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "eleven-without-semicolons",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "split-into-steps",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "case-blocks-and-else-if",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:c06df1f6d80f74c4b200953e4a7fd2067b46b6fcc28e5f415144e3b03c55a8a7",
+      "settled_by": "script"
+    },
+    "a-function-body-holds-at-most-50-lines-of-code": {
+      "checks": [
+        {
+          "files": {
+            "checks/body-length.mjs": "blake3:645229d366fa3591a00526e7b355c4fe98612488447002ca66372dc3bfe64396",
+            "checks/cyclomatic-complexity.mjs": "blake3:252ea808598e08444aa14cd017d06f71041e3571fb9f95ee9f2fd16f96bb688a",
+            "checks/input-type-names.mjs": "blake3:03936d295bcd5d924cf5bf933715aeca929edead2e0cd052af56ee94cb5c4a00",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/markup-depth.mjs": "blake3:db491e5618d9cce87493d2d8a052ceff308a6d1e9182066f4076ed084cdacf61",
+            "checks/nesting-depth.mjs": "blake3:a632a7cbd0d2401cb6ab8fe69a5806ca8611091882226ea76e1f5d4b9cf787fe",
+            "checks/parameter-count.mjs": "blake3:3bc6ddd5c31a2d7e16e448afdbe31d62295b0c95f7379195ea67b7e643226cec",
+            "checks/statement-count.mjs": "blake3:8dfc2af549e8f71f56eaa6113e31489c05c68d6a7a3abf11566bc96e866cd976"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/body-length.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:058c33210e28c1d9d07282095c809d7790afa26e7a94e40c4db40b0a6fe71e32",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "fifty-lines",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "fifty-two-lines",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "long-method",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "split-into-steps",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:fbccb3010d119be4e3ddef05c035802c7270820f298b891bc038045e6e877c52",
+      "settled_by": "script"
+    },
+    "a-function-has-a-cyclomatic-complexity-of-at-most-10": {
+      "checks": [
+        {
+          "files": {
+            "checks/body-length.mjs": "blake3:645229d366fa3591a00526e7b355c4fe98612488447002ca66372dc3bfe64396",
+            "checks/cyclomatic-complexity.mjs": "blake3:252ea808598e08444aa14cd017d06f71041e3571fb9f95ee9f2fd16f96bb688a",
+            "checks/input-type-names.mjs": "blake3:03936d295bcd5d924cf5bf933715aeca929edead2e0cd052af56ee94cb5c4a00",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/markup-depth.mjs": "blake3:db491e5618d9cce87493d2d8a052ceff308a6d1e9182066f4076ed084cdacf61",
+            "checks/nesting-depth.mjs": "blake3:a632a7cbd0d2401cb6ab8fe69a5806ca8611091882226ea76e1f5d4b9cf787fe",
+            "checks/parameter-count.mjs": "blake3:3bc6ddd5c31a2d7e16e448afdbe31d62295b0c95f7379195ea67b7e643226cec",
+            "checks/statement-count.mjs": "blake3:8dfc2af549e8f71f56eaa6113e31489c05c68d6a7a3abf11566bc96e866cd976"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/cyclomatic-complexity.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:dbd72aee81f9e99b270c67dc5b235d16794ae7d8a79762db647c19358d7f038b",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "complexity-ten",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "complexity-eleven",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "branches-split-out",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:71b23402affa5244345b47d2bcba15a26f48b550b6a5712e6f5ff77a2450bb46",
+      "settled_by": "script"
+    },
+    "a-function-takes-at-most-three-parameters": {
+      "checks": [
+        {
+          "files": {
+            "checks/body-length.mjs": "blake3:645229d366fa3591a00526e7b355c4fe98612488447002ca66372dc3bfe64396",
+            "checks/cyclomatic-complexity.mjs": "blake3:252ea808598e08444aa14cd017d06f71041e3571fb9f95ee9f2fd16f96bb688a",
+            "checks/input-type-names.mjs": "blake3:03936d295bcd5d924cf5bf933715aeca929edead2e0cd052af56ee94cb5c4a00",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/markup-depth.mjs": "blake3:db491e5618d9cce87493d2d8a052ceff308a6d1e9182066f4076ed084cdacf61",
+            "checks/nesting-depth.mjs": "blake3:a632a7cbd0d2401cb6ab8fe69a5806ca8611091882226ea76e1f5d4b9cf787fe",
+            "checks/parameter-count.mjs": "blake3:3bc6ddd5c31a2d7e16e448afdbe31d62295b0c95f7379195ea67b7e643226cec",
+            "checks/statement-count.mjs": "blake3:8dfc2af549e8f71f56eaa6113e31489c05c68d6a7a3abf11566bc96e866cd976"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/parameter-count.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:8639d7eb423081a5134a165b2822883083da0f9bed81beb29589f1b69058c4e7",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "options-object",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "four-parameters",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "four-parameter-method",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "three-with-defaults-and-generics",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b31d834feb358667e97d83912d2200197998479dee90451e33231f9b3e0b86b1",
+      "settled_by": "script"
+    },
+    "a-function-that-branches-on-a-closed-set-gives-each-case-its-own": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:f8564201359dc8cf563da44f17bd6abb4f7aeba8386d4a457302f7f4c08003d8",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "case-functions",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "work-inside-cases",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "lookup-of-functions",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:cdca85a41e841fb7e007882ffedbae3cfdf7bd520267c98a0d4062a6dfc12b0b",
+      "settled_by": "reading"
+    },
+    "a-named-function-declared-inside-another-function-captures-a": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:4aa3d659eb7ed582902aa8f597d4c624aad8ebb003d1170feaba19099a37217e",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "capturing-helper",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "self-contained-helper",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "helper-at-top-level",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b2ba221eef46ba9940e547fd62f561f71408421453891a6fb04988bba7383077",
+      "settled_by": "reading"
+    },
+    "an-owned-function-takes-at-most-one-parameter-an-object": {
+      "checks": [],
+      "exam": {
+        "cases": "blake3:63541df3f44d999ab8519add447b2a2c2c832f749f500bf929c8ac5a7f42fb49",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "reading",
+            "case": "one-object",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "two-positional",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "callback-by-name",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "reading",
+            "case": "arrow-with-object",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:2a613c4f154cf92ac8e8811a49e2958468a14608e52e09f6a06c9a7723dd7b39",
+      "settled_by": "reading"
+    },
+    "control-flow-nests-at-most-four-blocks-deep-inside-a-function": {
+      "checks": [
+        {
+          "files": {
+            "checks/body-length.mjs": "blake3:645229d366fa3591a00526e7b355c4fe98612488447002ca66372dc3bfe64396",
+            "checks/cyclomatic-complexity.mjs": "blake3:252ea808598e08444aa14cd017d06f71041e3571fb9f95ee9f2fd16f96bb688a",
+            "checks/input-type-names.mjs": "blake3:03936d295bcd5d924cf5bf933715aeca929edead2e0cd052af56ee94cb5c4a00",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/markup-depth.mjs": "blake3:db491e5618d9cce87493d2d8a052ceff308a6d1e9182066f4076ed084cdacf61",
+            "checks/nesting-depth.mjs": "blake3:a632a7cbd0d2401cb6ab8fe69a5806ca8611091882226ea76e1f5d4b9cf787fe",
+            "checks/parameter-count.mjs": "blake3:3bc6ddd5c31a2d7e16e448afdbe31d62295b0c95f7379195ea67b7e643226cec",
+            "checks/statement-count.mjs": "blake3:8dfc2af549e8f71f56eaa6113e31489c05c68d6a7a3abf11566bc96e866cd976"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/nesting-depth.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:fa84dbe3fafe9e3f98b7876681022af0d1eeae19042d486cac31f7648a80632d",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "early-returns",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "five-levels",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "five-levels-in-a-method",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "nested-callback-and-objects",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:0c3e8b4cceb4cae9dbd76adf56f361854cac7d1fc4b2afbfe4e9073998413bd3",
+      "settled_by": "script"
+    },
+    "markup-written-in-code-nests-at-most-6-elements-deep": {
+      "checks": [
+        {
+          "files": {
+            "checks/body-length.mjs": "blake3:645229d366fa3591a00526e7b355c4fe98612488447002ca66372dc3bfe64396",
+            "checks/cyclomatic-complexity.mjs": "blake3:252ea808598e08444aa14cd017d06f71041e3571fb9f95ee9f2fd16f96bb688a",
+            "checks/input-type-names.mjs": "blake3:03936d295bcd5d924cf5bf933715aeca929edead2e0cd052af56ee94cb5c4a00",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/markup-depth.mjs": "blake3:db491e5618d9cce87493d2d8a052ceff308a6d1e9182066f4076ed084cdacf61",
+            "checks/nesting-depth.mjs": "blake3:a632a7cbd0d2401cb6ab8fe69a5806ca8611091882226ea76e1f5d4b9cf787fe",
+            "checks/parameter-count.mjs": "blake3:3bc6ddd5c31a2d7e16e448afdbe31d62295b0c95f7379195ea67b7e643226cec",
+            "checks/statement-count.mjs": "blake3:8dfc2af549e8f71f56eaa6113e31489c05c68d6a7a3abf11566bc96e866cd976"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/markup-depth.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:c45897ec618c86160ff2db02010beda6e3b697b15a92c29dd721dadfbc3fe2bc",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "six-deep",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "seven-deep",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "seven-deep-through-a-map",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "named-inner-component-and-fragments",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:b6d123d42562b00562ac25c20333540f841c0dd88b777a5dbec80a2793be8fd5",
+      "settled_by": "script"
+    },
+    "the-type-of-a-destructured-argument-is-named-for-its-function": {
+      "checks": [
+        {
+          "files": {
+            "checks/body-length.mjs": "blake3:645229d366fa3591a00526e7b355c4fe98612488447002ca66372dc3bfe64396",
+            "checks/cyclomatic-complexity.mjs": "blake3:252ea808598e08444aa14cd017d06f71041e3571fb9f95ee9f2fd16f96bb688a",
+            "checks/input-type-names.mjs": "blake3:03936d295bcd5d924cf5bf933715aeca929edead2e0cd052af56ee94cb5c4a00",
+            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
+            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
+            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
+            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
+            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
+            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
+            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
+            "checks/lib/read-source.mjs": "blake3:5e256308654fe529e4dad23025da419970958387d6a0db3ea9a52a49c36a9f6c",
+            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
+            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
+            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
+            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
+            "checks/markup-depth.mjs": "blake3:db491e5618d9cce87493d2d8a052ceff308a6d1e9182066f4076ed084cdacf61",
+            "checks/nesting-depth.mjs": "blake3:a632a7cbd0d2401cb6ab8fe69a5806ca8611091882226ea76e1f5d4b9cf787fe",
+            "checks/parameter-count.mjs": "blake3:3bc6ddd5c31a2d7e16e448afdbe31d62295b0c95f7379195ea67b7e643226cec",
+            "checks/statement-count.mjs": "blake3:8dfc2af549e8f71f56eaa6113e31489c05c68d6a7a3abf11566bc96e866cd976"
+          },
+          "run": [
+            "node",
+            "{assets}/checks/input-type-names.mjs",
+            "{scope}"
+          ]
+        }
+      ],
+      "exam": {
+        "cases": "blake3:5945d69f78ca03137eab2392858da4dcbf8ee10b21a679a6a7fb70e3df7fab5d",
+        "examiner": "pack",
+        "keeper": "deepseek/deepseek-v4.1-flash-1017",
+        "passed": true,
+        "results": [
+          {
+            "by": "script",
+            "case": "named-inputs-and-props",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "other-name",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "inline-type",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "arrow-default-and-plain-parameter",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "generic-and-private",
+            "expected": "holds",
+            "got": [
+              "holds",
+              "holds",
+              "holds"
+            ]
+          },
+          {
+            "by": "script",
+            "case": "wrapped-type",
+            "expected": "violated",
+            "got": [
+              "violated",
+              "violated",
+              "violated"
+            ]
+          }
+        ]
+      },
+      "sentence": "blake3:c6f8af561908b927f0e087921384ef3f1cfc73e59195f4124bd27c9315357a9c",
+      "settled_by": "script"
+    }
+  },
+  "contract": "typescript-function-shape",
+  "schema": "tenet.receipt/1"
+}

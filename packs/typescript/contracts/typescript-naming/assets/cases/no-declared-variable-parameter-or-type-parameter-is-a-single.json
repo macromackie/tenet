@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-bindings",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/named-bindings",
+      "why": "Every binding has a name, and `_` marks a value that is not read."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-letter-parameter",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/one-letter-parameter",
+      "why": "The callback parameter `x` is one character."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "one-letter-type-parameter",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/one-letter-type-parameter",
+      "why": "The type parameter `T` is one character."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "read-underscore",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/read-underscore",
+      "why": "The parameter `_` is read, so it is not an unread value."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "named-type-parameter",
+      "tree": "cases/no-declared-variable-parameter-or-type-parameter-is-a-single/named-type-parameter",
+      "why": "The type parameter is named `Item`, and member access on a one-letter property is not a declaration."
+    }
+  ],
+  "clause": "no-declared-variable-parameter-or-type-parameter-is-a-single",
+  "schema": "tenet.cases/1"
+}

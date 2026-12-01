@@ -1,0 +1,15 @@
+[package]
+name = "orders"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+billing = { path = "../billing" }
+csv = "1.3"
+
+[dependencies.serde]
+workspace = true
+features = ["rc"]
+
+[lints]
+workspace = true

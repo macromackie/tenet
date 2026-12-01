@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "private-response",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/private-response",
+      "why": "The account page is marked private, so no shared cache stores it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "public-account-page",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/public-account-page",
+      "why": "The account page is marked public for a minute, so a proxy can serve it to the next user."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "cache-keyed-by-principal",
+      "tree": "cases/a-response-specific-to-one-principal-is-never-stored-in-a-cache/cache-keyed-by-principal",
+      "why": "A server cache keys each page by the principal as well as the path, and the response stays private."
+    }
+  ],
+  "clause": "a-response-specific-to-one-principal-is-never-stored-in-a-cache",
+  "schema": "tenet.cases/1"
+}

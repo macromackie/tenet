@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "linear-history",
+      "tree": "cases/the-revision-files-form-exactly-one-head-and-every-revision-with/linear-history",
+      "why": "Two revisions in a line make one head."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "two-heads",
+      "tree": "cases/the-revision-files-form-exactly-one-head-and-every-revision-with/two-heads",
+      "why": "Two revisions both revise the first one, so the history has two heads."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "merge-does-work",
+      "tree": "cases/the-revision-files-form-exactly-one-head-and-every-revision-with/merge-does-work",
+      "why": "The two heads are joined, but the merge revision also creates an index."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "branches-joined",
+      "tree": "cases/the-revision-files-form-exactly-one-head-and-every-revision-with/branches-joined",
+      "why": "The same single head, reached by joining two branches with an empty merge revision."
+    }
+  ],
+  "clause": "the-revision-files-form-exactly-one-head-and-every-revision-with",
+  "schema": "tenet.cases/1"
+}

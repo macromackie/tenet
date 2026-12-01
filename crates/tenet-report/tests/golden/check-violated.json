@@ -1,0 +1,95 @@
+{
+  "changes": [],
+  "command": "check",
+  "contracts": [
+    {
+      "clauses": [
+        {
+          "by": "script",
+          "cached": false,
+          "findings": [
+            {
+              "column": 14,
+              "end_column": 40,
+              "expected": "0",
+              "fix": {
+                "edits": [],
+                "summary": "use ?? in place of ||"
+              },
+              "found_by": "script checks/zero-disables.test.ts",
+              "label": "0 falls through to the default",
+              "line": 41,
+              "observed": "resolveTimeout({ timeout: 0 }) returned 30000",
+              "path": "packages/api/src/timeouts.ts"
+            }
+          ],
+          "id": "an-explicit-timeout-of-0-disables-the-timeout",
+          "sentence": "An explicit timeout of 0 disables the timeout.",
+          "source": {
+            "by": "@macromackie",
+            "on": "2026-11-30",
+            "type": "stated"
+          },
+          "state": "violated"
+        },
+        {
+          "by": "none",
+          "cached": false,
+          "findings": [],
+          "id": "retries-stop-after-three-attempts",
+          "reason": "no_model",
+          "sentence": "Retries stop after three attempts.",
+          "source": {
+            "from": "the retry loop in `request()`",
+            "type": "derived"
+          },
+          "state": "unverified"
+        },
+        {
+          "by": "none",
+          "cached": false,
+          "findings": [],
+          "id": "a-request-without-a-deadline-gets-the-default-deadline",
+          "reason": "budget",
+          "sentence": "A request without a deadline gets the default deadline.",
+          "source": {
+            "type": "pack"
+          },
+          "state": "unverified"
+        }
+      ],
+      "dir": "packages/api-timeouts/.contracts/api-timeouts",
+      "kind": "boundary",
+      "name": "api-timeouts"
+    }
+  ],
+  "next": [
+    {
+      "command": "tenet fix api-timeouts",
+      "why": "1 clause is violated."
+    }
+  ],
+  "notices": [],
+  "pieces": [],
+  "project": {
+    "contracts": 9,
+    "name": "my-app",
+    "packs": [
+      "typescript"
+    ],
+    "root": "/work/my-app"
+  },
+  "questions": [],
+  "schema": "tenet.report/1",
+  "summary": {
+    "by_reading": 4,
+    "by_script": 34,
+    "cached": 0,
+    "cost_usd": 0.004,
+    "duration_ms": 1200,
+    "holds": 38,
+    "questions": 0,
+    "unverified": 2,
+    "violated": 1
+  }
+}

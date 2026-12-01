@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "ten-modules",
+      "tree": "cases/one-file-imports-at-most-10-distinct-modules/ten-modules",
+      "why": "The file imports exactly ten modules."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "eleven-modules",
+      "tree": "cases/one-file-imports-at-most-10-distinct-modules/eleven-modules",
+      "why": "The file imports eleven modules."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "entry-point-reexports",
+      "tree": "cases/one-file-imports-at-most-10-distinct-modules/entry-point-reexports",
+      "why": "An entry point re-exports twelve modules, which does not count as importing them."
+    }
+  ],
+  "clause": "one-file-imports-at-most-10-distinct-modules",
+  "schema": "tenet.cases/1"
+}

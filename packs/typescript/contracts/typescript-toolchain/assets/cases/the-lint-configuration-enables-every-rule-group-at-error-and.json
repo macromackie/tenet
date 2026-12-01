@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "groups-at-error",
+      "tree": "cases/the-lint-configuration-enables-every-rule-group-at-error-and/groups-at-error",
+      "why": "Every group is at error, and the one rule turned off has a reason above it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "group-at-warning",
+      "tree": "cases/the-lint-configuration-enables-every-rule-group-at-error-and/group-at-warning",
+      "why": "The style group is only a warning, and a rule is turned off with no reason."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "flat-config",
+      "tree": "cases/the-lint-configuration-enables-every-rule-group-at-error-and/flat-config",
+      "why": "The same policy in an ESLint flat config, with the reason in a comment above the entry."
+    }
+  ],
+  "clause": "the-lint-configuration-enables-every-rule-group-at-error-and",
+  "schema": "tenet.cases/1"
+}

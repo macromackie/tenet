@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-set",
+      "tree": "cases/code-never-tests-membership-with-a-collection-written-at-the/named-set",
+      "why": "The closed set is declared once and the test calls `has` on it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "array-includes",
+      "tree": "cases/code-never-tests-membership-with-a-collection-written-at-the/array-includes",
+      "why": "The test writes the states in an array and calls `includes` on it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "new-set-has",
+      "tree": "cases/code-never-tests-membership-with-a-collection-written-at-the/new-set-has",
+      "why": "The test builds a new `Set` at the test and calls `has` on it."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "indexed-and-spread",
+      "tree": "cases/code-never-tests-membership-with-a-collection-written-at-the/indexed-and-spread",
+      "why": "An index followed by `includes` and a copied list are not closed sets written at the test."
+    }
+  ],
+  "clause": "code-never-tests-membership-with-a-collection-written-at-the",
+  "schema": "tenet.cases/1"
+}

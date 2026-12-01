@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "all-options",
+      "tree": "cases/every-tsconfig-json-sets-directly-or-through-extends-strict/all-options",
+      "why": "The configuration sets each option to true."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-option",
+      "tree": "cases/every-tsconfig-json-sets-directly-or-through-extends-strict/missing-option",
+      "why": "The base turns `exactOptionalPropertyTypes` off, and the leaf does not turn it back on."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "extends-chain-and-solution",
+      "tree": "cases/every-tsconfig-json-sets-directly-or-through-extends-strict/extends-chain-and-solution",
+      "why": "Options come through an `extends` chain without the `.json` suffix, and a solution file that compiles nothing is left alone."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "unreadable-configs-skipped",
+      "tree": "cases/every-tsconfig-json-sets-directly-or-through-extends-strict/unreadable-configs-skipped",
+      "why": "A configuration that does not parse and one whose `extends` target is missing are skipped, and the strict one beside them holds."
+    }
+  ],
+  "clause": "every-tsconfig-json-sets-directly-or-through-extends-strict",
+  "schema": "tenet.cases/1"
+}

@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "copy-then-change",
+      "tree": "cases/a-function-never-assigns-to-a-parameter-or-its-properties-and/copy-then-change",
+      "why": "The function copies its input and changes only the copy."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "push-on-parameter",
+      "tree": "cases/a-function-never-assigns-to-a-parameter-or-its-properties-and/push-on-parameter",
+      "why": "The function calls `push` on its parameter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "property-assignment",
+      "tree": "cases/a-function-never-assigns-to-a-parameter-or-its-properties-and/property-assignment",
+      "why": "The function assigns to a property of its parameter."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "set-on-destructured-parameter",
+      "tree": "cases/a-function-never-assigns-to-a-parameter-or-its-properties-and/set-on-destructured-parameter",
+      "why": "The function calls `set` on a parameter that it destructures."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "changes-fresh-values",
+      "tree": "cases/a-function-never-assigns-to-a-parameter-or-its-properties-and/changes-fresh-values",
+      "why": "The function changes only values it created, calls `set` on a copy, and a nested callback has a parameter of the same name."
+    }
+  ],
+  "clause": "a-function-never-assigns-to-a-parameter-or-its-properties-and",
+  "schema": "tenet.cases/1"
+}

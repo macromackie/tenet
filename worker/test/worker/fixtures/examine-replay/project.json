@@ -1,0 +1,5 @@
+{
+ "src/refund.mjs": "/** Refunds of charged amounts. */\nexport function refundOne(charged, requested) {\n  return requested;\n}\n\nexport function refundBatch(batch) {\n  if (batch.length === 0) {\n    return [];\n  }\n\n  return batch.map(({ charged, requested }) => refundOne(charged, requested));\n}\n",
+ ".contracts/refunds/assets/checks/empty-batch.mjs": "import { join } from 'node:path';\nimport { pathToFileURL } from 'node:url';\nconst { refundBatch } = await import(pathToFileURL(join(process.cwd(), 'src/refund.mjs')).href);\nconst got = refundBatch([]);\nif (!Array.isArray(got) || got.length !== 0) {\n  console.log('an empty batch gave', JSON.stringify(got));\n  process.exit(1);\n}\n",
+ ".contracts/refunds/CONTRACT.md": "# Refunds\n\nHow refunds of charges behave.\n\n## Refunding an empty batch returns an empty list.\n\nStated.\n\n## A refund is never larger than the amount that was charged.\n\nStated.\n"
+}

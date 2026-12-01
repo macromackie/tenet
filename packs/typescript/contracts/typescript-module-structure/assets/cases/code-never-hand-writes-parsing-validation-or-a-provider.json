@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "dependencies-used",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/dependencies-used",
+      "why": "CSV is parsed by `csv-parse` and the rows are validated by `zod`, both listed dependencies."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-written-csv",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/hand-written-csv",
+      "why": "The file splits CSV text by hand although `csv-parse` is a listed dependency."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "hand-written-validator",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/hand-written-validator",
+      "why": "The file validates an object field by field although `zod` is a listed dependency."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "other-dependencies-used",
+      "tree": "cases/code-never-hand-writes-parsing-validation-or-a-provider/other-dependencies-used",
+      "why": "The same load and validation go through `papaparse` and `valibot` instead."
+    }
+  ],
+  "clause": "code-never-hand-writes-parsing-validation-or-a-provider",
+  "schema": "tenet.cases/1"
+}

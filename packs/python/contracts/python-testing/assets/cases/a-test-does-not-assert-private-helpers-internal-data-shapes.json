@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "observable-result",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/observable-result",
+      "why": "The test checks what a caller sees: the total of a cart."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "private-shape",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/private-shape",
+      "why": "The test asserts the private `_lines` list and its tuple shape."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "call-count",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/call-count",
+      "why": "The test counts how often the cart calls its own internal method."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "observable-order",
+      "tree": "cases/a-test-does-not-assert-private-helpers-internal-data-shapes/observable-order",
+      "why": "The same behavior checked through another public result: the total after lines added in a different order."
+    }
+  ],
+  "clause": "a-test-does-not-assert-private-helpers-internal-data-shapes",
+  "schema": "tenet.cases/1"
+}

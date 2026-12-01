@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "whole-literals",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/whole-literals",
+      "why": "Each statement is one literal with bound values, and a choice between two statements picks a whole literal."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "format-statement",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/format-statement",
+      "why": "The statement is made with `format!`, which puts the id and the table into the text."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "push-str-filter",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/push-str-filter",
+      "why": "A filter is appended to the statement with `push_str`, and the value is spliced into the text."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "continued-literal-and-messages",
+      "tree": "cases/a-sql-statement-is-one-whole-literal-whose-values-are-bound/continued-literal-and-messages",
+      "why": "One statement spans lines in a single literal and binds its values; `format!` and `push_str` build only log text."
+    }
+  ],
+  "clause": "a-sql-statement-is-one-whole-literal-whose-values-are-bound",
+  "schema": "tenet.cases/1"
+}

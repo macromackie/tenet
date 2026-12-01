@@ -1,0 +1,4 @@
+[package]
+name = "enum-with-log-handler"
+version = "0.1.0"
+edition = "2024"

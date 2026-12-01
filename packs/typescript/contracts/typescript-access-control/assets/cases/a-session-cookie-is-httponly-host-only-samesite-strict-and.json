@@ -1,0 +1,27 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "strict-opaque-cookie",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/strict-opaque-cookie",
+      "why": "The cookie carries an opaque id with every flag, `Secure` is dropped only on loopback, and no `Domain` is set."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "readable-token-cookie",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/readable-token-cookie",
+      "why": "The cookie carries the signed token itself, is readable by script and is shared with every subdomain."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "attribute-list",
+      "tree": "cases/a-session-cookie-is-httponly-host-only-samesite-strict-and/attribute-list",
+      "why": "The same cookie built from a list of attributes."
+    }
+  ],
+  "clause": "a-session-cookie-is-httponly-host-only-samesite-strict-and",
+  "schema": "tenet.cases/1"
+}

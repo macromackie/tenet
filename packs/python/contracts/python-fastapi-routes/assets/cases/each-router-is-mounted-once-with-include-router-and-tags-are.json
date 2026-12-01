@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "mounted-once-tags-on-parent",
+      "tree": "cases/each-router-is-mounted-once-with-include-router-and-tags-are/mounted-once-tags-on-parent",
+      "why": "Each router is included once, and the tags are given only in the `include_router` call."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "mounted-twice",
+      "tree": "cases/each-router-is-mounted-once-with-include-router-and-tags-are/mounted-twice",
+      "why": "The items router is included under `/items` and again under `/v1/items`, so each route has two paths."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "tags-at-two-levels",
+      "tree": "cases/each-router-is-mounted-once-with-include-router-and-tags-are/tags-at-two-levels",
+      "why": "The router declares `tags=[\"items\"]` and the parent adds `tags=[\"catalog\"]`, so each route carries both."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "loop-over-routers",
+      "tree": "cases/each-router-is-mounted-once-with-include-router-and-tags-are/loop-over-routers",
+      "why": "Each router is included once from a loop over a table, with its tag built there."
+    }
+  ],
+  "clause": "each-router-is-mounted-once-with-include-router-and-tags-are",
+  "schema": "tenet.cases/1"
+}

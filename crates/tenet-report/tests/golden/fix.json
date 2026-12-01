@@ -1,0 +1,82 @@
+{
+  "changes": [],
+  "command": "fix",
+  "contracts": [
+    {
+      "clauses": [
+        {
+          "by": "script",
+          "cached": false,
+          "findings": [],
+          "id": "a-refund-never-exceeds-its-charge",
+          "sentence": "A refund never exceeds its charge.",
+          "source": {
+            "by": "@macromackie",
+            "on": "2026-11-30",
+            "type": "stated"
+          },
+          "state": "holds"
+        }
+      ],
+      "dir": "packages/refunds/.contracts/refunds",
+      "kind": "function",
+      "name": "refunds"
+    }
+  ],
+  "next": [
+    {
+      "command": "tenet check",
+      "why": "Confirm that every contract still holds."
+    }
+  ],
+  "notices": [],
+  "patch": {
+    "accepted_by": [
+      "refunds",
+      "fixed-suite"
+    ],
+    "diff": "--- a/packages/billing/src/refunds/refund.ts\n+++ b/packages/billing/src/refunds/refund.ts\n@@ -41,3 +41,3 @@\n-  const cents = Math.ceil(amount);\n+  const cents = Math.floor(amount);\n",
+    "files": [
+      {
+        "outcome": "applied",
+        "path": "packages/billing/src/refunds/refund.ts"
+      },
+      {
+        "outcome": "created",
+        "path": "packages/billing/src/refunds/cap.ts"
+      },
+      {
+        "outcome": "left_alone",
+        "path": "packages/billing/src/ledger.ts"
+      }
+    ],
+    "fixes": [
+      {
+        "clause": "a-refund-never-exceeds-its-charge",
+        "contract": "refunds"
+      }
+    ]
+  },
+  "pieces": [],
+  "project": {
+    "contracts": 1,
+    "name": "my-app",
+    "packs": [
+      "typescript"
+    ],
+    "root": "/work/my-app"
+  },
+  "questions": [],
+  "schema": "tenet.report/1",
+  "summary": {
+    "by_reading": 0,
+    "by_script": 1,
+    "cached": 0,
+    "cost_usd": 0.12,
+    "duration_ms": 21300,
+    "holds": 1,
+    "questions": 0,
+    "unverified": 0,
+    "violated": 0
+  }
+}
