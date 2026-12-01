@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "tenet"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "clap",
  "console",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "tenet-contracts"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "blake3",
  "globset",
@@ -792,7 +792,7 @@ dependencies = [
 
 [[package]]
 name = "tenet-engine"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "tenet-packs"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -816,7 +816,7 @@ dependencies = [
 
 [[package]]
 name = "tenet-report"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "schemars",
  "serde",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "tenet-worker"
-version = "0.50.0"
+version = "0.50.1"
 dependencies = [
  "blake3",
  "rustix",

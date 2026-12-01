@@ -1,7 +1,8 @@
 # Changelog
 
-## v0.50.0
+## v0.50.1
 
+- The first release with binaries since v0.37.0. The build of v0.50.0 stopped before it made any, because the worker's TypeScript config pointed at a file outside the public repository. The worker now has a config of its own.
 - Rebuilt Tenet around contracts with keepers. A contract is a named folder `.contracts/<name>/CONTRACT.md` whose second-level headings are its clauses, each with a source line (`Stated by`, `Derived from`, `Observed.` or `Pack.`). Everything Tenet generates for a contract (checks, exam cases, `notes.md`, `questions.json` and `receipt.json`) lives in its `assets/` folder.
 - Every contract has a keeper, a small model agent that checks, explains, answers and maintains it. A gate examines each keeper on planted bugs and equivalent rewrites before its verdict on a clause counts, and records whether a script or a reading settles the clause.
 - The CLI is a home screen and seven verbs: `tenet`, `scan`, `check`, `fix`, `review`, `require`, `ask` and `improve`, with only the flags `--all`, `--json`, `--budget` and `--private`. Exit codes are 0 (every clause holds), 1 (violated), 2 (unverified or a question is open) and 3 (Tenet failed). The report goes to standard output, and the terminal, JSON (`tenet.report/1`) and pull request renderings come from one report value.
@@ -12,6 +13,10 @@
 - Added `tenet.toml` for packs, models, budget, fixed constraints (`suite`, `surface`, `reshape`) and exemptions, and a state directory `.tenet/` that holds the verdict cache, keeper conversations and resumable runs.
 - Added a Node worker, embedded in the binary, that owns the sandbox, the gate and every agent. `TENET_REPLAY` replays recorded model turns with no network request.
 - Removed `init`, `audit`, `status`, `show`, `record`, `log`, `export`, `validate`, `doctor`, `contracts`, `skills`, `--deep`, `--shallow`, `--offline`, `--skip-semantic`, `--replay` and `--from-audit`, with no aliases. Removed numbered contract folders, `## Rules` and `## Local adaptations` sections, `scripts/.lock.json`, `.tenet.lock`, library adoption and three-way merge, and `.tenet/events.jsonl` and `.tenet/offline-check.json`.
+
+## v0.50.0
+
+- Published without binaries. Its changes ship in v0.50.1.
 
 ## v0.37.0
 

@@ -1,0 +1,169 @@
+diff --git a/.github/workflows/check.yml b/.github/workflows/check.yml
+index 2e72516..c68aa3f 100644
+--- a/.github/workflows/check.yml
++++ b/.github/workflows/check.yml
+@@ -1,13 +1,13 @@
+ ---
+ "concurrency":
+   "cancel-in-progress": true
+-  # A release calls this workflow too; its own workflow name keeps its run out of the push group.
++  # Start release calls this workflow too; its own workflow name keeps its run out of the push group.
+   "group": "${{ github.workflow }}-check-${{ github.ref }}"
+ "env":
+   "CARGO_INCREMENTAL": 0
+   "CARGO_PROFILE_DEV_DEBUG": 0
+ # A pull request and a push start the jobs `packs`, `rust`, `static` and `worker`: the product's tests and its
+-# compile checks, each within 3 minutes. Only a release starts the job `release`.
++# compile checks, each within 3 minutes. Only Start release starts the job `release`, before it tags a version.
+ "jobs":
+   "packs":
+     "name": "packs"
+@@ -28,10 +28,10 @@
+             (cd "${pack}" && node --test 'tests/*.test.mjs')
+           done
+     "timeout-minutes": 3
+-  # What only a release needs: its source, the locked copies of the house checks, and the dependency policies.
++  # What only a release needs: the locked copies of the house checks and the dependency policies.
+   # Release builds and smoke-tests the production binary for every target.
+   "release":
+-    "if": "github.workflow == 'Release'"
++    "if": "github.workflow == 'Start release'"
+     "name": "release"
+     "runs-on": "ubuntu-22.04"
+     "steps":
+@@ -43,17 +43,6 @@
+           "enable-cache": false
+           "python-version": "3.14.7"
+           "version": "0.12.9"
+-      - "env":
+-          "RELEASE_TAG": "${{ github.event.inputs.tag }}"
+-        "if": "github.event_name == 'workflow_dispatch' && github.event.inputs.tag != 'dry-run' && github.event.inputs.tag != ''"
+-        "name": "Verify release source"
+-        "run": |
+-          set -euo pipefail
+-          version=$(uv run --no-project --managed-python --python 3.14.7 python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+-          test "${RELEASE_TAG}" = "v${version}"
+-          test "${GITHUB_REF}" = "refs/tags/${RELEASE_TAG}"
+-          head=$(git rev-parse HEAD)
+-          test "${head}" = "${GITHUB_SHA}"
+       - "name": "Check source duplication"
+         "run": |
+           shasum -a 256 --check .checks/clone-detector/SHA256SUMS
+@@ -144,11 +133,7 @@
+ "on":
+   "pull_request": {}
+   "push": {}
+-  "workflow_call":
+-    "inputs":
+-      "plan":
+-        "required": false
+-        "type": "string"
++  "workflow_call": {}
+ "permissions":
+   "contents": "read"
+ ...
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 3884197..d38df28 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -91,17 +91,12 @@ jobs:
+           name: artifacts-plan-dist-manifest
+           path: plan-dist-manifest.json
+ 
+-  custom-check:
+-    uses: ./.github/workflows/check.yml
+-    secrets: inherit
+-
+   # Build and packages all the platform-specific things
+   build-local-artifacts:
+     name: build-local-artifacts (${{ join(matrix.targets, ', ') }})
+     # Let the initial task tell us to not run (currently very blunt)
+     needs:
+       - plan
+-      - custom-check
+     if: ${{ fromJson(needs.plan.outputs.val).ci.github.artifacts_matrix.include != null && (needs.plan.outputs.publishing == 'true' || fromJson(needs.plan.outputs.val).ci.github.pr_run_mode == 'upload') || inputs.tag == 'dry-run' }}
+     strategy:
+       fail-fast: false
+diff --git a/.github/workflows/start-release.yml b/.github/workflows/start-release.yml
+index fc29932..e5752b8 100644
+--- a/.github/workflows/start-release.yml
++++ b/.github/workflows/start-release.yml
+@@ -2,13 +2,47 @@
+ "concurrency":
+   "cancel-in-progress": false
+   "group": "start-release"
++# A version commit becomes a release only after the checks pass on it, so a failed check leaves no tag and no release,
++# and the same version can be pushed again.
+ "jobs":
++  "check":
++    "if": "needs.version.outputs.tag != ''"
++    "needs": "version"
++    "permissions":
++      "contents": "read"
++    "uses": "./.github/workflows/check.yml"
+   "dispatch":
+     "name": "Dispatch"
++    "needs":
++      - "check"
++      - "version"
+     "permissions":
+       "actions": "write" # Start release.yml for the version tag.
+       "contents": "write" # Create the version tag.
+     "runs-on": "ubuntu-22.04"
++    "steps":
++      - "env":
++          "GH_REPO": "${{ github.repository }}"
++          "GH_TOKEN": "${{ github.token }}"
++          "TAG": "${{ needs.version.outputs.tag }}"
++          "TAGGED": "${{ needs.version.outputs.tagged }}"
++        "name": "Tag and release the version commit"
++        "run": |
++          set -euo pipefail
++          if [[ "${TAGGED}" != true ]]; then
++            gh api "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}" > /dev/null
++          fi
++          gh workflow run release.yml --ref "${TAG}" -f tag="${TAG}"
++          echo "Started ${TAG} at ${GITHUB_SHA}."
++    "timeout-minutes": 5
++  "version":
++    "name": "Version"
++    "outputs":
++      "tag": "${{ steps.version.outputs.tag }}"
++      "tagged": "${{ steps.version.outputs.tagged }}"
++    "permissions":
++      "contents": "read"
++    "runs-on": "ubuntu-22.04"
+     "steps":
+       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6
+         "with":
+@@ -21,7 +55,8 @@
+       - "env":
+           "GH_REPO": "${{ github.repository }}"
+           "GH_TOKEN": "${{ github.token }}"
+-        "name": "Release the version commit"
++        "id": "version"
++        "name": "Find the version to release"
+         "run": |
+           set -euo pipefail
+           version=$(uv run --no-project --managed-python --python 3.14.7 python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+@@ -36,16 +71,15 @@
+             echo "::error::${tag} already points to a different commit. Use a new version."
+             exit 1
+           fi
+-          if [[ -z "${existing}" ]]; then
+-            gh api "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${tag}" -f sha="${GITHUB_SHA}" > /dev/null
+-          fi
+           published=$(gh release view "${tag}" --json isDraft --jq '.isDraft' 2>/dev/null || true)
+           if [[ "${published}" = false ]]; then
+             echo "${tag} is already published."
+             exit 0
+           fi
+-          gh workflow run release.yml --ref "${tag}" -f tag="${tag}"
+-          echo "Started ${tag} at ${GITHUB_SHA}."
++          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
++          if [[ -n "${existing}" ]]; then
++            echo "tagged=true" >> "${GITHUB_OUTPUT}"
++          fi
+     "timeout-minutes": 5
+ "name": "Start release"
+ "on":
