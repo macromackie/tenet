@@ -9,7 +9,7 @@ curl -fsSL https://tenet-contracts.com/install.sh | bash
 tenet --version
 ```
 
-Tenet needs Node 22.19 or later on `PATH` and a sandbox for checks: bubblewrap 0.7 or later on Linux, `sandbox-exec` on macOS. Set `OPENROUTER_API_KEY` to let keepers read. Without it, clauses that a script settles still get a verdict, and the rest are unverified. See [Start](docs/README.md).
+Tenet ships as a single self-contained binary and needs a sandbox for checks: bubblewrap 0.7 or later on Linux, `sandbox-exec` on macOS. Set `OPENROUTER_API_KEY` to let keepers read. Without it, clauses that a script settles still get a verdict, and the rest are unverified. See [Start](docs/README.md).
 
 ## Commands
 
@@ -49,7 +49,7 @@ The binary embeds the TypeScript, Python and Rust packs in [packs/](packs). `ten
 
 ```sh
 cd packs/typescript
-node --test tests/*.test.mjs
+bun test tests/*.test.mjs
 ```
 
 [skills/](skills) holds agent skills for working with Tenet. Copy a skill's folder into your repository's `.agents/skills/`. Each folder carries the MIT license as `LICENSE.txt`.
@@ -68,28 +68,22 @@ The same pages are at [tenet-contracts.com/docs](https://tenet-contracts.com/doc
 
 ## Build
 
-```sh
-cargo build --release --locked -p tenet
-cargo install --path crates/tenet --locked
-```
-
-The binary embeds the worker bundle `worker/worker.bundle`. To change the worker, use Node 22.23.2 and rebuild the bundle before building:
+Tenet is written in TypeScript and compiled into one standalone binary with Bun 1.4.4.
 
 ```sh
-cd worker
 npm ci --ignore-scripts
 npm run typecheck
-npm test
-npm run bundle
+bun test ./test --timeout 30000
+bun run build
 ```
 
-`npm run check:bundle` fails when the committed bundle differs from a fresh build.
+`bun run build` regenerates the embedded packs from `packs/` and writes `bin/tenet`.
 
 ## Package boundaries
 
-[package-boundaries.json](package-boundaries.json) declares package ownership and allowed crate dependencies.
+[package-boundaries.json](package-boundaries.json) declares package ownership and allowed dependencies.
 
-Run the package check from a source checkout with Cargo, Python 3.14 or later, and `uv`:
+Run the package check from a source checkout with Python 3.14 or later and `uv`:
 
 ```sh
 shasum -a 256 --check .checks/package-boundaries/SHA256SUMS

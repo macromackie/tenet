@@ -18,7 +18,7 @@ Each clause then gets a state. Scripts run first, and a keeper reads only where 
 
 ## The pull request report
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/pull-request.md -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/pull-request.md -->
 
 ````markdown
 ```text
@@ -88,4 +88,4 @@ Install `tenet` first, as in [Start](./README.md#install). When `GITHUB_STEP_SUM
 
 Without `OPENROUTER_API_KEY`, clauses settled by script still get verdicts. The rest are unverified with reason `no_model`.
 
-Checks need a sandbox. On a runner without bubblewrap, set `TENET_SANDBOX=container` and `TENET_SANDBOX_IMAGE` to run them in Docker.
+Checks need a sandbox. On a runner without bubblewrap, set `TENET_SANDBOX_IMAGE` to run them in Docker.

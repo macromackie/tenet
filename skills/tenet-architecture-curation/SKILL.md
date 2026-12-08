@@ -11,11 +11,13 @@ to the affected system; an ordinary implementation task does not require a repos
 
 ## Choose the target before the migration
 
-Given today's requirements, what is the simplest complete system we would choose? Start with observable behavior,
-authoritative data, ownership, and interfaces. Read applicable contracts and separate real constraints—stored data,
-access guarantees, and supported consumers—from incidental folders, wrappers, flags, and historical boundaries.
-Challenge the model that makes a requirement hard before adding another special case. Scale this reasoning to the task;
-a small fix may need only a sentence, not a design document or a repository-wide rewrite.
+Design for the global maximum: given today's requirements, what is the simplest complete system we would build from
+scratch? Start with observable behavior, authoritative data, ownership, and interfaces. Read applicable contracts and
+separate real constraints—stored data, access guarantees, and supported consumers—from incidental folders, wrappers,
+flags, and historical boundaries. Keep the core focused on its domain responsibilities and push generic runtime, agent,
+transport, or sandbox plumbing down into reusable subsystems and established libraries. Challenge the model that makes a
+requirement hard before adding another special case. Scale this reasoning to the task; a small fix may need only a
+sentence, not a design document or a repository-wide rewrite.
 
 Then trace an existing operation from entry point to result, including effects and recovery. Use the implementation
 as evidence and migration input. Compare concrete alternatives by the decisions callers must make, independently
@@ -45,14 +47,18 @@ redaction, and diagnostic conventions consistent. See [observability](references
 
 ## Make the change complete
 
-Choose the migration after the target is clear. Break compatibility when the task permits it; preserve actual data
-and update supported consumers explicitly. Do not keep an old path merely to avoid changing callers, or add extension
-points for imagined requirements. If a staged cutover is necessary, give the temporary path an owner and removal condition.
+Choose the migration after the target is clear. Implement the delta without backwards-compatibility shims or aliases
+when the task permits it; preserve actual data and update supported consumers explicitly. Do not keep an old path merely
+to avoid changing callers, or add extension points for imagined requirements. If a staged cutover is necessary, give the
+temporary path an owner and removal condition.
 
-Update affected callers, configuration, commands, exports, documentation, and checks together. Retire superseded paths,
-representations, dependencies, fixtures, and guidance in the same scope. Explain any retained alternative's current need.
-Reuse established patterns, or replace an inadequate convention across its affected callers. Keep useful language and
-runtime differences rather than forcing identical implementations.
+Update affected callers, configuration, commands, exports, documentation, and checks together. Delete superseded paths,
+unused flags or environment variables, representations, dependencies, fixtures, and notes in the same commit; Git
+history is the archive, so never leave `archive/` folders or "History" banners in `HEAD`. Explain any retained
+alternative's current need. Hold one lint, format, and typecheck bar across workspaces with zero per-package exceptions,
+one async and lifecycle paradigm per runtime, and one canonical pattern per layer. Reuse established patterns, or
+replace an inadequate convention across its affected callers. Keep useful language and runtime differences rather than
+forcing identical implementations across languages.
 
 When convention changes are authorized, record concrete ownership and dependency requirements in the nearest contracts.
 The packs' `typescript-boundaries`, `python-boundaries` and `rust-boundaries` contracts already hold the shared rules

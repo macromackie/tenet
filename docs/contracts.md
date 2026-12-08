@@ -104,7 +104,7 @@ tenet require "Retries stop after three attempts." packages/api
 
 `tenet require` adds a stated clause, written exactly as you gave it, to the contract that fits the path best. If none fits, it starts a new contract. The keeper then writes a check, sits the exam and reports where the code violates the clause today.
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/require.txt -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/require.txt -->
 
 ```text
 holds  api-timeouts: Retries stop after three attempts.

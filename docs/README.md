@@ -9,11 +9,10 @@ curl -fsSL https://tenet-contracts.com/install.sh | bash
 tenet --version
 ```
 
-To pin a release, use its path, such as `/v0.50.1/install.sh`.
+To pin a release, use its path, such as `/v0.51.0/install.sh`.
 
 Tenet also needs these on the machine:
 
-- Node 22.19 or later on `PATH`. Tenet runs its checks in a Node worker.
 - A sandbox for running checks. Linux needs bubblewrap 0.7 or later. macOS uses `sandbox-exec`.
 - Optionally, `OPENROUTER_API_KEY`. Without it, clauses that a script settles still get a verdict. The rest are reported as unverified.
 
@@ -29,7 +28,7 @@ tenet
 
 The home screen calls no model and changes no file. In a project with no contracts it looks like this:
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/home-empty.txt -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/home-empty.txt -->
 
 ```text
 my-app   no contracts yet
@@ -37,7 +36,7 @@ my-app   no contracts yet
   Tenet sorts this code into pieces, drafts a contract for each,
   and examines a keeper on planted bugs before trusting its verdicts.
 
-  note  Node 22.19 or later is not on PATH, and tenet scan needs it.
+  note  No sandbox tool is on PATH, and checks need one. Install bubblewrap 0.7 or later, or Docker.
 
   Nothing is under contract yet.   Next: tenet scan
 ```
@@ -52,7 +51,7 @@ tenet scan
 
 Scan sorts your code into pieces, drafts one contract per piece, appoints a keeper for each and examines it. It also syncs any [pack](./packs.md) that applies. Drafted clauses are marked derived or observed, never stated. The report ends with what Tenet wrote:
 
-<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/scan.txt (last lines) -->
+<!-- Excerpt copied from workspaces/core/test/fixtures/golden/scan.txt (last lines) -->
 
 ```text
   created  packages/billing/.contracts/refunds/CONTRACT.md                         drafted 3 clauses
@@ -68,7 +67,7 @@ Commit the new `.contracts/` folders and `tenet.toml`. They are ordinary files.
 
 ### 3. Look at the home screen again
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/home.txt -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/home.txt -->
 
 ```text
 my-app   38 contracts   catches 81% of planted bugs   74% settled by script
@@ -90,7 +89,7 @@ Edit some code, then run:
 tenet check
 ```
 
-<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/check-violated.txt (first lines) -->
+<!-- Excerpt copied from workspaces/core/test/fixtures/golden/check-violated.txt (first lines) -->
 
 ```text
 violated  api-timeouts: An explicit timeout of 0 disables the timeout.

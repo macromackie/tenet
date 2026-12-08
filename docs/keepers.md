@@ -23,7 +23,7 @@ Scripts run first. A clause settled by script holds when all its checks pass, an
 
 Every clause is `holds`, `violated` or `unverified`. Unverified means Tenet does not know, and says so with one reason.
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/check-unverified.txt -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/check-unverified.txt -->
 
 ```text
 unverified  api-export: An empty input returns an empty export.
@@ -76,7 +76,7 @@ The exam sets how a clause is settled. A clause settled by script calls no model
 tenet ask refunds "Can I round refunds to the nearest cent instead of down?"
 ```
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/ask.txt -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/ask.txt -->
 
 ```text
 refunds
@@ -94,7 +94,7 @@ With `--json`, the answer has a verdict (`yes`, `no` or `depends`), the clauses 
 
 When a keeper is unsure, it raises a question. Open questions are in `assets/questions.json`. The kinds are `new_clause`, `failing_derived`, `behavior_change`, `split`, `disagreement`, `pack_update` and `unclear_bug`. Run `tenet review` to answer them.
 
-<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/review-question.txt (first question) -->
+<!-- Excerpt copied from workspaces/core/test/fixtures/golden/review-question.txt (first question) -->
 
 ```text
 1 of 3   packages/api/src/export.ts   asked by the keeper of api-export

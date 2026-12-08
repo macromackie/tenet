@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.51.0
+
+- Replaced the Rust CLI and embedded Node worker IPC with one TypeScript codebase compiled into a standalone Bun 1.4.4 binary for `darwin-arm64`, `darwin-x64`, `linux-arm64`, and `linux-x64`. Tenet needs no external Node installation; `node` and `bun` check commands run through the compiled binary itself (`BUN_BE_BUN=1`) so offline checks do not fail on host version-manager shims.
+- Sped up macOS sandbox view copies with parallel APFS `clonefile`, and mapped view paths consistently in macOS Seatbelt so shell checks embedding `{assets}` or `{scope}` and `TENET_FINDING` lines with absolute paths resolve against the project root.
+- Fixed Linux `overlayfs` view cleanup when the kernel leaves `0o000` `work/work` directories behind by making the directory writable before removing it.
+- Capped each piece's exam queue in `tenet improve` at half the remaining budget ($0.50 floor) while other pieces still wait, so one failing contract does not exhaust the run before other pieces get examined.
+- Raised model-provider retry backoff to four retries over a 15-second window to absorb transient gateway and rate-limit failures.
+
 ## v0.50.1
 
 - The first release with binaries since v0.37.0. The build of v0.50.0 stopped before it made any, because the worker's TypeScript config pointed at a file outside the public repository. The worker now has a config of its own.

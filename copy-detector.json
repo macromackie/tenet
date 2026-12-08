@@ -21,12 +21,16 @@
       "reason": "The package lockfiles track installed third-party dependencies."
     },
     {
-      "pattern": "**/target/**",
-      "reason": "Cargo emits generated build output and dependency sources here."
+      "pattern": "bin/**",
+      "reason": "Bun emits the compiled single-binary executable here."
     },
     {
-      "pattern": "crates/*/tests/fixtures/**",
-      "reason": "These frozen repository projects are test inputs, rather than imported test implementations."
+      "pattern": "test/fixtures/**",
+      "reason": "These frozen repository projects and recordings are test inputs rather than imported test implementations."
+    },
+    {
+      "pattern": "test/worker/fixtures/**",
+      "reason": "These recorded runs are test inputs rather than imported test implementations."
     },
     {
       "pattern": "packs/**",

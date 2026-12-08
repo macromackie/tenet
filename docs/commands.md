@@ -21,7 +21,7 @@ The project root is the nearest folder at or above where you run Tenet that hold
 
 `tenet` with no arguments calls no model and changes no file.
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/home.txt -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/home.txt -->
 
 ```text
 my-app   38 contracts   catches 81% of planted bugs   74% settled by script
@@ -43,7 +43,7 @@ A scan also examines again every clause whose exam failed or whose receipt entry
 
 A scan spends its budget on whole clauses. It starts their exams in contract order, and in document order within a contract. It starts another only while the budget left covers the exams under way and that one, at what each finished exam cost so far. A clause the budget did not reach is unverified with reason `budget`, and the next scan examines it.
 
-<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/scan.txt (first lines) -->
+<!-- Excerpt copied from workspaces/core/test/fixtures/golden/scan.txt (first lines) -->
 
 ```text
 my-app   1 contract   catches 78% of planted bugs   67% settled by script
@@ -55,7 +55,7 @@ my-app   1 contract   catches 78% of planted bugs   67% settled by script
 
 **check** reuses a cached verdict while the clause, its receipt entry, its governed files and the deciding model are unchanged. A path narrows it, and a contract name selects one contract.
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/check-holds.txt -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/check-holds.txt -->
 
 ```text
 12 clauses: 12 hold   75% by script   4 cached   $0   640ms
@@ -63,7 +63,7 @@ my-app   1 contract   catches 78% of planted bugs   67% settled by script
 
 **fix** applies a patch only when the file it was made from is unchanged. A changed file is skipped and reported.
 
-<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/fix.txt (first lines) -->
+<!-- Excerpt copied from workspaces/core/test/fixtures/golden/fix.txt (first lines) -->
 
 ```text
 fixed  refunds: A refund never exceeds its charge.
@@ -76,7 +76,7 @@ fixed  refunds: A refund never exceeds its charge.
 
 **review** walks the open questions on a terminal. `tenet review <question id> <key>` answers one without a prompt, and `tenet review --json` lists them.
 
-<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/review-question.txt (last lines) -->
+<!-- Excerpt copied from workspaces/core/test/fixtures/golden/review-question.txt (last lines) -->
 
 ```text
   [s] skip
@@ -90,7 +90,7 @@ fixed  refunds: A refund never exceeds its charge.
 
 **improve** works on the weakest piece first and stops at its budget.
 
-<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/improve.txt (first lines) -->
+<!-- Excerpt copied from workspaces/core/test/fixtures/golden/improve.txt (first lines) -->
 
 ```text
   pieces visited   3
@@ -128,7 +128,7 @@ When more than one applies, 3 wins over 1, and 1 over 2. `tenet` and `tenet ask`
 
 The report goes to standard output. Progress and Tenet's own failures go to standard error. A failure prints one located message and exits 3.
 
-<!-- Screen copied from workspaces/core/crates/tenet-report/tests/golden/failure-worker.txt -->
+<!-- Screen copied from workspaces/core/test/fixtures/golden/failure-worker.txt -->
 
 ```text
 error  The sandbox could not start, so no check ran.
@@ -138,7 +138,7 @@ error  The sandbox could not start, so no check ran.
 
 With `--json`, standard output holds exactly one JSON document, even after a failure. Its `schema` is `tenet.report/1`, keys are snake case, and absent optional values are omitted.
 
-<!-- Excerpt copied from workspaces/core/crates/tenet-report/tests/golden/check-holds.json (last lines) -->
+<!-- Excerpt copied from workspaces/core/test/fixtures/golden/check-holds.json (last lines) -->
 
 ```json
   "schema": "tenet.report/1",
@@ -166,7 +166,7 @@ Color is used only when standard output is a terminal and `NO_COLOR` is unset.
 | `OPENROUTER_BASE_URL`                                            | The provider URL. Default `https://openrouter.ai/api/v1`.            |
 | `TENET_KEEPER_MODEL`, `TENET_LEAD_MODEL`, `TENET_EXAMINER_MODEL` | Model ids. They beat `tenet.toml`, which beats the defaults.         |
 | `TENET_STATE_DIR`                                                | The state directory. Default `.tenet/`.                              |
-| `TENET_SANDBOX`, `TENET_SANDBOX_IMAGE`                           | `container` runs checks in Docker with the named image.              |
+| `TENET_SANDBOX`, `TENET_SANDBOX_IMAGE`                           | Setting `TENET_SANDBOX_IMAGE` runs checks in Docker with that image. |
 | `TENET_COMMENT_FILE`                                             | Where `tenet check` writes the pull request Markdown.                |
 | `TENET_REPLAY`                                                   | A folder of recorded model turns. No network request is made.        |
 | `NO_COLOR`                                                       | Turns color off.                                                     |

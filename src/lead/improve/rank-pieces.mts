@@ -1,0 +1,162 @@
+import { Array as Arr, Option, Order, Result, Schema } from 'effect';
+import type { Contract } from '../../protocol/index.mts';
+import { buildSubmitTool, decodeSubmission } from '../find/index.mts';
+import type { LoopPiece, RankContext, RankedPieces } from './types.mts';
+
+/** Input of `rankPieces`. */
+type RankPiecesInput = RankContext & { readonly pieces: readonly LoopPiece[] };
+
+type TieredPiece = { readonly piece: LoopPiece; readonly tier: number };
+type ReadSettlementsInput = { readonly contract: Contract };
+type ReadPieceTierInput = { readonly piece: LoopPiece };
+type PiecesInput = { readonly pieces: readonly LoopPiece[] };
+type ApplyOrderInput = { readonly order: readonly string[]; readonly pieces: readonly LoopPiece[] };
+
+const RANK_JOB = 'rank-pieces';
+const RANK_SUBMIT_TOOL = 'submit_order';
+const RANK_CONVERSATION = 'lead/improve';
+const TIER_UNGOVERNED = 0;
+const TIER_UNVERIFIED = 1;
+const TIER_READING = 2;
+const TIER_RANKED = 3;
+const MIN_PIECES_TO_RANK = 2;
+
+const RANK_INSTRUCTIONS = [
+  'You are the lead of Tenet. A contract says what must stay true of some code, as clauses.',
+  'Every piece below is governed by a contract whose clauses are all settled by a script.',
+  'Rank the pieces by how likely each still holds a bug that its clauses miss, most likely first.',
+  '',
+  'Weigh size, branching, arithmetic, parsing, money, time, concurrency and error paths, and how little the clauses say',
+  'about them. You have no tools. Judge from the paths, the sizes and the clauses.',
+  '',
+  'Submit with `submit_order`: `{ "order": ["path", ...] }`, every path exactly once.',
+].join('\n');
+
+const Paths = Schema.Array(Schema.String);
+const RankSubmission = Schema.Struct({ order: Paths });
+
+const BY_TIER = Order.mapInput(Order.Number, (entry: TieredPiece) => entry.tier);
+const BY_SIZE = Order.mapInput(Order.Number, (entry: TieredPiece) => entry.piece.size);
+const LARGER_FIRST = Order.flip(BY_SIZE);
+const BY_PATH = Order.mapInput(Order.String, (entry: TieredPiece) => entry.piece.path);
+const WEAKEST_FIRST = Order.combineAll([BY_TIER, LARGER_FIRST, BY_PATH]);
+
+/** How each clause of the contract is settled. A clause with no receipt entry, or no receipt at all, is `none`. */
+function readSettlements({ contract }: ReadSettlementsInput): readonly string[] {
+  const entries = contract.receipt?.clauses ?? {};
+
+  return contract.clauses.map((clause) => entries[clause.id]?.settled_by ?? 'none');
+}
+
+/**
+ * The tier of a piece, weakest first: in no contract, with an unverified clause, with a clause settled by reading, or
+ * the rest. A clause whose exam did not pass is settled by nothing, so it counts as unverified.
+ */
+function readPieceTier({ piece }: ReadPieceTierInput): number {
+  if (Option.isNone(piece.contract)) {
+    return TIER_UNGOVERNED;
+  }
+
+  const settlements = readSettlements({ contract: piece.contract.value });
+
+  if (settlements.includes('none')) {
+    return TIER_UNVERIFIED;
+  }
+
+  if (settlements.includes('reading')) {
+    return TIER_READING;
+  }
+
+  return TIER_RANKED;
+}
+
+/**
+ * Sorts pieces by tier, weakest first. Within a tier the larger file comes first, and equal sizes go by path, so equal
+ * inputs give one order.
+ */
+function sortByWeakness({ pieces }: PiecesInput): readonly TieredPiece[] {
+  const tiered = pieces.map((piece) => ({ piece, tier: readPieceTier({ piece }) }));
+
+  return Arr.sort(tiered, WEAKEST_FIRST);
+}
+
+/** One piece as the ranking job sees it: its path, size and contract, then its clauses. */
+function describePiece(piece: LoopPiece): string {
+  const size = String(piece.size);
+
+  if (Option.isNone(piece.contract)) {
+    return `${piece.path} (${size} bytes, in no contract)`;
+  }
+
+  const { clauses, name } = piece.contract.value;
+  const sentences = clauses.map((clause) => `  - ${clause.sentence}`);
+
+  return [`${piece.path} (${size} bytes, contract ${name})`, ...sentences].join('\n');
+}
+
+/** The ranking job's message: every piece to rank, in fallback order. */
+function buildRankMessage({ pieces }: PiecesInput): string {
+  const described = pieces.map((piece) => describePiece(piece));
+
+  return ['Rank these pieces.', '', ...described].join('\n');
+}
+
+/**
+ * Puts the pieces in the submitted order of paths. A path that names no piece, or names one twice, is ignored, and
+ * pieces the order leaves out follow in fallback order.
+ */
+function applyOrder({ order, pieces }: ApplyOrderInput): readonly LoopPiece[] {
+  const entries = pieces.map((piece) => [piece.path, piece] as const);
+  const pathPieces: ReadonlyMap<string, LoopPiece> = new Map(entries);
+  const orderedPieces = new Set<LoopPiece>();
+
+  for (const path of order) {
+    const piece = pathPieces.get(path);
+
+    if (piece !== undefined) {
+      orderedPieces.add(piece);
+    }
+  }
+
+  const rest = pieces.filter((piece) => !orderedPieces.has(piece));
+
+  return [...orderedPieces, ...rest];
+}
+
+/**
+ * Orders pieces by how likely each holds a bug: one lead job with no tools that submits an order of paths. When the
+ * job fails, the pieces keep their fallback order.
+ */
+async function orderByLikelyBug({ model, pieces, runAgent }: RankPiecesInput): Promise<RankedPieces> {
+  const submit = buildSubmitTool({ description: 'Submit the paths, most likely to hold a bug first.', name: RANK_SUBMIT_TOOL, schema: RankSubmission });
+  const message = buildRankMessage({ pieces });
+  const outcome = await runAgent({ conversation: RANK_CONVERSATION, fork: true, instructions: RANK_INSTRUCTIONS, job: RANK_JOB, message, model, role: 'lead', submit, tools: [] });
+  const decoded = decodeSubmission({ outcome, schema: RankSubmission });
+
+  if (Result.isFailure(decoded)) {
+    return { costUsd: outcome.costUsd, pieces };
+  }
+
+  const ordered = applyOrder({ order: decoded.success.order, pieces });
+
+  return { costUsd: outcome.costUsd, pieces: ordered };
+}
+
+/**
+ * Ranks pieces weakest first: code in no contract, then pieces with an unverified clause, then pieces with a clause
+ * settled by reading, then the rest by how likely a bug is, as one lead job orders them. Within a tier, and when the
+ * job fails, the larger file comes first. Equal inputs and equal job outcomes give one order.
+ */
+export async function rankPieces({ model, pieces, runAgent }: RankPiecesInput): Promise<RankedPieces> {
+  const sorted = sortByWeakness({ pieces });
+  const weak = sorted.filter((entry) => entry.tier < TIER_RANKED).map((entry) => entry.piece);
+  const rest = sorted.filter((entry) => entry.tier === TIER_RANKED).map((entry) => entry.piece);
+
+  if (rest.length < MIN_PIECES_TO_RANK) {
+    return { costUsd: 0, pieces: [...weak, ...rest] };
+  }
+
+  const ranked = await orderByLikelyBug({ model, pieces: rest, runAgent });
+
+  return { costUsd: ranked.costUsd, pieces: [...weak, ...ranked.pieces] };
+}

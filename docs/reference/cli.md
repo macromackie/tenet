@@ -1,6 +1,6 @@
 # Tenet command line
 
-<!-- Generated from crates/tenet/src/model.rs. Rewrite it with TENET_BLESS=1 cargo test -p tenet. -->
+<!-- Generated from src/cli/model/model.mts. Rewrite it with TENET_BLESS=1 bun test test/cli/reference.test.mts. -->
 
 An agent needs four sentences: read the contracts for the files you touch, ask the keeper when you are unsure, add a clause when you add behavior, and stop only at exit 0.
 

@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { stripTypeScriptTypes } from 'node:module';
+import * as nodeModule from 'node:module';
 import path from 'node:path';
 import process from 'node:process';
 import { maskSyntax } from './mask-syntax.mjs';
 import { matchBrackets } from './match-brackets.mjs';
 import { JSX_KINDS } from './scan-jsx.mjs';
+import { stripTypeScript } from './strip-ts.mjs';
 import { SourceError, tokenizeJsx, tokenizeSource } from './tokenize-source.mjs';
 
 const JSX_FILE = /\.tsx$/u;
@@ -92,14 +93,19 @@ export function stripTypes({ file, text }) {
 }
 
 /**
- * Node's type stripper in strip mode, without its experimental warning.
+ * Strip TypeScript types in place: Node's built-in stripper when available, or our
+ * offset-preserving blanker on runtimes (such as Bun) that do not export it.
  * @param {string} masked
  * @returns {string}
  */
 function strip(masked) {
-  process.removeAllListeners('warning');
+  if (typeof nodeModule.stripTypeScriptTypes === 'function') {
+    process.removeAllListeners('warning');
 
-  return stripTypeScriptTypes(masked, { mode: 'strip' });
+    return nodeModule.stripTypeScriptTypes(masked, { mode: 'strip' });
+  }
+
+  return stripTypeScript(masked);
 }
 
 /**

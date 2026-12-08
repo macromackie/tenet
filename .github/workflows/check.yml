@@ -3,12 +3,37 @@
   "cancel-in-progress": true
   # Start release calls this workflow too; its own workflow name keeps its run out of the push group.
   "group": "${{ github.workflow }}-check-${{ github.ref }}"
-"env":
-  "CARGO_INCREMENTAL": 0
-  "CARGO_PROFILE_DEV_DEBUG": 0
-# A pull request and a push start the jobs `packs`, `rust`, `static` and `worker`: the product's tests and its
+# A pull request and a push start the jobs `core`, `packs` and `static`: the product's tests and its
 # compile checks, each within 3 minutes. Only Start release starts the job `release`, before it tags a version.
 "jobs":
+  "core":
+    "name": "core (${{ matrix.shard }}/3)"
+    "runs-on": "ubuntu-22.04"
+    "steps":
+      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
+        "with":
+          "persist-credentials": false
+      - "uses": "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c" # v4.3.0
+        "with":
+          "cache": false
+          "env": false
+          "install_args": "bun@1.4.4 node@22.23.2"
+          "version": "2026.8.12"
+      - "run": "npm ci --ignore-scripts"
+      - "name": "Install the Linux sandbox"
+        "run": "bash .github/scripts/install-sandbox.sh"
+      - "env":
+          "SHARD": "${{ matrix.shard }}"
+        "run": "bun test --shard=\"${SHARD}/3\" --timeout 30000 ./test"
+    # The core tests take 3 minutes on one runner, so three runners each take a third of the test files.
+    "strategy":
+      "fail-fast": false
+      "matrix":
+        "shard":
+          - 1
+          - 2
+          - 3
+    "timeout-minutes": 3
   "packs":
     "name": "packs"
     "runs-on": "ubuntu-22.04"
@@ -20,12 +45,12 @@
         "with":
           "cache": false
           "env": false
-          "install_args": "node@22.23.2"
+          "install_args": "bun@1.4.4"
           "version": "2026.8.12"
       - "name": "Test the packs"
         "run": |
           for pack in packs/python packs/rust packs/typescript; do
-            (cd "${pack}" && node --test 'tests/*.test.mjs')
+            (cd "${pack}" && bun test tests/*.test.mjs)
           done
     "timeout-minutes": 3
   # What only a release needs: the locked copies of the house checks and the dependency policies.
@@ -47,36 +72,15 @@
         "run": |
           shasum -a 256 --check .checks/clone-detector/SHA256SUMS
           uv run --locked --script .checks/clone-detector/check-clones.py --root . --config copy-detector.json
-      - "run": "rustup show"
-      - "uses": "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c" # v4.3.0
-        "with":
-          "cache": false
-          "env": false
-          "install_args": "node@22.23.2 aqua:EmbarkStudios/cargo-deny@0.19.9"
-          "version": "2026.8.12"
-      - "name": "Check package dependencies"
-        "run": "bash .github/scripts/check-package-dependencies.sh"
-      - "name": "Check dependency advisories and policies"
-        "run": "mise exec aqua:EmbarkStudios/cargo-deny@0.19.9 -- cargo deny --all-features --locked check --deny warnings"
-    "timeout-minutes": 10
-  "rust":
-    "name": "rust"
-    "runs-on": "ubuntu-22.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "run": "rustup show"
       - "uses": "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c" # v4.3.0
         "with":
           "cache": false
           "env": false
           "install_args": "node@22.23.2"
           "version": "2026.8.12"
-      - "name": "Install the Linux sandbox"
-        "run": "bash .github/scripts/install-sandbox.sh"
-      - "run": "cargo test --workspace --locked"
-    "timeout-minutes": 3
+      - "name": "Check package dependencies"
+        "run": "bash .github/scripts/check-package-dependencies.sh"
+    "timeout-minutes": 10
   "static":
     "name": "static"
     "runs-on": "ubuntu-22.04"
@@ -88,46 +92,15 @@
         "with":
           "cache": false
           "env": false
-          "install_args": "node@22.23.2"
+          "install_args": "bun@1.4.4 node@22.23.2"
           "version": "2026.8.12"
-      - "run": "npm --prefix worker ci --ignore-scripts"
-      # The compile checks that the tests do not make: Node runs the tests without checking types, and the Rust
-      # tests run the committed bundle.
-      - "name": "Check the worker's types and the embedded bundle"
+      - "run": "npm ci --ignore-scripts"
+      # The compile checks that the tests do not make: TypeScript types and the compiled Bun single binary.
+      - "name": "Check types and compile the standalone binary"
         "run": |
-          npm run typecheck
-          npm run check:bundle
-        "working-directory": "worker"
-    "timeout-minutes": 3
-  "worker":
-    "name": "worker (${{ matrix.shard }}/3)"
-    "runs-on": "ubuntu-22.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "uses": "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c" # v4.3.0
-        "with":
-          "cache": false
-          "env": false
-          "install_args": "node@22.23.2"
-          "version": "2026.8.12"
-      - "run": "npm --prefix worker ci --ignore-scripts"
-      - "name": "Install the Linux sandbox"
-        "run": "bash .github/scripts/install-sandbox.sh"
-      # Node reads the shard only when it stands before the glob.
-      - "env":
-          "SHARD": "${{ matrix.shard }}"
-        "run": "node --test --test-shard=\"${SHARD}/3\" 'test/**/*.test.mts'"
-        "working-directory": "worker"
-    # The worker's tests take 3 minutes on one runner, so three runners each take a third of the test files.
-    "strategy":
-      "fail-fast": false
-      "matrix":
-        "shard":
-          - 1
-          - 2
-          - 3
+          bun run typecheck
+          bun run build
+          ./bin/tenet --version
     "timeout-minutes": 3
 "name": "Check"
 "on":

@@ -1,0 +1,40 @@
+{
+  "name": "tenet",
+  "version": "0.51.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./agent": "./src/agent/index.mts",
+    "./cases": "./src/cases/index.mts",
+    "./cli": "./src/cli/index.mts",
+    "./contracts": "./src/contracts/index.mts",
+    "./engine": "./src/engine/index.mts",
+    "./examiner": "./src/examiner/index.mts",
+    "./gate": "./src/gate/index.mts",
+    "./jobs": "./src/jobs/index.mts",
+    "./keeper": "./src/keeper/index.mts",
+    "./lead": "./src/lead/index.mts",
+    "./pack-sync": "./src/pack-sync/index.mts",
+    "./protocol": "./src/protocol/index.mts",
+    "./report": "./src/report/index.mts",
+    "./runner": "./src/runner/index.mts",
+    "./sandbox": "./src/sandbox/index.mts"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.2.0",
+    "@earendil-works/pi-ai": "1.0.4",
+    "@earendil-works/pi-durable": "1.0.4",
+    "@noble/hashes": "2.4.0",
+    "effect": "4.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.15",
+    "typescript": "7.0.2"
+  },
+  "scripts": {
+    "build": "bun run build:packs && bun build --compile --minify src/tenet.mts --outfile bin/tenet",
+    "build:packs": "bun src/pack-sync/build-embedded-packs.mts",
+    "test": "bun test ./test --timeout 30000",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

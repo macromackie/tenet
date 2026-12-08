@@ -26,13 +26,17 @@ Extract a coherent responsibility when it reduces what a reader must understand 
 that protect its invariants. Prefer a module or nested folder until a package boundary provides a concrete benefit.
 Use the optional tenet-architecture-curation skill for ownership, package boundaries, data flow, and recovery.
 
-Reuse established libraries rather than maintaining a second implementation of their behavior. Keep local helper
-inputs and results explicit, and expose only what callers need.
+Push generic runtime, agent, transport, or sandbox plumbing down into reusable subsystems and established libraries
+rather than maintaining a second implementation beside domain code. Keep local helper inputs and results explicit, and
+expose only what callers need.
 
 ## Before committing
 
 Read the changed code as a caller. Can its inputs, effects, result, and failure path be understood without following
-several forwarding helpers? Remove dead paths, stale comments, redundant wrappers, and speculative options.
+several forwarding helpers? Delete dead code, unused flags or environment variables, stale comments, redundant wrappers,
+speculative options, compatibility shims, and superseded notes in the same commit; Git history is the archive, so never
+leave `archive/` folders or "History" disclaimers in `HEAD`. Hold one lint, format, and typecheck bar across workspaces
+with zero per-package exceptions, one async and lifecycle paradigm per runtime, and one canonical pattern per layer.
 Keep one execution path and consistent names, layout, error handling, and package commands across the affected area.
 Inspect nearby implementations before introducing a new pattern; reuse the convention or update its affected callers.
 
