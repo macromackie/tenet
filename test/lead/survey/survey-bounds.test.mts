@@ -2,6 +2,7 @@
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
+import { Array as Arr, Order } from 'effect';
 import { buildSurveySubmit, type PieceSpec, readJobFiles, runSort, type ScriptStep } from './index.mts';
 
 /** The most files one survey job holds, as the report states. */
@@ -40,7 +41,9 @@ function buildFiles({ count, folder, text }: BuildFilesInput): readonly (readonl
 async function checkFileBound(): Promise<void> {
   const files = buildFiles({ count: MANY_FILES, folder: 'big', text: 'x' });
   const { model, sorted } = await runSort({ files, plan: submitAll });
-  const counts = model.jobs.map((job) => readJobFiles({ message: job.input.message }).length);
+  const rawCounts = model.jobs.map((job) => readJobFiles({ message: job.input.message }).length);
+  const descending = Order.flip(Order.Number);
+  const counts = Arr.sort(rawCounts, descending);
   const isPart = model.jobs.every((job) => job.input.message.includes('so the folder may not be one piece'));
 
   assert.deepEqual(counts, [MAX_JOB_FILES, MANY_FILES - MAX_JOB_FILES]);

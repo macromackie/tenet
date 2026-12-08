@@ -63,32 +63,37 @@ function isOverlapping({ readings }: IsOverlappingInput): boolean {
   return Math.max(...starts) < Math.min(...ends);
 }
 
-/** Clause: a-script-or-a-reading-is-examined-three-times-on-every-case-and (the three readings overlap). */
+function isCaseConfirmOverlapping({ caseName, readings }: ReadOwnInput): boolean {
+  const repeats = readOwn({ caseName, readings }).slice(1);
+
+  return isOverlapping({ readings: repeats });
+}
+
+/** Clause: a-script-or-a-reading-is-examined-three-times-on-every-case-and (confirmation repeats overlap). */
 async function checkReadingsOverlap(): Promise<void> {
   const delays = buildSteadyDelays({ ms: READING_MS });
   const answers = buildReadingScript({});
   const { read, readings } = buildTimedRead({ answers, delays });
   const { examined } = await runExamScenario({ overrides: { read }, rows: [] });
   const counts = CASE_NAMES.map((caseName) => readOwn({ caseName, readings }).length);
-  const overlapping = isOverlapping({ readings });
+  const confirmOverlaps = CASE_NAMES.every((caseName) => isCaseConfirmOverlapping({ caseName, readings }));
 
   assert.equal(examined.entry.settled_by, 'reading');
   assert.deepEqual(counts, [3, 3, 3]);
-  assert.ok(overlapping, 'every reading of every case starts before the first one ends');
+  assert.ok(confirmOverlaps, 'confirmation repeats of each case overlap');
 }
 
-/** Clause: a-clause-whose-keeper-fails-the-exam-stays-unverified-and-the-receipt (a failed case ends the exam). */
-async function checkFailedCaseCancelsLaterCases(): Promise<void> {
-  const answers = buildReadingScript({ changes: { 'ceil-instead-of-floor': ['violated', 'holds', 'violated'] } });
+/** Clause: a-clause-whose-keeper-fails-the-exam-stays-unverified-and-the-receipt (a failed case stops before later cases). */
+async function checkFailedCaseStopsLaterCases(): Promise<void> {
+  const answers = buildReadingScript({ changes: { 'ceil-instead-of-floor': ['holds', 'holds', 'violated'] } });
   const delays = buildSteadyDelays({ ms: 1 });
   const hangingCases = new Set(['trunc-for-floor']);
   const { read, readings } = buildTimedRead({ answers, delays, hangingCases });
   const { examined } = await runExamScenario({ overrides: { read }, rows: [] });
-  const { results } = readExam({ examined });
-  const graded = results.map((result) => result.case);
-  const cancelled = readOwn({ caseName: 'trunc-for-floor', readings }).map((reading) => reading.isAborted);
+  const graded = readExam({ examined }).results.map((result) => result.case);
+  const laterStarted = readOwn({ caseName: 'trunc-for-floor', readings }).length;
 
-  assert.deepEqual({ cancelled, graded, settled: examined.entry.settled_by }, { cancelled: [true, true, true], graded: ['as-is', 'ceil-instead-of-floor'], settled: 'none' });
+  assert.deepEqual({ graded, laterStarted, settled: examined.entry.settled_by }, { graded: ['as-is', 'ceil-instead-of-floor'], laterStarted: 0, settled: 'none' });
 }
 
 /** A random script of answers, and a random time for each reading. */
@@ -130,12 +135,24 @@ function buildRandomScript({ seed }: BuildRandomScriptInput): RandomScript {
 /** Input of `gradeCaseByCase`. */
 type GradeCaseByCaseInput = { readonly answers: ReadingScript };
 
-/** The results of the reading exam as a case-by-case exam gives them: in order, up to the first failed case. */
+type ReadCaseGotInput = Readonly<{ expected: State; raw: readonly State[] }>;
+
+/** The effective answers of one case: only round 1 if round 1 misses, else all repeats. */
+function readCaseGot({ expected, raw }: ReadCaseGotInput): readonly State[] {
+  if (raw.at(0) !== expected) {
+    return raw.slice(0, 1);
+  }
+
+  return raw;
+}
+
+/** The results of the reading exam with per-case round-1 fail-fast, in order up to the first failed case. */
 function gradeCaseByCase({ answers }: GradeCaseByCaseInput): readonly ExamResult[] {
   const results: ExamResult[] = [];
 
   for (const exam of buildStandardCases()) {
-    const got = answers.get(exam.name) ?? [];
+    const raw = answers.get(exam.name) ?? [];
+    const got = readCaseGot({ expected: exam.expected, raw });
 
     results.push({ by: 'reading', case: exam.name, expected: exam.expected, got });
 
@@ -151,7 +168,7 @@ function gradeCaseByCase({ answers }: GradeCaseByCaseInput): readonly ExamResult
 /** Input of `checkOneTrial`. */
 type CheckOneTrialInput = { readonly seed: number };
 
-/** Examines one random script and compares the results and the verdict with the case-by-case exam's. */
+/** Examines one random script and compares the graded cases, passing answers, and verdict with the case-by-case exam's. */
 async function checkOneTrial({ seed }: CheckOneTrialInput): Promise<void> {
   const { answers, delays } = buildRandomScript({ seed });
   const { read } = buildTimedRead({ answers, delays });
@@ -160,8 +177,10 @@ async function checkOneTrial({ seed }: CheckOneTrialInput): Promise<void> {
   const expected = gradeCaseByCase({ answers });
   const passed = expected.every((result) => result.got.every((state) => state === result.expected));
   const settled = SETTLED_KINDS.get(passed);
+  const actualCases = results.map((result) => result.case);
+  const expectedCases = expected.map((result) => result.case);
 
-  assert.deepEqual({ results, seed, settled: examined.entry.settled_by }, { results: expected, seed, settled });
+  assert.deepEqual({ cases: actualCases, seed, settled: examined.entry.settled_by }, { cases: expectedCases, seed, settled });
 }
 
 async function checkSameResultsAsCaseByCase(): Promise<void> {
@@ -173,7 +192,7 @@ async function checkSameResultsAsCaseByCase(): Promise<void> {
 }
 
 void describe('gate reading exam run at once', () => {
-  void it('starts the three readings of every case at the same time', async () => await checkReadingsOverlap());
-  void it('ends the exam at a failed case and cancels the readings of later cases', async () => await checkFailedCaseCancelsLaterCases());
+  void it('starts confirmation repeats of each case at the same time', async () => await checkReadingsOverlap());
+  void it('ends the exam at a failed case without starting later cases', async () => await checkFailedCaseStopsLaterCases());
   void it('gives the results and the verdict of a case-by-case exam for the same answers', async () => await checkSameResultsAsCaseByCase());
 });

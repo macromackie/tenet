@@ -1,4 +1,4 @@
-import { Option, Result } from 'effect';
+import { Effect, Option, Result } from 'effect';
 import { settle } from '../../cases/index.mts';
 import type { Contract } from '../../protocol/index.mts';
 import type { FoundCandidate } from '../find/index.mts';
@@ -13,13 +13,18 @@ export type OnRoundInput = { readonly rounds: readonly Round[] };
 type ReadStopInput = { readonly hasBudget: HasBudget; readonly signal: AbortSignal };
 
 /**
- * Input of `runImprovement`. `hasBudget` is asked before every round, `signal` cancels the run between rounds, and `onRound`
- * hears of each finished round, so a cancelled run can report what finished.
+ * Input of `runImprovement`. `hasBudget` is asked before every round, `signal` cancels the run between rounds, `onRound`
+ * hears of each finished round, and `maxParallelPieces` bounds how many pieces run concurrently (1 by default).
  */
 type RunImprovementInput = ReadStopInput &
-  RankContext & { readonly onRound: (input: OnRoundInput) => void; readonly pieces: readonly LoopPiece[]; readonly steps: ImproveSteps };
+  RankContext & {
+    readonly maxParallelPieces?: number;
+    readonly onRound: (input: OnRoundInput) => void;
+    readonly pieces: readonly LoopPiece[];
+    readonly steps: ImproveSteps;
+  };
 
-type VisitPiecesInput = ReadStopInput & Pick<RunImprovementInput, 'onRound' | 'pieces' | 'steps'>;
+type VisitPiecesInput = ReadStopInput & Pick<RunImprovementInput, 'maxParallelPieces' | 'onRound' | 'pieces' | 'steps'>;
 type Visited = { readonly rounds: readonly Round[]; readonly stopped: StopReason };
 
 type RunStepInput<Input, Value> = {
@@ -172,34 +177,80 @@ async function runPieceImprovement({ piece, steps }: RunPieceInput): Promise<Rou
   return await findBugs({ clauses: examined.success, contract, path, steps, tally: { ...EMPTY_TALLY, clausesPassed: examined.success.length } });
 }
 
-/** Runs one round on each piece in order until the budget is spent, the run is cancelled, or every piece is visited. */
-async function visitPieces({ hasBudget, onRound, pieces, signal, steps }: VisitPiecesInput): Promise<Visited> {
-  const rounds: Round[] = [];
+/** Shared cursor for parallel piece workers, claiming pieces in weakest-first order until stopped. */
+class PieceCursor {
+  readonly #pieces: readonly LoopPiece[];
+  readonly #state: { index: number; stopped: Option.Option<StopReason> } = { index: 0, stopped: Option.none() };
 
-  for (const piece of pieces) {
+  constructor(pieces: readonly LoopPiece[]) {
+    this.#pieces = pieces;
+  }
+
+  /** Claims the next unvisited piece if budget and signal allow, or records the first stop reason. */
+  claim({ hasBudget, signal }: ReadStopInput): Option.Option<LoopPiece> {
+    if (Option.isSome(this.#state.stopped) || this.#state.index >= this.#pieces.length) {
+      return Option.none();
+    }
+
     const stop = readStop({ hasBudget, signal });
 
     if (Option.isSome(stop)) {
-      return { rounds, stopped: stop.value };
+      this.#state.stopped = stop;
+
+      return Option.none();
     }
 
-    // oxlint-disable-next-line no-await-in-loop -- Rounds run in turn, because the budget is asked again before each one.
-    const round = await runPieceImprovement({ piece, steps });
+    const piece = this.#pieces.at(this.#state.index);
 
-    rounds.push(round);
-    onRound({ rounds });
+    this.#state.index += 1;
+
+    return Option.fromUndefinedOr(piece);
   }
 
-  return { rounds, stopped: 'done' };
+  /** The reason visiting stopped, or `done` when every piece was visited. */
+  readStopped(): StopReason {
+    return Option.getOrElse(this.#state.stopped, (): StopReason => 'done');
+  }
+}
+
+/** Runs one round on each piece in weakest-first order, overlapping up to `maxParallelPieces` pieces at a time. */
+async function visitPieces({ hasBudget, maxParallelPieces = 1, onRound, pieces, signal, steps }: VisitPiecesInput): Promise<Visited> {
+  const rounds: Round[] = [];
+  const cursor = new PieceCursor(pieces);
+  const capped = Math.min(maxParallelPieces, pieces.length);
+  const workers = Math.max(1, capped);
+
+  async function runWorker(): Promise<void> {
+    for (;;) {
+      const next = cursor.claim({ hasBudget, signal });
+
+      if (Option.isNone(next)) {
+        return;
+      }
+
+      // oxlint-disable-next-line no-await-in-loop -- Each worker claims and runs pieces in turn until none remain.
+      const round = await runPieceImprovement({ piece: next.value, steps });
+
+      rounds.push(round);
+      onRound({ rounds: [...rounds] });
+    }
+  }
+
+  const slots = [...Array.from({ length: workers }).keys()];
+  const running = Effect.forEach(slots, () => Effect.promise(async () => await runWorker()), { concurrency: workers, discard: true });
+
+  await Effect.runPromise(running);
+
+  return { rounds, stopped: cursor.readStopped() };
 }
 
 /**
  * `tenet improve`: ranks the pieces weakest first, then runs one round on each in that order until the budget is
  * spent or the run is cancelled. It returns the funnel and emits no funnel event; the steps emit their own events.
  */
-export async function runImprovement({ hasBudget, model, onRound, pieces, runAgent, signal, steps }: RunImprovementInput): Promise<ImproveReport> {
+export async function runImprovement({ hasBudget, maxParallelPieces = 1, model, onRound, pieces, runAgent, signal, steps }: RunImprovementInput): Promise<ImproveReport> {
   const ranked = await rankPieces({ model, pieces, runAgent });
-  const visited = await visitPieces({ hasBudget, onRound, pieces: ranked.pieces, signal, steps });
+  const visited = await visitPieces({ hasBudget, maxParallelPieces, onRound, pieces: ranked.pieces, signal, steps });
   const funnel = sumFunnel({ rounds: visited.rounds });
 
   return { costUsd: ranked.costUsd, funnel, rounds: visited.rounds, stopped: visited.stopped };

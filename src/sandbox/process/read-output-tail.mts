@@ -17,14 +17,18 @@ type ReadLastBytesInput = ReadOutputTailInput;
 
 async function readLastBytes({ file, maxBytes }: ReadLastBytesInput): Promise<Readonly<{ bytes: Buffer; size: number }>> {
   const handle = await open(file, 'r');
-  const { size } = await handle.stat();
-  const length = Math.min(size, maxBytes);
-  const bytes = Buffer.alloc(length);
 
-  await handle.read({ buffer: bytes, length, position: size - length });
-  await handle.close();
+  try {
+    const { size } = await handle.stat();
+    const length = Math.min(size, maxBytes);
+    const bytes = Buffer.alloc(length);
 
-  return { bytes, size };
+    await handle.read({ buffer: bytes, length, position: size - length });
+
+    return { bytes, size };
+  } finally {
+    await handle.close();
+  }
 }
 
 /** A cut can land inside a character, which decodes to replacement characters at the start. */

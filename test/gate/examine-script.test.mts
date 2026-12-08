@@ -30,18 +30,28 @@ async function checkSettledByScript(): Promise<void> {
   assert.equal(refused, false);
 }
 
+function countCaseNames(names: readonly string[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+
+  for (const name of names) {
+    const next = (counts.get(name) ?? 0) + 1;
+
+    counts.set(name, next);
+  }
+
+  return counts;
+}
+
 /** Clauses: a-script-or-a-reading-is-examined-three-times-on-every-case-and, the-gate-applies-a-case-to-a-copy-of-the-project-and-never. */
 async function checkEachCheckRunsThreeTimesPerCaseCopy(): Promise<void> {
   const { runnerTrees } = await runExamScenario({ rows: [['cap', CATCHES_BUG], ['noise', FALSE_ALARM]] });
   const names = runnerTrees.map((tree) => readCaseName({ tree }));
   const roots = runnerTrees.map((tree) => tree.root);
-
-  const asked = ['as-is', 'ceil-instead-of-floor', 'trunc-for-floor'].flatMap((name) => [name, name, name]);
-
+  const counts = countCaseNames(names);
   const seenRoots = new Set(roots);
+  const expectedCounts = new Map([['as-is', 3], ['trunc-for-floor', 3], ['ceil-instead-of-floor', 3]]);
 
-  assert.deepEqual(names, asked);
-
+  assert.deepEqual(counts, expectedCounts);
   assert.deepEqual([...seenRoots], ['/project']);
 }
 
@@ -53,8 +63,8 @@ async function checkErrorOnBugDoesNotCatchIt(): Promise<void> {
 
   assert.equal(examined.entry.settled_by, 'none');
   assert.equal(exam.passed, false);
-  assert.deepEqual(bugResult, { by: 'script', case: 'ceil-instead-of-floor', expected: 'violated', got: ['unverified', 'unverified', 'unverified'] });
-  assert.deepEqual(examined.feedback, [{ case: 'ceil-instead-of-floor', clause: CLAUSE, got: ['unverified', 'unverified', 'unverified'], kind: 'bug' }]);
+  assert.deepEqual(bugResult, { by: 'script', case: 'ceil-instead-of-floor', expected: 'violated', got: ['unverified'] });
+  assert.deepEqual(examined.feedback, [{ case: 'ceil-instead-of-floor', clause: CLAUSE, got: ['unverified'], kind: 'bug' }]);
 }
 
 /** Clause: a-clause-whose-keeper-fails-the-exam-stays-unverified-and-the. */
@@ -65,7 +75,7 @@ async function checkFailedExamNamesFirstFailedCase(): Promise<void> {
 
   assert.equal(examined.entry.settled_by, 'none');
   assert.equal(exam.passed, false);
-  assert.deepEqual(examined.feedback, [{ case: 'ceil-instead-of-floor', clause: CLAUSE, got: ['holds', 'holds', 'holds'], kind: 'bug' }]);
+  assert.deepEqual(examined.feedback, [{ case: 'ceil-instead-of-floor', clause: CLAUSE, got: ['holds'], kind: 'bug' }]);
   assert.deepEqual(examined.entry.checks, [check]);
 }
 
@@ -76,7 +86,7 @@ async function checkMissingRunIsDropped(): Promise<void> {
   const alarm = examined.feedback.at(0);
 
   assert.deepEqual(examined.dropped, [check]);
-  assert.deepEqual(alarm?.got, ['unverified', 'unverified', 'unverified']);
+  assert.deepEqual(alarm?.got, ['unverified']);
 }
 
 /** Clause: a-check-is-listed-in-the-receipt-only-if-it-gives-holds-on-every (dropping every check reports only the false alarm, not a vacuous bug miss). */
@@ -85,7 +95,18 @@ async function checkDroppedFalseAlarmOmitsVacuousBugMiss(): Promise<void> {
 
   assert.equal(examined.entry.settled_by, 'none');
   assert.deepEqual(examined.entry.checks, []);
-  assert.deepEqual(examined.feedback, [{ case: 'as-is', clause: CLAUSE, got: ['violated', 'violated', 'violated'], kind: 'good' }]);
+  assert.deepEqual(examined.feedback, [{ case: 'as-is', clause: CLAUSE, got: ['violated'], kind: 'good' }]);
+}
+
+/** A false-alarm check fails fast after round 1 and skips bug cases when no check survives holds cases. */
+async function checkFalseAlarmSkipsBugCases(): Promise<void> {
+  const { runnerTrees } = await runExamScenario({ rows: [['noise', FALSE_ALARM]] });
+  const names = runnerTrees.map((tree) => readCaseName({ tree }));
+  const ranBug = names.includes('ceil-instead-of-floor');
+  const asIsCount = names.filter((name) => name === 'as-is').length;
+
+  assert.equal(ranBug, false);
+  assert.equal(asIsCount, 1);
 }
 
 void describe('gate script exam', () => {
@@ -95,4 +116,5 @@ void describe('gate script exam', () => {
   void it('fails the exam and names the first failed case when no reading is given', async () => await checkFailedExamNamesFirstFailedCase());
   void it('drops a check that the runner returned no result for', async () => await checkMissingRunIsDropped());
   void it('reports only the false alarm when every candidate script is dropped', async () => await checkDroppedFalseAlarmOmitsVacuousBugMiss());
+  void it('fails fast on round 1 false alarms and skips bug cases when no check survives', async () => await checkFalseAlarmSkipsBugCases());
 });

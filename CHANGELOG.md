@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.52.0
+
+- Added a reusable warm container pool for `TENET_SANDBOX=container` copy-view runs, executing commands via `docker exec` with full sandbox hardening (`--network none`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges`, non-root user, per-run project/`/tmp` cleanup, and read-only `TENET_FILES`) and immediate container destruction on timeout, limit hit, or job close — cutting container execution latency 3×–9× under parallel load.
+- Parallelized `tenet improve` across up to two pieces concurrently (with a serialized patch lane so fixes never collide) and parallelized `lead` survey batches by sibling folder depth waves while keeping shallow-before-deep coverage semantics intact.
+- Made both script exams and reading exams fail fast on round 1: false-alarm scripts stop after round 1 and skip bug cases when zero checks survive, and reading exams screen cases in order with a single repeat first before running parallel confirmation repeats — eliminating up to 7× wasted reading and sandbox runs while keeping full 3-repeat verification on every passing clause.
+- Bounded check and sandbox concurrency with a 4-slot per-contract lane, a 2-slot heavy fixed-suite lane, an 8-slot job-wide sandbox cap, and 32 max concurrent keeper/examiner jobs.
+- Added a once-per-job baseline check for `fixed.suite` rewrite validation so repositories with pre-existing red baseline suites do not burn time rejecting every rewrite case against a failing suite.
+- Deprioritized test suites, fixtures, docs, examples, benchmarks, and `.d.ts` files in `rankPieces` so `tenet improve` targets production code ahead of test helpers.
+- Fixed an unclosed `FileHandle` leak on sandbox `output.log` reads and writes under cancellation/abort.
+
 ## v0.51.0
 
 - Replaced the Rust CLI and embedded Node worker IPC with one TypeScript codebase compiled into a standalone Bun 1.4.4 binary for `darwin-arm64`, `darwin-x64`, `linux-arm64`, and `linux-x64`. Tenet needs no external Node installation; `node` and `bun` check commands run through the compiled binary itself (`BUN_BE_BUN=1`) so offline checks do not fail on host version-manager shims.

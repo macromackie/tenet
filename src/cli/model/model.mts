@@ -4,7 +4,7 @@ import type { CommandSpec, ExitCodeSpec, FlagSpec } from './types.mts';
 import { VERBS } from './verbs.mts';
 
 /** The release version printed by `tenet --version`. */
-export const VERSION = '0.51.0';
+export const VERSION = '0.52.0';
 
 /** What an agent needs to know, in four sentences. */
 export const GUIDE =

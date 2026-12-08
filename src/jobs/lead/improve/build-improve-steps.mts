@@ -1,5 +1,6 @@
 /** The six step ports of an `improve` round, on the job's keepers, examiner, lead and gate. */
 import { Option, Result } from 'effect';
+import { createLimiter } from '../../../agent/index.mts';
 import {
   composeContract,
   type FindCandidatesInput,
@@ -114,13 +115,31 @@ async function judgeLoopCandidate({ candidate, context }: JudgeLoopCandidateInpu
 /** Input of `buildImproveSteps`. The fixed suite's reader is opened here. */
 type BuildImproveStepsInput = { readonly context: Omit<LoopContext, 'readSuite'>; readonly pieceCount: number };
 
+type BuildPatchBugsInput = { readonly context: LoopContext };
+
+/** Serializes working-tree patch application across parallel piece rounds. */
+function buildPatchBugs({ context }: BuildPatchBugsInput): ImproveSteps['patchBugs'] {
+  const fixLane = createLimiter({ maxJobs: 1 });
+
+  return async function patchBugs({ targets }: PatchBugsInput): Promise<Result.Result<FixReport, string>> {
+    async function runPatch(): Promise<Result.Result<FixReport, string>> {
+      const contracts = context.state.listContracts();
+      const report = await repairTargets({ contracts, models: context.state.models, ports: context.ports, targets });
+
+      return Result.succeed(report);
+    }
+
+    return await fixLane.run({ runTask: runPatch });
+  };
+}
+
 /**
  * Builds the six step ports of an `improve` round: draft/maintain, sharpen/examine, grade, find, judge, and fix.
  */
 export function buildImproveSteps(input: BuildImproveStepsInput): ImproveSteps {
   const { ports, state } = input.context;
   const context = { ...input.context, readSuite: openTodaySuite({ root: ports.root, runIsolated: ports.runIsolated, settings: ports.settings }) };
-  const progress = { started: 0 };
+  const progress = { finished: 0 };
 
   async function findCandidates({ clauses, contract }: FindCandidatesInput): Promise<Result.Result<readonly FoundCandidate[], string>> {
     return await findLoopCandidates({ clauses, context, contract });
@@ -138,21 +157,17 @@ export function buildImproveSteps(input: BuildImproveStepsInput): ImproveSteps {
   }
 
   async function updateClauses({ contract }: UpdateClausesInput): Promise<Result.Result<Contract, string>> {
-    return await writeLoopChecks({ context, contract, hasMorePieces: progress.started < input.pieceCount });
-  }
+    const hasMorePieces = progress.finished + 1 < input.pieceCount;
+    const result = await writeLoopChecks({ context, contract, hasMorePieces });
 
-  async function patchBugs({ targets }: PatchBugsInput): Promise<Result.Result<FixReport, string>> {
-    const contracts = state.listContracts();
-    const report = await repairTargets({ contracts, models: state.models, ports, targets });
+    progress.finished += 1;
 
-    return Result.succeed(report);
+    return result;
   }
 
   async function writeContract({ piece }: WriteContractInput): Promise<Result.Result<Contract, string>> {
-    progress.started += 1;
-
     return await writeLoopContract({ context, piece });
   }
 
-  return { findCandidates, gradeClauses, judgeCandidate: judgeOne, patchBugs, updateClauses, writeContract };
+  return { findCandidates, gradeClauses, judgeCandidate: judgeOne, patchBugs: buildPatchBugs({ context }), updateClauses, writeContract };
 }

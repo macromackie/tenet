@@ -15,25 +15,35 @@ const WAITED_MS = 300;
 
 const SLOW = { body: `sleep ${String(SLEEP_SECONDS)}\n`, name: 'slow.sh' } as const satisfies CheckSpec;
 
-const CLAUSES = ['a', 'b'] as const;
+const FIVE_CLAUSES = ['a', 'b', 'c', 'd', 'e'] as const;
+const TWO_CLAUSES = ['a', 'b'] as const;
 
-/** Input of `measureFinishGap`. `suffix` is added to the contract's name for the second clause's gate. */
-type MeasureFinishGapInput = { readonly context: TestContext; readonly suffix: string };
+type ReadOwnerInput = { readonly clause: string; readonly contract: Contract; readonly suffix: string };
+
+function readOwner({ clause, contract, suffix }: ReadOwnerInput): Contract {
+  if (suffix === '') {
+    return contract;
+  }
+
+  return { ...contract, name: `${contract.name}${suffix}-${clause}` };
+}
+
+/** Input of `measureFinishGap`. `clauseIds` are the clauses to run together, and `suffix` separates contract lanes. */
+type MeasureFinishGapInput = { readonly clauseIds: readonly string[]; readonly context: TestContext; readonly suffix: string };
 
 /**
- * Runs the slow check of both clauses through their own gates at once, and returns how far apart the two finished.
- * With a `suffix` the second gate is built for a copy of the contract under another name, so it has its own lane.
+ * Runs the slow check of every listed clause through its own gate at once, and returns how far apart the first and
+ * last finished. With a non-empty `suffix`, each clause gets its own contract name and lane.
  */
-async function measureFinishGap({ context, suffix }: MeasureFinishGapInput): Promise<number> {
-  const clauses = CLAUSES.map((id) => ({ checks: [SLOW], id }));
+async function measureFinishGap({ clauseIds, context, suffix }: MeasureFinishGapInput): Promise<number> {
+  const clauses = clauseIds.map((id) => ({ checks: [SLOW], id }));
   const project = await buildProject({ clauses, context, files: { 'src/value.txt': 'ok\n' } });
   const { contract, root } = project;
-  const request = buildExamineRequest({ contracts: [contract], payload: { clauses: { [contract.name]: [...CLAUSES] }, sharpen: false }, root });
+  const request = buildExamineRequest({ contracts: [contract], payload: { clauses: { [contract.name]: [...clauseIds] }, sharpen: false }, root });
   const { ports } = openTestPorts({ request });
-  const owners = new Map<string, Contract>([['a', contract], ['b', { ...contract, name: `${contract.name}${suffix}` }]]);
 
   async function runOne(clause: string): Promise<number> {
-    const owner = owners.get(clause) ?? contract;
+    const owner = readOwner({ clause, contract, suffix });
     const checks = contract.receipt?.clauses[clause]?.checks ?? [];
     const gate = ports.buildGate({ clause, contract: owner });
 
@@ -42,18 +52,20 @@ async function measureFinishGap({ context, suffix }: MeasureFinishGapInput): Pro
     return performance.now();
   }
 
-  const running = Effect.forEach(CLAUSES, (clause) => Effect.promise(async () => await runOne(clause)), { concurrency: CLAUSES.length });
+  const running = Effect.forEach(clauseIds, (clause) => Effect.promise(async () => await runOne(clause)), { concurrency: clauseIds.length });
   const finishes = await Effect.runPromise(running);
 
   return Math.max(...finishes) - Math.min(...finishes);
 }
 
 async function checkTwoGatesOfOneContract(context: TestContext): Promise<void> {
-  const together = await measureFinishGap({ context, suffix: '-other' });
-  const lane = await measureFinishGap({ context, suffix: '' });
+  const pairInOne = await measureFinishGap({ clauseIds: TWO_CLAUSES, context, suffix: '' });
+  const fiveInOne = await measureFinishGap({ clauseIds: FIVE_CLAUSES, context, suffix: '' });
+  const twoContracts = await measureFinishGap({ clauseIds: TWO_CLAUSES, context, suffix: '-other' });
 
-  assert.ok(lane >= WAITED_MS, 'the second check of one contract waited for the first');
-  assert.ok(together < WAITED_MS, 'checks of two contracts ran at the same time');
+  assert.ok(pairInOne < WAITED_MS, 'two checks of one contract run in parallel inside the 4-slot lane');
+  assert.ok(fiveInOne >= WAITED_MS, 'a fifth check of one contract waits behind the 4-slot lane');
+  assert.ok(twoContracts < WAITED_MS, 'checks of two contracts ran at the same time');
 }
 
 /** The keeper readings that may start before the budget counts as spent. */
@@ -96,9 +108,26 @@ async function checkOnceBudgetIsSpentNo(context: TestContext): Promise<void> {
   );
 }
 
+const REWRITE_CASE = { edits: [{ find: 'ok', path: 'src/value.txt', replace: 'ok ' }] } as const;
+
+async function checkRedBaselineSkipsRewriteSuiteRejection(context: TestContext): Promise<void> {
+  const { contract, root } = await buildProject({ clauses: [{ hasExam: false, id: 'suite' }], context, files: { 'src/value.txt': 'ok\n' } });
+  const baseRequest = buildExamineRequest({ contracts: [contract], payload: { clauses: { [contract.name]: ['suite'] }, sharpen: false }, root });
+  const request = { ...baseRequest, settings: { ...baseRequest.settings, fixed: { suite: 'exit 1' } } };
+  const gate = openTestPorts({ request }).ports.buildGate({ clause: 'suite', contract });
+
+  assert.equal(gate.runSuite._tag, 'Some');
+
+  const first = await gate.runSuite.value({ tree: { case: REWRITE_CASE, root } });
+  const second = await gate.runSuite.value({ tree: { case: REWRITE_CASE, root } });
+
+  assert.deepEqual([first.hasPassed, second.hasPassed], [true, true]);
+}
+
 void describe('exam parallel', () => {
-  // Clause sandbox (the checks of one contract never run at the same time)
-  void it('two gates of one contract run their checks one after another, and gates of two contracts run them together', async (context) => await checkTwoGatesOfOneContract(context));
+  // Clause sandbox (checks of one contract run in parallel up to the 4-slot lane, and gates of two contracts run together)
+  void it('checks of one contract share a 4-slot lane and gates of two contracts run them together', async (context) => await checkTwoGatesOfOneContract(context));
   // Clause keepers/no-model-request-starts-once-the-run-s-dollar-budget-is-spent (the exam's readings run at once)
   void it('once the budget is spent no further reading or sharpen starts, though every reading was asked at once', async (context) => await checkOnceBudgetIsSpentNo(context));
+  void it('skips rejecting rewrites when the configured fixed suite already fails on baseline code', async (context) => await checkRedBaselineSkipsRewriteSuiteRejection(context));
 });

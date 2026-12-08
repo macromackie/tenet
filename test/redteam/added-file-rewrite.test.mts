@@ -83,7 +83,7 @@ void describe('an exam whose cases add a file', () => {
     const alarm = examined.feedback.at(0);
 
     assert.deepEqual(dropped, [TODAY_IMPORTS.run]);
-    assert.deepEqual(alarm, { case: 'cap-in-new-file', clause: CLAUSE, got: ['violated', 'violated', 'violated'], kind: 'rewrite' });
+    assert.deepEqual(alarm, { case: 'cap-in-new-file', clause: CLAUSE, got: ['violated'], kind: 'rewrite' });
     assert.equal(examined.entry.settled_by, 'none');
   });
 

@@ -143,12 +143,9 @@ async function waitOrStop({ command, running, signal, wallMs }: WaitOrStopInput)
   return { hasTimedOut: timedOut, waited };
 }
 
-/**
- * Start a command in its own process group, wait for it up to the wall time or a cancel, and kill the whole group after
- * that.
- */
-export async function runProcess({ command, onStart, outputFile, signal, wallMs }: RunProcessInput): Promise<ProcessOutcome> {
-  const handle = await open(outputFile, 'w');
+type RunWithHandleInput = Omit<RunProcessInput, 'outputFile'> & Readonly<{ handle: Awaited<ReturnType<typeof open>> }>;
+
+async function runWithHandle({ command, handle, onStart, signal, wallMs }: RunWithHandleInput): Promise<ProcessOutcome> {
   const startedAt = performance.now();
   const running = startChild({ command, handle });
 
@@ -157,12 +154,23 @@ export async function runProcess({ command, onStart, outputFile, signal, wallMs 
   });
 
   const { hasTimedOut, waited } = await waitOrStop({ command, running, signal, wallMs });
-
-  await handle.close();
-
-  const endedAt = performance.now();
-  const ms = Math.round(endedAt - startedAt);
+  const elapsed = performance.now() - startedAt;
+  const ms = Math.round(elapsed);
   const status = await running.status;
 
   return buildOutcome({ command, hasTimedOut, ms, status, waited });
+}
+
+/**
+ * Start a command in its own process group, wait for it up to the wall time or a cancel, and kill the whole group after
+ * that.
+ */
+export async function runProcess({ command, onStart, outputFile, signal, wallMs }: RunProcessInput): Promise<ProcessOutcome> {
+  const handle = await open(outputFile, 'w');
+
+  try {
+    return await runWithHandle({ command, handle, onStart, signal, wallMs });
+  } finally {
+    await handle.close();
+  }
 }

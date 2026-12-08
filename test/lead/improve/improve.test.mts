@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { Option } from 'effect';
+import { Effect, Option } from 'effect';
 import { runImprovement, type ImproveReport } from 'tenet/lead';
 import { buildFakeAgent } from '../find/index.mts';
 import { buildPiece } from './build-piece.mts';
@@ -97,8 +97,57 @@ async function checkCancel(): Promise<void> {
   assert.deepEqual([again.rounds, again.stopped], [[], 'cancelled']);
 }
 
+function buildOverlappingSteps(): Readonly<{ readMaxActive: () => number; steps: ImproveInput['steps'] }> {
+  const scripted = buildSteps({});
+  let active = 0;
+  let maxActive = 0;
+
+  async function writeContract(input: Parameters<typeof scripted.steps.writeContract>[0]): ReturnType<typeof scripted.steps.writeContract> {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+
+    const pause = Effect.sleep(25);
+
+    await Effect.runPromise(pause);
+
+    active -= 1;
+
+    return await scripted.steps.writeContract(input);
+  }
+
+  function readMaxActive(): number {
+    return maxActive;
+  }
+
+  return { readMaxActive, steps: { ...scripted.steps, writeContract } };
+}
+
+/** Runs multiple pieces concurrently when `maxParallelPieces > 1` while still honoring budget and reporting every round. */
+async function checkParallelPiecesOverlap(): Promise<void> {
+  const { readMaxActive, steps } = buildOverlappingSteps();
+  const budget = buildBudget({ rounds: 10 });
+  const agent = buildFakeAgent({ outcomes: [] });
+
+  const report = await runImprovement({
+    hasBudget: budget.hasBudget,
+    maxParallelPieces: 3,
+    model: 'lead/model',
+    onRound,
+    pieces: [PIECE_A, PIECE_B, PIECE_C],
+    runAgent: agent.runAgent,
+    signal: OPEN_SIGNAL,
+    steps,
+  });
+
+  const maxActive = readMaxActive();
+
+  assert.deepEqual([report.rounds.length, report.stopped], [3, 'done']);
+  assert.ok(maxActive >= 2);
+}
+
 void describe('improve', () => {
   void it('visits pieces weakest first and stops when the budget is spent', async () => await checkBudgetStop());
   void it('records a failed step and goes on to the next piece', async () => await checkFailedSteps());
   void it('stops when the run is cancelled', async () => await checkCancel());
+  void it('overlaps independent pieces when maxParallelPieces is greater than one', async () => await checkParallelPiecesOverlap());
 });

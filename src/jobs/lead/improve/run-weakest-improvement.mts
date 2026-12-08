@@ -76,6 +76,9 @@ type RunWeakestImprovementInput = LeadWorkInput & { readonly request: Request<'i
 /** Input of `runRounds`. */
 type RunRoundsInput = RunWeakestImprovementInput & { readonly sorted: Sorted };
 
+/** At most this many pieces run through draft/sharpen/examine/find/judge concurrently in `tenet improve`. */
+const PARALLEL_IMPROVE_PIECES = 2;
+
 /** Ranks the pieces and runs the rounds, then reports them. */
 async function runRounds({ home, lead, models, ports, request, sorted }: RunRoundsInput): Promise<void> {
   const { files, paths } = request.payload;
@@ -94,7 +97,16 @@ async function runRounds({ home, lead, models, ports, request, sorted }: RunRoun
     funnel.keep({ rounds });
   }
 
-  const report = await runImprovement({ hasBudget, model: lead.model, onRound, pieces, runAgent: lead.runAgent, signal: ports.signal, steps });
+  const report = await runImprovement({
+    hasBudget,
+    maxParallelPieces: PARALLEL_IMPROVE_PIECES,
+    model: lead.model,
+    onRound,
+    pieces,
+    runAgent: lead.runAgent,
+    signal: ports.signal,
+    steps,
+  });
 
   funnel.end(report);
 }

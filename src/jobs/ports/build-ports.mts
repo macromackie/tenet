@@ -3,13 +3,17 @@
  * when a key or a replay folder is set, the real agent runtime, keepers and examiner.
  */
 import { Option } from 'effect';
+import { createLimiter } from '../../agent/index.mts';
 import type { Emit, Request, RunIsolated } from '../../protocol/index.mts';
-import { createRunIsolated, type ViewKind } from '../../sandbox/index.mts';
+import { createRunIsolated, createWarmContainerPool, type ViewKind } from '../../sandbox/index.mts';
 import { composePorts } from './compose-ports.mts';
 import { openEventRoute } from './open-event-route.mts';
 import { openMeter } from './open-meter.mts';
 import { openModels } from './open-models.mts';
 import type { Ports, Spend } from './types.mts';
+
+/** At most this many sandboxed commands run simultaneously across keepers, gate checks, and suites in one job. */
+const MAX_JOB_SANDBOX_RUNS = 8;
 
 /** The ports of a job, and what closes them and reads what the job spent. */
 export type OpenedPorts = {
@@ -21,8 +25,8 @@ export type OpenedPorts = {
 /** Input of `openPorts`. `view` is the kind of view the preflight found this machine allows; left out, the sandbox decides. */
 type OpenSandboxInput = { readonly emit: Emit; readonly request: Request; readonly signal: AbortSignal; readonly view?: ViewKind };
 
-/** The sandbox of a job, and what stops every command still running in it. */
-type OpenedSandbox = { readonly runIsolated: RunIsolated; readonly stop: () => void };
+/** The sandbox of a job, and what stops every command still running in it and destroys any warm containers. */
+type OpenedSandbox = { readonly close: () => Promise<void>; readonly runIsolated: RunIsolated };
 
 /** What a job without models spent. */
 const NOTHING_SPENT = { costUsd: 0, requests: 0 } as const satisfies Spend;
@@ -56,28 +60,39 @@ async function closeNothing(): Promise<void> {
 function openSandbox({ request, signal, view }: OpenSandboxInput): OpenedSandbox {
   const closing = new AbortController();
   const stopped = AbortSignal.any([signal, closing.signal]);
-  const runIsolated = createRunIsolated({ signal: stopped, stateDirectory: request.state_dir, ...(view !== undefined && { view }) });
+  const pool = createWarmContainerPool({ signal: stopped });
+  const rawRunIsolated = createRunIsolated({ pool, signal: stopped, stateDirectory: request.state_dir, ...(view !== undefined && { view }) });
+  const limiter = createLimiter({ maxJobs: MAX_JOB_SANDBOX_RUNS });
 
-  function stop(): void {
+  const runIsolated: RunIsolated = async (runInput) => {
+    async function runTask(): ReturnType<RunIsolated> {
+      return await rawRunIsolated(runInput);
+    }
+
+    return await limiter.run({ runTask });
+  };
+
+  async function close(): Promise<void> {
     closing.abort();
+    await pool.close();
   }
 
-  return { runIsolated, stop };
+  return { close, runIsolated };
 }
 
 /** Opens the ports of a job. Models are present only when a key or a replay folder is set. Closing stops the sandbox. */
 export async function openPorts(input: OpenSandboxInput): Promise<OpenedPorts> {
-  const { runIsolated, stop } = openSandbox(input);
+  const sandbox = openSandbox(input);
   const { meter, wrapAgent } = openMeter();
   const route = openEventRoute({ emit: input.emit });
-  const opened = openModels({ emit: route.emit, request: input.request, runIsolated, wrapAgent });
+  const opened = openModels({ emit: route.emit, request: input.request, runIsolated: sandbox.runIsolated, wrapAgent });
   const models = Option.map(opened, (found) => found.models);
   const base = readBase(input);
-  const ports = composePorts({ ...input, base, capture: route.capture, meter, models, runIsolated });
+  const ports = composePorts({ ...input, base, capture: route.capture, meter, models, runIsolated: sandbox.runIsolated });
   const closing = Option.getOrElse(opened, () => ({ close: closeNothing, readSpend: readNothingSpent }));
 
   async function close(): Promise<void> {
-    stop();
+    await sandbox.close();
     await closing.close();
   }
 

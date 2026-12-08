@@ -1,4 +1,8 @@
-/** The reading exam: every case of a clause read at once, and the first failed case in order ends the exam. */
+/**
+ * The reading exam: cases are checked in order, with round-1 fail-fast per case. Only a case that passes round 1 runs
+ * its remaining confirmation repeats in parallel (cancelling sibling repeats on a wrong answer), and the first failed
+ * case stops the exam immediately without touching later cases.
+ */
 
 import { Effect, Option } from 'effect';
 import { buildBlindCase, type Contract, type ExamResult, type Reason, type State } from '../protocol/index.mts';
@@ -6,6 +10,9 @@ import { EXAM_REPEATS } from './constants.mts';
 import { isExpectedAnswer } from './is-expected-answer.mts';
 import { readCutReason } from './read-cut-reason.mts';
 import type { Attempt, Read, ScriptAnswer } from './types.mts';
+
+/** Confirmation repeats after round 1 passes. */
+const CONFIRM_REPEATS = EXAM_REPEATS - 1;
 
 /** One answer of one reading, and why the reading was cut short when it was. */
 type Answer = { readonly cut: Option.Option<Reason>; readonly state: State };
@@ -26,8 +33,7 @@ type GradeReadingInput = {
 };
 
 /**
- * Input of `gradeCase`. `signal` cancels the case's readings once an earlier case has failed. `onWrong` is called as
- * soon as one reading gives an answer other than the expected one, so later cases can be cancelled.
+ * Input of `gradeCase`. `signal` cancels sibling confirmation readings once a repeat gives a wrong answer.
  */
 type GradeCaseInput = {
   readonly answer: ScriptAnswer;
@@ -56,7 +62,7 @@ async function readOnce({ answer, clause, contract, read, root, signal }: ReadOn
   return Option.getOrElse(answered, () => NOT_READ);
 }
 
-/** One reading, which reports a wrong answer the moment it comes. A case cancelled before it starts is not read. */
+/** One reading, which reports a wrong answer the moment it comes. A reading cancelled before it starts is not read. */
 async function readWatched(input: GradeCaseInput): Promise<Answer> {
   if (input.signal.aborted) {
     return NOT_READ;
@@ -86,83 +92,100 @@ function readCaseCut({ answers, expected }: ReadCaseCutInput): Option.Option<Rea
   return Option.fromUndefinedOr(cuts[0]);
 }
 
-/** Input of `gradeByScript`: the fields it reads of `GradeCaseInput`. */
-type GradeByScriptInput = Pick<GradeCaseInput, 'answer' | 'onWrong'>;
+/** Input of `gradeByScript`. */
+type GradeByScriptInput = Pick<GradeCaseInput, 'answer'>;
 
-/** The answer of listed checks that failed every time. A wrong one is reported at once. */
-function gradeByScript({ answer, onWrong }: GradeByScriptInput): Graded {
+/** The answer of listed checks that failed every time. */
+function gradeByScript({ answer }: GradeByScriptInput): Graded {
   const { expected, name } = answer.case;
   const scripted: ExamResult = { by: 'script', case: name, expected, got: answer.states };
-
-  if (!isExpectedAnswer({ result: scripted })) {
-    onWrong();
-  }
 
   return { cut: Option.none(), result: scripted };
 }
 
-/**
- * Listed checks that failed every time answer the case, and a wrong scripted answer is reported at once. Otherwise the
- * reading is asked three times at once, each a separate model call started in order, and every answer is kept in that
- * order.
- */
-async function gradeCase(input: GradeCaseInput): Promise<Graded> {
-  const { answer } = input;
+/** Input of `buildReadingGraded`. */
+type BuildReadingGradedInput = { readonly answer: ScriptAnswer; readonly readings: readonly Answer[] };
+
+/** Grades one case from its collected reading answers. */
+function buildReadingGraded({ answer, readings }: BuildReadingGradedInput): Graded {
   const { expected, name } = answer.case;
+  const got = readings.map((answered) => answered.state);
 
-  if (answer.states.every((state) => state === 'violated')) {
-    return gradeByScript(input);
-  }
-
-  const repeats = [...Array.from({ length: EXAM_REPEATS }).keys()];
-  const asking = Effect.forEach(repeats, () => Effect.promise(async () => await readWatched(input)), { concurrency: EXAM_REPEATS });
-  const answers = await Effect.runPromise(asking);
-  const got = answers.map((answered) => answered.state);
-
-  return { cut: readCaseCut({ answers, expected }), result: { by: 'reading', case: name, expected, got } };
+  return { cut: readCaseCut({ answers: readings, expected }), result: { by: 'reading', case: name, expected, got } };
 }
 
-/** Input of `readUntilFailure`. */
-type ReadUntilFailureInput = { readonly graded: readonly Graded[] };
+/** Input of `runConfirmationRepeats`. */
+type RunConfirmationRepeatsInput = Omit<GradeCaseInput, 'onWrong' | 'signal'>;
 
-/**
- * The results up to and including the first case that did not give the expected answer every time, and why that case
- * failed when a cut-short reading alone failed it.
- */
-function readUntilFailure({ graded }: ReadUntilFailureInput): Attempt {
-  const results = graded.map((each) => each.result);
-  const failedAt = results.findIndex((result) => !isExpectedAnswer({ result }));
-  const failed = graded.at(failedAt);
+/** Runs the remaining confirmation repeats in parallel, aborting siblings as soon as one repeat fails. */
+async function runConfirmationRepeats(input: RunConfirmationRepeatsInput): Promise<readonly Answer[]> {
+  const controllers = Array.from({ length: CONFIRM_REPEATS }, () => new AbortController());
 
-  if (failedAt === -1 || failed === undefined) {
-    return { cut: Option.none(), hasPassed: true, results };
-  }
-
-  return { cut: failed.cut, hasPassed: false, results: results.slice(0, failedAt + 1) };
-}
-
-/**
- * Examines the reading on every case at once. A case is cancelled as soon as an earlier case is sure to fail, so no
- * reading is spent after the exam is lost; a cancelled case lies after the first failed case and is never counted. The
- * result is the one a case-by-case exam gives: every case up to the first failed one, in order. The reading passes when
- * every case gave the expected answer every time.
- */
-export async function gradeReading({ answers, ...rest }: GradeReadingInput): Promise<Attempt> {
-  const cases = answers.map((answer) => ({ answer, controller: new AbortController() }));
-
-  async function gradeOne([index, { answer, controller }]: readonly [number, (typeof cases)[number]]): Promise<Graded> {
+  async function runOne(index: number): Promise<Answer> {
     function cancelLater(): void {
-      for (const later of cases.slice(index + 1)) {
-        later.controller.abort();
+      for (const later of controllers.slice(index + 1)) {
+        later.abort();
       }
     }
 
-    return await gradeCase({ ...rest, answer, onWrong: cancelLater, signal: controller.signal });
+    const controller = controllers.at(index) ?? new AbortController();
+
+    return await readWatched({ ...input, onWrong: cancelLater, signal: controller.signal });
   }
 
-  const numbered = [...cases.entries()];
-  const grading = Effect.forEach(numbered, (entry) => Effect.promise(async () => await gradeOne(entry)), { concurrency: numbered.length });
-  const graded = await Effect.runPromise(grading);
+  const indices = [...Array.from({ length: CONFIRM_REPEATS }).keys()];
+  const asking = Effect.forEach(indices, (index) => Effect.promise(async () => await runOne(index)), { concurrency: CONFIRM_REPEATS });
 
-  return readUntilFailure({ graded });
+  return await Effect.runPromise(asking);
+}
+
+/** Input of `gradeOneCase`. */
+type GradeOneCaseInput = Omit<GradeCaseInput, 'onWrong' | 'signal'>;
+
+function ignoreWrong(): void {
+  // Round 1 runs one reading on its own, so there is no sibling repeat to cancel.
+}
+
+/**
+ * Listed checks that failed every time answer the case without reading. Otherwise round 1 runs once; if round 1 fails,
+ * the case stops immediately without spending confirmation repeats. Passing round 1 runs the remaining repeats.
+ */
+async function gradeOneCase(input: GradeOneCaseInput): Promise<Graded> {
+  const { answer } = input;
+
+  if (answer.states.length > 0 && answer.states.every((state) => state === 'violated')) {
+    return gradeByScript({ answer });
+  }
+
+  const controller = new AbortController();
+  const first = await readWatched({ ...input, onWrong: ignoreWrong, signal: controller.signal });
+
+  if (first.state !== answer.case.expected) {
+    return buildReadingGraded({ answer, readings: [first] });
+  }
+
+  const more = await runConfirmationRepeats(input);
+
+  return buildReadingGraded({ answer, readings: [first, ...more] });
+}
+
+/**
+ * Examines cases in order with round-1 fail-fast per case, stopping at the first case that does not give the expected
+ * answer every time. Passing clauses are still verified `EXAM_REPEATS` times on every case.
+ */
+export async function gradeReading({ answers, ...rest }: GradeReadingInput): Promise<Attempt> {
+  const results: ExamResult[] = [];
+
+  for (const answer of answers) {
+    // oxlint-disable-next-line no-await-in-loop -- Cases run in order so a round-1 miss never spawns later cases.
+    const graded = await gradeOneCase({ ...rest, answer });
+
+    results.push(graded.result);
+
+    if (!isExpectedAnswer({ result: graded.result })) {
+      return { cut: graded.cut, hasPassed: false, results };
+    }
+  }
+
+  return { cut: Option.none(), hasPassed: true, results };
 }

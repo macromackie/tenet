@@ -19,7 +19,44 @@ const TIER_UNGOVERNED = 0;
 const TIER_UNVERIFIED = 1;
 const TIER_READING = 2;
 const TIER_RANKED = 3;
+const TIER_LOW_PRIORITY_OFFSET = 10;
 const MIN_PIECES_TO_RANK = 2;
+
+const LOW_PRIORITY_DIRS: ReadonlySet<string> = new Set([
+  '__tests__',
+  'benchmark',
+  'benchmarks',
+  'doc',
+  'docs',
+  'example',
+  'examples',
+  'fixture',
+  'fixtures',
+  'test',
+  'testdata',
+  'tests',
+]);
+
+const LOW_PRIORITY_FILE = /(?:_test\.go|_test\.py|^test_.*\.py|\.(?:test|spec)\.[^.\/]+|\.d\.[cm]?ts|\.md)$/iv;
+
+/** Tells whether a piece path points at tests, docs, examples, fixtures, or type declarations rather than runtime code. */
+function isLowPriorityPath(path: string): boolean {
+  const segments = path.split('/').filter((part) => part !== '');
+
+  const isLowDir = segments.some((part) => {
+    const lower = part.toLowerCase();
+
+    return LOW_PRIORITY_DIRS.has(lower);
+  });
+
+  if (isLowDir) {
+    return true;
+  }
+
+  const base = segments.at(-1) ?? '';
+
+  return LOW_PRIORITY_FILE.test(base);
+}
 
 const RANK_INSTRUCTIONS = [
   'You are the lead of Tenet. A contract says what must stay true of some code, as clauses.',
@@ -48,11 +85,7 @@ function readSettlements({ contract }: ReadSettlementsInput): readonly string[] 
   return contract.clauses.map((clause) => entries[clause.id]?.settled_by ?? 'none');
 }
 
-/**
- * The tier of a piece, weakest first: in no contract, with an unverified clause, with a clause settled by reading, or
- * the rest. A clause whose exam did not pass is settled by nothing, so it counts as unverified.
- */
-function readPieceTier({ piece }: ReadPieceTierInput): number {
+function readBaseTier({ piece }: ReadPieceTierInput): number {
   if (Option.isNone(piece.contract)) {
     return TIER_UNGOVERNED;
   }
@@ -68,6 +101,20 @@ function readPieceTier({ piece }: ReadPieceTierInput): number {
   }
 
   return TIER_RANKED;
+}
+
+/**
+ * The tier of a piece, weakest first: in no contract, with an unverified clause, with a clause settled by reading, or
+ * the rest. Production code always ranks ahead of test suites, docs, examples, fixtures, and type declarations.
+ */
+function readPieceTier({ piece }: ReadPieceTierInput): number {
+  const base = readBaseTier({ piece });
+
+  if (isLowPriorityPath(piece.path)) {
+    return base + TIER_LOW_PRIORITY_OFFSET;
+  }
+
+  return base;
 }
 
 /**
@@ -149,14 +196,15 @@ async function orderByLikelyBug({ model, pieces, runAgent }: RankPiecesInput): P
  */
 export async function rankPieces({ model, pieces, runAgent }: RankPiecesInput): Promise<RankedPieces> {
   const sorted = sortByWeakness({ pieces });
-  const weak = sorted.filter((entry) => entry.tier < TIER_RANKED).map((entry) => entry.piece);
-  const rest = sorted.filter((entry) => entry.tier === TIER_RANKED).map((entry) => entry.piece);
+  const prodWeak = sorted.filter((entry) => entry.tier < TIER_RANKED).map((entry) => entry.piece);
+  const prodRest = sorted.filter((entry) => entry.tier === TIER_RANKED).map((entry) => entry.piece);
+  const lowPriority = sorted.filter((entry) => entry.tier > TIER_RANKED).map((entry) => entry.piece);
 
-  if (rest.length < MIN_PIECES_TO_RANK) {
-    return { costUsd: 0, pieces: [...weak, ...rest] };
+  if (prodRest.length < MIN_PIECES_TO_RANK) {
+    return { costUsd: 0, pieces: [...prodWeak, ...prodRest, ...lowPriority] };
   }
 
-  const ranked = await orderByLikelyBug({ model, pieces: rest, runAgent });
+  const ranked = await orderByLikelyBug({ model, pieces: prodRest, runAgent });
 
-  return { costUsd: ranked.costUsd, pieces: [...weak, ...ranked.pieces] };
+  return { costUsd: ranked.costUsd, pieces: [...prodWeak, ...ranked.pieces, ...lowPriority] };
 }

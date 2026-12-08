@@ -9,7 +9,7 @@ import { keepExamEvents } from './keep-exam-events.mts';
 import type { LoopContext } from './loop-context.mts';
 
 /** Share of the remaining run budget one piece's exams may spend while other pieces are still waiting. */
-const PIECE_EXAM_SHARE = 0.5;
+const PIECE_EXAM_SHARE = 0.35;
 
 /** Floor in dollars for one piece's exam cap, so a low remaining budget does not starve the current piece. */
 const MIN_PIECE_EXAM_USD = 0.5;

@@ -1,6 +1,7 @@
 import { Result } from 'effect';
 import { createViewTracker } from '../cases/index.mts';
 import type { Isolated, IsolatedInput, RunIsolated } from '../protocol/index.mts';
+import type { WarmContainerPool } from './container/index.mts';
 import type { ViewKind } from './overlay/index.mts';
 import { closeInherited } from './process/index.mts';
 import { type Backend, readSandboxSettings, type SandboxSettings } from './settings.mts';
@@ -8,11 +9,11 @@ import { decideViewKind, readRunViewKind, runWithView } from './view/index.mts';
 
 /**
  * Input of `createRunIsolated`. `stateDirectory` is the run's state directory, absolute or relative to each root. `signal`
- * is the job's: when it aborts, every command still running is stopped at once and its view removed. `view` forces a
- * kind of view; left out, the sandbox decides once, on its first run, which kind the machine allows, as the preflight
- * does.
+ * is the job's: when it aborts, every command still running is stopped at once and its view removed. `pool`, when
+ * provided, reuses warm containers across copy-view container runs until closed. `view` forces a kind of view; left
+ * out, the sandbox decides once, on its first run, which kind the machine allows, as the preflight does.
  */
-type CreateRunIsolatedInput = Readonly<{ signal?: AbortSignal; stateDirectory: string; view?: ViewKind }>;
+type CreateRunIsolatedInput = Readonly<{ pool?: WarmContainerPool; signal?: AbortSignal; stateDirectory: string; view?: ViewKind }>;
 
 /** Decide the kind of view this machine allows. */
 async function decide(settings: SandboxSettings): Promise<ViewKind> {
@@ -32,7 +33,7 @@ async function decide(settings: SandboxSettings): Promise<ViewKind> {
  * killed and the view removed before the worker ends. No command holds a file that the worker was started with: those
  * are closed once, before the first command starts.
  */
-export function createRunIsolated({ signal = new AbortController().signal, stateDirectory, view }: CreateRunIsolatedInput): RunIsolated {
+export function createRunIsolated({ pool, signal = new AbortController().signal, stateDirectory, view }: CreateRunIsolatedInput): RunIsolated {
   const tracker = createViewTracker();
   const decidedKinds = new Map<Backend, Promise<ViewKind>>();
   const closing = closeInherited();
@@ -56,6 +57,6 @@ export function createRunIsolated({ signal = new AbortController().signal, state
     const allowed = await readKind(settings);
     const kind = await readRunViewKind({ kind: allowed, root: input.root, settings });
 
-    return await runWithView({ input, kind, settings, signal, stateDirectory, tracker });
+    return await runWithView({ input, kind, settings, signal, stateDirectory, tracker, ...(pool !== undefined && { pool }) });
   };
 }

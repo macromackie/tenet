@@ -6,6 +6,7 @@ export { buildSeatbeltProfile } from './build-seatbelt-profile.mts';
 export type { CommandPlan } from './command.mts';
 export { isCompiledBunBinary } from './is-compiled-bun-binary.mts';
 export { resolveCheckCommand, type ResolvedCheckCommand } from './resolve-check-command.mts';
+export { createWarmContainerPool, type WarmContainerPool } from './container/index.mts';
 export { createRunIsolated } from './run-isolated.mts';
 export type { ViewKind } from './overlay/index.mts';
 export { SandboxUnavailable } from './sandbox-error.mts';

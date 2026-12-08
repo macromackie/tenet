@@ -1,6 +1,6 @@
 /** Runs the survey jobs one folder batch at a time, and emits each accepted piece. */
 
-import { Option } from 'effect';
+import { Array as Arr, Effect, Option, Order } from 'effect';
 import type { AgentFailure } from '../../protocol/index.mts';
 import { CONTRACTS_FOLDER } from './constants.mts';
 import { emitPieces } from './emit-pieces.mts';
@@ -8,6 +8,9 @@ import type { PathIndex } from './paths/index.mts';
 import type { Surveyed } from './resolve-imports.mts';
 import { runSurveyJob, type RunSurveyJobInput } from './run-survey-job.mts';
 import type { Batch, SubmittedPiece, SurveySubmission } from './types.mts';
+
+/** Maximum sibling folder batches surveyed concurrently at the same depth. */
+const SURVEY_CONCURRENCY = 6;
 
 /** Input of `runSurveyJobs`. */
 type RunSurveyJobsInput = Omit<RunSurveyJobInput, 'batch'> & { readonly batches: readonly Batch[] };
@@ -57,8 +60,6 @@ class SurveyLedger {
   }
 }
 
-type ScanBatchInput = RunSurveyJobInput & { readonly ledger: SurveyLedger };
-
 /** A folder piece covers every project file under its folder, except contract files. A file piece covers itself. */
 function readFiles({ batch, index, submitted }: ReadFilesInput): readonly string[] {
   if (submitted.path !== batch.folder) {
@@ -82,37 +83,85 @@ function buildSurveyed({ answer, batch, index }: BuildSurveyedInput): readonly S
   });
 }
 
-/** Surveys one batch and emits its pieces. Returns the failure that stops the run. */
-async function scanBatch(input: ScanBatchInput): Promise<Option.Option<AgentFailure>> {
-  const { batch, index, ledger, ports } = input;
-  const outcome = await runSurveyJob(input);
+type BatchResult = { readonly batch: Batch; readonly outcome: Awaited<ReturnType<typeof runSurveyJob>> };
+type RecordWaveInput = { readonly index: PathIndex; readonly ledger: SurveyLedger; readonly ports: RunSurveyJobInput['ports']; readonly results: readonly BatchResult[] };
 
-  ledger.addCost({ usd: outcome.costUsd });
-
-  if ('failed' in outcome) {
-    return Option.some(outcome.failed);
+/** Depth of a batch's folder path: 0 for the root, 1 for top-level folders, etc. */
+function readFolderDepth(folder: string): number {
+  if (folder === '') {
+    return 0;
   }
 
-  const found = buildSurveyed({ answer: outcome.accepted, batch, index });
-  const pieces = found.map((entry) => entry.piece);
+  return folder.split('/').length;
+}
 
-  emitPieces({ emit: ports.emit, pieces });
-  ledger.recordBatch({ batch, found });
+/** Groups batches into waves by folder depth while preserving their original order within each depth. */
+function groupByDepth(batches: readonly Batch[]): readonly (readonly Batch[])[] {
+  const depthWaves = new Map<number, readonly Batch[]>();
+
+  for (const batch of batches) {
+    const depth = readFolderDepth(batch.folder);
+    const wave = depthWaves.get(depth) ?? [];
+
+    depthWaves.set(depth, [...wave, batch]);
+  }
+
+  const rawDepths = [...depthWaves.keys()];
+  const depths = Arr.sort(rawDepths, Order.Number);
+
+  return depths.map((depth) => depthWaves.get(depth) ?? []);
+}
+
+/** Records one completed wave of sibling batches in order, returning the first failure if any. */
+function recordWave({ index, ledger, ports, results }: RecordWaveInput): Option.Option<AgentFailure> {
+  for (const { batch, outcome } of results) {
+    ledger.addCost({ usd: outcome.costUsd });
+
+    if ('failed' in outcome) {
+      return Option.some(outcome.failed);
+    }
+
+    const found = buildSurveyed({ answer: outcome.accepted, batch, index });
+    const pieces = found.map((entry) => entry.piece);
+
+    emitPieces({ emit: ports.emit, pieces });
+    ledger.recordBatch({ batch, found });
+  }
 
   return Option.none();
 }
 
-/** Runs every batch not covered by a folder piece. Stops at the first agent failure, such as a spent budget. */
+type RunWaveInput = Omit<RunSurveyJobInput, 'batch'> & { readonly ledger: SurveyLedger; readonly wave: readonly Batch[] };
+
+/** Runs all uncovered batches in one depth wave concurrently, then records their results in order. */
+async function runWave({ ledger, wave, ...rest }: RunWaveInput): Promise<Option.Option<AgentFailure>> {
+  const active = wave.filter((batch) => !ledger.isCovered({ batch }));
+
+  if (active.length === 0) {
+    return Option.none();
+  }
+
+  const concurrency = Math.min(SURVEY_CONCURRENCY, active.length);
+
+  const running = Effect.forEach(
+    active,
+    (batch) => Effect.promise(async (): Promise<BatchResult> => ({ batch, outcome: await runSurveyJob({ ...rest, batch }) })),
+    { concurrency },
+  );
+
+  const results = await Effect.runPromise(running);
+
+  return recordWave({ index: rest.index, ledger, ports: rest.ports, results });
+}
+
+/** Runs every batch not covered by a folder piece, parallelizing sibling folders at the same depth. */
 export async function runSurveyJobs({ batches, ...rest }: RunSurveyJobsInput): Promise<SurveyRun> {
   const ledger = new SurveyLedger();
+  const waves = groupByDepth(batches);
 
-  for (const batch of batches) {
-    if (ledger.isCovered({ batch })) {
-      continue;
-    }
-
-    // oxlint-disable-next-line no-await-in-loop -- Batches run one at a time, so a shallow folder that becomes one piece can skip the batches under it.
-    const stop = await scanBatch({ ...rest, batch, ledger });
+  for (const wave of waves) {
+    // oxlint-disable-next-line no-await-in-loop -- Depth waves run shallow-first so a folder piece skips its nested children.
+    const stop = await runWave({ ...rest, ledger, wave });
 
     if (Option.isSome(stop)) {
       return ledger.readRun({ failure: stop });

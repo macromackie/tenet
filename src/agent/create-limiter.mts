@@ -3,7 +3,7 @@ import { Deferred, Effect, Semaphore } from 'effect';
 import type { Limiter, RunInput } from './types.mts';
 
 /** The default number of jobs that run at once. */
-const DEFAULT_MAX_JOBS = 16;
+const DEFAULT_MAX_JOBS = 32;
 
 /** Input of `createLimiter`. */
 type CreateLimiterInput = { readonly maxJobs?: number };

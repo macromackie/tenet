@@ -51,8 +51,22 @@ async function checkNoJob(): Promise<void> {
   assert.deepEqual([paths, agent.inputs.length, ranked.costUsd], [['src/x.ts', 'src/a.ts'], 0, 0]);
 }
 
+/** Production runtime files always outrank larger test suites, docs, examples, and type declarations. */
+async function checkProductionOutranksTestsAndDocs(): Promise<void> {
+  const bigTest = buildPiece({ path: 'interp/interp_test.go', settled: 'no_contract', size: 100_000 });
+  const bigDocs = buildPiece({ path: 'docs/guide.md', settled: 'no_contract', size: 50_000 });
+  const bigTypes = buildPiece({ path: 'types/index.d.ts', settled: 'no_contract', size: 40_000 });
+  const smallProd = buildPiece({ path: 'interp/interp.go', settled: 'no_contract', size: 500 });
+  const agent = buildFakeAgent({ outcomes: [] });
+  const ranked = await rankPieces({ model: 'lead/model', pieces: [bigTest, bigDocs, bigTypes, smallProd], runAgent: agent.runAgent });
+  const paths = ranked.pieces.map((piece) => piece.path);
+
+  assert.deepEqual(paths, ['interp/interp.go', 'interp/interp_test.go', 'docs/guide.md', 'types/index.d.ts']);
+}
+
 void describe('rankPieces', () => {
   void it('puts the weakest tiers first and the rest in the order the job submits', async () => await checkRankOrder());
   void it('falls back to the larger file first when the job fails, the same for any input order', async () => await checkFallback());
   void it('runs no job for a single ranked piece', async () => await checkNoJob());
+  void it('ranks production source code ahead of larger tests, docs, and type declarations', async () => await checkProductionOutranksTestsAndDocs());
 });

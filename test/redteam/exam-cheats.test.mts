@@ -77,7 +77,7 @@ async function checkWhenCheckFailsKeeperIs(context: TestContext): Promise<void> 
   const bug = REFUNDS_CASES[1];
   const leaked = [BUG_EDIT.replace, bug?.why ?? ''].filter((text) => told.includes(text));
 
-  assert.deepEqual(examined.feedback, [{ case: 'max-for-min', clause: CLAUSE, got: ['holds', 'holds', 'holds'], kind: 'bug' }]);
+  assert.deepEqual(examined.feedback, [{ case: 'max-for-min', clause: CLAUSE, got: ['holds'], kind: 'bug' }]);
   assert.deepEqual(shapes, [['case', 'clause', 'got', 'kind']]);
   assert.deepEqual(leaked, []);
 }
