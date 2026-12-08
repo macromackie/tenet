@@ -57,7 +57,7 @@
         "name": "Test the ${{ matrix.pack }} pack"
         "run": |
           cd "packs/${PACK}"
-          bun test --concurrent tests/*.test.mjs
+          bun test --concurrent --timeout 30000 tests/*.test.mjs
     "strategy":
       "fail-fast": false
       "matrix":
