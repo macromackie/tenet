@@ -89,16 +89,13 @@ async function runWithSignedProject({ command, person, run, store }: SignedRunIn
 }
 
 function buildContextInput(input: OpenEngineWithRunnerInput): OpenContextParams {
-  if (input.budgetUsd === undefined) {
-    return { environment: input.environment, isPrivate: input.isPrivate, runner: input.runner, start: input.start };
-  }
-
   return {
-    budgetUsd: input.budgetUsd,
     environment: input.environment,
     isPrivate: input.isPrivate,
     runner: input.runner,
     start: input.start,
+    ...(input.budgetUsd !== undefined && { budgetUsd: input.budgetUsd }),
+    ...(input.timeLimitSeconds !== undefined && { timeLimitSeconds: input.timeLimitSeconds }),
   };
 }
 

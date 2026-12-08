@@ -14,6 +14,13 @@ const PIECE_EXAM_SHARE = 0.35;
 /** Floor in dollars for one piece's exam cap, so a low remaining budget does not starve the current piece. */
 const MIN_PIECE_EXAM_USD = 0.5;
 
+/**
+ * Maximum weak clauses examined per piece in one `improve` round so each piece reaches `find -> judge -> fix` quickly
+ * instead of spending the entire run examining a long tail of clauses.
+ */
+const MAX_IMPROVE_CLAUSES_PER_ROUND = 5;
+const PRIORITY_SOURCES: ReadonlySet<string> = new Set(['derived', 'stated']);
+
 /** Input of `writeLoopChecks`. */
 type WriteLoopChecksInput = { readonly context: LoopContext; readonly contract: Contract; readonly hasMorePieces: boolean };
 
@@ -21,15 +28,14 @@ type WriteLoopChecksInput = { readonly context: LoopContext; readonly contract: 
 type ListWeakClausesInput = { readonly contract: Contract };
 
 /** Input of `buildPieceBudget`. */
-type BuildPieceBudgetInput = { readonly budget: Budget };
+type BuildPieceBudgetInput = { readonly budget: Budget; readonly isWrapUp: () => boolean };
 
 /** Input of `buildExamPorts`. */
 type BuildExamPortsInput = { readonly context: LoopContext; readonly hasMorePieces: boolean };
 
 /**
- * The ids of the clauses a keeper should write faster checks for, in document order: the unverified ones, which have
- * no receipt entry, a failed exam, an entry for another sentence or nothing that settles them, and the ones settled by
- * reading. A clause settled by script on its current sentence is left alone.
+ * Selects up to `MAX_IMPROVE_CLAUSES_PER_ROUND` weak clauses to sharpen and examine in this round, prioritizing
+ * `stated` and `derived` clauses over `observed` while preserving document order within each tier.
  */
 function listWeakClauses({ contract }: ListWeakClausesInput): readonly string[] {
   const weak = contract.clauses.filter((clause) => {
@@ -39,15 +45,41 @@ function listWeakClauses({ contract }: ListWeakClausesInput): readonly string[] 
     return entry?.settled_by !== 'script' || entry.exam?.passed !== true || entry.sentence !== hashBytes({ bytes });
   });
 
-  return weak.map((clause) => clause.id);
+  const stated = weak.filter(({ source }) => source.type === 'stated');
+  const derived = weak.filter(({ source }) => source.type === 'derived');
+  const other = weak.filter(({ source }) => !PRIORITY_SOURCES.has(source.type));
+  const ordered = [...stated, ...derived, ...other];
+  const batch = ordered.slice(0, MAX_IMPROVE_CLAUSES_PER_ROUND);
+
+  return batch.map((clause) => clause.id);
 }
 
-/** A view of a finite run budget that stops one piece's exam queue at its fair share, without exhausting the run. */
-function buildPieceBudget({ budget }: BuildPieceBudgetInput): Option.Option<Budget> {
+function buildUnboundedPieceBudget({ budget, isWrapUp }: BuildPieceBudgetInput): Option.Option<Budget> {
+  function isSpent(): boolean {
+    return budget.isSpent() || isWrapUp();
+  }
+
+  function readLeftUsd(): number {
+    if (isWrapUp()) {
+      return 0;
+    }
+
+    return budget.readLeftUsd();
+  }
+
+  function readSpentUsd(): number {
+    return budget.readSpentUsd();
+  }
+
+  return Option.some({ isSpent, readLeftUsd, readSpentUsd });
+}
+
+/** A view of a finite run budget that stops one piece's exam queue at its fair share or on wrap-up, without exhausting the run. */
+function buildPieceBudget({ budget, isWrapUp }: BuildPieceBudgetInput): Option.Option<Budget> {
   const leftUsd = budget.readLeftUsd();
 
   if (!Number.isFinite(leftUsd)) {
-    return Option.none();
+    return buildUnboundedPieceBudget({ budget, isWrapUp });
   }
 
   const shareUsd = Math.max(MIN_PIECE_EXAM_USD, leftUsd * PIECE_EXAM_SHARE);
@@ -61,6 +93,10 @@ function buildPieceBudget({ budget }: BuildPieceBudgetInput): Option.Option<Budg
   }
 
   function readLeftUsd(): number {
+    if (isWrapUp()) {
+      return 0;
+    }
+
     const spent = readSpentUsd();
     const pieceLeft = Math.max(0, capUsd - spent);
     const runLeft = budget.readLeftUsd();
@@ -69,29 +105,26 @@ function buildPieceBudget({ budget }: BuildPieceBudgetInput): Option.Option<Budg
   }
 
   function isSpent(): boolean {
-    return budget.isSpent() || readSpentUsd() >= capUsd;
+    return budget.isSpent() || isWrapUp() || readSpentUsd() >= capUsd;
   }
 
   return Option.some({ isSpent, readLeftUsd, readSpentUsd });
 }
 
 /**
- * Caps this piece's exam queue when other pieces remain and the run has a finite budget, so one large piece cannot
- * spend every dollar on sharpening and starve its own find/fix steps or later pieces.
+ * Caps this piece's exam queue when other pieces remain or a time limit is active, so one large piece cannot
+ * spend every dollar or minute on sharpening and starve its own find/fix steps or later pieces.
  */
 function buildExamPorts({ context, hasMorePieces }: BuildExamPortsInput): Ports {
   const ports = context.state.readPorts(context.ports);
+  const shouldCap = hasMorePieces || ports.settings.time_limit_seconds !== undefined;
 
-  if (!hasMorePieces || Option.isNone(ports.models)) {
+  if (!shouldCap || Option.isNone(ports.models)) {
     return ports;
   }
 
-  const pieceBudget = buildPieceBudget({ budget: ports.models.value.budget });
-
-  if (Option.isNone(pieceBudget)) {
-    return ports;
-  }
-
+  const isWrapUp = ports.isWrapUp ?? (() => false);
+  const pieceBudget = buildPieceBudget({ budget: ports.models.value.budget, isWrapUp });
   const reserveExams = openExamQueue({ budget: pieceBudget, signal: ports.signal });
 
   return { ...ports, reserveExams };

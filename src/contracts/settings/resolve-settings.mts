@@ -129,21 +129,16 @@ export function resolveSettings({ config, overrides }: ResolveSettingsInput): Re
 
   const budgetUsd = resolveBudget({ config, overrides });
   const fixed = buildWireFixed({ config });
+  const timeLimit = Option.fromUndefinedOr(overrides.timeLimitSeconds);
 
-  if (config.exempt.length > 0) {
-    return Result.succeed({
-      budget_usd: budgetUsd,
-      exempt: config.exempt,
-      fixed,
-      models,
-      private: overrides.isPrivate,
-    });
-  }
-
-  return Result.succeed({
+  const base: Settings = {
     budget_usd: budgetUsd,
     fixed,
     models,
     private: overrides.isPrivate,
-  });
+    ...(config.exempt.length > 0 && { exempt: config.exempt }),
+    ...(Option.isSome(timeLimit) && { time_limit_seconds: timeLimit.value }),
+  };
+
+  return Result.succeed(base);
 }

@@ -1,6 +1,6 @@
 /** Sorts the cases of an exam into those the gate counts and those it rejects, and finds a stale case. */
 
-import { Option } from 'effect';
+import { Effect, Option } from 'effect';
 import { buildBlindCase, type Case } from '../protocol/index.mts';
 import { SUITE_FAILED_WHY, UNCHANGED_CASE_WHY } from './constants.mts';
 import type { CaseStatus, InspectCase, RejectedCase, RunSuite, Screened } from './types.mts';
@@ -58,20 +58,22 @@ async function readRejection(input: IsUnchangedCaseInput): Promise<Option.Option
   return Option.some(`${SUITE_FAILED_WHY}: ${suite.output}`);
 }
 
+/** At most this many exam cases are inspected and suite-validated concurrently per clause. */
+const CASE_CONCURRENCY = 4;
+
 async function readVerdicts({ cases, inspectCase, root, runSuite: suite }: ReadVerdictsInput): Promise<readonly Verdict[]> {
   const runSuite = Option.fromUndefinedOr(suite);
-  const verdicts: Verdict[] = [];
 
-  for (const exam of cases) {
-    // oxlint-disable-next-line no-await-in-loop -- Cases are inspected one at a time, so the sandbox runs one project copy at a time.
+  async function inspectOne(exam: Case): Promise<Verdict> {
     const status = await inspectCase({ case: exam });
-    // oxlint-disable-next-line no-await-in-loop -- Cases are inspected one at a time, so the sandbox runs one project copy at a time.
     const rejection = await readRejection({ case: exam, root, runSuite, status });
 
-    verdicts.push({ case: exam, rejection, status });
+    return { case: exam, rejection, status };
   }
 
-  return verdicts;
+  const inspecting = Effect.forEach(cases, (exam) => Effect.promise(async () => await inspectOne(exam)), { concurrency: CASE_CONCURRENCY });
+
+  return await Effect.runPromise(inspecting);
 }
 
 /**

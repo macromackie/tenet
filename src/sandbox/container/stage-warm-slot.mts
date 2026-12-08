@@ -42,7 +42,8 @@ type PrepareWarmSlotInput = Readonly<{ filesList: Option.Option<string>; mount: 
 export async function prepareWarmSlot({ filesList, mount, slot }: PrepareWarmSlotInput): Promise<Option.Option<string>> {
   await grantPathToUser({ path: mount.root, user: slot.user });
 
-  const entries = await readdir(mount.root);
+  const allEntries = await readdir(mount.root);
+  const entries = allEntries.filter((name) => !slot.pinnedDirs.has(name));
 
   const moving = Effect.forEach(entries, (name) => Effect.promise(async () => await moveEntry({ destinationDir: slot.projectDir, name, sourceDir: mount.root })), {
     concurrency: HOST_FS_CONCURRENCY,

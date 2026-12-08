@@ -47,29 +47,36 @@ function leaveReported({ received, selected }: LeaveReportedInput): readonly Sel
   });
 }
 
-/** The contracts are read one after another. */
-const CONTRACT_CONCURRENCY = 1;
+/** At most this many contracts have their standings checked concurrently before emitting stale events in order. */
+const CONTRACT_CONCURRENCY = 4;
+
+type SplitResult = Readonly<{ events: readonly Event[]; kept: Selected }>;
 
 /**
  * Emits `receipt_stale` for each selected clause whose entry is still not current, as the engine reports it, because
  * an exam cut short left its old entry. Returns the selection without those clauses, which no check of theirs decides.
  */
 async function reportStale({ ports, selected }: ReportStaleInput): Promise<readonly Selected[]> {
-  async function splitContract({ contract, ids }: SplitContractInput): Promise<Selected> {
+  async function splitContract({ contract, ids }: SplitContractInput): Promise<SplitResult> {
     const standings = await listStandings({ contract, root: ports.root });
     const stale = standings.filter(({ clause, standing }) => standing === 'receipt_stale' && ids.includes(clause.id)).map(({ clause }) => clause);
     const verdicts = stale.map((clause) => buildVerdict({ by: 'none', clause, reason: 'receipt_stale', state: 'unverified' }));
+    const events = listClauseEvents({ clauses: stale, contract, verdicts });
+    const kept = { contract, ids: ids.filter((id) => !stale.some((clause) => clause.id === id)) };
 
-    for (const event of listClauseEvents({ clauses: stale, contract, verdicts })) {
-      ports.emit(event);
-    }
-
-    return { contract, ids: ids.filter((id) => !stale.some((clause) => clause.id === id)) };
+    return { events, kept };
   }
 
   const splitting = Effect.forEach(selected, (item) => Effect.promise(async () => await splitContract(item)), { concurrency: CONTRACT_CONCURRENCY });
+  const split = await Effect.runPromise(splitting);
 
-  return await Effect.runPromise(splitting);
+  for (const item of split) {
+    for (const event of item.events) {
+      ports.emit(event);
+    }
+  }
+
+  return split.map(({ kept }) => kept);
 }
 
 /**

@@ -3,14 +3,14 @@ import { performance } from 'node:perf_hooks';
 import { Effect, Option, Result } from 'effect';
 import { hasHitLimit, makeCgroup, removeCgroup } from './cgroup/index.mts';
 import { classifyEnding } from './classify-ending.mts';
-import { runWithWarmPool, type WarmContainerPool } from './container/index.mts';
+import { type PinnedDeps, runWithWarmPool, type WarmContainerPool } from './container/index.mts';
 import { failSpawn } from './fail-spawn.mts';
 import { MAX_PROCESSES, type ResolvedLimits, resolveLimits } from './limits.mts';
 import { prepareCommand, type PrepareCommandInput } from './prepare-command.mts';
 import { type OutputTail, type ProcessOutcome, readOutputTail, runProcess, type SandboxCommand } from './process/index.mts';
 
 /** Re-exported so `run-with-view.mts` stays within its dependency budget. */
-export type { WarmContainerPool } from './container/index.mts';
+export { listPinnedDeps, type PinnedDeps, type WarmContainerPool } from './container/index.mts';
 
 type IsolatedResult = ReturnType<typeof classifyEnding>;
 type TrackerPort = Parameters<WarmContainerPool['acquire']>[0]['tracker'];
@@ -24,6 +24,7 @@ type OpenCgroupInput = Omit<PrepareCommandInput, 'cgroup' | 'limits'> &
   Readonly<{
     onStart: (halt: () => Promise<void>) => void;
     onStop: (stop: readonly string[]) => Promise<void>;
+    pinnedDeps?: PinnedDeps;
     pool?: WarmContainerPool;
     signal: AbortSignal;
     tracker?: TrackerPort;
@@ -84,7 +85,7 @@ async function executePrepared({ cgroup, limits, onStart, onStop, prepared, sign
 }
 
 /** Run the command, using a warm container slot when applicable, and classify how it ended. */
-async function runInGroup({ cgroup, input, onStart, onStop, pool, settings, signal, tracker, view }: RunInGroupInput): Promise<IsolatedResult> {
+async function runInGroup({ cgroup, input, onStart, onStop, pinnedDeps, pool, settings, signal, tracker, view }: RunInGroupInput): Promise<IsolatedResult> {
   const started = performance.now();
   const limits = resolveLimits({ limits: input.limits ?? {} });
 
@@ -94,7 +95,7 @@ async function runInGroup({ cgroup, input, onStart, onStop, pool, settings, sign
 
   const warmPool = Option.fromUndefinedOr(pool);
   const viewTracker = Option.fromUndefinedOr(tracker);
-  const warm = await runWithWarmPool({ execute, input, limits, pool: warmPool, settings, signal, tracker: viewTracker, view });
+  const warm = await runWithWarmPool({ execute, input, limits, pool: warmPool, settings, signal, tracker: viewTracker, view, ...(pinnedDeps !== undefined && { pinnedDeps }) });
 
   if (Option.isSome(warm)) {
     return warm.value;

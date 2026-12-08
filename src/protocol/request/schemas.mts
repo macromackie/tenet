@@ -23,6 +23,7 @@ export const Settings = Schema.Struct({
   fixed: allowOmitted(Fixed),
   models: Models,
   private: Schema.Boolean,
+  time_limit_seconds: allowOmitted(Schema.Finite),
 });
 
 /** The settings of one job. */

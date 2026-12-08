@@ -4,6 +4,7 @@ import { type Examined, runScriptExam, type ScriptExam } from '../../gate/index.
 import type { CheckEntry, Event, ProposedCheck } from '../../protocol/index.mts';
 import { removeUnneededChecks } from './remove-unneeded-checks.mts';
 import { type Sharpened, requestChecks } from './request-checks.mts';
+import { runTraced } from '../trace/index.mts';
 import type { ClauseWork, ScreenedClause } from './types.mts';
 
 /** How many more times the keeper may sharpen scripts on the gate's feedback after a failed script exam. */
@@ -20,16 +21,24 @@ type RunScriptGateInput = {
 async function runScriptGate({ checks, screened, work }: RunScriptGateInput): Promise<ScriptExam> {
   const { clause, contract, gate, ports } = work;
 
-  return await runScriptExam({
-    casesHash: screened.casesHash,
-    checks,
-    clause: clause.id,
-    contract,
-    models: ports.settings.models,
-    root: ports.root,
-    runChecks: gate.runChecks,
-    screened: screened.screened,
-    sentence: screened.sentence,
+  async function runScripts(): Promise<ScriptExam> {
+    return await runScriptExam({
+      casesHash: screened.casesHash,
+      checks,
+      clause: clause.id,
+      contract,
+      models: ports.settings.models,
+      root: ports.root,
+      runChecks: gate.runChecks,
+      screened: screened.screened,
+      sentence: screened.sentence,
+    });
+  }
+
+  return await runTraced({
+    attributes: { checks: checks.length, clause: clause.id, contract: contract.name },
+    name: 'exam_script',
+    run: runScripts,
   });
 }
 

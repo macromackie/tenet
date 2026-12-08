@@ -100,6 +100,8 @@ export type Ports = {
   readonly capture: Capture;
   /** Sends one event to the CLI. */
   readonly emit: Emit;
+  /** True once a `--time-limit` job enters its wrap-up window and should finish in-flight work instead of starting new work. */
+  readonly isWrapUp?: () => boolean;
   /** The lead's tools. */
   readonly lead: LeadTools;
   /** How many contracts are worked on at once. */

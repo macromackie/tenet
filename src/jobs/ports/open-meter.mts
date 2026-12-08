@@ -1,6 +1,7 @@
 /** Counting the model cost of one piece of work while other work runs at the same time. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AgentInput, AgentOutcome, RunAgent } from '../../protocol/index.mts';
+import { runTraced } from '../trace/index.mts';
 import type { Measured, MeasureInput, Meter } from './types.mts';
 
 /** The running cost of one measured piece of work. */
@@ -41,7 +42,16 @@ export function openMeter(): OpenedMeter {
 
   function wrapAgent(runAgent: RunAgent): RunAgent {
     return async function runMetered(input: AgentInput): Promise<AgentOutcome> {
-      const outcome = await runAgent(input);
+      async function callAgent(): Promise<AgentOutcome> {
+        return await runAgent(input);
+      }
+
+      const outcome = await runTraced({
+        attributes: { model: input.model, role: input.role },
+        name: 'model',
+        run: callAgent,
+      });
+
       const tally = tallies.getStore();
 
       tally?.addCost(outcome.costUsd);

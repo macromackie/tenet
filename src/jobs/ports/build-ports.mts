@@ -6,6 +6,7 @@ import { Option } from 'effect';
 import { createLimiter } from '../../agent/index.mts';
 import type { Emit, Request, RunIsolated } from '../../protocol/index.mts';
 import { createRunIsolated, createWarmContainerPool, type ViewKind } from '../../sandbox/index.mts';
+import { runTraced } from '../trace/index.mts';
 import { composePorts } from './compose-ports.mts';
 import { openEventRoute } from './open-event-route.mts';
 import { openMeter } from './open-meter.mts';
@@ -66,7 +67,15 @@ function openSandbox({ request, signal, view }: OpenSandboxInput): OpenedSandbox
 
   const runIsolated: RunIsolated = async (runInput) => {
     async function runTask(): ReturnType<RunIsolated> {
-      return await rawRunIsolated(runInput);
+      async function runCommand(): ReturnType<RunIsolated> {
+        return await rawRunIsolated(runInput);
+      }
+
+      return await runTraced({
+        attributes: { command: runInput.argv[0] ?? '' },
+        name: 'sandbox',
+        run: runCommand,
+      });
     }
 
     return await limiter.run({ runTask });

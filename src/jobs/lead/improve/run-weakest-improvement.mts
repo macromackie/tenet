@@ -88,7 +88,9 @@ async function runRounds({ home, lead, models, ports, request, sorted }: RunRoun
   const steps = buildImproveSteps({ context: { files, home, lead, order: sorted.order, ports, state }, pieceCount: pieces.length });
 
   function hasBudget(): boolean {
-    return !models.budget.isSpent();
+    const isWrapUp = ports.isWrapUp?.() ?? false;
+
+    return !models.budget.isSpent() && !isWrapUp;
   }
 
   const funnel = new FunnelReport({ emit: ports.emit, signal: ports.signal });

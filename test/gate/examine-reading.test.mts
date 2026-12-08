@@ -8,6 +8,7 @@ import {
   buildFakeRead,
   buildReadingScript,
   buildStandardCases,
+  buildTimedRead,
   CATCHES_BUG,
   CLAUSE,
   FALSE_ALARM,
@@ -47,16 +48,26 @@ async function runBugReading({ bugAnswers }: RunBugReadingInput): Promise<Readon
   return { examined, treeCount: trees.length };
 }
 
-/** Clause: a-script-or-a-reading-is-examined-three-times-on-every-case-and. */
-async function checkWaveringReadingFails(): Promise<void> {
-  const { examined } = await runBugReading({ bugAnswers: ['violated', 'holds', 'violated'] });
+type AssertFailedBugInput = Readonly<{
+  bugGot: readonly string[];
+  examined: Awaited<ReturnType<typeof runExamScenario>>['examined'];
+}>;
+
+function assertFailedBugResults({ bugGot, examined }: AssertFailedBugInput): void {
   const { results } = readExam({ examined });
 
   assert.equal(examined.entry.settled_by, 'none');
   assert.deepEqual(results, [
     { by: 'reading', case: 'as-is', expected: 'holds', got: ['holds', 'holds', 'holds'] },
-    { by: 'reading', case: 'ceil-instead-of-floor', expected: 'violated', got: ['violated', 'holds', 'violated'] },
+    { by: 'reading', case: 'ceil-instead-of-floor', expected: 'violated', got: bugGot },
   ]);
+}
+
+/** Clause: a-script-or-a-reading-is-examined-three-times-on-every-case-and. */
+async function checkWaveringReadingFails(): Promise<void> {
+  const { examined } = await runBugReading({ bugAnswers: ['violated', 'holds', 'violated'] });
+
+  assertFailedBugResults({ bugGot: ['violated', 'holds', 'violated'], examined });
   assert.deepEqual(examined.feedback, [{ case: 'ceil-instead-of-floor', clause: CLAUSE, got: ['violated', 'holds', 'violated'], kind: 'bug' }]);
 }
 
@@ -66,23 +77,20 @@ async function checkReadingAskedThreeTimesPerCase(): Promise<void> {
   const { read, trees } = buildFakeRead({ answers });
   const { examined } = await runExamScenario({ overrides: { read }, rows: [] });
   const names = trees.map((tree) => readCaseName({ tree }));
-  const asked = ['as-is', 'ceil-instead-of-floor', 'trunc-for-floor'].flatMap((name) => [name, name, name]);
+  const counts = ['as-is', 'ceil-instead-of-floor', 'trunc-for-floor'].map((name) => names.filter((seen) => seen === name).length);
 
   assert.equal(examined.entry.settled_by, 'reading');
-  assert.deepEqual(names, asked);
+  assert.deepEqual(counts, [3, 3, 3]);
 }
 
-/** Round-1 fail-fast skips confirmation repeats and later cases when a case fails round 1. */
-async function checkRoundOneFailureSkipsRepeats(): Promise<void> {
-  const { examined, treeCount } = await runBugReading({ bugAnswers: ['holds', 'violated', 'violated'] });
-  const { results } = readExam({ examined });
+/** A wrong answer cancels later slow sibling repeats of the same case immediately. */
+async function checkWrongAnswerCancelsLaterReadings(): Promise<void> {
+  const answers = buildReadingScript({ changes: { 'ceil-instead-of-floor': ['holds', 'violated', 'violated'] } });
+  const delays = new Map([['as-is', [0, 0, 0]], ['ceil-instead-of-floor', [1, 5_000, 5_000]], ['trunc-for-floor', [0, 0, 0]]] as const);
+  const { read } = buildTimedRead({ answers, delays });
+  const { examined } = await runExamScenario({ overrides: { read }, rows: [] });
 
-  assert.equal(examined.entry.settled_by, 'none');
-  assert.equal(treeCount, 4);
-  assert.deepEqual(results, [
-    { by: 'reading', case: 'as-is', expected: 'holds', got: ['holds', 'holds', 'holds'] },
-    { by: 'reading', case: 'ceil-instead-of-floor', expected: 'violated', got: ['holds'] },
-  ]);
+  assertFailedBugResults({ bugGot: ['holds', 'unverified', 'unverified'], examined });
 }
 
 /** Clause: a-clause-is-settled-by-script-only-when-its-listed-checks-alone (the listed checks run first). */
@@ -107,6 +115,6 @@ void describe('gate reading exam', () => {
   void it('drops a false alarm, names the case it failed, then settles the clause by reading', async () => await checkFalseAlarmDroppedThenReadingSettles());
   void it('fails a reading that wavers once in three on one case and stops at that case', async () => await checkWaveringReadingFails());
   void it('asks the reading three times on every case across screening and confirmation rounds', async () => await checkReadingAskedThreeTimesPerCase());
-  void it('fails fast after round 1 and skips confirmation repeats when a case fails round 1', async () => await checkRoundOneFailureSkipsRepeats());
+  void it('cancels later repeats and cases when a case gets a wrong answer', async () => await checkWrongAnswerCancelsLaterReadings());
   void it('answers violated from a failing listed check without asking the reading', async () => await checkListedChecksAnswerFirst());
 });

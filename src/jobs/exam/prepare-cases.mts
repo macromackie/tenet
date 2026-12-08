@@ -6,6 +6,7 @@ import { readContractPath } from '../../cases/index.mts';
 import { type AgentFailure, type CasesFile, type Event, isPackOwned, type Reason } from '../../protocol/index.mts';
 import { buildCutEvent } from './build-cut-event.mts';
 import { readCasesFile } from './read-cases-file.mts';
+import { runTraced } from '../trace/index.mts';
 import type { ClauseWork } from './types.mts';
 
 /** Input of `prepareCases`. */
@@ -32,8 +33,8 @@ const PACK_MISSING = { cut: Option.none(), why: 'the pack ships no current cases
 /** The cut of cases the examiner did not write because the budget was spent. */
 const BUDGET_CUT = Option.some<Reason>('budget');
 
-/** Cases are inspected one after another. */
-const INSPECT_CONCURRENCY = 1;
+/** At most this many existing cases are inspected concurrently for staleness. */
+const INSPECT_CONCURRENCY = 4;
 
 /** Input of `hasStaleCase`. */
 type HasStaleCaseInput = { readonly cases: CasesFile; readonly work: ClauseWork };
@@ -162,7 +163,15 @@ function reportMissing({ missing, work }: ReportMissingInput): Unprepared {
  * reason `budget`. Any other clause with no cases gets a `progress` event saying why it cannot be examined.
  */
 export async function prepareCases({ work }: PrepareCasesInput): Promise<Result.Result<Prepared, Unprepared>> {
-  const found = await findCases({ work });
+  async function runCases(): Promise<Result.Result<Prepared, Missing>> {
+    return await findCases({ work });
+  }
+
+  const found = await runTraced({
+    attributes: { clause: work.clause.id, contract: work.contract.name },
+    name: 'cases',
+    run: runCases,
+  });
 
   return Result.mapError(found, (missing) => reportMissing({ missing, work }));
 }

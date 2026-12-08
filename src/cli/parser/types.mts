@@ -7,6 +7,7 @@ export type Flags = Readonly<{
   budgetUsd: Option.Option<number>;
   includeAll: boolean;
   isPrivate: boolean;
+  timeLimitSeconds: Option.Option<number>;
   useJson: boolean;
 }>;
 

@@ -1,9 +1,12 @@
 /** The frame every model-capable job runs in: the sandbox test, the ports, the cancel and the cleanup. */
-import { Effect, Option, Result } from 'effect';
+import { env } from 'node:process';
+import { Duration, Effect, Option, Result } from 'effect';
 import { settle } from '../../cases/index.mts';
 import type { Emit, JobError, Request } from '../../protocol/index.mts';
-import { assertSandboxAvailable } from '../../sandbox/index.mts';
+import { assertSandboxAvailable, type ViewKind } from '../../sandbox/index.mts';
+import { createTraceCollector, type TraceCollector, writeTraceFile } from '../trace/index.mts';
 import { type OpenedPorts, openPorts } from './build-ports.mts';
+import { createTimeBudget } from './create-time-budget.mts';
 import type { Ports } from './types.mts';
 
 /** Input of the work a job does once its ports are open. */
@@ -41,21 +44,116 @@ function waitForAbort({ signal }: WaitForAbortInput): Effect.Effect<Option.Optio
   });
 }
 
-/** Input of `runUntilAbort`. */
-type RunUntilAbortInput = Pick<OpenJobInput, 'runWork' | 'signal'> & { readonly opened: OpenedPorts };
+type RunUntilAbortInput = Pick<OpenJobInput, 'emit' | 'runWork' | 'signal'> & {
+  readonly hardController: AbortController;
+  readonly hardLimitMs: Option.Option<number>;
+  readonly opened: OpenedPorts;
+  readonly trace: TraceCollector;
+};
+
+type WaitForHardLimitInput = Readonly<{ hardController: AbortController; hardLimitMs: Option.Option<number> }>;
+
+function waitForHardLimit({ hardController, hardLimitMs }: WaitForHardLimitInput): Effect.Effect<Option.Option<JobError>> {
+  if (Option.isNone(hardLimitMs)) {
+    return Effect.never;
+  }
+
+  const delay = Duration.millis(hardLimitMs.value);
+  const sleep = Effect.sleep(delay);
+  const none = Option.none<JobError>();
+
+  const abortOnLimit = Effect.sync(() => {
+    hardController.abort();
+  });
+
+  const timed = Effect.andThen(sleep, abortOnLimit);
+
+  return Effect.as(timed, none);
+}
+
+type FlushTraceInput = Readonly<{ emit: Emit; trace: TraceCollector }>;
+
+type SaveTraceInput = Readonly<{ path: string; trace: TraceCollector }>;
+
+async function saveTraceToDisk({ path, trace }: SaveTraceInput): Promise<void> {
+  const spans = trace.readSpans();
+
+  async function saveTrace(): Promise<void> {
+    await writeTraceFile({ path, spans });
+  }
+
+  await settle({ run: saveTrace });
+}
+
+async function flushTrace({ emit, trace }: FlushTraceInput): Promise<void> {
+  const stages = trace.summarizeStages();
+
+  if (stages.length > 0) {
+    emit({ event: 'timing', stages });
+  }
+
+  const tracePath = env['TENET_TRACE'];
+
+  if (tracePath !== undefined && tracePath.length > 0) {
+    await saveTraceToDisk({ path: tracePath, trace });
+  }
+}
 
 /**
  * Runs the work until it ends or the job is cancelled, and closes the ports in either case. Work that fails ends the
  * race too, so its failure ends the job instead of leaving it waiting for a cancel that never comes.
  */
-async function runUntilAbort({ opened, runWork, signal }: RunUntilAbortInput): Promise<Option.Option<JobError>> {
-  const working = Effect.promise(async () => await runWork({ ports: opened.ports }));
-  const closing = Effect.promise(async () => await opened.close());
+async function runUntilAbort({ emit, hardController, hardLimitMs, opened, runWork, signal, trace }: RunUntilAbortInput): Promise<Option.Option<JobError>> {
+  async function executeWork(): Promise<Option.Option<JobError>> {
+    return await runWork({ ports: opened.ports });
+  }
+
+  const working = Effect.promise(async () => await trace.run({ run: executeWork }));
+
+  const closing = Effect.promise(async () => {
+    await flushTrace({ emit, trace });
+    await opened.close();
+  });
+
   const aborted = waitForAbort({ signal });
-  const raced = Effect.raceFirst(working, aborted);
+  const timedOut = waitForHardLimit({ hardController, hardLimitMs });
+  const stopped = Effect.raceFirst(aborted, timedOut);
+  const raced = Effect.raceFirst(working, stopped);
   const closed = Effect.ensuring(raced, closing);
 
   return await Effect.runPromise(closed);
+}
+
+type FinishJobInput = Readonly<{ error: Option.Option<JobError>; spent: { readonly costUsd: number; readonly requests: number } }>;
+
+function finishJob({ error, spent }: FinishJobInput): JobEnding {
+  if (Option.isNone(error)) {
+    return spent;
+  }
+
+  return { ...spent, error: error.value };
+}
+
+type ReadHardLimitInput = Readonly<{ request: Request }>;
+
+function readHardLimit({ request }: ReadHardLimitInput): Option.Option<number> {
+  const timeLimitSeconds = Option.fromUndefinedOr(request.settings.time_limit_seconds);
+
+  return createTimeBudget({ timeLimitSeconds }).readHardLimitMs();
+}
+
+type RunTrackedJobInput = Pick<OpenJobInput, 'emit' | 'request' | 'runWork' | 'signal'> & Readonly<{ view: ViewKind }>;
+
+async function runTrackedJob({ emit, request, runWork, signal, view }: RunTrackedJobInput): Promise<JobEnding> {
+  const trace = createTraceCollector();
+  const hardController = new AbortController();
+  const jobSignal = AbortSignal.any([signal, hardController.signal]);
+  const hardLimitMs = readHardLimit({ request });
+  const opened = await openPorts({ emit, request, signal: jobSignal, view });
+  const error = await runUntilAbort({ emit, hardController, hardLimitMs, opened, runWork, signal, trace });
+  const spent = opened.readSpend();
+
+  return finishJob({ error, spent });
 }
 
 /**
@@ -70,13 +168,5 @@ export async function openJob({ emit, request, runWork, signal }: OpenJobInput):
     return { costUsd: 0, error: { code: 'sandbox_unavailable', message: preflight.failure.message }, requests: 0 };
   }
 
-  const opened = await openPorts({ emit, request, signal, view: preflight.success.view });
-  const error = await runUntilAbort({ opened, runWork, signal });
-  const spent = opened.readSpend();
-
-  if (Option.isNone(error)) {
-    return spent;
-  }
-
-  return { ...spent, error: error.value };
+  return await runTrackedJob({ emit, request, runWork, signal, view: preflight.success.view });
 }

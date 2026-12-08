@@ -246,6 +246,12 @@
       "usage": "--budget <dollars>"
     },
     {
+      "help": "Stop starting new work after this many seconds and finish what is in flight.",
+      "kind": "seconds",
+      "name": "time-limit",
+      "usage": "--time-limit <seconds>"
+    },
+    {
       "help": "Keep every Tenet file under the state directory and leave the tree untouched.",
       "kind": "switch",
       "name": "private",

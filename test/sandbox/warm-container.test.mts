@@ -14,6 +14,8 @@ const CANDIDATE_IMAGES = ['alpine:3.20', 'ubuntu:22.04'] as const;
 const SHORT_WALL_MS = 2_000;
 const FIRST_SCRIPT = 'cat /etc/hostname; echo dirty > a.txt; echo tmpdirty > /tmp/leak; cat "$TENET_FILES"; (echo x > "$TENET_FILES" && echo WRITABLE || echo READONLY) 2>/dev/null';
 const SECOND_SCRIPT = 'cat /etc/hostname; cat a.txt; test ! -e /tmp/leak && echo CLEAN_TMP; cat "$TENET_FILES"';
+const PINNED_FIRST_SCRIPT = 'cat node_modules/pkg/index.js; (echo bad > node_modules/pkg/index.js && echo WRITABLE || echo RO_NM) 2>/dev/null; echo cached > node_modules/.cache/item';
+const PINNED_SECOND_SCRIPT = 'cat node_modules/pkg/index.js; test ! -e node_modules/.cache/item && echo CLEAN_CACHE';
 
 async function readAvailableImage(context: TestContext): Promise<Option.Option<string>> {
   for (const image of CANDIDATE_IMAGES) {
@@ -87,35 +89,58 @@ function assertWarmPairOutcome({ after, during, first, hostText, second }: WarmP
   assert.deepEqual({ after, duringCount: during.length, hostText }, { after: [], duringCount: 1, hostText: 'original\n' });
 }
 
-async function checkWarmContainerReusesSlotAndIsolates(context: TestContext): Promise<void> {
+type WithImageInput = Readonly<{ context: TestContext; run: (image: string) => Promise<void> }>;
+
+async function runWithAvailableImage({ context, run }: WithImageInput): Promise<void> {
   const image = await readAvailableImage(context);
 
-  if (Option.isNone(image)) {
-    return;
+  if (Option.isSome(image)) {
+    await run(image.value);
+  }
+}
+
+async function checkWarmContainerReusesSlotAndIsolates(context: TestContext): Promise<void> {
+  async function run(image: string): Promise<void> {
+    const outcome = await runWarmPair({ context, image });
+
+    assertWarmPairOutcome(outcome);
   }
 
-  const outcome = await runWarmPair({ context, image: image.value });
-
-  assertWarmPairOutcome(outcome);
+  await runWithAvailableImage({ context, run });
 }
 
 async function checkWarmContainerTimeoutDestroysSlot(context: TestContext): Promise<void> {
-  const image = await readAvailableImage(context);
+  async function run(image: string): Promise<void> {
+    const { runIsolated } = openWarmRunner({ context, image });
+    const root = await makeProject({ context, files: {} });
+    const realRoot = await realpath(root);
+    const timedOut = await runIsolated({ argv: ['sleep', '600'], cwd: '', limits: { wallMs: SHORT_WALL_MS }, root });
+    const left = await listContainersAt(realRoot);
 
-  if (Option.isNone(image)) {
-    return;
+    assert.deepEqual({ ended: timedOut.ended, left }, { ended: 'timeout', left: [] });
   }
 
-  const { runIsolated } = openWarmRunner({ context, image: image.value });
-  const root = await makeProject({ context, files: {} });
-  const realRoot = await realpath(root);
-  const timedOut = await runIsolated({ argv: ['sleep', '600'], cwd: '', limits: { wallMs: SHORT_WALL_MS }, root });
-  const left = await listContainersAt(realRoot);
+  await runWithAvailableImage({ context, run });
+}
 
-  assert.deepEqual({ ended: timedOut.ended, left }, { ended: 'timeout', left: [] });
+async function checkWarmContainerPinnedDeps(context: TestContext): Promise<void> {
+  async function run(image: string): Promise<void> {
+    const { runIsolated } = openWarmRunner({ context, image });
+    const files = { 'node_modules/.cache/keep': '', 'node_modules/pkg/index.js': 'dep\n' };
+    const root = await makeProject({ context, files });
+    const first = await runIsolated({ argv: ['/bin/sh', '-c', PINNED_FIRST_SCRIPT], cwd: '', root });
+    const second = await runIsolated({ argv: ['/bin/sh', '-c', PINNED_SECOND_SCRIPT], cwd: '', root });
+
+    assert.deepEqual([first.exit, second.exit], [0, 0]);
+    assert.match(first.output, /dep\nRO_NM\n$/v);
+    assert.match(second.output, /dep\nCLEAN_CACHE\n$/v);
+  }
+
+  await runWithAvailableImage({ context, run });
 }
 
 void describe('warm container pool', () => {
   void it('reuses one warm container across runs while discarding project and /tmp writes and updating TENET_FILES', async (context) => await checkWarmContainerReusesSlotAndIsolates(context));
+  void it('pins read-only node_modules with an isolated writable cache reset between runs', async (context) => await checkWarmContainerPinnedDeps(context));
   void it('destroys a warm container immediately when a run times out', async (context) => await checkWarmContainerTimeoutDestroysSlot(context));
 });

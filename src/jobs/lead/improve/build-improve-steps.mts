@@ -1,30 +1,23 @@
 /** The six step ports of an `improve` round, on the job's keepers, examiner, lead and gate. */
 import { Option, Result } from 'effect';
-import { createLimiter } from '../../../agent/index.mts';
-import {
-  composeContract,
-  type FindCandidatesInput,
-  type FixReport,
-  type FoundCandidate,
-  type GradeClausesInput,
-  type ImproveSteps,
-  judgeCandidate,
-  type JudgeCandidateInput,
-  type JudgeStepOutcome,
-  type KindPiece,
-  type LoopPiece,
-  type PatchBugsInput,
-  settleVerdict,
-  type UpdateClausesInput,
-  type WriteContractInput,
+import type {
+  FindCandidatesInput,
+  FoundCandidate,
+  GradeClausesInput,
+  ImproveSteps,
+  JudgeCandidateInput,
+  JudgeStepOutcome,
+  UpdateClausesInput,
+  WriteContractInput,
 } from '../../../lead/index.mts';
-import type { Contract, DraftClause, RunIsolated, Settings, SuiteReport } from '../../../protocol/index.mts';
+import type { Contract, RunIsolated, Settings, SuiteReport } from '../../../protocol/index.mts';
 import { runSuite } from '../../../runner/index.mts';
-import { repairTargets } from '../repair-targets.mts';
+import { buildPatchBugs } from './build-patch-bugs.mts';
 import { findLoopCandidates } from './find-loop-candidates.mts';
+import { judgeLoopCandidate } from './judge-loop-candidate.mts';
 import type { LoopContext } from './loop-context.mts';
-import { updateLoopContract } from './update-loop-contract.mts';
 import { writeLoopChecks } from './write-loop-checks.mts';
+import { writeLoopContract } from './write-loop-contract.mts';
 
 /** Input of `openTodaySuite`. */
 type OpenTodaySuiteInput = { readonly root: string; readonly runIsolated: RunIsolated; readonly settings: Settings };
@@ -56,82 +49,8 @@ function openTodaySuite({ root, runIsolated, settings }: OpenTodaySuiteInput): (
   };
 }
 
-/** Input of `composeSurveyed`. */
-type ComposeSurveyedInput = { readonly context: LoopContext; readonly surveyed: KindPiece };
-
-/** Drafts the contract of a surveyed piece with the run's contracts in view, and appoints its keeper. */
-async function composeSurveyed({ context, surveyed }: ComposeSurveyedInput): Promise<Result.Result<Contract, string>> {
-  const { files, home, lead, state } = context;
-  const required = Option.none<DraftClause>();
-  const piece = { files: surveyed.files, imports: surveyed.imports, kind: Option.some(surveyed.kind), path: surveyed.path };
-  const contracts = state.listContracts();
-  const outcome = await composeContract({ ...lead, contracts, drafted: [], files, home, piece, required });
-
-  if ('failed' in outcome) {
-    return Result.fail(outcome.failed.message);
-  }
-
-  state.saveContract(outcome.composed.contract);
-
-  return Result.succeed(outcome.composed.contract);
-}
-
-/** Input of `writeLoopContract`. */
-type WriteLoopContractInput = { readonly context: LoopContext; readonly piece: LoopPiece };
-
-/** Keeps and maintains an existing contract, or drafts one for a surveyed piece with no contract. */
-async function writeLoopContract({ context, piece }: WriteLoopContractInput): Promise<Result.Result<Contract, string>> {
-  if (Option.isSome(piece.contract)) {
-    const kept = context.state.readContract(piece.contract.value);
-    const maintained = await updateLoopContract({ context, contract: kept });
-
-    return Result.succeed(maintained);
-  }
-
-  const surveyed = context.order.find((one) => one.path === piece.path);
-
-  if (surveyed === undefined) {
-    const message = `the survey sorted no piece at ${JSON.stringify(piece.path)}`;
-
-    return Result.fail(message);
-  }
-
-  return await composeSurveyed({ context, surveyed });
-}
-
-/** Input of `judgeLoopCandidate`. */
-type JudgeLoopCandidateInput = { readonly candidate: FoundCandidate; readonly context: LoopContext };
-
-/** Asks the examiner as the second reader about the candidate and settles its verdict. */
-async function judgeLoopCandidate({ candidate, context }: JudgeLoopCandidateInput): Promise<Result.Result<JudgeStepOutcome, string>> {
-  const { lead, ports, state } = context;
-  const suite = await context.readSuite();
-  const judgment = await judgeCandidate({ candidate, judge: state.models.examiner.judge, suite });
-  const settled = await settleVerdict({ candidate, emit: ports.emit, judgment, model: lead.model, read: ports.lead.read, runAgent: lead.runAgent });
-
-  return Result.succeed({ shouldFix: settled.shouldFix });
-}
-
 /** Input of `buildImproveSteps`. The fixed suite's reader is opened here. */
 type BuildImproveStepsInput = { readonly context: Omit<LoopContext, 'readSuite'>; readonly pieceCount: number };
-
-type BuildPatchBugsInput = { readonly context: LoopContext };
-
-/** Serializes working-tree patch application across parallel piece rounds. */
-function buildPatchBugs({ context }: BuildPatchBugsInput): ImproveSteps['patchBugs'] {
-  const fixLane = createLimiter({ maxJobs: 1 });
-
-  return async function patchBugs({ targets }: PatchBugsInput): Promise<Result.Result<FixReport, string>> {
-    async function runPatch(): Promise<Result.Result<FixReport, string>> {
-      const contracts = context.state.listContracts();
-      const report = await repairTargets({ contracts, models: context.state.models, ports: context.ports, targets });
-
-      return Result.succeed(report);
-    }
-
-    return await fixLane.run({ runTask: runPatch });
-  };
-}
 
 /**
  * Builds the six step ports of an `improve` round: draft/maintain, sharpen/examine, grade, find, judge, and fix.

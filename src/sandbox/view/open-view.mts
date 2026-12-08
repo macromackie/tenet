@@ -18,8 +18,15 @@ const LINK_CONCURRENCY = 8;
 type LinkWhiteoutInput = Readonly<{ target: string; template: string }>;
 type MakeWhiteoutsInput = Readonly<{ directory: string; paths: readonly string[]; upper: string }>;
 type PrepareOverlayInput = Readonly<{ layers: ViewLayers }>;
-type MountLayersInput = Readonly<{ kind: ViewKind; layers: ViewLayers }>;
-type OpenViewInput = Readonly<{ input: IsolatedInput; kind: ViewKind; stateDirectory: string; tracker: ViewTracker }>;
+type MountLayersInput = Readonly<{ kind: ViewKind; layers: ViewLayers; skippedDirectories?: ReadonlySet<string> }>;
+
+type OpenViewInput = Readonly<{
+  input: IsolatedInput;
+  kind: ViewKind;
+  skippedDirectories?: ReadonlySet<string>;
+  stateDirectory: string;
+  tracker: ViewTracker;
+}>;
 
 async function makeTemplate(template: string): Promise<void> {
   const child = execFile('mknod', [template, 'c', '0', '0']);
@@ -72,14 +79,14 @@ async function prepareOverlay({ layers }: PrepareOverlayInput): Promise<ViewMoun
   return { kind: 'overlay', lower: layers.project, merged, upper: layers.upper, work };
 }
 
-async function mountLayers({ kind, layers }: MountLayersInput): Promise<ViewMount> {
+async function mountLayers({ kind, layers, skippedDirectories }: MountLayersInput): Promise<ViewMount> {
   const paths = [layers.project, layers.directory];
 
   if (kind === 'overlay' && !paths.some((path) => UNMOUNTABLE.test(path))) {
     return await prepareOverlay({ layers });
   }
 
-  const root = await copyLayers({ layers });
+  const root = await copyLayers({ layers, ...(skippedDirectories !== undefined && { skippedDirectories }) });
 
   return { kind: 'copy', root };
 }
@@ -88,11 +95,11 @@ async function mountLayers({ kind, layers }: MountLayersInput): Promise<ViewMoun
  * Build the view of one run: the case laid over the project, then an overlay or a copy of it. A failure removes the
  * run's folder before it is thrown.
  */
-export async function openView({ input, kind, stateDirectory, tracker }: OpenViewInput): Promise<View> {
+export async function openView({ input, kind, skippedDirectories, stateDirectory, tracker }: OpenViewInput): Promise<View> {
   const tree = Option.fromUndefinedOr(input.tree);
   const edits = input.edits ?? [];
   const layers = await buildLayers({ edits, root: input.root, scope: input.scope ?? '', stateDirectory, tracker, tree });
-  const mounting = Effect.promise(async () => await mountLayers({ kind, layers }));
+  const mounting = Effect.promise(async () => await mountLayers({ kind, layers, ...(skippedDirectories !== undefined && { skippedDirectories }) }));
   const guarded = Effect.onError(mounting, () => Effect.promise(async () => await layers.dispose()));
   const mount = await Effect.runPromise(guarded);
 

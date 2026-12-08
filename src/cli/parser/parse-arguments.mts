@@ -2,11 +2,13 @@
 import { Option } from 'effect';
 import { renderHelp, renderVersion } from '../help/index.mts';
 import { type CommandSpec, HOME, VERBS } from '../model/index.mts';
+import { parseNumericFlag } from './parse-numeric-flag.mts';
 import type { Flags, Parsed } from './types.mts';
 
 const BUDGET_PREFIX = '--budget=';
 const BUDGET_HELP = 'expected an amount of dollars, such as 5 or 0.50';
-const DOLLARS_PATTERN = /^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?$/v;
+const TIME_LIMIT_PREFIX = '--time-limit=';
+const TIME_LIMIT_HELP = 'expected a positive number of seconds, such as 600 or 900';
 const VERB_ENTRIES: readonly (readonly [string, CommandSpec])[] = VERBS.map((verb) => [verb.name, verb]);
 const VERB_SPECS: ReadonlyMap<string, CommandSpec> = new Map(VERB_ENTRIES);
 
@@ -21,14 +23,12 @@ type ScanState = Readonly<{
   isPrivate: boolean;
   positionals: readonly string[];
   spec: CommandSpec;
+  timeLimitSeconds: Option.Option<number>;
   useJson: boolean;
 }>;
 
-type ParseDollarsInput = Readonly<{ raw: string }>;
 type MakeUsageInput = Readonly<{ message: string; useJson: boolean }>;
 type HandleSwitchFlagInput = Readonly<{ state: ScanState; token: string; useJsonFlag: boolean }>;
-type ExtractBudgetInput = Readonly<{ args: readonly string[]; index: number; token: string }>;
-type ExtractedBudget = Readonly<{ raw: Option.Option<string>; step: number }>;
 
 type HandleTokenInput = Readonly<{
   args: readonly string[];
@@ -62,52 +62,44 @@ type FinishBindingInput = Readonly<{
   values: ReadonlyMap<string, readonly string[]>;
 }>;
 
-function parseDollars({ raw }: ParseDollarsInput): Option.Option<number> {
-  if (!DOLLARS_PATTERN.test(raw)) {
-    return Option.none();
-  }
-
-  const dollars = Number(raw);
-
-  if (!Number.isFinite(dollars) || dollars < 0) {
-    return Option.none();
-  }
-
-  return Option.some(dollars);
-}
-
 function makeUsage({ message, useJson }: MakeUsageInput): Parsed {
   return { kind: 'usage', message: `${message}\n`, useJson };
 }
 
-function extractBudgetRaw({ args, index, token }: ExtractBudgetInput): ExtractedBudget {
-  if (token.startsWith(BUDGET_PREFIX)) {
-    const sliced = token.slice(BUDGET_PREFIX.length);
+type NumericOptionSpec = Readonly<{
+  field: 'budgetUsd' | 'timeLimitSeconds';
+  help: string;
+  label: string;
+  min: number;
+  prefix: string;
+}>;
 
-    return { raw: Option.some(sliced), step: 1 };
+type HandleNumericOptionInput = HandleTokenInput & Readonly<{ option: NumericOptionSpec }>;
+
+const BUDGET_OPTION = {
+  field: 'budgetUsd',
+  help: BUDGET_HELP,
+  label: '--budget <dollars>',
+  min: 0,
+  prefix: BUDGET_PREFIX,
+} as const satisfies NumericOptionSpec;
+
+const TIME_LIMIT_OPTION = {
+  field: 'timeLimitSeconds',
+  help: TIME_LIMIT_HELP,
+  label: '--time-limit <seconds>',
+  min: 1,
+  prefix: TIME_LIMIT_PREFIX,
+} as const satisfies NumericOptionSpec;
+
+function handleNumericOption({ args, index, option, state, token, useJsonFlag }: HandleNumericOptionInput): TokenStep {
+  const outcome = parseNumericFlag({ args, help: option.help, index, label: option.label, min: option.min, prefix: option.prefix, token });
+
+  if (outcome.kind === 'error') {
+    return { done: makeUsage({ message: outcome.message, useJson: useJsonFlag }), kind: 'done' };
   }
 
-  return { raw: Option.fromNullishOr(args[index + 1]), step: 2 };
-}
-
-function handleBudget({ args, index, state, token, useJsonFlag }: HandleTokenInput): TokenStep {
-  const extracted = extractBudgetRaw({ args, index, token });
-
-  if (Option.isNone(extracted.raw)) {
-    const message = "error: a value is required for '--budget <dollars>' but none was supplied";
-
-    return { done: makeUsage({ message, useJson: useJsonFlag }), kind: 'done' };
-  }
-
-  const parsed = parseDollars({ raw: extracted.raw.value });
-
-  if (Option.isNone(parsed)) {
-    const message = `error: invalid value '${extracted.raw.value}' for '--budget <dollars>': ${BUDGET_HELP}`;
-
-    return { done: makeUsage({ message, useJson: useJsonFlag }), kind: 'done' };
-  }
-
-  return { kind: 'next', nextState: { ...state, budgetUsd: parsed }, step: extracted.step };
+  return { kind: 'next', nextState: { ...state, [option.field]: Option.some(outcome.value) }, step: outcome.step };
 }
 
 function handleSwitchFlag({ state, token, useJsonFlag }: HandleSwitchFlagInput): TokenStep {
@@ -136,7 +128,11 @@ function handleFlag({ args, index, state, token, useJsonFlag }: HandleTokenInput
   }
 
   if (token === '--budget' || token.startsWith(BUDGET_PREFIX)) {
-    return handleBudget({ args, index, state, token, useJsonFlag });
+    return handleNumericOption({ args, index, option: BUDGET_OPTION, state, token, useJsonFlag });
+  }
+
+  if (token === '--time-limit' || token.startsWith(TIME_LIMIT_PREFIX)) {
+    return handleNumericOption({ args, index, option: TIME_LIMIT_OPTION, state, token, useJsonFlag });
   }
 
   return handleSwitchFlag({ state, token, useJsonFlag });
@@ -193,6 +189,7 @@ function finishBinding({ cursor, state, useJsonFlag, values }: FinishBindingInpu
     budgetUsd: state.budgetUsd,
     includeAll: state.includeAll,
     isPrivate: state.isPrivate,
+    timeLimitSeconds: state.timeLimitSeconds,
     useJson: state.useJson,
   };
 
@@ -229,6 +226,7 @@ function createInitialState(): ScanState {
     isPrivate: false,
     positionals: [],
     spec: HOME,
+    timeLimitSeconds: Option.none(),
     useJson: false,
   };
 }

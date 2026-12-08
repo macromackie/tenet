@@ -29,8 +29,8 @@ type RepairThenExamineInput = RepairChecksInput & { readonly created: readonly C
 /** The contracts with the entries of untrusted checks dropped, and what the keeper is told about each. */
 type Repaired = { readonly contracts: readonly Contract[]; readonly feedback: readonly GateFeedback[] };
 
-/** The contracts' checked clauses are listed one contract after another. */
-const CONTRACT_CONCURRENCY = 1;
+/** At most this many contracts have their checked clauses listed concurrently. */
+const CONTRACT_CONCURRENCY = 4;
 
 /** The name the feedback gives the code as it is, the case every exam has that must hold. */
 const AS_IS = 'as-is';

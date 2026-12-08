@@ -6,7 +6,7 @@ import type { ResolvedLimits } from '../limits.mts';
 import type { View } from '../overlay/index.mts';
 import type { SandboxCommand } from '../process/index.mts';
 import type { SandboxSettings } from '../settings.mts';
-import type { CopyViewMount, WarmContainerPool, WarmSlot } from './constants.mts';
+import { type CopyViewMount, NO_PINNED_DEPS, type PinnedDeps, type WarmContainerPool, type WarmSlot } from './constants.mts';
 import { prepareWarmCommand } from './prepare-warm-command.mts';
 
 /** Input of `runWithWarmPool`. */
@@ -14,6 +14,7 @@ type RunWithWarmPoolInput = Readonly<{
   execute: (prepared: Result.Result<SandboxCommand, string>) => Promise<Isolated>;
   input: IsolatedInput;
   limits: ResolvedLimits;
+  pinnedDeps?: PinnedDeps;
   pool: Option.Option<WarmContainerPool>;
   settings: SandboxSettings;
   signal: AbortSignal;
@@ -54,7 +55,7 @@ async function runAcquiredSlot({ execute, input, mount, pool, signal, slot, view
  * Attempts to run a copy-view container command in a warm slot from `pool`. Returns `Option.none()` when no warm slot
  * applies so the caller falls back to one-shot `prepareCommand`.
  */
-export async function runWithWarmPool({ execute, input, limits, pool, settings, signal, tracker, view }: RunWithWarmPoolInput): Promise<Option.Option<Isolated>> {
+export async function runWithWarmPool({ execute, input, limits, pinnedDeps = NO_PINNED_DEPS, pool, settings, signal, tracker, view }: RunWithWarmPoolInput): Promise<Option.Option<Isolated>> {
   if (Option.isNone(pool) || Option.isNone(tracker)) {
     return Option.none();
   }
@@ -63,7 +64,7 @@ export async function runWithWarmPool({ execute, input, limits, pool, settings, 
     return Option.none();
   }
 
-  const acquired = await pool.value.acquire({ limits, projectRoot: view.layers.project, settings, tracker: tracker.value });
+  const acquired = await pool.value.acquire({ limits, pinnedDeps, projectRoot: view.layers.project, settings, tracker: tracker.value });
 
   if (Option.isNone(acquired)) {
     return Option.none();

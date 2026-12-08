@@ -4,7 +4,7 @@ import type { CommandSpec, ExitCodeSpec, FlagSpec } from './types.mts';
 import { VERBS } from './verbs.mts';
 
 /** The release version printed by `tenet --version`. */
-export const VERSION = '0.52.0';
+export const VERSION = '0.53.0';
 
 /** What an agent needs to know, in four sentences. */
 export const GUIDE =
@@ -35,6 +35,11 @@ export const FLAGS = [
     help: 'Spend at most this many dollars on models in this command.',
     kind: 'dollars',
     name: 'budget',
+  },
+  {
+    help: 'Stop starting new work after this many seconds and finish what is in flight.',
+    kind: 'seconds',
+    name: 'time-limit',
   },
   {
     help: 'Keep every Tenet file under the state directory and leave the tree untouched.',

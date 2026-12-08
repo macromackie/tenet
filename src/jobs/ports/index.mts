@@ -1,5 +1,6 @@
 /** The ports of a job: their types, the real ones built from a request, and the frame a job runs in. */
 export { composePorts } from './compose-ports.mts';
+export { createTimeBudget } from './create-time-budget.mts';
 export { openPorts, type OpenedPorts } from './build-ports.mts';
 export { openJob, type JobEnding, type JobWorkInput } from './open-job.mts';
 export { openSelectedJob, type SelectedWorkInput } from './open-selected-job.mts';

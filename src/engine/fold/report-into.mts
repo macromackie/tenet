@@ -91,6 +91,15 @@ function attachOptionals({ base, failure, snapshot }: AttachOptionalsInput): Rep
 }
 
 type MergeReportFailuresInput = Readonly<{ report: Report; snapshot: FoldSnapshot }>;
+type BuildSummaryInput = Readonly<{ costUsd: number; report: Report; snapshot: FoldSnapshot }>;
+
+function buildMergedSummary({ costUsd, report, snapshot }: BuildSummaryInput): Report['summary'] {
+  if (snapshot.stages !== undefined && snapshot.stages.length > 0) {
+    return { ...report.summary, cost_usd: costUsd, stages: snapshot.stages };
+  }
+
+  return { ...report.summary, cost_usd: costUsd };
+}
 
 function mergeReportFailures({ report, snapshot }: MergeReportFailuresInput): MergedFailures {
   if (report.failure === undefined) {
@@ -116,11 +125,13 @@ export function reportInto({ fold, report }: ReportIntoInput): Report {
   const changes = [...report.changes, ...snapshot.changes];
   const merged = mergeReportFailures({ report, snapshot });
 
+  const summary = buildMergedSummary({ costUsd, report, snapshot });
+
   const base: Report = {
     ...report,
     changes,
     notices: merged.notices,
-    summary: { ...report.summary, cost_usd: costUsd },
+    summary,
   };
 
   if (merged.failure === undefined) {

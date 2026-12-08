@@ -1,6 +1,7 @@
 /** The decision pipeline: deciding the listed clauses of several contracts on the project as it is. */
 import type { Contract, Event } from '../../protocol/index.mts';
 import { type Ports, runInOrder, type RunItemInput, type Selected } from '../ports/index.mts';
+import { runTraced } from '../trace/index.mts';
 import { listClauseEvents } from './list-clause-events.mts';
 import { readContractVerdicts } from './read-contract-verdicts.mts';
 
@@ -13,7 +14,17 @@ type DecideContractInput = { readonly contract: Contract; readonly ids: readonly
  */
 async function decideContract({ contract, ids, ports }: DecideContractInput): Promise<readonly Event[]> {
   const clauses = contract.clauses.filter((clause) => ids.includes(clause.id));
-  const decided = await readContractVerdicts({ contract, ids, ports });
+
+  async function runCheck(): ReturnType<typeof readContractVerdicts> {
+    return await readContractVerdicts({ contract, ids, ports });
+  }
+
+  const decided = await runTraced({
+    attributes: { clauses: ids.length, contract: contract.name },
+    name: 'check',
+    run: runCheck,
+  });
+
   const clauseEvents = listClauseEvents({ clauses, contract, verdicts: decided.value });
 
   return [...decided.events, ...clauseEvents];

@@ -4,6 +4,7 @@ import { runCancellable } from '../../agent/index.mts';
 import { type Examined, type Read, type ReadInput, runReadingExam, type ScriptExam } from '../../gate/index.mts';
 import type { AgentFailure, Decision, Event, FailedDecision } from '../../protocol/index.mts';
 import type { Models } from '../ports/index.mts';
+import { runTraced } from '../trace/index.mts';
 import type { ClauseWork, ScreenedClause } from './types.mts';
 
 /** Input of `settleClause`: the screened clause, final script exam result, and events so far. */
@@ -72,23 +73,33 @@ async function runReadingGate({ screened, script, work }: RunReadingGateInput): 
 
   const read = buildRead({ models: ports.models.value, work });
 
-  return await runReadingExam({
-    answers: script.answers,
-    casesHash: screened.casesHash,
-    clause: clause.id,
-    contract,
-    models: ports.settings.models,
-    read,
-    root: ports.root,
-    screened: screened.screened,
-    selected: script.selected,
-    sentence: screened.sentence,
+  async function runReading(): Promise<Examined> {
+    return await runReadingExam({
+      answers: script.answers,
+      casesHash: screened.casesHash,
+      clause: clause.id,
+      contract,
+      models: ports.settings.models,
+      read,
+      root: ports.root,
+      screened: screened.screened,
+      selected: script.selected,
+      sentence: screened.sentence,
+    });
+  }
+
+  return await runTraced({
+    attributes: { clause: clause.id, contract: contract.name },
+    name: 'exam_reading',
+    run: runReading,
   });
 }
 
-/** Qualifies reading once when scripts did not settle the clause and the job was not cancelled. */
+/** Qualifies reading once when scripts did not settle the clause and the job is not cancelled or wrapping up. */
 export async function settleClause({ events, screened, script, work }: SettleClauseInput): Promise<{ readonly events: readonly Event[]; readonly examined: Examined }> {
-  if (script.examined.entry.settled_by === 'script' || work.ports.signal.aborted) {
+  const isWrapUp = work.ports.isWrapUp?.() ?? false;
+
+  if (script.examined.entry.settled_by === 'script' || work.ports.signal.aborted || isWrapUp) {
     return { events, examined: script.examined };
   }
 

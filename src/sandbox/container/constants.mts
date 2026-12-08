@@ -5,7 +5,10 @@ import type { ViewTracker } from '../../cases/index.mts';
 import { MAX_OPEN_FILES, MAX_PROCESSES, type ResolvedLimits, SCRATCH_BYTES } from '../limits.mts';
 import type { ViewMount } from '../overlay/index.mts';
 import type { SandboxSettings } from '../settings.mts';
+import type { PinnedDeps } from './list-pinned-deps.mts';
 import type { ContainerUser } from './read-container-user.mts';
+
+export { NO_PINNED_DEPS, type PinnedDeps } from './list-pinned-deps.mts';
 
 /** The Docker command line tool, found on `PATH`. */
 export const DOCKER = 'docker';
@@ -45,14 +48,18 @@ export type WarmSlot = Readonly<{
   filesDir: string;
   key: string;
   name: string;
+  nodeCacheDir: string;
+  pinnedDirs: ReadonlySet<string>;
   projectDir: string;
   tmpDir: string;
+  trashDir: string;
   user: ContainerUser;
 }>;
 
 /** Input of `WarmContainerPool.acquire`. */
 export type AcquireWarmSlotInput = Readonly<{
   limits: ResolvedLimits;
+  pinnedDeps: PinnedDeps;
   projectRoot: string;
   settings: SandboxSettings;
   tracker: ViewTracker;

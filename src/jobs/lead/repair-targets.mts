@@ -4,6 +4,7 @@ import { type FixContext, type FixReport, type FixTarget, fixTargets, type ReadK
 import type { Contract, Keeper } from '../../protocol/index.mts';
 import { runSuite } from '../../runner/index.mts';
 import type { Models, Ports } from '../ports/index.mts';
+import { runTraced } from '../trace/index.mts';
 
 /** No keeper was assigned for the named contract. Every contract of the run has one, so this is a bug. */
 class KeeperMissing extends Data.TaggedError('KeeperMissing')<{ readonly contract: string; readonly message: string }> {}
@@ -56,7 +57,15 @@ export async function repairTargets({ contracts, models, ports, targets }: Repai
   const context = buildFixContext({ contracts, models, ports });
 
   async function runFixes(): Promise<FixReport> {
-    return await fixTargets({ context, emit: ports.emit, targets });
+    async function runFix(): Promise<FixReport> {
+      return await fixTargets({ context, emit: ports.emit, targets });
+    }
+
+    return await runTraced({
+      attributes: { targets: targets.length },
+      name: 'fix',
+      run: runFix,
+    });
   }
 
   const fixed = await ports.capture({ run: runFixes });

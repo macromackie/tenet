@@ -1,11 +1,12 @@
-/** Reusable pool of warm container slots for one job lifecycle, keyed by image, project root, user, and memory cap. */
+/** Reusable pool of warm container slots for one job lifecycle, with async sequential trash reaping. */
 import { Effect, Option, Result } from 'effect';
 import { settle } from '../../cases/index.mts';
 import { startWarmSlot } from './boot-warm-slot.mts';
-import type { AcquireWarmSlotInput, ReleaseWarmSlotInput, WarmContainerPool, WarmSlot } from './constants.mts';
+import type { AcquireWarmSlotInput, PinnedDeps, ReleaseWarmSlotInput, WarmContainerPool, WarmSlot } from './constants.mts';
 import { type ContainerUser, readContainerUser } from './read-container-user.mts';
 import { removeWarmSlot } from './remove-warm-slot.mts';
 import { resetWarmSlot } from './reset-warm-slot.mts';
+import { createTrashReaper } from './trash-reaper.mts';
 
 /** Concurrency used when tearing down warm containers at job close. */
 const CLOSE_CONCURRENCY = 8;
@@ -13,10 +14,20 @@ const CLOSE_CONCURRENCY = 8;
 /** Input of `createWarmContainerPool`. */
 type CreateWarmContainerPoolInput = Readonly<{ signal: AbortSignal }>;
 
-type BuildSlotKeyInput = Readonly<{ gid: number; image: string; memoryBytes: number; projectRoot: string; uid: number }>;
+type BuildSlotKeyInput = Readonly<{
+  gid: number;
+  image: string;
+  memoryBytes: number;
+  pinnedDeps: PinnedDeps;
+  projectRoot: string;
+  uid: number;
+}>;
 
-function buildSlotKey({ gid, image, memoryBytes, projectRoot, uid }: BuildSlotKeyInput): string {
-  return `${image}\0${projectRoot}\0${String(uid)}:${String(gid)}\0${String(memoryBytes)}`;
+function buildSlotKey({ gid, image, memoryBytes, pinnedDeps, projectRoot, uid }: BuildSlotKeyInput): string {
+  const pinned = pinnedDeps.dirs.join(',');
+  const cacheFlag = String(pinnedDeps.hasNodeCache);
+
+  return `${image}\0${projectRoot}\0${String(uid)}:${String(gid)}\0${String(memoryBytes)}\0${pinned}\0${cacheFlag}`;
 }
 
 async function removeAllSlots(slots: readonly WarmSlot[]): Promise<void> {
@@ -28,6 +39,14 @@ async function removeAllSlots(slots: readonly WarmSlot[]): Promise<void> {
   await Effect.runPromise(removing);
 }
 
+async function tryResetSlot(slot: WarmSlot): Promise<Result.Result<string, unknown>> {
+  async function resetSlot(): Promise<string> {
+    return await resetWarmSlot({ slot });
+  }
+
+  return await settle({ run: resetSlot });
+}
+
 type StartTrackedInput = AcquireWarmSlotInput & Readonly<{ image: string; key: string; user: ContainerUser }>;
 
 class WarmPoolState {
@@ -35,6 +54,7 @@ class WarmPoolState {
   readonly #closeTasks = new Map<string, Promise<void>>();
   readonly #idleSlotLists = new Map<string, readonly WarmSlot[]>();
   #isClosed = false;
+  readonly #reaper = createTrashReaper();
   readonly #signal: AbortSignal;
 
   constructor(signal: AbortSignal) {
@@ -66,8 +86,8 @@ class WarmPoolState {
     this.#idleSlotLists.set(slot.key, [...bucket, slot]);
   }
 
-  async #startTracked({ image, key, limits, projectRoot, settings, tracker, user }: StartTrackedInput): Promise<Option.Option<WarmSlot>> {
-    const started = await startWarmSlot({ dockerEnv: settings.docker, image, key, memoryBytes: limits.memoryBytes, projectRoot, tracker, user });
+  async #startTracked({ image, key, limits, pinnedDeps, projectRoot, settings, tracker, user }: StartTrackedInput): Promise<Option.Option<WarmSlot>> {
+    const started = await startWarmSlot({ dockerEnv: settings.docker, image, key, memoryBytes: limits.memoryBytes, pinnedDeps, projectRoot, tracker, user });
 
     if (this.#isStopped()) {
       await removeWarmSlot({ slot: started });
@@ -87,7 +107,7 @@ class WarmPoolState {
 
     const image = input.settings.image.value;
     const user = await readContainerUser({ project: input.projectRoot });
-    const key = buildSlotKey({ gid: user.gid, image, memoryBytes: input.limits.memoryBytes, projectRoot: input.projectRoot, uid: user.uid });
+    const key = buildSlotKey({ gid: user.gid, image, memoryBytes: input.limits.memoryBytes, pinnedDeps: input.pinnedDeps, projectRoot: input.projectRoot, uid: user.uid });
     const reused = this.#takeIdle(key);
 
     if (Option.isSome(reused)) {
@@ -108,11 +128,7 @@ class WarmPoolState {
       return;
     }
 
-    async function resetSlot(): Promise<void> {
-      await resetWarmSlot({ slot });
-    }
-
-    const cleaned = await settle({ run: resetSlot });
+    const cleaned = await tryResetSlot(slot);
 
     if (Result.isFailure(cleaned) || this.#isStopped()) {
       await removeWarmSlot({ slot });
@@ -120,6 +136,7 @@ class WarmPoolState {
       return;
     }
 
+    this.#reaper.enqueue(cleaned.success);
     this.#putIdle(slot);
   }
 
@@ -128,6 +145,7 @@ class WarmPoolState {
 
     this.#activeSlots.clear();
     this.#idleSlotLists.clear();
+    await this.#reaper.drain();
     await removeAllSlots(allSlots);
   }
 
@@ -143,8 +161,8 @@ class WarmPoolState {
 
 /**
  * Creates a pool of warm containers tied to a job's `AbortSignal`. Idle slots are reused exclusively across runs with
- * identical image, project root, user, and memory cap; any run that times out, hits a limit, or fails cleanup removes
- * its slot instead of reusing it. Closing removes every idle and in-flight slot.
+ * identical image, project root, user, memory cap, and pinned dependency mounts; any run that times out, hits a limit,
+ * or fails cleanup removes its slot instead of reusing it. Closing drains background trash and removes every slot.
  */
 export function createWarmContainerPool({ signal }: CreateWarmContainerPoolInput): WarmContainerPool {
   const pool = new WarmPoolState(signal);

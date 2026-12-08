@@ -1,6 +1,6 @@
 /** Effect schemas and derived types of the unified `tenet.report/1` value. */
 import { Schema } from 'effect';
-import { Finding, Kind, Question, Reason, Source, State } from '../../protocol/index.mts';
+import { Finding, Kind, Question, Reason, Source, StageTiming, State } from '../../protocol/index.mts';
 
 /**
  * Marks an optional field on the `tenet.report/1` JSON shape that is omitted when absent, matching
@@ -186,6 +186,7 @@ export const Summary = Schema.Struct({
   holds: Schema.Int,
   questions: Schema.Int,
   script_share: OptionalNumber,
+  stages: allowOmitted(Schema.Array(StageTiming)),
   unverified: Schema.Int,
   violated: Schema.Int,
 });

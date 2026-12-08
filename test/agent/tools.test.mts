@@ -146,8 +146,8 @@ async function checkRunTool(): Promise<void> {
     'exit 1 (exit)',
     '.. is outside the project',
     [
-      { argv: ['npm', 'test'], cwd: 'lib', root: '/project', scope: 'lib' },
-      { argv: ['npm', 'test'], cwd: 'lib/sub', root: '/project', scope: 'lib' },
+      { argv: ['npm', 'test'], cwd: 'lib', limits: { wallMs: 30_000 }, root: '/project', scope: 'lib' },
+      { argv: ['npm', 'test'], cwd: 'lib/sub', limits: { wallMs: 30_000 }, root: '/project', scope: 'lib' },
     ],
   ]);
   await assert.rejects(named, /do not match the run schema/v);

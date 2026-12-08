@@ -1,12 +1,15 @@
 /** Runs the resume child process, and kills it with SIGKILL once its read tool has started. */
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readFile, watch } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { access, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Effect, Result } from 'effect';
+import { settle } from 'tenet/cases';
 
 const CHILD_URL = new URL('resume-child.mts', import.meta.url);
 const CHILD = fileURLToPath(CHILD_URL);
+const POLL_INTERVAL_MS = 25;
 
 /** Input of `runResumeChild`. */
 type RunResumeChildInput = {
@@ -18,17 +21,30 @@ type RunResumeChildInput = {
   readonly stateDirectory: string;
 };
 
-type WaitForMarkerInput = { readonly marker: string };
+type WaitForMarkerInput = { readonly child: ChildProcess; readonly marker: string };
 
-/** Waits until the marker file appears. */
-async function waitForMarker({ marker }: WaitForMarkerInput): Promise<void> {
-  const name = basename(marker);
-  const folder = dirname(marker);
+async function hasFile(filePath: string): Promise<boolean> {
+  async function checkAccess(): Promise<void> {
+    await access(filePath);
+  }
 
-  for await (const change of watch(folder)) {
-    if (change.filename === name) {
+  const settled = await settle({ run: checkAccess });
+
+  return Result.isSuccess(settled);
+}
+
+/** Polls for the marker file until it appears or the child exits, avoiding macOS/Bun `fs.watch` missed events. */
+async function waitForMarker({ child, marker }: WaitForMarkerInput): Promise<void> {
+  const sleep = Effect.sleep(POLL_INTERVAL_MS);
+
+  while (child.exitCode === null) {
+    // oxlint-disable-next-line no-await-in-loop -- Polls briefly for the child's marker file until created or child exits.
+    if (await hasFile(marker)) {
       return;
     }
+
+    // oxlint-disable-next-line no-await-in-loop -- Sleeps between marker existence checks.
+    await Effect.runPromise(sleep);
   }
 }
 
@@ -55,7 +71,7 @@ type KillWhenHungInput = { readonly child: ChildProcess; readonly closed: Promis
 
 /** Kills the child with SIGKILL once its read tool has written the marker, and returns the signal that ended it. */
 async function killWhenHung({ child, closed, marker }: KillWhenHungInput): Promise<string> {
-  await waitForMarker({ marker });
+  await waitForMarker({ child, marker });
   child.kill('SIGKILL');
   await closed;
 

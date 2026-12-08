@@ -1,7 +1,7 @@
 /** Private class-backed mutable state store backing one `FoldHandle`. */
 import { Option } from 'effect';
 import type { ProjectInventory } from '../../contracts/index.mts';
-import type { DoneEvent } from '../../protocol/index.mts';
+import type { DoneEvent, StageTiming } from '../../protocol/index.mts';
 import type { Answer, Change, ClauseEdit, Failure, Funnel, Patch } from '../../report/index.mts';
 import type { Decision } from '../settle-contracts.mts';
 import type { FoldSnapshot, PieceEvent, RecordChangeInput } from './types.mts';
@@ -23,7 +23,16 @@ type SetDirectoryInput = Readonly<{ directory: string; name: string }>;
 type SetDoneInput = Readonly<{ done: DoneEvent }>;
 type SetFunnelInput = Readonly<{ funnel: Funnel }>;
 type MergePatchInput = Readonly<{ patch: Patch }>;
-type AttachOptionalsInput = Readonly<{ answer: Option.Option<Answer>; base: FoldSnapshot; done: Option.Option<DoneEvent>; funnel: Option.Option<Funnel>; patch: Option.Option<Patch> }>;
+type SetStagesInput = Readonly<{ stages: readonly StageTiming[] }>;
+
+type AttachOptionalsInput = Readonly<{
+  answer: Option.Option<Answer>;
+  base: FoldSnapshot;
+  done: Option.Option<DoneEvent>;
+  funnel: Option.Option<Funnel>;
+  patch: Option.Option<Patch>;
+  stages: Option.Option<readonly StageTiming[]>;
+}>;
 
 function sumNumbers({ values }: ValuesInput): number {
   let total = 0;
@@ -72,44 +81,21 @@ function mergeExistingChange({ existing, input }: MergeChangeInput): Change {
   return updateChangeEntry({ clause: input.clause, existing, what: input.what });
 }
 
-type AttachAnswerInput = Readonly<{ base: FoldSnapshot; value: Option.Option<Answer> }>;
-type AttachDoneInput = Readonly<{ base: FoldSnapshot; value: Option.Option<DoneEvent> }>;
-type AttachFunnelInput = Readonly<{ base: FoldSnapshot; value: Option.Option<Funnel> }>;
+function attachSnapshotOptionals({ answer, base, done, funnel, patch, stages }: AttachOptionalsInput): FoldSnapshot {
+  const answerValue = Option.getOrUndefined(answer);
+  const doneValue = Option.getOrUndefined(done);
+  const funnelValue = Option.getOrUndefined(funnel);
+  const patchValue = Option.getOrUndefined(patch);
+  const stagesValue = Option.getOrUndefined(stages);
 
-function attachAnswer({ base, value }: AttachAnswerInput): FoldSnapshot {
-  if (Option.isSome(value)) {
-    return { ...base, answer: value.value };
-  }
-
-  return base;
-}
-
-function attachDone({ base, value }: AttachDoneInput): FoldSnapshot {
-  if (Option.isSome(value)) {
-    return { ...base, done: value.value };
-  }
-
-  return base;
-}
-
-function attachFunnel({ base, value }: AttachFunnelInput): FoldSnapshot {
-  if (Option.isSome(value)) {
-    return { ...base, funnel: value.value };
-  }
-
-  return base;
-}
-
-function attachSnapshotOptionals({ answer, base, done, funnel, patch }: AttachOptionalsInput): FoldSnapshot {
-  const withAnswer = attachAnswer({ base, value: answer });
-  const withDone = attachDone({ base: withAnswer, value: done });
-  const withFunnel = attachFunnel({ base: withDone, value: funnel });
-
-  if (Option.isSome(patch)) {
-    return { ...withFunnel, patch: patch.value };
-  }
-
-  return withFunnel;
+  return {
+    ...base,
+    ...(answerValue !== undefined && { answer: answerValue }),
+    ...(doneValue !== undefined && { done: doneValue }),
+    ...(funnelValue !== undefined && { funnel: funnelValue }),
+    ...(patchValue !== undefined && { patch: patchValue }),
+    ...(stagesValue !== undefined && { stages: stagesValue }),
+  };
 }
 
 /** Private mutable store owned by one `FoldHandle`. */
@@ -127,6 +113,7 @@ export class FoldStore {
   readonly #doneSlot: Option.Option<DoneEvent>[] = [Option.none()];
   readonly #funnelSlot: Option.Option<Funnel>[] = [Option.none()];
   readonly #patchSlot: Option.Option<Patch>[] = [Option.none()];
+  readonly #stagesSlot: Option.Option<readonly StageTiming[]>[] = [Option.none()];
   readonly #flags: boolean[] = [false, false];
 
   constructor({ loaded }: CreateFoldStoreInput) {
@@ -234,6 +221,12 @@ export class FoldStore {
     this.#funnelSlot.splice(0, 1, next);
   }
 
+  setStages({ stages }: SetStagesInput): void {
+    const next = Option.some(stages);
+
+    this.#stagesSlot.splice(0, 1, next);
+  }
+
   sumCosts(): number {
     return sumNumbers({ values: this.#costs });
   }
@@ -275,7 +268,8 @@ export class FoldStore {
     const done = this.#doneSlot[0] ?? Option.none<DoneEvent>();
     const funnel = this.#funnelSlot[0] ?? Option.none<Funnel>();
     const patch = this.#patchSlot[0] ?? Option.none<Patch>();
+    const stages = this.#stagesSlot[0] ?? Option.none<readonly StageTiming[]>();
 
-    return attachSnapshotOptionals({ answer, base, done, funnel, patch });
+    return attachSnapshotOptionals({ answer, base, done, funnel, patch, stages });
   }
 }

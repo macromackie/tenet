@@ -983,6 +983,37 @@
       ],
       "type": "string"
     },
+    "StageTiming": {
+      "additionalProperties": false,
+      "description": "Aggregated span count, cumulative duration, and error count for one traced stage.",
+      "properties": {
+        "calls": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "errors": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "calls",
+        "duration_ms",
+        "errors",
+        "stage"
+      ],
+      "type": "object"
+    },
     "Summary": {
       "additionalProperties": false,
       "description": "The counts of a run. `catch_rate` and `script_share` are shares from 0 to 1, absent until\nknown.",
@@ -1032,6 +1063,15 @@
           "format": "double",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/StageTiming"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },

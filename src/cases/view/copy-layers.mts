@@ -2,8 +2,11 @@ import { join } from 'node:path';
 import { copyTree } from '../copy-tree.mts';
 import type { ViewLayers } from './view-types.mts';
 
-/** Input of `copyLayers`: the layers to lay out as one folder. */
-type CopyLayersInput = Readonly<{ layers: ViewLayers }>;
+/** Input of `copyLayers`: the layers to lay out as one folder, plus optional top-level directories to leave out. */
+type CopyLayersInput = Readonly<{
+  layers: ViewLayers;
+  skippedDirectories?: ReadonlySet<string>;
+}>;
 
 function isNothingSkipped(): boolean {
   return false;
@@ -14,10 +17,18 @@ function isNothingSkipped(): boolean {
  * The project is copied without the entries the view leaves out, with reflinks where the file system has them and
  * never with hard links, so no file of the copy is a file of the project. The case's own files are copied over it.
  */
-export async function copyLayers({ layers }: CopyLayersInput): Promise<string> {
+export async function copyLayers({ layers, skippedDirectories }: CopyLayersInput): Promise<string> {
   const root = join(layers.directory, 'copy');
 
-  await copyTree({ isSkipped: layers.isSkipped, source: layers.project, target: root });
+  function isSkipped(entry: { readonly name: string; readonly path: string }): boolean {
+    if (skippedDirectories?.has(entry.path) === true) {
+      return true;
+    }
+
+    return layers.isSkipped(entry);
+  }
+
+  await copyTree({ isSkipped, source: layers.project, target: root });
   await copyTree({ isSkipped: isNothingSkipped, source: layers.upper, target: root });
 
   return root;

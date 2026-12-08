@@ -7,6 +7,10 @@ import { ToolError } from './tool-error.mts';
 /** At most this many characters of the output's end go back to the model. */
 const OUTPUT_TAIL_CHARS = 8_000;
 
+/** Wall-time cap for an exploratory agent `run` tool call (30s) so hung prompts fail fast instead of stalling 2 minutes. */
+const AGENT_RUN_WALL_MS = 30_000;
+const AGENT_RUN_LIMITS = { wallMs: AGENT_RUN_WALL_MS } as const;
+
 /** Input of `createRunTool`. */
 type CreateRunToolInput = {
   /** A case's edits or tree, which every command's view lays over the project. */
@@ -66,7 +70,7 @@ async function executeRun({ arguments: given, ...input }: ExecuteRunInput): Prom
     return allowed.refused;
   }
 
-  const isolated = await input.runIsolated({ ...input.case, argv: run.value.argv, cwd: allowed.path, root: input.root, scope: input.scope });
+  const isolated = await input.runIsolated({ ...input.case, argv: run.value.argv, cwd: allowed.path, limits: AGENT_RUN_LIMITS, root: input.root, scope: input.scope });
 
   return formatResult({ isolated });
 }

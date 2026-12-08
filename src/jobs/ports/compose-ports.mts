@@ -6,6 +6,7 @@ import type { RunClauseChecks, RunClauseChecksInput, RunSuite, RunSuiteInput, Su
 import type { CheckEntry, CheckRun, Contract, Edit, Emit, Request, RunChecks, RunIsolated, Settings } from '../../protocol/index.mts';
 import { createRunChecks, DEFAULT_CONTRACT_CONCURRENCY, runSuite } from '../../runner/index.mts';
 import { buildInspectCase } from './build-inspect-case.mts';
+import { createTimeBudget } from './create-time-budget.mts';
 import { openExamQueue } from './exam-queue/index.mts';
 import type { BuildGateInput, Capture, GatePorts, Meter, Models, Ports, ReadDiff, ReadDiffInput } from './types.mts';
 
@@ -231,6 +232,12 @@ function createBuildGate({ root, runChecks, runIsolated, settings, stateDirector
   };
 }
 
+function openTimeWrapUp(settings: Settings): () => boolean {
+  const timeLimitSeconds = Option.fromUndefinedOr(settings.time_limit_seconds);
+
+  return createTimeBudget({ timeLimitSeconds }).isWrapUp;
+}
+
 /**
  * Composes the ports of a job. Checks, cases, the fixed suite and the lead's `run` tool go through the real sandbox.
  * Gates of one contract share a bounded sandbox lane, while gates of different contracts run in parallel up to the global cap.
@@ -244,6 +251,7 @@ export function composePorts({ base, capture, emit, meter, models, request, runI
   const run = createRunTool({ root, runIsolated, scope: '' });
   const budget = Option.map(models, (found) => found.budget);
   const reserveExams = openExamQueue({ budget, signal });
+  const isWrapUp = openTimeWrapUp(settings);
 
-  return { buildGate, capture, emit, lead: { read, run }, maxParallelContracts: DEFAULT_CONTRACT_CONCURRENCY, meter, models, readDiff, reserveExams, root, runChecks, runIsolated, settings, signal, stateDirectory };
+  return { buildGate, capture, emit, isWrapUp, lead: { read, run }, maxParallelContracts: DEFAULT_CONTRACT_CONCURRENCY, meter, models, readDiff, reserveExams, root, runChecks, runIsolated, settings, signal, stateDirectory };
 }

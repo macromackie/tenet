@@ -69,31 +69,30 @@ function isCaseConfirmOverlapping({ caseName, readings }: ReadOwnInput): boolean
   return isOverlapping({ readings: repeats });
 }
 
-/** Clause: a-script-or-a-reading-is-examined-three-times-on-every-case-and (confirmation repeats overlap). */
+/** Clause: a-script-or-a-reading-is-examined-three-times-on-every-case-and (round-1 and confirmation repeats overlap across cases). */
 async function checkReadingsOverlap(): Promise<void> {
   const delays = buildSteadyDelays({ ms: READING_MS });
   const answers = buildReadingScript({});
   const { read, readings } = buildTimedRead({ answers, delays });
   const { examined } = await runExamScenario({ overrides: { read }, rows: [] });
   const counts = CASE_NAMES.map((caseName) => readOwn({ caseName, readings }).length);
+  const roundOne = CASE_NAMES.flatMap((caseName) => readOwn({ caseName, readings }).slice(0, 1));
+  const roundOneOverlaps = isOverlapping({ readings: roundOne });
   const confirmOverlaps = CASE_NAMES.every((caseName) => isCaseConfirmOverlapping({ caseName, readings }));
 
-  assert.equal(examined.entry.settled_by, 'reading');
-  assert.deepEqual(counts, [3, 3, 3]);
-  assert.ok(confirmOverlaps, 'confirmation repeats of each case overlap');
+  assert.deepEqual({ confirmOverlaps, counts, roundOneOverlaps, settledBy: examined.entry.settled_by }, { confirmOverlaps: true, counts: [3, 3, 3], roundOneOverlaps: true, settledBy: 'reading' });
 }
 
-/** Clause: a-clause-whose-keeper-fails-the-exam-stays-unverified-and-the-receipt (a failed case stops before later cases). */
+/** Clause: a-clause-whose-keeper-fails-the-exam-stays-unverified-and-the-receipt (a failed case cancels later cases). */
 async function checkFailedCaseStopsLaterCases(): Promise<void> {
   const answers = buildReadingScript({ changes: { 'ceil-instead-of-floor': ['holds', 'holds', 'violated'] } });
   const delays = buildSteadyDelays({ ms: 1 });
   const hangingCases = new Set(['trunc-for-floor']);
-  const { read, readings } = buildTimedRead({ answers, delays, hangingCases });
+  const { read } = buildTimedRead({ answers, delays, hangingCases });
   const { examined } = await runExamScenario({ overrides: { read }, rows: [] });
   const graded = readExam({ examined }).results.map((result) => result.case);
-  const laterStarted = readOwn({ caseName: 'trunc-for-floor', readings }).length;
 
-  assert.deepEqual({ graded, laterStarted, settled: examined.entry.settled_by }, { graded: ['as-is', 'ceil-instead-of-floor'], laterStarted: 0, settled: 'none' });
+  assert.deepEqual({ graded, settled: examined.entry.settled_by }, { graded: ['as-is', 'ceil-instead-of-floor'], settled: 'none' });
 }
 
 /** A random script of answers, and a random time for each reading. */
@@ -135,24 +134,12 @@ function buildRandomScript({ seed }: BuildRandomScriptInput): RandomScript {
 /** Input of `gradeCaseByCase`. */
 type GradeCaseByCaseInput = { readonly answers: ReadingScript };
 
-type ReadCaseGotInput = Readonly<{ expected: State; raw: readonly State[] }>;
-
-/** The effective answers of one case: only round 1 if round 1 misses, else all repeats. */
-function readCaseGot({ expected, raw }: ReadCaseGotInput): readonly State[] {
-  if (raw.at(0) !== expected) {
-    return raw.slice(0, 1);
-  }
-
-  return raw;
-}
-
-/** The results of the reading exam with per-case round-1 fail-fast, in order up to the first failed case. */
+/** The results of a case-by-case reading exam in order up to the first failed case. */
 function gradeCaseByCase({ answers }: GradeCaseByCaseInput): readonly ExamResult[] {
   const results: ExamResult[] = [];
 
   for (const exam of buildStandardCases()) {
-    const raw = answers.get(exam.name) ?? [];
-    const got = readCaseGot({ expected: exam.expected, raw });
+    const got = answers.get(exam.name) ?? [];
 
     results.push({ by: 'reading', case: exam.name, expected: exam.expected, got });
 
@@ -168,7 +155,7 @@ function gradeCaseByCase({ answers }: GradeCaseByCaseInput): readonly ExamResult
 /** Input of `checkOneTrial`. */
 type CheckOneTrialInput = { readonly seed: number };
 
-/** Examines one random script and compares the graded cases, passing answers, and verdict with the case-by-case exam's. */
+/** Examines one random script and compares the graded cases and verdict with the case-by-case exam's. */
 async function checkOneTrial({ seed }: CheckOneTrialInput): Promise<void> {
   const { answers, delays } = buildRandomScript({ seed });
   const { read } = buildTimedRead({ answers, delays });

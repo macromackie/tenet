@@ -1,7 +1,7 @@
 /** Type definitions for Tenet's single-source command model. */
 
 /** What kind of value a CLI flag accepts. */
-export type FlagKind = 'dollars' | 'help' | 'switch' | 'version';
+export type FlagKind = 'dollars' | 'help' | 'seconds' | 'switch' | 'version';
 
 /** The home screen and seven CLI verbs. */
 export type Verb = 'ask' | 'check' | 'fix' | 'home' | 'improve' | 'require' | 'review' | 'scan';

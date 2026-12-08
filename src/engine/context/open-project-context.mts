@@ -27,6 +27,7 @@ type OpenProjectContextInput = Readonly<{
   isPrivate: boolean;
   runner: JobRunner;
   start: string;
+  timeLimitSeconds?: number;
 }>;
 
 type BuildBrokenInput = Readonly<{ problem: ContractProblem; root: string }>;
@@ -35,6 +36,7 @@ type BuildOverridesInput = Readonly<{
   budgetUsd?: number;
   environment: EngineEnvironment;
   isPrivate: boolean;
+  timeLimitSeconds?: number;
 }>;
 
 type ReadInventoryInput = Readonly<{
@@ -55,6 +57,7 @@ type ResolveConfigStepInput = Readonly<{
   resolvedStart: string;
   root: string;
   runner: JobRunner;
+  timeLimitSeconds?: number;
 }>;
 
 type ResolveExemptionsInput = Readonly<{
@@ -71,11 +74,15 @@ function createBroken({ problem, root }: BuildBrokenInput): BrokenContext {
   return { kind: 'broken', problem, root };
 }
 
-function buildOverrides({ budgetUsd, environment, isPrivate }: BuildOverridesInput): Overrides {
+function buildOverrides({ budgetUsd, environment, isPrivate, timeLimitSeconds }: BuildOverridesInput): Overrides {
   const budgetOption = Option.fromUndefinedOr(budgetUsd);
   const examiner = Option.fromUndefinedOr(environment.models.examiner);
   const keeper = Option.fromUndefinedOr(environment.models.keeper);
   const lead = Option.fromUndefinedOr(environment.models.lead);
+
+  if (timeLimitSeconds !== undefined) {
+    return { budgetUsd: budgetOption, examiner, isPrivate, keeper, lead, timeLimitSeconds };
+  }
 
   return { budgetUsd: budgetOption, examiner, isPrivate, keeper, lead };
 }
@@ -140,24 +147,6 @@ async function resolveExemptionsAndLoad({
   });
 }
 
-type SelectOverridesInput = Readonly<{
-  budgetUsd: Option.Option<number>;
-  environment: EngineEnvironment;
-  isPrivate: boolean;
-}>;
-
-function selectOverrides({
-  budgetUsd,
-  environment,
-  isPrivate,
-}: SelectOverridesInput): ReturnType<typeof buildOverrides> {
-  if (Option.isNone(budgetUsd)) {
-    return buildOverrides({ environment, isPrivate });
-  }
-
-  return buildOverrides({ budgetUsd: budgetUsd.value, environment, isPrivate });
-}
-
 async function resolveProjectFromConfig({
   budgetUsd,
   config,
@@ -166,9 +155,15 @@ async function resolveProjectFromConfig({
   resolvedStart,
   root,
   runner,
+  timeLimitSeconds,
 }: ResolveConfigStepInput): Promise<OpenedProject> {
-  const budgetOption = Option.fromUndefinedOr(budgetUsd);
-  const overrides = selectOverrides({ budgetUsd: budgetOption, environment, isPrivate });
+  const overrides = buildOverrides({
+    environment,
+    isPrivate,
+    ...(budgetUsd !== undefined && { budgetUsd }),
+    ...(timeLimitSeconds !== undefined && { timeLimitSeconds }),
+  });
+
   const settingsResult = resolveSettings({ config, overrides });
 
   if (Result.isFailure(settingsResult)) {
@@ -193,6 +188,7 @@ export async function openProjectContext({
   isPrivate,
   runner,
   start,
+  timeLimitSeconds,
 }: OpenProjectContextInput): Promise<OpenedProject> {
   const resolvedStart = resolve(start);
   const root = await findProjectRoot({ start: resolvedStart });
@@ -202,24 +198,14 @@ export async function openProjectContext({
     return createBroken({ problem: configResult.failure, root });
   }
 
-  if (budgetUsd === undefined) {
-    return await resolveProjectFromConfig({
-      config: configResult.success,
-      environment,
-      isPrivate,
-      resolvedStart,
-      root,
-      runner,
-    });
-  }
-
   return await resolveProjectFromConfig({
-    budgetUsd,
     config: configResult.success,
     environment,
     isPrivate,
     resolvedStart,
     root,
     runner,
+    ...(budgetUsd !== undefined && { budgetUsd }),
+    ...(timeLimitSeconds !== undefined && { timeLimitSeconds }),
   });
 }

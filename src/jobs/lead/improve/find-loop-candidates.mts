@@ -3,6 +3,7 @@ import { Option, Result } from 'effect';
 import { collectCandidates, findShadowCandidates, type FoundCandidate, mergeCandidates, splitReportedFailures } from '../../../lead/index.mts';
 import type { CheckRun, Contract, Decision, Keeper } from '../../../protocol/index.mts';
 import { type Captured, type Ports, readReadyKeeper } from '../../ports/index.mts';
+import { runTraced } from '../../trace/index.mts';
 import type { LoopContext } from './loop-context.mts';
 
 /** Input of `findLoopCandidates`. `clauses` are the ids of the clauses that passed their exam. */
@@ -91,7 +92,7 @@ async function findShadows({ clauses, context, contract }: FindShadowsInput): Pr
  * candidate, when clean versions agree with each other and disagree with the code. Each clause is a candidate once,
  * with the evidence of every source that named it.
  */
-export async function findLoopCandidates({ clauses, context, contract }: FindLoopCandidatesInput): Promise<Result.Result<readonly FoundCandidate[], string>> {
+async function findAllCandidates({ clauses, context, contract }: FindLoopCandidatesInput): Promise<Result.Result<readonly FoundCandidate[], string>> {
   const current = context.state.readContract(contract);
   const scripted = listScripted({ clauses, contract: current });
   const unscripted = current.clauses.map((clause) => clause.id).filter((id) => !scripted.includes(id));
@@ -103,4 +104,17 @@ export async function findLoopCandidates({ clauses, context, contract }: FindLoo
   const candidates = mergeCandidates({ candidates: [...found, ...reported, ...shadows] });
 
   return Result.succeed(candidates);
+}
+
+/** Runs `findAllCandidates` inside a traced `find` span. */
+export async function findLoopCandidates(input: FindLoopCandidatesInput): Promise<Result.Result<readonly FoundCandidate[], string>> {
+  async function runFind(): Promise<Result.Result<readonly FoundCandidate[], string>> {
+    return await findAllCandidates(input);
+  }
+
+  return await runTraced({
+    attributes: { clauses: input.clauses.length, contract: input.contract.name },
+    name: 'find',
+    run: runFind,
+  });
 }

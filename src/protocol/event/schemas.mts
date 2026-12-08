@@ -104,6 +104,23 @@ const ReceiptEvent = Schema.Struct({
 
 const WroteEvent = Schema.Struct({ event: Schema.Literal('wrote'), path: Schema.String });
 
+/** Aggregated span count, cumulative duration, and error count for one traced stage. */
+export const StageTiming = Schema.Struct({
+  calls: Schema.Int,
+  duration_ms: Schema.Int,
+  errors: Schema.Int,
+  stage: Schema.String,
+});
+
+/** Aggregated span count, cumulative duration, and error count for one traced stage. */
+export type StageTiming = typeof StageTiming.Type;
+
+/** Stage timing rollup emitted when a job finishes or stops. */
+const TimingEvent = Schema.Struct({
+  event: Schema.Literal('timing'),
+  stages: Schema.Array(StageTiming),
+});
+
 /** The last event of every job. */
 export const DoneEvent = Schema.Struct({
   cost_usd: Schema.Finite,
@@ -129,6 +146,7 @@ export const Event = Schema.Union([
   ProgressEvent,
   QuestionEvent,
   ReceiptEvent,
+  TimingEvent,
   WroteEvent,
 ]);
 

@@ -1,11 +1,11 @@
 import { performance } from 'node:perf_hooks';
-import { Effect, Result } from 'effect';
+import { Effect, Option, Result } from 'effect';
 import type { ViewTracker } from '../../cases/index.mts';
 import type { Isolated, IsolatedInput } from '../../protocol/index.mts';
 import { failSpawn } from '../fail-spawn.mts';
 import type { View, ViewKind } from '../overlay/index.mts';
 import { readMessage } from '../process/index.mts';
-import { runInView, type WarmContainerPool } from '../run-in-view.mts';
+import { listPinnedDeps, type PinnedDeps, runInView, type WarmContainerPool } from '../run-in-view.mts';
 import type { SandboxSettings } from '../settings.mts';
 import { openView } from './open-view.mts';
 
@@ -21,10 +21,10 @@ type RunWithViewInput = Readonly<{
 }>;
 
 /** Input of `runOnView`: the run, and the view it runs on. */
-type RunOnViewInput = Omit<RunWithViewInput, 'kind' | 'stateDirectory'> & Readonly<{ view: View }>;
+type RunOnViewInput = Omit<RunWithViewInput, 'kind' | 'stateDirectory'> & Readonly<{ pinnedDeps?: PinnedDeps; view: View }>;
 
 /** Run the command on an open view. */
-function runOnView({ input, pool, settings, signal, tracker, view }: RunOnViewInput): Effect.Effect<Isolated, string> {
+function runOnView({ input, pinnedDeps, pool, settings, signal, tracker, view }: RunOnViewInput): Effect.Effect<Isolated, string> {
   async function recordStop(stop: readonly string[]): Promise<void> {
     await tracker.setStop({ directory: view.layers.directory, stop });
   }
@@ -34,10 +34,61 @@ function runOnView({ input, pool, settings, signal, tracker, view }: RunOnViewIn
   }
 
   async function runCommand(): Promise<Isolated> {
-    return await runInView({ input, onStart: recordHalt, onStop: recordStop, settings, signal, tracker, view, ...(pool !== undefined && { pool }) });
+    return await runInView({
+      input,
+      onStart: recordHalt,
+      onStop: recordStop,
+      settings,
+      signal,
+      tracker,
+      view,
+      ...(pinnedDeps !== undefined && { pinnedDeps }),
+      ...(pool !== undefined && { pool }),
+    });
   }
 
   return Effect.tryPromise({ catch: readMessage, try: runCommand });
+}
+
+type ResolvePinnedInput = Pick<RunWithViewInput, 'input' | 'kind' | 'settings'> & Readonly<{ hasPool: boolean }>;
+
+function isWarmPoolEligible({ hasPool, input, kind, settings }: ResolvePinnedInput): boolean {
+  if (!hasPool || kind !== 'copy' || input.limits?.cpuSeconds !== undefined) {
+    return false;
+  }
+
+  return settings.backend === 'container' && Option.isSome(settings.image);
+}
+
+async function resolvePinnedDeps(input: ResolvePinnedInput): Promise<Option.Option<PinnedDeps>> {
+  if (!isWarmPoolEligible(input)) {
+    return Option.none();
+  }
+
+  const found = await listPinnedDeps({ input: input.input, projectRoot: input.input.root });
+
+  if (found.dirs.length === 0) {
+    return Option.none();
+  }
+
+  return Option.some(found);
+}
+
+type OpenManagedViewInput = Pick<RunWithViewInput, 'input' | 'kind' | 'stateDirectory' | 'tracker'> &
+  Readonly<{ pinnedDeps?: PinnedDeps }>;
+
+function openManagedView({ input, kind, pinnedDeps, stateDirectory, tracker }: OpenManagedViewInput): Effect.Effect<View, string> {
+  const skippedDirectories = Option.fromUndefinedOr(pinnedDeps).pipe(Option.map(({ dirs }) => new Set(dirs)));
+
+  async function open(): Promise<View> {
+    if (Option.isSome(skippedDirectories)) {
+      return await openView({ input, kind, skippedDirectories: skippedDirectories.value, stateDirectory, tracker });
+    }
+
+    return await openView({ input, kind, stateDirectory, tracker });
+  }
+
+  return Effect.tryPromise({ catch: readMessage, try: open });
 }
 
 /**
@@ -52,15 +103,22 @@ export async function runWithView({ input, kind, pool, settings, signal, stateDi
     return failSpawn({ message: 'the job was cancelled before the command started', started });
   }
 
-  async function open(): Promise<View> {
-    return await openView({ input, kind, stateDirectory, tracker });
-  }
-
-  const opening = Effect.tryPromise({ catch: readMessage, try: open });
+  const pinned = await resolvePinnedDeps({ hasPool: pool !== undefined, input, kind, settings });
+  const pinnedDeps = Option.getOrUndefined(pinned);
+  const opening = openManagedView({ input, kind, stateDirectory, tracker, ...(pinnedDeps !== undefined && { pinnedDeps }) });
 
   const managed = Effect.acquireUseRelease(
     opening,
-    (view) => runOnView({ input, settings, signal, tracker, view, ...(pool !== undefined && { pool }) }),
+    (view) =>
+      runOnView({
+        input,
+        settings,
+        signal,
+        tracker,
+        view,
+        ...(pinnedDeps !== undefined && { pinnedDeps }),
+        ...(pool !== undefined && { pool }),
+      }),
     (view) => Effect.promise(async () => await view.dispose()),
   );
 

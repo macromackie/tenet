@@ -52,8 +52,8 @@ type SelectExamsInput = { readonly contracts: readonly Contract[]; readonly root
 /** One contract's share of a scan's exams. */
 type ContractExams = { readonly failures: readonly GateFeedback[]; readonly listed: Selected; readonly picked: Selected };
 
-/** Contracts and their clauses are read one after another. */
-const CONCURRENCY = 1;
+/** At most this many contracts and stored failures are read concurrently. */
+const CONCURRENCY = 4;
 
 /**
  * Each contract with the clauses that have no current, passed exam, in document order, leaving out contracts with

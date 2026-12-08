@@ -111,6 +111,11 @@ function applyStreamEvent({ event, fold, sink }: ApplyStreamInput): void {
 
       return;
     }
+    case 'timing': {
+      fold.recordTiming({ stages: event.stages });
+
+      return;
+    }
     case 'wrote': {
       fold.recordWrote({ path: event.path });
     }

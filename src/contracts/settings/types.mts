@@ -64,6 +64,7 @@ export type Overrides = Readonly<{
   isPrivate: boolean;
   keeper: Option.Option<string>;
   lead: Option.Option<string>;
+  timeLimitSeconds?: number;
 }>;
 
 /** Predicate matching one normalized `/`-separated path against a compiled glob pattern. */

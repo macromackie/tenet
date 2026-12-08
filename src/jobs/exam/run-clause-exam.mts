@@ -1,14 +1,13 @@
 /** The exam pipeline of one clause: screen cases once, sharpen scripts up to two more rounds, then qualify reading once. */
 import { Option, Result } from 'effect';
-import { hashBytes, hashCases, readContractPath } from '../../cases/index.mts';
-import { type Examined, validateExam } from '../../gate/index.mts';
-import { type CasesFile, type Contract, type Event, type GateFeedback, isPackOwned, type Reason, type ReceiptEntry } from '../../protocol/index.mts';
+import { type Contract, type Event, type GateFeedback, isPackOwned, type Reason, type ReceiptEntry } from '../../protocol/index.mts';
 import { prepareCases } from './prepare-cases.mts';
 import { removeUnneededChecks } from './remove-unneeded-checks.mts';
 import { NOTHING_PROPOSED, type Sharpened, requestChecks } from './request-checks.mts';
 import { runScriptRounds } from './run-script-rounds.mts';
 import { settleClause } from './settle-clause.mts';
-import type { ClauseWork, ScreenedClause } from './types.mts';
+import type { ClauseWork } from './types.mts';
+import { validateClause } from './validate-clause.mts';
 
 /**
  * What one clause's exam leaves: its events in order and the clause's final receipt entry. An exam cut short records
@@ -35,36 +34,6 @@ async function removeOrphanChecks({ contract, existingPaths, root, run }: Remove
   const events = await removeUnneededChecks({ contract, events: outcome.events, existingPaths, neededPaths, root });
 
   return { ...outcome, events };
-}
-
-/** Input of `readCasesHash`. */
-type ReadCasesHashInput = { readonly work: ClauseWork };
-
-/** The hash of the clause's cases file and the trees it names, which the exam records. */
-async function readCasesHash({ work }: ReadCasesHashInput): Promise<string> {
-  const assets = readContractPath({ contract: work.contract, path: 'assets', root: work.ports.root });
-  const hashed = await hashCases({ assets, clause: work.clause.id });
-
-  return Option.getOrThrow(hashed);
-}
-
-/** Input of `validateClause`. */
-type ValidateClauseInput = { readonly cases: CasesFile; readonly work: ClauseWork };
-
-/**
- * Validates the clause's cases once before any sharpen or exam round, running the fixed suite on rewrite cases when
- * configured. Returns the refusal `Examined` on stale cases, missing kinds, or identical models.
- */
-async function validateClause({ cases, work }: ValidateClauseInput): Promise<Result.Result<ScreenedClause, Examined>> {
-  const { clause, contract, gate, ports } = work;
-  const casesHash = await readCasesHash({ work });
-  const bytes = Buffer.from(clause.sentence, 'utf-8');
-  const sentence = hashBytes({ bytes });
-  const suites = Option.map(gate.runSuite, (runSuite) => ({ runSuite }));
-  const suite = Option.getOrElse(suites, () => ({}));
-  const screened = await validateExam({ cases, contract, inspectCase: gate.inspectCase, models: ports.settings.models, root: ports.root, sentence, ...suite });
-
-  return Result.map(screened, (accepted) => ({ casesHash, screened: accepted, sentence }));
 }
 
 /**

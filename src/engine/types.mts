@@ -41,6 +41,7 @@ export type OpenEngineInput = Readonly<{
   environment: EngineEnvironment;
   isPrivate: boolean;
   start: string;
+  timeLimitSeconds?: number;
 }>;
 
 /** Input handed to an in-process job runner. */

@@ -93,21 +93,20 @@ function checkModelVerbsAndFlags(): void {
   const home = parseInvocation({ args: [] });
 
   assert.deepEqual(verbNames, ['scan', 'check', 'fix', 'review', 'require', 'ask', 'improve']);
-  assert.deepEqual(flagNames, ['all', 'json', 'budget', 'private', 'help', 'version']);
+  assert.deepEqual(flagNames, ['all', 'json', 'budget', 'time-limit', 'private', 'help', 'version']);
   assert.equal(home.verb, 'home');
 }
 
 function checkOneVerbAcceptsAllFlags({ spec }: SpecInput): void {
   const base = listRequiredArgs({ spec });
-  const invocation = parseInvocation({ args: [...base, '--all', '--json', '--budget', '0.5', '--private'] });
+  const invocation = parseInvocation({ args: [...base, '--all', '--json', '--budget', '0.5', '--time-limit', '600', '--private'] });
   const helpArgs = listHelpArgs({ spec });
   const helpText = readHelpText({ args: helpArgs });
 
   assert.equal(invocation.verb, spec.verb);
-  assert.equal(invocation.flags.includeAll, true);
-  assert.equal(invocation.flags.useJson, true);
-  assert.equal(invocation.flags.isPrivate, true);
+  assert.equal(invocation.flags.includeAll && invocation.flags.useJson && invocation.flags.isPrivate, true);
   assertOptionValue({ actual: invocation.flags.budgetUsd, expected: 0.5 });
+  assertOptionValue({ actual: invocation.flags.timeLimitSeconds, expected: 600 });
   assert.equal(helpText.length > 0, true);
 }
 
@@ -115,6 +114,17 @@ function checkEveryVerbAcceptsEveryFlag(): void {
   for (const spec of ALL_COMMANDS) {
     checkOneVerbAcceptsAllFlags({ spec });
   }
+}
+
+function checkTimeLimitFlag(): void {
+  const inline = parseInvocation({ args: ['improve', '--budget=2.5', '--time-limit=900'] });
+
+  assertOptionValue({ actual: inline.flags.budgetUsd, expected: 2.5 });
+  assertOptionValue({ actual: inline.flags.timeLimitSeconds, expected: 900 });
+
+  const zeroLimit = readUsageMessage({ args: ['improve', '--time-limit', '0'] });
+
+  assertTextMatch({ expected: true, haystack: zeroLimit, needle: 'expected a positive number of seconds' });
 }
 
 function checkBudgetDollars(): void {
@@ -131,9 +141,7 @@ function checkBudgetDollars(): void {
     assertTextMatch({ expected: true, haystack: message, needle: 'expected an amount of dollars' });
   }
 
-  const inline = parseInvocation({ args: ['improve', '--budget=2.5'] });
-
-  assertOptionValue({ actual: inline.flags.budgetUsd, expected: 2.5 });
+  checkTimeLimitFlag();
 }
 
 function checkNoAliases(): void {

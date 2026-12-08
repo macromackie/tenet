@@ -3,6 +3,7 @@ import { Option, Result } from 'effect';
 import { type Sorted, sortPieces } from '../../lead/index.mts';
 import type { JobError, Request } from '../../protocol/index.mts';
 import { readFailureError } from '../ports/index.mts';
+import { runTraced } from '../trace/index.mts';
 import type { LeadWorkInput } from './open-lead-job.mts';
 
 /** Input of `sortNamedPaths`. */
@@ -16,7 +17,15 @@ type SortNamedPathsInput = Omit<LeadWorkInput, 'home' | 'models'> & { readonly r
 export async function sortNamedPaths({ lead, ports, request }: SortNamedPathsInput): Promise<Result.Result<Sorted, JobError>> {
   const { files, paths } = request.payload;
   const exempt = ports.settings.exempt ?? [];
-  const sorted = await sortPieces({ ...lead, contracts: request.contracts, exempt, files, paths, root: ports.root });
+
+  async function runSurvey(): Promise<Sorted> {
+    return await sortPieces({ ...lead, contracts: request.contracts, exempt, files, paths, root: ports.root });
+  }
+
+  const sorted = await runTraced({
+    name: 'survey',
+    run: runSurvey,
+  });
 
   const failure = Option.filter(sorted.failure, (failed) => failed.kind !== 'budget');
 

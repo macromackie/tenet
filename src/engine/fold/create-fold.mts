@@ -24,6 +24,7 @@ import type {
   RecordDoneInput,
   RecordFunnelInput,
   RecordPieceInput,
+  RecordTimingInput,
   RecordWroteInput,
   SetDirectoryInput,
 } from './types.mts';
@@ -42,7 +43,7 @@ type ContextStoreInput = Readonly<{ context: ProjectContext; store: FoldStore }>
 
 type RecordMethods = Pick<
   FoldHandle,
-  'fail' | 'record' | 'recordAnswer' | 'recordCost' | 'recordDone' | 'recordFunnel' | 'recordPiece' | 'recordWrote'
+  'fail' | 'record' | 'recordAnswer' | 'recordCost' | 'recordDone' | 'recordFunnel' | 'recordPiece' | 'recordTiming' | 'recordWrote'
 >;
 
 type TrackingMethods = Pick<
@@ -148,6 +149,10 @@ function buildRecordMethods({ command, context, store }: HandleStoreInput): Reco
     store.addPiece({ piece });
   }
 
+  function recordTiming({ stages }: RecordTimingInput): void {
+    store.setStages({ stages });
+  }
+
   function recordWrote({ path }: RecordWroteInput): void {
     const isKnown = store.hasKnownFile({ path });
     const action = pickWroteAction({ isKnown });
@@ -155,7 +160,7 @@ function buildRecordMethods({ command, context, store }: HandleStoreInput): Reco
     store.upsertChange({ action, path, what: 'generated' });
   }
 
-  return { fail, record, recordAnswer, recordCost, recordDone, recordFunnel, recordPiece, recordWrote };
+  return { fail, record, recordAnswer, recordCost, recordDone, recordFunnel, recordPiece, recordTiming, recordWrote };
 }
 
 function findTrackedDirectory({ name, store }: FindTrackedDirectoryInput): Option.Option<string> {

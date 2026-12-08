@@ -1,6 +1,6 @@
 /** Closure handle and snapshot types for folding streamed job events onto disk and into a report. */
 import type { Option } from 'effect';
-import type { DoneEvent, Event } from '../../protocol/index.mts';
+import type { DoneEvent, Event, StageTiming } from '../../protocol/index.mts';
 import type { Action, Answer, Change, ClauseEdit, Command, Failure, Funnel, Patch } from '../../report/index.mts';
 import type { ProjectContext } from '../context/index.mts';
 import type { Decision } from '../settle-contracts.mts';
@@ -68,6 +68,9 @@ export type RecordPieceInput = Readonly<{ piece: PieceEvent }>;
 /** Input of `FoldHandle.recordWrote`. */
 export type RecordWroteInput = Readonly<{ path: string }>;
 
+/** Input of `FoldHandle.recordTiming`. */
+export type RecordTimingInput = Readonly<{ stages: readonly StageTiming[] }>;
+
 /** Immutable snapshot of everything folded from a job so far. */
 export type FoldSnapshot = Readonly<{
   answer?: Answer;
@@ -82,6 +85,7 @@ export type FoldSnapshot = Readonly<{
   patch?: Patch;
   pieces: readonly PieceEvent[];
   raisedQuestionKeys: ReadonlySet<string>;
+  stages?: readonly StageTiming[];
   touchedContractNames: ReadonlySet<string>;
 }>;
 
@@ -107,6 +111,7 @@ export type FoldHandle = Readonly<{
   recordDone: (input: RecordDoneInput) => void;
   recordFunnel: (input: RecordFunnelInput) => void;
   recordPiece: (input: RecordPieceInput) => void;
+  recordTiming: (input: RecordTimingInput) => void;
   recordWrote: (input: RecordWroteInput) => void;
   setDirectory: (input: SetDirectoryInput) => void;
   sumCostUsd: () => number;

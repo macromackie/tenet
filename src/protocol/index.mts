@@ -22,7 +22,7 @@ export { deriveClauseId } from './derive-clause-id.mts';
 export { deriveQuestionId } from './derive-question-id.mts';
 export { GlobError, isExempt, isGoverned, listGovernsProblems } from './globs/index.mts';
 export { isPackOwned } from './is-pack-owned.mts';
-export { DoneEvent, Event, FailedCheck, JobError } from './event/index.mts';
+export { DoneEvent, Event, FailedCheck, JobError, StageTiming } from './event/index.mts';
 export type { Emit } from './event/index.mts';
 export { AnyRequest, ClauseSelection, Settings } from './request/index.mts';
 export type { Candidate, Failure, SecondReading, SuiteReport, Verdict } from './second-reading.mts';

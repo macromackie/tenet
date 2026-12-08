@@ -19,14 +19,15 @@ An agent needs four sentences: read the contracts for the files you touch, ask t
 
 Every command accepts every flag.
 
-| Flag                 | What it does                                                                  |
-| -------------------- | ----------------------------------------------------------------------------- |
-| `--all`              | Cover the whole repository, not only what changed.                            |
-| `--json`             | Print the report as one JSON document.                                        |
-| `--budget <dollars>` | Spend at most this many dollars on models in this command.                    |
-| `--private`          | Keep every Tenet file under the state directory and leave the tree untouched. |
-| `--help`             | Print help.                                                                   |
-| `--version`          | Print the version.                                                            |
+| Flag                     | What it does                                                                  |
+| ------------------------ | ----------------------------------------------------------------------------- |
+| `--all`                  | Cover the whole repository, not only what changed.                            |
+| `--json`                 | Print the report as one JSON document.                                        |
+| `--budget <dollars>`     | Spend at most this many dollars on models in this command.                    |
+| `--time-limit <seconds>` | Stop starting new work after this many seconds and finish what is in flight.  |
+| `--private`              | Keep every Tenet file under the state directory and leave the tree untouched. |
+| `--help`                 | Print help.                                                                   |
+| `--version`              | Print the version.                                                            |
 
 ## Exit codes
 
