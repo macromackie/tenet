@@ -8,7 +8,7 @@
 "jobs":
   "core":
     "name": "core (${{ matrix.shard }}/3)"
-    "runs-on": "ubuntu-22.04"
+    "runs-on": "ubuntu-24.04"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
@@ -17,7 +17,10 @@
         "with":
           "cache": false
           "env": false
-          "install_args": "bun@1.4.4 node@22.23.2"
+          "mise_toml": |
+            [tools]
+            bun = "1.4.4"
+            node = "22.23.2"
           "version": "2026.8.12"
       - "run": "npm ci --ignore-scripts"
       - "name": "Install the Linux sandbox"
@@ -35,8 +38,8 @@
           - 3
     "timeout-minutes": 3
   "packs":
-    "name": "packs"
-    "runs-on": "ubuntu-22.04"
+    "name": "packs (${{ matrix.pack }})"
+    "runs-on": "ubuntu-24.04"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
@@ -45,20 +48,30 @@
         "with":
           "cache": false
           "env": false
-          "install_args": "bun@1.4.4"
+          "mise_toml": |
+            [tools]
+            bun = "1.4.4"
           "version": "2026.8.12"
-      - "name": "Test the packs"
+      - "env":
+          "PACK": "${{ matrix.pack }}"
+        "name": "Test the ${{ matrix.pack }} pack"
         "run": |
-          for pack in packs/python packs/rust packs/typescript; do
-            (cd "${pack}" && bun test tests/*.test.mjs)
-          done
+          cd "packs/${PACK}"
+          bun test --concurrent tests/*.test.mjs
+    "strategy":
+      "fail-fast": false
+      "matrix":
+        "pack":
+          - "python"
+          - "rust"
+          - "typescript"
     "timeout-minutes": 3
   # What only a release needs: the locked copies of the house checks and the dependency policies.
   # Release builds and smoke-tests the production binary for every target.
   "release":
     "if": "github.workflow == 'Start release'"
     "name": "release"
-    "runs-on": "ubuntu-22.04"
+    "runs-on": "ubuntu-24.04"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
@@ -76,14 +89,16 @@
         "with":
           "cache": false
           "env": false
-          "install_args": "node@22.23.2"
+          "mise_toml": |
+            [tools]
+            node = "22.23.2"
           "version": "2026.8.12"
       - "name": "Check package dependencies"
         "run": "bash .github/scripts/check-package-dependencies.sh"
     "timeout-minutes": 10
   "static":
     "name": "static"
-    "runs-on": "ubuntu-22.04"
+    "runs-on": "ubuntu-24.04"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
@@ -92,7 +107,10 @@
         "with":
           "cache": false
           "env": false
-          "install_args": "bun@1.4.4 node@22.23.2"
+          "mise_toml": |
+            [tools]
+            bun = "1.4.4"
+            node = "22.23.2"
           "version": "2026.8.12"
       - "run": "npm ci --ignore-scripts"
       # The compile checks that the tests do not make: TypeScript types and the compiled Bun single binary.
