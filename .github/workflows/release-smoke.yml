@@ -33,7 +33,7 @@
   # to avoid GitHub's multi-minute macos-15-intel runner queue.
   "smoke-macos":
     "name": "Smoke macOS (arm64 + x86_64 via Rosetta)"
-    "runs-on": "namespace-profile-public-macos"
+    "runs-on": "macos-15"
     "steps":
       - "name": "Verify Apple Silicon host"
         "run": |

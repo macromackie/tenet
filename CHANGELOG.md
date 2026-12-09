@@ -2,7 +2,7 @@
 
 ## v0.56.0
 
-- Eliminated the `Plan` workflow hop and 5-minute Intel macOS runner queue by starting `check` and all four parallel `ubuntu-24.04` target builds immediately on version commits, smoke-testing `x86_64-unknown-linux-gnu` inline, and smoke-testing both `aarch64-apple-darwin` (native) and `x86_64-apple-darwin` (via Rosetta 2 with explicit Mach-O architecture checks) in parallel on `namespace-profile-public-macos` (`6x14` Apple Silicon).
+- Eliminated the `Plan` workflow hop and 5-minute Intel macOS runner queue by starting `check` and all four parallel `ubuntu-24.04` target builds immediately on version commits, smoke-testing `x86_64-unknown-linux-gnu` inline, and smoke-testing both `aarch64-apple-darwin` (native) and `x86_64-apple-darwin` (via Rosetta 2 with explicit Mach-O architecture checks) in parallel on `macos-15` Apple Silicon.
 - Added a direct SHA-256-verified Ubuntu 24.04 `bubblewrap` `.deb` installer in `.github/scripts/install-sandbox.sh` (with automatic `apt-get` fallback), cutting Linux sandbox setup from ~13 s to ~3 s.
 
 ## v0.55.0
