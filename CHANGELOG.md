@@ -2,9 +2,8 @@
 
 ## v0.56.0
 
-- Moved non-`bwrap` public CI, cross-compile, macOS smoke, and publish jobs onto prebaked Namespace runners (`namespace-profile-tenet-public-linux` 8x16 with `bun 1.4.5` and all four Bun cross-compile stubs preinstalled, plus `namespace-profile-public-macos` 6x14 Apple Silicon), while keeping Linux `bubblewrap` sandbox tests on full Linux VMs (`ubuntu-24.04` / `ubuntu-24.04-arm`).
-- Eliminated the `Plan` workflow hop and Intel macOS runner queue by starting `check` and all four parallel target builds immediately on version commits, smoke-testing `x86_64-unknown-linux-gnu` inline, and smoke-testing both `aarch64-apple-darwin` (native) and `x86_64-apple-darwin` (under Rosetta 2 with explicit Mach-O architecture checks) in parallel on Apple Silicon.
-- Added a direct SHA-256-verified Ubuntu 24.04 `bubblewrap` `.deb` fallback in `.github/scripts/install-sandbox.sh` when `bwrap` is not already preinstalled.
+- Eliminated the `Plan` workflow hop and 5-minute Intel macOS runner queue by starting `check` and all four parallel `ubuntu-24.04` target builds immediately on version commits, smoke-testing `x86_64-unknown-linux-gnu` inline, and smoke-testing both `aarch64-apple-darwin` (native) and `x86_64-apple-darwin` (via Rosetta 2 with explicit Mach-O architecture checks) in parallel on `namespace-profile-public-macos` (`6x14` Apple Silicon).
+- Added a direct SHA-256-verified Ubuntu 24.04 `bubblewrap` `.deb` installer in `.github/scripts/install-sandbox.sh` (with automatic `apt-get` fallback), cutting Linux sandbox setup from ~13 s to ~3 s.
 
 ## v0.55.0
 

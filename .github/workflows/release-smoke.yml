@@ -67,7 +67,7 @@
           test -n "${version}"
           bash .github/scripts/smoke-archive.sh aarch64-apple-darwin "${version}" "${PWD}/artifacts" &
           pid_arm64=$!
-          /usr/bin/arch -x86_64 bash .github/scripts/smoke-archive.sh x86_64-apple-darwin "${version}" "${PWD}/artifacts" &
+          bash .github/scripts/smoke-archive.sh x86_64-apple-darwin "${version}" "${PWD}/artifacts" &
           pid_x64=$!
           status=0
           wait "${pid_arm64}" || status=$?

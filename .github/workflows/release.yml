@@ -12,7 +12,7 @@
       "should_build": "${{ steps.validate.outputs.should_build }}"
     "permissions":
       "contents": "read"
-    "runs-on": "${{ matrix.runner }}"
+    "runs-on": "ubuntu-24.04"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
@@ -122,17 +122,12 @@
       "matrix":
         "include":
           - "bun_target": "bun-darwin-arm64"
-            "runner": "namespace-profile-tenet-public-linux"
             "target": "aarch64-apple-darwin"
           - "bun_target": "bun-darwin-x64"
-            "runner": "namespace-profile-tenet-public-linux"
             "target": "x86_64-apple-darwin"
           - "bun_target": "bun-linux-arm64"
-            "runner": "namespace-profile-tenet-public-linux"
             "target": "aarch64-unknown-linux-gnu"
-          # Runs inline bubblewrap smoke, which requires a full Linux VM rather than a containerized runner.
           - "bun_target": "bun-linux-x64"
-            "runner": "ubuntu-24.04"
             "target": "x86_64-unknown-linux-gnu"
     "timeout-minutes": 10
   "check":
@@ -151,7 +146,7 @@
       - "smoke"
     "permissions":
       "contents": "write" # Create the version tag and GitHub Release and upload verified archives.
-    "runs-on": "namespace-profile-tenet-public-linux"
+    "runs-on": "ubuntu-24.04"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
