@@ -1,13 +1,15 @@
 ---
 "jobs":
-  "smoke-linux-arm64":
-    "name": "Smoke aarch64-unknown-linux-gnu"
-    "runs-on": "ubuntu-24.04-arm"
+  "smoke-linux":
+    "name": "Smoke ${{ matrix.target }}"
+    "runs-on": "${{ matrix.runner }}"
     "steps":
-      - "name": "Verify native architecture"
+      - "env":
+          "EXPECTED_MACHINE": "${{ matrix.machine }}"
+        "name": "Verify native architecture"
         "run": |
           machine=$(uname -m)
-          test "${machine}" = "aarch64"
+          test "${machine}" = "${EXPECTED_MACHINE}"
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
           "persist-credentials": false
@@ -19,17 +21,29 @@
         "shell": "bash"
       - "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c" # v8.0.1
         "with":
-          "name": "artifacts-build-local-aarch64-unknown-linux-gnu"
+          "name": "artifacts-build-local-${{ matrix.target }}"
           "path": "artifacts"
-      - "name": "Run packaged binary"
+      - "env":
+          "TARGET": "${{ matrix.target }}"
+        "name": "Run packaged binary"
         "run": |
           set -euo pipefail
           version=$(jq -r '.version // empty' package.json)
           test -n "${version}"
-          bash .github/scripts/smoke-archive.sh aarch64-unknown-linux-gnu "${version}" "${PWD}/artifacts"
+          bash .github/scripts/smoke-archive.sh "${TARGET}" "${version}" "${PWD}/artifacts"
         "shell": "bash"
+    "strategy":
+      "fail-fast": false
+      "matrix":
+        "include":
+          - "machine": "aarch64"
+            "runner": "ubuntu-24.04-arm"
+            "target": "aarch64-unknown-linux-gnu"
+          - "machine": "x86_64"
+            "runner": "ubuntu-24.04"
+            "target": "x86_64-unknown-linux-gnu"
     "timeout-minutes": 5
-  # Both macOS targets run in parallel on one Apple Silicon runner (arm64 native, x86_64 via Rosetta 2)
+  # Both macOS targets run in parallel on one Apple Silicon Sequoia runner (arm64 native, x86_64 via Rosetta 2)
   # to avoid GitHub's multi-minute macos-15-intel runner queue.
   "smoke-macos":
     "name": "Smoke macOS (arm64 + x86_64 via Rosetta)"

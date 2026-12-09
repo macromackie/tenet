@@ -96,19 +96,6 @@
             cd dist
             shasum -a 256 "tenet-${TARGET}.tar.xz" > "tenet-${TARGET}.tar.xz.sha256"
           )
-      - "if": "steps.validate.outputs.should_build == 'true' && matrix.target == 'x86_64-unknown-linux-gnu'"
-        "name": "Verify native x86_64 architecture"
-        "run": |
-          machine=$(uname -m)
-          test "${machine}" = "x86_64"
-      - "if": "steps.validate.outputs.should_build == 'true' && matrix.target == 'x86_64-unknown-linux-gnu'"
-        "name": "Install the Linux sandbox"
-        "run": "bash .github/scripts/install-sandbox.sh"
-      - "env":
-          "VERSION": "${{ steps.validate.outputs.version }}"
-        "if": "steps.validate.outputs.should_build == 'true' && matrix.target == 'x86_64-unknown-linux-gnu'"
-        "name": "Smoke x86_64-unknown-linux-gnu inline"
-        "run": "bash .github/scripts/smoke-archive.sh x86_64-unknown-linux-gnu \"${VERSION}\" \"${PWD}/dist\""
       - "if": "steps.validate.outputs.should_build == 'true'"
         "name": "Upload release archive"
         "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7.0.1

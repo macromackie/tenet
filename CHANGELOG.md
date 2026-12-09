@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.56.1
+
+- Moved `x86_64-unknown-linux-gnu` release smoke testing out of `Build` into a parallel job in `release-smoke.yml` so all four target builds finish together (~22–24 s) and smoke tests start earlier without waiting on Linux x64 sandbox setup.
+
 ## v0.56.0
 
 - Eliminated the `Plan` workflow hop and 5-minute Intel macOS runner queue by starting `check` and all four parallel `ubuntu-24.04` target builds immediately on version commits, smoke-testing `x86_64-unknown-linux-gnu` inline, and smoke-testing both `aarch64-apple-darwin` (native) and `x86_64-apple-darwin` (via Rosetta 2 with explicit Mach-O architecture checks) in parallel on `macos-15` Apple Silicon.

@@ -20,7 +20,7 @@ curl -fsSL https://tenet-contracts.com/install.sh | sh
 tenet --version
 
 # Pinned release
-curl -fsSL https://tenet-contracts.com/v0.56.0/install.sh | sh
+curl -fsSL https://tenet-contracts.com/v0.56.1/install.sh | sh
 ```
 
 Linux needs bubblewrap 0.7+; macOS uses `sandbox-exec`. Set `OPENROUTER_API_KEY` for examined reading.
