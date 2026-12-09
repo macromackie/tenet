@@ -1,6 +1,8 @@
 # Packs
 
-A pack is Tenet's built-in view of one language, written as a set of contracts. `tenet scan` syncs the packs that apply into your `.contracts/` folder. After that they are ordinary files in your repository. An agent with no Tenet installed can read and follow them.
+A pack is Tenet's canonical view of one language, written as executable contracts. Built-in packs for TypeScript, Python, and Rust help teams and parallel agents converge on one codebase shape per language. Each pack covers strict types, hermetic boundaries with declared dependencies (in the style of the Bazel build system), and deterministic tests.
+
+`tenet scan` syncs matching packs into your `.contracts/` folder. Synced packs are ordinary files that any agent can read without the `tenet` CLI installed. See [Philosophy](./philosophy.md) for why one canonical shape lowers entropy.
 
 Each pack contract arrives with its checks and exam cases already made, so its keeper has passed its exam before it reaches you. The example pack is `typescript`.
 

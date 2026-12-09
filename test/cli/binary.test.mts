@@ -29,8 +29,8 @@ const STUB_EMPTY_SURVEY_TURN = {
   reportedUsd: STUB_TURN_COST_USD,
 } as const satisfies FakeTurn;
 
-const EXPECTED_HOLDING_STATES = ['holds', 'holds', 'holds', 'holds', 'holds', 'holds'] as const;
-const CACHED_CLAUSES = 6;
+const EXPECTED_HOLDING_STATES = ['holds', 'holds', 'holds', 'holds', 'holds'] as const;
+const CACHED_CLAUSES = 5;
 const EXIT_VIOLATED = 1;
 const EXIT_UNSETTLED = 2;
 const EXIT_FAILED = 3;
@@ -139,7 +139,7 @@ void describe('compiled CLI end-to-end binary tests', () => {
   // Clause clause-state/a-verdict-is-reused-only-while-the-clause-its-receipt-entry-its
   // Clause clause-state/a-failing-check-makes-its-clause-violated-unless-its-keeper
   // Clause report/the-exit-code-is-0-when-every-clause-holds-1-when-a-clause-is
-  void it('replays clamp-scan: scan drafts & examines, check reuses 6 cached verdicts, planted bug exits 1', async (context) => {
+  void it('replays clamp-scan: scan drafts & examines, check reuses 5 cached verdicts, planted bug exits 1', async (context) => {
     await checkReplayScanCacheAndPlantedBug(context);
   });
 

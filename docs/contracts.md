@@ -1,6 +1,6 @@
 # Contracts
 
-A contract is a folder named `.contracts/<name>/` that holds a `CONTRACT.md`. It says what must stay true of some code. Agents that have never heard of Tenet can read it and follow it.
+A contract is a folder named `.contracts/<name>/` that holds a `CONTRACT.md`. It defines one canonical design and the invariants that must hold for a piece of code. Because contracts are plain Markdown committed next to the code, agents that have never heard of Tenet can read them and converge on the same structure without running the CLI. See [Philosophy](./philosophy.md) for how contracts fit the verification ladder.
 
 ```text
 tenet.toml                     pack, models, budget, and what is fixed
@@ -71,16 +71,16 @@ A clause with no source line is stated. Observed means the clause records what t
 
 ## Four kinds of piece
 
-Tenet sorts code into pieces, each a file or a folder.
+Tenet sorts code into four hermetic piece kinds, each a file or a folder. Each kind maps to a rung of the [verification ladder](./philosophy.md#the-verification-ladder) so parallel agents can edit and verify pieces independently.
 
-| Kind       | What it is                                           |
-| ---------- | ---------------------------------------------------- |
-| `function` | Logic with no input or output and no hidden state.   |
-| `machine`  | Stateful logic written as an explicit state machine. |
-| `boundary` | The only code that touches the outside world.        |
-| `package`  | A folder with a public surface.                      |
+| Kind       | What it is                                           | Verification role                                                                     |
+| ---------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `function` | Logic with no input or output and no hidden state.   | Property-based tests and pure script checks across generated inputs.                  |
+| `machine`  | Stateful logic written as an explicit state machine. | Deterministic simulation with injected clocks and faults, or formal specs (proposed). |
+| `boundary` | The only code that touches the outside world.        | Thin adapter checks validating external I/O, serialization, and failure mapping.      |
+| `package`  | A folder with a public surface.                      | Static abstract syntax tree (AST) and dependency-boundary scripts on public exports.  |
 
-Code that fits no kind is reported as `mixed`, with a proposed split. Code that cannot be split is exempt through `[[exempt]]` in `tenet.toml`.
+The `tenet` binary runs sandboxed check scripts, which may wrap property loops or simulation harnesses, rather than built-in formal-proof engines. Code that fits no kind is reported as `mixed`, with a proposed split. Code that cannot be split is exempt through `[[exempt]]` in `tenet.toml`.
 
 ## The assets folder
 
@@ -102,7 +102,7 @@ Do not edit `cases/` or `receipt.json` by hand to get a green result. A change t
 tenet require "Retries stop after three attempts." packages/api
 ```
 
-`tenet require` adds a stated clause, written exactly as you gave it, to the contract that fits the path best. If none fits, it starts a new contract. The keeper then writes a check, sits the exam and reports where the code violates the clause today.
+`tenet require` adds a stated clause, written exactly as you gave it, to the nearest matching contract for that path. If none fits, it starts a new contract. The keeper then writes a check, sits the exam and reports where the code violates the clause today.
 
 <!-- Screen copied from workspaces/core/test/fixtures/golden/require.txt -->
 

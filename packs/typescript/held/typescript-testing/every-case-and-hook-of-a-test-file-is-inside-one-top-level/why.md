@@ -1,0 +1,1 @@
+Held back because modern TypeScript test runners (`node:test`, `vitest`, `bun:test`) already isolate hooks per file; requiring a single top-level `describe` wrapper adds pure boilerplate with a false rationale.

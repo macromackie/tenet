@@ -1,8 +1,8 @@
-/** Find each root lint table that does not deny the Clippy groups `all`, `pedantic`, `nursery` and `cargo`, and each allowed lint without a comment. */
+/** Find each root lint table that does not deny the Clippy groups `all` and `pedantic`, and each allowed lint without a comment. */
 import { findEntry, isTable, lineOf, listRoots, readLevel } from './cargo-roots.mjs';
 import { lookup, readCargo, runScopeCheck } from './lib/index.mjs';
 
-const GROUPS = ['all', 'cargo', 'nursery', 'pedantic'];
+const GROUPS = ['all', 'pedantic'];
 const DENIED = new Set(['deny', 'forbid']);
 
 /**

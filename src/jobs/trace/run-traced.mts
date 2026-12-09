@@ -7,6 +7,7 @@ import type { ActiveTrace, StageName, TraceAttributes } from './types.mts';
 type RunTracedInput<Output> = Readonly<{
   attributes?: TraceAttributes;
   name: StageName;
+  readAttributes?: (output: Output) => TraceAttributes;
   run: () => Promise<Output>;
 }>;
 
@@ -19,13 +20,6 @@ type BuildSpanOptionsInput = Readonly<{
   active: ActiveTrace;
   attributes: Option.Option<TraceAttributes>;
 }>;
-
-type WrapSpanInput<Output, Failure> = Readonly<{
-  body: Effect.Effect<Output, Failure>;
-  options: SpanOptions;
-}>;
-
-type StageWrapper = <Output, Failure>(input: WrapSpanInput<Output, Failure>) => Effect.Effect<Output, Failure>;
 
 function buildSpanOptions({ active, attributes }: BuildSpanOptionsInput): SpanOptions {
   if (Option.isSome(active.parent) && Option.isSome(attributes)) {
@@ -43,79 +37,12 @@ function buildSpanOptions({ active, attributes }: BuildSpanOptionsInput): SpanOp
   return {};
 }
 
-function wrapCases<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'cases', options);
-}
-
-function wrapCheck<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'check', options);
-}
-
-function wrapDraft<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'draft', options);
-}
-
-function wrapExamReading<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'exam_reading', options);
-}
-
-function wrapExamScript<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'exam_script', options);
-}
-
-function wrapFind<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'find', options);
-}
-
-function wrapFix<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'fix', options);
-}
-
-function wrapJudge<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'judge', options);
-}
-
-function wrapModel<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'model', options);
-}
-
-function wrapSandbox<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'sandbox', options);
-}
-
-function wrapSharpen<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'sharpen', options);
-}
-
-function wrapSurvey<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'survey', options);
-}
-
-function wrapValidate<Output, Failure>({ body, options }: WrapSpanInput<Output, Failure>): Effect.Effect<Output, Failure> {
-  return Effect.withSpan(body, 'validate', options);
-}
-
-const STAGE_WRAPPERS = {
-  cases: wrapCases,
-  check: wrapCheck,
-  draft: wrapDraft,
-  exam_reading: wrapExamReading,
-  exam_script: wrapExamScript,
-  find: wrapFind,
-  fix: wrapFix,
-  judge: wrapJudge,
-  model: wrapModel,
-  sandbox: wrapSandbox,
-  sharpen: wrapSharpen,
-  survey: wrapSurvey,
-  validate: wrapValidate,
-} as const satisfies Readonly<Record<StageName, StageWrapper>>;
-
 /**
  * Executes `run` inside an Effect `withSpan` using the active job `Tracer`, propagating the new child span across
- * nested `async`/`await` calls via `TRACE_STORAGE`. When no trace collector is active, executes `run` directly.
+ * nested `async`/`await` calls via `TRACE_STORAGE`. When `readAttributes` is provided, attaches derived post-run
+ * attributes to the active span before it closes. When no trace collector is active, executes `run` directly.
  */
-export async function runTraced<Output>({ attributes, name, run }: RunTracedInput<Output>): Promise<Output> {
+export async function runTraced<Output>({ attributes, name, readAttributes, run }: RunTracedInput<Output>): Promise<Output> {
   const active = TRACE_STORAGE.getStore();
 
   if (active === undefined) {
@@ -128,11 +55,23 @@ export async function runTraced<Output>({ attributes, name, run }: RunTracedInpu
   const body = Effect.flatMap(Effect.currentSpan, (span) => {
     const childTrace: ActiveTrace = { parent: Option.some(span), tracer: active.tracer };
 
-    return Effect.promise(async () => await TRACE_STORAGE.run(childTrace, run));
+    return Effect.promise(async () => {
+      const output = await TRACE_STORAGE.run(childTrace, run);
+
+      if (readAttributes !== undefined) {
+        const extra = readAttributes(output);
+
+        for (const [key, value] of Object.entries(extra)) {
+          span.attribute(key, value);
+        }
+      }
+
+      return output;
+    });
   });
 
-  const wrap = STAGE_WRAPPERS[name];
-  const spanned = wrap({ body, options });
+  // ast-grep-ignore: literal-effect-span-names-typescript -- StageName is a closed string literal union of canonical stage names.
+  const spanned = Effect.withSpan(body, name, options);
   const traced = Effect.withTracer(spanned, active.tracer);
 
   return await Effect.runPromise(traced);

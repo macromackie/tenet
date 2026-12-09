@@ -1,27 +1,15 @@
 /** Runs candidate checks three times on screened cases, drops false alarms, and grades scripts alone. */
 
 import { Option } from 'effect';
-import { readAssetHashes, readContractPath } from '../cases/index.mts';
 import type { CheckEntry, ExamResult } from '../protocol/index.mts';
 import { buildExamined } from './build-examined.mts';
+import { hashCandidateChecks } from './hash-candidate-checks.mts';
 import { isExpectedAnswer } from './is-expected-answer.mts';
+import { readCaseDiagnostics } from './read-case-diagnostics.mts';
 import { readScriptState } from './read-script-state.mts';
 import { runCandidates } from './run-candidates.mts';
 import { selectListed } from './select-listed.mts';
 import type { Attempt, CaseRuns, RunScriptExamInput, ScriptAnswer, ScriptExam } from './types.mts';
-
-/** Input of `hashCandidateChecks`. */
-type HashCandidateChecksInput = Pick<RunScriptExamInput, 'checks' | 'contract' | 'root'>;
-
-/** Reads every file hash under `assets/checks/` and binds them to each candidate check. */
-async function hashCandidateChecks({ checks, contract, root }: HashCandidateChecksInput): Promise<RunScriptExamInput['checks']> {
-  const assets = readContractPath({ contract, path: 'assets', root });
-  const hashes = await readAssetHashes({ assets, folders: ['checks'] });
-  // ast-grep-ignore: object-from-entries-typescript -- The receipt format keeps a check's files as a plain object.
-  const files = Object.fromEntries(hashes);
-
-  return checks.map((check) => ({ files, run: check.run }));
-}
 
 /** Input of `readScriptAnswers`. */
 type ReadScriptAnswersInput = { readonly caseRuns: readonly CaseRuns[]; readonly listed: readonly CheckEntry[] };
@@ -53,9 +41,39 @@ function gradeScript({ answers }: GradeScriptInput): Attempt {
   return { cut: Option.none(), hasPassed: passed, results };
 }
 
+function pickSettledBy(hasPassed: boolean): 'none' | 'script' {
+  if (hasPassed) {
+    return 'script';
+  }
+
+  return 'none';
+}
+
+type PickDiagnosticChecksInput = Readonly<{ checks: readonly CheckEntry[]; listed: readonly CheckEntry[] }>;
+
+function pickDiagnosticChecks({ checks, listed }: PickDiagnosticChecksInput): readonly CheckEntry[] {
+  if (listed.length > 0) {
+    return listed;
+  }
+
+  return checks;
+}
+
+type ReadExamDiagnosticsInput = Readonly<{
+  caseRuns: readonly CaseRuns[];
+  checks: readonly CheckEntry[];
+  listed: readonly CheckEntry[];
+}>;
+
+function readExamDiagnostics({ caseRuns, checks, listed }: ReadExamDiagnosticsInput): Readonly<Record<string, string>> {
+  const diagnosticChecks = pickDiagnosticChecks({ checks, listed });
+
+  return readCaseDiagnostics({ caseRuns, listed: diagnosticChecks });
+}
+
 /**
  * Runs every candidate check three times on every screened case, drops false alarms, and grades scripts alone. Each
- * check's `files` is what the gate hashed under `assets/checks/`, whatever the keeper claimed.
+ * check's `files` is scoped to the files that check uses plus any shared `checks/lib/` helpers.
  */
 export async function runScriptExam(input: RunScriptExamInput): Promise<ScriptExam> {
   const { casesHash, clause, contract, models, root, runChecks, screened, sentence } = input;
@@ -64,11 +82,9 @@ export async function runScriptExam(input: RunScriptExamInput): Promise<ScriptEx
   const selected = selectListed({ caseRuns, checks, clause });
   const answers = readScriptAnswers({ caseRuns, listed: selected.listed });
   const attempt = gradeScript({ answers });
-  const exam = { casesHash, clause, contract, models, root, sentence };
+  const diagnostics = readExamDiagnostics({ caseRuns, checks, listed: selected.listed });
+  const settledBy = pickSettledBy(attempt.hasPassed);
+  const examined = buildExamined({ answers, attempt, exam: { casesHash, clause, contract, models, root, sentence }, rejected: screened.rejected, selected, settledBy });
 
-  if (attempt.hasPassed) {
-    return { answers, examined: buildExamined({ answers, attempt, exam, rejected: screened.rejected, selected, settledBy: 'script' }), selected };
-  }
-
-  return { answers, examined: buildExamined({ answers, attempt, exam, rejected: screened.rejected, selected, settledBy: 'none' }), selected };
+  return { answers, diagnostics, examined, selected };
 }

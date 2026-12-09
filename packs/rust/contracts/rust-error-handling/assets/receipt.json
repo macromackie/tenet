@@ -73,10 +73,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/no-downcast.mjs": "blake3:e090d4d8c6033ad72e54590e14813c677ade31d366929cb081452b02b670a1da",
-            "checks/no-manual-error-impl.mjs": "blake3:bf0f616859a37b779a840a04e97f88b28876a8d2ab215dcdd979a431e26e1929",
-            "checks/no-unwrap.mjs": "blake3:70818e1addc776a94c8f2ad0c2e20401d164d9ed301f6706fdbece48a90c889d",
-            "checks/typed-discard.mjs": "blake3:7a9f66093c1118473faae4e1451d8011c166a9126ea3ac8bebadb89d04fb43cf",
             "checks/typed-library-errors.mjs": "blake3:617e04a964fc9e1963920084ab50cd441c82269b955103e928f6d780a47213f7"
           },
           "run": [
@@ -157,11 +153,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/no-downcast.mjs": "blake3:e090d4d8c6033ad72e54590e14813c677ade31d366929cb081452b02b670a1da",
-            "checks/no-manual-error-impl.mjs": "blake3:bf0f616859a37b779a840a04e97f88b28876a8d2ab215dcdd979a431e26e1929",
-            "checks/no-unwrap.mjs": "blake3:70818e1addc776a94c8f2ad0c2e20401d164d9ed301f6706fdbece48a90c889d",
-            "checks/typed-discard.mjs": "blake3:7a9f66093c1118473faae4e1451d8011c166a9126ea3ac8bebadb89d04fb43cf",
-            "checks/typed-library-errors.mjs": "blake3:617e04a964fc9e1963920084ab50cd441c82269b955103e928f6d780a47213f7"
+            "checks/typed-discard.mjs": "blake3:7a9f66093c1118473faae4e1451d8011c166a9126ea3ac8bebadb89d04fb43cf"
           },
           "run": [
             "node",
@@ -241,11 +233,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/no-downcast.mjs": "blake3:e090d4d8c6033ad72e54590e14813c677ade31d366929cb081452b02b670a1da",
-            "checks/no-manual-error-impl.mjs": "blake3:bf0f616859a37b779a840a04e97f88b28876a8d2ab215dcdd979a431e26e1929",
-            "checks/no-unwrap.mjs": "blake3:70818e1addc776a94c8f2ad0c2e20401d164d9ed301f6706fdbece48a90c889d",
-            "checks/typed-discard.mjs": "blake3:7a9f66093c1118473faae4e1451d8011c166a9126ea3ac8bebadb89d04fb43cf",
-            "checks/typed-library-errors.mjs": "blake3:617e04a964fc9e1963920084ab50cd441c82269b955103e928f6d780a47213f7"
+            "checks/no-downcast.mjs": "blake3:e090d4d8c6033ad72e54590e14813c677ade31d366929cb081452b02b670a1da"
           },
           "run": [
             "node",
@@ -325,11 +313,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/no-downcast.mjs": "blake3:e090d4d8c6033ad72e54590e14813c677ade31d366929cb081452b02b670a1da",
-            "checks/no-manual-error-impl.mjs": "blake3:bf0f616859a37b779a840a04e97f88b28876a8d2ab215dcdd979a431e26e1929",
-            "checks/no-unwrap.mjs": "blake3:70818e1addc776a94c8f2ad0c2e20401d164d9ed301f6706fdbece48a90c889d",
-            "checks/typed-discard.mjs": "blake3:7a9f66093c1118473faae4e1451d8011c166a9126ea3ac8bebadb89d04fb43cf",
-            "checks/typed-library-errors.mjs": "blake3:617e04a964fc9e1963920084ab50cd441c82269b955103e928f6d780a47213f7"
+            "checks/no-manual-error-impl.mjs": "blake3:bf0f616859a37b779a840a04e97f88b28876a8d2ab215dcdd979a431e26e1929"
           },
           "run": [
             "node",
@@ -462,11 +446,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/no-downcast.mjs": "blake3:e090d4d8c6033ad72e54590e14813c677ade31d366929cb081452b02b670a1da",
-            "checks/no-manual-error-impl.mjs": "blake3:bf0f616859a37b779a840a04e97f88b28876a8d2ab215dcdd979a431e26e1929",
-            "checks/no-unwrap.mjs": "blake3:70818e1addc776a94c8f2ad0c2e20401d164d9ed301f6706fdbece48a90c889d",
-            "checks/typed-discard.mjs": "blake3:7a9f66093c1118473faae4e1451d8011c166a9126ea3ac8bebadb89d04fb43cf",
-            "checks/typed-library-errors.mjs": "blake3:617e04a964fc9e1963920084ab50cd441c82269b955103e928f6d780a47213f7"
+            "checks/no-unwrap.mjs": "blake3:70818e1addc776a94c8f2ad0c2e20401d164d9ed301f6706fdbece48a90c889d"
           },
           "run": [
             "node",

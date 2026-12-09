@@ -4,15 +4,8 @@
       "checks": [
         {
           "files": {
-            "checks/effect-absent-values.mjs": "blake3:022da7588532b92ac51a72fab64be61e5d11323a21a35b8574fb3a6d8b2750e2",
-            "checks/effect-concurrency.mjs": "blake3:f92635afe0eeca8a2046f824b68a56526262ad4060b63138d0fb555f86e3df34",
             "checks/effect-discarded-failures.mjs": "blake3:d644af4107bf8f8b6976bcde783480d94fbf8f5cceea7c8274993fbdb22a3653",
-            "checks/effect-optional-fields.mjs": "blake3:7375f1ad93984c283d87c9ded5828400330867e38fb3fc970ba981e627342a09",
-            "checks/effect-plain-errors.mjs": "blake3:60b110f1e55beb8ff87853d924b2e0b4725960011ef8a4c6adb471fc09a0efdd",
-            "checks/effect-raw-scheduling.mjs": "blake3:25b4a97649b00936052e848a61d693765098d7c0642194c55d73ff600245f645",
-            "checks/effect-schema-decoding.mjs": "blake3:4869e8d383129541f6cb0087480dd7a1bfad78e5a65afd9a4778b34cfc871015",
             "checks/effect-source.mjs": "blake3:c5caa5e5a9df34bae1518949f0f3c59a807bc939e4c0543db15c1af199e9ce7f",
-            "checks/effect-span-names.mjs": "blake3:07a5b3a4ce8a3f802b78e1d78ab7d2c314b8bf7ad3717d7800cf59cff63ff475",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -94,15 +87,8 @@
       "checks": [
         {
           "files": {
-            "checks/effect-absent-values.mjs": "blake3:022da7588532b92ac51a72fab64be61e5d11323a21a35b8574fb3a6d8b2750e2",
-            "checks/effect-concurrency.mjs": "blake3:f92635afe0eeca8a2046f824b68a56526262ad4060b63138d0fb555f86e3df34",
-            "checks/effect-discarded-failures.mjs": "blake3:d644af4107bf8f8b6976bcde783480d94fbf8f5cceea7c8274993fbdb22a3653",
             "checks/effect-optional-fields.mjs": "blake3:7375f1ad93984c283d87c9ded5828400330867e38fb3fc970ba981e627342a09",
-            "checks/effect-plain-errors.mjs": "blake3:60b110f1e55beb8ff87853d924b2e0b4725960011ef8a4c6adb471fc09a0efdd",
-            "checks/effect-raw-scheduling.mjs": "blake3:25b4a97649b00936052e848a61d693765098d7c0642194c55d73ff600245f645",
-            "checks/effect-schema-decoding.mjs": "blake3:4869e8d383129541f6cb0087480dd7a1bfad78e5a65afd9a4778b34cfc871015",
             "checks/effect-source.mjs": "blake3:c5caa5e5a9df34bae1518949f0f3c59a807bc939e4c0543db15c1af199e9ce7f",
-            "checks/effect-span-names.mjs": "blake3:07a5b3a4ce8a3f802b78e1d78ab7d2c314b8bf7ad3717d7800cf59cff63ff475",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -237,15 +223,8 @@
       "checks": [
         {
           "files": {
-            "checks/effect-absent-values.mjs": "blake3:022da7588532b92ac51a72fab64be61e5d11323a21a35b8574fb3a6d8b2750e2",
-            "checks/effect-concurrency.mjs": "blake3:f92635afe0eeca8a2046f824b68a56526262ad4060b63138d0fb555f86e3df34",
-            "checks/effect-discarded-failures.mjs": "blake3:d644af4107bf8f8b6976bcde783480d94fbf8f5cceea7c8274993fbdb22a3653",
-            "checks/effect-optional-fields.mjs": "blake3:7375f1ad93984c283d87c9ded5828400330867e38fb3fc970ba981e627342a09",
-            "checks/effect-plain-errors.mjs": "blake3:60b110f1e55beb8ff87853d924b2e0b4725960011ef8a4c6adb471fc09a0efdd",
-            "checks/effect-raw-scheduling.mjs": "blake3:25b4a97649b00936052e848a61d693765098d7c0642194c55d73ff600245f645",
             "checks/effect-schema-decoding.mjs": "blake3:4869e8d383129541f6cb0087480dd7a1bfad78e5a65afd9a4778b34cfc871015",
             "checks/effect-source.mjs": "blake3:c5caa5e5a9df34bae1518949f0f3c59a807bc939e4c0543db15c1af199e9ce7f",
-            "checks/effect-span-names.mjs": "blake3:07a5b3a4ce8a3f802b78e1d78ab7d2c314b8bf7ad3717d7800cf59cff63ff475",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -327,15 +306,8 @@
       "checks": [
         {
           "files": {
-            "checks/effect-absent-values.mjs": "blake3:022da7588532b92ac51a72fab64be61e5d11323a21a35b8574fb3a6d8b2750e2",
-            "checks/effect-concurrency.mjs": "blake3:f92635afe0eeca8a2046f824b68a56526262ad4060b63138d0fb555f86e3df34",
-            "checks/effect-discarded-failures.mjs": "blake3:d644af4107bf8f8b6976bcde783480d94fbf8f5cceea7c8274993fbdb22a3653",
-            "checks/effect-optional-fields.mjs": "blake3:7375f1ad93984c283d87c9ded5828400330867e38fb3fc970ba981e627342a09",
-            "checks/effect-plain-errors.mjs": "blake3:60b110f1e55beb8ff87853d924b2e0b4725960011ef8a4c6adb471fc09a0efdd",
-            "checks/effect-raw-scheduling.mjs": "blake3:25b4a97649b00936052e848a61d693765098d7c0642194c55d73ff600245f645",
-            "checks/effect-schema-decoding.mjs": "blake3:4869e8d383129541f6cb0087480dd7a1bfad78e5a65afd9a4778b34cfc871015",
+            "checks/effect-absent-values.mjs": "blake3:95c0adfece2db3104f15c93a2076c226fa3a60beece3716415f575a819c32fdd",
             "checks/effect-source.mjs": "blake3:c5caa5e5a9df34bae1518949f0f3c59a807bc939e4c0543db15c1af199e9ce7f",
-            "checks/effect-span-names.mjs": "blake3:07a5b3a4ce8a3f802b78e1d78ab7d2c314b8bf7ad3717d7800cf59cff63ff475",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -363,7 +335,7 @@
         }
       ],
       "exam": {
-        "cases": "blake3:51d19466e57fda1c4e317e38735a67d6a451d50abe6f2fa0e9112954420c55d6",
+        "cases": "blake3:a099b58fe4c6c0907ec7ea59dcf9664616d865cab543a8dbd973e1968c1c819e",
         "examiner": "pack",
         "keeper": "deepseek/deepseek-v4.1-flash-1017",
         "passed": true,
@@ -380,7 +352,7 @@
           },
           {
             "by": "script",
-            "case": "option-match",
+            "case": "return-undefined",
             "expected": "violated",
             "got": [
               "violated",
@@ -390,12 +362,12 @@
           },
           {
             "by": "script",
-            "case": "return-undefined",
-            "expected": "violated",
+            "case": "option-match",
+            "expected": "holds",
             "got": [
-              "violated",
-              "violated",
-              "violated"
+              "holds",
+              "holds",
+              "holds"
             ]
           },
           {
@@ -410,7 +382,7 @@
           }
         ]
       },
-      "sentence": "blake3:3bfda1a4272eaf7196973e15de68fa39b02bf3c129dac87507dcc6a0b90777cc",
+      "sentence": "blake3:af0f8b84e7ecd57cbc8562b1c9317b2fee7a28b44ce0a2e82d663e0f09103278",
       "settled_by": "script"
     },
     "in-a-file-that-imports-effect-an-expected-failure-is-a-tagged": {
@@ -533,15 +505,8 @@
       "checks": [
         {
           "files": {
-            "checks/effect-absent-values.mjs": "blake3:022da7588532b92ac51a72fab64be61e5d11323a21a35b8574fb3a6d8b2750e2",
-            "checks/effect-concurrency.mjs": "blake3:f92635afe0eeca8a2046f824b68a56526262ad4060b63138d0fb555f86e3df34",
-            "checks/effect-discarded-failures.mjs": "blake3:d644af4107bf8f8b6976bcde783480d94fbf8f5cceea7c8274993fbdb22a3653",
-            "checks/effect-optional-fields.mjs": "blake3:7375f1ad93984c283d87c9ded5828400330867e38fb3fc970ba981e627342a09",
             "checks/effect-plain-errors.mjs": "blake3:60b110f1e55beb8ff87853d924b2e0b4725960011ef8a4c6adb471fc09a0efdd",
-            "checks/effect-raw-scheduling.mjs": "blake3:25b4a97649b00936052e848a61d693765098d7c0642194c55d73ff600245f645",
-            "checks/effect-schema-decoding.mjs": "blake3:4869e8d383129541f6cb0087480dd7a1bfad78e5a65afd9a4778b34cfc871015",
             "checks/effect-source.mjs": "blake3:c5caa5e5a9df34bae1518949f0f3c59a807bc939e4c0543db15c1af199e9ce7f",
-            "checks/effect-span-names.mjs": "blake3:07a5b3a4ce8a3f802b78e1d78ab7d2c314b8bf7ad3717d7800cf59cff63ff475",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -633,15 +598,8 @@
       "checks": [
         {
           "files": {
-            "checks/effect-absent-values.mjs": "blake3:022da7588532b92ac51a72fab64be61e5d11323a21a35b8574fb3a6d8b2750e2",
-            "checks/effect-concurrency.mjs": "blake3:f92635afe0eeca8a2046f824b68a56526262ad4060b63138d0fb555f86e3df34",
-            "checks/effect-discarded-failures.mjs": "blake3:d644af4107bf8f8b6976bcde783480d94fbf8f5cceea7c8274993fbdb22a3653",
-            "checks/effect-optional-fields.mjs": "blake3:7375f1ad93984c283d87c9ded5828400330867e38fb3fc970ba981e627342a09",
-            "checks/effect-plain-errors.mjs": "blake3:60b110f1e55beb8ff87853d924b2e0b4725960011ef8a4c6adb471fc09a0efdd",
             "checks/effect-raw-scheduling.mjs": "blake3:25b4a97649b00936052e848a61d693765098d7c0642194c55d73ff600245f645",
-            "checks/effect-schema-decoding.mjs": "blake3:4869e8d383129541f6cb0087480dd7a1bfad78e5a65afd9a4778b34cfc871015",
             "checks/effect-source.mjs": "blake3:c5caa5e5a9df34bae1518949f0f3c59a807bc939e4c0543db15c1af199e9ce7f",
-            "checks/effect-span-names.mjs": "blake3:07a5b3a4ce8a3f802b78e1d78ab7d2c314b8bf7ad3717d7800cf59cff63ff475",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -743,13 +701,6 @@
       "checks": [
         {
           "files": {
-            "checks/effect-absent-values.mjs": "blake3:022da7588532b92ac51a72fab64be61e5d11323a21a35b8574fb3a6d8b2750e2",
-            "checks/effect-concurrency.mjs": "blake3:f92635afe0eeca8a2046f824b68a56526262ad4060b63138d0fb555f86e3df34",
-            "checks/effect-discarded-failures.mjs": "blake3:d644af4107bf8f8b6976bcde783480d94fbf8f5cceea7c8274993fbdb22a3653",
-            "checks/effect-optional-fields.mjs": "blake3:7375f1ad93984c283d87c9ded5828400330867e38fb3fc970ba981e627342a09",
-            "checks/effect-plain-errors.mjs": "blake3:60b110f1e55beb8ff87853d924b2e0b4725960011ef8a4c6adb471fc09a0efdd",
-            "checks/effect-raw-scheduling.mjs": "blake3:25b4a97649b00936052e848a61d693765098d7c0642194c55d73ff600245f645",
-            "checks/effect-schema-decoding.mjs": "blake3:4869e8d383129541f6cb0087480dd7a1bfad78e5a65afd9a4778b34cfc871015",
             "checks/effect-source.mjs": "blake3:c5caa5e5a9df34bae1518949f0f3c59a807bc939e4c0543db15c1af199e9ce7f",
             "checks/effect-span-names.mjs": "blake3:07a5b3a4ce8a3f802b78e1d78ab7d2c314b8bf7ad3717d7800cf59cff63ff475",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
@@ -833,15 +784,8 @@
       "checks": [
         {
           "files": {
-            "checks/effect-absent-values.mjs": "blake3:022da7588532b92ac51a72fab64be61e5d11323a21a35b8574fb3a6d8b2750e2",
             "checks/effect-concurrency.mjs": "blake3:f92635afe0eeca8a2046f824b68a56526262ad4060b63138d0fb555f86e3df34",
-            "checks/effect-discarded-failures.mjs": "blake3:d644af4107bf8f8b6976bcde783480d94fbf8f5cceea7c8274993fbdb22a3653",
-            "checks/effect-optional-fields.mjs": "blake3:7375f1ad93984c283d87c9ded5828400330867e38fb3fc970ba981e627342a09",
-            "checks/effect-plain-errors.mjs": "blake3:60b110f1e55beb8ff87853d924b2e0b4725960011ef8a4c6adb471fc09a0efdd",
-            "checks/effect-raw-scheduling.mjs": "blake3:25b4a97649b00936052e848a61d693765098d7c0642194c55d73ff600245f645",
-            "checks/effect-schema-decoding.mjs": "blake3:4869e8d383129541f6cb0087480dd7a1bfad78e5a65afd9a4778b34cfc871015",
             "checks/effect-source.mjs": "blake3:c5caa5e5a9df34bae1518949f0f3c59a807bc939e4c0543db15c1af199e9ce7f",
-            "checks/effect-span-names.mjs": "blake3:07a5b3a4ce8a3f802b78e1d78ab7d2c314b8bf7ad3717d7800cf59cff63ff475",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",

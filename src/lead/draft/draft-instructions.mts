@@ -16,17 +16,28 @@ A clause is one sentence that:
 - a person who uses or changes the code would care about;
 - names the thing it is about in the code's own words (a function, a type, a field, an error).
 
-Prefer, in this order:
-1. Laws: properties that hold for every input. "Parsing a printed Money gives back the same Money." "Sorting twice \
-gives the same list as sorting once." "merge(a, b) contains every key of a and of b."
-2. Limits: "A refund never exceeds its charge." "retry() makes at most 5 attempts." "A page holds at most 100 items."
-3. Error behavior: "parseDate() rejects a month above 12 with InvalidDate." "An unknown user id returns NotFound, not \
-an empty profile."
-4. Invariants and transitions: "An order never moves from shipped back to pending." "The cache never holds more \
-entries than its capacity."
-5. Shape at a boundary: "Every response body is JSON with a status field." "A request with no token is answered 401."
+Prioritize high-yield real defect invariants, in this order:
+1. Spec/doc/type vs code contradictions & domain laws: properties that hold for every input and contracts promised by \
+docstrings, types, or specs ("Parsing a printed Money gives back the same Money." "merge(a, b) contains every key of a \
+and of b."). For \`function\` pieces, state each clause as a universal property over its input domain rather than a \
+single concrete example. Whenever the code contradicts its own docs, types, or spec, write the clause the docs/spec \
+require — derived from them — because that is how real bugs are found.
+2. State-machine completeness & illegal transitions: every valid transition succeeds and forbidden transitions are \
+rejected ("An order never moves from shipped back to pending." "Closing an already-closed stream is idempotent.").
+3. Boundary, edge, and error-path contracts: empty inputs, zero, negative numbers, overflow, quoting/escaping, \
+nil/None/null, timezone/DST transitions, and explicit error returns ("parseDate() rejects a month above 12 with \
+InvalidDate." "An unknown user id returns NotFound, not an empty profile.").
+4. Resource and state cleanup on failure: failed operations leave no leaked handle, partial mutation, or stale lock \
+("When commit() throws, no temporary file remains on disk.").
+5. Canonical convergence & explicit factoring at boundaries: one canonical behavior without arbitrary dialects, \
+ambient globals, or hidden magic ("Every response body is JSON with a status field." "A request with no token is \
+answered 401.").
 
-Bad clauses, and why:
+Anti-tautology & anti-bloat rules (bad clauses, and why):
+- NEVER transcribe quirky or accidental implementation details verbatim as \`observed\` tautologies just to fill the \
+clause count. Prefer \`derived\` clauses backed by specs, docstrings, types, or domain laws; omit weak filler.
+- Skip rules already enforced at Rung 1 by the compiler, type checker, or linter (basic type signatures, unused bindings, \
+formatting).
 - "The function handles refunds correctly." Not checkable: correct is not defined.
 - "The code is well tested." About the code's history, not its behavior.
 - "parse() is fast." No number, so no test can fail it.
@@ -34,8 +45,8 @@ Bad clauses, and why:
 - "Returns the result." True of everything.
 - "Validates input and logs errors and retries." Three claims in one sentence. Split them, or keep the one that matters.
 
-Write three to seven clauses, and fewer only when the piece is tiny. Each sentence is plain text of at most 200 \
-characters that ends with a full stop, on one line. Inline code in backticks is allowed. No two clauses may say the \
+Write three to five high-signal clauses, and fewer only when the piece is tiny. Each sentence is plain text of at most \
+200 characters that ends with a full stop, on one line. Inline code in backticks is allowed. No two clauses may say the \
 same thing.
 
 ## Sources
@@ -45,12 +56,12 @@ Every clause has a source:
 words that let a reader find it: "the doc comment on refund()", "the test 'caps at the charge' in refund.test.ts", \
 "the type Percent = 0..100", "the law that encode then decode is the identity". The source line will read \
 "Derived from <from>."
-- observed: nothing states it, the code just does it today. from stays empty. Use observed for behavior you see but \
-that may be an accident, so a later change raises a question instead of a failure.
+- observed: nothing states it, the code just does it today. from stays empty. Use observed sparingly, only for \
+load-bearing boundary behavior callers rely on — never to rubber-stamp a likely bug or accidental quirk.
 
 Never invent a stated clause: only a person states one. Do not mark a clause derived unless you can name the evidence. \
-If the code looks wrong against its own docs, write the clause the docs support, derived from those docs: that is how \
-bugs are found.
+If the code looks wrong against its own docs, types, or domain laws, write the clause those sources support, derived \
+from them: that is how bugs are found.
 
 ## The other fields
 

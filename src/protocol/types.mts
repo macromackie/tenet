@@ -101,6 +101,7 @@ export type AgentInput = {
   readonly fork: boolean;
   readonly instructions: string;
   readonly job: string;
+  readonly maxRequests?: number;
   readonly message: string;
   readonly model: string;
   readonly role: 'examiner' | 'keeper' | 'lead';
@@ -108,10 +109,17 @@ export type AgentInput = {
   readonly tools: readonly Tool[];
 };
 
+/** Token usage accumulated across all model requests of one agent job. */
+export type AgentUsage = {
+  readonly cacheReadTokens: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+};
+
 /** The outcome of one agent job. `submitted` holds the validated arguments of the submit tool. */
 export type AgentOutcome =
-  | { readonly costUsd: number; readonly failed: AgentFailure }
-  | { readonly costUsd: number; readonly submitted: unknown; readonly turns: number };
+  | { readonly costUsd: number; readonly failed: AgentFailure; readonly turns?: number; readonly usage?: AgentUsage }
+  | { readonly costUsd: number; readonly submitted: unknown; readonly turns: number; readonly usage?: AgentUsage };
 
 /** Runs one agent job to its submission. The only call that reaches a model. */
 export type RunAgent = (input: AgentInput) => Promise<AgentOutcome>;
@@ -131,8 +139,9 @@ export type ProposedCheck = { readonly clause: string; readonly files: readonly 
 /**
  * What the gate tells a keeper about a check or a reading that failed a case: the case's name and kind and the
  * answers given, never the case's edits, its expected state or its `why`. `why` says why a listed check failed on the
- * code as it is, which a scan repairs: the tail of its output for an error, or the keeper's own sentence for a check at
- * fault. It is never set for an exam case.
+ * code as it is, which a scan repairs (the tail of its output for an error, or the keeper's own sentence for a check at
+ * fault). On an exam case it carries only a blind-preserving sanitized error class when a check errors, never raw
+ * output or case details.
  */
 export type GateFeedback = {
   readonly case: string;

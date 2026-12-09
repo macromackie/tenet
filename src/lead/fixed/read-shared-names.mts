@@ -1,57 +1,59 @@
-/** Finds the words that several surface files share, with no knowledge of any language. */
+/** Finds declared top-level public surface symbols shared across multiple files, skipping comments and local noise. */
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { MIN_NAME_FILES, MIN_NAME_LENGTH } from './constants.mts';
+import { MIN_NAME_FILES } from './constants.mts';
+import { type FileSymbols, parseFileSymbols } from './extract-declarations.mts';
 
 /** Input of `readSharedNames`. `files` are relative to `root`. */
 type ReadSharedNamesInput = { readonly files: readonly string[]; readonly root: string };
 
-/** One file and the shared names that are words of it, sorted. */
+/** One file and the shared surface symbols it declares, sorted. */
 type FileNames = { readonly names: readonly string[]; readonly path: string };
 
-type ReadWordsInput = { readonly path: string; readonly root: string };
+type ReadFileSymbolsInput = { readonly path: string; readonly root: string };
 
-const WORD = /[A-Za-z_][A-Za-z0-9_]*/gv;
 const NUL = 0;
 
-/** The distinct words of one text file of at least 3 characters. A binary file has none. */
-async function readWords({ path, root }: ReadWordsInput): Promise<readonly string[]> {
+/** Reads the distinct code words and top-level public declared symbols of one text file. A binary file has none. */
+async function readFileSymbols({ path, root }: ReadFileSymbolsInput): Promise<FileSymbols> {
   const full = join(root, path);
   const bytes = await readFile(full);
 
   if (bytes.includes(NUL)) {
-    return [];
+    return { declared: [], path, words: [] };
   }
 
   // Each byte is one character, so a byte above 127 ends a word, as it does for grep in the C locale.
   const text = bytes.toString('latin1');
-  const words = text.match(WORD) ?? [];
-  const long = words.filter((word) => word.length >= MIN_NAME_LENGTH);
 
-  return [...new Set(long)];
+  return parseFileSymbols({ path, text });
 }
 
 /**
- * For each file, the words of at least 3 characters that also appear in another of the files. A word two files share
- * is likely a name one defines and another uses, so it is part of the surface whatever the language. Files with no
- * shared word are left out.
+ * For each file, returns the top-level public declared symbols that also appear in at least one other surface file.
+ * Comments, keywords, private top-level JS/TS/Rust bindings, and local variables are excluded so internal refactors
+ * are never blocked while the public cross-file surface stays protected. Files declaring no shared symbol are left out.
  */
 export async function readSharedNames({ files, root }: ReadSharedNamesInput): Promise<readonly FileNames[]> {
-  const read: { readonly path: string; readonly words: readonly string[] }[] = [];
+  const read: FileSymbols[] = [];
 
   for (const path of files) {
     // oxlint-disable-next-line no-await-in-loop -- Files are read one at a time to bound memory on a large surface.
-    const words = await readWords({ path, root });
+    const symbols = await readFileSymbols({ path, root });
 
-    read.push({ path, words });
+    read.push(symbols);
   }
 
-  const all = read.flatMap((file) => file.words);
-  const wordGroups = Map.groupBy(all, (word) => word);
+  const allWords = read.flatMap((file) => file.words);
+  const wordGroups = Map.groupBy(allWords, (word) => word);
   const shared = [...wordGroups].filter(([, same]) => same.length >= MIN_NAME_FILES).map(([word]) => word);
-  const sharedWords = new Set(shared);
-  const named = read.map(({ path, words }) => ({ names: words.filter((word) => sharedWords.has(word)).toSorted(), path }));
+  const multiFileWords = new Set(shared);
+
+  const named = read.map(({ declared, path }) => ({
+    names: declared.filter((name) => multiFileWords.has(name)).toSorted(),
+    path,
+  }));
 
   return named.filter((file) => file.names.length > 0);
 }

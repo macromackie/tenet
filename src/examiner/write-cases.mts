@@ -11,6 +11,9 @@ import { guardRead } from './guard-read.mts';
 import { runExaminerJob, type ReadSubmittedInput } from './run-examiner-job.mts';
 import type { WriteCasesInput } from './types.mts';
 
+/** Maximum model requests a cases-writing job may spend before aborting without a submission. */
+const CASES_MAX_REQUESTS = 12;
+
 /** Input of `describeGoverns`. */
 type DescribeGovernsInput = { readonly contract: Contract };
 
@@ -56,6 +59,7 @@ export async function writeCases({ clause, contract, inspectCase, read, runAgent
     instructions: CASES_INSTRUCTIONS,
     job: `cases-${clause.id}`,
     lines: [governs],
+    maxRequests: CASES_MAX_REQUESTS,
     readSubmitted: readCasesFile,
     runAgent,
     settings,

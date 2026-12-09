@@ -57,13 +57,7 @@
       "checks": [
         {
           "files": {
-            "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
             "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
-            "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
-            "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
-            "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
-            "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
-            "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -81,10 +75,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
-            "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -148,12 +139,6 @@
       "checks": [
         {
           "files": {
-            "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
-            "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
-            "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
-            "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
-            "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
-            "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
             "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
@@ -173,8 +158,6 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
             "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
           },
           "run": [
@@ -239,12 +222,7 @@
       "checks": [
         {
           "files": {
-            "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
-            "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
-            "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
-            "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
             "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
-            "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
             "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
@@ -263,10 +241,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
-            "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -330,12 +305,7 @@
       "checks": [
         {
           "files": {
-            "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
-            "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
-            "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
             "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
-            "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
-            "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
             "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
@@ -354,10 +324,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
-            "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -421,12 +388,6 @@
       "checks": [
         {
           "files": {
-            "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
-            "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
-            "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
-            "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
-            "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
-            "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
             "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
@@ -446,9 +407,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
-            "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
+            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a"
           },
           "run": [
             "node",
@@ -575,13 +534,6 @@
       "checks": [
         {
           "files": {
-            "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
-            "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
-            "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
-            "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
-            "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
-            "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
-            "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -600,9 +552,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
-            "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
+            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e"
           },
           "run": [
             "node",
@@ -676,13 +626,7 @@
       "checks": [
         {
           "files": {
-            "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
-            "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
-            "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
-            "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
-            "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
             "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
-            "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -700,10 +644,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
-            "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -778,12 +719,6 @@
         {
           "files": {
             "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
-            "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
-            "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
-            "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
-            "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
-            "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
-            "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -801,10 +736,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
-            "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -878,13 +810,7 @@
       "checks": [
         {
           "files": {
-            "checks/braceless-bodies.mjs": "blake3:78937c259221ee177c6c787099df4d01bdd654f6346fa85605749e853d1c18ea",
-            "checks/counting-loops.mjs": "blake3:929f339fe4e774cdd85537f1053f029d17b30e26fa07925ac551e0cb66d1452d",
             "checks/discarded-results.mjs": "blake3:de0e352914838c2927bacbdf2fce969a9a1739118e30bc73f0ab7781a5a5b40a",
-            "checks/else-after-exit.mjs": "blake3:fe86af598a49e34122e9a3e51eaaca70db497610d48b16bd0906d0c500378be5",
-            "checks/else-if-chains.mjs": "blake3:b5138c2e7861a079cbae03bdfa84e1767fa3cc3ed7ee23fa4c07e32fa44ba5cc",
-            "checks/emptiness-tests.mjs": "blake3:ebf835fcf2928033432795136c4ca6606d3b04f7c46e9938e6c6c46a9260ea54",
-            "checks/if-statements.mjs": "blake3:a3564390022f3542aa0e4e6b88a0375afd59ffaa44f6644cf6c405671d573388",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -902,10 +828,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/loop-forms.mjs": "blake3:9dd7c3aa489903a9eefcebdf91b688b1bc885e06c893b9f8a53a7b866add565e",
-            "checks/negated-if-else.mjs": "blake3:14553b387100fbbb51d5fc6e9acd073b57af1a547565ba7043d6ee6a19f11b0a",
-            "checks/redundant-branches.mjs": "blake3:22214089231ff1628d82d96771ebe579c31424c34bdd03c1d9e36818d2591bda"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",

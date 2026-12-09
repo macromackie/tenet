@@ -4,12 +4,8 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:037038c603b912bad8706f8efa68853872f04f5970c023799ebada9da717a79b",
-            "checks/bool-functions.mjs": "blake3:c06cd2036d601f63e3d5cf7c84b8b8d1875ad92ca0b3b1f7e95bb6be3e5fef00",
             "checks/bool-names.mjs": "blake3:c15db4665c261e112b054190737c53256e5a3f39754e93f97b6fc72e05eee86d",
-            "checks/collection-names.mjs": "blake3:1359fe21a795741195d7226dd9b75b092139dac0ddca902cd7c9437713dc3113",
             "checks/declarations.mjs": "blake3:4f7013b564e97c942d397e56bf06cfa8d9e1eaeddec3b96ed2e7b429fc5757c1",
-            "checks/function-verbs.mjs": "blake3:ff19165956af28a9c0837fa3fe881680aa598021afedbedfb5eeec5ae3f99d61",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -26,10 +22,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce",
-            "checks/single-letters.mjs": "blake3:5ba34a556980959ff0254d863626d0d1f0fde5f4b6fd24e407d3ab77be675882",
-            "checks/unit-names.mjs": "blake3:f4c40eeaca8f056473da634ee01d1d54bf9c7de4435200adcbf1db291b5b364e",
-            "checks/verbs.mjs": "blake3:28327fb430693d7728cda9b9732788b55ba23368b2c9d50e142d90076a30aa2e",
             "checks/words.mjs": "blake3:194c1556df0768ae9971269d38dbe43249938f9ef74af6a8c488f55926c56819"
           },
           "run": [
@@ -125,11 +117,7 @@
         {
           "files": {
             "checks/abbreviations.mjs": "blake3:037038c603b912bad8706f8efa68853872f04f5970c023799ebada9da717a79b",
-            "checks/bool-functions.mjs": "blake3:c06cd2036d601f63e3d5cf7c84b8b8d1875ad92ca0b3b1f7e95bb6be3e5fef00",
-            "checks/bool-names.mjs": "blake3:c15db4665c261e112b054190737c53256e5a3f39754e93f97b6fc72e05eee86d",
-            "checks/collection-names.mjs": "blake3:1359fe21a795741195d7226dd9b75b092139dac0ddca902cd7c9437713dc3113",
             "checks/declarations.mjs": "blake3:4f7013b564e97c942d397e56bf06cfa8d9e1eaeddec3b96ed2e7b429fc5757c1",
-            "checks/function-verbs.mjs": "blake3:ff19165956af28a9c0837fa3fe881680aa598021afedbedfb5eeec5ae3f99d61",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -146,10 +134,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce",
-            "checks/single-letters.mjs": "blake3:5ba34a556980959ff0254d863626d0d1f0fde5f4b6fd24e407d3ab77be675882",
-            "checks/unit-names.mjs": "blake3:f4c40eeaca8f056473da634ee01d1d54bf9c7de4435200adcbf1db291b5b364e",
-            "checks/verbs.mjs": "blake3:28327fb430693d7728cda9b9732788b55ba23368b2c9d50e142d90076a30aa2e",
             "checks/words.mjs": "blake3:194c1556df0768ae9971269d38dbe43249938f9ef74af6a8c488f55926c56819"
           },
           "run": [
@@ -224,10 +208,6 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:037038c603b912bad8706f8efa68853872f04f5970c023799ebada9da717a79b",
-            "checks/bool-functions.mjs": "blake3:c06cd2036d601f63e3d5cf7c84b8b8d1875ad92ca0b3b1f7e95bb6be3e5fef00",
-            "checks/bool-names.mjs": "blake3:c15db4665c261e112b054190737c53256e5a3f39754e93f97b6fc72e05eee86d",
-            "checks/collection-names.mjs": "blake3:1359fe21a795741195d7226dd9b75b092139dac0ddca902cd7c9437713dc3113",
             "checks/declarations.mjs": "blake3:4f7013b564e97c942d397e56bf06cfa8d9e1eaeddec3b96ed2e7b429fc5757c1",
             "checks/function-verbs.mjs": "blake3:ff19165956af28a9c0837fa3fe881680aa598021afedbedfb5eeec5ae3f99d61",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
@@ -246,9 +226,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce",
-            "checks/single-letters.mjs": "blake3:5ba34a556980959ff0254d863626d0d1f0fde5f4b6fd24e407d3ab77be675882",
-            "checks/unit-names.mjs": "blake3:f4c40eeaca8f056473da634ee01d1d54bf9c7de4435200adcbf1db291b5b364e",
             "checks/verbs.mjs": "blake3:28327fb430693d7728cda9b9732788b55ba23368b2c9d50e142d90076a30aa2e",
             "checks/words.mjs": "blake3:194c1556df0768ae9971269d38dbe43249938f9ef74af6a8c488f55926c56819"
           },
@@ -334,12 +311,7 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:037038c603b912bad8706f8efa68853872f04f5970c023799ebada9da717a79b",
-            "checks/bool-functions.mjs": "blake3:c06cd2036d601f63e3d5cf7c84b8b8d1875ad92ca0b3b1f7e95bb6be3e5fef00",
-            "checks/bool-names.mjs": "blake3:c15db4665c261e112b054190737c53256e5a3f39754e93f97b6fc72e05eee86d",
-            "checks/collection-names.mjs": "blake3:1359fe21a795741195d7226dd9b75b092139dac0ddca902cd7c9437713dc3113",
             "checks/declarations.mjs": "blake3:4f7013b564e97c942d397e56bf06cfa8d9e1eaeddec3b96ed2e7b429fc5757c1",
-            "checks/function-verbs.mjs": "blake3:ff19165956af28a9c0837fa3fe881680aa598021afedbedfb5eeec5ae3f99d61",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -356,11 +328,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce",
-            "checks/single-letters.mjs": "blake3:5ba34a556980959ff0254d863626d0d1f0fde5f4b6fd24e407d3ab77be675882",
-            "checks/unit-names.mjs": "blake3:f4c40eeaca8f056473da634ee01d1d54bf9c7de4435200adcbf1db291b5b364e",
-            "checks/verbs.mjs": "blake3:28327fb430693d7728cda9b9732788b55ba23368b2c9d50e142d90076a30aa2e",
-            "checks/words.mjs": "blake3:194c1556df0768ae9971269d38dbe43249938f9ef74af6a8c488f55926c56819"
+            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce"
           },
           "run": [
             "node",
@@ -434,12 +402,8 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:037038c603b912bad8706f8efa68853872f04f5970c023799ebada9da717a79b",
             "checks/bool-functions.mjs": "blake3:c06cd2036d601f63e3d5cf7c84b8b8d1875ad92ca0b3b1f7e95bb6be3e5fef00",
-            "checks/bool-names.mjs": "blake3:c15db4665c261e112b054190737c53256e5a3f39754e93f97b6fc72e05eee86d",
-            "checks/collection-names.mjs": "blake3:1359fe21a795741195d7226dd9b75b092139dac0ddca902cd7c9437713dc3113",
             "checks/declarations.mjs": "blake3:4f7013b564e97c942d397e56bf06cfa8d9e1eaeddec3b96ed2e7b429fc5757c1",
-            "checks/function-verbs.mjs": "blake3:ff19165956af28a9c0837fa3fe881680aa598021afedbedfb5eeec5ae3f99d61",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -456,10 +420,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce",
-            "checks/single-letters.mjs": "blake3:5ba34a556980959ff0254d863626d0d1f0fde5f4b6fd24e407d3ab77be675882",
-            "checks/unit-names.mjs": "blake3:f4c40eeaca8f056473da634ee01d1d54bf9c7de4435200adcbf1db291b5b364e",
-            "checks/verbs.mjs": "blake3:28327fb430693d7728cda9b9732788b55ba23368b2c9d50e142d90076a30aa2e",
             "checks/words.mjs": "blake3:194c1556df0768ae9971269d38dbe43249938f9ef74af6a8c488f55926c56819"
           },
           "run": [
@@ -534,12 +494,8 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:037038c603b912bad8706f8efa68853872f04f5970c023799ebada9da717a79b",
-            "checks/bool-functions.mjs": "blake3:c06cd2036d601f63e3d5cf7c84b8b8d1875ad92ca0b3b1f7e95bb6be3e5fef00",
-            "checks/bool-names.mjs": "blake3:c15db4665c261e112b054190737c53256e5a3f39754e93f97b6fc72e05eee86d",
             "checks/collection-names.mjs": "blake3:1359fe21a795741195d7226dd9b75b092139dac0ddca902cd7c9437713dc3113",
             "checks/declarations.mjs": "blake3:4f7013b564e97c942d397e56bf06cfa8d9e1eaeddec3b96ed2e7b429fc5757c1",
-            "checks/function-verbs.mjs": "blake3:ff19165956af28a9c0837fa3fe881680aa598021afedbedfb5eeec5ae3f99d61",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -556,10 +512,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce",
-            "checks/single-letters.mjs": "blake3:5ba34a556980959ff0254d863626d0d1f0fde5f4b6fd24e407d3ab77be675882",
-            "checks/unit-names.mjs": "blake3:f4c40eeaca8f056473da634ee01d1d54bf9c7de4435200adcbf1db291b5b364e",
-            "checks/verbs.mjs": "blake3:28327fb430693d7728cda9b9732788b55ba23368b2c9d50e142d90076a30aa2e",
             "checks/words.mjs": "blake3:194c1556df0768ae9971269d38dbe43249938f9ef74af6a8c488f55926c56819"
           },
           "run": [
@@ -634,12 +586,7 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:037038c603b912bad8706f8efa68853872f04f5970c023799ebada9da717a79b",
-            "checks/bool-functions.mjs": "blake3:c06cd2036d601f63e3d5cf7c84b8b8d1875ad92ca0b3b1f7e95bb6be3e5fef00",
-            "checks/bool-names.mjs": "blake3:c15db4665c261e112b054190737c53256e5a3f39754e93f97b6fc72e05eee86d",
-            "checks/collection-names.mjs": "blake3:1359fe21a795741195d7226dd9b75b092139dac0ddca902cd7c9437713dc3113",
             "checks/declarations.mjs": "blake3:4f7013b564e97c942d397e56bf06cfa8d9e1eaeddec3b96ed2e7b429fc5757c1",
-            "checks/function-verbs.mjs": "blake3:ff19165956af28a9c0837fa3fe881680aa598021afedbedfb5eeec5ae3f99d61",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -656,10 +603,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce",
-            "checks/single-letters.mjs": "blake3:5ba34a556980959ff0254d863626d0d1f0fde5f4b6fd24e407d3ab77be675882",
             "checks/unit-names.mjs": "blake3:f4c40eeaca8f056473da634ee01d1d54bf9c7de4435200adcbf1db291b5b364e",
-            "checks/verbs.mjs": "blake3:28327fb430693d7728cda9b9732788b55ba23368b2c9d50e142d90076a30aa2e",
             "checks/words.mjs": "blake3:194c1556df0768ae9971269d38dbe43249938f9ef74af6a8c488f55926c56819"
           },
           "run": [
@@ -730,16 +674,11 @@
       "sentence": "blake3:472cd1b2d47857a3801955c0407a7c4639e1053c55bd80584c515337abfa2993",
       "settled_by": "script"
     },
-    "no-declared-variable-parameter-or-type-parameter-is-a-single": {
+    "no-declared-variable-or-parameter-is-a-single-character-single": {
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:037038c603b912bad8706f8efa68853872f04f5970c023799ebada9da717a79b",
-            "checks/bool-functions.mjs": "blake3:c06cd2036d601f63e3d5cf7c84b8b8d1875ad92ca0b3b1f7e95bb6be3e5fef00",
-            "checks/bool-names.mjs": "blake3:c15db4665c261e112b054190737c53256e5a3f39754e93f97b6fc72e05eee86d",
-            "checks/collection-names.mjs": "blake3:1359fe21a795741195d7226dd9b75b092139dac0ddca902cd7c9437713dc3113",
             "checks/declarations.mjs": "blake3:4f7013b564e97c942d397e56bf06cfa8d9e1eaeddec3b96ed2e7b429fc5757c1",
-            "checks/function-verbs.mjs": "blake3:ff19165956af28a9c0837fa3fe881680aa598021afedbedfb5eeec5ae3f99d61",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -756,11 +695,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/read-verb.mjs": "blake3:a21c187d531e03b7ca4e4d25ecb72470862f58931c39a28867547492c0675dce",
-            "checks/single-letters.mjs": "blake3:5ba34a556980959ff0254d863626d0d1f0fde5f4b6fd24e407d3ab77be675882",
-            "checks/unit-names.mjs": "blake3:f4c40eeaca8f056473da634ee01d1d54bf9c7de4435200adcbf1db291b5b364e",
-            "checks/verbs.mjs": "blake3:28327fb430693d7728cda9b9732788b55ba23368b2c9d50e142d90076a30aa2e",
-            "checks/words.mjs": "blake3:194c1556df0768ae9971269d38dbe43249938f9ef74af6a8c488f55926c56819"
+            "checks/single-letters.mjs": "blake3:845ec7cd718610ed6d15d92dbae65a6276ebf12274084fbf7350796b95bcfb5d"
           },
           "run": [
             "node",
@@ -770,7 +705,7 @@
         }
       ],
       "exam": {
-        "cases": "blake3:90c3db6a4bee85eb5c7138b6b195f19a9e1de1ff5a74321c9a78749d536d7e4a",
+        "cases": "blake3:ba6e0b1439410984f3697a3d503ee98bc1a4bae3e7f36793d5bacf5030867a69",
         "examiner": "pack",
         "keeper": "deepseek/deepseek-v4.1-flash-1017",
         "passed": true,
@@ -797,7 +732,7 @@
           },
           {
             "by": "script",
-            "case": "type-parameter",
+            "case": "closure-parameter",
             "expected": "violated",
             "got": [
               "violated",
@@ -807,12 +742,12 @@
           },
           {
             "by": "script",
-            "case": "closure-parameter",
-            "expected": "violated",
+            "case": "type-parameter",
+            "expected": "holds",
             "got": [
-              "violated",
-              "violated",
-              "violated"
+              "holds",
+              "holds",
+              "holds"
             ]
           },
           {
@@ -827,7 +762,7 @@
           }
         ]
       },
-      "sentence": "blake3:3b30a687e70fa362cda87bff6df4e7cfbec7252dbdece4786c47a16cd12f6c70",
+      "sentence": "blake3:a8f0c121e79215adcc5326c9927b2bd12c6e019bd0985e15559d108efdc003f5",
       "settled_by": "script"
     }
   },

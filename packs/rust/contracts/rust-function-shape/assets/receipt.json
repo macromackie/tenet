@@ -4,8 +4,6 @@
       "checks": [
         {
           "files": {
-            "checks/blocks.mjs": "blake3:7a76a4c9ddd82c84d137b468c3d4472f961a049ef644107a7b0c00ecafdded45",
-            "checks/body-complexity.mjs": "blake3:43ba88f1314b0124485cf757cb387708c9c741a7d675158668cee6fa0de2da8a",
             "checks/body-size.mjs": "blake3:3896d53dd790f3bec08f17006ac0b523c0f3e4b071954efe8bd146d10b92c6fe",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
@@ -108,7 +106,6 @@
           "files": {
             "checks/blocks.mjs": "blake3:7a76a4c9ddd82c84d137b468c3d4472f961a049ef644107a7b0c00ecafdded45",
             "checks/body-complexity.mjs": "blake3:43ba88f1314b0124485cf757cb387708c9c741a7d675158668cee6fa0de2da8a",
-            "checks/body-size.mjs": "blake3:3896d53dd790f3bec08f17006ac0b523c0f3e4b071954efe8bd146d10b92c6fe",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",

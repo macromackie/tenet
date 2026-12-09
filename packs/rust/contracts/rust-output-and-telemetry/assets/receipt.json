@@ -164,7 +164,6 @@
         {
           "files": {
             "checks/error-message-period.mjs": "blake3:27ac65f18e593f7f1c7e48d529c348cb639ea4f38cbc7c4e46e535edf5d73e81",
-            "checks/instrument-skip-all.mjs": "blake3:84ef646f424b9ee5cb186e02029488a9a1b6e956ffc24b5fee73fc0d37bb3c47",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -180,9 +179,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/subscriber-dependencies.mjs": "blake3:68eb392eea9b0338c987fe935ad4a01ce3413926f0b7fbd56a9c725c47b527ee",
-            "checks/telemetry-module-macros.mjs": "blake3:8eafc77318f5b8d3ad75a577108327a9ed5d5e826ec9cca89439acb34f39889d"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",
@@ -458,7 +455,6 @@
       "checks": [
         {
           "files": {
-            "checks/error-message-period.mjs": "blake3:27ac65f18e593f7f1c7e48d529c348cb639ea4f38cbc7c4e46e535edf5d73e81",
             "checks/instrument-skip-all.mjs": "blake3:84ef646f424b9ee5cb186e02029488a9a1b6e956ffc24b5fee73fc0d37bb3c47",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
@@ -475,9 +471,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/subscriber-dependencies.mjs": "blake3:68eb392eea9b0338c987fe935ad4a01ce3413926f0b7fbd56a9c725c47b527ee",
-            "checks/telemetry-module-macros.mjs": "blake3:8eafc77318f5b8d3ad75a577108327a9ed5d5e826ec9cca89439acb34f39889d"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",
@@ -541,8 +535,6 @@
       "checks": [
         {
           "files": {
-            "checks/error-message-period.mjs": "blake3:27ac65f18e593f7f1c7e48d529c348cb639ea4f38cbc7c4e46e535edf5d73e81",
-            "checks/instrument-skip-all.mjs": "blake3:84ef646f424b9ee5cb186e02029488a9a1b6e956ffc24b5fee73fc0d37bb3c47",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -559,8 +551,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/subscriber-dependencies.mjs": "blake3:68eb392eea9b0338c987fe935ad4a01ce3413926f0b7fbd56a9c725c47b527ee",
-            "checks/telemetry-module-macros.mjs": "blake3:8eafc77318f5b8d3ad75a577108327a9ed5d5e826ec9cca89439acb34f39889d"
+            "checks/subscriber-dependencies.mjs": "blake3:68eb392eea9b0338c987fe935ad4a01ce3413926f0b7fbd56a9c725c47b527ee"
           },
           "run": [
             "node",
@@ -677,8 +668,6 @@
       "checks": [
         {
           "files": {
-            "checks/error-message-period.mjs": "blake3:27ac65f18e593f7f1c7e48d529c348cb639ea4f38cbc7c4e46e535edf5d73e81",
-            "checks/instrument-skip-all.mjs": "blake3:84ef646f424b9ee5cb186e02029488a9a1b6e956ffc24b5fee73fc0d37bb3c47",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -695,7 +684,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/subscriber-dependencies.mjs": "blake3:68eb392eea9b0338c987fe935ad4a01ce3413926f0b7fbd56a9c725c47b527ee",
             "checks/telemetry-module-macros.mjs": "blake3:8eafc77318f5b8d3ad75a577108327a9ed5d5e826ec9cca89439acb34f39889d"
           },
           "run": [

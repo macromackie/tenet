@@ -14,7 +14,9 @@ A contract is considered when a changed path matches its `governs` globs, or lie
 
 Every contract is also considered when there is no git repository or no base can be found. In CI, fetch full history so the base exists.
 
-Each clause then gets a state. Scripts run first, and a keeper reads only where a script cannot settle the clause. A verdict is reused while the clause, its receipt entry, its governed files and the deciding model are unchanged. A cached verdict costs nothing.
+Each clause then gets a state. Scripts run first on the changed scope only, verifying invariants at the owning layer without booting the entire application in CI. A keeper reads code only when no script settles the clause.
+
+Tenet reuses a cached verdict while the clause, its receipt entry, its governed files, and the deciding model stay unchanged. A cached verdict costs nothing.
 
 ## The pull request report
 
@@ -67,11 +69,12 @@ Tenet sets the exit code. What your CI does with code 2 is your workflow's choic
 
 ## How an agent uses the output
 
-1. Before editing, run `tenet ask <contract> "question"` if the rules are unclear. It never changes a contract.
-2. After editing, run `tenet check --json` and read `contracts[].clauses[]`. Act on `state`, `reason` and `findings`. Each finding has a `path`, a `line` and a `fix` that has already been checked against the failing script.
-3. Fix the code, not the contract. Never edit `receipt.json`, a case or a stated clause to get green.
-4. Answer questions only when the person told you the intent. Otherwise leave them for `tenet review`.
-5. Stop only at exit 0.
+1. Read the nearest `.contracts/` files for the paths you plan to touch. Committed contracts stay legible even when the `tenet` CLI is not installed.
+2. Before editing, run `tenet ask <contract> "question"` if any rule is unclear. It never changes a contract.
+3. After editing, run `tenet check --json` and read `contracts[].clauses[]`. Act on `state`, `reason` and `findings`. Each finding has a `path`, a `line` and a `fix` that has already been checked against the failing script.
+4. Fix the code, not the contract. Never edit `receipt.json`, a case or a stated clause to get green.
+5. Answer questions only when the person told you the intent. Otherwise leave them for `tenet review`.
+6. Stop only at exit 0.
 
 ## Run it in CI
 

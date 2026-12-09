@@ -42,7 +42,7 @@ function advanceLoop(): void {
 
 function createEventQueue({ fold, jobController, sink }: CreateEventQueueInput): EventQueue {
   const buffered: Event[] = [];
-  const drainingFlags: boolean[] = [false];
+  let isDraining = false;
   const waiters: Waiter[] = [];
 
   async function applyNextBuffered(): Promise<void> {
@@ -68,16 +68,17 @@ function createEventQueue({ fold, jobController, sink }: CreateEventQueueInput):
   }
 
   async function processNext(): Promise<void> {
-    if (drainingFlags[0] === true) {
+    if (isDraining) {
       return;
     }
 
-    drainingFlags.splice(0, 1, true);
+    isDraining = true;
 
     const drainLoop = Effect.whileLoop({ body: buildBody, step: advanceLoop, while: hasBufferedEvents });
 
     await Effect.runPromise(drainLoop);
-    drainingFlags.splice(0, 1, false);
+
+    isDraining = false;
 
     for (const resume of waiters.splice(0)) {
       resume();
@@ -90,7 +91,7 @@ function createEventQueue({ fold, jobController, sink }: CreateEventQueueInput):
   }
 
   async function drain(): Promise<void> {
-    if (drainingFlags[0] !== true && buffered.length === 0) {
+    if (!isDraining && buffered.length === 0) {
       return;
     }
 
@@ -110,12 +111,13 @@ function createEventQueue({ fold, jobController, sink }: CreateEventQueueInput):
 
 type InvokeRunnerInput = Readonly<{
   emit: (event: Event) => void;
+  flushEvents: () => Promise<void>;
   fold: FoldHandle;
   request: Request;
   signal: AbortSignal;
 }>;
 
-async function invokeRunner({ emit, fold, request, signal }: InvokeRunnerInput): Promise<void> {
+async function invokeRunner({ emit, flushEvents, fold, request, signal }: InvokeRunnerInput): Promise<void> {
   const allowModel = fold.context.environment.hasModelKey && canCallModel({ request });
 
   async function runRunner(): Promise<void> {
@@ -123,6 +125,7 @@ async function invokeRunner({ emit, fold, request, signal }: InvokeRunnerInput):
       allowModel,
       emit,
       environment: fold.context.environment,
+      flushEvents,
       request,
       signal,
     });
@@ -149,7 +152,7 @@ async function executePreparedJob({ fold, request, signal, sink }: ExecutePrepar
 
   const eventQueue = createEventQueue({ fold, jobController, sink });
 
-  await invokeRunner({ emit: eventQueue.enqueue, fold, request, signal: jobController.signal });
+  await invokeRunner({ emit: eventQueue.enqueue, flushEvents: eventQueue.drain, fold, request, signal: jobController.signal });
   await eventQueue.drain();
 }
 

@@ -18,13 +18,13 @@ type TakeReportedInput = ListPassedInput;
 
 /**
  * The newest version of each contract of the run, with the receipts its exams left, and keepers appointed for every
- * one of them. Saving a contract appoints the keepers again, so each brief holds the newest version. It also holds the
- * clauses a keeper reported failing on today's code until the round's find step takes them.
+ * one of them. Saving a contract syncs the live keeper registry so only that contract's keeper updates while
+ * unaffected keepers keep their live turn queue and check claims. It also holds the clauses a keeper reported failing
+ * on today's code until the round's find step takes them.
  */
 export class LoopState {
   readonly #contracts = new Map<string, Contract>();
   readonly #reportedCandidates = new Map<string, readonly FoundCandidate[]>();
-  readonly #base: Models;
   readonly #state: { models: Models };
 
   constructor({ contracts, models }: LoopStateInput) {
@@ -32,7 +32,6 @@ export class LoopState {
       this.#contracts.set(contract.name, contract);
     }
 
-    this.#base = models;
     this.#state = { models: models.assignKeepers({ contracts }) };
   }
 
@@ -86,12 +85,12 @@ export class LoopState {
     return held;
   }
 
-  /** Saves a new version of a contract and appoints the keepers again. */
+  /** Saves a new version of a contract and syncs the live keeper registry. */
   saveContract(contract: Contract): void {
     this.#contracts.set(contract.name, contract);
 
     const contracts = this.listContracts();
 
-    this.#state.models = this.#base.assignKeepers({ contracts });
+    this.#state.models = this.#state.models.assignKeepers({ contracts });
   }
 }

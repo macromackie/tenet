@@ -4,7 +4,7 @@ import { Option } from 'effect';
 import type { KindPiece, Piece } from './types.mts';
 
 /** Input of `orderPieces`. */
-type OrderPiecesInput = { readonly pieces: readonly Piece[] };
+type OrderPiecesInput = { readonly includeMixed?: boolean; readonly pieces: readonly Piece[] };
 
 type ImportWalkInput = { readonly pieceImports: ReadonlyMap<string, readonly string[]> };
 type OrderPathsInput = { readonly roots: readonly string[] };
@@ -13,7 +13,7 @@ type ReduceLowInput = { readonly node: string; readonly to: number };
 type EnterNodeInput = VisitNodeInput;
 type CloseComponentInput = VisitNodeInput;
 type ReadPieceLinksInput = { readonly knownPieces: ReadonlyMap<string, Piece>; readonly piece: Piece };
-type KeepKindInput = { readonly piece: Option.Option<Piece> };
+type KeepKindInput = { readonly includeMixed: boolean; readonly piece: Option.Option<Piece> };
 
 /**
  * Tarjan's walk over the import graph of the pieces, which closes every cycle as one component. A component is closed
@@ -108,8 +108,8 @@ function readPieceLinks({ knownPieces, piece }: ReadPieceLinksInput): readonly s
   });
 }
 
-/** Keeps a piece of the four kinds, which is the only kind that gets a contract. */
-function keepKind({ piece }: KeepKindInput): readonly KindPiece[] {
+/** Keeps a piece of the four kinds, or maps a `mixed` piece to `boundary` when `includeMixed` is enabled (reshape off). */
+function keepKind({ includeMixed, piece }: KeepKindInput): readonly KindPiece[] {
   if (Option.isNone(piece)) {
     return [];
   }
@@ -117,8 +117,14 @@ function keepKind({ piece }: KeepKindInput): readonly KindPiece[] {
   const { kind } = piece.value;
 
   switch (kind) {
-    case 'exempt':
+    case 'exempt': {
+      return [];
+    }
     case 'mixed': {
+      if (includeMixed) {
+        return [{ ...piece.value, kind: 'boundary' }];
+      }
+
       return [];
     }
     case 'boundary':
@@ -131,10 +137,11 @@ function keepKind({ piece }: KeepKindInput): readonly KindPiece[] {
 }
 
 /**
- * Returns the pieces of the four kinds, each after the pieces it imports. Pieces that import each other form a cycle,
- * which is broken by path order. Pieces with no order between them come in path order.
+ * Returns the pieces of the four kinds (plus `mixed` as `boundary` when `includeMixed` is true), each after the pieces
+ * it imports. Pieces that import each other form a cycle, which is broken by path order. Pieces with no order between
+ * them come in path order.
  */
-export function orderPieces({ pieces }: OrderPiecesInput): readonly KindPiece[] {
+export function orderPieces({ includeMixed = false, pieces }: OrderPiecesInput): readonly KindPiece[] {
   const entries = pieces.map((piece): readonly [string, Piece] => [piece.path, piece]);
   const knownPieces = new Map(entries);
   const links = pieces.map((piece): readonly [string, readonly string[]] => [piece.path, readPieceLinks({ knownPieces, piece })]);
@@ -147,6 +154,6 @@ export function orderPieces({ pieces }: OrderPiecesInput): readonly KindPiece[] 
     const known = knownPieces.get(path);
     const piece = Option.fromUndefinedOr(known);
 
-    return keepKind({ piece });
+    return keepKind({ includeMixed, piece });
   });
 }

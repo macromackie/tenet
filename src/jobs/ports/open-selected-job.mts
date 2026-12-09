@@ -11,6 +11,7 @@ export type SelectedWorkInput = { readonly ports: Ports; readonly selected: read
 /** Input of `openSelectedJob`. */
 type OpenSelectedJobInput = {
   readonly emit: Emit;
+  readonly flushEvents?: () => Promise<void>;
   readonly request: Request<'check'> | Request<'examine'>;
   readonly runSelected: (input: SelectedWorkInput) => Promise<void>;
   readonly signal: AbortSignal;
@@ -23,7 +24,7 @@ type RunWorkInput = JobWorkInput;
  * Matches the payload's selection to the request's contracts, and ends the job with `bad_request` when it names
  * something the request does not hold. Otherwise runs the work on the selected clauses in the frame of `openJob`.
  */
-export async function openSelectedJob({ emit, request, runSelected, signal }: OpenSelectedJobInput): Promise<JobEnding> {
+export async function openSelectedJob({ emit, flushEvents, request, runSelected, signal }: OpenSelectedJobInput): Promise<JobEnding> {
   const selection = readSelection({ contracts: request.contracts, selection: request.payload.clauses });
 
   if (Result.isFailure(selection)) {
@@ -38,5 +39,5 @@ export async function openSelectedJob({ emit, request, runSelected, signal }: Op
     return Option.none();
   }
 
-  return await openJob({ emit, request, runWork, signal });
+  return await openJob({ emit, ...(flushEvents !== undefined && { flushEvents }), request, runWork, signal });
 }

@@ -1,5 +1,6 @@
 /** Checking whether a clause's receipt entry matches the current sentence, check scripts, and cases on disk. */
 import { Option, Result } from 'effect';
+import { hasCurrentCheckFiles } from '../../../protocol/index.mts';
 import {
   type Clause,
   type ContractProblem,
@@ -17,18 +18,6 @@ type IsEntryCurrentInput = Readonly<{
   entry: ReceiptEntry;
   root: string;
 }>;
-
-type MapsEqualInput = Readonly<{ actualHashes: ReadonlyMap<string, string>; recorded: Readonly<Record<string, string>> }>;
-
-function isSameFileHashes({ actualHashes, recorded }: MapsEqualInput): boolean {
-  const entries = Object.entries(recorded);
-
-  if (entries.length !== actualHashes.size) {
-    return false;
-  }
-
-  return entries.every(([path, hash]) => actualHashes.get(path) === hash);
-}
 
 type CheckExamCasesInput = Readonly<{
   clauseId: string;
@@ -81,7 +70,7 @@ export async function isEntryCurrent({
   }
 
   const allChecksMatch = entry.checks.every((check) =>
-    isSameFileHashes({ actualHashes: checks.success, recorded: check.files }),
+    hasCurrentCheckFiles({ actualHashes: checks.success, recorded: check.files }),
   );
 
   if (!allChecksMatch) {

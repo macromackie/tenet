@@ -13,8 +13,10 @@ governs:
 
 # Services
 
-A service is correct only if it stays correct under retries and concurrent writers. These clauses keep job state,
-idempotency, revisions, events and side effects safe when two requests race or one is sent twice.
+A service is correct only if it stays correct under retries and concurrent writers. Model stateful workflows as explicit
+state machines that can be exercised with deterministic simulation, and capture critical transition invariants in formal
+specs (TLA+, Quint, or Lean) when races or recovery matter. These clauses keep job state, idempotency, revisions, events
+and side effects safe when two requests race or one is sent twice.
 
 ## A job's state is read only from its status field, and each transition is a conditional update within the declared transitions.
 

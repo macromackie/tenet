@@ -124,6 +124,7 @@ export type RunScriptExamInput = Omit<ExamineInput, 'cases' | 'inspectCase' | 'r
 /** Outcome of examining candidate checks on screened cases, kept so a later reading exam reuses their answers. */
 export type ScriptExam = {
   readonly answers: readonly ScriptAnswer[];
+  readonly diagnostics?: Readonly<Record<string, string>>;
   readonly examined: Examined;
   readonly selected: Selected;
 };

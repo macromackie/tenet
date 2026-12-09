@@ -49,6 +49,7 @@ export type RunJobRunnerInput = Readonly<{
   allowModel: boolean;
   emit: Emit;
   environment: EngineEnvironment;
+  flushEvents?: () => Promise<void>;
   request: Request;
   signal: AbortSignal;
 }>;

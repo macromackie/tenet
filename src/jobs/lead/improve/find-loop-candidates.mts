@@ -3,7 +3,7 @@ import { Option, Result } from 'effect';
 import { collectCandidates, findShadowCandidates, type FoundCandidate, mergeCandidates, splitReportedFailures } from '../../../lead/index.mts';
 import type { CheckRun, Contract, Decision, Keeper } from '../../../protocol/index.mts';
 import { type Captured, type Ports, readReadyKeeper } from '../../ports/index.mts';
-import { runTraced } from '../../trace/index.mts';
+import { runTraced, type TraceAttributes } from '../../trace/index.mts';
 import type { LoopContext } from './loop-context.mts';
 
 /** Input of `findLoopCandidates`. `clauses` are the ids of the clauses that passed their exam. */
@@ -12,9 +12,12 @@ type FindLoopCandidatesInput = { readonly clauses: readonly string[]; readonly c
 /** Input of `listScripted`. */
 type ListScriptedInput = { readonly clauses: readonly string[]; readonly contract: Contract };
 
-/** The ids among the passed `clauses` that the contract's receipt settles by script. */
-function listScripted({ clauses, contract }: ListScriptedInput): readonly string[] {
-  return clauses.filter((id) => contract.receipt?.clauses[id]?.settled_by === 'script');
+/** Splits the contract's clauses into those settled by script and those checked by reading. */
+function splitClauses({ clauses, contract }: ListScriptedInput): Readonly<{ scripted: readonly string[]; unscripted: readonly string[] }> {
+  const scripted = clauses.filter((id) => contract.receipt?.clauses[id]?.settled_by === 'script');
+  const unscripted = contract.clauses.map((clause) => clause.id).filter((id) => !scripted.includes(id));
+
+  return { scripted, unscripted };
 }
 
 /** Input of `readToday`. `clauses` are the ids the keeper reads. */
@@ -74,14 +77,106 @@ async function runScriptChecks({ clauses, context, contract }: RunScriptChecksIn
 /** Input of `findShadows`. */
 type FindShadowsInput = ReadTodayInput;
 
-/** The shadow candidates of the contract's piece, with a `progress` event that says what the shadows did. */
+const NO_SHADOW_PREFIX = 'no shadow rewrite: ';
+
+type ShadowResult = Awaited<ReturnType<typeof findShadowCandidates>>;
+
+function buildShadowSpanAttributes(result: ShadowResult): TraceAttributes {
+  if (result.note.startsWith(NO_SHADOW_PREFIX)) {
+    return {
+      candidates: result.candidates.length,
+      skip_reason: result.note.slice(NO_SHADOW_PREFIX.length),
+      skipped: true,
+    };
+  }
+
+  return { candidates: result.candidates.length, skipped: false };
+}
+
+/** The shadow candidates of the contract's piece, traced inside a `shadow` span with skip-reason attributes. */
 async function findShadows({ clauses, context, contract }: FindShadowsInput): Promise<readonly FoundCandidate[]> {
   const { lead, ports } = context;
-  const found = await findShadowCandidates({ clauses, contract, model: lead.model, read: ports.lead.read, root: ports.root, runAgent: lead.runAgent, runIsolated: ports.runIsolated });
+
+  async function runShadow(): Promise<ShadowResult> {
+    return await findShadowCandidates({
+      clauses,
+      contract,
+      model: lead.model,
+      read: ports.lead.read,
+      root: ports.root,
+      runAgent: lead.runAgent,
+      runIsolated: ports.runIsolated,
+    });
+  }
+
+  const found = await runTraced({
+    attributes: { clauses: clauses.length, contract: contract.name },
+    name: 'shadow',
+    readAttributes: buildShadowSpanAttributes,
+    run: runShadow,
+  });
 
   ports.emit({ contract: contract.name, event: 'progress', text: found.note });
 
   return found.candidates;
+}
+
+/** Input of `emitHoldingClauses`. */
+type EmitHoldingClausesInput = {
+  readonly candidates: readonly FoundCandidate[];
+  readonly clauses: readonly string[];
+  readonly contract: Contract;
+  readonly decisions: readonly Decision[];
+  readonly emit: Ports['emit'];
+  readonly runs: readonly CheckRun[];
+  readonly scripted: readonly string[];
+};
+
+type DecideHoldingByInput = {
+  readonly clauseId: string;
+  readonly decisions: readonly Decision[];
+  readonly runs: readonly CheckRun[];
+  readonly scriptedIds: ReadonlySet<string>;
+};
+
+function readHoldingBy({ clauseId, decisions, runs, scriptedIds }: DecideHoldingByInput): Option.Option<'reading' | 'script'> {
+  if (scriptedIds.has(clauseId)) {
+    const ownRuns = runs.filter((run) => run.clause === clauseId);
+
+    if (ownRuns.length > 0 && ownRuns.every((run) => run.result === 'holds')) {
+      return Option.some('script');
+    }
+
+    return Option.none();
+  }
+
+  const decision = decisions.find((found) => found.clause === clauseId);
+
+  if (decision?.state === 'holds') {
+    return Option.some('reading');
+  }
+
+  return Option.none();
+}
+
+/** Emits `clause(state='holds')` events for exam-passed clauses verified as holding on today's code and not flagged as candidates. */
+function emitHoldingClauses({ candidates, clauses, contract, decisions, emit, runs, scripted }: EmitHoldingClausesInput): void {
+  const candidateNames = candidates.map((candidate) => candidate.clause.id);
+  const candidateIds = new Set(candidateNames);
+  const passedIds = new Set(clauses);
+  const scriptedIds = new Set(scripted);
+
+  for (const clause of contract.clauses) {
+    if (!passedIds.has(clause.id) || candidateIds.has(clause.id)) {
+      continue;
+    }
+
+    const heldBy = readHoldingBy({ clauseId: clause.id, decisions, runs, scriptedIds });
+
+    if (Option.isSome(heldBy)) {
+      emit({ by: heldBy.value, clause: clause.id, contract: contract.name, cost_usd: 0, event: 'clause', findings: [], state: 'holds' });
+    }
+  }
 }
 
 /**
@@ -94,14 +189,15 @@ async function findShadows({ clauses, context, contract }: FindShadowsInput): Pr
  */
 async function findAllCandidates({ clauses, context, contract }: FindLoopCandidatesInput): Promise<Result.Result<readonly FoundCandidate[], string>> {
   const current = context.state.readContract(contract);
-  const scripted = listScripted({ clauses, contract: current });
-  const unscripted = current.clauses.map((clause) => clause.id).filter((id) => !scripted.includes(id));
+  const { scripted, unscripted } = splitClauses({ clauses, contract: current });
   const runs = await runScriptChecks({ clauses: scripted, context, contract: current });
   const today = await readToday({ clauses: unscripted, context, contract: current });
-  const found = collectCandidates({ contract: current, decisions: today.decisions, runs });
-  const reported = [...context.state.takeReported({ contract: current }), ...today.reported];
+  const reported = context.state.takeReported({ contract: current });
   const shadows = await findShadows({ clauses, context, contract: current });
-  const candidates = mergeCandidates({ candidates: [...found, ...reported, ...shadows] });
+  const found = collectCandidates({ contract: current, decisions: today.decisions, runs });
+  const candidates = mergeCandidates({ candidates: [...found, ...reported, ...today.reported, ...shadows] });
+
+  emitHoldingClauses({ candidates, clauses, contract: current, decisions: today.decisions, emit: context.ports.emit, runs, scripted });
 
   return Result.succeed(candidates);
 }

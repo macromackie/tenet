@@ -9,8 +9,8 @@ export const MAX_DRAFT_FILE_BYTES = 32_768;
 /** The most bytes of imported contracts one draft prompt shows. Contracts past it are named only. */
 export const MAX_IMPORTED_BYTES = 49_152;
 
-/** The most clauses one drafted contract has. */
-export const MAX_CLAUSES = 7;
+/** The most clauses one drafted contract has (aligned with `MAX_IMPROVE_CLAUSES_PER_ROUND`). */
+export const MAX_CLAUSES = 5;
 
 /** The longest clause sentence. */
 export const MAX_SENTENCE_CHARS = 200;

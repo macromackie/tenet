@@ -1,16 +1,49 @@
 /** Counting the model cost of one piece of work while other work runs at the same time. */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { Option } from 'effect';
 import type { AgentInput, AgentOutcome, RunAgent } from '../../protocol/index.mts';
-import { runTraced } from '../trace/index.mts';
+import { runTraced, type TraceAttributes } from '../trace/index.mts';
 import type { Measured, MeasureInput, Meter } from './types.mts';
+
+function readOutcomeLabel(outcome: AgentOutcome): string {
+  if ('failed' in outcome) {
+    return outcome.failed.kind;
+  }
+
+  return 'submitted';
+}
+
+/** Builds post-execution trace attributes for one finished `model` span. */
+function buildModelSpanAttributes(outcome: AgentOutcome): TraceAttributes {
+  const { turns = 0 } = outcome;
+  const result = readOutcomeLabel(outcome);
+
+  return {
+    cache_read_tokens: outcome.usage?.cacheReadTokens ?? 0,
+    cost_usd: outcome.costUsd,
+    input_tokens: outcome.usage?.inputTokens ?? 0,
+    outcome: result,
+    output_tokens: outcome.usage?.outputTokens ?? 0,
+    turns,
+  };
+}
 
 /** The running cost of one measured piece of work. */
 class Tally {
+  readonly #parent: Option.Option<Tally>;
   readonly #state: { costUsd: number } = { costUsd: 0 };
 
-  /** Adds the cost of one model job. */
+  constructor(parent: Option.Option<Tally>) {
+    this.#parent = parent;
+  }
+
+  /** Adds the cost of one model job to this scope and every enclosing scope. */
   addCost(costUsd: number): void {
     this.#state.costUsd += costUsd;
+
+    if (Option.isSome(this.#parent)) {
+      this.#parent.value.addCost(costUsd);
+    }
   }
 
   /** The cost added so far. */
@@ -28,14 +61,25 @@ export type OpenedMeter = {
 
 /**
  * Opens a meter. `measure` runs work in its own async context, so a model job started anywhere inside it, however
- * deep, adds its cost to that work and to no other.
+ * deep, adds its cost to that work (and any enclosing measured scope) and to no sibling work.
  */
 export function openMeter(): OpenedMeter {
   const tallies = new AsyncLocalStorage<Tally>();
 
   async function measure<Value>({ run }: MeasureInput<Value>): Promise<Measured<Value>> {
-    const tally = new Tally();
-    const value = await tallies.run(tally, run);
+    const store = tallies.getStore();
+    const parent = Option.fromUndefinedOr(store);
+    const tally = new Tally(parent);
+
+    function readSpentUsd(): number {
+      return tally.readCost();
+    }
+
+    async function runScoped(): Promise<Value> {
+      return await run({ readSpentUsd });
+    }
+
+    const value = await tallies.run(tally, async () => await runScoped());
 
     return { costUsd: tally.readCost(), value };
   }
@@ -47,8 +91,9 @@ export function openMeter(): OpenedMeter {
       }
 
       const outcome = await runTraced({
-        attributes: { model: input.model, role: input.role },
+        attributes: { job: input.job, model: input.model, role: input.role },
         name: 'model',
+        readAttributes: buildModelSpanAttributes,
         run: callAgent,
       });
 

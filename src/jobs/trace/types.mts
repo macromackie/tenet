@@ -14,6 +14,7 @@ export type StageName =
   | 'judge'
   | 'model'
   | 'sandbox'
+  | 'shadow'
   | 'sharpen'
   | 'survey'
   | 'validate';

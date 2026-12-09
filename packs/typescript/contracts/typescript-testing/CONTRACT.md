@@ -13,8 +13,12 @@ governs:
 
 # Testing
 
-A test is useful only if it fails when the guarantee breaks, and only then. These clauses keep tests deterministic,
-assertions meaningful and production code unaware of tests. Test files are named `*.test.*` or `*.spec.*`.
+A test is useful only if it fails when the guarantee breaks, and only then. Climb the verification ladder in order:
+prefer types and static checks first, property-based tests on pure functions next, deterministic simulation on state
+machines, and thin tests against fake boundaries. Avoid bloated, brittle example suites and slow boot-the-app end-to-end
+or Playwright harnesses. When reshaping code, use temporary refactoring locks (`lock -> refactor -> verify -> remove`)
+and delete them once the migration is verified. These clauses keep tests deterministic, assertions meaningful and
+production code unaware of tests. Test files are named `*.test.*` or `*.spec.*`.
 
 ## A skipped or quarantined test names the reason for the skip.
 
@@ -39,14 +43,6 @@ Pack.
 Code that behaves differently under test is not the code that ships, so its tests prove nothing about production.
 
 Check: `node {assets}/checks/test-detection.mjs {scope}`
-
-## Tests use `expect.assertions(n)` to declare their assertion count and never `expect.hasAssertions()`.
-
-Pack.
-
-A declared count fails when an assertion in a callback never runs. `hasAssertions` passes with one assertion of many.
-
-Check: `node {assets}/checks/assertion-counts.mjs {scope}`
 
 ## A test never synchronizes with a sleep such as `setTimeout` or a `sleep` helper.
 
@@ -77,22 +73,17 @@ A test named for its guarantee says what broke when it fails. A sequence marker 
 
 Check: `node {assets}/checks/test-names.mjs {scope}`
 
-## Every case and hook of a test file is inside one top-level `describe` suite.
-
-Pack.
-
-One top-level suite names the unit under test and scopes its hooks. Loose cases and hooks mix across files.
-
-Check: `node {assets}/checks/test-suites.mjs {scope}`
-
-## An end-to-end scenario has its own function named for the one guarantee it protects, and the main function only starts, runs and stops.
-
-Pack.
-
-A scenario per guarantee fails with a name that says which guarantee broke.
-
 ## A test helper or fixture used by two test files is declared once in the package's test support folder and imported, never copied.
 
 Pack.
 
 A copied fixture is fixed in one file and stays broken in the other.
+
+## Tests substitute dependencies by injecting fakes, never by monkey-patching modules with `vi.mock`, `vi.doMock`, `jest.mock`, `jest.doMock` or `mock.module`.
+
+Pack.
+
+Module monkey-patching replaces a binding by its import path, so a moved import silently breaks the test or leaks state
+across files. Inject a fake through the function or constructor interface instead.
+
+Check: `node {assets}/checks/no-module-mocking.mjs {scope}`

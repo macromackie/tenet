@@ -21,9 +21,9 @@ type RunContractExamInput = {
 /**
  * Takes the listed clauses' places in the job's queue of clause exams in document order, before anything else, so a
  * contract earlier in the request is ahead of the later ones. Then examines the clauses at the same time, each once the
- * queue admits it, and reports their events in document order. Every entry that lists
- * checks records every file under `assets/checks/`, so once the exams end, every clause whose newest entry no longer
- * matches those files is examined again, without sharpening.
+ * queue admits it, and reports their events in document order. Each entry records its checks' scoped files and shared
+ * `checks/lib/` helpers, so once the exams end, any clause whose newest entry no longer matches disk is examined again
+ * without sharpening.
  */
 export async function runContractExam({ contract, feedback, ids, listedFirst, ports, shouldSharpen }: RunContractExamInput): Promise<readonly Event[]> {
   const listed = contract.clauses.filter((clause) => ids.includes(clause.id));

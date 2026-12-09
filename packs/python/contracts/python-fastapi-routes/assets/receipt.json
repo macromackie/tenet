@@ -22,9 +22,7 @@
             "checks/lib/split-arguments.mjs": "blake3:31238576ea37f2dfff9589624d858e19d7df011c146367f63ffe51337df4b830",
             "checks/lib/tokenize-source.mjs": "blake3:d0b19d1d3c58c3b7a00a84944a9e7fab1066a613b1c6629114802dba8617d149",
             "checks/lib/walk-statements.mjs": "blake3:d40d8e4abbcb5ca458728d94e9ada9e39c243a715138e020bbd8f2290aa1efae",
-            "checks/query-sessions.mjs": "blake3:10c178af98941b9a38a8fd4e60e056bf88a82dcd86b794367e06399c5f301a78",
-            "checks/resource-modules.mjs": "blake3:15068c67eecd82321c3bb47037f8c6b90f92b42303fcca5fee78052a05773ec8",
-            "checks/router-database.mjs": "blake3:e59332c1ae689882c112ab30a406501f8edc698e941e7ff233b748ad9283cc6d"
+            "checks/resource-modules.mjs": "blake3:15068c67eecd82321c3bb47037f8c6b90f92b42303fcca5fee78052a05773ec8"
           },
           "run": [
             "node",
@@ -106,9 +104,7 @@
             "checks/lib/split-arguments.mjs": "blake3:31238576ea37f2dfff9589624d858e19d7df011c146367f63ffe51337df4b830",
             "checks/lib/tokenize-source.mjs": "blake3:d0b19d1d3c58c3b7a00a84944a9e7fab1066a613b1c6629114802dba8617d149",
             "checks/lib/walk-statements.mjs": "blake3:d40d8e4abbcb5ca458728d94e9ada9e39c243a715138e020bbd8f2290aa1efae",
-            "checks/query-sessions.mjs": "blake3:10c178af98941b9a38a8fd4e60e056bf88a82dcd86b794367e06399c5f301a78",
-            "checks/resource-modules.mjs": "blake3:15068c67eecd82321c3bb47037f8c6b90f92b42303fcca5fee78052a05773ec8",
-            "checks/router-database.mjs": "blake3:e59332c1ae689882c112ab30a406501f8edc698e941e7ff233b748ad9283cc6d"
+            "checks/query-sessions.mjs": "blake3:10c178af98941b9a38a8fd4e60e056bf88a82dcd86b794367e06399c5f301a78"
           },
           "run": [
             "node",
@@ -359,8 +355,6 @@
             "checks/lib/split-arguments.mjs": "blake3:31238576ea37f2dfff9589624d858e19d7df011c146367f63ffe51337df4b830",
             "checks/lib/tokenize-source.mjs": "blake3:d0b19d1d3c58c3b7a00a84944a9e7fab1066a613b1c6629114802dba8617d149",
             "checks/lib/walk-statements.mjs": "blake3:d40d8e4abbcb5ca458728d94e9ada9e39c243a715138e020bbd8f2290aa1efae",
-            "checks/query-sessions.mjs": "blake3:10c178af98941b9a38a8fd4e60e056bf88a82dcd86b794367e06399c5f301a78",
-            "checks/resource-modules.mjs": "blake3:15068c67eecd82321c3bb47037f8c6b90f92b42303fcca5fee78052a05773ec8",
             "checks/router-database.mjs": "blake3:e59332c1ae689882c112ab30a406501f8edc698e941e7ff233b748ad9283cc6d"
           },
           "run": [

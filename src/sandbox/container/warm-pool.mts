@@ -11,8 +11,23 @@ import { createTrashReaper } from './trash-reaper.mts';
 /** Concurrency used when tearing down warm containers at job close. */
 const CLOSE_CONCURRENCY = 8;
 
+/** Injectable container lifecycle operations for `createWarmContainerPool` (defaults to real Docker commands). */
+type WarmPoolPorts = Readonly<{
+  readUser: typeof readContainerUser;
+  removeSlot: typeof removeWarmSlot;
+  resetSlot: typeof resetWarmSlot;
+  startSlot: typeof startWarmSlot;
+}>;
+
+const DEFAULT_PORTS = {
+  readUser: readContainerUser,
+  removeSlot: removeWarmSlot,
+  resetSlot: resetWarmSlot,
+  startSlot: startWarmSlot,
+} as const satisfies WarmPoolPorts;
+
 /** Input of `createWarmContainerPool`. */
-type CreateWarmContainerPoolInput = Readonly<{ signal: AbortSignal }>;
+type CreateWarmContainerPoolInput = Readonly<{ ports?: WarmPoolPorts; signal: AbortSignal }>;
 
 type BuildSlotKeyInput = Readonly<{
   gid: number;
@@ -30,39 +45,30 @@ function buildSlotKey({ gid, image, memoryBytes, pinnedDeps, projectRoot, uid }:
   return `${image}\0${projectRoot}\0${String(uid)}:${String(gid)}\0${String(memoryBytes)}\0${pinned}\0${cacheFlag}`;
 }
 
-async function removeAllSlots(slots: readonly WarmSlot[]): Promise<void> {
-  const removing = Effect.forEach(slots, (slot) => Effect.promise(async () => await removeWarmSlot({ slot })), {
-    concurrency: CLOSE_CONCURRENCY,
-    discard: true,
-  });
-
-  await Effect.runPromise(removing);
-}
-
-async function tryResetSlot(slot: WarmSlot): Promise<Result.Result<string, unknown>> {
-  async function resetSlot(): Promise<string> {
-    return await resetWarmSlot({ slot });
-  }
-
-  return await settle({ run: resetSlot });
-}
-
 type StartTrackedInput = AcquireWarmSlotInput & Readonly<{ image: string; key: string; user: ContainerUser }>;
+type WarmPoolStateInput = Readonly<{ ports: WarmPoolPorts; signal: AbortSignal }>;
 
 class WarmPoolState {
   readonly #activeSlots = new Set<WarmSlot>();
   readonly #closeTasks = new Map<string, Promise<void>>();
   readonly #idleSlotLists = new Map<string, readonly WarmSlot[]>();
+  readonly #inFlightOps = new Set<Promise<void>>();
   #isClosed = false;
+  readonly #ports: WarmPoolPorts;
   readonly #reaper = createTrashReaper();
   readonly #signal: AbortSignal;
 
-  constructor(signal: AbortSignal) {
+  constructor({ ports, signal }: WarmPoolStateInput) {
+    this.#ports = ports;
     this.#signal = signal;
   }
 
   #isStopped(): boolean {
     return this.#isClosed || this.#signal.aborted;
+  }
+
+  #hasIdleSlots(): boolean {
+    return [...this.#idleSlotLists.values()].some((bucket) => bucket.length > 0);
   }
 
   #takeIdle(key: string): Option.Option<WarmSlot> {
@@ -86,18 +92,90 @@ class WarmPoolState {
     this.#idleSlotLists.set(slot.key, [...bucket, slot]);
   }
 
-  async #startTracked({ image, key, limits, pinnedDeps, projectRoot, settings, tracker, user }: StartTrackedInput): Promise<Option.Option<WarmSlot>> {
-    const started = await startWarmSlot({ dockerEnv: settings.docker, image, key, memoryBytes: limits.memoryBytes, pinnedDeps, projectRoot, tracker, user });
+  #takeAllSlots(): readonly WarmSlot[] {
+    const allSlots = [...this.#activeSlots, ...[...this.#idleSlotLists.values()].flat()];
 
-    if (this.#isStopped()) {
-      await removeWarmSlot({ slot: started });
+    this.#activeSlots.clear();
+    this.#idleSlotLists.clear();
 
-      return Option.none();
+    return allSlots;
+  }
+
+  async #trackOp<Value>(run: () => Promise<Value>): Promise<Value> {
+    const work = run();
+
+    async function awaitWork(): Promise<Value> {
+      return await work;
     }
 
-    this.#activeSlots.add(started);
+    async function awaitSettled(): Promise<void> {
+      await settle({ run: awaitWork });
+    }
 
-    return Option.some(started);
+    const tracked = awaitSettled();
+
+    this.#inFlightOps.add(tracked);
+
+    try {
+      return await work;
+    } finally {
+      this.#inFlightOps.delete(tracked);
+    }
+  }
+
+  async #tryResetSlot(slot: WarmSlot): Promise<Result.Result<string, unknown>> {
+    const { resetSlot } = this.#ports;
+
+    async function runReset(): Promise<string> {
+      return await resetSlot({ slot });
+    }
+
+    return await settle({ run: runReset });
+  }
+
+  async #removeAllSlots(slots: readonly WarmSlot[]): Promise<void> {
+    if (slots.length === 0) {
+      return;
+    }
+
+    const { removeSlot } = this.#ports;
+
+    const removing = Effect.forEach(slots, (slot) => Effect.promise(async () => await removeSlot({ slot })), {
+      concurrency: CLOSE_CONCURRENCY,
+      discard: true,
+    });
+
+    await Effect.runPromise(removing);
+  }
+
+  async #startTracked({ image, key, limits, pinnedDeps, projectRoot, settings, tracker, user }: StartTrackedInput): Promise<Option.Option<WarmSlot>> {
+    const { removeSlot, startSlot } = this.#ports;
+
+    return await this.#trackOp(async () => {
+      const started = await startSlot({ dockerEnv: settings.docker, image, key, memoryBytes: limits.memoryBytes, pinnedDeps, projectRoot, tracker, user });
+
+      if (this.#isStopped()) {
+        await removeSlot({ slot: started });
+
+        return Option.none();
+      }
+
+      this.#activeSlots.add(started);
+
+      return Option.some(started);
+    });
+  }
+
+  async #acquireOrStart(input: StartTrackedInput): Promise<Option.Option<WarmSlot>> {
+    const reused = this.#takeIdle(input.key);
+
+    if (Option.isSome(reused)) {
+      this.#activeSlots.add(reused.value);
+
+      return reused;
+    }
+
+    return await this.#startTracked(input);
   }
 
   async acquire(input: AcquireWarmSlotInput): Promise<Option.Option<WarmSlot>> {
@@ -106,47 +184,53 @@ class WarmPoolState {
     }
 
     const image = input.settings.image.value;
-    const user = await readContainerUser({ project: input.projectRoot });
-    const key = buildSlotKey({ gid: user.gid, image, memoryBytes: input.limits.memoryBytes, pinnedDeps: input.pinnedDeps, projectRoot: input.projectRoot, uid: user.uid });
-    const reused = this.#takeIdle(key);
+    const user = await this.#ports.readUser({ project: input.projectRoot });
 
-    if (Option.isSome(reused)) {
-      this.#activeSlots.add(reused.value);
-
-      return reused;
+    if (this.#isStopped()) {
+      return Option.none();
     }
 
-    return await this.#startTracked({ ...input, image, key, user });
+    const key = buildSlotKey({ gid: user.gid, image, memoryBytes: input.limits.memoryBytes, pinnedDeps: input.pinnedDeps, projectRoot: input.projectRoot, uid: user.uid });
+
+    return await this.#acquireOrStart({ ...input, image, key, user });
   }
 
   async release({ isReusable, slot }: ReleaseWarmSlotInput): Promise<void> {
     this.#activeSlots.delete(slot);
 
-    if (!isReusable || this.#isStopped()) {
-      await removeWarmSlot({ slot });
+    await this.#trackOp(async () => {
+      if (!isReusable || this.#isStopped()) {
+        await this.#ports.removeSlot({ slot });
 
-      return;
-    }
+        return;
+      }
 
-    const cleaned = await tryResetSlot(slot);
+      const cleaned = await this.#tryResetSlot(slot);
 
-    if (Result.isFailure(cleaned) || this.#isStopped()) {
-      await removeWarmSlot({ slot });
+      if (Result.isFailure(cleaned) || this.#isStopped()) {
+        await this.#ports.removeSlot({ slot });
 
-      return;
-    }
+        return;
+      }
 
-    this.#reaper.enqueue(cleaned.success);
-    this.#putIdle(slot);
+      this.#reaper.enqueue(cleaned.success);
+      this.#putIdle(slot);
+    });
   }
 
   async #removeCurrentSlots(): Promise<void> {
-    const allSlots = [...this.#activeSlots, ...[...this.#idleSlotLists.values()].flat()];
+    while (this.#inFlightOps.size > 0 || this.#activeSlots.size > 0 || this.#hasIdleSlots()) {
+      const pending = [...this.#inFlightOps];
+      const currentSlots = this.#takeAllSlots();
+      const awaiting = Effect.forEach(pending, (task) => Effect.promise(async () => await task), { concurrency: CLOSE_CONCURRENCY, discard: true });
 
-    this.#activeSlots.clear();
-    this.#idleSlotLists.clear();
+      // oxlint-disable-next-line no-await-in-loop -- Loops until every in-flight start/reset and active/idle slot has drained.
+      await Effect.runPromise(awaiting);
+      // oxlint-disable-next-line no-await-in-loop -- Removes any slots present in this pass before rechecking for late arrivals.
+      await this.#removeAllSlots(currentSlots);
+    }
+
     await this.#reaper.drain();
-    await removeAllSlots(allSlots);
   }
 
   async close(): Promise<void> {
@@ -162,10 +246,11 @@ class WarmPoolState {
 /**
  * Creates a pool of warm containers tied to a job's `AbortSignal`. Idle slots are reused exclusively across runs with
  * identical image, project root, user, memory cap, and pinned dependency mounts; any run that times out, hits a limit,
- * or fails cleanup removes its slot instead of reusing it. Closing drains background trash and removes every slot.
+ * or fails cleanup removes its slot instead of reusing it. Closing waits for all in-flight starts/resets, drains
+ * background trash, and removes every slot.
  */
-export function createWarmContainerPool({ signal }: CreateWarmContainerPoolInput): WarmContainerPool {
-  const pool = new WarmPoolState(signal);
+export function createWarmContainerPool({ ports = DEFAULT_PORTS, signal }: CreateWarmContainerPoolInput): WarmContainerPool {
+  const pool = new WarmPoolState({ ports, signal });
 
   signal.addEventListener('abort', () => {
     void pool.close();

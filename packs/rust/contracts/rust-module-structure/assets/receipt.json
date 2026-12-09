@@ -110,10 +110,6 @@
       "checks": [
         {
           "files": {
-            "checks/duplicate-blocks.mjs": "blake3:70534d88bc2dd02315b61b96dd331c70dc7b911c110f102b035a361ebbc9aba4",
-            "checks/file-length.mjs": "blake3:44ff21437c2c4dbe22c60af7655f77cc2ac651a34fbf76bd0f7f047d0393972e",
-            "checks/folder-size.mjs": "blake3:49c4c5d50646b0ff3564b8b855111864550ba73b55a9d97e3f2670e7e46d7cff",
-            "checks/generic-names.mjs": "blake3:838510cab38ccd7e2fd8c7ac9353830bd65cf99f95ce5e03e9927614fa4708db",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -194,10 +190,7 @@
       "checks": [
         {
           "files": {
-            "checks/duplicate-blocks.mjs": "blake3:70534d88bc2dd02315b61b96dd331c70dc7b911c110f102b035a361ebbc9aba4",
             "checks/file-length.mjs": "blake3:44ff21437c2c4dbe22c60af7655f77cc2ac651a34fbf76bd0f7f047d0393972e",
-            "checks/folder-size.mjs": "blake3:49c4c5d50646b0ff3564b8b855111864550ba73b55a9d97e3f2670e7e46d7cff",
-            "checks/generic-names.mjs": "blake3:838510cab38ccd7e2fd8c7ac9353830bd65cf99f95ce5e03e9927614fa4708db",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -213,8 +206,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/regex-patterns.mjs": "blake3:51d03f873cad7e711e031a0e8b580364fc3e1d1adf93bdd1611b1977f3c871af"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",
@@ -278,10 +270,7 @@
       "checks": [
         {
           "files": {
-            "checks/duplicate-blocks.mjs": "blake3:70534d88bc2dd02315b61b96dd331c70dc7b911c110f102b035a361ebbc9aba4",
-            "checks/file-length.mjs": "blake3:44ff21437c2c4dbe22c60af7655f77cc2ac651a34fbf76bd0f7f047d0393972e",
             "checks/folder-size.mjs": "blake3:49c4c5d50646b0ff3564b8b855111864550ba73b55a9d97e3f2670e7e46d7cff",
-            "checks/generic-names.mjs": "blake3:838510cab38ccd7e2fd8c7ac9353830bd65cf99f95ce5e03e9927614fa4708db",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -297,8 +286,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/regex-patterns.mjs": "blake3:51d03f873cad7e711e031a0e8b580364fc3e1d1adf93bdd1611b1977f3c871af"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",
@@ -415,9 +403,6 @@
       "checks": [
         {
           "files": {
-            "checks/duplicate-blocks.mjs": "blake3:70534d88bc2dd02315b61b96dd331c70dc7b911c110f102b035a361ebbc9aba4",
-            "checks/file-length.mjs": "blake3:44ff21437c2c4dbe22c60af7655f77cc2ac651a34fbf76bd0f7f047d0393972e",
-            "checks/folder-size.mjs": "blake3:49c4c5d50646b0ff3564b8b855111864550ba73b55a9d97e3f2670e7e46d7cff",
             "checks/generic-names.mjs": "blake3:838510cab38ccd7e2fd8c7ac9353830bd65cf99f95ce5e03e9927614fa4708db",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
@@ -434,8 +419,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/regex-patterns.mjs": "blake3:51d03f873cad7e711e031a0e8b580364fc3e1d1adf93bdd1611b1977f3c871af"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",
@@ -500,9 +484,6 @@
         {
           "files": {
             "checks/duplicate-blocks.mjs": "blake3:70534d88bc2dd02315b61b96dd331c70dc7b911c110f102b035a361ebbc9aba4",
-            "checks/file-length.mjs": "blake3:44ff21437c2c4dbe22c60af7655f77cc2ac651a34fbf76bd0f7f047d0393972e",
-            "checks/folder-size.mjs": "blake3:49c4c5d50646b0ff3564b8b855111864550ba73b55a9d97e3f2670e7e46d7cff",
-            "checks/generic-names.mjs": "blake3:838510cab38ccd7e2fd8c7ac9353830bd65cf99f95ce5e03e9927614fa4708db",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -518,8 +499,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/regex-patterns.mjs": "blake3:51d03f873cad7e711e031a0e8b580364fc3e1d1adf93bdd1611b1977f3c871af"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",

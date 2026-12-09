@@ -57,7 +57,6 @@
       "checks": [
         {
           "files": {
-            "checks/declared-crates.mjs": "blake3:a6dd51aa08a580624cbcafc18abc52195973988880f6835adfaffa285974881b",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -74,9 +73,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/package-sources.mjs": "blake3:5760437c2ccf8be361c95dad8cb04923916e9037b0a6dd165b278995c85a3c2d",
-            "checks/settings-only-env.mjs": "blake3:465b797583c8fa1989ade330ed0cc2691279482292f7712fccafafa9f222e075",
-            "checks/used-dependencies.mjs": "blake3:3b6360f7dde56525f0099acefdd1f3a803c3fb972a84e1f51f7fa009227c5c3f"
+            "checks/settings-only-env.mjs": "blake3:465b797583c8fa1989ade330ed0cc2691279482292f7712fccafafa9f222e075"
           },
           "run": [
             "node",
@@ -187,9 +184,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/package-sources.mjs": "blake3:5760437c2ccf8be361c95dad8cb04923916e9037b0a6dd165b278995c85a3c2d",
-            "checks/settings-only-env.mjs": "blake3:465b797583c8fa1989ade330ed0cc2691279482292f7712fccafafa9f222e075",
-            "checks/used-dependencies.mjs": "blake3:3b6360f7dde56525f0099acefdd1f3a803c3fb972a84e1f51f7fa009227c5c3f"
+            "checks/package-sources.mjs": "blake3:5760437c2ccf8be361c95dad8cb04923916e9037b0a6dd165b278995c85a3c2d"
           },
           "run": [
             "node",
@@ -263,7 +258,6 @@
       "checks": [
         {
           "files": {
-            "checks/declared-crates.mjs": "blake3:a6dd51aa08a580624cbcafc18abc52195973988880f6835adfaffa285974881b",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -281,7 +275,6 @@
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
             "checks/package-sources.mjs": "blake3:5760437c2ccf8be361c95dad8cb04923916e9037b0a6dd165b278995c85a3c2d",
-            "checks/settings-only-env.mjs": "blake3:465b797583c8fa1989ade330ed0cc2691279482292f7712fccafafa9f222e075",
             "checks/used-dependencies.mjs": "blake3:3b6360f7dde56525f0099acefdd1f3a803c3fb972a84e1f51f7fa009227c5c3f"
           },
           "run": [

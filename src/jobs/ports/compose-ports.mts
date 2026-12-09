@@ -13,9 +13,6 @@ import type { BuildGateInput, Capture, GatePorts, Meter, Models, Ports, ReadDiff
 /** Up to this many isolated check scripts of one contract run at the same time. */
 const SCRIPTS_AT_ONCE = 4;
 
-/** At most this many sandbox check runs execute simultaneously across the whole job. */
-const MAX_SANDBOX_RUNS = 12;
-
 /** At most this many heavy fixed-suite runs execute simultaneously across the whole job. */
 const MAX_SUITE_RUNS = 2;
 
@@ -40,13 +37,12 @@ function listOnly({ check, clause, contract }: ListOnlyInput): Contract {
 type BuildRunClauseChecksInput = {
   readonly clause: string;
   readonly contract: Contract;
-  readonly globalLane: Limiter;
   readonly lane: Limiter;
   readonly runChecks: RunChecks;
 };
 
-/** Builds a `RunClauseChecks` for one clause that runs each check in order within the contract and job concurrency limits. */
-function buildRunClauseChecks({ clause, contract, globalLane, lane, runChecks }: BuildRunClauseChecksInput): RunClauseChecks {
+/** Builds a `RunClauseChecks` for one clause that runs each check in order within the contract concurrency limit. */
+function buildRunClauseChecks({ clause, contract, lane, runChecks }: BuildRunClauseChecksInput): RunClauseChecks {
   async function runInTurn({ checks, tree }: RunClauseChecksInput): Promise<readonly CheckRun[]> {
     const runs: CheckRun[] = [];
 
@@ -63,12 +59,8 @@ function buildRunClauseChecks({ clause, contract, globalLane, lane, runChecks }:
   }
 
   return async function runClauseChecks(input: RunClauseChecksInput): Promise<readonly CheckRun[]> {
-    async function runBounded(): Promise<readonly CheckRun[]> {
-      return await runInTurn(input);
-    }
-
     async function runTask(): Promise<readonly CheckRun[]> {
-      return await globalLane.run({ runTask: runBounded });
+      return await runInTurn(input);
     }
 
     return await lane.run({ runTask });
@@ -78,7 +70,6 @@ function buildRunClauseChecks({ clause, contract, globalLane, lane, runChecks }:
 /** Input of `buildRunSuite`. */
 type BuildRunSuiteInput = {
   readonly contract: Contract;
-  readonly globalLane: Limiter;
   readonly isBaselineGreen: (command: string) => Promise<boolean>;
   readonly lane: Limiter;
   readonly root: string;
@@ -91,24 +82,19 @@ type RunBoundedSuiteInput = Readonly<{
   command: string;
   contract: Contract;
   edits: readonly Edit[];
-  globalLane: Limiter;
   lane: Limiter;
   root: string;
   runIsolated: RunIsolated;
   suiteLane: Limiter;
 }>;
 
-async function runBoundedSuite({ command, contract, edits, globalLane, lane, root, runIsolated, suiteLane }: RunBoundedSuiteInput): Promise<SuiteRun> {
+async function runBoundedSuite({ command, contract, edits, lane, root, runIsolated, suiteLane }: RunBoundedSuiteInput): Promise<SuiteRun> {
   async function runInSandbox(): Promise<SuiteRun> {
     return await runSuite({ edits, root, runIsolated, scope: contract.scope, suite: command });
   }
 
-  async function runInGlobal(): Promise<SuiteRun> {
-    return await globalLane.run({ runTask: runInSandbox });
-  }
-
   async function runInSuite(): Promise<SuiteRun> {
-    return await suiteLane.run({ runTask: runInGlobal });
+    return await suiteLane.run({ runTask: runInSandbox });
   }
 
   const ended = await lane.run({ runTask: runInSuite });
@@ -117,10 +103,10 @@ async function runBoundedSuite({ command, contract, edits, globalLane, lane, roo
 }
 
 /**
- * Builds the fixed suite port when settings name a suite, running in the contract, suite, and global lanes. When the
+ * Builds the fixed suite port when settings name a suite, running in the contract and suite lanes. When the
  * baseline tree already fails the configured suite, rewrite cases are not rejected against a broken baseline.
  */
-function buildRunSuite({ contract, globalLane, isBaselineGreen, lane, root, runIsolated, settings, suiteLane }: BuildRunSuiteInput): Option.Option<RunSuite> {
+function buildRunSuite({ contract, isBaselineGreen, lane, root, runIsolated, settings, suiteLane }: BuildRunSuiteInput): Option.Option<RunSuite> {
   const suite = Option.fromUndefinedOr(settings.fixed?.suite);
 
   return Option.map(suite, (command) => async function runFixedSuite({ tree }: RunSuiteInput): Promise<SuiteRun> {
@@ -130,7 +116,7 @@ function buildRunSuite({ contract, globalLane, isBaselineGreen, lane, root, runI
 
       const edits = tree.case?.edits ?? [];
 
-      return await runBoundedSuite({ command, contract, edits, globalLane, lane, root, runIsolated, suiteLane });
+      return await runBoundedSuite({ command, contract, edits, lane, root, runIsolated, suiteLane });
     });
 }
 
@@ -175,6 +161,7 @@ type ComposePortsInput = {
   readonly base: Option.Option<string>;
   readonly capture: Capture;
   readonly emit: Emit;
+  readonly flushEvents?: () => Promise<void>;
   readonly meter: Meter;
   readonly models: Option.Option<Models>;
   readonly request: Request;
@@ -190,9 +177,8 @@ type CreateBuildGateInput = {
   readonly stateDirectory: string;
 };
 
-/** Builds the per-clause gate factory sharing bounded per-contract, suite, and job-wide sandbox lanes. */
+/** Builds the per-clause gate factory sharing bounded per-contract and suite lanes. */
 function createBuildGate({ root, runChecks, runIsolated, settings, stateDirectory }: CreateBuildGateInput): Ports['buildGate'] {
-  const globalLane = createLimiter({ maxJobs: MAX_SANDBOX_RUNS });
   const suiteLane = createLimiter({ maxJobs: MAX_SUITE_RUNS });
   const lanes = new Map<string, Limiter>();
   const baselineRuns = new Map<string, Promise<boolean>>();
@@ -204,11 +190,7 @@ function createBuildGate({ root, runChecks, runIsolated, settings, stateDirector
       return ended.hasPassed;
     }
 
-    async function hasGlobalSuitePassed(): Promise<boolean> {
-      return await globalLane.run({ runTask: hasSandboxSuitePassed });
-    }
-
-    return await suiteLane.run({ runTask: hasGlobalSuitePassed });
+    return await suiteLane.run({ runTask: hasSandboxSuitePassed });
   }
 
   async function isBaselineGreen(command: string): Promise<boolean> {
@@ -226,8 +208,8 @@ function createBuildGate({ root, runChecks, runIsolated, settings, stateDirector
 
     return {
       inspectCase: buildInspectCase({ contract, root, stateDirectory }),
-      runChecks: buildRunClauseChecks({ clause, contract, globalLane, lane, runChecks }),
-      runSuite: buildRunSuite({ contract, globalLane, isBaselineGreen, lane, root, runIsolated, settings, suiteLane }),
+      runChecks: buildRunClauseChecks({ clause, contract, lane, runChecks }),
+      runSuite: buildRunSuite({ contract, isBaselineGreen, lane, root, runIsolated, settings, suiteLane }),
     };
   };
 }
@@ -240,9 +222,9 @@ function openTimeWrapUp(settings: Settings): () => boolean {
 
 /**
  * Composes the ports of a job. Checks, cases, the fixed suite and the lead's `run` tool go through the real sandbox.
- * Gates of one contract share a bounded sandbox lane, while gates of different contracts run in parallel up to the global cap.
+ * Gates of one contract share a bounded sandbox lane, while job-wide sandbox concurrency is bounded by `openSandbox`.
  */
-export function composePorts({ base, capture, emit, meter, models, request, runIsolated, signal }: ComposePortsInput): Ports {
+export function composePorts({ base, capture, emit, flushEvents, meter, models, request, runIsolated, signal }: ComposePortsInput): Ports {
   const { root, settings, state_dir: stateDirectory } = request;
   const runChecks = createRunChecks({ runIsolated });
   const buildGate = createBuildGate({ root, runChecks, runIsolated, settings, stateDirectory });
@@ -253,5 +235,23 @@ export function composePorts({ base, capture, emit, meter, models, request, runI
   const reserveExams = openExamQueue({ budget, signal });
   const isWrapUp = openTimeWrapUp(settings);
 
-  return { buildGate, capture, emit, isWrapUp, lead: { read, run }, maxParallelContracts: DEFAULT_CONTRACT_CONCURRENCY, meter, models, readDiff, reserveExams, root, runChecks, runIsolated, settings, signal, stateDirectory };
+  return {
+    buildGate,
+    capture,
+    emit,
+    ...(flushEvents !== undefined && { flushEvents }),
+    isWrapUp,
+    lead: { read, run },
+    maxParallelContracts: DEFAULT_CONTRACT_CONCURRENCY,
+    meter,
+    models,
+    readDiff,
+    reserveExams,
+    root,
+    runChecks,
+    runIsolated,
+    settings,
+    signal,
+    stateDirectory,
+  };
 }

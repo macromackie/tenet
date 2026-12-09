@@ -7,9 +7,10 @@ governs:
 
 # Services
 
-A service keeps its state correct when requests race, retry and fail halfway. Every change is conditional on what it
-replaces, every retry is safe, and every effect outside the database is delivered once. These clauses are settled by
-reading.
+A service keeps its state correct when requests race, retry and fail halfway. Model stateful workflows as explicit state
+machines that can be exercised with deterministic simulation, and capture critical transition invariants in formal specs
+(TLA+, Quint, or Lean) when races or recovery matter. Every change is conditional on what it replaces, every retry is
+safe, and every effect outside the database is delivered once. These clauses are settled by reading.
 
 ## Terminal job statuses are final, and a job completes only on the verdict of its current attempt.
 

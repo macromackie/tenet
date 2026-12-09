@@ -71,10 +71,57 @@ async function resolveReadableFiles(files: readonly string[]): Promise<readonly 
   return await Effect.runPromise(resolving);
 }
 
-type BuildProfileForPlanInput = Readonly<{ plan: CommandPlan; temporaryFolder: string; view: string }>;
+type ToolchainDirs = Awaited<ReturnType<typeof readToolchainDirs>>;
+type BuildProfileForPlanInput = Readonly<{ plan: CommandPlan; temporaryFolder: string; toolchains: ToolchainDirs; view: string }>;
+type BuildToolchainEnvInput = Readonly<{ hostHome: string; toolchains: ToolchainDirs }>;
 
-async function buildProfileForPlan({ plan, temporaryFolder, view }: BuildProfileForPlanInput): Promise<string> {
-  const toolchains = await readToolchainDirs({ home: plan.settings.home });
+const DIRECT_TOOLCHAIN_ENV = [
+  ['CARGO_HOME', '.cargo'],
+  ['RUSTUP_HOME', '.rustup'],
+  ['UV_CACHE_DIR', '.cache/uv'],
+] as const;
+
+type GoEnvInput = Readonly<{ hostHome: string; openedDirs: ReadonlySet<string> }>;
+
+function readGoToolchainEntries({ hostHome, openedDirs }: GoEnvInput): readonly (readonly [string, string])[] {
+  const entries: (readonly [string, string])[] = [];
+  const goDir = join(hostHome, 'go');
+
+  if (openedDirs.has(goDir)) {
+    const goModCache = join(goDir, 'pkg', 'mod');
+
+    entries.push(['GOPATH', goDir], ['GOMODCACHE', goModCache]);
+  }
+
+  const goCache = [join(hostHome, 'Library/Caches/go-build'), join(hostHome, '.cache/go-build')].find((dir) => openedDirs.has(dir));
+
+  if (goCache !== undefined) {
+    entries.push(['GOCACHE', goCache]);
+  }
+
+  return entries;
+}
+
+/** Maps real host toolchain cache directories Seatbelt opened read-only into env vars when `HOME` points at scratch. */
+function buildToolchainEnv({ hostHome, toolchains }: BuildToolchainEnvInput): Readonly<Record<string, string>> {
+  const openedDirs = new Set(toolchains.dirs);
+  const goEntries = readGoToolchainEntries({ hostHome, openedDirs });
+
+  const directEntries = DIRECT_TOOLCHAIN_ENV.flatMap(([envKey, relDir]): readonly (readonly [string, string])[] => {
+    const fullDir = join(hostHome, relDir);
+
+    if (openedDirs.has(fullDir)) {
+      return [[envKey, fullDir]];
+    }
+
+    return [];
+  });
+
+  // ast-grep-ignore: object-from-entries-typescript -- Environment maps are plain records passed to child_process.
+  return Object.fromEntries([...goEntries, ...directEntries]);
+}
+
+async function buildProfileForPlan({ plan, temporaryFolder, toolchains, view }: BuildProfileForPlanInput): Promise<string> {
   const readableFiles = await resolveReadableFiles(plan.readableFiles);
 
   return buildSeatbeltProfile({
@@ -83,6 +130,15 @@ async function buildProfileForPlan({ plan, temporaryFolder, view }: BuildProfile
     readableFiles,
     writable: [view, temporaryFolder],
   });
+}
+
+type BuildMacosEnvInput = Readonly<{ home: string; plan: CommandPlan; temporaryFolder: string; toolchains: ToolchainDirs }>;
+
+function buildMacosEnv({ home, plan, temporaryFolder, toolchains }: BuildMacosEnvInput): Readonly<Record<string, string>> {
+  const base = buildBaseEnv({ filesList: plan.filesList, home, path: plan.settings.path, temporaryFolder });
+  const toolchainEnv = buildToolchainEnv({ hostHome: plan.settings.home, toolchains });
+
+  return { ...base, ...toolchainEnv, ...plan.env };
 }
 
 /**
@@ -98,14 +154,15 @@ export async function buildMacosCommand(plan: CommandPlan): Promise<SandboxComma
 
   await mkdir(home, { recursive: true });
 
-  const profile = await buildProfileForPlan({ plan, temporaryFolder, view });
+  const toolchains = await readToolchainDirs({ home: plan.settings.home });
+  const profile = await buildProfileForPlan({ plan, temporaryFolder, toolchains, view });
   const argv = plan.argv.map((value) => mapProjectPath({ from: plan.projectRoot, to: view, value }));
-  const base = buildBaseEnv({ filesList: plan.filesList, home, path: plan.settings.path, temporaryFolder });
+  const env = buildMacosEnv({ home, plan, temporaryFolder, toolchains });
 
   return {
     commandArguments: ['-p', profile, '/bin/sh', '-c', buildLimitScript(plan), 'tenet-sandbox', ...argv],
     cwd: join(view, plan.cwd),
-    env: { ...base, ...plan.env },
+    env,
     file: SANDBOX_EXEC,
     hasStatusFd: false,
     viewRoot: view,

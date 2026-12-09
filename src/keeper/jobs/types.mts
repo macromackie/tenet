@@ -5,7 +5,7 @@ import type { CheckClaims, QueryKeeper } from '../tools/index.mts';
 import type { CreateKeepersInput } from '../types.mts';
 
 /** The context of one keeper job. `turn` is the job's place in the order its keeper's agent jobs start. */
-export type KeeperContext = CreateKeepersInput & {
+export type KeeperContext = Omit<CreateKeepersInput, 'contracts'> & {
   /** Which job wrote each check file in this run. */
   readonly claims: CheckClaims;
   readonly contract: Contract;

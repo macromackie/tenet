@@ -3,7 +3,7 @@ import { access } from 'node:fs/promises';
 import { Effect, Exit, Option, Schema } from 'effect';
 import { ToolError } from '../../agent/index.mts';
 import { readContractPath } from '../../cases/index.mts';
-import type { AgentFailure, GateFeedback, ProposedCheck, Tool } from '../../protocol/index.mts';
+import type { AgentFailure, GateFeedback, Kind, ProposedCheck, Tool } from '../../protocol/index.mts';
 import { buildTools } from './build-tools.mts';
 import { CHECK_SCHEMA } from './json-schemas.mts';
 import { runKeeperJob } from './run-keeper-job.mts';
@@ -69,12 +69,40 @@ function createSharpenSubmit({ context }: CreateSharpenSubmitInput): Tool {
   return { description: 'Submits the checks you wrote. A clause that no command can decide gets none.', execute, name: 'submit_checks', parameters };
 }
 
+/** Maximum model requests a sharpen job may spend before aborting without a submission. */
+const SHARPEN_MAX_REQUESTS = 12;
+
+/** Verification Ladder guidance added to sharpen instructions to keep checks fast, deterministic, and non-bloated. */
+const SHARPEN_LADDER_INSTRUCTIONS = [
+  '# Verification Ladder for sharpen',
+  'Climb the fastest deterministic rung that genuinely proves or disproves the clause:',
+  '1. Crisp structural/AST or static invariant check when the clause is structural.',
+  '2. Small, fast, deterministic property, boundary, or state-machine invariant script calling the governed unit directly.',
+  '3. Never write bloated end-to-end test suites, full-app harnesses, or sprawling mock layers.',
+  '4. Keep exploratory sandbox `run` calls to at most 2-3 quick commands. Do not spin.',
+  '5. If the clause cannot be checked cleanly and deterministically within 3 attempts (or requires human judgment or external infrastructure), call `submit_checks` immediately with `{ "checks": [] }` so a reading decides it.',
+].join('\n');
+
+const KIND_LADDER_GUIDANCE = {
+  boundary: 'Contract kind: `boundary` — prefer negative and error-path fake round-trips verifying status codes, schema/auth rejections, and resource cleanup.',
+  function: 'Contract kind: `function` — prefer a Rung 3 seeded input-domain property loop exercising edge values, boundaries, and domain laws directly against the governed function.',
+  machine: 'Contract kind: `machine` — prefer a seeded transition-sequence walk over valid and forbidden state transitions, asserting state invariants after every step.',
+  package: 'Contract kind: `package` — prefer a fast static import/export or dependency-boundary check over the governed files.',
+} as const satisfies Readonly<Record<Kind, string>>;
+
+function buildSharpenInstructions(kind: Kind | null): string {
+  if (kind === null) {
+    return SHARPEN_LADDER_INSTRUCTIONS;
+  }
+
+  return `${SHARPEN_LADDER_INSTRUCTIONS}\n${KIND_LADDER_GUIDANCE[kind]}`;
+}
+
 type FormatFeedbackInput = { readonly entry: GateFeedback };
 
 /**
- * Formats one failure from the gate: the case's kind and name, the answers given, and then why, which only the code as
- * it is carries. A check's output on an exam case is left out, because a check could print the case's files, and a
- * keeper never sees a case.
+ * Formats one failure from the gate: the case's kind and name, the answers given, and then why, which carries raw
+ * output only on `as-is` or a blind-preserving sanitized error class on an exam case (never case paths or code).
  */
 function formatFeedback({ entry }: FormatFeedbackInput): string {
   const why = Option.fromUndefinedOr(entry.why).pipe(Option.map((text) => `. Why: ${text}`));
@@ -110,7 +138,17 @@ export async function runSharpen({ clauses, context, feedback }: RunSharpenInput
   const tools = buildTools({ canAsk: true, context, isCase: false, writer });
   const message = buildSharpenMessage({ clauses, feedback });
   const submit = createSharpenSubmit({ context });
-  const outcome = await runKeeperJob({ context, job: 'sharpen', message, submit, tools });
+  const extraInstructions = buildSharpenInstructions(context.contract.kind);
+
+  const outcome = await runKeeperJob({
+    context,
+    extraInstructions,
+    job: 'sharpen',
+    maxRequests: SHARPEN_MAX_REQUESTS,
+    message,
+    submit,
+    tools,
+  });
 
   if ('failed' in outcome) {
     return outcome.failed;

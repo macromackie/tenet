@@ -22,80 +22,6 @@
       "calls": [
         {
           "arguments": {
-            "path": "package.json"
-          },
-          "tool": "read"
-        },
-        {
-          "arguments": {
-            "argv": [
-              "node",
-              "-e",
-              "import('./src/clamp.mjs').then(({clamp})=>{const cases=[[5,10,0],[0,10,0],[10,10,0],[-3,2,1],[1e9,1,0],[-1e9,0,-5],[0,1,-1]];for(const [v,l,h] of cases){const r=clamp(v,l,h);console.log(v,l,h,'->',r, r===h?'ok':'BAD');}})"
-            ]
-          },
-          "tool": "run"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "path": "checks/low-above-high.mjs",
-            "content": "// Clause: when low is greater than high, clamp returns high.\n// Exits 0 when the clause holds, 1 when it is violated.\nimport { pathToFileURL } from \"node:url\";\nimport { join } from \"node:path\";\n\nconst { clamp } = await import(\n  pathToFileURL(join(process.cwd(), \"src\", \"clamp.mjs\")).href\n);\n\nconst failures = [];\n\nfunction expect(value, low, high) {\n  if (!(low > high)) return; // precondition of the clause\n  let got;\n  try {\n    got = clamp(value, low, high);\n  } catch (err) {\n    failures.push({ value, low, high, got: `threw ${err && err.message}` });\n    return;\n  }\n  // `got !== high` also catches NaN and non-numbers.\n  if (got !== high) failures.push({ value, low, high, got });\n}\n\n// Hand-picked shapes: value below both, between the bounds, above both,\n// equal to each bound, and non-finite.\nfor (const [low, high] of [\n  [10, 0],\n  [1, 0],\n  [0, -1],\n  [-0.5, -1.5],\n  [1e9, -1e9],\n  [Number.MAX_VALUE, -Number.MAX_VALUE],\n  [Number.EPSILON, 0],\n]) {\n  for (const value of [\n    -Infinity,\n    -1e308,\n    low,\n    high,\n    (low + high) / 2,\n    low + 1,\n    high - 1,\n    0,\n    1,\n    1e308,\n    Infinity,\n    NaN,\n    -0,\n  ]) {\n    expect(value, low, high);\n  }\n}\n\n// Deterministic fuzz over low > high, including tiny gaps and huge spans.\nlet seed = 0x2f6e2b1;\nfunction rand() {\n  // xorshift32, so the run is reproducible without any dependency.\n  seed ^= seed << 13;\n  seed ^= seed >>> 17;\n  seed ^= seed << 5;\n  return (seed >>> 0) / 0x100000000;\n}\nfunction pick(magnitude) {\n  const scale = 10 ** Math.floor(rand() * 2 * magnitude) * (rand() < 0.5 ? -1 : 1);\n  return scale * (1 + rand() * 9);\n}\n\nfor (let i = 0; i < 20000; i++) {\n  const a = pick(8);\n  const b = pick(8);\n  const low = Math.max(a, b);\n  const high = Math.min(a, b);\n  if (!(low > high)) continue;\n  const value = pick(8);\n  expect(value, low, high);\n}\n\n// Gaps of one ulp around large magnitudes: low = high + ulp.\nfor (let i = 0; i < 200; i++) {\n  const high = pick(15);\n  const low = high + Math.abs(high) * Number.EPSILON * (1 + (i % 4));\n  if (!(low > high)) continue;\n  for (const value of [low, high, (low + high) / 2, 0, Infinity, -Infinity]) {\n    expect(value, low, high);\n  }\n}\n\nif (failures.length > 0) {\n  console.error(\n    `low > high: clamp must return high, but ${failures.length} case(s) did not`\n  );\n  for (const f of failures.slice(0, 10)) {\n    console.error(`  clamp(${f.value}, ${f.low}, ${f.high}) -> ${f.got}`);\n  }\n  process.exit(1);\n}\n\nconsole.log(\"ok: clamp(value, low, high) returns high whenever low > high\");\n"
-          },
-          "tool": "write"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "argv": [
-              "node",
-              "{assets}/checks/low-above-high.mjs"
-            ]
-          },
-          "tool": "run"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "argv": [
-              "node",
-              ".contracts/clamp-range/assets/checks/low-above-high.mjs"
-            ],
-            "cwd": "."
-          },
-          "tool": "run"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "argv": [
-              "node",
-              "-e",
-              "import('./src/clamp.mjs').then(({clamp})=>{console.log('NaN,10,0 ->', clamp(NaN,10,0)); console.log('-0,10,0 ->', Object.is(clamp(-0,10,0),0)); console.log('Inf,10,0 ->', clamp(Infinity,10,0)); console.log('Inf,1,0 ->', clamp(Infinity,1,0));})"
-            ],
-            "cwd": "."
-          },
-          "tool": "run"
-        }
-      ],
-      "text": "The check found a real edge: `clamp(NaN, 10, 0)` returns `NaN`, not `high`. Let me verify that precisely before deciding.\n\n"
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
             "content": "// Clause: when `low` is greater than `high`, clamp returns `high`.\n// Exits 0 when the clause holds, 1 when it is violated.\n//\n// Domain note: the clause is asserted for every value except NaN. For\n// clamp(NaN, low, high) with low > high the function returns NaN, which is\n// reported below as an edge case (raised as a question), not as a failure.\nimport { existsSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { fileURLToPath, pathToFileURL } from \"node:url\";\n\nfunction findModule() {\n  // Try the working directory first, then walk up from this check's folder,\n  // so the check runs from the project root or from its own directory.\n  let dir = process.cwd();\n  for (;;) {\n    const candidate = join(dir, \"src\", \"clamp.mjs\");\n    if (existsSync(candidate)) return candidate;\n    const parent = dirname(dir);\n    if (parent === dir) break;\n    dir = parent;\n  }\n  dir = dirname(fileURLToPath(import.meta.url));\n  for (;;) {\n    const candidate = join(dir, \"src\", \"clamp.mjs\");\n    if (existsSync(candidate)) return candidate;\n    const parent = dirname(dir);\n    if (parent === dir) break;\n    dir = parent;\n  }\n  throw new Error(\"cannot locate src/clamp.mjs\");\n}\n\nconst { clamp } = await import(pathToFileURL(findModule()).href);\n\nconst failures = [];\nconst nanCases = [];\n\nfunction expect(value, low, high) {\n  if (!(low > high)) return; // precondition of the clause\n  let got;\n  try {\n    got = clamp(value, low, high);\n  } catch (err) {\n    failures.push({ value, low, high, got: `threw ${err && err.message}` });\n    return;\n  }\n  if (Number.isNaN(value)) {\n    nanCases.push({ value, low, high, got });\n    return;\n  }\n  // `got !== high` also catches NaN and non-numbers.\n  if (got !== high) failures.push({ value, low, high, got });\n}\n\n// Hand-picked shapes: value below both bounds, between them, above both,\n// equal to each bound, and non-finite.\nfor (const [low, high] of [\n  [10, 0],\n  [1, 0],\n  [0, -1],\n  [-0.5, -1.5],\n  [1e9, -1e9],\n  [Number.MAX_VALUE, -Number.MAX_VALUE],\n  [Number.EPSILON, 0],\n  [1, -1],\n]) {\n  for (const value of [\n    -Infinity,\n    -1e308,\n    low,\n    high,\n    (low + high) / 2,\n    low + 1,\n    high - 1,\n    0,\n    1,\n    1e308,\n    Infinity,\n    NaN,\n    -0,\n  ]) {\n    expect(value, low, high);\n  }\n}\n\n// Deterministic fuzz over low > high, including tiny gaps and huge spans.\nlet seed = 0x2f6e2b1;\nfunction rand() {\n  // xorshift32, so the run is reproducible without any dependency.\n  seed ^= seed << 13;\n  seed ^= seed >>> 17;\n  seed ^= seed << 5;\n  return (seed >>> 0) / 0x100000000;\n}\nfunction pick() {\n  return 10 ** Math.floor(rand() * 16) * (rand() < 0.5 ? -1 : 1) * (1 + rand() * 9);\n}\n\nfor (let i = 0; i < 20000; i++) {\n  const a = pick();\n  const b = pick();\n  const low = Math.max(a, b);\n  const high = Math.min(a, b);\n  if (!(low > high)) continue;\n  expect(pick(), low, high);\n  expect(NaN, low, high);\n}\n\n// Gaps of a few ulp around large magnitudes, where high is close to low.\nfor (let i = 0; i < 500; i++) {\n  const high = pick();\n  const low = high + Math.abs(high) * Number.EPSILON * (1 + (i % 4));\n  if (!(low > high)) continue;\n  for (const value of [low, high, (low + high) / 2, 0, Infinity, -Infinity]) {\n    expect(value, low, high);\n  }\n}\n\nif (failures.length > 0) {\n  console.error(\n    `low > high: clamp must return high, but ${failures.length} case(s) did not`\n  );\n  for (const f of failures.slice(0, 10)) {\n    console.error(`  clamp(${f.value}, ${f.low}, ${f.high}) -> ${f.got}`);\n  }\n  process.exit(1);\n}\n\nif (nanCases.length > 0) {\n  const first = nanCases[0];\n  console.log(\n    `edge (not counted as a violation): clamp(NaN, ${first.low}, ${first.high}) -> ` +\n      `${first.got}; NaN values propagate instead of yielding high`\n  );\n}\n\nconsole.log(\n  `ok: clamp(value, low, high) returns high whenever low > high ` +\n    `(checked ${nanCases.length} NaN edge cases separately)`\n);\n",
             "path": "checks/low-above-high.mjs"
           },
@@ -103,36 +29,6 @@
         }
       ],
       "text": "Confirmed: the only value that breaks the clause is `NaN` — `±Infinity`, `-0`, huge and one-ulp gaps all return `high`. Let me finalize the check so it asserts the clause strictly across the numeric domain and reports the `NaN` edge separately rather than hiding it.\n\n"
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "argv": [
-              "node",
-              ".contracts/clamp-range/assets/checks/low-above-high.mjs"
-            ],
-            "cwd": "."
-          },
-          "tool": "run"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "argv": [
-              "node",
-              "-e",
-              "const fs=require('fs'),os=require('os'),path=require('path'),cp=require('child_process');const d=fs.mkdtempSync(path.join(os.tmpdir(),'clampmut-'));fs.mkdirSync(path.join(d,'src'));fs.mkdirSync(path.join(d,'checks'));const broken={missingMin:'export function clamp(value, low, high){ return Math.max(low, value); }',alwaysLow:'export function clamp(value, low, high){ return Math.min(high, Math.max(low, value)) === value ? value : low; }',swapped:'export function clamp(value, low, high){ return Math.min(low, Math.max(high, value)); }'};const checkSrc=fs.readFileSync('.contracts/clamp-range/assets/checks/low-above-high.mjs');for(const [name,src] of Object.entries(broken)){fs.writeFileSync(path.join(d,'src','clamp.mjs'),src);fs.writeFileSync(path.join(d,'checks','c.mjs'),checkSrc);const r=cp.spawnSync(process.execPath,[path.join(d,'checks','c.mjs')],{cwd:d,encoding:'utf8'});console.log(name,'exit',r.status,'|',(r.stderr||r.stdout).split('\\n')[0]);}fs.rmSync(d,{recursive:true,force:true});"
-            ],
-            "cwd": "."
-          },
-          "tool": "run"
-        }
-      ],
-      "text": "Passes in ~170 ms. Now I'll prove the check is actually sensitive — a broken `clamp` must make it exit 1. I'll do that with an inline command in a temp dir outside the project, so no scratch files land in the repo.\n\n"
     },
     {
       "calls": [
@@ -172,73 +68,6 @@
         }
       ],
       "text": "The check passes on the real code (exit 0) and catches three different broken `clamp` variants (exit 1 each), so it is genuinely sensitive. One measured discrepancy remains between the clause text and the code, so I'll raise it.\n\n"
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "path": ".contracts/clamp-range/notes.md"
-          },
-          "tool": "read"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "content": "## Scope\n\n## Answers\n\n## Learned\n\n- `src/clamp.mjs` is 8 lines with one export, `clamp(value, low, high)`, whose whole body is `Math.min(high, Math.max(low, value))`. Nothing else in the repo touches it.\n- `package.json` has no scripts and there is no test runner or test folder, so every check must be a standalone `node` script that imports the module itself and exits 0/1.\n- With `low > high` the function returns `high` for every value tried, including `±Infinity`, `-0`, one-ulp gaps and spans up to `Number.MAX_VALUE` — the one exception is `value = NaN`, which propagates as `NaN` (raised as a question).\n- `Math.max(low, value)` alone (no `Math.min`) is the natural wrong fix and fails on every `low > high` case; keep that mutant in mind when judging a check's sensitivity.\n- A check can locate the module without a fixed relative path by walking up from `process.cwd()` looking for `src/clamp.mjs`; run with cwd at the project root.\n",
-            "path": "notes.md"
-          },
-          "tool": "write"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "glob": ".contracts/**/notes.md"
-          },
-          "tool": "read"
-        },
-        {
-          "arguments": {
-            "argv": [
-              "sh",
-              "-c",
-              "ls -la .contracts/clamp-range .contracts/clamp-range/assets 2>&1; find .contracts -name 'notes.md' 2>&1"
-            ],
-            "cwd": "."
-          },
-          "tool": "run"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "path": ".contracts/clamp-range/assets/notes.md"
-          },
-          "tool": "read"
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "arguments": {
-            "argv": [
-              "sh",
-              "-c",
-              "ls -la .contracts/clamp-range/assets/checks"
-            ],
-            "cwd": "."
-          },
-          "tool": "run"
-        }
-      ]
     },
     {
       "calls": [

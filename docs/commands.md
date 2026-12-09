@@ -1,8 +1,13 @@
 # Commands
 
-Tenet is a home screen and seven verbs. There are no aliases. Commands that older versions had, such as `init`, `status` and `record`, are unknown arguments now.
+Tenet is a home screen and seven verbs with no aliases. Read [Philosophy](./philosophy.md) for the verification ladder, canonical convergence, and factoring principles behind these commands.
 
-An agent needs four sentences: read the contracts for the files you touch, ask the keeper when you are unsure, add a clause when you add behavior, and stop only at exit 0.
+An agent follows four rules:
+
+- Read the contracts for the files you touch.
+- Ask the keeper when you are unsure.
+- Add a clause when you add behavior.
+- Stop only at exit 0.
 
 | Command                             | What it does                                                         |
 | ----------------------------------- | -------------------------------------------------------------------- |
@@ -37,7 +42,9 @@ my-app   38 contracts   catches 81% of planted bugs   74% settled by script
 
 **scan** drafts and examines. It also syncs packs before it starts. With no `tenet.toml`, it writes one.
 
-A scan also runs the checks of every clause that has a current, passed exam, on the code as it is. It calls no model for that. A check that ends with an error, or that exits 1 and its keeper finds at fault, is repaired: the clause's exam is dropped, and its keeper writes a new check and sits the exam again in the same scan. A clause whose keeper says the code breaks it is reported violated, as `tenet check` reports it.
+A scan runs the checks of every clause that has a current, passed exam on the code as it is. It calls no model for that.
+
+A check that ends with an error, or exits 1 and its keeper finds at fault, is repaired. Tenet drops the clause's exam, and its keeper writes a new check and sits the exam again in the same scan. A clause whose keeper says the code breaks it is reported violated, as `tenet check` reports it.
 
 A scan also examines again every clause whose exam failed or whose receipt entry is not current. The keeper of a failed exam is told the case it failed, then writes new checks and sits the exam again. A clause whose check or cases changed after its exam sits the exam on its listed checks first, and its keeper writes new checks only if that exam fails. A clause with a current, passed exam is left alone.
 
@@ -88,7 +95,7 @@ fixed  refunds: A refund never exceeds its charge.
 
 **ask** never changes a contract. See [Keepers](./keepers.md#ask-a-keeper).
 
-**improve** works on the weakest piece first and stops at its budget. With `--time-limit`, it enters a soft wrap-up at 78% of the limit (stopping new pieces, clause exams and reading exams so active pieces finish) and triggers a hard stop at 95% to flush the report cleanly.
+**improve** works on the weakest piece first and stops at its budget. With `--time-limit`, it enters a soft wrap-up at 78% of the limit, stopping new pieces, clause exams, and reading exams so active pieces finish. At 95% of the limit, it triggers a hard stop and flushes the report.
 
 <!-- Excerpt copied from workspaces/core/test/fixtures/golden/improve.txt (first lines) -->
 

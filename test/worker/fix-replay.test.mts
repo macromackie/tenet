@@ -61,7 +61,7 @@ async function checkRecordedFixJobReplaysWith(context: TestContext): Promise<voi
 
   assert.deepEqual(
     summary,
-    { acceptedBy: [['price-discount']], fixes: [[{ clause: 'a-cart-total-is-never-negative', contract: 'cart-total' }]], ok: true, order: ['patch', 'done'] },
+    { acceptedBy: [['price-discount', 'cart-total']], fixes: [[{ clause: 'a-cart-total-is-never-negative', contract: 'cart-total' }]], ok: true, order: ['patch', 'done'] },
   );
 }
 

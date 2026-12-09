@@ -16,12 +16,12 @@ governs:
 Effect puts failures, absence, time and decoding into types. These clauses apply only to files that import `effect`, and
 keep such code from slipping back to `null`, `throw`, raw promises and timers that the types cannot see.
 
-## In a file that imports `effect`, absent values are typed as `Option`, and `Option.match` and `return undefined` are not used.
+## In a file that imports `effect`, absent values are typed as `Option`, and `return undefined` is not used.
 
 Pack.
 
 `Option` makes absence a value that the compiler forces every caller to handle, where `undefined` is easy to forget.
-`Option.match` and `return undefined` bring the old form back.
+Use `Option.none()`, `Option.match`, `Option.map`, `Option.flatMap` or `Option.getOrElse` rather than `return undefined`.
 
 Check: `node {assets}/checks/effect-absent-values.mjs {scope}`
 

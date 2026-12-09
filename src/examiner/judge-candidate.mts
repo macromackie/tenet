@@ -7,6 +7,9 @@ import type { JudgeCandidateInput } from './types.mts';
 
 const VERDICT_TOOL = 'submit_verdict';
 
+/** Maximum model requests a second-reader judge job may spend before aborting without a submission. */
+const JUDGE_MAX_REQUESTS = 10;
+
 const VERDICT_PARAMETERS = {
   additionalProperties: false,
   properties: {
@@ -147,6 +150,7 @@ export async function judgeCandidate({ candidate, read, runAgent, settings }: Ju
     instructions: SECOND_READ_INSTRUCTIONS,
     job: `second-read-${clause.id}`,
     lines,
+    maxRequests: JUDGE_MAX_REQUESTS,
     readSubmitted: readSecondReading,
     runAgent,
     settings,

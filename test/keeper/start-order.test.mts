@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { Effect } from 'effect';
 import { createLimiter } from 'tenet/agent';
-import { createKeepers, type OpenedTree, type OpenTreeInput } from 'tenet/keeper';
+import { createKeeperRegistry, type OpenedTree, type OpenTreeInput } from 'tenet/keeper';
 import type { AgentInput, AgentOutcome, Contract, Isolated, Keeper } from 'tenet/protocol';
 import { buildContract } from './support/index.mts';
 
@@ -101,7 +101,7 @@ function openKeeper({ log }: OpenKeeperInput): OpenedKeeper {
   const contract = buildContract({ name: 'pay' });
   const runAgent = buildRunAgent(log);
   const limiter = createLimiter({ maxJobs: MAX_JOBS });
-  const keepers = createKeepers({ contracts: [contract], emit: ignoreEvent, limiter, model: 'test/model', openTree, root: '/project', runAgent, runIsolated, stateDirectory: '/state' });
+  const keepers = createKeeperRegistry({ emit: ignoreEvent, limiter, model: 'test/model', openTree, root: '/project', runAgent, runIsolated, stateDirectory: '/state' }).sync({ contracts: [contract] });
   const keeper = keepers.get(contract.name);
 
   assert.ok(keeper !== undefined);

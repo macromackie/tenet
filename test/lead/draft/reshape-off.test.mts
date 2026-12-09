@@ -59,6 +59,16 @@ async function checkNothingMoves(): Promise<void> {
   assert.equal(mixed?.split.length, 2);
 }
 
+/** When `reshape = "off"` (`includeMixed: true`), `mixed` pieces stay governable as `boundary` instead of being dropped. */
+async function checkIncludeMixedKeepsMixedAsBoundary(): Promise<void> {
+  const { sorted } = await runSort({ files: FILES, includeMixed: true, plan: planJob });
+  const report = sorted.order.find((piece) => piece.path === 'src/report.txt');
+
+  assert.equal(sorted.order.length, 2);
+  assert.equal(report?.kind, 'boundary');
+}
+
 void describe('reshape off', () => {
   void it('moves, renames and splits no file while sorting and drafting', async () => await checkNothingMoves());
+  void it('keeps mixed pieces governable as boundary when includeMixed is enabled', async () => await checkIncludeMixedKeepsMixedAsBoundary());
 });

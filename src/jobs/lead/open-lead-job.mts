@@ -13,6 +13,7 @@ export type LeadWorkInput = { readonly home: ContractHome; readonly lead: LeadPo
 /** Input of `openLeadJob`. `runLead` resolves with the error the job ends with, or none. */
 type OpenLeadJobInput = {
   readonly emit: Emit;
+  readonly flushEvents?: () => Promise<void>;
   readonly request: Request;
   readonly runLead: (input: LeadWorkInput) => Promise<Option.Option<JobError>>;
   readonly signal: AbortSignal;
@@ -33,7 +34,7 @@ type RunWorkInput = JobWorkInput;
  * The lead runs on the lead model with the `read` tool. The root, the state directory and `private` decide where
  * every contract the run makes lives.
  */
-export async function openLeadJob({ emit, request, runLead, signal }: OpenLeadJobInput): Promise<JobEnding> {
+export async function openLeadJob({ emit, flushEvents, request, runLead, signal }: OpenLeadJobInput): Promise<JobEnding> {
   async function runWork({ ports }: RunWorkInput): Promise<Option.Option<JobError>> {
     if (Option.isNone(ports.models)) {
       return Option.some(NO_MODEL);
@@ -51,5 +52,5 @@ export async function openLeadJob({ emit, request, runLead, signal }: OpenLeadJo
     return await runLead({ home, lead, models, ports });
   }
 
-  return await openJob({ emit, request, runWork, signal });
+  return await openJob({ emit, ...(flushEvents !== undefined && { flushEvents }), request, runWork, signal });
 }

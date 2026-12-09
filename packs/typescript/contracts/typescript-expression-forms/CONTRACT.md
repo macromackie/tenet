@@ -1,6 +1,6 @@
 ---
 name: typescript-expression-forms
-description: TypeScript expressions use one spelling for destructuring, strings, conversions, operators and object keys.
+description: TypeScript expressions use one spelling for destructuring, strings, conversions, operators and loops.
 governs:
   - "**/*.ts"
   - "**/*.tsx"
@@ -14,7 +14,7 @@ governs:
 # Expression forms
 
 Each kind of expression has one spelling. These clauses pick the plain one for destructuring, strings, conversions,
-comparisons, loops and object keys, so a diff shows a change in meaning and not a change in style.
+comparisons and loops, so a diff shows a change in meaning and not a change in style.
 
 ## A control-flow statement, `return` or `throw` is set apart from its neighboring statements by one blank line, unless it starts or ends its block.
 
@@ -23,15 +23,6 @@ Pack.
 A blank line before a branch or an exit marks where the flow changes, so a reader sees it without reading each line.
 
 Check: `node {assets}/checks/statement-spacing.mjs {scope}`
-
-## Keys of an object literal are written in ascending code point order, with spread elements splitting the groups.
-
-Pack.
-
-Sorted keys have one place for each new key, so two people adding keys do not collide, and a reader finds a key without
-scanning.
-
-Check: `node {assets}/checks/object-key-order.mjs {scope}`
 
 ## The variants of an enum and the members of an interface or object type are declared in ascending code point order.
 

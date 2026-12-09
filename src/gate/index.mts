@@ -1,6 +1,7 @@
 /** The gate: the exam a keeper must pass on a clause before its verdict on that clause counts. */
 
 export { classifyCases } from './classify-cases.mts';
+export { hashCandidateChecks } from './hash-candidate-checks.mts';
 export { runReadingExam } from './run-reading-exam.mts';
 export { runScriptExam } from './run-script-exam.mts';
 export { validateExam } from './validate-exam.mts';

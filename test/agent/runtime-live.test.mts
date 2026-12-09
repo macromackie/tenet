@@ -95,6 +95,15 @@ async function checkCostIsReportedOrListed(): Promise<void> {
 const ECHO_JOB = { tools: [makeEchoTool().tool] };
 const ECHO_INPUT = buildJob(ECHO_JOB);
 
+/** Keeps the deterministic outcome fields when comparing replayed results. */
+function readCoreOutcome(outcome: AgentOutcome): AgentOutcome {
+  if ('submitted' in outcome) {
+    return { costUsd: outcome.costUsd, submitted: outcome.submitted, turns: outcome.turns };
+  }
+
+  return outcome;
+}
+
 /** Clause: keepers/with-tenet-replay-set-to-a-folder-every-model-turn-comes-from-a (record, then replay). */
 async function checkRecordThenReplay(): Promise<void> {
   const record = await makeTempFolder();
@@ -105,12 +114,15 @@ async function checkRecordThenReplay(): Promise<void> {
   const replayed = await runReplayScenario({ folder: record, jobs: [ECHO_JOB], recordings: [], stateDirectory });
   const recording: unknown = JSON.parse(text);
   const holds = { costUsd: 0, submitted: { state: 'holds' }, turns: 2 };
+  const replayedCore = replayed.outcomes.map((outcome) => readCoreOutcome(outcome));
 
   // The live pass paid listed prices, so only the replay's outcome is fixed.
-  assert.deepEqual([recording, replayed.outcomes, live.outcomes.length], [{ model: 'test/model', turns: [{ calls: [READ_CALL] }, { calls: [SUBMIT_CALL] }] }, [holds], 1]);
+  assert.deepEqual([recording, replayedCore, live.outcomes.length], [{ model: 'test/model', turns: [{ calls: [READ_CALL] }, { calls: [SUBMIT_CALL] }] }, [holds], 1]);
 }
 
-const Submitted = Schema.Struct({ costUsd: Schema.Number, submitted: Schema.Unknown, turns: Schema.Number });
+const Usage = Schema.Struct({ cacheReadTokens: Schema.Number, inputTokens: Schema.Number, outputTokens: Schema.Number });
+const OptionalUsage = Schema.OptionFromOptionalKey(Usage);
+const Submitted = Schema.Struct({ costUsd: Schema.Number, submitted: Schema.Unknown, turns: Schema.Number, usage: OptionalUsage });
 const ChildReport = Schema.Struct({ outcome: Submitted, requests: Schema.Number, spentUsd: Schema.Number });
 const ChildJson = Schema.fromJsonString(ChildReport);
 
@@ -195,7 +207,9 @@ async function checkEveryRequestHasItsRecording(): Promise<void> {
   const holds = { costUsd: 0, submitted: { state: 'holds' }, turns: 1 };
   const violated = { costUsd: 0, submitted: { state: 'violated' }, turns: 1 };
 
-  assert.deepEqual([live.served.length, distinctFiles.size, replayed.requests, replayed.outcomes], [5, 5, 5, [holds, violated, holds, violated, holds]]);
+  const replayedCore = replayed.outcomes.map((outcome) => readCoreOutcome(outcome));
+
+  assert.deepEqual([live.served.length, distinctFiles.size, replayed.requests, replayedCore], [5, 5, 5, [holds, violated, holds, violated, holds]]);
 }
 
 void describe('agent runtime against a fake provider', () => {

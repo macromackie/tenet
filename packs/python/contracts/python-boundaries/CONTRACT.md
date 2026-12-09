@@ -3,12 +3,15 @@ name: python-boundaries
 description: Python packages import declared dependencies, read the environment in one settings module and inject clients.
 governs:
   - "**/*.py"
+  - "**/pyproject.toml"
 ---
 
 # Boundaries
 
 A package that reads its own environment, reaches into a sibling's private modules or builds its own clients cannot be
-tested or moved alone. These clauses keep configuration, dependencies and clients flowing in from one place.
+tested or moved alone. Keep every package explicit, composable, and hermetic, converging on one canonical path for
+configuration, dependencies, and injected clients so people and agents see every external input at the boundary. These
+clauses keep configuration, dependencies and clients flowing in from one place.
 
 ## Code reads `os.environ`, `os.getenv` and `sys.argv` only in a settings module.
 
@@ -61,9 +64,21 @@ Pack.
 Patching replaces a name by its import path, so a moved import silently stops the patch from applying and the test
 reaches the real client. An injected fake breaks loudly when the interface changes.
 
+Check: `node {assets}/checks/no-mock-patch.mjs {scope}`
+
+## Test fixtures never appear in production code or builds.
+
+Pack.
+
+Fixtures carry fake users, keys and shortcuts. Imported by production code, they ship and can be reached at run time.
+
+Check: `node {assets}/checks/no-test-fixtures.mjs {scope}`
+
 ## Every third-party package that a Python package imports is declared in its own `pyproject.toml`.
 
 Pack.
 
 An import that works only because a sibling package pulled the dependency in breaks when that sibling drops it, or when
 the package is installed alone.
+
+Check: `node {assets}/checks/undeclared-dependencies.mjs {scope}`

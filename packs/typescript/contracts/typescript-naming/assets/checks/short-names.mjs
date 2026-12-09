@@ -1,5 +1,8 @@
-/** Find each declared name of one character, and each `_` whose value is read. */
+/** Find each declared name of one character (except idiomatic type parameters), and each `_` whose value is read. */
 import { listDeclaredNames, runCheck } from './lib/index.mjs';
+
+/** Idiomatic single-letter generic type parameters allowed in TypeScript signatures. */
+const IDIOMATIC_TYPE_PARAMETERS = new Set(['A', 'B', 'E', 'K', 'P', 'R', 'S', 'T', 'U', 'V']);
 
 /**
  * The one-character names in one source, and the `_` bindings that code reads.
@@ -13,6 +16,10 @@ function inspect({ source }) {
   const violations = [];
 
   for (const entry of declared) {
+    if (entry.kind === 'type-parameter' && IDIOMATIC_TYPE_PARAMETERS.has(entry.name)) {
+      continue;
+    }
+
     if (entry.name.length === 1 && (entry.name !== '_' || readsUnderscore)) {
       const label = entry.name === '_' ? '`_` marks an unread value, but this one is read; name it' : `\`${entry.name}\` is one character; name what it holds`;
 

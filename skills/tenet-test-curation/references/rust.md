@@ -26,3 +26,34 @@ or cancel it. Avoid assuming that a checkpoint appears before an arbitrary 350ms
 Similar-looking inputs can protect different failures. For half-up rounding, `2.665 -> 2.67` catches half-even
 rounding while `2.675 -> 2.68` catches a binary-float implementation. A separate positivity assertion for either
 exactly checked result adds no protection. Check the counterexample before calling an assertion redundant.
+
+## Property-based testing on a `function` piece
+
+Check invariants across generated inputs with property-based testing rather than repeating near-identical unit cases:
+
+```rust
+proptest! {
+    #[test]
+    fn refund_never_exceeds_charge(charge_cents in 0u64..1_000_000, requested in 0u64..2_000_000) {
+        let refunded = cap_refund(charge_cents, requested);
+        prop_assert!(refunded <= charge_cents);
+    }
+}
+```
+
+## Deterministic simulation on a `machine` piece
+
+Pass a seeded clock and scripted fault outcomes into the state machine so retries and timeouts run deterministically
+without wall-clock sleeps:
+
+```rust
+#[test]
+fn retry_machine_stops_after_attempt_budget() {
+    let mut clock_ms = 0u64;
+    let faults = [Outcome::Transient, Outcome::Transient, Outcome::Transient, Outcome::Ok];
+    let result = simulate_retries(&mut clock_ms, &faults, 3);
+
+    assert_eq!(result.attempts, 3);
+    assert_eq!(result.status, RetryStatus::Exhausted);
+}
+```

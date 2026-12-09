@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import { Option } from 'effect';
 import { type AgentRuntime, createAgentRuntime, createLimiter } from 'tenet/agent';
-import { createKeepers, type CreateKeepersInput, type OpenedTree, type OpenTreeInput } from 'tenet/keeper';
+import { createKeeperRegistry, type CreateKeepersInput, type OpenedTree, type OpenTreeInput } from 'tenet/keeper';
 import type { AgentInput, AgentOutcome, Event, Isolated, IsolatedInput, Keeper } from 'tenet/protocol';
 import { buildContract } from './build-contract.mts';
 import { type SeenEntries, SeenLog } from './seen-log.mts';
@@ -98,7 +98,7 @@ export async function openKeepers({ contracts: names, maxJobs = 16, isModeled = 
   const contracts = names.map((name) => buildContract({ name }));
   const limiter = createLimiter({ maxJobs });
   const stateDirectory = join(root, '.tenet');
-  const keepers = createKeepers({ ...fakes, contracts, limiter, model: 'test/model', root, stateDirectory });
+  const keepers = createKeeperRegistry({ ...fakes, limiter, model: 'test/model', root, stateDirectory }).sync({ contracts });
 
   function readSeen(): SeenEntries {
     return seen.readEntries();

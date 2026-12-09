@@ -1,7 +1,7 @@
 /** Types of the fix loop: targets, patches, the ports it calls, and what it keeps. */
 
 import type { Option } from 'effect';
-import type { Clause, Contract, Edit, Finding, Keeper, RunAgent, Tool } from '../../protocol/index.mts';
+import type { Clause, Contract, Edit, Finding, Keeper, RunAgent, RunChecks, Tool } from '../../protocol/index.mts';
 
 /** One bug to fix: a clause of a contract, with the findings that show where it is violated. A candidate is one. */
 export type FixTarget = { readonly clause: Clause; readonly contract: Contract; readonly findings: readonly Finding[] };
@@ -46,7 +46,8 @@ export type RunFixedSuite = (input: RunFixedSuiteInput) => Promise<SuiteRun>;
 
 /**
  * What every step of the fix loop needs. `contracts` are every contract of the run, `read` and `run` the lead's tools,
- * `model` the lead model, and `runSuite` none when no suite is configured.
+ * `model` the lead model, `runChecks` the deterministic script runner (`fixed-surface` fails closed without it), and
+ * `runSuite` none when no suite is configured.
  */
 export type FixContext = {
   readonly contracts: readonly Contract[];
@@ -56,6 +57,7 @@ export type FixContext = {
   readonly root: string;
   readonly run: Tool;
   readonly runAgent: RunAgent;
+  readonly runChecks?: RunChecks;
   readonly runSuite: Option.Option<RunFixedSuite>;
 };
 

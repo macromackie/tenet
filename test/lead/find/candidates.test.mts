@@ -2,8 +2,8 @@
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { collectCandidates } from 'tenet/lead';
-import type { CheckRun, Decision } from 'tenet/protocol';
+import { collectCandidates, splitReportedFailures } from 'tenet/lead';
+import type { CheckRun, Decision, Event } from 'tenet/protocol';
 import { buildClause, buildLeadContract } from './support/index.mts';
 
 const SCRIPTED = buildClause({ sentence: 'A refund never exceeds its charge.', source: { type: 'observed' } });
@@ -47,7 +47,35 @@ function checkErrorsAreNotCandidates(): void {
   assert.deepEqual(candidates, []);
 }
 
+/** `splitReportedFailures` intercepts `disagreement` and `unclear_bug` questions as candidates instead of stalling them as open questions. */
+function checkSplitReportedInterceptsDisagreementAndUnclear(): void {
+  const events: readonly Event[] = [
+    {
+      contract: CONTRACT.name,
+      event: 'question',
+      question: { asked_by: 'keeper', clause: READ.id, id: 'q-disagree', kind: 'disagreement', options: [], text: 'docs contradict code' },
+    },
+    {
+      contract: CONTRACT.name,
+      event: 'question',
+      question: { asked_by: 'keeper', clause: FINE.id, id: 'q-unclear', kind: 'unclear_bug', options: [], text: 'possible edge bug' },
+    },
+    {
+      contract: CONTRACT.name,
+      event: 'question',
+      question: { asked_by: 'keeper', clause: SCRIPTED.id, id: 'q-split', kind: 'split', options: [], text: 'should split' },
+    },
+  ];
+
+  const split = splitReportedFailures({ contract: CONTRACT, events });
+  const ids = split.candidates.map((candidate) => candidate.clause.id);
+
+  assert.deepEqual(ids, [READ.id, FINE.id]);
+  assert.equal(split.events.length, 1);
+}
+
 void describe('lead collectCandidates', () => {
   void it('returns a failing check and a violated reading, in clause order, with the output tail', () => checkCandidatesInClauseOrder());
   void it('ignores a check error and an unverified reading', () => checkErrorsAreNotCandidates());
+  void it('converts disagreement and unclear_bug questions into candidates for the second reader', () => checkSplitReportedInterceptsDisagreementAndUnclear());
 });

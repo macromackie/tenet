@@ -6,8 +6,6 @@
           "files": {
             "checks/blank-lines.mjs": "blake3:88395aac6edbec3cb6b3fbc184c771ff2672920aca3b7ab978a82656422770df",
             "checks/blocks.mjs": "blake3:e4f6e9d48160dec17792d8ac1bc3920b01dbd4273df34a7ebb04b905a3cb3eb0",
-            "checks/branch-shape.mjs": "blake3:fa62e437b615d0e396ea2d22450aca2fff1c800387d2f7edee5fe025bb382091",
-            "checks/else-after-leave.mjs": "blake3:7eb6f65925ad7b61c8e63d68a98a2c2f09e539242f6596f0bbd756d7e610db48",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -23,8 +21,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/sorted-members.mjs": "blake3:660501c890a368e61b667ea29e2953173e78ae35a78bb8186abd94fdfc0aabef"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",
@@ -161,9 +158,7 @@
       "checks": [
         {
           "files": {
-            "checks/blank-lines.mjs": "blake3:88395aac6edbec3cb6b3fbc184c771ff2672920aca3b7ab978a82656422770df",
             "checks/blocks.mjs": "blake3:e4f6e9d48160dec17792d8ac1bc3920b01dbd4273df34a7ebb04b905a3cb3eb0",
-            "checks/branch-shape.mjs": "blake3:fa62e437b615d0e396ea2d22450aca2fff1c800387d2f7edee5fe025bb382091",
             "checks/else-after-leave.mjs": "blake3:7eb6f65925ad7b61c8e63d68a98a2c2f09e539242f6596f0bbd756d7e610db48",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
@@ -180,8 +175,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/sorted-members.mjs": "blake3:660501c890a368e61b667ea29e2953173e78ae35a78bb8186abd94fdfc0aabef"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",
@@ -255,10 +249,8 @@
       "checks": [
         {
           "files": {
-            "checks/blank-lines.mjs": "blake3:88395aac6edbec3cb6b3fbc184c771ff2672920aca3b7ab978a82656422770df",
             "checks/blocks.mjs": "blake3:e4f6e9d48160dec17792d8ac1bc3920b01dbd4273df34a7ebb04b905a3cb3eb0",
             "checks/branch-shape.mjs": "blake3:fa62e437b615d0e396ea2d22450aca2fff1c800387d2f7edee5fe025bb382091",
-            "checks/else-after-leave.mjs": "blake3:7eb6f65925ad7b61c8e63d68a98a2c2f09e539242f6596f0bbd756d7e610db48",
             "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
             "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
             "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
@@ -274,8 +266,7 @@
             "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/sorted-members.mjs": "blake3:660501c890a368e61b667ea29e2953173e78ae35a78bb8186abd94fdfc0aabef"
+            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18"
           },
           "run": [
             "node",
@@ -393,100 +384,6 @@
         ]
       },
       "sentence": "blake3:02317849779c40f8f6e6d16e7e5ac1600fcbd3f50319615c96cceb8058ce6800",
-      "settled_by": "script"
-    },
-    "the-fields-of-a-struct-and-the-variants-of-an-enum-are-declared": {
-      "checks": [
-        {
-          "files": {
-            "checks/blank-lines.mjs": "blake3:88395aac6edbec3cb6b3fbc184c771ff2672920aca3b7ab978a82656422770df",
-            "checks/blocks.mjs": "blake3:e4f6e9d48160dec17792d8ac1bc3920b01dbd4273df34a7ebb04b905a3cb3eb0",
-            "checks/branch-shape.mjs": "blake3:fa62e437b615d0e396ea2d22450aca2fff1c800387d2f7edee5fe025bb382091",
-            "checks/else-after-leave.mjs": "blake3:7eb6f65925ad7b61c8e63d68a98a2c2f09e539242f6596f0bbd756d7e610db48",
-            "checks/lib/find-items.mjs": "blake3:5cc09361e41a6f1c199b159483cd74e6e5cc60751f5f370e870c621accb25ab4",
-            "checks/lib/find-module-file.mjs": "blake3:70f0b2740f706453f996cb0059225984e491b6f51b0223be4acda86232d5ca17",
-            "checks/lib/index.mjs": "blake3:b60c8306808eee8e409cb54f872c17922dedcc69d5d574849794d4e502b3868b",
-            "checks/lib/list-files.mjs": "blake3:3cad794a5f0ed1c9ffc679eaf59addca50fc321f506adfe6bc006c65af51409d",
-            "checks/lib/list-source-files.mjs": "blake3:004e3e03a60a4a1fae659f7951caabfe10c9fdbcc09d0ed628fa4c874814b8ff",
-            "checks/lib/locate-offset.mjs": "blake3:503ec19a6f1cc8e868315285fc6d33e514812e4cec6fda026dda07e8e7ce20a5",
-            "checks/lib/match-brackets.mjs": "blake3:ba5bdecc648d70f322a0f17520f4bf72b6c201ddb4f9dd837be4faf1a2b9d689",
-            "checks/lib/read-cargo.mjs": "blake3:41ec03c2a035ebfa8a3048451a0ba0589cc8c8a111a099a4afa6bf1af59e160f",
-            "checks/lib/read-comments.mjs": "blake3:90e4c881d342921558cbec2b5709a68d71c1e9b068e501c4c79697e00bae4cef",
-            "checks/lib/read-docs.mjs": "blake3:6176d3ee482cb8673cbe063ff3dc70b57e37163c06ff69e590ab98a1e63e6d05",
-            "checks/lib/read-manifest.mjs": "blake3:c145210d8c271cac66b310e650b596dd36f8a8a57cc6a4dea42fb4500fbefe00",
-            "checks/lib/read-source.mjs": "blake3:6a5ea897d823c4d39897cdb5d547c5675eff3f3567a730d9d58696d03716d10c",
-            "checks/lib/run-check.mjs": "blake3:1f9f84401db3e75eaf70a92f17184178feb72c1722be56c24039f94a37ee646c",
-            "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
-            "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
-            "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/sorted-members.mjs": "blake3:660501c890a368e61b667ea29e2953173e78ae35a78bb8186abd94fdfc0aabef"
-          },
-          "run": [
-            "node",
-            "{assets}/checks/sorted-members.mjs",
-            "{scope}"
-          ]
-        }
-      ],
-      "exam": {
-        "cases": "blake3:9256c1a35abc646782481b9da4c80c196c1227c32aa4e3ffcf019b2dfcf8a340",
-        "examiner": "pack",
-        "keeper": "deepseek/deepseek-v4.1-flash-1017",
-        "passed": true,
-        "results": [
-          {
-            "by": "script",
-            "case": "ascending",
-            "expected": "holds",
-            "got": [
-              "holds",
-              "holds",
-              "holds"
-            ]
-          },
-          {
-            "by": "script",
-            "case": "fields-out-of-order",
-            "expected": "violated",
-            "got": [
-              "violated",
-              "violated",
-              "violated"
-            ]
-          },
-          {
-            "by": "script",
-            "case": "variants-out-of-order",
-            "expected": "violated",
-            "got": [
-              "violated",
-              "violated",
-              "violated"
-            ]
-          },
-          {
-            "by": "script",
-            "case": "underscore-after-letter",
-            "expected": "violated",
-            "got": [
-              "violated",
-              "violated",
-              "violated"
-            ]
-          },
-          {
-            "by": "script",
-            "case": "generics-and-attributes",
-            "expected": "holds",
-            "got": [
-              "holds",
-              "holds",
-              "holds"
-            ]
-          }
-        ]
-      },
-      "sentence": "blake3:e7a1e15d8e4f52d94c533c8ff4dceffeb70ffc48ff7a053ea8d615f44170c95b",
       "settled_by": "script"
     }
   },

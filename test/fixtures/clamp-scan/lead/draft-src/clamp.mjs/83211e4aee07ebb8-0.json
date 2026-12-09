@@ -26,12 +26,6 @@
               },
               {
                 "source": "derived",
-                "from": "the law that clamping is idempotent",
-                "sentence": "Clamping an already clamped result with the same bounds gives the same result.",
-                "prose": ""
-              },
-              {
-                "source": "derived",
                 "from": "the doc comment on clamp()",
                 "sentence": "`clamp` returns `low` when `value` is below `low`, and `high` when `value` is above `high`.",
                 "prose": ""

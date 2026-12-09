@@ -8,7 +8,7 @@ export { openEventRoute } from './open-event-route.mts';
 export { openMeter, type OpenedMeter } from './open-meter.mts';
 export { runInOrder, type RunItemInput } from './run-in-order.mts';
 export { openExamQueue, type AdmitExamInput, type Budget, type ExamPlace, type Refusal, type ReserveExams, type ReserveExamsInput } from './exam-queue/index.mts';
-export type { AppointInput, Capture, Captured, Examiner, GatePorts, JudgeInput, Measured, Meter, Models, Ports, ReadSecondInput, WriteClauseCasesInput } from './types.mts';
+export type { AppointInput, Capture, Captured, Examiner, GatePorts, JudgeInput, Measured, MeasureScope, Meter, Models, Ports, ReadSecondInput, WriteClauseCasesInput } from './types.mts';
 export { readFailureError } from './read-failure-error.mts';
 export { readSelection, type Selected } from './read-selection.mts';
 export { readReadyKeeper } from './read-ready-keeper.mts';

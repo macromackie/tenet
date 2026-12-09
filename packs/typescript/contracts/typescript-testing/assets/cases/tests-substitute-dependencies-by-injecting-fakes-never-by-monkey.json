@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "injected-fake",
+      "tree": "cases/tests-substitute-dependencies-by-injecting-fakes-never-by-monkey/injected-fake",
+      "why": "The test passes a fake mailer object into the function under test."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "vitest-module-mock",
+      "tree": "cases/tests-substitute-dependencies-by-injecting-fakes-never-by-monkey/vitest-module-mock",
+      "why": "The test monkey-patches `./mailer.ts` with `vi.mock`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "jest-and-bun-module-mock",
+      "tree": "cases/tests-substitute-dependencies-by-injecting-fakes-never-by-monkey/jest-and-bun-module-mock",
+      "why": "The test monkey-patches modules with `jest.doMock` and `mock.module`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "local-fn-and-strings",
+      "tree": "cases/tests-substitute-dependencies-by-injecting-fakes-never-by-monkey/local-fn-and-strings",
+      "why": "Using `vi.fn` for an injected callback and mentioning `vi.mock` in comments or strings does not monkey-patch any module."
+    }
+  ],
+  "clause": "tests-substitute-dependencies-by-injecting-fakes-never-by-monkey",
+  "schema": "tenet.cases/1"
+}

@@ -22,12 +22,13 @@ workspace is its own root.
 
 Check: `node {assets}/checks/lockfile.mjs {scope}`
 
-## The workspace lint table sets the Clippy groups `all`, `pedantic`, `nursery` and `cargo` to `deny`, and a comment gives the reason for each lint it allows.
+## The workspace lint table sets the Clippy groups `all` and `pedantic` to `deny`, and a comment gives the reason for each lint it allows.
 
 Pack.
 
-Strict groups catch real bugs, and a lint that is allowed without a reason cannot be weighed later. The comment sits on
-the line of the lint or right above it.
+Denying `all` and `pedantic` catches real bugs without forcing unstable `nursery` or metadata-noisy `cargo` lints, and a
+lint that is allowed without a reason cannot be weighed later. The comment sits on the line of the lint or right above
+it.
 
 Check: `node {assets}/checks/clippy-groups.mjs {scope}`
 
@@ -84,10 +85,3 @@ The comment states why the block upholds the rules the compiler cannot check. Th
 `unsafe fn` what they must uphold.
 
 Check: `node {assets}/checks/unsafe-safety.mjs {scope}`
-
-## Tests that need network access, credentials or paid services are kept out of the default `cargo test` run.
-
-Pack.
-
-A default run that needs the network or a paid account fails on a laptop and in CI for reasons unrelated to the change.
-Gate those tests with `#[ignore]` or a feature.

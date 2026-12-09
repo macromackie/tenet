@@ -1,15 +1,26 @@
 /** The keeper of one contract. */
 import type { AgentFailure, Answer, Contract, Decision, Keeper, Maintenance, ProposedCheck } from '../protocol/index.mts';
 import { type KeeperContext, runAnswer, type RunAnswerInput, runCheck, type RunCheckInput, runMaintain, type RunMaintainInput, runSharpen, type RunSharpenInput } from './jobs/index.mts';
-import { OPEN_TURN, StartQueue } from './start-queue.mts';
+import { OPEN_TURN, StartQueue, type StartTurn } from './start-queue.mts';
 import { CheckClaims, type QueryKeeper } from './tools/index.mts';
 import type { CreateKeepersInput } from './types.mts';
 
 /** Input of `ContractKeeper.answer`. */
 type AnswerInput = Omit<RunAnswerInput, 'context'>;
 
+/** Lists the neighbor contract names currently registered alongside `exclude`. */
+type ListNeighbors = (input: { readonly exclude: string }) => readonly string[];
+
 /** Input of the `ContractKeeper` constructor. */
-type ContractKeeperInput = { readonly contract: Contract; readonly input: CreateKeepersInput; readonly queryKeeper: QueryKeeper };
+type ContractKeeperInput = {
+  readonly contract: Contract;
+  readonly input: Omit<CreateKeepersInput, 'contracts'>;
+  readonly listNeighbors: ListNeighbors;
+  readonly queryKeeper: QueryKeeper;
+};
+
+/** Input of `ContractKeeper.updateContract`. */
+type UpdateContractInput = { readonly contract: Contract };
 
 /** Input of `runJob`, a job run in its turn: the job's context. */
 type RunJobInput = { readonly context: KeeperContext };
@@ -22,15 +33,26 @@ type RunInTurnInput<Value> = { readonly runJob: (input: RunJobInput) => Promise<
  * answer a keeper asked for runs in the asker's slot, outside the order.
  */
 export class ContractKeeper implements Keeper {
-  readonly #context: Omit<KeeperContext, 'turn'>;
+  readonly #base: Omit<KeeperContext, 'claims' | 'contract' | 'neighbors' | 'turn'>;
+  readonly #claims = new CheckClaims();
+  readonly #listNeighbors: ListNeighbors;
   readonly #starts = new StartQueue();
+  readonly #state: { contract: Contract };
 
-  constructor({ contract, input, queryKeeper }: ContractKeeperInput) {
-    const others = input.contracts.filter((other) => other.name !== contract.name);
-    const neighbors = others.map((other) => other.name);
-    const claims = new CheckClaims();
+  constructor({ contract, input, listNeighbors, queryKeeper }: ContractKeeperInput) {
+    this.#base = { ...input, queryKeeper };
+    this.#listNeighbors = listNeighbors;
+    this.#state = { contract };
+  }
 
-    this.#context = { ...input, claims, contract, neighbors, queryKeeper };
+  /** The contract version currently held by this keeper. */
+  get contract(): Contract {
+    return this.#state.contract;
+  }
+
+  /** Replaces the contract version used by future jobs while preserving live turn order and check claims. */
+  updateContract({ contract }: UpdateContractInput): void {
+    this.#state.contract = contract;
   }
 
   /** Answers a question. A keeper's question takes no slot, so a check that asks cannot deadlock the limiter. */
@@ -40,7 +62,7 @@ export class ContractKeeper implements Keeper {
     }
 
     if (from === 'keeper') {
-      const context = { ...this.#context, turn: OPEN_TURN };
+      const context = this.#buildContext(OPEN_TURN);
 
       return await runJob({ context });
     }
@@ -75,6 +97,13 @@ export class ContractKeeper implements Keeper {
     return await this.#runInTurn({ runJob });
   }
 
+  #buildContext(turn: StartTurn): KeeperContext {
+    const { contract } = this.#state;
+    const neighbors = this.#listNeighbors({ exclude: contract.name });
+
+    return { ...this.#base, claims: this.#claims, contract, neighbors, turn };
+  }
+
   /**
    * Takes the job's turn at once, then runs it in a limiter slot. The limiter hands out slots in call order, so every
    * earlier turn already holds a slot and a job never waits on one that cannot start. The turn finishes when the job
@@ -82,7 +111,7 @@ export class ContractKeeper implements Keeper {
    */
   async #runInTurn<Value>({ runJob }: RunInTurnInput<Value>): Promise<Value> {
     const turn = this.#starts.take();
-    const context = { ...this.#context, turn };
+    const context = this.#buildContext(turn);
 
     async function runTask(): Promise<Value> {
       return await runJob({ context });

@@ -129,8 +129,7 @@
             "checks/lib/tokenize-source.mjs": "blake3:d0b19d1d3c58c3b7a00a84944a9e7fab1066a613b1c6629114802dba8617d149",
             "checks/lib/walk-statements.mjs": "blake3:d40d8e4abbcb5ca458728d94e9ada9e39c243a715138e020bbd8f2290aa1efae",
             "checks/read-sql.mjs": "blake3:d94ae4e357c682b5fcd443bc19fb7862f40260694f05c6fc3bfcb7e9fbbf71a4",
-            "checks/sql-building.mjs": "blake3:a8bda364baec44bf6c4ff438b376275273ffd712118b4fdde8337bf1342be8bd",
-            "checks/sql-location.mjs": "blake3:e5811b45ff24c5d32db6d09e2b024e8417a975685f6894e6de542c0aefd183b5"
+            "checks/sql-building.mjs": "blake3:a8bda364baec44bf6c4ff438b376275273ffd712118b4fdde8337bf1342be8bd"
           },
           "run": [
             "node",
@@ -382,7 +381,6 @@
             "checks/lib/tokenize-source.mjs": "blake3:d0b19d1d3c58c3b7a00a84944a9e7fab1066a613b1c6629114802dba8617d149",
             "checks/lib/walk-statements.mjs": "blake3:d40d8e4abbcb5ca458728d94e9ada9e39c243a715138e020bbd8f2290aa1efae",
             "checks/read-sql.mjs": "blake3:d94ae4e357c682b5fcd443bc19fb7862f40260694f05c6fc3bfcb7e9fbbf71a4",
-            "checks/sql-building.mjs": "blake3:a8bda364baec44bf6c4ff438b376275273ffd712118b4fdde8337bf1342be8bd",
             "checks/sql-location.mjs": "blake3:e5811b45ff24c5d32db6d09e2b024e8417a975685f6894e6de542c0aefd183b5"
           },
           "run": [

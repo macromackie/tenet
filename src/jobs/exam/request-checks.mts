@@ -17,7 +17,7 @@ type SharpenKeeperInput = Readonly<{
 
 /**
  * The checks the keeper proposed, for the gate, and as the keeper proposed them, with the files under `assets/` each
- * needs. The gate fills in each check's `files` from everything under `assets/checks/`.
+ * needs. The gate scopes each check's `files` to the files it uses, referenced sibling helpers, and `checks/lib/`.
  */
 export type Sharpened = { readonly checks: readonly CheckEntry[]; readonly proposed: readonly ProposedCheck[] };
 
@@ -57,5 +57,14 @@ export async function requestChecks({ feedback, work }: RequestChecksInput): Pro
 
   const own = proposed.filter((check) => check.clause === clause.id);
 
-  return { checks: own.map((check): CheckEntry => ({ files: {}, run: check.run })), proposed: own };
+  return {
+    checks: own.map((check): CheckEntry => {
+      const pairs = check.files.map((file) => [file, ''] as const);
+      // ast-grep-ignore: object-from-entries-typescript -- Preserves declared check file keys for scoped hashing in runScriptExam.
+      const files = Object.fromEntries(pairs);
+
+      return { files, run: check.run };
+    }),
+    proposed: own,
+  };
 }

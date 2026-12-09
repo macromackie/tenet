@@ -4,11 +4,7 @@
       "checks": [
         {
           "files": {
-            "checks/awaited-members.mjs": "blake3:35f457f5f618f868daae8593bb4a5497cd5e24bb529e0a4305d13b94d18654f0",
-            "checks/boolean-render-guards.mjs": "blake3:5c3b105fc79fffbd2edcbe0cca6ccd411d43bf75c8d982eba20da131945951cc",
             "checks/call-parens.mjs": "blake3:cf4728e27904ba5f5db545088bbcd636809a527839edd806867b5a4fc0fc71a5",
-            "checks/conditional-operators.mjs": "blake3:b1a2661a65f8c81ac749836e838f37475619c65d48b03a23f240c9ca7288e553",
-            "checks/immediate-functions.mjs": "blake3:af893d788572d4b2692f575c1d84411a33ce396eb5b04fb78e9bd670e6ee02e3",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -27,10 +23,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326",
-            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6",
-            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c",
-            "checks/object-literal-functions.mjs": "blake3:a7fddf92a268c2cdff2fc403948e2d23f2b83f9b60cd7286981c43e3f936849a"
+            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c"
           },
           "run": [
             "node",
@@ -114,11 +107,7 @@
       "checks": [
         {
           "files": {
-            "checks/awaited-members.mjs": "blake3:35f457f5f618f868daae8593bb4a5497cd5e24bb529e0a4305d13b94d18654f0",
             "checks/boolean-render-guards.mjs": "blake3:5c3b105fc79fffbd2edcbe0cca6ccd411d43bf75c8d982eba20da131945951cc",
-            "checks/call-parens.mjs": "blake3:cf4728e27904ba5f5db545088bbcd636809a527839edd806867b5a4fc0fc71a5",
-            "checks/conditional-operators.mjs": "blake3:b1a2661a65f8c81ac749836e838f37475619c65d48b03a23f240c9ca7288e553",
-            "checks/immediate-functions.mjs": "blake3:af893d788572d4b2692f575c1d84411a33ce396eb5b04fb78e9bd670e6ee02e3",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -136,11 +125,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326",
-            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6",
-            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c",
-            "checks/object-literal-functions.mjs": "blake3:a7fddf92a268c2cdff2fc403948e2d23f2b83f9b60cd7286981c43e3f936849a"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -258,10 +243,7 @@
         {
           "files": {
             "checks/awaited-members.mjs": "blake3:35f457f5f618f868daae8593bb4a5497cd5e24bb529e0a4305d13b94d18654f0",
-            "checks/boolean-render-guards.mjs": "blake3:5c3b105fc79fffbd2edcbe0cca6ccd411d43bf75c8d982eba20da131945951cc",
             "checks/call-parens.mjs": "blake3:cf4728e27904ba5f5db545088bbcd636809a527839edd806867b5a4fc0fc71a5",
-            "checks/conditional-operators.mjs": "blake3:b1a2661a65f8c81ac749836e838f37475619c65d48b03a23f240c9ca7288e553",
-            "checks/immediate-functions.mjs": "blake3:af893d788572d4b2692f575c1d84411a33ce396eb5b04fb78e9bd670e6ee02e3",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -279,11 +261,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326",
-            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6",
-            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c",
-            "checks/object-literal-functions.mjs": "blake3:a7fddf92a268c2cdff2fc403948e2d23f2b83f9b60cd7286981c43e3f936849a"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -347,11 +325,7 @@
       "checks": [
         {
           "files": {
-            "checks/awaited-members.mjs": "blake3:35f457f5f618f868daae8593bb4a5497cd5e24bb529e0a4305d13b94d18654f0",
-            "checks/boolean-render-guards.mjs": "blake3:5c3b105fc79fffbd2edcbe0cca6ccd411d43bf75c8d982eba20da131945951cc",
             "checks/call-parens.mjs": "blake3:cf4728e27904ba5f5db545088bbcd636809a527839edd806867b5a4fc0fc71a5",
-            "checks/conditional-operators.mjs": "blake3:b1a2661a65f8c81ac749836e838f37475619c65d48b03a23f240c9ca7288e553",
-            "checks/immediate-functions.mjs": "blake3:af893d788572d4b2692f575c1d84411a33ce396eb5b04fb78e9bd670e6ee02e3",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -370,9 +344,6 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326",
-            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6",
-            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c",
             "checks/object-literal-functions.mjs": "blake3:a7fddf92a268c2cdff2fc403948e2d23f2b83f9b60cd7286981c43e3f936849a"
           },
           "run": [
@@ -437,10 +408,7 @@
       "checks": [
         {
           "files": {
-            "checks/awaited-members.mjs": "blake3:35f457f5f618f868daae8593bb4a5497cd5e24bb529e0a4305d13b94d18654f0",
-            "checks/boolean-render-guards.mjs": "blake3:5c3b105fc79fffbd2edcbe0cca6ccd411d43bf75c8d982eba20da131945951cc",
             "checks/call-parens.mjs": "blake3:cf4728e27904ba5f5db545088bbcd636809a527839edd806867b5a4fc0fc71a5",
-            "checks/conditional-operators.mjs": "blake3:b1a2661a65f8c81ac749836e838f37475619c65d48b03a23f240c9ca7288e553",
             "checks/immediate-functions.mjs": "blake3:af893d788572d4b2692f575c1d84411a33ce396eb5b04fb78e9bd670e6ee02e3",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
@@ -459,11 +427,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326",
-            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6",
-            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c",
-            "checks/object-literal-functions.mjs": "blake3:a7fddf92a268c2cdff2fc403948e2d23f2b83f9b60cd7286981c43e3f936849a"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -527,11 +491,6 @@
       "checks": [
         {
           "files": {
-            "checks/awaited-members.mjs": "blake3:35f457f5f618f868daae8593bb4a5497cd5e24bb529e0a4305d13b94d18654f0",
-            "checks/boolean-render-guards.mjs": "blake3:5c3b105fc79fffbd2edcbe0cca6ccd411d43bf75c8d982eba20da131945951cc",
-            "checks/call-parens.mjs": "blake3:cf4728e27904ba5f5db545088bbcd636809a527839edd806867b5a4fc0fc71a5",
-            "checks/conditional-operators.mjs": "blake3:b1a2661a65f8c81ac749836e838f37475619c65d48b03a23f240c9ca7288e553",
-            "checks/immediate-functions.mjs": "blake3:af893d788572d4b2692f575c1d84411a33ce396eb5b04fb78e9bd670e6ee02e3",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -550,10 +509,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326",
-            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6",
-            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c",
-            "checks/object-literal-functions.mjs": "blake3:a7fddf92a268c2cdff2fc403948e2d23f2b83f9b60cd7286981c43e3f936849a"
+            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326"
           },
           "run": [
             "node",
@@ -617,11 +573,7 @@
       "checks": [
         {
           "files": {
-            "checks/awaited-members.mjs": "blake3:35f457f5f618f868daae8593bb4a5497cd5e24bb529e0a4305d13b94d18654f0",
-            "checks/boolean-render-guards.mjs": "blake3:5c3b105fc79fffbd2edcbe0cca6ccd411d43bf75c8d982eba20da131945951cc",
-            "checks/call-parens.mjs": "blake3:cf4728e27904ba5f5db545088bbcd636809a527839edd806867b5a4fc0fc71a5",
             "checks/conditional-operators.mjs": "blake3:b1a2661a65f8c81ac749836e838f37475619c65d48b03a23f240c9ca7288e553",
-            "checks/immediate-functions.mjs": "blake3:af893d788572d4b2692f575c1d84411a33ce396eb5b04fb78e9bd670e6ee02e3",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -639,11 +591,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326",
-            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6",
-            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c",
-            "checks/object-literal-functions.mjs": "blake3:a7fddf92a268c2cdff2fc403948e2d23f2b83f9b60cd7286981c43e3f936849a"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -707,11 +655,6 @@
       "checks": [
         {
           "files": {
-            "checks/awaited-members.mjs": "blake3:35f457f5f618f868daae8593bb4a5497cd5e24bb529e0a4305d13b94d18654f0",
-            "checks/boolean-render-guards.mjs": "blake3:5c3b105fc79fffbd2edcbe0cca6ccd411d43bf75c8d982eba20da131945951cc",
-            "checks/call-parens.mjs": "blake3:cf4728e27904ba5f5db545088bbcd636809a527839edd806867b5a4fc0fc71a5",
-            "checks/conditional-operators.mjs": "blake3:b1a2661a65f8c81ac749836e838f37475619c65d48b03a23f240c9ca7288e553",
-            "checks/immediate-functions.mjs": "blake3:af893d788572d4b2692f575c1d84411a33ce396eb5b04fb78e9bd670e6ee02e3",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -730,10 +673,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/logical-conditionals.mjs": "blake3:af198dde6157e905da5cdde03b3696a8e9fb2dbfc514ced955f5ea7e8ff6a326",
-            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6",
-            "checks/nested-calls.mjs": "blake3:c4b925cb65dc177ad185d909de4f38907e469238cb14728ac227f159c6261d0c",
-            "checks/object-literal-functions.mjs": "blake3:a7fddf92a268c2cdff2fc403948e2d23f2b83f9b60cd7286981c43e3f936849a"
+            "checks/negated-markup-pairs.mjs": "blake3:552137194c759a61500b682194d922a459523e87bf163e1c1fb4dce9ab1abef6"
           },
           "run": [
             "node",

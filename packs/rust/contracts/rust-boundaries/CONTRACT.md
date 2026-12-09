@@ -8,8 +8,9 @@ governs:
 
 # Boundaries
 
-A crate that names its inputs in one place is easy to test and to move. The environment is read once, in a settings
-module, and every crate a package uses is declared in its own manifest.
+A crate that names its inputs in one place is explicit, composable, and hermetic, so people and agents can test or move
+it in isolation. Converge on one canonical path for environment reads and declared crate dependencies. The environment
+is read once, in a settings module, and every crate a package uses is declared in its own manifest.
 
 ## Code reads `std::env::var`, `env::args` and `env::vars` only in a settings module.
 

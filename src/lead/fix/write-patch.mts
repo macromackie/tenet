@@ -16,6 +16,9 @@ type WrittenPatch = { readonly costUsd: number; readonly patch: Result.Result<Pa
 
 const PATCH_JOB = 'patch';
 const PATCH_SUBMIT_TOOL = 'submit_patch';
+
+/** Maximum model requests a patch-writing fix job may spend before aborting without a submission. */
+const FIX_MAX_REQUESTS = 16;
 const Edits = Schema.Array(Edit);
 const PatchSubmission = Schema.Struct({ edits: Edits, summary: Schema.String });
 
@@ -74,7 +77,7 @@ export async function writePatch({ context, feedback, kept, target }: WritePatch
   const message = buildPatchMessage({ feedback, kept, target });
   const conversation = `lead/fix/${target.contract.name}`;
   const tools = [context.read, context.run];
-  const outcome = await context.runAgent({ conversation, fork: true, instructions: PATCH_INSTRUCTIONS, job: PATCH_JOB, message, model: context.model, role: 'lead', submit, tools });
+  const outcome = await context.runAgent({ conversation, fork: true, instructions: PATCH_INSTRUCTIONS, job: PATCH_JOB, maxRequests: FIX_MAX_REQUESTS, message, model: context.model, role: 'lead', submit, tools });
   const patch = decodeSubmission({ outcome, schema: PatchSubmission });
 
   return { costUsd: outcome.costUsd, patch };

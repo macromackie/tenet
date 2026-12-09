@@ -7,8 +7,9 @@ governs:
 
 # Module structure
 
-A module with one role, a bounded size and specific names is one a reader can find and hold. These clauses keep
-modules small, focused and free of copied code.
+A module with one role, a bounded size and specific names is one a person or agent can find, compose, and hold in one
+pass. Factor code explicitly into small, hermetic units and converge on one right way per layer instead of duplicating
+patterns. These clauses keep modules small, focused and free of copied code.
 
 ## A function or class is defined above every function and statement that uses it.
 

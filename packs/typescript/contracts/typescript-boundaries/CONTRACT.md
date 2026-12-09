@@ -14,8 +14,10 @@ governs:
 
 # Boundaries
 
-A package is a unit with a front door. These clauses keep imports going through declared dependencies and public entry
-points, and keep the environment read in one place, so a package can move or be published without surprises.
+A package is an explicit, composable, hermetic unit with a single front door. Converge on one canonical path for
+configuration, external I/O, and cross-package imports so people and agents can test or move any package in isolation.
+These clauses keep imports going through declared dependencies and public entry points, and keep the environment read in
+one place, so a package can move or be published without surprises.
 
 ## Code reads `process.env` and `import.meta.env` only in a settings module.
 
@@ -51,3 +53,20 @@ re-export counts as imported when another file imports the same name from any mo
 and the files under a `test` or `tests` folder are left out.
 
 Check: `node {assets}/checks/unused-exports.mjs {scope}`
+
+## Every dependency listed in a `package.json` is imported by a source file or named in a configuration file.
+
+Pack.
+
+An unused dependency costs install time and supply-chain exposure for nothing. Remove it from the manifest.
+
+Check: `node {assets}/checks/unused-dependencies.mjs {scope}`
+
+## A package lists its supported entry points in the `exports` map of its `package.json`.
+
+Pack.
+
+The `exports` map is the package's public surface: Node and bundlers refuse every path it leaves out. Listing the entry
+points makes the boundary a fact instead of a convention.
+
+Check: `node {assets}/checks/exports-map.mjs {scope}`

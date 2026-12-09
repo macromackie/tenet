@@ -221,62 +221,30 @@ async function checkStaleCaseMakesExaminerWrite(context: TestContext): Promise<v
   assert.deepEqual(seen, { parsed: CASES, value: 'ok\n', written: [CLAUSE] });
 }
 
-/** The helper file the keeper writes for clause `b`, which no entry recorded before. */
-const NEW_CHECK_FILE = { body: 'exit 0\n', name: 'b-helper.sh' } as const satisfies CheckSpec;
+/** A candidate check that exits 2 with an ImportError gives the next sharpen a blind-preserving sanitized diagnostic. */
+const BROKEN_EXIT_TWO = { body: 'echo "ModuleNotFoundError: secret_path_never_leak" >&2\nexit 2\n', name: 'broken.sh' } as const satisfies CheckSpec;
 
-/** Input of `buildWriter`. `folder` is the contract's checks folder on disk. */
-type BuildWriterInput = { readonly folder: string };
+function pickBrokenThenGood({ feedback }: PickFalseAlarmFirstInput): readonly CheckSpec[] {
+  if (feedback.length === 0) {
+    return [BROKEN_EXIT_TWO];
+  }
 
-/** Input of `listGoodWithHelper`: the input of the keeper's `sharpen` job. */
-type ListGoodWithHelperInput = KeeperSharpenInput;
-
-/** A sharpen that, for clause `b` only, really writes a new helper file and proposes the good check. */
-function buildWriter({ folder }: BuildWriterInput): NonNullable<FakeScript['listChecks']> {
-  return async function listGoodWithHelper({ clauses }: ListGoodWithHelperInput): Promise<readonly ProposedCheck[]> {
-    if (!clauses.includes('b')) {
-      return [];
-    }
-
-    const helperPath = join(folder, NEW_CHECK_FILE.name);
-
-    await writeFile(helperPath, NEW_CHECK_FILE.body);
-
-    return [{ clause: 'b', files: [`checks/${GOOD.name}`, `checks/${NEW_CHECK_FILE.name}`], run: [...GOOD_RUN] }];
-  };
+  return [GOOD];
 }
 
-async function checkSharpenThatWritesCheckFile(context: TestContext): Promise<void> {
-  const { contract, root } = await buildProject({ clauses: [{ checks: [GOOD], id: 'a' }, { hasExam: false, id: 'b' }, { id: 'c', settledBy: 'reading' }], context, files: { 'src/value.txt': 'ok\n' } });
-  const request = buildExamineRequest({ contracts: [contract], payload: { clauses: { money: ['b'] }, sharpen: true }, root });
-  const folder = join(root, contract.dir, 'assets/checks');
-  const listChecks = buildWriter({ folder });
-  const opened = openTestPorts({ request, script: { cases: CASES, listChecks } });
+async function checkSharpenReceivesSanitizedErrorDiagnostic(context: TestContext): Promise<void> {
+  const project = await buildExamProject({ context });
+  const opened = await runExam({ pickChecks: pickBrokenThenGood, project });
+  const why = opened.calls.sharpen[1]?.feedback[0]?.why ?? '';
 
-  await runContractExams({ feedback: [], listedFirst: [], ports: opened.ports, selected: [{ contract, ids: ['b'] }], shouldSharpen: true });
-
-  const receipts = opened.events.flatMap((event) => {
-    if (event.event !== 'receipt') {
-      return [];
-    }
-
-    return [event.clause];
-  });
-
-  assert.deepEqual({ receipts, sharpens: opened.calls.sharpen.length }, { receipts: ['b', 'a'], sharpens: 1 });
+  assert.equal(why, 'exit 2: import/module error');
+  assert.doesNotMatch(why, /secret_path_never_leak/v);
 }
 
 void describe('examine', () => {
-  // Clause clause-state/a-clause-settled-by-script-holds-when-all-its-checks-pass-and-no
-  // Clause gate/a-check-is-listed-in-the-receipt-only-if-it-gives-holds-on-every-case
   void it('cases are written, a check that passes them is listed, stays on disk with its wrote event, and settles the clause by script', async (context) => await checkCasesAreWrittenCheckThat(context));
-  // Clause gate/a-check-is-listed-in-the-receipt-only-if-it-gives-holds-on-every-case
-  // Clause contract-format/everything-tenet-generates-for-a-contract-lives-in-that-contract
   void it('a check that flags a correct rewrite is dropped, removed from disk, fed back, and the keeper sharpens again', async (context) => await checkCheckThatFlagsCorrectRewrite(context));
-  // Clause gate/a-check-is-listed-in-the-receipt-only-if-it-gives-holds-on-every-case
-  // Clause contract-format/everything-tenet-generates-for-a-contract-lives-in-that-contract
   void it('a keeper that keeps writing false alarms sharpens at most two more times, leaves no orphan check or wrote event, and does not settle', async (context) => await checkKeeperThatKeepsWritingFalse(context));
-  // Clause gate/the-gate-applies-a-case-to-a-copy-of-the-project-and-never-changes-the
   void it('a stale case makes the examiner write new cases, and the project is never changed', async (context) => await checkStaleCaseMakesExaminerWrite(context));
-  // Clause gate/a-check-is-listed-in-the-receipt-only-if-it-gives-holds-on-every-case
-  void it('a sharpen that writes a check file sends the other clauses whose entries no longer match the files through the gate again, and no other', async (context) => await checkSharpenThatWritesCheckFile(context));
+  void it('passes sanitized blind-preserving error diagnostics to sharpen retries on exit 2', async (context) => await checkSharpenReceivesSanitizedErrorDiagnostic(context));
 });

@@ -60,11 +60,12 @@ function isLowPriorityPath(path: string): boolean {
 
 const RANK_INSTRUCTIONS = [
   'You are the lead of Tenet. A contract says what must stay true of some code, as clauses.',
-  'Every piece below is governed by a contract whose clauses are all settled by a script.',
-  'Rank the pieces by how likely each still holds a bug that its clauses miss, most likely first.',
+  'Each piece below is either ungoverned or governed by a contract whose clauses are settled by script.',
+  'Rank the pieces by how likely each holds a real bug (or a bug its existing clauses miss), most likely first.',
   '',
-  'Weigh size, branching, arithmetic, parsing, money, time, concurrency and error paths, and how little the clauses say',
-  'about them. You have no tools. Judge from the paths, the sizes and the clauses.',
+  'Prioritize core engines, parsers, interpreters, state machines, boundary handlers, branching, arithmetic, money,',
+  'time, concurrency, quoting/escaping, and error paths ahead of boilerplate, constants, data tables, or thin wrappers.',
+  'You have no tools. Judge from the paths, the sizes and any listed clauses.',
   '',
   'Submit with `submit_order`: `{ "order": ["path", ...] }`, every path exactly once.',
 ].join('\n');
@@ -189,22 +190,44 @@ async function orderByLikelyBug({ model, pieces, runAgent }: RankPiecesInput): P
   return { costUsd: outcome.costUsd, pieces: ordered };
 }
 
+/** Ranks one tier group by bug likelihood when it has at least `MIN_PIECES_TO_RANK` pieces, else returns it as-is. */
+async function rankTierGroup({ model, pieces, runAgent }: RankPiecesInput): Promise<RankedPieces> {
+  if (pieces.length < MIN_PIECES_TO_RANK) {
+    return { costUsd: 0, pieces };
+  }
+
+  return await orderByLikelyBug({ model, pieces, runAgent });
+}
+
+type RankRestPiecesInput = RankPiecesInput & { readonly hasUngoverned: boolean };
+
+/** Ranks script-settled production pieces only when no ungoverned production work already dominates the run. */
+async function rankRestPieces({ hasUngoverned, model, pieces, runAgent }: RankRestPiecesInput): Promise<RankedPieces> {
+  if (hasUngoverned) {
+    return { costUsd: 0, pieces };
+  }
+
+  return await rankTierGroup({ model, pieces, runAgent });
+}
+
 /**
- * Ranks pieces weakest first: code in no contract, then pieces with an unverified clause, then pieces with a clause
- * settled by reading, then the rest by how likely a bug is, as one lead job orders them. Within a tier, and when the
- * job fails, the larger file comes first. Equal inputs and equal job outcomes give one order.
+ * Ranks pieces weakest first: ungoverned production code (ranked by bug likelihood when >= 2 pieces), then pieces
+ * with an unverified clause, then pieces with a clause settled by reading, then script-settled production code
+ * (ranked by bug likelihood only when no ungoverned production pieces exist and >= 2 pieces remain), and finally
+ * low-priority test/doc/fixture/type pieces. Within a tier, and when a ranking job fails, the larger file comes first.
+ * Equal inputs and equal job outcomes give one order.
  */
 export async function rankPieces({ model, pieces, runAgent }: RankPiecesInput): Promise<RankedPieces> {
   const sorted = sortByWeakness({ pieces });
-  const prodWeak = sorted.filter((entry) => entry.tier < TIER_RANKED).map((entry) => entry.piece);
+  const prodUngoverned = sorted.filter((entry) => entry.tier === TIER_UNGOVERNED).map((entry) => entry.piece);
+  const prodMiddle = sorted.filter((entry) => entry.tier > TIER_UNGOVERNED && entry.tier < TIER_RANKED).map((entry) => entry.piece);
   const prodRest = sorted.filter((entry) => entry.tier === TIER_RANKED).map((entry) => entry.piece);
   const lowPriority = sorted.filter((entry) => entry.tier > TIER_RANKED).map((entry) => entry.piece);
+  const rankedUngoverned = await rankTierGroup({ model, pieces: prodUngoverned, runAgent });
+  const rankedRest = await rankRestPieces({ hasUngoverned: prodUngoverned.length > 0, model, pieces: prodRest, runAgent });
 
-  if (prodRest.length < MIN_PIECES_TO_RANK) {
-    return { costUsd: 0, pieces: [...prodWeak, ...prodRest, ...lowPriority] };
-  }
-
-  const ranked = await orderByLikelyBug({ model, pieces: prodRest, runAgent });
-
-  return { costUsd: ranked.costUsd, pieces: [...prodWeak, ...ranked.pieces, ...lowPriority] };
+  return {
+    costUsd: rankedUngoverned.costUsd + rankedRest.costUsd,
+    pieces: [...rankedUngoverned.pieces, ...prodMiddle, ...rankedRest.pieces, ...lowPriority],
+  };
 }

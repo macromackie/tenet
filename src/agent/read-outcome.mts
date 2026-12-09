@@ -21,14 +21,18 @@ function readFailure({ job, transcript }: ReadFailureInput): AgentFailure {
   return { kind: 'no_submission', message: 'the job ended without a valid submission' };
 }
 
-/** The submission with its cost and turns, or the reason there is none. */
+/** The submission with its cost, turns, and token usage, or the reason there is none. */
 export function readOutcome(input: ReadFailureInput): AgentOutcome {
   const costUsd = input.job.readCostUsd();
+  const usage = input.job.readUsage();
   const { submitted, turns } = input.transcript;
 
   if (Option.isSome(submitted)) {
-    return { costUsd, submitted: submitted.value, turns: turns.length };
+    return { costUsd, submitted: submitted.value, turns: turns.length, usage };
   }
 
-  return { costUsd, failed: readFailure(input) };
+  const recordedTurns = input.job.readTurns();
+  const totalTurns = Math.max(recordedTurns, turns.length);
+
+  return { costUsd, failed: readFailure(input), turns: totalTurns, usage };
 }

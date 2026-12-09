@@ -152,7 +152,7 @@ function countFolders({ files }: CountFoldersInput): ReadonlyMap<string, readonl
  * Surveys the files the person named, folder by folder, in bounded agent jobs. Code an existing contract governs keeps
  * that contract and is not surveyed. Emits one `piece` event per piece, exempt pieces first.
  */
-export async function sortPieces({ contracts, emit, exempt, files, model, paths, root, runAgent, tools }: SortPiecesInput): Promise<Sorted> {
+export async function sortPieces({ contracts, emit, exempt, files, includeMixed = false, model, paths, root, runAgent, tools }: SortPiecesInput): Promise<Sorted> {
   const { exempted, surveyed } = selectCandidates({ contracts, exempt, files, paths });
 
   emitPieces({ emit, pieces: exempted });
@@ -163,7 +163,7 @@ export async function sortPieces({ contracts, emit, exempt, files, model, paths,
   const folders = countFolders({ files: surveyed });
   const run = await runSurveyJobs({ batches, folders, index, ports: { emit, model, runAgent, tools }, root });
   const pieces = resolveImports({ contracts, index, surveyed: run.surveyed });
-  const order = orderPieces({ pieces });
+  const order = orderPieces({ includeMixed, pieces });
 
   return { costUsd: run.costUsd, failure: run.failure, order, pieces: [...exempted, ...pieces] };
 }

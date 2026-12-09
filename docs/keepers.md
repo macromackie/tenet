@@ -1,23 +1,27 @@
 # Keepers
 
-A keeper is the agent responsible for one contract. It is a small, fast model with a saved conversation. Every contract has exactly one. Tenet appoints it when the contract is drafted, synced or required.
+A keeper is the agent responsible for one contract. It runs on a small model with a saved conversation. Every contract has exactly one. Tenet appoints it when the contract is drafted, synced or required.
 
 A keeper has five tools: read project files, run a command in the sandbox, write under `assets/checks/` and `assets/notes.md`, ask another keeper, and raise a question for a person. It can write nothing else.
 
 ## Four jobs
 
-| Job      | What it does                                                  |
-| -------- | ------------------------------------------------------------- |
-| Check    | Looks at a change and says whether each clause still holds.   |
-| Answer   | Answers any question about its contract.                      |
-| Sharpen  | Writes itself faster checks.                                  |
-| Maintain | Updates checks and notes when code moves or a clause changes. |
+| Job      | What it does                                                                              |
+| -------- | ----------------------------------------------------------------------------------------- |
+| Check    | Looks at a change and says whether each clause still holds.                               |
+| Answer   | Answers any question about its contract.                                                  |
+| Sharpen  | Moves clauses off examined reading onto deterministic scripts on the verification ladder. |
+| Maintain | Updates checks and notes when code moves or a clause changes.                             |
 
 ## Every check is a command
 
 A check is a command, such as a test file the keeper wrote. It exits 0 when the clause holds and 1 when it is violated. Any other ending is an error. Checks run in a sandbox with no network, and what they write is discarded.
 
-Scripts run first. A clause settled by script holds when all its checks pass, and no model is called. A failing check makes the clause violated. When a model key is set, the keeper is woken to explain the failure. If it finds the check itself at fault, the clause is unverified with `check_error` instead, and the report shows the keeper's sentence. `tenet scan` then repairs the check. The keeper never turns a failing check into holds. A model reads only where a script cannot settle the clause. A violation found by reading counts only after a second model, the examiner, confirms it.
+Scripts run first on the [verification ladder](./philosophy.md#the-verification-ladder). A clause settled by script holds when all its checks pass, and no model is called. A failing check marks the clause violated.
+
+When a model key is set, Tenet wakes the keeper to explain a script failure. If the keeper finds the check at fault, the clause becomes unverified with `check_error` and the report prints the keeper's reason. Run `tenet scan` to repair the check. The keeper never turns a failing check into holds.
+
+A model reads code only when no script settles the clause. A violation found by reading counts only after a second model, the examiner, confirms it.
 
 ## Three states
 
@@ -60,15 +64,23 @@ In `--json` output the reason is one of these nine values.
 
 A keeper's verdict on a clause counts only after the keeper passes an exam on that clause. The gate runs the exam. The examiner model writes the cases, and it is never the keeper's model, so a keeper never grades itself.
 
-An exam has at least three cases. Correct code must hold. A planted bug must be violated. An equivalent rewrite of the same behavior must hold. A script runs once per case, failing fast on round-1 screening so false-alarm scripts stop early and skip bug cases when no check survives. A keeper that decides by reading answers three times per case and must be right every time; cases and confirmation repeats run in parallel and abort early on the first wrong answer.
+An exam has at least three cases. Correct code must hold. A planted bug must be violated, blocking weak checks that let regressions slip past. An equivalent rewrite of the same behavior must hold, blocking brittle checks tied to private implementation details or formatting.
+
+A script runs once per case, stopping on round-1 screening so false-alarm scripts exit early and skip bug cases when no check survives. A keeper that decides by reading answers three times per case and must be right every time. Cases and confirmation repeats run in parallel and abort on the first wrong answer.
 
 A check is kept only if it holds on every case that must hold. When a fixed test suite is set, a rewrite must pass it.
 
-The exam sets how a clause is settled. A clause settled by script calls no model when it is checked. If only the keeper's reading passes, the clause is settled by reading. If neither passes, it stays unverified. The home screen shows the catch rate, the share of planted bugs the keepers caught, and the script share, the share of clauses settled by script.
+The exam sets how a clause is settled. A clause settled by script calls no model during checks. If only reading passes, the clause is settled by reading. If neither passes, the clause stays unverified.
+
+The home screen reports two rates: the catch rate (share of planted bugs caught) and the script share (share of clauses settled by script).
 
 ## notes.md
 
-`assets/notes.md` is what a keeper should remember. It is committed and reviewed. It has three optional sections: `## Scope` for local scope and exceptions, `## Answers` for your answers, and `## Learned` for facts about the code. The keeper may rewrite `## Learned`. Only the CLI appends to `## Answers`.
+`assets/notes.md` stores keeper memory, and you commit and review it beside the contract. It holds three optional sections:
+
+- `## Scope`: local scope and exceptions.
+- `## Answers`: answers you gave in `tenet review`, appended only by the CLI.
+- `## Learned`: facts about the code that the keeper may rewrite.
 
 ## Ask a keeper
 
@@ -107,4 +119,4 @@ When a keeper is unsure, it raises a question. Open questions are in `assets/que
   [s] skip
 ```
 
-An answer applies its effect to the contract, records the date, your git name and the answer under `## Answers` in `notes.md`, and removes the question, so it is never asked again. If a clause changed, its keeper sits the exam again in the same command when a model key is set.
+An answer applies its effect to the contract, records the date, your git name, and the answer under `## Answers` in `notes.md`, and deletes the question. It is never asked again. If a clause changed and a model key is set, its keeper sits the exam again in the same command.

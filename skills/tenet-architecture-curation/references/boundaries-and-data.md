@@ -1,11 +1,14 @@
 # Choosing a boundary
 
-| Structure        | Reason to introduce it                                              |
-| ---------------- | ------------------------------------------------------------------- |
-| Function         | A coherent operation deserves a name.                               |
-| Module or file   | One responsibility can be understood separately.                    |
-| Nested folder    | Related modules form a subsystem with a small entry point.          |
-| Package or crate | Enforce a dependency, runtime, ownership, or actual reuse boundary. |
+Match each structural unit to one of the four verifiable piece kinds (`function`, `machine`, `boundary`, `package`) and
+declare its dependencies explicitly so parallel agents can change one piece without reading or breaking unrelated ones:
+
+| Structure        | Piece kind | Reason to introduce it                                              |
+| ---------------- | ---------- | ------------------------------------------------------------------- |
+| Pure operation   | `function` | A deterministic calculation with zero I/O or ambient state.         |
+| State lifecycle  | `machine`  | Explicit state transitions taking clocks and effects as parameters. |
+| External adapter | `boundary` | Isolated network, disk, process, or environment interaction.        |
+| Package or crate | `package`  | Enforce a dependency, runtime, ownership, or actual reuse boundary. |
 
 A report subsystem can separate input validation, label metrics, and summary construction behind one entry point.
 Callers should not need to know which file implements each operation. In Rust, keep child modules private and expose

@@ -17,9 +17,6 @@ type ApplyFoldEventInput = Readonly<{
 }>;
 
 type ClauseEvent = Extract<Event, { event: 'clause' }>;
-type NonDiskEvent = Exclude<Event, { event: 'contract' | 'patch' | 'question' | 'receipt' }>;
-type StreamEvent = Exclude<NonDiskEvent, { event: 'answer' | 'clause' | 'funnel' | 'piece' }>;
-
 type AttachSuggestionInput = Readonly<{ base: Answer; event: AnswerEvent }>;
 type AnswerEventInput = Readonly<{ event: AnswerEvent }>;
 type AttachContractInput = Readonly<{ base: ProgressUpdate; event: ProgressEvent }>;
@@ -27,8 +24,7 @@ type ProgressEventInput = Readonly<{ event: ProgressEvent }>;
 type RecordClauseInput = Readonly<{ event: ClauseEvent; fold: FoldHandle }>;
 type RecordAnswerInput = Readonly<{ event: AnswerEvent; fold: FoldHandle }>;
 type ForwardProgressInput = Readonly<{ event: ProgressEvent; sink: ProgressSink }>;
-type ApplyNonDiskInput = Readonly<{ event: NonDiskEvent; fold: FoldHandle; sink: ProgressSink }>;
-type ApplyStreamInput = Readonly<{ event: StreamEvent; fold: FoldHandle; sink: ProgressSink }>;
+type EventHandler = (input: ApplyFoldEventInput) => Promise<void> | void;
 
 function attachSuggestion({ base, event }: AttachSuggestionInput): Answer {
   if (event.suggestion === undefined) {
@@ -94,100 +90,101 @@ function forwardProgress({ event, sink }: ForwardProgressInput): void {
   sink(update);
 }
 
-function applyStreamEvent({ event, fold, sink }: ApplyStreamInput): void {
-  switch (event.event) {
-    case 'cost': {
-      fold.recordCost({ usd: event.usd });
-
-      return;
-    }
-    case 'done': {
-      fold.recordDone({ done: event });
-
-      return;
-    }
-    case 'progress': {
-      forwardProgress({ event, sink });
-
-      return;
-    }
-    case 'timing': {
-      fold.recordTiming({ stages: event.stages });
-
-      return;
-    }
-    case 'wrote': {
-      fold.recordWrote({ path: event.path });
-    }
-  }
-}
-
-type TailDiskEvent = Exclude<Event, { event: 'contract' | 'patch' }>;
-type TailMemoryEvent = Exclude<NonDiskEvent, { event: 'answer' | 'clause' }>;
-type ApplyTailDiskInput = Readonly<{ event: TailDiskEvent; fold: FoldHandle; sink: ProgressSink }>;
-type ApplyTailMemoryInput = Readonly<{ event: TailMemoryEvent; fold: FoldHandle; sink: ProgressSink }>;
-
-function applyTailMemoryEvent({ event, fold, sink }: ApplyTailMemoryInput): void {
-  if (event.event === 'funnel') {
-    fold.recordFunnel({ event });
-
-    return;
-  }
-
-  if (event.event === 'piece') {
-    fold.recordPiece({ piece: event });
-
-    return;
-  }
-
-  applyStreamEvent({ event, fold, sink });
-}
-
-function applyNonDiskEvent({ event, fold, sink }: ApplyNonDiskInput): void {
+function handleAnswerEvent({ event, fold }: ApplyFoldEventInput): void {
   if (event.event === 'answer') {
     recordAnswerEvent({ event, fold });
-
-    return;
   }
+}
 
+function handleClauseEvent({ event, fold }: ApplyFoldEventInput): void {
   if (event.event === 'clause') {
     recordClauseDecision({ event, fold });
-
-    return;
   }
-
-  applyTailMemoryEvent({ event, fold, sink });
 }
 
-async function applyTailDiskEvent({ event, fold, sink }: ApplyTailDiskInput): Promise<void> {
-  if (event.event === 'question') {
-    await recordQuestionEvent({ asked: event, fold });
-
-    return;
-  }
-
-  if (event.event === 'receipt') {
-    await recordReceiptEvent({ fold, update: event });
-
-    return;
-  }
-
-  applyNonDiskEvent({ event, fold, sink });
-}
-
-/** Applies one streamed protocol event to disk and `fold`, forwarding progress events to `sink`. */
-export async function applyFoldEvent({ event, fold, sink }: ApplyFoldEventInput): Promise<void> {
+async function handleContractEvent({ event, fold }: ApplyFoldEventInput): Promise<void> {
   if (event.event === 'contract') {
     await applyContractEdit({ edit: event, fold });
-
-    return;
   }
+}
 
+function handleCostEvent({ event, fold }: ApplyFoldEventInput): void {
+  if (event.event === 'cost') {
+    fold.recordCost({ usd: event.usd });
+  }
+}
+
+function handleDoneEvent({ event, fold }: ApplyFoldEventInput): void {
+  if (event.event === 'done') {
+    fold.recordDone({ done: event });
+  }
+}
+
+function handleFunnelEvent({ event, fold }: ApplyFoldEventInput): void {
+  if (event.event === 'funnel') {
+    fold.recordFunnel({ event });
+  }
+}
+
+async function handlePatchEvent({ event, fold }: ApplyFoldEventInput): Promise<void> {
   if (event.event === 'patch') {
     await applyPatchEvent({ fold, patch: event });
-
-    return;
   }
+}
 
-  await applyTailDiskEvent({ event, fold, sink });
+function handlePieceEvent({ event, fold }: ApplyFoldEventInput): void {
+  if (event.event === 'piece') {
+    fold.recordPiece({ piece: event });
+  }
+}
+
+function handleProgressEvent({ event, sink }: ApplyFoldEventInput): void {
+  if (event.event === 'progress') {
+    forwardProgress({ event, sink });
+  }
+}
+
+async function handleQuestionEvent({ event, fold }: ApplyFoldEventInput): Promise<void> {
+  if (event.event === 'question') {
+    await recordQuestionEvent({ asked: event, fold });
+  }
+}
+
+async function handleReceiptEvent({ event, fold }: ApplyFoldEventInput): Promise<void> {
+  if (event.event === 'receipt') {
+    await recordReceiptEvent({ fold, update: event });
+  }
+}
+
+function handleTimingEvent({ event, fold }: ApplyFoldEventInput): void {
+  if (event.event === 'timing') {
+    fold.recordTiming({ stages: event.stages });
+  }
+}
+
+function handleWroteEvent({ event, fold }: ApplyFoldEventInput): void {
+  if (event.event === 'wrote') {
+    fold.recordWrote({ path: event.path });
+  }
+}
+
+const EVENT_HANDLERS = {
+  answer: handleAnswerEvent,
+  clause: handleClauseEvent,
+  contract: handleContractEvent,
+  cost: handleCostEvent,
+  done: handleDoneEvent,
+  funnel: handleFunnelEvent,
+  patch: handlePatchEvent,
+  piece: handlePieceEvent,
+  progress: handleProgressEvent,
+  question: handleQuestionEvent,
+  receipt: handleReceiptEvent,
+  timing: handleTimingEvent,
+  wrote: handleWroteEvent,
+} as const satisfies Readonly<Record<Event['event'], EventHandler>>;
+
+/** Applies one streamed protocol event to disk and `fold`, forwarding progress events to `sink`. */
+export async function applyFoldEvent(input: ApplyFoldEventInput): Promise<void> {
+  await EVENT_HANDLERS[input.event.event](input);
 }

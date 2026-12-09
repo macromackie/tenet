@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+
+[workspace.lints.rust]
+unreachable_pub = "deny"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+field_scoped_visibility_modifiers = "deny"
+multiple_inherent_impl = "deny"
+partial_pub_fields = "deny"
+# Builders return Self, and the attribute on each one adds noise.
+must_use_candidate = "allow"
+module_name_repetitions = "allow"

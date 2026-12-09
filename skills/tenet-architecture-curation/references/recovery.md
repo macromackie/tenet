@@ -16,6 +16,12 @@ Give cleanup an explicit owner. Cancellation stops new work and requests termina
 must remain visible and retryable. Use durable coordination where this lifecycle needs it, and ordinary local state for
 short-lived operations that can simply fail and be rerun.
 
-Verify recovery by interrupting a real operation at the affected boundary, then inspect the resumed result and retained
-errors. Keep a durable regression test when the behavior is important and easy to break; temporary fault injection and
-manual evidence can provide additional confidence without becoming a second permanent harness.
+Inject clocks, random seeds, and external transport operations through explicit `boundary` interfaces rather than
+calling wall clocks or network clients inside a `machine`. Explicit boundary injection lets you drive the state
+machine through Antithesis-style deterministic simulation—named after the Antithesis deterministic simulation testing
+platform—replaying timeouts, retries, partial writes, and cancellations from reproducible seeds in milliseconds.
+
+Verify recovery with deterministic simulation over the `machine` and by interrupting a real operation at the affected
+`boundary`, then inspect the resumed result and retained errors. Keep a minimal regression test when the behavior is
+consequential and likely to regress; temporary fault injection and manual evidence can provide additional confidence
+without becoming a second permanent harness.

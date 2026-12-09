@@ -7,8 +7,9 @@ governs:
 
 # Module structure
 
-A module does one job and stays small enough to read. Code is not copied, names say what a module is for, and a fact
-that two modules share is declared once.
+A module does one job and stays small enough for a person or agent to read and compose cleanly. Factor code explicitly
+into small, hermetic units and converge on one right way per layer so a fact shared by two modules is declared once.
+Code is not copied, and names say what a module is for.
 
 ## A function is defined above the functions that call it, so a file reads from helpers to the public function.
 

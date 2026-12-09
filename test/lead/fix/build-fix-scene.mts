@@ -64,7 +64,12 @@ function buildScriptedKeeper({ verdicts }: BuildScriptedKeeperInput): Recorded<K
 
   async function check({ tree }: CheckInput): Promise<readonly Decision[]> {
     const [state, why] = verdicts[records.length] ?? ['holds', 'fine'];
-    const decisions: readonly Decision[] = [{ clause: CAP.id, findings: [], state, why }, { clause: FEE.id, findings: [], state: 'holds', why: 'fine' }];
+
+    const decisions: readonly Decision[] = [
+      { clause: CAP.id, findings: [], state, why },
+      { clause: FEE.id, findings: [], state: 'holds', why: 'fine' },
+      { clause: OTHER_CLAUSE.id, findings: [], state: 'holds', why: 'fine' },
+    ];
 
     records.push(tree.case?.edits ?? []);
 

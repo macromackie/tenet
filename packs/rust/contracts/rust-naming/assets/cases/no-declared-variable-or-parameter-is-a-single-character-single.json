@@ -1,0 +1,41 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "named-values",
+      "tree": "cases/no-declared-variable-or-parameter-is-a-single-character-single/named-values",
+      "why": "Variables, parameters and type parameters have full names, and `_` marks values that are never read."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "loop-variable",
+      "tree": "cases/no-declared-variable-or-parameter-is-a-single-character-single/loop-variable",
+      "why": "The loop variable is the single letter `i`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "closure-parameter",
+      "tree": "cases/no-declared-variable-or-parameter-is-a-single-character-single/closure-parameter",
+      "why": "The closure parameter is the single letter `x`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "type-parameter",
+      "tree": "cases/no-declared-variable-or-parameter-is-a-single-character-single/type-parameter",
+      "why": "Single-letter generic type parameters such as `T` are idiomatic in Rust and allowed."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "two-letters-and-wildcards",
+      "tree": "cases/no-declared-variable-or-parameter-is-a-single-character-single/two-letters-and-wildcards",
+      "why": "The same code with two-letter names, `_` wildcards in a closure and a pattern, and single letters only in a char literal, a string and a comment."
+    }
+  ],
+  "clause": "no-declared-variable-or-parameter-is-a-single-character-single",
+  "schema": "tenet.cases/1"
+}

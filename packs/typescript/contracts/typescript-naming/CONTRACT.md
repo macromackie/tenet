@@ -86,9 +86,46 @@ Check: `node {assets}/checks/measure-names.mjs {scope}`
 
 Pack.
 
-A verb says what the function does. The check ships the verb list, and event handlers start with `on` and hooks with
-`use`. A method whose body only returns a field of `this` is named for its field, and names the language calls, such as
-`valueOf` and `toJSON`, are left alone.
+A verb says what the function does. Event handlers start with `on`, hooks start with `use`, and predicate functions start
+with `are`, `can`, `did`, `does`, `had`, `has`, `have`, `is`, `must`, `needs`, `should`, `was`, `were`, or `will`. A
+method whose body only returns a field of `this` is named for its field, and language-defined names (`constructor`,
+`toJSON`, `toLocaleString`, `toString`, `valueOf`) are left alone.
+
+Allowed leading verbs: `abort`, `accept`, `acquire`, `add`, `adjust`, `admit`, `advance`, `aggregate`, `allocate`,
+`allow`, `answer`, `append`, `apply`, `approve`, `archive`, `arm`, `assert`, `assess`, `assign`, `attach`, `audit`,
+`authenticate`, `authorize`, `await`, `backfill`, `begin`, `bind`, `block`, `build`, `bump`, `cache`, `calculate`,
+`call`, `can`, `cancel`, `capture`, `change`, `check`, `choose`, `claim`, `clamp`, `classify`, `clean`, `clear`, `clip`,
+`clone`, `close`, `collect`, `combine`, `commit`, `compare`, `compile`, `complete`, `compose`, `compress`, `compute`,
+`configure`, `confirm`, `connect`, `consume`, `continue`, `convert`, `copy`, `count`, `create`, `debounce`, `decide`,
+`declare`, `decode`, `decrypt`, `deduplicate`, `defer`, `define`, `delete`, `deliver`, `deny`, `deploy`, `derive`,
+`describe`, `deserialize`, `destroy`, `detach`, `detect`, `diagnose`, `diff`, `disable`, `discard`, `discover`,
+`dismiss`, `dispatch`, `display`, `dispose`, `divide`, `download`, `drain`, `draw`, `drop`, `dump`, `edit`, `emit`,
+`enable`, `encode`, `encrypt`, `end`, `enforce`, `enqueue`, `enroll`, `ensure`, `enter`, `escape`, `estimate`,
+`evaluate`, `exchange`, `exclude`, `execute`, `exit`, `expand`, `expect`, `expire`, `explain`, `export`, `expose`,
+`extend`, `extract`, `fail`, `feed`, `fill`, `filter`, `finalize`, `find`, `finish`, `fix`, `flag`, `flatten`, `flush`,
+`focus`, `fold`, `follow`, `force`, `format`, `forward`, `freeze`, `generate`, `grade`, `grant`, `group`, `grow`,
+`guard`, `handle`, `has`, `hash`, `hide`, `highlight`, `hold`, `hydrate`, `identify`, `ignore`, `import`, `include`,
+`increment`, `index`, `infer`, `ingest`, `initialize`, `inject`, `insert`, `inspect`, `install`, `invalidate`, `invoke`,
+`is`, `issue`, `join`, `judge`, `keep`, `kill`, `label`, `launch`, `layout`, `lease`, `leave`, `limit`, `link`, `list`,
+`listen`, `localize`, `lock`, `log`, `look`, `main`, `maintain`, `make`, `map`, `mark`, `mask`, `match`, `measure`,
+`merge`, `migrate`, `mint`, `mock`, `mount`, `move`, `multiply`, `mutate`, `name`, `navigate`, `needs`, `normalize`,
+`notify`, `observe`, `obtain`, `on`, `open`, `order`, `override`, `pack`, `pad`, `page`, `paginate`, `parse`, `pass`,
+`patch`, `pause`, `peek`, `perform`, `persist`, `pick`, `pin`, `place`, `plan`, `play`, `poll`, `pop`, `populate`,
+`post`, `prefer`, `prepare`, `prepend`, `present`, `preserve`, `print`, `probe`, `process`, `produce`, `promote`,
+`prompt`, `protect`, `provide`, `provision`, `prune`, `publish`, `pull`, `push`, `put`, `qualify`, `query`, `queue`,
+`quote`, `raise`, `rank`, `read`, `reap`, `rebuild`, `receive`, `recheck`, `reconcile`, `record`, `recover`, `redact`,
+`redeem`, `redirect`, `reduce`, `refresh`, `refund`, `refuse`, `register`, `reject`, `release`, `reload`, `remember`,
+`remove`, `rename`, `render`, `renew`, `reopen`, `reorder`, `repair`, `repeat`, `replace`, `replay`, `reply`, `report`,
+`request`, `require`, `reschedule`, `reserve`, `reset`, `resize`, `resolve`, `respond`, `restart`, `restore`, `resume`,
+`retain`, `retry`, `return`, `reuse`, `reveal`, `review`, `revoke`, `rewrite`, `roll`, `rotate`, `round`, `route`,
+`run`, `sample`, `sanitize`, `save`, `scale`, `scan`, `schedule`, `score`, `scroll`, `seal`, `search`, `seed`, `select`,
+`send`, `serialize`, `serve`, `set`, `settle`, `share`, `sharpen`, `shift`, `ship`, `should`, `show`, `shuffle`, `sign`,
+`signal`, `simulate`, `skip`, `sleep`, `slice`, `sort`, `spawn`, `split`, `start`, `stop`, `store`, `stream`, `strip`,
+`submit`, `subscribe`, `subtract`, `sum`, `summarize`, `supply`, `suspend`, `swap`, `switch`, `sync`, `tag`, `take`,
+`tally`, `terminate`, `test`, `throttle`, `throw`, `to`, `toggle`, `touch`, `trace`, `track`, `transform`, `translate`,
+`trigger`, `trim`, `truncate`, `try`, `unlabel`, `unlock`, `unmount`, `unpack`, `unregister`, `unset`, `unsubscribe`,
+`unwrap`, `update`, `upgrade`, `upload`, `upsert`, `use`, `validate`, `vend`, `verify`, `view`, `visit`, `wait`, `wake`,
+`walk`, `warn`, `was`, `watch`, `wrap`, `write`, `yield`.
 
 Check: `node {assets}/checks/function-verbs.mjs {scope}`
 
@@ -100,13 +137,22 @@ An abbreviation saves a few letters and costs every reader a guess. Spell the wo
 name, and a shorthand binding such as `const { args } = call` keeps the name of the field it reads, so the field's own
 declaration is the one judged.
 
+Banned abbreviations: `arg` (`argument`), `args` (`arguments`), `arr` (`array`), `btn` (`button`), `buf` (`buffer`),
+`cb` (`callback`), `cfg` (`config`), `cnt` (`count`), `conf` (`config`), `ctx` (`context`), `cur` (`current`), `curr`
+(`current`), `dir` (`directory`), `dst` (`destination`), `el` (`element`), `elem` (`element`), `err` (`error`), `evt`
+(`event`), `fn` (`function`), `idx` (`index`), `impl` (`implementation`), `len` (`length`), `mgr` (`manager`), `msg`
+(`message`), `num` (`number`), `obj` (`object`), `param` (`parameter`), `params` (`parameters`), `prev` (`previous`),
+`ptr` (`pointer`), `req` (`request`), `res` (`response`), `resp` (`response`), `src` (`source`), `str` (`string`),
+`svc` (`service`), `tmp` (`temporary`), `val` (`value`).
+
 Check: `node {assets}/checks/abbreviations.mjs {scope}`
 
-## No declared variable, parameter or type parameter is a single character, and `_` is allowed only for an unread value.
+## No declared variable or parameter is a single character, idiomatic single-letter type parameters are allowed, and `_` is only for unread values.
 
 Pack.
 
-A one-letter name carries no meaning a reader can search for. `_` marks a value that is deliberately not read.
+A one-letter runtime name carries no meaning a reader can search for. Idiomatic single-letter generic type parameters
+(`T`, `K`, `V`, `E`, `U`, `R`, `A`, `B`, `S`, `P`) are allowed, and `_` marks a value that is deliberately not read.
 
 Check: `node {assets}/checks/short-names.mjs {scope}`
 

@@ -1,7 +1,7 @@
 /** The script-sharpening loop of one clause: examine candidate scripts and sharpen on feedback up to two more rounds. */
 import { Option } from 'effect';
-import { type Examined, runScriptExam, type ScriptExam } from '../../gate/index.mts';
-import type { CheckEntry, Event, ProposedCheck } from '../../protocol/index.mts';
+import { type Examined, hashCandidateChecks, runScriptExam, type ScriptExam } from '../../gate/index.mts';
+import { type CheckEntry, type Contract, type Event, type GateFeedback, type ProposedCheck, SHARED_LIB_PREFIX } from '../../protocol/index.mts';
 import { removeUnneededChecks } from './remove-unneeded-checks.mts';
 import { type Sharpened, requestChecks } from './request-checks.mts';
 import { runTraced } from '../trace/index.mts';
@@ -94,26 +94,52 @@ function isScriptFinal({ checks, examined, isListedFirst, round, shouldSharpen, 
 }
 
 /** Input of `readNeededPaths`. `checks` are the checks the next round examines. */
-type ReadNeededPathsInput = { readonly checks: readonly CheckEntry[]; readonly proposed: readonly ProposedCheck[] };
+type ReadNeededPathsInput = {
+  readonly checks: readonly CheckEntry[];
+  readonly contract: Contract;
+  readonly events: readonly Event[];
+  readonly proposed: readonly ProposedCheck[];
+  readonly root: string;
+};
+
+type ListWrittenLibPathsInput = Readonly<{
+  contract: Contract;
+  events: readonly Event[];
+}>;
+
+function listWrittenLibPaths({ contract, events }: ListWrittenLibPathsInput): readonly string[] {
+  const libPrefix = `${contract.dir}/assets/${SHARED_LIB_PREFIX}`;
+
+  return events.flatMap((event) => {
+    if (event.event !== 'wrote' || !event.path.startsWith(libPrefix)) {
+      return [];
+    }
+
+    return [event.path.slice(`${contract.dir}/assets/`.length)];
+  });
+}
 
 /**
- * The paths under `assets/` that the next round's checks need: the files the keeper named when it proposed each. A
- * check's `files` cannot say, because the gate fills it with every file under `assets/checks/`.
+ * The paths under `assets/` that the next round's checks need: every file declared or referenced by each surviving or
+ * newly proposed check (including sibling helpers discovered via `hashCandidateChecks`) plus any shared `checks/lib/`
+ * helpers so `removeUnneededChecks` never deletes helpers between rounds.
  */
-function readNeededPaths({ checks, proposed }: ReadNeededPathsInput): ReadonlySet<string> {
+async function readNeededPaths({ checks, contract, events, proposed, root }: ReadNeededPathsInput): Promise<ReadonlySet<string>> {
   const examinedRuns = checks.map((check) => JSON.stringify(check.run));
   const runs = new Set(examinedRuns);
 
-  function isExamined(check: ProposedCheck): boolean {
+  const kept = proposed.filter((check) => {
     const key = JSON.stringify(check.run);
 
     return runs.has(key);
-  }
+  });
 
-  const kept = proposed.filter((check) => isExamined(check));
-  const needed = kept.flatMap((check) => check.files);
+  const declared = kept.flatMap((check) => check.files);
+  const hashed = await hashCandidateChecks({ checks, contract, root });
+  const scoped = hashed.flatMap((check) => Object.keys(check.files));
+  const sharedLib = listWrittenLibPaths({ contract, events });
 
-  return new Set(needed);
+  return new Set([...declared, ...scoped, ...sharedLib]);
 }
 
 /** Input of `requestNextRound`. */
@@ -145,10 +171,38 @@ async function runNextRound({ events, examined, input, sharpened }: RunNextRound
   const { work } = input;
   const checks = deduplicateByRun({ items: [...examined.entry.checks, ...sharpened.checks] });
   const proposed = deduplicateByRun({ items: [...input.proposed, ...sharpened.proposed] });
-  const neededPaths = readNeededPaths({ checks, proposed });
+  const neededPaths = await readNeededPaths({ checks, contract: work.contract, events, proposed, root: work.ports.root });
   const kept = await removeUnneededChecks({ contract: work.contract, events, existingPaths: input.existingPaths, neededPaths, root: work.ports.root });
 
   return await runScriptRounds({ ...input, checks, events: kept, proposed, round: input.round + 1 });
+}
+
+type EnrichFeedbackInput = {
+  readonly diagnostics: Option.Option<Readonly<Record<string, string>>>;
+  readonly feedback: readonly GateFeedback[];
+};
+
+/** Attaches blind-preserving sanitized error classes to exam feedback entries that ended `unverified`. */
+function attachErrorDiagnostics({ diagnostics, feedback }: EnrichFeedbackInput): readonly GateFeedback[] {
+  if (Option.isNone(diagnostics)) {
+    return feedback;
+  }
+
+  const byCase = diagnostics.value;
+
+  return feedback.map((entry) => {
+    if (entry.why !== undefined || !entry.got.includes('unverified')) {
+      return entry;
+    }
+
+    const reason = byCase[entry.case];
+
+    if (reason === undefined) {
+      return entry;
+    }
+
+    return { ...entry, why: reason };
+  });
 }
 
 /** Ends script sharpening, or lets the keeper sharpen on its feedback and re-examines scripts. */
@@ -162,7 +216,10 @@ async function requestNextRound({ held, input, script }: RequestNextRoundInput):
   }
 
   async function requestMore(): Promise<Sharpened> {
-    return await requestChecks({ feedback: examined.feedback, work });
+    const diagnostics = Option.fromUndefinedOr(script.diagnostics);
+    const enrichedFeedback = attachErrorDiagnostics({ diagnostics, feedback: examined.feedback });
+
+    return await requestChecks({ feedback: enrichedFeedback, work });
   }
 
   const sharpened = await work.ports.capture({ run: requestMore });

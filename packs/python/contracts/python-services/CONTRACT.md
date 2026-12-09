@@ -7,8 +7,10 @@ governs:
 
 # Services
 
-A service is retried, run in parallel and interrupted. These clauses keep job states, writes and events correct when
-two requests or two workers touch the same record.
+A service is retried, run in parallel and interrupted. Model stateful workflows as explicit state machines that can be
+exercised with deterministic simulation, and capture critical transition invariants in formal specs (TLA+, Quint, or
+Lean) when races or recovery matter. These clauses keep job states, writes and events correct when two requests or two
+workers touch the same record.
 
 ## A job's state is read only from its status field, and each transition is a conditional update within the declared transitions.
 

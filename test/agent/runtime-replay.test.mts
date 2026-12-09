@@ -15,6 +15,21 @@ const SUBMIT_HOLDS = [{ calls: [{ arguments: { state: 'holds' }, tool: 'submit' 
 
 const HOLDS_IN_TWO = { costUsd: 0, submitted: { state: 'holds' }, turns: 2 } as const;
 
+type StrippedOutcome =
+  | { readonly costUsd: number; readonly failed: { readonly kind: string; readonly message: string } }
+  | { readonly costUsd: number; readonly submitted: unknown; readonly turns: number };
+
+/** Drops optional `usage` telemetry so replay assertions compare deterministic outcome fields. */
+function stripUsage(outcomes: readonly AgentOutcome[]): readonly StrippedOutcome[] {
+  return outcomes.map((outcome) => {
+    if ('failed' in outcome) {
+      return { costUsd: outcome.costUsd, failed: outcome.failed };
+    }
+
+    return { costUsd: outcome.costUsd, submitted: outcome.submitted, turns: outcome.turns };
+  });
+}
+
 type ReplayInput = Omit<RunReplayScenarioInput, 'folder' | 'stateDirectory'>;
 
 /** Replays in a fresh recording folder and a fresh state folder, and returns the scenario and the folder. */
@@ -37,6 +52,16 @@ function readFailure({ at, outcomes }: ReadFailureInput): { readonly kind: strin
   return outcome.failed;
 }
 
+function hasPositiveInputTokens(outcomes: Scenario['outcomes']): boolean {
+  const [first] = outcomes;
+
+  if (first === undefined || !('submitted' in first)) {
+    return false;
+  }
+
+  return (first.usage?.inputTokens ?? 0) > 0;
+}
+
 /** Clause: keepers/with-tenet-replay-set-to-a-folder-every-model-turn-comes-from-a. */
 async function checkReplayServesEveryTurn(): Promise<void> {
   const echo = makeEchoTool();
@@ -45,8 +70,12 @@ async function checkReplayServesEveryTurn(): Promise<void> {
   const cost = { model: 'test/model', role: 'keeper', usd: 0 };
 
   const reads = echo.reads.readEntries();
+  const stripped = stripUsage(scenario.outcomes);
 
-  assert.deepEqual([scenario.outcomes, reads, scenario.requests, scenario.costs], [[HOLDS_IN_TWO], ['{"path":"src/a.ts"}'], 2, [cost, cost]]);
+  const hasTokens = hasPositiveInputTokens(scenario.outcomes);
+
+  assert.deepEqual([stripped, reads, scenario.requests, scenario.costs], [[HOLDS_IN_TWO], ['{"path":"src/a.ts"}'], 2, [cost, cost]]);
+  assert.equal(hasTokens, true);
 }
 
 type AssertMissingNamesFileInput = { readonly scenario: Scenario & { readonly folder: string } };
@@ -91,7 +120,9 @@ async function checkForkLeavesBaseUnchanged(): Promise<void> {
   const unforked = await replayAfresh({ jobs: [{ fork: false, tools }, answer], recordings });
   const polluted = readFailure({ at: 1, outcomes: unforked.outcomes });
 
-  assert.deepEqual(forked.outcomes, [HOLDS_IN_TWO, { costUsd: 0, submitted: { state: 'holds' }, turns: 1 }]);
+  const stripped = stripUsage(forked.outcomes);
+
+  assert.deepEqual(stripped, [HOLDS_IN_TWO, { costUsd: 0, submitted: { state: 'holds' }, turns: 1 }]);
   assert.equal(polluted.kind, 'replay_missing');
 }
 
@@ -106,7 +137,9 @@ async function checkParallelJobsDoNotMix(): Promise<void> {
 
   const reads = [checkEcho.reads.readEntries(), answerEcho.reads.readEntries()];
 
-  assert.deepEqual(scenario.outcomes, [HOLDS_IN_TWO, { costUsd: 0, submitted: { state: 'violated' }, turns: 2 }]);
+  const stripped = stripUsage(scenario.outcomes);
+
+  assert.deepEqual(stripped, [HOLDS_IN_TWO, { costUsd: 0, submitted: { state: 'violated' }, turns: 2 }]);
   assert.deepEqual(reads, [['{"path":"src/a.ts"}'], ['{"path":"src/b.ts"}']]);
 }
 
@@ -117,7 +150,9 @@ async function assertRecoversAfter({ first }: AssertRecoversAfterInput): Promise
   const turns = [first, ...SUBMIT_HOLDS];
   const scenario = await replayAfresh({ jobs: [{}], recordings: [{ job: 'check', turns }] });
 
-  assert.deepEqual(scenario.outcomes, [HOLDS_IN_TWO]);
+  const stripped = stripUsage(scenario.outcomes);
+
+  assert.deepEqual(stripped, [HOLDS_IN_TWO]);
 }
 
 /** Clause: keepers/a-keeper-does-four-jobs-check-answer-sharpen-and-maintain-and (a schema failure goes back). */
@@ -146,8 +181,9 @@ async function checkSubmitToolCanReject(): Promise<void> {
   const scenario = await replayAfresh({ jobs: [{ submit }], recordings: [{ job: 'check', turns }] });
 
   const submitted = seen.readEntries();
+  const stripped = stripUsage(scenario.outcomes);
 
-  assert.deepEqual([scenario.outcomes, submitted], [[HOLDS_IN_TWO], ['{"state":"violated"}', '{"state":"holds"}']]);
+  assert.deepEqual([stripped, submitted], [[HOLDS_IN_TWO], ['{"state":"violated"}', '{"state":"holds"}']]);
 }
 
 /** Clause: keepers/a-keeper-does-four-jobs-check-answer-sharpen-and-maintain-and (a text turn is nudged). */
@@ -165,25 +201,47 @@ async function checkTextOnlyJobFails(): Promise<void> {
   assert.equal(scenario.requests, 3);
 }
 
-/** Clause: keepers/a-killed-run-resumes-without-paying-twice-for-a-finished-model (and the pruning rule). */
-async function checkSameRunResumesAndNewRunPrunes(): Promise<void> {
+async function runResumeSequence(): Promise<Readonly<{ again: Scenario; hasRunB: boolean; next: Scenario }>> {
   const stateDirectory = await makeTempFolder();
-  const recordings = [{ job: 'check', turns: SUBMIT_HOLDS }];
   const folder = await makeTempFolder();
 
-  await runReplayScenario({ folder, jobs: [{}], recordings, run: 'run-a', stateDirectory });
+  await runReplayScenario({ folder, jobs: [{}], recordings: [{ job: 'check', turns: SUBMIT_HOLDS }], run: 'run-a', stateDirectory });
 
   const again = await runReplayScenario({ folder, jobs: [{}], recordings: [], run: 'run-a', stateDirectory });
   const next = await runReplayScenario({ folder, jobs: [{}], recordings: [], run: 'run-b', stateDirectory });
   const markerFile = join(stateDirectory, 'keepers/refunds/run.json');
   const marker = await readFile(markerFile, 'utf-8');
 
-  const seen = [again.outcomes, again.requests, next.requests, marker.includes('run-b')];
-
-  assert.deepEqual(seen, [[{ costUsd: 0, submitted: { state: 'holds' }, turns: 1 }], 0, 1, true]);
+  return { again, hasRunB: marker.includes('run-b'), next };
 }
 
-void describe('agent runtime on recordings', () => {
+/** Clause: keepers/a-killed-run-resumes-without-paying-twice-for-a-finished-model (and the pruning rule). */
+async function checkSameRunResumesAndNewRunPrunes(): Promise<void> {
+  const { again, hasRunB, next } = await runResumeSequence();
+  const stripped = stripUsage(again.outcomes);
+  const expected = [[{ costUsd: 0, submitted: { state: 'holds' }, turns: 1 }], 0, 1, true];
+
+  assert.deepEqual([stripped, again.requests, next.requests, hasRunB], expected);
+}
+
+/** Per-job `maxRequests` stops a spinning job once it exceeds its cap. */
+async function checkPerJobMaxRequestsCap(): Promise<void> {
+  const echo = makeEchoTool();
+
+  const turns = [
+    { calls: [{ arguments: { path: 'src/a.ts' }, tool: 'read' }] },
+    { calls: [{ arguments: { path: 'src/b.ts' }, tool: 'read' }] },
+    { calls: [{ arguments: { state: 'holds' }, tool: 'submit' }] },
+  ];
+
+  const scenario = await replayAfresh({ jobs: [{ maxRequests: 2, tools: [echo.tool] }], recordings: [{ job: 'check', turns }] });
+  const failure = readFailure({ at: 0, outcomes: scenario.outcomes });
+
+  assert.equal(failure.kind, 'no_submission');
+  assert.match(failure.message, /2 model requests/v);
+}
+
+function registerReplaySuite(): void {
   void it('serves every turn from the recording and makes no network request', async () => await checkReplayServesEveryTurn());
   void it('fails a job whose recording is missing with a message that names the file', async () => await checkMissingRecordingNamesFile());
   void it('fails a job whose recording lacks a turn and names the file', async () => await checkMissingTurnNamesFile());
@@ -194,4 +252,9 @@ void describe('agent runtime on recordings', () => {
   void it('tells a turn that answers in text to submit', async () => await checkTextTurnIsNudged());
   void it('fails a job that only answers in text with no_submission', async () => await checkTextOnlyJobFails());
   void it('pays nothing for a finished job in the same run, and a new run starts afresh', async () => await checkSameRunResumesAndNewRunPrunes());
+}
+
+void describe('agent runtime on recordings', () => {
+  registerReplaySuite();
+  void it('stops a job when it exceeds its per-job maxRequests cap', async () => await checkPerJobMaxRequestsCap());
 });

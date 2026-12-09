@@ -11,6 +11,7 @@ type RunSortInput = {
   readonly contracts?: readonly Contract[];
   readonly exempt?: readonly Exemption[];
   readonly files: readonly (readonly [string, string])[];
+  readonly includeMixed?: boolean;
   readonly paths?: readonly string[];
   readonly plan: Plan;
 };
@@ -27,9 +28,9 @@ type SortRun = {
 const JOB_COST = 0.01;
 
 /** Writes the project, then surveys every file of it. */
-export async function runSort({ contracts = [], exempt = [], files, paths = [], plan }: RunSortInput): Promise<SortRun> {
+export async function runSort({ contracts = [], exempt = [], files, includeMixed = false, paths = [], plan }: RunSortInput): Promise<SortRun> {
   const { model, ports, projectFiles, record, root } = await prepareRun({ costUsd: JOB_COST, files, plan });
-  const sorted = await sortPieces({ ...ports, contracts, exempt, files: projectFiles, paths, root });
+  const sorted = await sortPieces({ ...ports, contracts, exempt, files: projectFiles, includeMixed, paths, root });
 
   return { model, record, root, sorted };
 }

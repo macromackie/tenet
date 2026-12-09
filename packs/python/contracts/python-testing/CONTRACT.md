@@ -7,9 +7,13 @@ governs:
 
 # Testing
 
-A test is worth what its failure tells you. These clauses keep tests deterministic and their assertions plain, and
-keep production code from knowing it is under test. Test files are `test_*.py`, `*_test.py` and `conftest.py`, and
-every file under a `test` or `tests` folder.
+A test is worth what its failure tells you. Climb the verification ladder in order: prefer types and static checks
+first, property-based tests on pure functions next, deterministic simulation on state machines, and thin tests against
+fake boundaries. Avoid bloated, brittle example suites and slow boot-the-app end-to-end or Playwright harnesses. When
+reshaping code, use temporary refactoring locks (`lock -> refactor -> verify -> remove`) and delete them once the
+migration is verified. These clauses keep tests deterministic and their assertions plain, and keep production code from
+knowing it is under test. Test files are `test_*.py`, `*_test.py` and `conftest.py`, and every file under a `test` or
+`tests` folder.
 
 ## A skipped or expected-to-fail test names its reason.
 
@@ -78,13 +82,6 @@ Numbered tests imply an order that pytest does not keep, and the numbers say not
 behavior.
 
 Check: `node {assets}/checks/sequence-names.mjs {scope}`
-
-## An end-to-end scenario has its own function named for the one guarantee it protects, and the main function only starts, runs and stops.
-
-Pack.
-
-A scenario that checks several guarantees fails with one name for many causes. A main function that only orchestrates
-keeps each check readable alone.
 
 ## A test helper or fixture used by two test files is declared once in the package's test support folder and imported, never copied.
 

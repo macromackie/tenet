@@ -15,6 +15,7 @@ export type JobWorkInput = { readonly ports: Ports };
 /** Input of `openJob`. `runWork` resolves with the error the job ends with, or none. */
 type OpenJobInput = {
   readonly emit: Emit;
+  readonly flushEvents?: () => Promise<void>;
   readonly request: Request;
   readonly runWork: (input: JobWorkInput) => Promise<Option.Option<JobError>>;
   readonly signal: AbortSignal;
@@ -130,14 +131,14 @@ function readHardLimit({ request }: ReadHardLimitInput): Option.Option<number> {
   return createTimeBudget({ timeLimitSeconds }).readHardLimitMs();
 }
 
-type RunTrackedJobInput = Pick<OpenJobInput, 'emit' | 'request' | 'runWork' | 'signal'> & Readonly<{ view: ViewKind }>;
+type RunTrackedJobInput = Pick<OpenJobInput, 'emit' | 'flushEvents' | 'request' | 'runWork' | 'signal'> & Readonly<{ view: ViewKind }>;
 
-async function runTrackedJob({ emit, request, runWork, signal, view }: RunTrackedJobInput): Promise<JobEnding> {
+async function runTrackedJob({ emit, flushEvents, request, runWork, signal, view }: RunTrackedJobInput): Promise<JobEnding> {
   const trace = createTraceCollector();
   const hardController = new AbortController();
   const jobSignal = AbortSignal.any([signal, hardController.signal]);
   const hardLimitMs = readHardLimit({ request });
-  const opened = await openPorts({ emit, request, signal: jobSignal, view });
+  const opened = await openPorts({ emit, ...(flushEvents !== undefined && { flushEvents }), request, signal: jobSignal, view });
   const error = await runUntilAbort({ emit, hardController, hardLimitMs, opened, runWork, signal, trace });
   const spent = opened.readSpend();
 
@@ -149,12 +150,12 @@ async function runTrackedJob({ emit, request, runWork, signal, view }: RunTracke
  * `sandbox_unavailable` before any model request. Then opens the ports, runs the work until it ends or the job is
  * cancelled, and closes the ports in either case.
  */
-export async function openJob({ emit, request, runWork, signal }: OpenJobInput): Promise<JobEnding> {
+export async function openJob({ emit, flushEvents, request, runWork, signal }: OpenJobInput): Promise<JobEnding> {
   const preflight = await settle({ run: assertSandboxAvailable });
 
   if (Result.isFailure(preflight)) {
     return { costUsd: 0, error: { code: 'sandbox_unavailable', message: preflight.failure.message }, requests: 0 };
   }
 
-  return await runTrackedJob({ emit, request, runWork, signal, view: preflight.success.view });
+  return await runTrackedJob({ emit, ...(flushEvents !== undefined && { flushEvents }), request, runWork, signal, view: preflight.success.view });
 }

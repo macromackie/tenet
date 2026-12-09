@@ -60,11 +60,12 @@ Abbreviations save a few letters and cost every reader a guess. Write the word.
 
 Check: `node {assets}/checks/abbreviations.mjs {scope}`
 
-## No declared variable, parameter or type parameter is a single character, and `_` is allowed only for an unread value.
+## No declared variable or parameter is a single character, single-letter generic type parameters are allowed, and `_` is only for unread values.
 
 Pack.
 
-A single letter says nothing about the value it holds. `_` marks a value that is never read.
+A single letter says nothing about the runtime value it holds. Single-letter generic type parameters such as `T`, `K`,
+`V` and `E` are idiomatic in Rust, and `_` marks a value that is never read.
 
 Check: `node {assets}/checks/single-letters.mjs {scope}`
 

@@ -3,8 +3,8 @@ import { Option, Result } from 'effect';
 import { createLimiter, createReadTool, type Limiter } from '../../agent/index.mts';
 import { buildLayers, createViewTracker, readContractPath, settle } from '../../cases/index.mts';
 import { ExaminerRefused, judgeCandidate, writeCases } from '../../examiner/index.mts';
-import { createKeepers, type OpenedTree, type OpenTree, type OpenTreeInput } from '../../keeper/index.mts';
-import type { AgentFailure, CasesFile, Contract, Emit, Request, RunAgent, RunIsolated, SecondReading } from '../../protocol/index.mts';
+import { createKeeperRegistry, type OpenedTree, type OpenTree, type OpenTreeInput } from '../../keeper/index.mts';
+import type { AgentFailure, CasesFile, Emit, Request, RunAgent, RunIsolated, SecondReading } from '../../protocol/index.mts';
 import { buildInspectCase } from './build-inspect-case.mts';
 import type { AppointInput, Examiner, JudgeInput, Models, ReadSecondInput, Spend, WriteClauseCasesInput } from './types.mts';
 
@@ -121,6 +121,8 @@ export function buildModels({ emit, readSpend, request, runAgent, runIsolated }:
   const openTree = buildOpenTree({ stateDirectory });
   const examiner = buildExaminer({ limiter, request, runAgent });
 
+  const registry = createKeeperRegistry({ emit, limiter, model: settings.models.keeper, openTree, root, runAgent, runIsolated, stateDirectory });
+
   function isSpent(): boolean {
     return readSpend().costUsd >= settings.budget_usd;
   }
@@ -134,12 +136,10 @@ export function buildModels({ emit, readSpend, request, runAgent, runIsolated }:
   }
 
   function assignKeepers(input: AppointInput): Models {
-    const keepers = createKeepers({ contracts: input.contracts, emit, limiter, model: settings.models.keeper, openTree, root, runAgent, runIsolated, stateDirectory });
+    const keepers = registry.sync({ contracts: input.contracts });
 
     return { assignKeepers, budget: { isSpent, readLeftUsd, readSpentUsd }, examiner, keepers, runAgent };
   }
 
-  const contracts: readonly Contract[] = request.contracts;
-
-  return assignKeepers({ contracts });
+  return assignKeepers({ contracts: request.contracts });
 }

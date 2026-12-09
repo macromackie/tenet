@@ -1,7 +1,7 @@
 /** The packages under a scope, which package owns a file, and how a specifier names a package or a file. */
 import { builtinModules } from 'node:module';
 import path from 'node:path';
-import { listFiles } from './lib/index.mjs';
+import { listFiles, noteSkipped } from './lib/index.mjs';
 import { readJson } from './read-json.mjs';
 
 const TS_EXTENSION = /\.(?:ts|tsx|mts|cts)$/u;
@@ -25,8 +25,19 @@ const INDEXES = ['index.ts', 'index.tsx', 'index.mts', 'index.cts'];
  */
 export async function listPackages({ scope }) {
   const files = await listFiles({ match: /^package\.json$/u, scope });
+  const packages = [];
 
-  return Promise.all(files.map(async (file) => ({ dir: path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file), json: await readJson({ file, scope }) })));
+  for (const file of files) {
+    try {
+      const json = await readJson({ file, scope });
+
+      packages.push({ dir: path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file), json });
+    } catch (error) {
+      noteSkipped({ file, reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  return packages;
 }
 
 /**
@@ -36,15 +47,20 @@ export async function listPackages({ scope }) {
  */
 export async function listAliases({ scope }) {
   const files = await listFiles({ match: /^tsconfig(?:\..+)?\.json$/u, scope });
+  const aliases = [];
 
-  return Promise.all(
-    files.map(async (file) => {
+  for (const file of files) {
+    try {
       const options = /** @type {{ baseUrl?: string, paths?: Record<string, string[]> }} */ (/** @type {{ compilerOptions?: object }} */ (await readJson({ file, scope })).compilerOptions ?? {});
       const dir = path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file);
 
-      return { base: path.posix.join(dir, options.baseUrl ?? '.'), dir, paths: options.paths ?? {} };
-    }),
-  );
+      aliases.push({ base: path.posix.join(dir, options.baseUrl ?? '.'), dir, paths: options.paths ?? {} });
+    } catch (error) {
+      noteSkipped({ file, reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  return aliases;
 }
 
 /**

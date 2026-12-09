@@ -4,7 +4,7 @@ import { hashBytes } from '../../../cases/index.mts';
 import { splitReportedFailures } from '../../../lead/index.mts';
 import { type Contract, type Event, isPackOwned } from '../../../protocol/index.mts';
 import { runContractExam } from '../../exam/index.mts';
-import { type Budget, openExamQueue, type Ports } from '../../ports/index.mts';
+import { type Budget, type MeasureScope, openExamQueue, type Ports } from '../../ports/index.mts';
 import { keepExamEvents } from './keep-exam-events.mts';
 import type { LoopContext } from './loop-context.mts';
 
@@ -28,10 +28,21 @@ type WriteLoopChecksInput = { readonly context: LoopContext; readonly contract: 
 type ListWeakClausesInput = { readonly contract: Contract };
 
 /** Input of `buildPieceBudget`. */
-type BuildPieceBudgetInput = { readonly budget: Budget; readonly isWrapUp: () => boolean };
+type BuildPieceBudgetInput = {
+  readonly budget: Budget;
+  readonly isWrapUp: () => boolean;
+  readonly readPieceSpentUsd: () => number;
+};
+
+/** Input of `buildUnboundedPieceBudget`. */
+type BuildUnboundedPieceBudgetInput = Pick<BuildPieceBudgetInput, 'budget' | 'isWrapUp'>;
 
 /** Input of `buildExamPorts`. */
-type BuildExamPortsInput = { readonly context: LoopContext; readonly hasMorePieces: boolean };
+type BuildExamPortsInput = {
+  readonly context: LoopContext;
+  readonly hasMorePieces: boolean;
+  readonly readPieceSpentUsd: () => number;
+};
 
 /**
  * Selects up to `MAX_IMPROVE_CLAUSES_PER_ROUND` weak clauses to sharpen and examine in this round, prioritizing
@@ -54,7 +65,7 @@ function listWeakClauses({ contract }: ListWeakClausesInput): readonly string[] 
   return batch.map((clause) => clause.id);
 }
 
-function buildUnboundedPieceBudget({ budget, isWrapUp }: BuildPieceBudgetInput): Option.Option<Budget> {
+function buildUnboundedPieceBudget({ budget, isWrapUp }: BuildUnboundedPieceBudgetInput): Option.Option<Budget> {
   function isSpent(): boolean {
     return budget.isSpent() || isWrapUp();
   }
@@ -74,8 +85,8 @@ function buildUnboundedPieceBudget({ budget, isWrapUp }: BuildPieceBudgetInput):
   return Option.some({ isSpent, readLeftUsd, readSpentUsd });
 }
 
-/** A view of a finite run budget that stops one piece's exam queue at its fair share or on wrap-up, without exhausting the run. */
-function buildPieceBudget({ budget, isWrapUp }: BuildPieceBudgetInput): Option.Option<Budget> {
+/** A view of a finite run budget that tracks this piece's own metered spend so parallel pieces never steal each other's share. */
+function buildPieceBudget({ budget, isWrapUp, readPieceSpentUsd }: BuildPieceBudgetInput): Option.Option<Budget> {
   const leftUsd = budget.readLeftUsd();
 
   if (!Number.isFinite(leftUsd)) {
@@ -84,12 +95,11 @@ function buildPieceBudget({ budget, isWrapUp }: BuildPieceBudgetInput): Option.O
 
   const shareUsd = Math.max(MIN_PIECE_EXAM_USD, leftUsd * PIECE_EXAM_SHARE);
   const capUsd = Math.min(leftUsd, shareUsd);
-  const startSpentUsd = budget.readSpentUsd();
 
   function readSpentUsd(): number {
-    const spent = budget.readSpentUsd() - startSpentUsd;
+    const pieceSpent = readPieceSpentUsd();
 
-    return Math.max(0, spent);
+    return Math.max(0, pieceSpent);
   }
 
   function readLeftUsd(): number {
@@ -115,7 +125,7 @@ function buildPieceBudget({ budget, isWrapUp }: BuildPieceBudgetInput): Option.O
  * Caps this piece's exam queue when other pieces remain or a time limit is active, so one large piece cannot
  * spend every dollar or minute on sharpening and starve its own find/fix steps or later pieces.
  */
-function buildExamPorts({ context, hasMorePieces }: BuildExamPortsInput): Ports {
+function buildExamPorts({ context, hasMorePieces, readPieceSpentUsd }: BuildExamPortsInput): Ports {
   const ports = context.state.readPorts(context.ports);
   const shouldCap = hasMorePieces || ports.settings.time_limit_seconds !== undefined;
 
@@ -124,7 +134,7 @@ function buildExamPorts({ context, hasMorePieces }: BuildExamPortsInput): Ports 
   }
 
   const isWrapUp = ports.isWrapUp ?? (() => false);
-  const pieceBudget = buildPieceBudget({ budget: ports.models.value.budget, isWrapUp });
+  const pieceBudget = buildPieceBudget({ budget: ports.models.value.budget, isWrapUp, readPieceSpentUsd });
   const reserveExams = openExamQueue({ budget: pieceBudget, signal: ports.signal });
 
   return { ...ports, reserveExams };
@@ -146,8 +156,13 @@ export async function writeLoopChecks({ context, contract, hasMorePieces }: Writ
     return Result.succeed(current);
   }
 
-  const ports = buildExamPorts({ context, hasMorePieces });
-  const events: readonly Event[] = await runContractExam({ contract: current, feedback: [], ids, listedFirst: [], ports, shouldSharpen: true });
+  async function runScopedExam(scope: MeasureScope): Promise<readonly Event[]> {
+    const ports = buildExamPorts({ context, hasMorePieces, readPieceSpentUsd: scope.readSpentUsd });
+
+    return await runContractExam({ contract: current, feedback: [], ids, listedFirst: [], ports, shouldSharpen: true });
+  }
+
+  const { value: events } = await context.ports.meter.measure({ run: runScopedExam });
   const split = splitReportedFailures({ contract: current, events });
 
   context.state.keepReported({ candidates: split.candidates });

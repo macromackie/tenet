@@ -3,6 +3,9 @@ import { isEntryPoint, readImportedNames, readStatements } from './module-statem
 import { CONFIG_FILE } from './import-specifiers.mjs';
 import { runCheck } from './lib/index.mjs';
 
+/** Files that a framework loads by their default export: Next.js app routes and Storybook stories. */
+const DEFAULT_LOADED = /(?:^|\/)app\/(?:.+\/)?(?:default|error|global-error|layout|loading|not-found|page|route|template)\.[cm]?[jt]sx?$|\.stories\.[jt]sx?$/u;
+
 /**
  * The re-exports in one source that is not an entry point.
  * @param {{ source: import('./lib/read-source.mjs').Source }} input
@@ -30,4 +33,4 @@ function inspect({ source }) {
   return violations;
 }
 
-await runCheck({ inspect, skip: (file) => CONFIG_FILE.test(file) });
+await runCheck({ inspect, skip: (file) => CONFIG_FILE.test(file) || DEFAULT_LOADED.test(file) });

@@ -1,6 +1,6 @@
 # Tenet
 
-Tenet keeps rules about your code true. A rule is one sentence called a clause. A folder of clauses for one piece of code is a contract. Each contract has a keeper, a small model agent that checks the contract, explains it, answers questions about it and keeps it up to date.
+Tenet turns architecture and domain rules into executable contracts for low-entropy codebases. A rule is one sentence called a clause, and a folder of clauses for one piece of code is a contract. Committed `.contracts/` folders establish one canonical shape that any engineer or agent can read with zero CLI installed. When you run Tenet, each contract's keeper checks clauses down a [verification ladder](docs/philosophy.md#the-verification-ladder)—settling as many as possible with deterministic scripts before falling back to blind-examined reading.
 
 ## Install
 
@@ -52,11 +52,18 @@ cd packs/typescript
 bun test tests/*.test.mjs
 ```
 
-[skills/](skills) holds agent skills for working with Tenet. Copy a skill's folder into your repository's `.agents/skills/`. Each folder carries the MIT license as `LICENSE.txt`.
+[skills/](skills) holds five agent skills for working with Tenet. Copy any skill folder into your repository's `.agents/skills/`. Each folder carries the MIT license as `LICENSE.txt`.
+
+- [tenet](skills/tenet/SKILL.md): check code against `.contracts/`, fix violations, ask keepers, and answer questions.
+- [tenet-contract-curation](skills/tenet-contract-curation/SKILL.md): author, split, and scope clauses in `.contracts/<name>/CONTRACT.md`.
+- [tenet-code-curation](skills/tenet-code-curation/SKILL.md): refactor modules for canonical convergence, clear ownership, and explicit factoring.
+- [tenet-architecture-curation](skills/tenet-architecture-curation/SKILL.md): design boundaries, data flow, recovery, and observability across the four piece kinds.
+- [tenet-test-curation](skills/tenet-test-curation/SKILL.md): climb the verification ladder, keep suites minimal, and remove temporary refactoring locks.
 
 ## Documentation
 
 - [Start](docs/README.md): install, scan and run a first check.
+- [Philosophy](docs/philosophy.md): the verification ladder, canonical convergence, explicit factoring, and minimal test suites.
 - [Contracts](docs/contracts.md): the folder, file and clause format, and who may change each part.
 - [Keepers](docs/keepers.md): what a keeper does, the gate, and each unverified reason.
 - [Commands](docs/commands.md): the seven verbs, flags, exit codes and environment variables.
@@ -77,7 +84,7 @@ bun test ./test --timeout 30000
 bun run build
 ```
 
-`bun run build` regenerates the embedded packs from `packs/` and compiles `bin/tenet` with `--bytecode --format=esm --no-compile-autoload-dotenv --no-compile-autoload-bunfig`.
+`bun run build` regenerates the embedded packs from `packs/` and compiles `bin/tenet` with `--bytecode --format=esm --no-compile-autoload-dotenv --no-compile-autoload-bunfig`. If you use `mise`, run `mise run check` to run typecheck, lint, sharded tests, and pack self-tests.
 
 ## Package boundaries
 

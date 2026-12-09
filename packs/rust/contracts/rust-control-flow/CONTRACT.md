@@ -41,12 +41,3 @@ A negated condition with an `else` makes the reader flip both branches in their 
 is left alone, since swapping it would reorder the chain. A trailing `continue` does nothing.
 
 Check: `node {assets}/checks/branch-shape.mjs {scope}`
-
-## The fields of a struct and the variants of an enum are declared in ascending code point order.
-
-Pack.
-
-A fixed order makes a field easy to find and a merge easy to resolve, and it ends arguments about where a new field
-goes.
-
-Check: `node {assets}/checks/sorted-members.mjs {scope}`

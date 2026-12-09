@@ -23,8 +23,11 @@ import type { Budget, ReserveExams } from './exam-queue/index.mts';
 /** A value and the model cost spent while it was computed. */
 export type Measured<Value> = { readonly costUsd: number; readonly value: Value };
 
+/** Live reader for the model cost spent inside the current `Meter.measure` scope. */
+export type MeasureScope = { readonly readSpentUsd: () => number };
+
 /** Input of `Meter.measure`. */
-export type MeasureInput<Value> = { readonly run: () => Promise<Value> };
+export type MeasureInput<Value> = { readonly run: (scope: MeasureScope) => Promise<Value> };
 
 /** Counts the model cost spent inside one piece of work, even while other work runs at the same time. */
 export type Meter = { readonly measure: <Value>(input: MeasureInput<Value>) => Promise<Measured<Value>> };
@@ -100,6 +103,8 @@ export type Ports = {
   readonly capture: Capture;
   /** Sends one event to the CLI. */
   readonly emit: Emit;
+  /** Waits until all events emitted so far have been applied to disk by the engine event queue. */
+  readonly flushEvents?: () => Promise<void>;
   /** True once a `--time-limit` job enters its wrap-up window and should finish in-flight work instead of starting new work. */
   readonly isWrapUp?: () => boolean;
   /** The lead's tools. */

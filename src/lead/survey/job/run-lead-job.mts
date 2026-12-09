@@ -19,11 +19,12 @@ type SubmitToolInput<Value> = {
 type RunLeadJobInput<Value> = SubmitToolInput<Value> & {
   readonly instructions: string;
   readonly job: string;
+  readonly maxRequests?: number;
   readonly message: string;
   readonly ports: LeadPorts;
 };
 
-type BuildAgentInputInput = Pick<RunLeadJobInput<unknown>, 'instructions' | 'job' | 'message' | 'ports'> & {
+type BuildAgentInputInput = Pick<RunLeadJobInput<unknown>, 'instructions' | 'job' | 'maxRequests' | 'message' | 'ports'> & {
   readonly submit: Tool;
 };
 
@@ -70,12 +71,13 @@ class SubmitTool<Value> {
   }
 }
 
-function buildAgentInput({ instructions, job, message, ports, submit }: BuildAgentInputInput): AgentInput {
+function buildAgentInput({ instructions, job, maxRequests, message, ports, submit }: BuildAgentInputInput): AgentInput {
   return {
     conversation: LEAD_CONVERSATION,
     fork: true,
     instructions,
     job,
+    ...(maxRequests !== undefined && { maxRequests }),
     message,
     model: ports.model,
     role: 'lead',

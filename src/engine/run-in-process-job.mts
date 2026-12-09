@@ -30,7 +30,14 @@ type StripControlInput = Readonly<{ text: string }>;
 type BuildDoneInput = Readonly<{ finished: Option.Option<SettledHandler> }>;
 type BuildFailedDoneInput = Readonly<{ error: JobError; result: Option.Option<JobResult> }>;
 type BuildSettledInput = Readonly<{ settled: SettledHandler }>;
-type DispatchHandlerInput = Readonly<{ emit: Emit; request: AnyRequest; signal: AbortSignal }>;
+
+type DispatchHandlerInput = Readonly<{
+  emit: Emit;
+  flushEvents?: () => Promise<void>;
+  request: AnyRequest;
+  signal: AbortSignal;
+}>;
+
 type SetEnvValueInput = Readonly<{ key: ScopedEnvKey; value: Option.Option<string> }>;
 type WaitForAbortInput = Readonly<{ signal: AbortSignal }>;
 type ApplyScopedEnvInput = Readonly<{ allowModel: boolean; environment: EngineEnvironment }>;
@@ -98,28 +105,30 @@ async function runWithScopedEnv<Output>({ allowModel, environment, run }: WithSc
   }
 }
 
-async function dispatchHandler({ emit, request, signal }: DispatchHandlerInput): Promise<JobResult> {
+async function dispatchHandler({ emit, flushEvents, request, signal }: DispatchHandlerInput): Promise<JobResult> {
+  const common = { emit, ...(flushEvents !== undefined && { flushEvents }), signal };
+
   switch (request.job) {
     case 'ask': {
-      return await handlers.ask({ emit, request, signal });
+      return await handlers.ask({ ...common, request });
     }
     case 'check': {
-      return await handlers.check({ emit, request, signal });
+      return await handlers.check({ ...common, request });
     }
     case 'examine': {
-      return await handlers.examine({ emit, request, signal });
+      return await handlers.examine({ ...common, request });
     }
     case 'fix': {
-      return await handlers.fix({ emit, request, signal });
+      return await handlers.fix({ ...common, request });
     }
     case 'improve': {
-      return await handlers.improve({ emit, request, signal });
+      return await handlers.improve({ ...common, request });
     }
     case 'require': {
-      return await handlers.require({ emit, request, signal });
+      return await handlers.require({ ...common, request });
     }
     case 'scan': {
-      return await handlers.scan({ emit, request, signal });
+      return await handlers.scan({ ...common, request });
     }
   }
 }
@@ -211,13 +220,14 @@ export async function runInProcessJob({
   allowModel,
   emit,
   environment,
+  flushEvents,
   request,
   signal,
 }: RunJobRunnerInput): Promise<void> {
-  const finishedFlags: boolean[] = [false];
+  const finishedFlags = new Set<string>();
 
   function emitNonDone(event: Event): void {
-    if (finishedFlags[0] === true || event.event === 'done') {
+    if (finishedFlags.size > 0 || event.event === 'done') {
       return;
     }
 
@@ -225,7 +235,7 @@ export async function runInProcessJob({
   }
 
   async function runDispatch(): Promise<JobResult> {
-    return await dispatchHandler({ emit: emitNonDone, request, signal });
+    return await dispatchHandler({ emit: emitNonDone, ...(flushEvents !== undefined && { flushEvents }), request, signal });
   }
 
   async function executeHandler(): Promise<JobResult> {
@@ -234,7 +244,7 @@ export async function runInProcessJob({
 
   const finished = await runWithCancelGrace({ run: executeHandler, signal });
 
-  finishedFlags.splice(0, 1, true);
+  finishedFlags.add('done');
 
   const done = buildDoneEvent({ finished });
 

@@ -4,7 +4,35 @@ import { type FixContext, type FixReport, type FixTarget, fixTargets, type ReadK
 import type { Contract, Keeper } from '../../protocol/index.mts';
 import { runSuite } from '../../runner/index.mts';
 import type { Models, Ports } from '../ports/index.mts';
-import { runTraced } from '../trace/index.mts';
+import { runTraced, type TraceAttributes } from '../trace/index.mts';
+
+/** Maximum characters kept for one compact `drop_reasons` span attribute. */
+const MAX_DROP_REASONS_CHARS = 500;
+
+/** Length of the trailing ellipsis when truncating `drop_reasons`. */
+const ELLIPSIS_CHARS = 3;
+
+/** Formats dropped fixes into a compact single-line summary for the `fix` trace span. */
+function formatDropReasons(dropped: FixReport['dropped']): string {
+  const joined = dropped
+    .map(({ reason, target }) => `${target.contract.name}/${target.clause.id}: ${reason}`)
+    .join('; ');
+
+  if (joined.length <= MAX_DROP_REASONS_CHARS) {
+    return joined;
+  }
+
+  return `${joined.slice(0, MAX_DROP_REASONS_CHARS - ELLIPSIS_CHARS)}...`;
+}
+
+/** Builds post-execution trace attributes for the `fix` span. */
+function buildFixSpanAttributes(report: FixReport): TraceAttributes {
+  return {
+    dropped: report.dropped.length,
+    kept: report.kept.length,
+    ...(report.dropped.length > 0 && { drop_reasons: formatDropReasons(report.dropped) }),
+  };
+}
 
 /** No keeper was assigned for the named contract. Every contract of the run has one, so this is a bug. */
 class KeeperMissing extends Data.TaggedError('KeeperMissing')<{ readonly contract: string; readonly message: string }> {}
@@ -38,7 +66,7 @@ function buildFixContext({ contracts, models, ports }: BuildFixContextInput): Fi
       return { hasPassed: ended.hasPassed, output: ended.output };
     });
 
-  return { contracts, model: settings.models.lead, read: ports.lead.read, readKeeper, root, run: ports.lead.run, runAgent: models.runAgent, runSuite: runFixedSuite };
+  return { contracts, model: settings.models.lead, read: ports.lead.read, readKeeper, root, run: ports.lead.run, runAgent: models.runAgent, runChecks: ports.runChecks, runSuite: runFixedSuite };
 }
 
 /** Input of `repairTargets`. `contracts` are every contract of the run, and `models` has a keeper for each. */
@@ -64,6 +92,7 @@ export async function repairTargets({ contracts, models, ports, targets }: Repai
     return await runTraced({
       attributes: { targets: targets.length },
       name: 'fix',
+      readAttributes: buildFixSpanAttributes,
       run: runFix,
     });
   }

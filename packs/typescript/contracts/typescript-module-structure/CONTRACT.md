@@ -13,8 +13,9 @@ governs:
 
 # Module structure
 
-A module that does one thing, in a file of a readable size, under a name that says what it is, is easy to find and easy
-to replace. These clauses bound files and folders and keep copied code out.
+A module that does one thing, in a file of a readable size, under a name that says what it is, is easy for people and
+agents to find, compose, and replace. Factor code explicitly around small, hermetic units and converge on one right way
+per layer so shared rules live in one canonical place. These clauses bound files and folders and keep copied code out.
 
 ## A function or class is declared above every function and statement that uses it.
 
@@ -94,3 +95,11 @@ a package's `src`, `test` or `tests` folder when the file is in one, else the fo
 `package.json`.
 
 Check: `node {assets}/checks/folder-shape.mjs {scope}`
+
+## A types file declares only types, and a constants file declares only named constants.
+
+Pack.
+
+A types file that also computes, or a constants file that also runs code, is a module with two roles.
+
+Check: `node {assets}/checks/types-and-constants-files.mjs {scope}`

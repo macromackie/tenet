@@ -15,6 +15,16 @@ const READ_ONLY = Option.none<readonly string[]>();
 /** At most this many characters of a failing check's output go into the message. */
 const OUTPUT_CHARS = 2_000;
 
+/** Maximum model requests a reading/check job may spend before aborting without a submission. */
+const CHECK_MAX_REQUESTS = 8;
+
+/** Source-first reading guidance to prevent reading exams from spawning slow full test suites unnecessarily. */
+const CHECK_READING_INSTRUCTIONS = [
+  '# Reading check efficiency',
+  'Inspect the governed source directly with `read` first before spawning heavy test runners or full test suites.',
+  'Run at most one targeted command if execution is genuinely needed to settle an edge case, then call `submit_check` immediately.',
+].join('\n');
+
 /** How a keeper answers for a listed check that did not hold. */
 const EXPLAIN_RULES = [
   '\nWhen the code breaks the sentence, submit violated with a span and, only if you can, a fix.',
@@ -125,7 +135,16 @@ async function decideOnTree(input: TreeInput): Promise<readonly (Decision | Fail
   const tools = buildTools({ canAsk: true, context, isCase: tree.case !== undefined, ...(opened.case && { opened: opened.case }), writer: READ_ONLY });
   const submit = createCheckSubmit({ clauses });
   const message = formatMessage(input);
-  const outcome = await runKeeperJob({ context, job: 'check', message, submit, tools });
+
+  const outcome = await runKeeperJob({
+    context,
+    extraInstructions: CHECK_READING_INSTRUCTIONS,
+    job: 'check',
+    maxRequests: CHECK_MAX_REQUESTS,
+    message,
+    submit,
+    tools,
+  });
 
   if ('failed' in outcome) {
     return failAll({ clauses, failure: outcome.failed });

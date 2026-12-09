@@ -140,8 +140,42 @@ async function checkErrorAndChromeTrace(): Promise<void> {
   }
 }
 
+async function resolveZero(): Promise<number> {
+  return await Promise.resolve(0);
+}
+
+function readShadowAttrs(count: number): Readonly<{ candidates: number; skip_reason: string; skipped: boolean }> {
+  return { candidates: count, skip_reason: 'not a function', skipped: true };
+}
+
+async function runTracedShadow(): Promise<void> {
+  await runTraced({
+    attributes: { contract: 'demo' },
+    name: 'shadow',
+    readAttributes: readShadowAttrs,
+    run: resolveZero,
+  });
+}
+
+async function checkShadowStageAndAnnotate(): Promise<void> {
+  const collector = createTraceCollector();
+
+  await collector.run({ run: runTracedShadow });
+
+  const [span] = collector.readSpans();
+
+  assert.ok(span !== undefined);
+
+  const contract = span.attributes.get('contract');
+  const skipReason = span.attributes.get('skip_reason');
+  const skipped = span.attributes.get('skipped');
+
+  assert.deepEqual([span.name, contract, skipReason, skipped], ['shadow', 'demo', 'not a function', true]);
+}
+
 void describe('jobs trace collector', () => {
   void it('links parent-child Effect spans across async boundaries and concurrent fibers', async () => await checkParentChildSpans());
   void it('rolls up stage counts across nested spans', async () => await checkStageRollup());
   void it('records error counts and writes Chrome Trace JSON via writeTraceFile', async () => await checkErrorAndChromeTrace());
+  void it('supports shadow spans and post-run span annotation', async () => await checkShadowStageAndAnnotate());
 });

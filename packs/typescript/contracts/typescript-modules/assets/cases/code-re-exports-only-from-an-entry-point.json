@@ -27,6 +27,13 @@
       "name": "own-names-in-a-list",
       "tree": "cases/code-re-exports-only-from-an-entry-point/own-names-in-a-list",
       "why": "`cart.ts` exports only its own names in a list, and uses the import inside."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "nextjs-error-boundary",
+      "tree": "cases/code-re-exports-only-from-an-entry-point/nextjs-error-boundary",
+      "why": "Next.js route entry points such as `app/error.ts` are framework-loaded and may re-export a shared component."
     }
   ],
   "clause": "code-re-exports-only-from-an-entry-point",

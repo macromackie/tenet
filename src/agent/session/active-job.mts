@@ -1,35 +1,52 @@
 /** The in-memory record of one running agent job. */
 import { Effect, Exit, Option } from 'effect';
-import type { AgentFailure, AgentInput } from '../../protocol/index.mts';
+import type { AgentFailure, AgentInput, AgentUsage } from '../../protocol/index.mts';
 import type { AbortExit, ActiveJobInput, AddTurnInput, BindAbortInput, FailInput, ReplaySource } from './types.mts';
 
 /** How many times a job that answers in plain text is told to submit. */
 const MAX_NUDGES = 2;
 
-/** How many model requests one job may make before it fails without a submission. */
+/** Default maximum model requests one job may make before it fails without a submission. */
 const MAX_REQUESTS = 40;
 
 /** The stop of a job that was never stopped. */
 const STOPPED: AbortExit = Exit.void;
 
-/** What a running job changes as it goes: how to stop it, its stop, its cost, its failure and its counts. */
+/** What a running job changes as it goes: how to stop it, its stop, its cost, its failure, its usage, and its counts. */
 type JobState = {
   abortJob: Option.Option<BindAbortInput['abortJob']>;
+  cacheReadTokens: number;
   costUsd: number;
   failure: Option.Option<AgentFailure>;
+  inputTokens: number;
   nudges: number;
+  outputTokens: number;
   requests: number;
   stopping: Option.Option<Promise<AbortExit>>;
+  turns: number;
 };
 
-/** One running job: its cost, its failure, its nudges and a way to stop it. */
+/** One running job: its cost, its failure, its nudges, its token usage, and a way to stop it. */
 export class ActiveJob {
+  readonly #maxRequests: number;
   readonly #model: string;
   readonly #replay: ReplaySource | 'live';
   readonly #role: AgentInput['role'];
-  readonly #state: JobState = { abortJob: Option.none(), costUsd: 0, failure: Option.none(), nudges: 0, requests: 0, stopping: Option.none() };
+  readonly #state: JobState = {
+    abortJob: Option.none(),
+    cacheReadTokens: 0,
+    costUsd: 0,
+    failure: Option.none(),
+    inputTokens: 0,
+    nudges: 0,
+    outputTokens: 0,
+    requests: 0,
+    stopping: Option.none(),
+    turns: 0,
+  };
 
-  constructor({ model, replay, role }: ActiveJobInput) {
+  constructor({ maxRequests = MAX_REQUESTS, model, replay, role }: ActiveJobInput) {
+    this.#maxRequests = maxRequests;
     this.#model = model;
     this.#replay = replay;
     this.#role = role;
@@ -86,20 +103,27 @@ export class ActiveJob {
     }
   }
 
-  /** Adds the cost of one finished model turn. */
-  addTurn({ usd }: AddTurnInput): void {
+  /** Adds the cost and token usage of one finished model turn. */
+  addTurn({ usd, usage }: AddTurnInput): void {
     this.#state.costUsd += usd;
+    this.#state.turns += 1;
+
+    if (usage !== undefined) {
+      this.#state.cacheReadTokens += usage.cacheReadTokens;
+      this.#state.inputTokens += usage.inputTokens;
+      this.#state.outputTokens += usage.outputTokens;
+    }
   }
 
   /** Counts one request and refuses it once the job has made too many. */
   startRequest(): Option.Option<AgentFailure> {
     this.#state.requests += 1;
 
-    if (this.#state.requests <= MAX_REQUESTS) {
+    if (this.#state.requests <= this.#maxRequests) {
       return Option.none();
     }
 
-    const limit = String(MAX_REQUESTS);
+    const limit = String(this.#maxRequests);
 
     return Option.some({
       kind: 'no_submission',
@@ -117,6 +141,20 @@ export class ActiveJob {
   /** The dollars this job spent in this process. */
   readCostUsd(): number {
     return this.#state.costUsd;
+  }
+
+  /** The number of finished model turns recorded for this job. */
+  readTurns(): number {
+    return this.#state.turns;
+  }
+
+  /** The accumulated token usage recorded for this job. */
+  readUsage(): AgentUsage {
+    return {
+      cacheReadTokens: this.#state.cacheReadTokens,
+      inputTokens: this.#state.inputTokens,
+      outputTokens: this.#state.outputTokens,
+    };
   }
 
   /** The failure recorded for this job, if any. */

@@ -4,9 +4,9 @@
  */
 import { Option } from 'effect';
 import { createLimiter } from '../../agent/index.mts';
-import type { Emit, Request, RunIsolated } from '../../protocol/index.mts';
+import type { Emit, Isolated, Request, RunIsolated } from '../../protocol/index.mts';
 import { createRunIsolated, createWarmContainerPool, type ViewKind } from '../../sandbox/index.mts';
-import { runTraced } from '../trace/index.mts';
+import { runTraced, type TraceAttributes } from '../trace/index.mts';
 import { composePorts } from './compose-ports.mts';
 import { openEventRoute } from './open-event-route.mts';
 import { openMeter } from './open-meter.mts';
@@ -24,7 +24,13 @@ export type OpenedPorts = {
 };
 
 /** Input of `openPorts`. `view` is the kind of view the preflight found this machine allows; left out, the sandbox decides. */
-type OpenSandboxInput = { readonly emit: Emit; readonly request: Request; readonly signal: AbortSignal; readonly view?: ViewKind };
+type OpenSandboxInput = {
+  readonly emit: Emit;
+  readonly flushEvents?: () => Promise<void>;
+  readonly request: Request;
+  readonly signal: AbortSignal;
+  readonly view?: ViewKind;
+};
 
 /** The sandbox of a job, and what stops every command still running in it and destroys any warm containers. */
 type OpenedSandbox = { readonly close: () => Promise<void>; readonly runIsolated: RunIsolated };
@@ -54,6 +60,14 @@ async function closeNothing(): Promise<void> {
   await Promise.resolve();
 }
 
+function buildSandboxSpanAttributes(isolated: Isolated): TraceAttributes {
+  return {
+    ended: isolated.ended,
+    exec_ms: isolated.ms,
+    ...(isolated.exit !== null && { exit: isolated.exit }),
+  };
+}
+
 /**
  * Opens the sandbox of a job. Its commands are stopped at once when the job is cancelled, and when the job ends with
  * commands still running, such as after a failure, so no command and no view outlives the job.
@@ -66,14 +80,21 @@ function openSandbox({ request, signal, view }: OpenSandboxInput): OpenedSandbox
   const limiter = createLimiter({ maxJobs: MAX_JOB_SANDBOX_RUNS });
 
   const runIsolated: RunIsolated = async (runInput) => {
+    const queuedAt = performance.now();
+
     async function runTask(): ReturnType<RunIsolated> {
+      const elapsedMs = performance.now() - queuedAt;
+      const roundedWaitMs = Math.round(elapsedMs);
+      const queueWaitMs = Math.max(0, roundedWaitMs);
+
       async function runCommand(): ReturnType<RunIsolated> {
         return await rawRunIsolated(runInput);
       }
 
       return await runTraced({
-        attributes: { command: runInput.argv[0] ?? '' },
+        attributes: { command: runInput.argv[0] ?? '', queue_wait_ms: queueWaitMs },
         name: 'sandbox',
+        readAttributes: buildSandboxSpanAttributes,
         run: runCommand,
       });
     }

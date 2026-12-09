@@ -5,7 +5,7 @@ import type { Isolated, IsolatedInput } from '../../protocol/index.mts';
 import { failSpawn } from '../fail-spawn.mts';
 import type { View, ViewKind } from '../overlay/index.mts';
 import { readMessage } from '../process/index.mts';
-import { listPinnedDeps, type PinnedDeps, runInView, type WarmContainerPool } from '../run-in-view.mts';
+import { listPinnedDeps, type PinnedDeps, resolveLimits, runInView, type WarmContainerPool, type WarmSlot } from '../run-in-view.mts';
 import type { SandboxSettings } from '../settings.mts';
 import { openView } from './open-view.mts';
 
@@ -21,10 +21,10 @@ type RunWithViewInput = Readonly<{
 }>;
 
 /** Input of `runOnView`: the run, and the view it runs on. */
-type RunOnViewInput = Omit<RunWithViewInput, 'kind' | 'stateDirectory'> & Readonly<{ pinnedDeps?: PinnedDeps; view: View }>;
+type RunOnViewInput = Omit<RunWithViewInput, 'kind' | 'stateDirectory'> & Readonly<{ pinnedDeps?: PinnedDeps; slot?: WarmSlot; view: View }>;
 
 /** Run the command on an open view. */
-function runOnView({ input, pinnedDeps, pool, settings, signal, tracker, view }: RunOnViewInput): Effect.Effect<Isolated, string> {
+function runOnView({ input, pinnedDeps, pool, settings, signal, slot, tracker, view }: RunOnViewInput): Effect.Effect<Isolated, string> {
   async function recordStop(stop: readonly string[]): Promise<void> {
     await tracker.setStop({ directory: view.layers.directory, stop });
   }
@@ -44,6 +44,7 @@ function runOnView({ input, pinnedDeps, pool, settings, signal, tracker, view }:
       view,
       ...(pinnedDeps !== undefined && { pinnedDeps }),
       ...(pool !== undefined && { pool }),
+      ...(slot !== undefined && { slot }),
     });
   }
 
@@ -74,10 +75,64 @@ async function resolvePinnedDeps(input: ResolvePinnedInput): Promise<Option.Opti
   return Option.some(found);
 }
 
-type OpenManagedViewInput = Pick<RunWithViewInput, 'input' | 'kind' | 'stateDirectory' | 'tracker'> &
-  Readonly<{ pinnedDeps?: PinnedDeps }>;
+type PinnedSlotPlan = Readonly<{
+  pinnedDeps?: PinnedDeps;
+  pool?: WarmContainerPool;
+  slot?: WarmSlot;
+}>;
 
-function openManagedView({ input, kind, pinnedDeps, stateDirectory, tracker }: OpenManagedViewInput): Effect.Effect<View, string> {
+type AcquireSlotForPinnedInput = Readonly<{
+  input: IsolatedInput;
+  pinnedDeps: PinnedDeps;
+  pool: WarmContainerPool;
+  settings: SandboxSettings;
+  tracker: ViewTracker;
+}>;
+
+async function acquireSlotForPinned({ input, pinnedDeps, pool, settings, tracker }: AcquireSlotForPinnedInput): Promise<Result.Result<PinnedSlotPlan, string>> {
+  const limits = resolveLimits({ limits: input.limits ?? {} });
+
+  async function tryAcquire(): Promise<Option.Option<WarmSlot>> {
+    return await pool.acquire({ limits, pinnedDeps, projectRoot: input.root, settings, tracker });
+  }
+
+  const acquiring = Effect.tryPromise({
+    catch: readMessage,
+    try: tryAcquire,
+  });
+
+  const acquired = Effect.result(acquiring);
+  const outcome = await Effect.runPromise(acquired);
+
+  if (Result.isFailure(outcome)) {
+    return Result.fail(outcome.failure);
+  }
+
+  if (Option.isNone(outcome.success)) {
+    return Result.succeed({});
+  }
+
+  return Result.succeed({ pinnedDeps, pool, slot: outcome.success.value });
+}
+
+/**
+ * Acquires a warm slot BEFORE skipping pinned dependency directories (`node_modules`, `.venv`). If acquisition yields
+ * none, returns an unstripped plan so one-shot execution never runs against a view missing its dependencies.
+ */
+async function acquirePinnedPlan(input: RunWithViewInput): Promise<Result.Result<PinnedSlotPlan, string>> {
+  const { input: isolatedInput, kind, pool, settings, tracker } = input;
+  const pinned = await resolvePinnedDeps({ hasPool: pool !== undefined, input: isolatedInput, kind, settings });
+
+  if (Option.isNone(pinned) || pool === undefined) {
+    return Result.succeed({ ...(pool !== undefined && { pool }) });
+  }
+
+  return await acquireSlotForPinned({ input: isolatedInput, pinnedDeps: pinned.value, pool, settings, tracker });
+}
+
+type OpenManagedViewInput = Pick<RunWithViewInput, 'input' | 'kind' | 'stateDirectory' | 'tracker'> & PinnedSlotPlan;
+
+function openManagedView({ input, kind, pinnedDeps, pool, slot, stateDirectory, tracker }: OpenManagedViewInput): Effect.Effect<View, string> {
   const skippedDirectories = Option.fromUndefinedOr(pinnedDeps).pipe(Option.map(({ dirs }) => new Set(dirs)));
 
   async function open(): Promise<View> {
@@ -88,7 +143,30 @@ function openManagedView({ input, kind, pinnedDeps, stateDirectory, tracker }: O
     return await openView({ input, kind, stateDirectory, tracker });
   }
 
-  return Effect.tryPromise({ catch: readMessage, try: open });
+  const opening = Effect.tryPromise({ catch: readMessage, try: open });
+
+  if (slot === undefined || pool === undefined) {
+    return opening;
+  }
+
+  return Effect.onError(opening, () => Effect.promise(async () => await pool.release({ isReusable: true, slot })));
+}
+
+type RunPlannedViewInput = RunWithViewInput & Readonly<{ plan: PinnedSlotPlan; started: number }>;
+
+async function runPlannedView({ input, kind, plan, settings, signal, started, stateDirectory, tracker }: RunPlannedViewInput): Promise<Isolated> {
+  const opening = openManagedView({ ...plan, input, kind, stateDirectory, tracker });
+
+  const managed = Effect.acquireUseRelease(
+    opening,
+    (view) => runOnView({ ...plan, input, settings, signal, tracker, view }),
+    (view) => Effect.promise(async () => await view.dispose()),
+  );
+
+  const settled = Effect.result(managed);
+  const result = await Effect.runPromise(settled);
+
+  return Result.getOrElse(result, (message) => failSpawn({ message, started }));
 }
 
 /**
@@ -96,34 +174,18 @@ function openManagedView({ input, kind, pinnedDeps, stateDirectory, tracker }: O
  * or throws. A view or start failure ends as `spawn` with the reason in `output`, and so does a run whose job was
  * cancelled before it started.
  */
-export async function runWithView({ input, kind, pool, settings, signal, stateDirectory, tracker }: RunWithViewInput): Promise<Isolated> {
+export async function runWithView(runInput: RunWithViewInput): Promise<Isolated> {
   const started = performance.now();
 
-  if (signal.aborted) {
+  if (runInput.signal.aborted) {
     return failSpawn({ message: 'the job was cancelled before the command started', started });
   }
 
-  const pinned = await resolvePinnedDeps({ hasPool: pool !== undefined, input, kind, settings });
-  const pinnedDeps = Option.getOrUndefined(pinned);
-  const opening = openManagedView({ input, kind, stateDirectory, tracker, ...(pinnedDeps !== undefined && { pinnedDeps }) });
+  const planResult = await acquirePinnedPlan(runInput);
 
-  const managed = Effect.acquireUseRelease(
-    opening,
-    (view) =>
-      runOnView({
-        input,
-        settings,
-        signal,
-        tracker,
-        view,
-        ...(pinnedDeps !== undefined && { pinnedDeps }),
-        ...(pool !== undefined && { pool }),
-      }),
-    (view) => Effect.promise(async () => await view.dispose()),
-  );
+  if (Result.isFailure(planResult)) {
+    return failSpawn({ message: planResult.failure, started });
+  }
 
-  const ended = Effect.result(managed);
-  const result = await Effect.runPromise(ended);
-
-  return Result.getOrElse(result, (message) => failSpawn({ message, started }));
+  return await runPlannedView({ ...runInput, plan: planResult.success, started });
 }

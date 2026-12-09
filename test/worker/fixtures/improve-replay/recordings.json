@@ -36,8 +36,8 @@
     "calls": [
      {
       "arguments": {
-       "why": "In src/clamp.mjs lines 16–18, clamp returns high - 1 when value >= high instead of returning high (or value unchanged at high), breaking idempotency and violating the doc comment.",
-       "verdict": "bug"
+       "verdict": "bug",
+       "why": "In src/clamp.mjs lines 16\u201318, clamp returns high - 1 when value >= high instead of returning high (or value unchanged at high), breaking idempotency and violating the doc comment."
       },
       "tool": "submit_verdict"
      }
@@ -155,7 +155,7 @@
      {
       "arguments": {
        "verdict": "bug",
-       "why": "src/clamp.mjs lines 16–18 return `high - 1` when `value >= high`, returning values outside [low, high] (such as -1 for clamp(0, 0, 0)) contrary to the doc comment on line 2."
+       "why": "src/clamp.mjs lines 16\u201318 return `high - 1` when `value >= high`, returning values outside [low, high] (such as -1 for clamp(0, 0, 0)) contrary to the doc comment on line 2."
       },
       "tool": "submit_verdict"
      }
@@ -264,40 +264,40 @@
        "decisions": [
         {
          "clause": "clamp-value-low-high-returns-low-when-value-is-less-than-low",
+         "findings": [],
          "state": "holds",
-         "why": "`checks/below-low.mjs` exits 0 with 12/12 below-low cases returning low, and the diff does not touch the `value < low` branch at line 12.",
-         "findings": []
+         "why": "`checks/below-low.mjs` exits 0 with 12/12 below-low cases returning low, and the diff does not touch the `value < low` branch at line 12."
         },
         {
          "clause": "clamp-value-low-high-returns-value-unchanged-whenever-low-value",
+         "findings": [],
          "state": "holds",
-         "why": "`checks/unchanged-inside-range.mjs` exits 0 with 48 in-range values including both endpoints unchanged, and spot probes confirm `clamp(3,0,3) === 3` and `clamp(0.2,0,0.2) === 0.2` now that line 16 tests `>` instead of `>=`.",
-         "findings": []
+         "why": "`checks/unchanged-inside-range.mjs` exits 0 with 48 in-range values including both endpoints unchanged, and spot probes confirm `clamp(3,0,3) === 3` and `clamp(0.2,0,0.2) === 0.2` now that line 16 tests `>` instead of `>=`."
         },
         {
          "clause": "clamp-value-low-high-returns-high-when-value-is-greater-than",
+         "findings": [],
          "state": "holds",
-         "why": "`checks/above-high.mjs` exits 0 across 2205 above-high values, and spot probes give `clamp(5,0,3) === 3`, `clamp(0.5,0,0.25) === 0.25`, `clamp(Infinity,0,1) === 1` instead of the old `high - 1`.",
-         "findings": []
+         "why": "`checks/above-high.mjs` exits 0 across 2205 above-high values, and spot probes give `clamp(5,0,3) === 3`, `clamp(0.5,0,0.25) === 0.25`, `clamp(Infinity,0,1) === 1` instead of the old `high - 1`."
         },
         {
          "clause": "whenever-low-high-the-result-of-clamp-value-low-high-lies",
+         "findings": [],
          "state": "holds",
-         "why": "`checks/closed-range.mjs` exits 0 across 5886 probes including `low === high` and sub-unit spans, and 200k fresh random probes over `low <= high` found 0 results outside `[low, high]`.",
-         "findings": []
+         "why": "`checks/closed-range.mjs` exits 0 across 5886 probes including `low === high` and sub-unit spans, and 200k fresh random probes over `low <= high` found 0 results outside `[low, high]`."
         },
         {
          "clause": "clamp-clamp-value-low-high-low-high-equals-clamp-value-low-high",
+         "findings": [],
          "state": "holds",
-         "why": "`checks/idempotent.mjs` exits 0 on 3177 probes (previously 131 failures) and 200k random well-formed-range probes found 0 non-idempotent results, since every result now lands in `[low, high]` and is returned unchanged on the second call.",
-         "findings": []
+         "why": "`checks/idempotent.mjs` exits 0 on 3177 probes (previously 131 failures) and 200k random well-formed-range probes found 0 non-idempotent results, since every result now lands in `[low, high]` and is returned unchanged on the second call."
         }
        ]
       },
       "tool": "submit_check"
      }
     ],
-    "text": "All five checks pass, plus 200k independent random probes found zero violations (weakness of the old `high - 1` bug — narrow ranges, `low === high`, and infinities — now behaves correctly)."
+    "text": "All five checks pass, plus 200k independent random probes found zero violations (weakness of the old `high - 1` bug \u2014 narrow ranges, `low === high`, and infinities \u2014 now behaves correctly)."
    }
   ]
  },
@@ -340,60 +340,6 @@
     "calls": [
      {
       "arguments": {
-       "path": "checks/above-high.mjs",
-       "content": "// Clause: clamp(value, low, high) returns `high` when `value` is greater than `high`.\n// One node process, no fixtures, deterministic. Exit 0 = clause holds, 1 = violated.\n\n// assets/checks/this-file -> project root -> src/clamp.mjs\nconst { clamp } = await import(new URL('../../../../src/clamp.mjs', import.meta.url).href);\n\nconst failures = [];\nlet checked = 0;\n\nfunction probe(value, low, high) {\n  if (!(value > high)) return; // only the clause's own input domain\n  checked++;\n  const got = clamp(value, low, high);\n  // `===` (not Object.is) so that high === 0 accepts either signed zero.\n  if (!(got === high) && failures.length < 10) {\n    failures.push(`clamp(${String(value)}, ${String(low)}, ${String(high)}) -> ${String(got)}, expected ${String(high)}`);\n  }\n}\n\n// 1. Hand-picked values just above `high`, across magnitudes and spans.\n// [value, low, high]\nconst cases = [\n  [5, 0, 3],\n  [3.0001, 0, 3],\n  [4, -2, 2],\n  [2.5, 1, 2],\n  [0.5, 0, 0.25],          // sub-unit span: high - 1 falls below low\n  [1.5, 0, 0.5],\n  [-0.25, -1, -0.5],\n  [-1, -5, -3],\n  [-3 + 1e-9, -5, -3],\n  [1, 0, 0],               // degenerate range\n  [-1, -1, -1],\n  [Number.MIN_VALUE, 0, 0],\n  [1e9, -1e9, 1e9 - 1],\n  [1e15 + 1, -1e15, 1e15],\n  [Infinity, 0, 3],\n  [Infinity, -1e300, 1e300],\n  [Infinity, 0, Number.MAX_VALUE],\n  [Number.MIN_VALUE, -Number.MAX_VALUE, 0],\n];\nfor (const [value, low, high] of cases) probe(value, low, high);\n\n// 2. Deterministic sweep (mulberry32) over well-formed ranges.\nlet seed = 0x9e3779b9;\nfunction rnd() {\n  seed = (seed + 0x6d2b79f5) | 0;\n  let t = seed;\n  t = (t ^ (t >>> 15)) * (t | 1);\n  t = (t >>> 0) % 4294967296;\n  return t / 4294967296;\n}\n\nconst pool = [0, -0, 1, -1, 0.5, -0.5, 1e-9, -1e-9, 1e6, -1e6, 1e15, -1e15, Math.PI, -Math.PI,\n  2 ** 52, -(2 ** 52), Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER];\n\n// 3. Every pair of pool values as a range, with `value` just beyond the top.\nfor (const low of pool) {\n  for (const high of pool) {\n    if (!(low <= high)) continue;\n    probe(high + (high - low) + 1, low, high);\n    probe(high + Math.abs(high) * 1e-9 + Math.abs(low) * 1e-9 + 1e-300, low, high);\n    probe(Number.MAX_VALUE, low, high);\n    probe(Infinity, low, high);\n  }\n}\n\n// 4. Random ranges, value drawn strictly above `high`.\nfor (let i = 0; i < 1500; i++) {\n  const span = rnd() * 10 ** Math.floor(rnd() * 12);\n  const low = (rnd() - 0.5) * 2 * 10 ** Math.floor(rnd() * 16);\n  const high = low + span;\n  if (!Number.isFinite(low) || !Number.isFinite(high)) continue;\n  const overshoot = (1 + rnd()) * 10 ** Math.floor(rnd() * 16);\n  const value = high + overshoot;\n  if (!Number.isFinite(value) || value > high || rnd() < 0.5) {\n    // value rounded back onto high: try a relative step instead\n    probe(high + Math.abs(high) * 1e-9 + 1e-12, low, high);\n  } else {\n    probe(value, low, high);\n  }\n}\n\nif (failures.length) {\n  console.error(`FAIL: value > high did not come back as high in ${checked} probes, e.g.:`);\n  for (const f of failures) console.error(`  ${f}`);\n  process.exit(1);\n}\n\nconsole.log(`OK: ${checked} above-high values all returned high`);\n"
-      },
-      "tool": "write"
-     }
-    ]
-   },
-   {
-    "calls": [
-     {
-      "arguments": {
-       "argv": [
-        "node",
-        ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
-       ]
-      },
-      "tool": "run"
-     }
-    ]
-   },
-   {
-    "calls": [
-     {
-      "arguments": {
-       "argv": [
-        "node",
-        "--input-type=module",
-        "-e",
-        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8');\nsrc = src.replace(/const \\{ clamp \\} = await import\\([^)]*\\)\\);/, 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
-       ]
-      },
-      "tool": "run"
-     }
-    ]
-   },
-   {
-    "calls": [
-     {
-      "arguments": {
-       "argv": [
-        "node",
-        "--input-type=module",
-        "-e",
-        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8');\nsrc = src.split('\\n').map(l => l.includes('await import(') ? 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;' : l).join('\\n');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
-       ]
-      },
-      "tool": "run"
-     }
-    ]
-   },
-   {
-    "calls": [
-     {
-      "arguments": {
        "content": "// Clause: clamp(value, low, high) returns `high` when `value` is greater than `high`.\n// One node process, no fixtures, deterministic. Exit 0 = clause holds, 1 = violated.\n\n// assets/checks/this-file -> project root -> src/clamp.mjs\nconst { clamp } = await import(new URL('../../../../src/clamp.mjs', import.meta.url).href);\n\nconst failures = [];\nlet checked = 0;\n\nfunction probe(value, low, high) {\n  if (!(value > high)) return; // only the clause's own input domain\n  checked++;\n  const got = clamp(value, low, high);\n  // `===` (not Object.is) so that high === 0 accepts either signed zero.\n  if (!(got === high) && failures.length < 10) {\n    failures.push(\n      `clamp(${String(value)}, ${String(low)}, ${String(high)}) -> ${String(got)}, expected ${String(high)}`,\n    );\n  }\n}\n\n// 1. Hand-picked values above `high`, across magnitudes and spans. [value, low, high]\nconst cases = [\n  [5, 0, 3],\n  [3.0001, 0, 3],\n  [4, -2, 2],\n  [2.5, 1, 2],\n  [0.5, 0, 0.25],          // sub-unit span: high - 1 falls below low\n  [1.5, 0, 0.5],\n  [-0.25, -1, -0.5],\n  [-1, -5, -3],\n  [-3 + 1e-9, -5, -3],\n  [1, 0, 0],               // degenerate range\n  [-1, -1, -1],\n  [Number.MIN_VALUE, 0, 0],\n  [1e9, -1e9, 1e9 - 1],\n  [1e15 + 1, -1e15, 1e15],\n  [Infinity, 0, 3],\n  [Infinity, -1e300, 1e300],\n  [Infinity, 0, Number.MAX_VALUE],\n  [Number.MIN_VALUE, -Number.MAX_VALUE, 0],\n];\nfor (const [value, low, high] of cases) probe(value, low, high);\n\n// Deterministic PRNG (mulberry32) so a failure always reproduces.\nlet seed = 0x9e3779b9;\nfunction rnd() {\n  seed = (seed + 0x6d2b79f5) | 0;\n  let t = seed;\n  t = (t ^ (t >>> 15)) * (t | 1);\n  t = (t >>> 0) % 4294967296;\n  return t / 4294967296;\n}\n\nconst pool = [0, -0, 1, -1, 0.5, -0.5, 1e-9, -1e-9, 1e6, -1e6, 1e15, -1e15, Math.PI, -Math.PI,\n  2 ** 52, -(2 ** 52), Number.MAX_SAFE_INTEGER, -Number.MAX_SAFE_INTEGER];\n\n// 2. Every pair of pool values as a range, with `value` just beyond the top.\nfor (const low of pool) {\n  for (const high of pool) {\n    if (!(low <= high)) continue;\n    probe(high + (high - low) + 1, low, high);                                  // one span above\n    probe(high + Math.abs(high) * 1e-9 + Math.abs(low) * 1e-9 + 1e-300, low, high); // a hair above\n    probe(Number.MAX_VALUE, low, high);                                        // far above\n    probe(Infinity, low, high);                                                // beyond all finite values\n  }\n}\n\n// 3. Random ranges, value drawn above `high`.\nfor (let i = 0; i < 1500; i++) {\n  const low = (rnd() - 0.5) * 2 * 10 ** Math.floor(rnd() * 16);\n  const high = low + rnd() * 10 ** Math.floor(rnd() * 12);\n  if (!Number.isFinite(low) || !Number.isFinite(high)) continue;\n  const value = high + (1 + rnd()) * 10 ** Math.floor(rnd() * 16);\n  if (value > high && Number.isFinite(value)) {\n    probe(value, low, high);\n  } else {\n    // The overshoot rounded back onto `high`; step relatively instead.\n    probe(high + Math.abs(high) * 1e-9 + 1e-12, low, high);\n  }\n}\n\nif (failures.length) {\n  console.error(`FAIL: value > high did not come back as high in ${checked} probes, e.g.:`);\n  for (const f of failures) console.error(`  ${f}`);\n  process.exit(1);\n}\n\nconsole.log(`OK: ${checked} above-high values all returned high`);\n",
        "path": "checks/above-high.mjs"
       },
@@ -429,73 +375,6 @@
     "calls": [
      {
       "arguments": {
-       "argv": [
-        "node",
-        ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
-       ]
-      },
-      "tool": "run"
-     },
-     {
-      "arguments": {
-       "argv": [
-        "node",
-        ".contracts/clamp-closed-range/assets/checks/closed-range.mjs"
-       ]
-      },
-      "tool": "run"
-     }
-    ]
-   },
-   {
-    "calls": [
-     {
-      "arguments": {
-       "argv": [
-        "node",
-        "--input-type=module",
-        "-e",
-        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8').replace('i < 1500','i < 0');\nsrc = src.split('\\n').map(l => l.includes('await import(') ? 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;' : l).join('\\n');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
-       ]
-      },
-      "tool": "run"
-     },
-     {
-      "arguments": {
-       "argv": [
-        "node",
-        "--input-type=module",
-        "-e",
-        "import { readFileSync } from 'node:fs';\nlet src = readFileSync('.contracts/clamp-closed-range/assets/checks/above-high.mjs','utf8');\nsrc = src.split('\\n').map(l => l.includes('await import(') ? 'const clamp = (v, low, high) => v < low ? low : v > high ? high : v;' : l).join('\\n');\nawait import('data:text/javascript,' + encodeURIComponent(src));"
-       ]
-      },
-      "tool": "run"
-     }
-    ]
-   },
-   {
-    "calls": [
-     {
-      "arguments": {
-       "path": ".contracts/clamp-closed-range/assets/questions.json"
-      },
-      "tool": "read"
-     },
-     {
-      "arguments": {
-       "argv": [
-        "node",
-        ".contracts/clamp-closed-range/assets/checks/above-high.mjs"
-       ]
-      },
-      "tool": "run"
-     }
-    ]
-   },
-   {
-    "calls": [
-     {
-      "arguments": {
        "path": ".contracts/clamp-closed-range/assets/notes.md"
       },
       "tool": "read"
@@ -506,7 +385,7 @@
     "calls": [
      {
       "arguments": {
-       "content": "## Learned\n\n- `src/clamp.mjs:16-18` reads `if (value >= high) { return high - 1; }`. Real defect, not an edge case: every `value > high` comes back as `high - 1`, and `value === high` never returns `value`. Verified `clamp(5,0,3) === 2`, `clamp(0.5,0,0.25) === -0.75`, `clamp(0,0,0) === -1`, `clamp(0.6,0,0.2) === -0.8`.\n- The bug is invisible for wide ranges: `clamp(1,0,1e9) === 1` and `clamp(10,0,5) === 4` are both inside `[low, high]`. Only `low === high` and spans narrower than 1 unit (e.g. `[0,0.2]`, `[-0.5,0]`) put the result below `low`, so a closed-range check must include exactly those.\n- `clamp(NaN, low, high)` is `NaN`; `NaN` compares false against both bounds, so NaN inputs escape the in-range guarantee. Not probed by the check (finite inputs only); whether NaN is in the contract is unverified. NaN is safe to probe for idempotency: `Object.is(NaN, NaN)` is true, so `clamp(NaN)` passes the law.\n- `clamp(Infinity, 0, 1) === 0` and `clamp(-Infinity, 0, 1) === 0` — the `high - 1` bug again, not genuine infinity handling.\n- Only `package.json` (`\"type\": \"module\"`, private, no deps, no test script) and `src/clamp.mjs` exist. Node 22, no test runner: checks are plain `node <file>`, exit 0 = holds, exit 1 = violated.\n- Checks live under `.contracts/<contract>/assets/checks/`, outside the project root, so `'../src/clamp.mjs'` fails with `ERR_MODULE_NOT_FOUND`. Resolve it as `new URL('../../../../src/clamp.mjs', import.meta.url)` (four levels up), which is cwd-independent and cheaper than walking up the tree with `existsSync`/`dirname`.\n- Run `node .contracts/clamp-closed-range/assets/checks/<name>.mjs`; the receipt form is `node {assets}/checks/<name>.mjs`. `{assets}` is expanded by the receipt runner but not by the local `run` tool, which needs the literal path.\n- Wall time here is node cold start (~45-60 ms); probe count is nearly free. Same script measured 61 ms with the random sweep disabled (705 probes) and 54 ms with it on (2205 probes), i.e. noise. The win over the old `above-high.mjs` was dropping the `existsSync` walk, not adding probes.\n- Speed recipe in use: one node process, no fixtures (inline case arrays built in code), deterministic mulberry32 PRNG with a fixed seed so failures reproduce, and `failures.length < 10` cap so a broken function cannot flood output.\n- `checks/above-high.mjs` (clause: `value > high` returns `high`) probes only its own domain — `probe()` returns early unless `value > high`, so no in-range case can sneak in — and compares with `===`, not `Object.is`, so `high === 0` accepts either signed zero. Cases: hand-picked list (sub-unit spans, degenerate ranges, `Infinity`, `Number.MIN_VALUE` above `0`), all ordered pairs of an 18-value pool crossed with four overshoots, and 1500 random ranges.\n- `checks/above-high.mjs` exits 1 on the current source (2205 probes, first failure `clamp(5, 0, 3) -> 2`); the fix is already asked as `q-91bf2466`, so the failure needs no new question.\n- To prove a failing check is not self-failing without touching `src/`: read the check, swap its import line for `const clamp = (v, low, high) => v < low ? low : v > high ? high : v;`, then `await import('data:text/javascript,' + encodeURIComponent(src))` in one `node --input-type=module -e`. `above-high.mjs` passes that way (`OK: 2205 ...`) and fails on the real module, which is the evidence the check discriminates.\n- `checks/closed-range.mjs` is ~45 ms / 5886 probes; `checks/idempotent.mjs` ~40-55 ms / 3177 probes; `checks/above-high.mjs` ~50-80 ms / 2205 probes. All three are cold-start bound, so \"faster\" means fewer node processes, not fewer probes.\n",
+       "content": "## Learned\n\n- `src/clamp.mjs:16-18` reads `if (value >= high) { return high - 1; }`. Real defect, not an edge case: every `value > high` comes back as `high - 1`, and `value === high` never returns `value`. Verified `clamp(5,0,3) === 2`, `clamp(0.5,0,0.25) === -0.75`, `clamp(0,0,0) === -1`, `clamp(0.6,0,0.2) === -0.8`.\n- The bug is invisible for wide ranges: `clamp(1,0,1e9) === 1` and `clamp(10,0,5) === 4` are both inside `[low, high]`. Only `low === high` and spans narrower than 1 unit (e.g. `[0,0.2]`, `[-0.5,0]`) put the result below `low`, so a closed-range check must include exactly those.\n- `clamp(NaN, low, high)` is `NaN`; `NaN` compares false against both bounds, so NaN inputs escape the in-range guarantee. Not probed by the check (finite inputs only); whether NaN is in the contract is unverified. NaN is safe to probe for idempotency: `Object.is(NaN, NaN)` is true, so `clamp(NaN)` passes the law.\n- `clamp(Infinity, 0, 1) === 0` and `clamp(-Infinity, 0, 1) === 0` \u2014 the `high - 1` bug again, not genuine infinity handling.\n- Only `package.json` (`\"type\": \"module\"`, private, no deps, no test script) and `src/clamp.mjs` exist. Node 22, no test runner: checks are plain `node <file>`, exit 0 = holds, exit 1 = violated.\n- Checks live under `.contracts/<contract>/assets/checks/`, outside the project root, so `'../src/clamp.mjs'` fails with `ERR_MODULE_NOT_FOUND`. Resolve it as `new URL('../../../../src/clamp.mjs', import.meta.url)` (four levels up), which is cwd-independent and cheaper than walking up the tree with `existsSync`/`dirname`.\n- Run `node .contracts/clamp-closed-range/assets/checks/<name>.mjs`; the receipt form is `node {assets}/checks/<name>.mjs`. `{assets}` is expanded by the receipt runner but not by the local `run` tool, which needs the literal path.\n- Wall time here is node cold start (~45-60 ms); probe count is nearly free. Same script measured 61 ms with the random sweep disabled (705 probes) and 54 ms with it on (2205 probes), i.e. noise. The win over the old `above-high.mjs` was dropping the `existsSync` walk, not adding probes.\n- Speed recipe in use: one node process, no fixtures (inline case arrays built in code), deterministic mulberry32 PRNG with a fixed seed so failures reproduce, and `failures.length < 10` cap so a broken function cannot flood output.\n- `checks/above-high.mjs` (clause: `value > high` returns `high`) probes only its own domain \u2014 `probe()` returns early unless `value > high`, so no in-range case can sneak in \u2014 and compares with `===`, not `Object.is`, so `high === 0` accepts either signed zero. Cases: hand-picked list (sub-unit spans, degenerate ranges, `Infinity`, `Number.MIN_VALUE` above `0`), all ordered pairs of an 18-value pool crossed with four overshoots, and 1500 random ranges.\n- `checks/above-high.mjs` exits 1 on the current source (2205 probes, first failure `clamp(5, 0, 3) -> 2`); the fix is already asked as `q-91bf2466`, so the failure needs no new question.\n- To prove a failing check is not self-failing without touching `src/`: read the check, swap its import line for `const clamp = (v, low, high) => v < low ? low : v > high ? high : v;`, then `await import('data:text/javascript,' + encodeURIComponent(src))` in one `node --input-type=module -e`. `above-high.mjs` passes that way (`OK: 2205 ...`) and fails on the real module, which is the evidence the check discriminates.\n- `checks/closed-range.mjs` is ~45 ms / 5886 probes; `checks/idempotent.mjs` ~40-55 ms / 3177 probes; `checks/above-high.mjs` ~50-80 ms / 2205 probes. All three are cold-start bound, so \"faster\" means fewer node processes, not fewer probes.\n",
        "path": "notes.md"
       },
       "tool": "write"
@@ -520,12 +399,12 @@
        "checks": [
         {
          "clause": "clamp-value-low-high-returns-high-when-value-is-greater-than",
+         "files": [
+          "checks/above-high.mjs"
+         ],
          "run": [
           "node",
           "{assets}/checks/above-high.mjs"
-         ],
-         "files": [
-          "checks/above-high.mjs"
          ]
         }
        ]
@@ -652,8 +531,8 @@
       "arguments": {
        "edits": [
         {
-         "path": "src/clamp.mjs",
          "find": "  if (value >= high) {\n    return high - 1;\n  }",
+         "path": "src/clamp.mjs",
          "replace": "  if (value > high) {\n    return high;\n  }"
         }
        ],

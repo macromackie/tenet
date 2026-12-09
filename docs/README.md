@@ -1,6 +1,6 @@
 # Start
 
-Tenet keeps rules about your code true. A rule is one sentence called a clause. A folder of clauses for one piece of code is a contract. Each contract has a keeper, a small model agent that checks the contract, explains it, answers questions about it and keeps it up to date.
+Tenet turns architecture and domain rules into executable contracts committed beside your code. A rule is one sentence called a clause, and a folder of clauses for one piece of code is a contract. Committed `.contracts/` folders establish one canonical shape that any engineer or agent can read without installing the CLI. When you run Tenet, each contract's keeper moves clauses onto the mechanical [verification ladder](./philosophy.md#the-verification-ladder), starting with deterministic scripts before falling back to blind-examined reading.
 
 ## Install
 
@@ -9,7 +9,7 @@ curl -fsSL https://tenet-contracts.com/install.sh | bash
 tenet --version
 ```
 
-To pin a release, use its path, such as `/v0.53.1/install.sh`.
+To pin a release, use its path, such as `/v0.54.0/install.sh`.
 
 Tenet also needs these on the machine:
 
@@ -103,12 +103,18 @@ violated  api-timeouts: An explicit timeout of 0 disables the timeout.
   fix       use ?? in place of ||            tenet fix api-timeouts
 ```
 
-Read it top to bottom. The header names the broken clause. The box shows the line. `observed` says what happened against what was expected. `source` says who wrote the clause. `found by` says how Tenet knows. The last row is the next command.
+Read the report from top to bottom:
+
+- The header names the broken clause, and the box shows the source line.
+- `observed` shows what happened against what was expected.
+- `source` names who wrote the clause, and `found by` names the check or reader.
+- `fix` suggests the change and prints the next command.
 
 Check looks only at contracts whose code changed. The exit code is 1 when a clause is violated and 0 when every clause holds. [Commands](./commands.md) lists all exit codes.
 
 ## Where to go next
 
+- [Philosophy](./philosophy.md): the verification ladder, canonical convergence, explicit factoring, and minimal test suites.
 - [Contracts](./contracts.md): what is in a contract and who may change each part.
 - [Keepers](./keepers.md): what a keeper does and what to do when a clause is unverified.
 - [Commands](./commands.md): the seven verbs, flags and exit codes.

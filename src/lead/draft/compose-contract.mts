@@ -16,6 +16,9 @@ type Prepared = { readonly message: string; readonly scope: string; readonly tak
 
 const SUBMIT_DESCRIPTION = 'Submit the drafted contract of this piece.';
 
+/** Maximum model requests a draft job may spend before aborting without a submission. */
+const DRAFT_MAX_REQUESTS = 10;
+
 /** Builds the message from the piece's own source and the contracts of its imports. Imported source is never read. */
 async function prepareDraft(input: ComposeContractInput): Promise<Prepared> {
   const { contracts, drafted, home, piece, required } = input;
@@ -43,7 +46,7 @@ export async function composeContract(input: ComposeContractInput): Promise<Comp
   }
 
   const job = `draft-${piece.path}`;
-  const outcome = await runLeadJob({ accept, description: SUBMIT_DESCRIPTION, instructions: DRAFT_INSTRUCTIONS, job, message, parameters: DRAFT_PARAMETERS, ports: input });
+  const outcome = await runLeadJob({ accept, description: SUBMIT_DESCRIPTION, instructions: DRAFT_INSTRUCTIONS, job, maxRequests: DRAFT_MAX_REQUESTS, message, parameters: DRAFT_PARAMETERS, ports: input });
 
   if ('failed' in outcome) {
     return outcome;

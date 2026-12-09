@@ -17,9 +17,10 @@ type SortNamedPathsInput = Omit<LeadWorkInput, 'home' | 'models'> & { readonly r
 export async function sortNamedPaths({ lead, ports, request }: SortNamedPathsInput): Promise<Result.Result<Sorted, JobError>> {
   const { files, paths } = request.payload;
   const exempt = ports.settings.exempt ?? [];
+  const includeMixed = (ports.settings.fixed?.reshape ?? 'off') === 'off';
 
   async function runSurvey(): Promise<Sorted> {
-    return await sortPieces({ ...lead, contracts: request.contracts, exempt, files, paths, root: ports.root });
+    return await sortPieces({ ...lead, contracts: request.contracts, exempt, files, includeMixed, paths, root: ports.root });
   }
 
   const sorted = await runTraced({

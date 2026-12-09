@@ -1,0 +1,1 @@
+Held back to match `rust-testing` and the verification ladder: Tenet prefers static checks, property-based tests, deterministic simulation, and thin boundary fakes over boot-the-app end-to-end scenario harnesses.

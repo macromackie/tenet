@@ -20,8 +20,11 @@ const CONTRACTS = [
 /** Each sharpen job writes this many check files, one a turn, before it runs commands until the budget ends. */
 const WRITES = 4;
 
-/** What every turn reports it cost. */
+/** What each file-write turn reports it cost. */
 const TURN_USD = 0.01;
+
+/** What each post-write command turn reports it cost, so the budget ends before any job hits the 12-turn sharpen cap. */
+const COMMAND_TURN_USD = 0.05;
 
 /** Spent once the 16 running jobs have written their files and run a few commands, while 8 jobs still queue. */
 const BUDGET_USD = 0.75;
@@ -39,7 +42,7 @@ const FILES = { 'src/value.txt': 'ok\n' } as const;
 const CLAUSE_PATTERN = /Clauses: (?<clause>[\w\-]+)\./v;
 
 /** A command that ends at once, run by a sharpen job that has written its files. */
-const RUN_TRUE = { call: { arguments: { argv: ['true'] }, tool: 'run' }, reportedUsd: TURN_USD } as const satisfies FakeTurn;
+const RUN_TRUE = { call: { arguments: { argv: ['true'] }, tool: 'run' }, reportedUsd: COMMAND_TURN_USD } as const satisfies FakeTurn;
 
 /** Any other job is answered in text, which no job of this scan accepts as its submission. */
 const NOTHING = { reportedUsd: TURN_USD, text: 'nothing' } as const satisfies FakeTurn;

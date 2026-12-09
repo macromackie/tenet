@@ -4,7 +4,6 @@
       "checks": [
         {
           "files": {
-            "checks/assertion-counts.mjs": "blake3:5e8a59a0dd5e92c5768797d4c654bce41b1314cdfd19ed56caeb4694dea1d964",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -23,13 +22,8 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/skip-reasons.mjs": "blake3:ec9893a6b3d2b3a9d72c729a25aa8782562202f43662349d76d1f5bca83b5d3a",
-            "checks/test-branches.mjs": "blake3:68051265eb5720ee6ac8a5047de1e89c13a97b699d47b6dfae47b380ac82c396",
             "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29",
-            "checks/test-detection.mjs": "blake3:524d8decf79df97b66c0a720625888777728c536f037dc6e60ccc29e2b203e34",
-            "checks/test-names.mjs": "blake3:cc98ce375f5a5bbcbc17e0cd20fab018d33d05cbe2e51d56c9b3201b426706a4",
-            "checks/test-sleeps.mjs": "blake3:6a8d14179687f0aa3998093f45bc95b0192c1440b7c50164c165e4b836ea0734",
-            "checks/test-suites.mjs": "blake3:147b42ca09fb44830568fd440225e0fd66311651d575f4d3fd1e1a1d0539d9ff"
+            "checks/test-names.mjs": "blake3:cc98ce375f5a5bbcbc17e0cd20fab018d33d05cbe2e51d56c9b3201b426706a4"
           },
           "run": [
             "node",
@@ -93,7 +87,6 @@
       "checks": [
         {
           "files": {
-            "checks/assertion-counts.mjs": "blake3:5e8a59a0dd5e92c5768797d4c654bce41b1314cdfd19ed56caeb4694dea1d964",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -113,12 +106,7 @@
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
             "checks/skip-reasons.mjs": "blake3:ec9893a6b3d2b3a9d72c729a25aa8782562202f43662349d76d1f5bca83b5d3a",
-            "checks/test-branches.mjs": "blake3:68051265eb5720ee6ac8a5047de1e89c13a97b699d47b6dfae47b380ac82c396",
-            "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29",
-            "checks/test-detection.mjs": "blake3:524d8decf79df97b66c0a720625888777728c536f037dc6e60ccc29e2b203e34",
-            "checks/test-names.mjs": "blake3:cc98ce375f5a5bbcbc17e0cd20fab018d33d05cbe2e51d56c9b3201b426706a4",
-            "checks/test-sleeps.mjs": "blake3:6a8d14179687f0aa3998093f45bc95b0192c1440b7c50164c165e4b836ea0734",
-            "checks/test-suites.mjs": "blake3:147b42ca09fb44830568fd440225e0fd66311651d575f4d3fd1e1a1d0539d9ff"
+            "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29"
           },
           "run": [
             "node",
@@ -192,7 +180,6 @@
       "checks": [
         {
           "files": {
-            "checks/assertion-counts.mjs": "blake3:5e8a59a0dd5e92c5768797d4c654bce41b1314cdfd19ed56caeb4694dea1d964",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -211,13 +198,8 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/skip-reasons.mjs": "blake3:ec9893a6b3d2b3a9d72c729a25aa8782562202f43662349d76d1f5bca83b5d3a",
             "checks/test-branches.mjs": "blake3:68051265eb5720ee6ac8a5047de1e89c13a97b699d47b6dfae47b380ac82c396",
-            "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29",
-            "checks/test-detection.mjs": "blake3:524d8decf79df97b66c0a720625888777728c536f037dc6e60ccc29e2b203e34",
-            "checks/test-names.mjs": "blake3:cc98ce375f5a5bbcbc17e0cd20fab018d33d05cbe2e51d56c9b3201b426706a4",
-            "checks/test-sleeps.mjs": "blake3:6a8d14179687f0aa3998093f45bc95b0192c1440b7c50164c165e4b836ea0734",
-            "checks/test-suites.mjs": "blake3:147b42ca09fb44830568fd440225e0fd66311651d575f4d3fd1e1a1d0539d9ff"
+            "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29"
           },
           "run": [
             "node",
@@ -440,7 +422,6 @@
       "checks": [
         {
           "files": {
-            "checks/assertion-counts.mjs": "blake3:5e8a59a0dd5e92c5768797d4c654bce41b1314cdfd19ed56caeb4694dea1d964",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -459,13 +440,8 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/skip-reasons.mjs": "blake3:ec9893a6b3d2b3a9d72c729a25aa8782562202f43662349d76d1f5bca83b5d3a",
-            "checks/test-branches.mjs": "blake3:68051265eb5720ee6ac8a5047de1e89c13a97b699d47b6dfae47b380ac82c396",
             "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29",
-            "checks/test-detection.mjs": "blake3:524d8decf79df97b66c0a720625888777728c536f037dc6e60ccc29e2b203e34",
-            "checks/test-names.mjs": "blake3:cc98ce375f5a5bbcbc17e0cd20fab018d33d05cbe2e51d56c9b3201b426706a4",
-            "checks/test-sleeps.mjs": "blake3:6a8d14179687f0aa3998093f45bc95b0192c1440b7c50164c165e4b836ea0734",
-            "checks/test-suites.mjs": "blake3:147b42ca09fb44830568fd440225e0fd66311651d575f4d3fd1e1a1d0539d9ff"
+            "checks/test-sleeps.mjs": "blake3:6a8d14179687f0aa3998093f45bc95b0192c1440b7c50164c165e4b836ea0734"
           },
           "run": [
             "node",
@@ -535,153 +511,10 @@
       "sentence": "blake3:259a375167353407452ad4d7ae8ee6db80fcd84fdb72d95eec17921077d61f06",
       "settled_by": "script"
     },
-    "an-end-to-end-scenario-has-its-own-function-named-for-the-one": {
-      "checks": [],
-      "exam": {
-        "cases": "blake3:466c4bec0e5328823dccef65c00a42860b454ec34e929a01038b563787e87050",
-        "examiner": "pack",
-        "keeper": "deepseek/deepseek-v4.1-flash-1017",
-        "passed": true,
-        "results": [
-          {
-            "by": "reading",
-            "case": "named-scenarios",
-            "expected": "holds",
-            "got": [
-              "holds",
-              "holds",
-              "holds"
-            ]
-          },
-          {
-            "by": "reading",
-            "case": "inline-main",
-            "expected": "violated",
-            "got": [
-              "violated",
-              "violated",
-              "violated"
-            ]
-          },
-          {
-            "by": "reading",
-            "case": "numbered-scenarios",
-            "expected": "violated",
-            "got": [
-              "violated",
-              "violated",
-              "violated"
-            ]
-          },
-          {
-            "by": "reading",
-            "case": "scenario-list",
-            "expected": "holds",
-            "got": [
-              "holds",
-              "holds",
-              "holds"
-            ]
-          }
-        ]
-      },
-      "sentence": "blake3:9964ff6a7099d191b5ee0a5278dd422c4bea8482e5277bbd1f4f4b26f8513413",
-      "settled_by": "reading"
-    },
-    "every-case-and-hook-of-a-test-file-is-inside-one-top-level": {
-      "checks": [
-        {
-          "files": {
-            "checks/assertion-counts.mjs": "blake3:5e8a59a0dd5e92c5768797d4c654bce41b1314cdfd19ed56caeb4694dea1d964",
-            "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
-            "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
-            "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
-            "checks/lib/list-source-files.mjs": "blake3:35b5dcb3e6baeb4c05e1391b7a60ad464a902887701c42018eec81cafa201580",
-            "checks/lib/locate-offset.mjs": "blake3:6e4b4b885e1f109859997897a1751fc4a90fa9ac4c647885793d7a3ac04e0937",
-            "checks/lib/mask-syntax.mjs": "blake3:bdc3b03d478fc4ecc8bd55defca5abc967124f67ef4e84b52d2dc38a42a670ec",
-            "checks/lib/match-brackets.mjs": "blake3:b54b547b4b8f5bc87ff41fbfaccb84763f6623965e7dfe714af97d3eaf8013dc",
-            "checks/lib/read-source.mjs": "blake3:d298f11594134664b0d6e0518ece994e2ea981d1d61505da9d325b8f1b31f92e",
-            "checks/lib/run-check.mjs": "blake3:dbc7d4376e5517428172355237cc6dced81bf2f482e78684ed96c54e7192f29f",
-            "checks/lib/scan-jsx.mjs": "blake3:476768fc6bf10d3ddd9f17a3e596739192ee13aad6f0a91643cb9cb26cf8c579",
-            "checks/lib/scan-literals.mjs": "blake3:f796c01fc168457c0f6e2c1889a042055aca92ce620263f56deeb34afcd52bf5",
-            "checks/lib/scan-type.mjs": "blake3:02ff37ac7c5854e5c779a01e32c25920eb5162b958aeb19c5c88cd8997e6e893",
-            "checks/lib/split-statements.mjs": "blake3:d949018dcb44d2bf17c3caeafaeb5c0a7c884ae11df492b848cfd720d4f986e1",
-            "checks/lib/strip-callable.mjs": "blake3:05f28b9e69ba80ddaafc79612dbb8a47287e56358f6976d89eca5d09b47d84e4",
-            "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
-            "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
-            "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/skip-reasons.mjs": "blake3:ec9893a6b3d2b3a9d72c729a25aa8782562202f43662349d76d1f5bca83b5d3a",
-            "checks/test-branches.mjs": "blake3:68051265eb5720ee6ac8a5047de1e89c13a97b699d47b6dfae47b380ac82c396",
-            "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29",
-            "checks/test-detection.mjs": "blake3:524d8decf79df97b66c0a720625888777728c536f037dc6e60ccc29e2b203e34",
-            "checks/test-names.mjs": "blake3:cc98ce375f5a5bbcbc17e0cd20fab018d33d05cbe2e51d56c9b3201b426706a4",
-            "checks/test-sleeps.mjs": "blake3:6a8d14179687f0aa3998093f45bc95b0192c1440b7c50164c165e4b836ea0734",
-            "checks/test-suites.mjs": "blake3:147b42ca09fb44830568fd440225e0fd66311651d575f4d3fd1e1a1d0539d9ff"
-          },
-          "run": [
-            "node",
-            "{assets}/checks/test-suites.mjs",
-            "{scope}"
-          ]
-        }
-      ],
-      "exam": {
-        "cases": "blake3:9b7d6b6360968e68e9b572989f47c365aaa565130126741b63023c13c335293b",
-        "examiner": "pack",
-        "keeper": "deepseek/deepseek-v4.1-flash-1017",
-        "passed": true,
-        "results": [
-          {
-            "by": "script",
-            "case": "one-suite",
-            "expected": "holds",
-            "got": [
-              "holds",
-              "holds",
-              "holds"
-            ]
-          },
-          {
-            "by": "script",
-            "case": "loose-case-beside-suite",
-            "expected": "violated",
-            "got": [
-              "violated",
-              "violated",
-              "violated"
-            ]
-          },
-          {
-            "by": "script",
-            "case": "no-suite-with-hook",
-            "expected": "violated",
-            "got": [
-              "violated",
-              "violated",
-              "violated"
-            ]
-          },
-          {
-            "by": "script",
-            "case": "nested-and-generated-cases",
-            "expected": "holds",
-            "got": [
-              "holds",
-              "holds",
-              "holds"
-            ]
-          }
-        ]
-      },
-      "sentence": "blake3:2b600437f396cb7e9f3afedd324e69a1ad2c71e712d8c7a8515272488833672f",
-      "settled_by": "script"
-    },
     "production-code-never-detects-that-it-runs-under-test-such-as-by": {
       "checks": [
         {
           "files": {
-            "checks/assertion-counts.mjs": "blake3:5e8a59a0dd5e92c5768797d4c654bce41b1314cdfd19ed56caeb4694dea1d964",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -700,13 +533,8 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/skip-reasons.mjs": "blake3:ec9893a6b3d2b3a9d72c729a25aa8782562202f43662349d76d1f5bca83b5d3a",
-            "checks/test-branches.mjs": "blake3:68051265eb5720ee6ac8a5047de1e89c13a97b699d47b6dfae47b380ac82c396",
             "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29",
-            "checks/test-detection.mjs": "blake3:524d8decf79df97b66c0a720625888777728c536f037dc6e60ccc29e2b203e34",
-            "checks/test-names.mjs": "blake3:cc98ce375f5a5bbcbc17e0cd20fab018d33d05cbe2e51d56c9b3201b426706a4",
-            "checks/test-sleeps.mjs": "blake3:6a8d14179687f0aa3998093f45bc95b0192c1440b7c50164c165e4b836ea0734",
-            "checks/test-suites.mjs": "blake3:147b42ca09fb44830568fd440225e0fd66311651d575f4d3fd1e1a1d0539d9ff"
+            "checks/test-detection.mjs": "blake3:524d8decf79df97b66c0a720625888777728c536f037dc6e60ccc29e2b203e34"
           },
           "run": [
             "node",
@@ -766,11 +594,10 @@
       "sentence": "blake3:4e4f7eec90ce6ac962933ad9e8a0eca4eac22f721a4af25a9881a5ed5a849467",
       "settled_by": "script"
     },
-    "tests-use-expect-assertions-n-to-declare-their-assertion-count": {
+    "tests-substitute-dependencies-by-injecting-fakes-never-by-monkey": {
       "checks": [
         {
           "files": {
-            "checks/assertion-counts.mjs": "blake3:5e8a59a0dd5e92c5768797d4c654bce41b1314cdfd19ed56caeb4694dea1d964",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -789,30 +616,25 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/skip-reasons.mjs": "blake3:ec9893a6b3d2b3a9d72c729a25aa8782562202f43662349d76d1f5bca83b5d3a",
-            "checks/test-branches.mjs": "blake3:68051265eb5720ee6ac8a5047de1e89c13a97b699d47b6dfae47b380ac82c396",
-            "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29",
-            "checks/test-detection.mjs": "blake3:524d8decf79df97b66c0a720625888777728c536f037dc6e60ccc29e2b203e34",
-            "checks/test-names.mjs": "blake3:cc98ce375f5a5bbcbc17e0cd20fab018d33d05cbe2e51d56c9b3201b426706a4",
-            "checks/test-sleeps.mjs": "blake3:6a8d14179687f0aa3998093f45bc95b0192c1440b7c50164c165e4b836ea0734",
-            "checks/test-suites.mjs": "blake3:147b42ca09fb44830568fd440225e0fd66311651d575f4d3fd1e1a1d0539d9ff"
+            "checks/no-module-mocking.mjs": "blake3:f623c1bddd00d2fc44f77594ac6c8d854bbd389d7c5ad0ca6862924d906dc330",
+            "checks/test-calls.mjs": "blake3:d18c777eea45ecbc5461bc223e484b84a76fd10d16518c98818790c4404d6d29"
           },
           "run": [
             "node",
-            "{assets}/checks/assertion-counts.mjs",
+            "{assets}/checks/no-module-mocking.mjs",
             "{scope}"
           ]
         }
       ],
       "exam": {
-        "cases": "blake3:cc462bc20476ad262778303fad4fe3c45b4d7c2f3af65ff2a55c5c5f625e1ca9",
+        "cases": "blake3:1b2ca8f8eb8fdb6ba855a90607f64655a1dbb6705c05a1e7f677343861d35264",
         "examiner": "pack",
         "keeper": "deepseek/deepseek-v4.1-flash-1017",
         "passed": true,
         "results": [
           {
             "by": "script",
-            "case": "declared-count",
+            "case": "injected-fake",
             "expected": "holds",
             "got": [
               "holds",
@@ -822,7 +644,7 @@
           },
           {
             "by": "script",
-            "case": "has-assertions-in-test",
+            "case": "vitest-module-mock",
             "expected": "violated",
             "got": [
               "violated",
@@ -832,7 +654,7 @@
           },
           {
             "by": "script",
-            "case": "has-assertions-in-hook",
+            "case": "jest-and-bun-module-mock",
             "expected": "violated",
             "got": [
               "violated",
@@ -842,7 +664,7 @@
           },
           {
             "by": "script",
-            "case": "name-in-property-and-text",
+            "case": "local-fn-and-strings",
             "expected": "holds",
             "got": [
               "holds",
@@ -852,7 +674,7 @@
           }
         ]
       },
-      "sentence": "blake3:d1f87771c01060692a7a5ce2ce543ddaa9ac86824e2faa36a12b616483f484f6",
+      "sentence": "blake3:2311ca2f7a37182628edf6939a791acc952a0a2a5f2096d23eee18fa70d434e6",
       "settled_by": "script"
     }
   },

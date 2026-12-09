@@ -151,8 +151,14 @@ export class RequestRelay {
 
     this.#state.isSettled = true;
 
+    const usage = {
+      cacheReadTokens: message.usage.cacheRead,
+      inputTokens: message.usage.input,
+      outputTokens: message.usage.output,
+    };
+
     budget.settle({ model: job.model, role: job.role, usd });
-    job.addTurn({ usd });
+    job.addTurn({ usage, usd });
 
     return applyPrice({ message, usd });
   }

@@ -3,7 +3,6 @@ import type { AppointInput, Examiner, JudgeInput, Models, ReadSecondInput, Write
 import type {
   AgentFailure,
   AgentInput,
-  AgentOutcome,
   Answer,
   CasesFile,
   Contract,
@@ -165,21 +164,19 @@ const CHECK_JOB = {
 
 /** Input of `buildFakeKeeper`. `directory` is the folder of the keeper's contract. */
 type BuildFakeKeeperInput = {
-  /** Adds one fake job's cost to what the run spent. */
-  readonly addCost: (costUsd: number) => void;
+  /** Adds one fake job's cost to what the run spent and meters it. */
+  readonly addCost: (costUsd: number) => Promise<void>;
   readonly calls: FakeCalls;
   readonly contractName: string;
   readonly directory: string;
   readonly emit: Emit;
-  readonly runAgent: RunAgent;
   readonly script: FakeScript;
 };
 
 /**
- * The fake keeper. Its `check` starts one metered agent job, and its `sharpen` and `maintain` report each file they name
- * as written.
+ * The fake keeper. Its `check`, `sharpen`, and `maintain` jobs report costs and written files.
  */
-function buildFakeKeeper({ addCost, calls, contractName, directory, emit, runAgent, script }: BuildFakeKeeperInput): Keeper {
+function buildFakeKeeper({ addCost, calls, contractName, directory, emit, script }: BuildFakeKeeperInput): Keeper {
   async function answer(input: KeeperAnswerInput): Promise<Answer | AgentFailure> {
     calls.addAnswer(input);
 
@@ -188,8 +185,7 @@ function buildFakeKeeper({ addCost, calls, contractName, directory, emit, runAge
 
   async function check(input: KeeperCheckInput): Promise<readonly Decision[]> {
     calls.addCheck(input);
-    addCost(script.checkCostUsd ?? 0);
-    await runAgent(CHECK_JOB);
+    await addCost(script.checkCostUsd ?? 0);
 
     return script.check?.(input) ?? [];
   }
@@ -217,7 +213,7 @@ function buildFakeKeeper({ addCost, calls, contractName, directory, emit, runAge
 
   async function runSharpen(input: KeeperSharpenInput): Promise<readonly ProposedCheck[]> {
     calls.addSharpen(input);
-    addCost(script.sharpenCostUsd ?? 0);
+    await addCost(script.sharpenCostUsd ?? 0);
 
     const proposed = (await script.listChecks?.(input)) ?? [];
 
@@ -252,7 +248,7 @@ function buildFakeExaminer({ addCost, calls, script }: BuildFakeExaminerInput): 
 
   async function writeCases(input: WriteClauseCasesInput): Promise<CasesFile | AgentFailure> {
     calls.addWriteCases(input);
-    addCost(script.casesCostUsd ?? 0);
+    await addCost(script.casesCostUsd ?? 0);
 
     const written = script.readCases?.(input) ?? script.cases ?? NO_SUBMISSION;
 
@@ -271,17 +267,25 @@ export function buildFakeModels({ contracts, emit, script, wrapAgent }: BuildFak
     return calls.check.length;
   }
 
-  const { addCost, budget } = buildFakeBudget({ ...script, readChecks });
+  const { addCost: addBudgetCost, budget } = buildFakeBudget({ ...script, readChecks });
+  const runAgent = wrapAgent(async () => await Promise.resolve({ costUsd: checkCostUsd, submitted: {}, turns: 1 }));
 
-  async function runFakeAgent(): Promise<AgentOutcome> {
-    return await Promise.resolve({ costUsd: checkCostUsd, submitted: {}, turns: 1 });
+  async function addCost(costUsd: number): Promise<void> {
+    addBudgetCost(costUsd);
+
+    if (costUsd <= 0) {
+      return;
+    }
+
+    const metered = wrapAgent(async () => await Promise.resolve({ costUsd, submitted: {}, turns: 1 }));
+
+    await metered(CHECK_JOB);
   }
 
-  const runAgent = wrapAgent(async () => await runFakeAgent());
   const examiner = buildFakeExaminer({ addCost, calls, script });
 
   function assignFakes(input: AppointInput): Models {
-    const pairs = input.contracts.map((contract) => [contract.name, buildFakeKeeper({ addCost, calls, contractName: contract.name, directory: contract.dir, emit, runAgent, script })] as const);
+    const pairs = input.contracts.map((contract) => [contract.name, buildFakeKeeper({ addCost, calls, contractName: contract.name, directory: contract.dir, emit, script })] as const);
     const keepers = new Map(pairs);
 
     return { assignKeepers: assignFakes, budget, examiner, keepers, runAgent };

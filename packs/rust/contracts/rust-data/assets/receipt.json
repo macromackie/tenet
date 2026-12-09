@@ -74,7 +74,6 @@
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
             "checks/sql-built-by-text.mjs": "blake3:e82cf183ca470449ebf867c94cdd087d163c831d99d6c4132440fd7e065ab166",
-            "checks/sql-outside-store.mjs": "blake3:f0e39a0e2e8c3dcaf30db9a4dba45beac5d9a5560fde31ef3276c6c215191bf4",
             "checks/sql-text.mjs": "blake3:1587fd73bfa8edbe928028992807ec5063277ff1d1971be96ed3caff7c84eed7"
           },
           "run": [
@@ -367,7 +366,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/sql-built-by-text.mjs": "blake3:e82cf183ca470449ebf867c94cdd087d163c831d99d6c4132440fd7e065ab166",
             "checks/sql-outside-store.mjs": "blake3:f0e39a0e2e8c3dcaf30db9a4dba45beac5d9a5560fde31ef3276c6c215191bf4",
             "checks/sql-text.mjs": "blake3:1587fd73bfa8edbe928028992807ec5063277ff1d1971be96ed3caff7c84eed7"
           },

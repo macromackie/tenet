@@ -7,8 +7,12 @@ governs:
 
 # Testing
 
-A test says one thing that must stay true, and it says it the same way on every run. Its assertions are plain and its
-name states what it protects.
+A test says one thing that must stay true, and it says it the same way on every run. Climb the verification ladder in
+order: prefer types and static checks first, property-based tests on pure functions next, deterministic simulation on
+state machines, and thin tests against fake boundaries. Avoid bloated, brittle example suites and slow boot-the-app
+end-to-end or Playwright harnesses. When reshaping code, use temporary refactoring locks
+(`lock -> refactor -> verify -> remove`) and delete them once the migration is verified. Its assertions are plain and
+its name states what it protects.
 
 ## An ignored test names the reason for the ignore.
 
@@ -61,3 +65,10 @@ Check: `node {assets}/checks/test-names.mjs {scope}`
 Pack.
 
 Copied helpers drift apart, and a fix lands in only one copy.
+
+## Tests that need network access, credentials or paid services are kept out of the default `cargo test` run.
+
+Pack.
+
+A default run that needs the network or a paid account fails on a laptop and in CI for reasons unrelated to the change.
+Gate those tests with `#[ignore]` or a feature.

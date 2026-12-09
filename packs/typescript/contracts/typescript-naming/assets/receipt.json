@@ -48,11 +48,6 @@
         {
           "files": {
             "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -70,15 +65,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -205,12 +192,7 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
             "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -228,15 +210,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -320,12 +294,6 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -344,14 +312,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21"
           },
           "run": [
             "node",
@@ -425,11 +386,6 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
             "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
@@ -449,14 +405,8 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
             "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/verbs.mjs": "blake3:611c4c2d38d7022700a568900bdcf88afb3d5954f378209d80fac405c79f3c8c"
           },
           "run": [
             "node",
@@ -530,12 +480,6 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -554,14 +498,8 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
             "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285"
           },
           "run": [
             "node",
@@ -625,12 +563,7 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
             "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -649,14 +582,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24"
           },
           "run": [
             "node",
@@ -720,12 +646,6 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -745,13 +665,7 @@
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
             "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24"
           },
           "run": [
             "node",
@@ -825,12 +739,7 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
             "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -848,15 +757,7 @@
             "checks/lib/strip-class.mjs": "blake3:7dec8c3183bf027115f7b9343ea206d7c3bca1d3149ac2a6e45adb470dd8ac62",
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
-            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d"
           },
           "run": [
             "node",
@@ -920,12 +821,6 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -944,14 +839,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136"
           },
           "run": [
             "node",
@@ -1025,12 +913,7 @@
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
             "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -1049,14 +932,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24"
           },
           "run": [
             "node",
@@ -1116,16 +992,10 @@
       "sentence": "blake3:b4f866ddda421c2bd54a13fa3f7c2704a4b60941d18add4a9d9eb02ce199fcde",
       "settled_by": "script"
     },
-    "no-declared-variable-parameter-or-type-parameter-is-a-single": {
+    "no-declared-variable-or-parameter-is-a-single-character": {
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -1144,14 +1014,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/short-names.mjs": "blake3:05fae4e7d0dbec5e4eb2db5f330b610db2738729bf531fdb77aeaec813d0a964"
           },
           "run": [
             "node",
@@ -1161,7 +1024,7 @@
         }
       ],
       "exam": {
-        "cases": "blake3:8093dc027a2bf3f43d796a689268958f8cddb84303906e803da697e8878576bd",
+        "cases": "blake3:e5435ec3c3293e1b7231bfdce39bca08be1fcf80c3a7e37975bd7de9fd787a78",
         "examiner": "pack",
         "keeper": "deepseek/deepseek-v4.1-flash-1017",
         "passed": true,
@@ -1188,7 +1051,7 @@
           },
           {
             "by": "script",
-            "case": "one-letter-type-parameter",
+            "case": "read-underscore",
             "expected": "violated",
             "got": [
               "violated",
@@ -1198,12 +1061,12 @@
           },
           {
             "by": "script",
-            "case": "read-underscore",
-            "expected": "violated",
+            "case": "one-letter-type-parameter",
+            "expected": "holds",
             "got": [
-              "violated",
-              "violated",
-              "violated"
+              "holds",
+              "holds",
+              "holds"
             ]
           },
           {
@@ -1218,19 +1081,13 @@
           }
         ]
       },
-      "sentence": "blake3:3b30a687e70fa362cda87bff6df4e7cfbec7252dbdece4786c47a16cd12f6c70",
+      "sentence": "blake3:1571fe2e56a8ab2481310e35f552fb9a6b017796cb9c27612dede3d470fb2258",
       "settled_by": "script"
     },
     "no-source-file-has-a-catch-all-role-suffix-such-as-utils-helpers": {
       "checks": [
         {
           "files": {
-            "checks/abbreviations.mjs": "blake3:0f940fedc3e8c43de4f2509c9f1c880504d4b5e4cd64e578c4a3456f6873b390",
-            "checks/boolean-names.mjs": "blake3:32816041e2c243990a9394e8736ef88f38b6ac3702646645b535c5bb20acfb02",
-            "checks/collection-names.mjs": "blake3:5020a54ccf9cbdc4a05d70b1138b8d2467d1ebea23f6a284a9c06bb17d4af838",
-            "checks/file-names.mjs": "blake3:2c03c77ea022bdbd5c4a735f2d9d76e854af6bbd396726cbdb1ca40489ce2bde",
-            "checks/function-names.mjs": "blake3:c3ea277530a127eda160b4263e4c27a2bf42668938a4e7c6d16bebba1c775f11",
-            "checks/function-verbs.mjs": "blake3:557898c2e0c9ef565097d0bace314950b1901d56cb8aed33c134a9c3a038d17f",
             "checks/lib/find-functions.mjs": "blake3:cb4e6dd91a524b1e9511a2d4666a5f3b5ce1e35bbc2cfe3eb020c6e17a9d04c5",
             "checks/lib/index.mjs": "blake3:9a6220b172040ebb763c46dc0ba4fa22d71629f0d693b185f708a6270aeaa4d6",
             "checks/lib/list-declared-names.mjs": "blake3:081683d2954ff38859d6942c96f2005b6d29615980da5c5065faf24e429fee0d",
@@ -1249,14 +1106,7 @@
             "checks/lib/strip-decls.mjs": "blake3:3609e81d6944fe69599b9d4f9bc9e056866e9ec02d52b8beb68815573fb1f712",
             "checks/lib/strip-ts.mjs": "blake3:96e2cbd245b6f0a77229a6c90b8230fa40f2c7f1703a862174bde32e7f22ea4d",
             "checks/lib/tokenize-source.mjs": "blake3:a187b5862d36ea67f73ee9a4e4e1b8798ee784c57efce22335af0ad936aa413d",
-            "checks/measure-names.mjs": "blake3:b64d78c8434b1431eaea792694f8048010d20e1883ef7b6b0b78f451612b0be3",
-            "checks/name-words.mjs": "blake3:fdbcc3ee6fecf0c30eaaaeec24575096889961ea8eccf901170279b6d905ba24",
-            "checks/predicate-function-names.mjs": "blake3:29a34a49c7ede77af2cdfdbbf4cede792bca236f2450542c2f85cd7c4769f285",
-            "checks/read-names.mjs": "blake3:f3131b9ad9022c3d761de6b9cc63757db5f16610fbede4154002fc924d985d21",
-            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca",
-            "checks/short-names.mjs": "blake3:83faf86ad2e75ec5a25169c62bb79601f23fd2f0922f0e8a831938a82334d058",
-            "checks/type-names.mjs": "blake3:20fb13352e143f760da4bf848b2dc93017c4a79679ab88f2191e240794b9a136",
-            "checks/verbs.mjs": "blake3:a046b81d3ba3cf199c05d0208017c1a75d2b85b8e4f871b8e00b220e770da9f3"
+            "checks/role-suffixes.mjs": "blake3:229a59cff2cd299cc8bfad618778594fa8f3d4b0eadc05b9d7c1bd9d97401aca"
           },
           "run": [
             "node",

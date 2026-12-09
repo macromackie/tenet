@@ -43,7 +43,7 @@ async function checkStatedContracts(): Promise<void> {
     ['fixed-surface', [['No existing name or path in the fixed surface changes.', { type: 'stated' }]]],
   ]);
   assert.deepEqual(suiteChecks, [{ files: {}, run: ['sh', '-c', 'exit 0'] }]);
-  assert.deepEqual(report, { checks: 2, names: 2, pairs: 4, paths: 2 });
+  assert.deepEqual(report, { checks: 2, names: 1, pairs: 1, paths: 2 });
 }
 
 type RunMovedInput = { readonly contract: Contract; readonly root: string };
@@ -127,9 +127,48 @@ async function checkNoFixed(): Promise<void> {
   assert.equal(fixed.surface._tag, 'None');
 }
 
+const NOISY_PYTHON_FILES = [
+  ['src/a.py', '# shared comment note\ndef compute_total(val):\n    ret = val\n    err = None\n    return ret\n'],
+  ['src/b.py', '# shared comment note\ndef run_caller(val):\n    ret = compute_total(val)\n    err = None\n    return ret\n'],
+] as const;
+
+const REFACTORED_A_PY = 'def compute_total(amount):\n    out = amount\n    return out\n';
+
+async function buildNoisySurface(): Promise<Readonly<{ fixed: Awaited<ReturnType<typeof buildFixedContracts>>; root: string }>> {
+  const root = await writeProject({ files: NOISY_PYTHON_FILES });
+  const settings = buildSettings({ fixed: { surface: ['src/**'] } });
+
+  const fixed = await buildFixedContracts({
+    files: ['src/a.py', 'src/b.py'],
+    home: { isPrivate: false, root, stateDirectory: `${root}/.tenet` },
+    settings,
+  });
+
+  return { fixed, root };
+}
+
+/** Internal locals, comments, and keywords shared across files are not frozen as surface names. */
+async function checkSurfaceIgnoresCommentsAndLocals(): Promise<void> {
+  const { fixed, root } = await buildNoisySurface();
+  const contract = fixed.contracts.at(0);
+  const surfaceReport = Option.getOrThrow(fixed.surface);
+
+  assert.ok(contract !== undefined);
+  assert.deepEqual(surfaceReport, { checks: 2, names: 1, pairs: 1, paths: 2 });
+
+  // Refactoring internal local names (`ret`/`err`/`val`) and comments in `src/a.py` still passes fixed-surface.
+  await writeFile(`${root}/src/a.py`, REFACTORED_A_PY);
+
+  const afterRefactor = await runChecks({ contract, root });
+  const codes = afterRefactor.map((run) => run.exit);
+
+  assert.deepEqual(codes, [0, 0]);
+}
+
 void describe('fixed', () => {
   void it('turns suite and surface into stated contracts with their checks', async () => await checkStatedContracts());
   void it('fails the surface checks when a path or a shared name changes', async () => await checkSurfaceCatchesRenames());
+  void it('ignores shared comments, keywords, and local variables so internal refactors pass', async () => await checkSurfaceIgnoresCommentsAndLocals());
   void it('never emits or writes the fixed contracts', async () => await checkNeverEmitted());
   void it('rejects a drafted contract that takes a fixed name', async () => await checkReservedNames());
   void it('holds no fixed contract when the settings fix nothing', async () => await checkNoFixed());

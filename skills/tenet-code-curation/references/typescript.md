@@ -4,8 +4,9 @@ A project's contracts decide argument shapes, conditional expressions, bindings,
 follow the TypeScript pack's `typescript-function-shape`, `typescript-expressions`, `typescript-declarations`, and
 `typescript-constants-and-values`.
 
-Make lifecycle decisions visible. Write a decision as ordinary branches in a function that returns a declared member of
-a closed set, and build the new state from its result rather than changing the input:
+Make lifecycle decisions visible and hermetic. Write a decision as ordinary branches in a function that returns a
+declared member of a closed set, pass time and other external inputs explicitly instead of calling `Date.now()` inside
+domain logic, and build the new state from its result rather than mutating the input:
 
 ```ts
 function chooseNextStage({ job }: ChooseNextStageInput): JobStage {
@@ -20,10 +21,13 @@ function chooseNextStage({ job }: ChooseNextStageInput): JobStage {
   return JobStage.Preparing;
 }
 
-function advanceJob({ job }: AdvanceJobInput): JobProgress {
-  return { lastEventAtMs: Date.now(), stage: chooseNextStage({ job }) };
+function advanceJob({ job, nowMs }: AdvanceJobInput): JobProgress {
+  return { lastEventAtMs: nowMs, stage: chooseNextStage({ job }) };
 }
 ```
+
+Passing `nowMs` explicitly keeps `advanceJob` a pure `function` piece that property-based tests and deterministic
+simulations can exercise without monkey-patching globals or sleeping on wall clocks.
 
 Keep transport and environment lookup at composition boundaries. Pass the dependencies a function actually needs as
 named fields of its object argument, rather than a service container or the entire application state.

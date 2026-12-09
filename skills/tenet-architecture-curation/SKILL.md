@@ -6,12 +6,15 @@ license: MIT
 
 # Architecture curation
 
-Choose the simplest structure that makes ownership, effects, and failure behavior predictable. Apply this workflow
-to the affected system; an ordinary implementation task does not require a repository-wide redesign.
+Design for low-entropy canonical convergence ("one right way") across four verifiable piece kinds: `function`,
+`machine`, `boundary`, and `package`. Choose the minimal structure that makes ownership, effects, and failure behavior
+explicit so parallel agents can work in independent folders without hidden coupling. Apply this workflow to the
+affected system; an ordinary implementation task does not require a repository-wide redesign. When running Tenet CLI
+commands alongside these steps, use Tenet 0.50.0 or later.
 
 ## Choose the target before the migration
 
-Design for the global maximum: given today's requirements, what is the simplest complete system we would build from
+Design for the global maximum: given today's requirements, what is the smallest complete system we would build from
 scratch? Start with observable behavior, authoritative data, ownership, and interfaces. Read applicable contracts and
 separate real constraints—stored data, access guarantees, and supported consumers—from incidental folders, wrappers,
 flags, and historical boundaries. Keep the core focused on its domain responsibilities and push generic runtime, agent,
@@ -29,10 +32,13 @@ understandable. See [boundaries and data](references/boundaries-and-data.md).
 
 ## Design the flow
 
-Give each boundary explicit inputs, results, and failure semantics. Pass the data an operation needs rather than a
-whole application context. Keep domain decisions separate from provider transport, storage, and terminal rendering.
-Use one authoritative state and derive reports from it. Validate untrusted inputs at entry points; avoid repeated
-conversions and checks for invariants already established by types or their owner.
+Apply Bazel-style hermeticity to module boundaries, declaring explicit inputs and dependencies for each target. Give
+each boundary explicit inputs, results, and failure semantics, with zero ambient globals, implicit clock reads, or
+hidden environment lookups. Pass the data an operation needs rather than a whole application
+context. Keep pure `function` decisions and explicit `machine` transitions separate from `boundary` adapters for
+provider transport, storage, and terminal rendering. Use one authoritative state and derive reports from it. Validate
+untrusted inputs at entry points; avoid repeated conversions and checks for invariants already established by types or
+their owner.
 
 Review the data model from its actual callers. Distinguish authoritative fields from derived values; look for
 contradictory flags, optional fields that hide distinct outcomes, repeated conversions, and unused parameters.
@@ -55,8 +61,8 @@ temporary path an owner and removal condition.
 Update affected callers, configuration, commands, exports, documentation, and checks together. Delete superseded paths,
 unused flags or environment variables, representations, dependencies, fixtures, and notes in the same commit; Git
 history is the archive, so never leave `archive/` folders or "History" banners in `HEAD`. Explain any retained
-alternative's current need. Hold one lint, format, and typecheck bar across workspaces with zero per-package exceptions,
-one async and lifecycle paradigm per runtime, and one canonical pattern per layer. Reuse established patterns, or
+alternative's current need. Hold one shared lint, format, and typecheck bar across workspaces—declaring any exception
+explicitly in `tenet.toml`—plus one async and lifecycle paradigm per runtime and one canonical pattern per layer. Reuse established patterns, or
 replace an inadequate convention across its affected callers. Keep useful language and runtime differences rather than
 forcing identical implementations across languages.
 

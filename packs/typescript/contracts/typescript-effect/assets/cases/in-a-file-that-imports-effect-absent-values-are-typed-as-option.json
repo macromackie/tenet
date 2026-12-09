@@ -10,16 +10,16 @@
     {
       "expected": "violated",
       "kind": "bug",
-      "name": "option-match",
-      "tree": "cases/in-a-file-that-imports-effect-absent-values-are-typed-as-option/option-match",
-      "why": "`Option.match` branches on absence by hand."
-    },
-    {
-      "expected": "violated",
-      "kind": "bug",
       "name": "return-undefined",
       "tree": "cases/in-a-file-that-imports-effect-absent-values-are-typed-as-option/return-undefined",
       "why": "A function says \"nothing found\" with `return undefined`."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "option-match",
+      "tree": "cases/in-a-file-that-imports-effect-absent-values-are-typed-as-option/option-match",
+      "why": "`Option.match` is an idiomatic Effect combinator for handling both arms of an `Option`."
     },
     {
       "expected": "holds",

@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "expected": "holds",
+      "kind": "good",
+      "name": "denied-groups",
+      "tree": "cases/the-workspace-lint-table-sets-the-clippy-groups-all-and-pedantic/denied-groups",
+      "why": "Both `all` and `pedantic` are denied without requiring `nursery` or `cargo`, and the one allowed lint has a comment above it."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "pedantic-warns",
+      "tree": "cases/the-workspace-lint-table-sets-the-clippy-groups-all-and-pedantic/pedantic-warns",
+      "why": "`pedantic` is set to `warn`."
+    },
+    {
+      "expected": "violated",
+      "kind": "bug",
+      "name": "missing-group-and-bare-allow",
+      "tree": "cases/the-workspace-lint-table-sets-the-clippy-groups-all-and-pedantic/missing-group-and-bare-allow",
+      "why": "`pedantic` is not set, and a lint is allowed with no comment."
+    },
+    {
+      "expected": "holds",
+      "kind": "rewrite",
+      "name": "dotted-keys-and-trailing-reason",
+      "tree": "cases/the-workspace-lint-table-sets-the-clippy-groups-all-and-pedantic/dotted-keys-and-trailing-reason",
+      "why": "The same table written with dotted keys under `[workspace.lints]`, one group at `forbid`, and the reason as a trailing comment."
+    }
+  ],
+  "clause": "the-workspace-lint-table-sets-the-clippy-groups-all-and-pedantic",
+  "schema": "tenet.cases/1"
+}

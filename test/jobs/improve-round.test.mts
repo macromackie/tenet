@@ -134,15 +134,25 @@ async function checkRound(context: TestContext): Promise<void> {
   assert.partialDeepStrictEqual(funnel, { bugs_confirmed: 1, candidates: 1, pieces_visited: 1 });
 }
 
+function isInRangeScriptHolds(event: Round['events'][number]): boolean {
+  if (event.event !== 'clause') {
+    return false;
+  }
+
+  return event.state === 'holds' && event.clause === 'in-range' && event.by === 'script';
+}
+
 /** Clause: a-shadow-rewrite-is-written-without-the-original-body (a disagreement that breaks no clause is no candidate). */
 async function checkUnnamedDropped(context: TestContext): Promise<void> {
   const project = await buildClamp({ context });
   const round = await runRound({ ...project, files: ['src/clamp.mjs'], named: UNNAMED });
   const shown = JSON.stringify(round.events);
   const funnel = readFunnel(round);
+  const hasInRangeHolds = round.events.some((event) => isInRangeScriptHolds(event));
 
   assert.match(shown, /1 candidate, dropped because the lead named no clause the results break \(none\): no clause speaks of the upper end"/v);
   assert.deepEqual([round.calls.judge, funnel], [[], { bugs_confirmed: 0, candidates: 0, clauses_passed: 1, event: 'funnel', fixes_kept: 0, pieces_visited: 1 }]);
+  assert.equal(hasInRangeHolds, true);
 }
 
 /** Clause: tenet-improve-works-on-the-weakest-piece-first-and-stops-at-its (an unedited synced pack contract is never sharpened). */
@@ -172,11 +182,7 @@ const REPORTS = {
   raised: { asked_by: 'keeper', clause: 'unchecked', id: 'q-1', kind: 'failing_derived', options: [{ effect: { do: 'fix' }, key: 'f', label: 'fix the code' }], text: 'unchecked fails today.' },
 } as const satisfies FakeScript;
 
-/**
- * Clause: a-clause-that-is-violated-on-today-s-code-is-a-candidate-bug-and (a clause that fails by reading, with no
- * passed exam, reaches the funnel and is judged once with the reading and the keeper's report, which is no question of
- * its own).
- */
+/** Clause: a-clause-that-is-violated-on-today-s-code-is-a-candidate-bug-and (reading failure reaches the funnel once). */
 async function checkReadingCandidate(context: TestContext): Promise<void> {
   const project = await buildClamp({ clauses: DERIVED_CLAUSES, context });
   const round = await runRound({ ...project, files: ['src/clamp.mjs'], script: REPORTS });
@@ -195,10 +201,7 @@ async function checkReadingCandidate(context: TestContext): Promise<void> {
 /** The clauses of `CLAUSES`, with the listed check of `in-range` failing on today's code. */
 const FAILING_CLAUSES = [{ checks: [{ body: 'echo clamp keeps high out; exit 1\n', name: 'fail.sh' }], id: 'in-range' }, CLAUSES[1], CLAUSES[2]] as const;
 
-/**
- * Clause: a-clause-that-is-violated-on-today-s-code-is-a-candidate-bug-and (a clause a failing check and the shadow
- * rewrites both name is one candidate, judged once, with both pieces of evidence).
- */
+/** Clause: a-clause-that-is-violated-on-today-s-code-is-a-candidate-bug-and (check and shadow failures merge once). */
 async function checkOneCandidate(context: TestContext): Promise<void> {
   const project = await buildClamp({ clauses: FAILING_CLAUSES, context });
   const round = await runRound({ ...project, files: ['src/clamp.mjs'] });

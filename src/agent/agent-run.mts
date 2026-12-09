@@ -86,7 +86,14 @@ export class AgentRun {
   async #start(start: OpenInput): Promise<AgentOutcome> {
     const { input, key, signal, startable } = start;
     const store = await this.#open(start);
-    const job = new ActiveJob({ model: input.model, replay: startable.replay, role: input.role });
+
+    const job = new ActiveJob({
+      ...(input.maxRequests !== undefined && { maxRequests: input.maxRequests }),
+      model: input.model,
+      replay: startable.replay,
+      role: input.role,
+    });
+
     const fork = `${this.#runtime.run}/${input.job}/${key.digest}/${String(key.ordinal)}`;
     const unwatch = watchCancel({ job, signal });
 

@@ -81,6 +81,7 @@ type RunExaminerJobInput<Result> = {
   readonly instructions: string;
   readonly job: string;
   readonly lines: readonly string[];
+  readonly maxRequests?: number;
   readonly readSubmitted: (input: ReadSubmittedInput) => Result;
   readonly runAgent: RunAgent;
   readonly settings: Settings;
@@ -94,7 +95,7 @@ type RunExaminerJobInput<Result> = {
  * job sees another's turns.
  */
 export async function runExaminerJob<Result>(input: RunExaminerJobInput<Result>): Promise<AgentFailure | Result> {
-  const { clause, contract, instructions, job, lines, readSubmitted, runAgent, settings, submit, task, tools } = input;
+  const { clause, contract, instructions, job, lines, maxRequests, readSubmitted, runAgent, settings, submit, task, tools } = input;
 
   refuseSelfGrading({ settings });
 
@@ -107,6 +108,7 @@ export async function runExaminerJob<Result>(input: RunExaminerJobInput<Result>)
     fork: true,
     instructions,
     job,
+    ...(maxRequests !== undefined && { maxRequests }),
     message,
     model: settings.models.examiner,
     role: ROLE,

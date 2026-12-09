@@ -20,10 +20,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/library-root-items.mjs": "blake3:0b5ab4aae0d5612b5a1a60764f19c7753b99e4e4a65306eb3a2e5d882a112c6d",
-            "checks/no-mod-rs.mjs": "blake3:c7c727dfd0117a3a00b319e6e04c0bbc6169797501bb8b364b61f4648ff1d92c",
-            "checks/private-child-modules.mjs": "blake3:dded44a55b48bbe3fefab909bd5dbd4a8765bd49ee778fa8557a2b66f6532831",
-            "checks/snake-case-paths.mjs": "blake3:66517586fe022537159dae329194baafe17f549cb80b0a49845a638acddb7cf5"
+            "checks/private-child-modules.mjs": "blake3:dded44a55b48bbe3fefab909bd5dbd4a8765bd49ee778fa8557a2b66f6532831"
           },
           "run": [
             "node",
@@ -103,10 +100,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/library-root-items.mjs": "blake3:0b5ab4aae0d5612b5a1a60764f19c7753b99e4e4a65306eb3a2e5d882a112c6d",
-            "checks/no-mod-rs.mjs": "blake3:c7c727dfd0117a3a00b319e6e04c0bbc6169797501bb8b364b61f4648ff1d92c",
-            "checks/private-child-modules.mjs": "blake3:dded44a55b48bbe3fefab909bd5dbd4a8765bd49ee778fa8557a2b66f6532831",
-            "checks/snake-case-paths.mjs": "blake3:66517586fe022537159dae329194baafe17f549cb80b0a49845a638acddb7cf5"
+            "checks/library-root-items.mjs": "blake3:0b5ab4aae0d5612b5a1a60764f19c7753b99e4e4a65306eb3a2e5d882a112c6d"
           },
           "run": [
             "node",
@@ -239,9 +233,6 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/library-root-items.mjs": "blake3:0b5ab4aae0d5612b5a1a60764f19c7753b99e4e4a65306eb3a2e5d882a112c6d",
-            "checks/no-mod-rs.mjs": "blake3:c7c727dfd0117a3a00b319e6e04c0bbc6169797501bb8b364b61f4648ff1d92c",
-            "checks/private-child-modules.mjs": "blake3:dded44a55b48bbe3fefab909bd5dbd4a8765bd49ee778fa8557a2b66f6532831",
             "checks/snake-case-paths.mjs": "blake3:66517586fe022537159dae329194baafe17f549cb80b0a49845a638acddb7cf5"
           },
           "run": [
@@ -322,10 +313,7 @@
             "checks/lib/skip-unreadable.mjs": "blake3:f0dff9b4b3ba30c7c614720fd055406f09529d104bf7e328c5adee05deefcaaf",
             "checks/lib/test-code.mjs": "blake3:dbd6a057fb43ed866a790e0db97d67a49c63e4e2ef94f61060d71fcc730a5e16",
             "checks/lib/tokenize-source.mjs": "blake3:1e31a1348bae48243b1366431b15211df5f4b16a268aa59f0fdaa4d4d6c8ac18",
-            "checks/library-root-items.mjs": "blake3:0b5ab4aae0d5612b5a1a60764f19c7753b99e4e4a65306eb3a2e5d882a112c6d",
-            "checks/no-mod-rs.mjs": "blake3:c7c727dfd0117a3a00b319e6e04c0bbc6169797501bb8b364b61f4648ff1d92c",
-            "checks/private-child-modules.mjs": "blake3:dded44a55b48bbe3fefab909bd5dbd4a8765bd49ee778fa8557a2b66f6532831",
-            "checks/snake-case-paths.mjs": "blake3:66517586fe022537159dae329194baafe17f549cb80b0a49845a638acddb7cf5"
+            "checks/no-mod-rs.mjs": "blake3:c7c727dfd0117a3a00b319e6e04c0bbc6169797501bb8b364b61f4648ff1d92c"
           },
           "run": [
             "node",

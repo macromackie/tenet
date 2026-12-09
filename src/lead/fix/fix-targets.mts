@@ -4,13 +4,24 @@ import type { Emit, Event } from '../../protocol/index.mts';
 import { applyPatchEdits } from './apply-patch-edits.mts';
 import { buildUnifiedDiff } from './build-unified-diff.mts';
 import { fixBug } from './fix-bug.mts';
+import { isTargetCovered } from './is-target-covered.mts';
+import { readTargetKey } from './read-target-key.mts';
 import type { DroppedFix, FixContext, FixReport, FixTarget, KeptFix, PatchedFiles, RunFixedSuite } from './types.mts';
 
 /** Input of `fixTargets`. */
 type FixTargetsInput = { readonly context: FixContext; readonly emit: Emit; readonly targets: readonly FixTarget[] };
 
 type RunFixesInTurnInput = Omit<FixTargetsInput, 'emit'>;
-type SettleTargetInput = { readonly context: FixContext; readonly report: FixReport; readonly target: FixTarget };
+
+type SettleTargetInput = {
+  readonly context: FixContext;
+  readonly fixedTargets: ReadonlySet<string>;
+  readonly report: FixReport;
+  readonly target: FixTarget;
+  readonly unfixedTargets: ReadonlySet<string>;
+};
+
+type SettledTarget = { readonly isFixed: boolean; readonly report: FixReport };
 type DropFailingFixesInput = { readonly context: FixContext; readonly kept: readonly KeptFix[] };
 type DroppedAtEnd = { readonly dropped: readonly DroppedFix[]; readonly kept: readonly KeptFix[] };
 type DropUntilPassingInput = { readonly kept: readonly KeptFix[]; readonly runSuite: RunFixedSuite };
@@ -103,37 +114,85 @@ async function dropFailingFixes({ context, kept }: DropFailingFixesInput): Promi
   return await dropUntilPassing({ kept, runSuite: context.runSuite.value });
 }
 
-/**
- * Fixes one target on top of the kept fixes, and returns the report with its outcome. A target whose contract accepted
- * a kept fix needs no patch: that keeper found every clause holding on it, so the target joins that fix's `covered`.
- */
-async function settleTarget({ context, report, target }: SettleTargetInput): Promise<FixReport> {
-  const { costUsd, dropped, kept } = report;
-  const covering = kept.find((fix) => fix.acceptedBy.includes(target.contract.name));
+type TryCoveringFixInput = Omit<SettleTargetInput, 'fixedTargets' | 'unfixedTargets'>;
 
-  if (covering !== undefined) {
-    const index = kept.indexOf(covering);
+async function tryCoveringFix({ context, report, target }: TryCoveringFixInput): Promise<Option.Option<SettledTarget>> {
+  const { kept } = report;
+  const covering = kept.findLast((fix) => fix.acceptedBy.includes(target.contract.name));
 
-    return { ...report, kept: kept.with(index, { ...covering, covered: [...covering.covered, target] }) };
+  if (covering === undefined) {
+    return Option.none();
   }
 
-  const outcome = await fixBug({ context, kept, target });
+  const covered = await isTargetCovered({ context, kept, target });
+
+  if (!covered) {
+    return Option.none();
+  }
+
+  const index = kept.indexOf(covering);
+  const updatedKept = kept.with(index, { ...covering, covered: [...covering.covered, target] });
+
+  return Option.some({ isFixed: true, report: { ...report, kept: updatedKept } });
+}
+
+/**
+ * Fixes one target on top of the kept fixes, and returns the report with its outcome. When a previously kept fix
+ * touched `target.contract`, verifies whether `target` already holds on the kept edits before assuming it is covered;
+ * if it still fails, writes a separate patch for `target` on top of the kept fixes.
+ */
+async function settleTarget({ context, fixedTargets, report, target, unfixedTargets }: SettleTargetInput): Promise<SettledTarget> {
+  const covered = await tryCoveringFix({ context, report, target });
+
+  if (Option.isSome(covered)) {
+    return covered.value;
+  }
+
+  const { costUsd, dropped, kept } = report;
+  const outcome = await fixBug({ context, fixedTargets, kept, target, unfixedTargets });
   const total = costUsd + outcome.costUsd;
 
   if (outcome.kind === 'kept') {
-    return { costUsd: total, dropped, kept: [...kept, outcome.fix] };
+    return { isFixed: true, report: { costUsd: total, dropped, kept: [...kept, outcome.fix] } };
   }
 
-  return { costUsd: total, dropped: [...dropped, { reason: outcome.reason, target }], kept };
+  return { isFixed: false, report: { costUsd: total, dropped: [...dropped, { reason: outcome.reason, target }], kept } };
+}
+
+type AdvanceFixedSetsInput = Readonly<{
+  fixedTargets: ReadonlySet<string>;
+  target: FixTarget;
+  unfixedTargets: ReadonlySet<string>;
+}>;
+
+type TargetSets = Readonly<{ fixedTargets: ReadonlySet<string>; unfixedTargets: ReadonlySet<string> }>;
+
+function advanceFixedSets({ fixedTargets, target, unfixedTargets }: AdvanceFixedSetsInput): TargetSets {
+  const key = readTargetKey({ clause: target.clause.id, contract: target.contract.name });
+  const nextUnfixedTargets = new Set(unfixedTargets);
+  const nextFixedTargets = new Set(fixedTargets);
+
+  nextUnfixedTargets.delete(key);
+  nextFixedTargets.add(key);
+
+  return { fixedTargets: nextFixedTargets, unfixedTargets: nextUnfixedTargets };
 }
 
 /** Fixes each target in turn, and sorts the outcomes into kept and dropped. */
 async function runFixesInTurn({ context, targets }: RunFixesInTurnInput): Promise<FixReport> {
   let report: FixReport = { costUsd: 0, dropped: [], kept: [] };
+  const targetKeys = targets.map((target) => readTargetKey({ clause: target.clause.id, contract: target.contract.name }));
+  let sets: TargetSets = { fixedTargets: new Set(), unfixedTargets: new Set(targetKeys) };
 
   for (const target of targets) {
     // oxlint-disable-next-line no-await-in-loop -- Bugs are fixed in turn, because each patch is written on top of the fixes kept before it.
-    report = await settleTarget({ context, report, target });
+    const { isFixed, report: nextReport } = await settleTarget({ ...sets, context, report, target });
+
+    report = nextReport;
+
+    if (isFixed) {
+      sets = advanceFixedSets({ ...sets, target });
+    }
   }
 
   return report;

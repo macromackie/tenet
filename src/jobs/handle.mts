@@ -18,6 +18,8 @@ export type HandleInput<Name extends Job> = {
    * It refuses `done`, because the dispatcher writes `done` from the handler's result.
    */
   readonly emit: Emit;
+  /** Waits until all events emitted so far have been applied to disk by the engine event queue. */
+  readonly flushEvents?: () => Promise<void>;
   /** The decoded request of this job. */
   readonly request: Request<Name>;
   /**

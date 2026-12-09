@@ -97,6 +97,27 @@ async function assertWriteRefused(output: string): Promise<void> {
   assert.match(output, refusal);
 }
 
+const REQUIRED_ENV_NAMES = ['CI', 'EXTRA', 'HOME', 'LANG', 'PATH', 'PWD', 'TMPDIR'] as const;
+
+const ALLOWED_ENV_NAMES: ReadonlySet<string> = new Set([
+  ...REQUIRED_ENV_NAMES,
+  'CARGO_HOME',
+  'GOCACHE',
+  'GOMODCACHE',
+  'GOPATH',
+  'RUSTUP_HOME',
+  'UV_CACHE_DIR',
+]);
+
+function assertAllowedEnvNames(names: readonly string[]): void {
+  const presentNames = new Set(names);
+  const hasRequired = REQUIRED_ENV_NAMES.every((name) => presentNames.has(name));
+  const unexpected = names.filter((name) => !ALLOWED_ENV_NAMES.has(name));
+
+  assert.ok(hasRequired);
+  assert.deepEqual(unexpected, []);
+}
+
 async function checkCredentialsOtherHomeFilesAnd(context: TestContext): Promise<void> {
   const root = await makeProject({ context, files: {} });
   const script = buildHomeScript();
@@ -104,11 +125,13 @@ async function checkCredentialsOtherHomeFilesAnd(context: TestContext): Promise<
   setSecret(context);
 
   const result = await runIsolated({ argv: ['/bin/sh', '-c', script], cwd: '', env: { EXTRA: 'given' }, root });
-  const names = readEnvNames(result.output);
 
   assert.doesNotMatch(result.output, /leak-me/v);
   assertHomeHidden(result.output);
-  assert.deepEqual(names, ['CI', 'EXTRA', 'HOME', 'LANG', 'PATH', 'PWD', 'TMPDIR']);
+
+  const envNames = readEnvNames(result.output);
+
+  assertAllowedEnvNames(envNames);
   assert.match(result.output, /^CI=1$/mv);
   await assertWriteRefused(result.output);
 }

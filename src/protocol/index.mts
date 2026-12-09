@@ -28,6 +28,7 @@ export { AnyRequest, ClauseSelection, Settings } from './request/index.mts';
 export type { Candidate, Failure, SecondReading, SuiteReport, Verdict } from './second-reading.mts';
 export type { Job, Payloads, Request } from './request/index.mts';
 export { buildBlindCase } from './build-blind-case.mts';
+export { hasCurrentCheckFiles, SHARED_LIB_PREFIX } from './check-files.mts';
 export { readTreeSegments } from './read-tree-segments.mts';
 export { waitForAbort } from './wait-for-abort.mts';
-export type { AgentFailure, AgentInput, AgentOutcome, Answer, BlindCase, CheckRun, DecideInput, Decision, FailedDecision, GateFeedback, Isolated, IsolatedInput, Keeper, Limits, Maintenance, ProposedCheck, RunAgent, RunChecks, RunIsolated, Tool, Tree } from './types.mts';
+export type { AgentFailure, AgentInput, AgentOutcome, AgentUsage, Answer, BlindCase, CheckRun, DecideInput, Decision, FailedDecision, GateFeedback, Isolated, IsolatedInput, Keeper, Limits, Maintenance, ProposedCheck, RunAgent, RunChecks, RunIsolated, Tool, Tree } from './types.mts';

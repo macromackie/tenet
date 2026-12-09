@@ -18,6 +18,7 @@ type RunWithWarmPoolInput = Readonly<{
   pool: Option.Option<WarmContainerPool>;
   settings: SandboxSettings;
   signal: AbortSignal;
+  slot?: WarmSlot;
   tracker: Option.Option<ViewTracker>;
   view: View;
 }>;
@@ -51,11 +52,29 @@ async function runAcquiredSlot({ execute, input, mount, pool, signal, slot, view
   return outcome.success;
 }
 
+type ResolveSlotInput = Readonly<{
+  limits: ResolvedLimits;
+  pinnedDeps: PinnedDeps;
+  pool: WarmContainerPool;
+  projectRoot: string;
+  settings: SandboxSettings;
+  slot?: WarmSlot;
+  tracker: ViewTracker;
+}>;
+
+async function resolveSlot({ limits, pinnedDeps, pool, projectRoot, settings, slot, tracker }: ResolveSlotInput): Promise<Option.Option<WarmSlot>> {
+  if (slot === undefined) {
+    return await pool.acquire({ limits, pinnedDeps, projectRoot, settings, tracker });
+  }
+
+  return Option.some(slot);
+}
+
 /**
  * Attempts to run a copy-view container command in a warm slot from `pool`. Returns `Option.none()` when no warm slot
  * applies so the caller falls back to one-shot `prepareCommand`.
  */
-export async function runWithWarmPool({ execute, input, limits, pinnedDeps = NO_PINNED_DEPS, pool, settings, signal, tracker, view }: RunWithWarmPoolInput): Promise<Option.Option<Isolated>> {
+export async function runWithWarmPool({ execute, input, limits, pinnedDeps = NO_PINNED_DEPS, pool, settings, signal, slot, tracker, view }: RunWithWarmPoolInput): Promise<Option.Option<Isolated>> {
   if (Option.isNone(pool) || Option.isNone(tracker)) {
     return Option.none();
   }
@@ -64,7 +83,7 @@ export async function runWithWarmPool({ execute, input, limits, pinnedDeps = NO_
     return Option.none();
   }
 
-  const acquired = await pool.value.acquire({ limits, pinnedDeps, projectRoot: view.layers.project, settings, tracker: tracker.value });
+  const acquired = await resolveSlot({ limits, pinnedDeps, pool: pool.value, projectRoot: view.layers.project, settings, ...(slot !== undefined && { slot }), tracker: tracker.value });
 
   if (Option.isNone(acquired)) {
     return Option.none();

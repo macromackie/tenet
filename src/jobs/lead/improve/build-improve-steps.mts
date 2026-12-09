@@ -22,11 +22,16 @@ import { writeLoopContract } from './write-loop-contract.mts';
 /** Input of `openTodaySuite`. */
 type OpenTodaySuiteInput = { readonly root: string; readonly runIsolated: RunIsolated; readonly settings: Settings };
 
+type TodaySuite = {
+  readonly clearSuite: () => void;
+  readonly readSuite: () => Promise<Option.Option<SuiteReport>>;
+};
+
 /**
- * Returns a reader of the fixed suite's result on today's code. The suite runs in the sandbox on the first read and
- * never again, because the job never changes project source. Without a suite the reader gives none.
+ * Returns a cached reader of the fixed suite's result on today's code, plus `invalidate` to refresh after a patch
+ * lands on disk. Without a suite the reader gives none.
  */
-function openTodaySuite({ root, runIsolated, settings }: OpenTodaySuiteInput): () => Promise<Option.Option<SuiteReport>> {
+function openTodaySuite({ root, runIsolated, settings }: OpenTodaySuiteInput): TodaySuite {
   const suite = Option.fromUndefinedOr(settings.fixed?.suite);
   const suiteRuns = new Map<string, Promise<Option.Option<SuiteReport>>>();
 
@@ -40,13 +45,19 @@ function openTodaySuite({ root, runIsolated, settings }: OpenTodaySuiteInput): (
     return Option.some({ hasPassed: ended.hasPassed, output: ended.output });
   }
 
-  return async function readSuite(): Promise<Option.Option<SuiteReport>> {
+  async function readSuite(): Promise<Option.Option<SuiteReport>> {
     const known = suiteRuns.get(root) ?? runTodaySuite();
 
     suiteRuns.set(root, known);
 
     return await known;
-  };
+  }
+
+  function clearSuite(): void {
+    suiteRuns.delete(root);
+  }
+
+  return { clearSuite, readSuite };
 }
 
 /** Input of `buildImproveSteps`. The fixed suite's reader is opened here. */
@@ -57,7 +68,8 @@ type BuildImproveStepsInput = { readonly context: Omit<LoopContext, 'readSuite'>
  */
 export function buildImproveSteps(input: BuildImproveStepsInput): ImproveSteps {
   const { ports, state } = input.context;
-  const context = { ...input.context, readSuite: openTodaySuite({ root: ports.root, runIsolated: ports.runIsolated, settings: ports.settings }) };
+  const todaySuite = openTodaySuite({ root: ports.root, runIsolated: ports.runIsolated, settings: ports.settings });
+  const context = { ...input.context, readSuite: todaySuite.readSuite };
   const progress = { finished: 0 };
 
   async function findCandidates({ clauses, contract }: FindCandidatesInput): Promise<Result.Result<readonly FoundCandidate[], string>> {
@@ -85,8 +97,21 @@ export function buildImproveSteps(input: BuildImproveStepsInput): ImproveSteps {
   }
 
   async function writeContract({ piece }: WriteContractInput): Promise<Result.Result<Contract, string>> {
-    return await writeLoopContract({ context, piece });
+    const result = await writeLoopContract({ context, piece });
+
+    if (Result.isFailure(result)) {
+      progress.finished += 1;
+    }
+
+    return result;
   }
 
-  return { findCandidates, gradeClauses, judgeCandidate: judgeOne, patchBugs: buildPatchBugs({ context }), updateClauses, writeContract };
+  return {
+    findCandidates,
+    gradeClauses,
+    judgeCandidate: judgeOne,
+    patchBugs: buildPatchBugs({ clearSuite: todaySuite.clearSuite, context }),
+    updateClauses,
+    writeContract,
+  };
 }

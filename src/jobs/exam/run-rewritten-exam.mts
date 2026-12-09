@@ -1,7 +1,7 @@
 /** Examining again the clauses whose entries no longer match the check files on disk. */
 import { Result } from 'effect';
 import { readAssetHashes, readContractPath } from '../../cases/index.mts';
-import type { CheckEntry, Clause, Contract, Event } from '../../protocol/index.mts';
+import { type CheckEntry, type Clause, type Contract, type Event, hasCurrentCheckFiles } from '../../protocol/index.mts';
 import type { AdmitExamInput, ExamPlace, Ports, Refusal } from '../ports/index.mts';
 import { applyReceipts } from './apply-receipts.mts';
 import { runExamsTogether } from './run-exams-together.mts';
@@ -20,7 +20,7 @@ type RunRewrittenExamInput = {
 /** Input of `isSameFiles`. */
 type IsSameFilesInput = { readonly fileHashes: ReadonlyMap<string, string>; readonly recordedHashes: ReadonlyMap<string, string> };
 
-/** Whether the recorded files are exactly the files on disk, each with its hash. */
+/** Whether two full directory hash maps are identical. */
 function isSameFiles({ fileHashes, recordedHashes }: IsSameFilesInput): boolean {
   const entries = [...recordedHashes.entries()];
 
@@ -30,17 +30,12 @@ function isSameFiles({ fileHashes, recordedHashes }: IsSameFilesInput): boolean 
 /** Input of `listStale`. */
 type ListStaleInput = { readonly contract: Contract; readonly fileHashes: ReadonlyMap<string, string> };
 
-/** The clauses whose newest entry lists checks that no longer record the files on disk. */
+/** The clauses whose newest entry lists checks whose own files (or shared `checks/lib/` helpers) changed on disk. */
 function listStale({ contract, fileHashes }: ListStaleInput): readonly Clause[] {
   return contract.clauses.filter((clause) => {
     const checks: readonly CheckEntry[] = contract.receipt?.clauses[clause.id]?.checks ?? [];
 
-    return checks.length > 0 && !checks.every((check) => {
-      const recorded = Object.entries(check.files);
-      const recordedHashes = new Map(recorded);
-
-      return isSameFiles({ fileHashes, recordedHashes });
-    });
+    return checks.length > 0 && !checks.every((check) => hasCurrentCheckFiles({ actualHashes: fileHashes, recorded: check.files }));
   });
 }
 
@@ -72,12 +67,12 @@ async function runStaleExams({ contract, fileHashes, ports }: RunStaleExamsInput
 }
 
 /**
- * A check file a keeper writes is only a proposal until the gate has examined it, and every entry that lists checks
- * records every file under `assets/checks/`. Clauses are examined at the same time, so a write or a removal by one
- * clause can land after another clause's exam recorded the files. So when the files on disk differ from `before`,
- * every clause whose newest entry lists checks that record other files is examined again, without sharpening, and
- * clauses whose entries still match are left alone. A script exam asks no model. Returns the events of those exams,
- * none when the files did not change.
+ * A check file a keeper writes is only a proposal until the gate has examined it, and each entry records its checks'
+ * scoped files plus shared `checks/lib/` helpers. Clauses are examined at the same time, so a write or a removal by one
+ * clause can land after another clause's exam recorded those files. When the files on disk differ from `previousHashes`,
+ * every clause whose newest entry no longer matches its recorded files or `checks/lib/` is examined again without
+ * sharpening, while unaffected clauses are left alone. A script exam asks no model. Returns the events of those exams,
+ * or none when the files did not change.
  */
 export async function runRewrittenExam({ contract, events, ports, previousHashes }: RunRewrittenExamInput): Promise<readonly Event[]> {
   const assets = readContractPath({ contract, path: 'assets', root: ports.root });

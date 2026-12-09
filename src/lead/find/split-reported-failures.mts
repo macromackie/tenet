@@ -3,8 +3,8 @@ import { Option } from 'effect';
 import type { Contract, Event, Finding, Question } from '../../protocol/index.mts';
 import type { FoundCandidate } from './types.mts';
 
-/** The question kinds a keeper raises when its reading finds a clause failing on today's code. */
-const FAILURE_KINDS: ReadonlySet<Question['kind']> = new Set(['behavior_change', 'failing_derived']);
+/** The question kinds a keeper raises when its reading flags a clause failing or disputed on today's code. */
+const FAILURE_KINDS: ReadonlySet<Question['kind']> = new Set(['behavior_change', 'disagreement', 'failing_derived', 'unclear_bug']);
 
 /** Input of `splitReportedFailures`. `events` are what the contract's keeper emitted while it worked. */
 type SplitReportedFailuresInput = { readonly contract: Contract; readonly events: readonly Event[] };

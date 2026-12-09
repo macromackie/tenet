@@ -16,6 +16,15 @@ Pack.
 
 History belongs in version control, where it has dates and authors. A comment describes the code as it is now.
 
+## A comment never names a repository contract, by number, name or path, or a review tool as the reason for behavior.
+
+Pack.
+
+A contract or a review tool is not a reason a reader can check. State the reason itself, such as the invariant or the
+failure it prevents.
+
+Check: `node {assets}/checks/contract-references.mjs {scope}`
+
 ## No comment contains a task marker such as `TODO`, `FIXME`, `XXX` or `HACK`.
 
 Pack.

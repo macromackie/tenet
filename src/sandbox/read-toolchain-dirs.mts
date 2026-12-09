@@ -17,6 +17,7 @@ const TOOLCHAIN_DIRS = [
   '.nvm',
   '.pyenv',
   '.rustup',
+  'Library/Caches/go-build',
   'go',
 ] as const;
 

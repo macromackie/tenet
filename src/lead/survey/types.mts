@@ -40,6 +40,7 @@ export type SortPiecesInput = LeadPorts & {
   readonly contracts: readonly Contract[];
   readonly exempt: readonly Exemption[];
   readonly files: readonly string[];
+  readonly includeMixed?: boolean;
   readonly paths: readonly string[];
   readonly root: string;
 };
