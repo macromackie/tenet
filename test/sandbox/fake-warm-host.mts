@@ -36,6 +36,7 @@ function buildFakeSlot({ dockerEnv, key, name, pinnedDeps, user }: BuildSlotInpu
     disposeDirectory: disposeNoopDirectory,
     dockerEnv,
     filesDir: join(baseDir, 'files'),
+    goCacheDir: join(baseDir, 'go-cache'),
     key,
     name,
     nodeCacheDir: join(baseDir, 'cache'),

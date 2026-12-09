@@ -213,7 +213,7 @@ async function checkDeterministicAcceptanceSkipsLlmKeepers(context: TestContext)
   const fixContext = buildDeterministicFixContext({ contracts: built.contracts, ports, root: scene.root });
   const report = await fixTargets({ context: fixContext, emit: emitter.emit, targets: [{ ...firstTarget, contract: built.scriptContract }] });
 
-  assert.deepEqual([report.kept.length, ports.keeperCalls, ports.suiteRuns.length], [1, [], 2]);
+  assert.deepEqual([report.kept.length, ports.keeperCalls, ports.suiteRuns.length], [1, [], 1]);
   assert.deepEqual(ports.scriptCalls, [`refunds:${firstTarget.clause.id}`, `fixed-surface:${built.surfaceClauseId}`]);
 }
 

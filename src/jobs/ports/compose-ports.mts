@@ -11,10 +11,10 @@ import { openExamQueue } from './exam-queue/index.mts';
 import type { BuildGateInput, Capture, GatePorts, Meter, Models, Ports, ReadDiff, ReadDiffInput } from './types.mts';
 
 /** Up to this many isolated check scripts of one contract run at the same time. */
-const SCRIPTS_AT_ONCE = 4;
+const SCRIPTS_AT_ONCE = 8;
 
 /** At most this many heavy fixed-suite runs execute simultaneously across the whole job. */
-const MAX_SUITE_RUNS = 2;
+const MAX_SUITE_RUNS = 4;
 
 /** The output of a check the runner returned no run for. */
 const NO_RUN = 'the runner returned no run for this check';

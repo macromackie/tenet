@@ -73,7 +73,39 @@ async function resolveReadableFiles(files: readonly string[]): Promise<readonly 
 
 type ToolchainDirs = Awaited<ReturnType<typeof readToolchainDirs>>;
 type BuildProfileForPlanInput = Readonly<{ plan: CommandPlan; temporaryFolder: string; toolchains: ToolchainDirs; view: string }>;
-type BuildToolchainEnvInput = Readonly<{ hostHome: string; toolchains: ToolchainDirs }>;
+type BuildToolchainEnvInput = Readonly<{ hostHomes: readonly string[]; toolchains: ToolchainDirs }>;
+
+/** Matches a macOS or POSIX user-home prefix inside a PATH entry (e.g. `/Users/alice/.local/share/mise/...`). */
+const PATH_HOME_PATTERN = /^(?<home>\/(?:Users|home)\/[^\/]+)\//v;
+
+function readPathHomes(pathValue: string): readonly string[] {
+  const homes: string[] = [];
+
+  for (const segment of pathValue.split(':')) {
+    const matched = PATH_HOME_PATTERN.exec(segment);
+    const home = matched?.groups?.['home'];
+
+    if (home !== undefined) {
+      homes.push(home);
+    }
+  }
+
+  return homes;
+}
+
+function readHostHomes(plan: CommandPlan): readonly string[] {
+  const pathHomes = readPathHomes(plan.settings.path);
+  const allHomes = [plan.settings.home, ...pathHomes].filter((entry) => entry.length > 0);
+
+  return [...new Set(allHomes)];
+}
+
+async function readMacosToolchains(plan: CommandPlan): Promise<Readonly<{ hostHomes: readonly string[]; toolchains: ToolchainDirs }>> {
+  const hostHomes = readHostHomes(plan);
+  const toolchains = await readToolchainDirs({ home: plan.settings.home, homes: hostHomes });
+
+  return { hostHomes, toolchains };
+}
 
 const DIRECT_TOOLCHAIN_ENV = [
   ['CARGO_HOME', '.cargo'],
@@ -103,19 +135,21 @@ function readGoToolchainEntries({ hostHome, openedDirs }: GoEnvInput): readonly 
 }
 
 /** Maps real host toolchain cache directories Seatbelt opened read-only into env vars when `HOME` points at scratch. */
-function buildToolchainEnv({ hostHome, toolchains }: BuildToolchainEnvInput): Readonly<Record<string, string>> {
+function buildToolchainEnv({ hostHomes, toolchains }: BuildToolchainEnvInput): Readonly<Record<string, string>> {
   const openedDirs = new Set(toolchains.dirs);
-  const goEntries = readGoToolchainEntries({ hostHome, openedDirs });
+  const goEntries = hostHomes.flatMap((hostHome) => readGoToolchainEntries({ hostHome, openedDirs }));
 
-  const directEntries = DIRECT_TOOLCHAIN_ENV.flatMap(([envKey, relDir]): readonly (readonly [string, string])[] => {
-    const fullDir = join(hostHome, relDir);
+  const directEntries = hostHomes.flatMap((hostHome) =>
+    DIRECT_TOOLCHAIN_ENV.flatMap(([envKey, relDir]): readonly (readonly [string, string])[] => {
+      const fullDir = join(hostHome, relDir);
 
-    if (openedDirs.has(fullDir)) {
-      return [[envKey, fullDir]];
-    }
+      if (openedDirs.has(fullDir)) {
+        return [[envKey, fullDir]];
+      }
 
-    return [];
-  });
+      return [];
+    }),
+  );
 
   // ast-grep-ignore: object-from-entries-typescript -- Environment maps are plain records passed to child_process.
   return Object.fromEntries([...goEntries, ...directEntries]);
@@ -132,11 +166,11 @@ async function buildProfileForPlan({ plan, temporaryFolder, toolchains, view }: 
   });
 }
 
-type BuildMacosEnvInput = Readonly<{ home: string; plan: CommandPlan; temporaryFolder: string; toolchains: ToolchainDirs }>;
+type BuildMacosEnvInput = Readonly<{ home: string; hostHomes: readonly string[]; plan: CommandPlan; temporaryFolder: string; toolchains: ToolchainDirs }>;
 
-function buildMacosEnv({ home, plan, temporaryFolder, toolchains }: BuildMacosEnvInput): Readonly<Record<string, string>> {
+function buildMacosEnv({ home, hostHomes, plan, temporaryFolder, toolchains }: BuildMacosEnvInput): Readonly<Record<string, string>> {
   const base = buildBaseEnv({ filesList: plan.filesList, home, path: plan.settings.path, temporaryFolder });
-  const toolchainEnv = buildToolchainEnv({ hostHome: plan.settings.home, toolchains });
+  const toolchainEnv = buildToolchainEnv({ hostHomes, toolchains });
 
   return { ...base, ...toolchainEnv, ...plan.env };
 }
@@ -154,10 +188,10 @@ export async function buildMacosCommand(plan: CommandPlan): Promise<SandboxComma
 
   await mkdir(home, { recursive: true });
 
-  const toolchains = await readToolchainDirs({ home: plan.settings.home });
+  const { hostHomes, toolchains } = await readMacosToolchains(plan);
   const profile = await buildProfileForPlan({ plan, temporaryFolder, toolchains, view });
   const argv = plan.argv.map((value) => mapProjectPath({ from: plan.projectRoot, to: view, value }));
-  const env = buildMacosEnv({ home, plan, temporaryFolder, toolchains });
+  const env = buildMacosEnv({ home, hostHomes, plan, temporaryFolder, toolchains });
 
   return {
     commandArguments: ['-p', profile, '/bin/sh', '-c', buildLimitScript(plan), 'tenet-sandbox', ...argv],

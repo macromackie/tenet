@@ -16,6 +16,19 @@ type TestContractInput = {
 
 type CompareEntryInput = { readonly again: Option.Option<ReceiptEntry>; readonly result: ClauseResult };
 
+type UpdateScriptKeeperInput = { readonly again: ReceiptEntry; readonly shipped: Option.Option<ReceiptEntry> };
+
+/** Script exams run offline without calling a model, so keep the shipped `exam.keeper` before comparing. */
+function updateScriptKeeper({ again, shipped }: UpdateScriptKeeperInput): ReceiptEntry {
+  const shippedKeeper = Option.flatMap(shipped, (entry) => Option.fromUndefinedOr(entry.exam?.keeper));
+
+  if (again.exam === undefined || Option.isNone(shippedKeeper)) {
+    return again;
+  }
+
+  return { ...again, exam: { ...again.exam, keeper: shippedKeeper.value } };
+}
+
 /** A script clause whose exam, run again, gives an entry other than the shipped one has a problem. */
 function compareEntry({ again, result }: CompareEntryInput): ClauseResult {
   if (Option.isNone(again) || Option.isSome(result.problem)) {
@@ -24,8 +37,9 @@ function compareEntry({ again, result }: CompareEntryInput): ClauseResult {
 
   const rendered = Option.map(result.entry, (entry) => renderCanonical(entry));
   const shipped = Option.getOrElse(rendered, () => '');
+  const updated = updateScriptKeeper({ again: again.value, shipped: result.entry });
 
-  if (shipped === renderCanonical(again.value)) {
+  if (shipped === renderCanonical(updated)) {
     return result;
   }
 

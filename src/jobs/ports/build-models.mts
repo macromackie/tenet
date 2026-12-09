@@ -9,7 +9,7 @@ import { buildInspectCase } from './build-inspect-case.mts';
 import type { AppointInput, Examiner, JudgeInput, Models, ReadSecondInput, Spend, WriteClauseCasesInput } from './types.mts';
 
 /** At most this many keeper and examiner jobs run at once, across every contract of the job. */
-const MAX_KEEPER_JOBS = 32;
+const MAX_KEEPER_JOBS = 48;
 
 /** Closes nothing, for the project itself. */
 async function closeNothing(): Promise<void> {

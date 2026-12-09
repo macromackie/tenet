@@ -14,7 +14,7 @@ import { openModels } from './open-models.mts';
 import type { Ports, Spend } from './types.mts';
 
 /** At most this many sandboxed commands run simultaneously across keepers, gate checks, and suites in one job. */
-const MAX_JOB_SANDBOX_RUNS = 8;
+const MAX_JOB_SANDBOX_RUNS = 16;
 
 /** The ports of a job, and what closes them and reads what the job spent. */
 export type OpenedPorts = {

@@ -7,6 +7,9 @@ import { runKeeperJob } from './run-keeper-job.mts';
 import { CHECK_RULES, SubmittedChecks, Texts } from './submitted-checks.mts';
 import type { KeeperContext } from './types.mts';
 
+/** Maximum model requests a `maintain` job may spend before aborting without a submission. */
+const MAINTAIN_MAX_REQUESTS = 10;
+
 const OptionalGoverns = Schema.OptionFromOptionalKey(Texts);
 const MaintainSubmission = Schema.Struct({ checks: SubmittedChecks, governs: OptionalGoverns, notes: Schema.Boolean });
 
@@ -85,7 +88,7 @@ export async function runMaintain({ context, diff, reason }: RunMaintainInput): 
     '\nSubmit the checks you rewrote, whether you rewrote notes.md, and new governed globs only if paths moved.',
   ].join('\n');
 
-  const outcome = await runKeeperJob({ context, job: 'maintain', message, submit: MAINTAIN_SUBMIT, tools });
+  const outcome = await runKeeperJob({ context, job: 'maintain', maxRequests: MAINTAIN_MAX_REQUESTS, message, submit: MAINTAIN_SUBMIT, tools });
 
   if ('failed' in outcome) {
     return outcome.failed;

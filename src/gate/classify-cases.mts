@@ -59,7 +59,7 @@ async function readRejection(input: IsUnchangedCaseInput): Promise<Option.Option
 }
 
 /** At most this many exam cases are inspected and suite-validated concurrently per clause. */
-const CASE_CONCURRENCY = 4;
+const CASE_CONCURRENCY = 8;
 
 async function readVerdicts({ cases, inspectCase, root, runSuite: suite }: ReadVerdictsInput): Promise<readonly Verdict[]> {
   const runSuite = Option.fromUndefinedOr(suite);

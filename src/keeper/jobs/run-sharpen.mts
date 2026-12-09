@@ -70,7 +70,7 @@ function createSharpenSubmit({ context }: CreateSharpenSubmitInput): Tool {
 }
 
 /** Maximum model requests a sharpen job may spend before aborting without a submission. */
-const SHARPEN_MAX_REQUESTS = 12;
+const SHARPEN_MAX_REQUESTS = 18;
 
 /** Verification Ladder guidance added to sharpen instructions to keep checks fast, deterministic, and non-bloated. */
 const SHARPEN_LADDER_INSTRUCTIONS = [
@@ -80,7 +80,8 @@ const SHARPEN_LADDER_INSTRUCTIONS = [
   '2. Small, fast, deterministic property, boundary, or state-machine invariant script calling the governed unit directly.',
   '3. Never write bloated end-to-end test suites, full-app harnesses, or sprawling mock layers.',
   '4. Keep exploratory sandbox `run` calls to at most 2-3 quick commands. Do not spin.',
-  '5. If the clause cannot be checked cleanly and deterministically within 3 attempts (or requires human judgment or external infrastructure), call `submit_checks` immediately with `{ "checks": [] }` so a reading decides it.',
+  '5. Checks run with `cwd` = target project root (`{scope}`), while `{assets}` may live outside the target tree during exams. Always resolve project files and imports from `os.getcwd()` / `process.cwd()` (e.g. `sys.path.insert(0, os.getcwd())` in Python) — never from `__file__` or `import.meta.url`. For Go or module-rooted languages where `go run {assets}/...` cannot import repo or `internal/` packages, each check runs in a fresh writable copy of `{scope}`, so copy the check into the target package (e.g. `sh -c \'cp "{assets}/checks/foo_test.go" ./pkg/tenet_check_test.go && go test -run TestTenetCheck ./pkg\'`).',
+  '6. If the clause cannot be checked cleanly and deterministically within 3 attempts (or requires human judgment or external infrastructure), call `submit_checks` immediately with `{ "checks": [] }` so a reading decides it.',
 ].join('\n');
 
 const KIND_LADDER_GUIDANCE = {

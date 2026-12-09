@@ -30,7 +30,7 @@ type RepairThenExamineInput = RepairChecksInput & { readonly created: readonly C
 type Repaired = { readonly contracts: readonly Contract[]; readonly feedback: readonly GateFeedback[] };
 
 /** At most this many contracts have their checked clauses listed concurrently. */
-const CONTRACT_CONCURRENCY = 4;
+const CONTRACT_CONCURRENCY = 8;
 
 /** The name the feedback gives the code as it is, the case every exam has that must hold. */
 const AS_IS = 'as-is';

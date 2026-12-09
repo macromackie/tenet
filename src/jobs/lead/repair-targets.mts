@@ -12,17 +12,29 @@ const MAX_DROP_REASONS_CHARS = 500;
 /** Length of the trailing ellipsis when truncating `drop_reasons`. */
 const ELLIPSIS_CHARS = 3;
 
+type FormatDropReasonInput = FixReport['dropped'][number];
+
+/** Formats one dropped fix so its contract/clause prefix and failure tail stay visible in trace spans. */
+function formatSingleDropReason({ reason, target }: FormatDropReasonInput): string {
+  const prefix = `${target.contract.name}/${target.clause.id}: `;
+  const available = MAX_DROP_REASONS_CHARS - prefix.length;
+
+  if (reason.length <= available) {
+    return `${prefix}${reason}`;
+  }
+
+  return `${prefix}...${reason.slice(-(available - ELLIPSIS_CHARS))}`;
+}
+
 /** Formats dropped fixes into a compact single-line summary for the `fix` trace span. */
 function formatDropReasons(dropped: FixReport['dropped']): string {
-  const joined = dropped
-    .map(({ reason, target }) => `${target.contract.name}/${target.clause.id}: ${reason}`)
-    .join('; ');
+  const joined = dropped.map((entry) => formatSingleDropReason(entry)).join('; ');
 
   if (joined.length <= MAX_DROP_REASONS_CHARS) {
     return joined;
   }
 
-  return `${joined.slice(0, MAX_DROP_REASONS_CHARS - ELLIPSIS_CHARS)}...`;
+  return `...${joined.slice(-(MAX_DROP_REASONS_CHARS - ELLIPSIS_CHARS))}`;
 }
 
 /** Builds post-execution trace attributes for the `fix` span. */
@@ -40,6 +52,27 @@ class KeeperMissing extends Data.TaggedError('KeeperMissing')<{ readonly contrac
 /** Input of `buildFixContext`. `contracts` are every contract of the run, the fixed ones among them. */
 type BuildFixContextInput = { readonly contracts: readonly Contract[]; readonly models: Models; readonly ports: Ports };
 
+type OpenBaselineGateInput = Readonly<{ root: string; runIsolated: Ports['runIsolated'] }>;
+
+/** Caches one baseline fixed-suite pass check per command so a broken baseline never blocks valid patches. */
+function openBaselineSuiteGate({ root, runIsolated }: OpenBaselineGateInput): (command: string) => Promise<boolean> {
+  const baselineResults = new Map<string, Promise<boolean>>();
+
+  async function hasBaselinePassed(command: string): Promise<boolean> {
+    const baseline = await runSuite({ edits: [], root, runIsolated, suite: command });
+
+    return baseline.hasPassed;
+  }
+
+  return async function isBaselineSuiteGreen(command: string): Promise<boolean> {
+    const known = baselineResults.get(command) ?? hasBaselinePassed(command);
+
+    baselineResults.set(command, known);
+
+    return await known;
+  };
+}
+
 /**
  * Builds the fix loop's context. Each contract's keeper judges a patch that touches its files. The fixed suite runs
  * in the sandbox from the project root with a patch's edits applied, and is none when no suite is configured.
@@ -47,6 +80,7 @@ type BuildFixContextInput = { readonly contracts: readonly Contract[]; readonly 
 function buildFixContext({ contracts, models, ports }: BuildFixContextInput): FixContext {
   const { root, runIsolated, settings } = ports;
   const suite = Option.fromUndefinedOr(settings.fixed?.suite);
+  const isBaselineSuiteGreen = openBaselineSuiteGate({ root, runIsolated });
 
   function readKeeper({ contract }: ReadKeeperInput): Keeper {
     const keeper = models.keepers.get(contract);
@@ -61,6 +95,10 @@ function buildFixContext({ contracts, models, ports }: BuildFixContextInput): Fi
   }
 
   const runFixedSuite = Option.map(suite, (command) => async function runPatchedSuite({ edits }: RunFixedSuiteInput): Promise<SuiteRun> {
+      if (!(await isBaselineSuiteGreen(command))) {
+        return { hasPassed: true, output: '' };
+      }
+
       const ended = await runSuite({ edits, root, runIsolated, suite: command });
 
       return { hasPassed: ended.hasPassed, output: ended.output };

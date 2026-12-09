@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { Effect } from 'effect';
 import { settle, type ViewTracker } from '../../cases/index.mts';
 import { buildContainerLimitArguments } from './build-container-limits.mts';
-import { DOCKER, FILES_MOUNT_TARGET, HARDENING, type PinnedDeps, SCRATCH_DIRECTORY, type WarmSlot } from './constants.mts';
+import { DOCKER, FILES_MOUNT_TARGET, GO_CACHE_MOUNT_TARGET, HARDENING, type PinnedDeps, SCRATCH_DIRECTORY, type WarmSlot } from './constants.mts';
 import { grantPathToUser } from './grant-path-to-user.mts';
 import type { ContainerUser } from './read-container-user.mts';
 import { runDockerControl } from './run-docker-control.mts';
@@ -25,7 +25,7 @@ type StartWarmSlotInput = Readonly<{
   user: ContainerUser;
 }>;
 
-type SlotFolders = Readonly<{ filesDir: string; nodeCacheDir: string; projectDir: string; tmpDir: string; trashDir: string }>;
+type SlotFolders = Readonly<{ filesDir: string; goCacheDir: string; nodeCacheDir: string; projectDir: string; tmpDir: string; trashDir: string }>;
 type PrepareSlotFoldersInput = Readonly<{ directory: string; user: ContainerUser }>;
 
 type MakeGrantedFolderInput = Readonly<{ directory: string; name: string; user: ContainerUser }>;
@@ -43,12 +43,13 @@ async function prepareSlotFolders({ directory, user }: PrepareSlotFoldersInput):
   const projectDir = await makeGrantedFolder({ directory, name: 'project', user });
   const tmpDir = await makeGrantedFolder({ directory, name: 'tmp', user });
   const filesDir = await makeGrantedFolder({ directory, name: 'files', user });
+  const goCacheDir = await makeGrantedFolder({ directory, name: 'go-cache', user });
   const nodeCacheDir = await makeGrantedFolder({ directory, name: 'node-cache', user });
   const trashDir = join(directory, 'trash');
 
   await mkdir(trashDir);
 
-  return { filesDir, nodeCacheDir, projectDir, tmpDir, trashDir };
+  return { filesDir, goCacheDir, nodeCacheDir, projectDir, tmpDir, trashDir };
 }
 
 type BuildPinnedVolumesInput = Readonly<{ nodeCacheDir: string; pinnedDeps: PinnedDeps; projectRoot: string }>;
@@ -92,6 +93,7 @@ function buildBootArguments(input: BuildBootArgumentsInput): readonly string[] {
     '--network', 'none', '--read-only', ...HARDENING,
     '--volume', `${input.tmpDir}:${SCRATCH_DIRECTORY}:rw`,
     '--volume', `${input.filesDir}:${FILES_MOUNT_TARGET}:ro`,
+    '--volume', `${input.goCacheDir}:${GO_CACHE_MOUNT_TARGET}:rw`,
     '--volume', `${input.projectDir}:${input.projectRoot}:rw`,
     ...pinnedVolumes,
     '--workdir', input.projectRoot,

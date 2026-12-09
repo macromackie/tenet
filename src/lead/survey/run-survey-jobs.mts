@@ -10,7 +10,7 @@ import { runSurveyJob, type RunSurveyJobInput } from './run-survey-job.mts';
 import type { Batch, SubmittedPiece, SurveySubmission } from './types.mts';
 
 /** Maximum sibling folder batches surveyed concurrently at the same depth. */
-const SURVEY_CONCURRENCY = 6;
+const SURVEY_CONCURRENCY = 12;
 
 /** Input of `runSurveyJobs`. */
 type RunSurveyJobsInput = Omit<RunSurveyJobInput, 'batch'> & { readonly batches: readonly Batch[] };

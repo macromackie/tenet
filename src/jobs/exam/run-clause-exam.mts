@@ -1,19 +1,24 @@
 /** The exam pipeline of one clause: screen cases once, sharpen scripts up to two more rounds, then qualify reading once. */
-import { Option, Result } from 'effect';
+import { Effect, Option, Result } from 'effect';
 import { type Contract, type Event, type GateFeedback, isPackOwned, type Reason, type ReceiptEntry } from '../../protocol/index.mts';
 import { prepareCases } from './prepare-cases.mts';
 import { removeUnneededChecks } from './remove-unneeded-checks.mts';
 import { NOTHING_PROPOSED, type Sharpened, requestChecks } from './request-checks.mts';
 import { runScriptRounds } from './run-script-rounds.mts';
 import { settleClause } from './settle-clause.mts';
-import type { ClauseWork } from './types.mts';
+import type { ClauseWork, ScreenedClause } from './types.mts';
 import { validateClause } from './validate-clause.mts';
 
 /**
  * What one clause's exam leaves: its events in order and the clause's final receipt entry. An exam cut short records
  * nothing: `cut` says why, and `entry` is the entry the clause had before, whose check files stay.
  */
-type ExamOutcome = { readonly cut: Option.Option<Reason>; readonly entry: ReceiptEntry; readonly events: readonly Event[] };
+type ExamOutcome = {
+  readonly cut: Option.Option<Reason>;
+  readonly entry: ReceiptEntry;
+  readonly events: readonly Event[];
+  readonly isPreparedFailure?: boolean;
+};
 
 /** Input of `removeOrphanChecks`. */
 type RemoveOrphanChecksInput = {
@@ -115,52 +120,102 @@ function readLastEvent({ clause, contract, kept }: ReadLastEventInput): Event {
   return { clause, contract, entry: kept.entry, event: 'receipt' };
 }
 
-/**
- * Examines one clause in three stages: screen cases once, sharpen candidate scripts up to two more rounds, and qualify
- * the keeper's reading once if scripts did not settle the clause. An exam cut short by the budget, a cancel or the
- * provider reports `unverified` with that reason and leaves its earlier entry alone.
- */
-export async function runClauseExam({ existingPaths, feedback, isListedFirst, shouldSharpen, work }: RunClauseExamInput): Promise<ClauseExam> {
-  const { clause, contract } = work;
+type PrepareAndValidateResult =
+  | Readonly<{ kind: 'cut'; cut: Option.Option<Reason>; entry: ReceiptEntry; events: readonly Event[] }>
+  | Readonly<{ kind: 'failed'; failure: ClauseExam }>
+  | Readonly<{ kind: 'ready'; events: readonly Event[]; screened: ScreenedClause }>;
+
+type PrepareAndValidateInput = Readonly<{ before: Option.Option<ReceiptEntry>; work: ClauseWork }>;
+
+async function prepareAndValidate({ before, work }: PrepareAndValidateInput): Promise<PrepareAndValidateResult> {
   const prepared = await prepareCases({ work });
 
   if (Result.isFailure(prepared)) {
-    return prepared.failure;
+    return { failure: prepared.failure, kind: 'failed' };
   }
 
   const { cases, events } = prepared.success;
+  const screened = await validateClause({ cases, work });
+
+  if (Result.isFailure(screened)) {
+    const entry = readKeptEntry({ before, cut: screened.failure.cut, entry: screened.failure.entry });
+
+    return { cut: screened.failure.cut, entry, events, kind: 'cut' };
+  }
+
+  return { events, kind: 'ready', screened: screened.success };
+}
+
+type RunPreparedExamInput = Readonly<{
+  before: Option.Option<ReceiptEntry>;
+  existingPaths: ReadonlySet<string>;
+  isListedFirst: boolean;
+  isSharpening: boolean;
+  prepared: Extract<PrepareAndValidateResult, { readonly kind: 'ready' }>;
+  proposed: CapturedSharpened;
+  work: ClauseWork;
+}>;
+
+async function runPreparedExam(input: RunPreparedExamInput): Promise<ExamOutcome> {
+  const { before, existingPaths, isListedFirst, isSharpening, prepared, proposed, work } = input;
+  const { clause, contract } = work;
+  const checks = contract.receipt?.clauses[clause.id]?.checks ?? [];
+
+  const scriptRounds = await runScriptRounds({
+    checks: [...checks, ...proposed.value.checks],
+    events: [...prepared.events, ...proposed.events],
+    existingPaths,
+    isListedFirst,
+    proposed: proposed.value.proposed,
+    round: 0,
+    screened: prepared.screened,
+    shouldSharpen: isSharpening,
+    work,
+  });
+
+  const settled = await settleClause({ events: scriptRounds.events, screened: prepared.screened, script: scriptRounds.script, work });
+  const { cut } = settled.examined;
+
+  return { cut, entry: readKeptEntry({ before, cut, entry: settled.examined.entry }), events: settled.events };
+}
+
+/**
+ * Examines one clause in three stages: screen cases once in parallel with blind round-0 sharpening, sharpen candidate
+ * scripts up to two more rounds, and qualify the keeper's reading once if scripts did not settle the clause. An exam
+ * cut short by the budget, a cancel or the provider reports `unverified` with that reason and leaves its earlier entry
+ * alone.
+ */
+export async function runClauseExam({ existingPaths, feedback, isListedFirst, shouldSharpen, work }: RunClauseExamInput): Promise<ClauseExam> {
+  const { clause, contract } = work;
   const before = Option.fromUndefinedOr(contract.receipt?.clauses[clause.id]);
+  const isSharpening = canSharpen({ shouldSharpen, work });
+  const shouldOverlapSharpen = isSharpening && !isListedFirst;
 
   async function runAllStages(): Promise<ExamOutcome> {
-    const screened = await validateClause({ cases, work });
+    const preparing = Effect.promise(async () => await prepareAndValidate({ before, work }));
+    const sharpening = Effect.promise(async () => await requestFirstChecks({ feedback, shouldSharpen: shouldOverlapSharpen, work }));
+    const both = Effect.all([preparing, sharpening], { concurrency: 2 });
+    const [prepared, proposed] = await Effect.runPromise(both);
 
-    if (Result.isFailure(screened)) {
-      return { cut: screened.failure.cut, entry: readKeptEntry({ before, cut: screened.failure.cut, entry: screened.failure.entry }), events };
+    if (prepared.kind === 'failed') {
+      const fallbackEntry: ReceiptEntry = Option.getOrElse(before, (): ReceiptEntry => ({ checks: [], sentence: '', settled_by: 'none' }));
+
+      return { cut: prepared.failure.cut, entry: fallbackEntry, events: prepared.failure.events, isPreparedFailure: true };
     }
 
-    const checks = contract.receipt?.clauses[clause.id]?.checks ?? [];
-    const isSharpening = canSharpen({ shouldSharpen, work });
-    const proposed = await requestFirstChecks({ feedback, shouldSharpen: isSharpening && !isListedFirst, work });
+    if (prepared.kind === 'cut') {
+      return { cut: prepared.cut, entry: prepared.entry, events: prepared.events };
+    }
 
-    const scriptRounds = await runScriptRounds({
-      checks: [...checks, ...proposed.value.checks],
-      events: [...events, ...proposed.events],
-      existingPaths,
-      isListedFirst,
-      proposed: proposed.value.proposed,
-      round: 0,
-      screened: screened.success,
-      shouldSharpen: isSharpening,
-      work,
-    });
-
-    const settled = await settleClause({ events: scriptRounds.events, screened: screened.success, script: scriptRounds.script, work });
-    const { cut } = settled.examined;
-
-    return { cut, entry: readKeptEntry({ before, cut, entry: settled.examined.entry }), events: settled.events };
+    return await runPreparedExam({ before, existingPaths, isListedFirst, isSharpening, prepared, proposed, work });
   }
 
   const kept = await removeOrphanChecks({ contract, existingPaths, root: work.ports.root, run: runAllStages });
+
+  if (kept.isPreparedFailure === true) {
+    return { cut: kept.cut, events: kept.events };
+  }
+
   const last = readLastEvent({ clause: clause.id, contract: contract.name, kept });
 
   return { cut: kept.cut, events: [...kept.events, last] };

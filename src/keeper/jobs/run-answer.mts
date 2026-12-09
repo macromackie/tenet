@@ -5,6 +5,9 @@ import { buildTools } from './build-tools.mts';
 import { runKeeperJob } from './run-keeper-job.mts';
 import type { KeeperContext } from './types.mts';
 
+/** Maximum model requests an `answer` job may spend before aborting without a submission. */
+const ANSWER_MAX_REQUESTS = 8;
+
 const Evidence = Schema.Struct({ line: Schema.Int, path: Schema.String, text: Schema.String });
 const Verdict = Schema.Literals(['depends', 'no', 'yes']);
 const Clauses = Schema.Array(Schema.String);
@@ -88,7 +91,7 @@ export async function runAnswer({ context, from, question }: RunAnswerInput): Pr
     'Name the clauses the answer rests on and cite evidence as path, line and the text there.',
   ].join('\n');
 
-  const outcome = await runKeeperJob({ context, job: 'answer', message, submit: ANSWER_SUBMIT, tools });
+  const outcome = await runKeeperJob({ context, job: 'answer', maxRequests: ANSWER_MAX_REQUESTS, message, submit: ANSWER_SUBMIT, tools });
 
   if ('failed' in outcome) {
     return outcome.failed;

@@ -16,7 +16,7 @@ const READ_ONLY = Option.none<readonly string[]>();
 const OUTPUT_CHARS = 2_000;
 
 /** Maximum model requests a reading/check job may spend before aborting without a submission. */
-const CHECK_MAX_REQUESTS = 8;
+const CHECK_MAX_REQUESTS = 12;
 
 /** Source-first reading guidance to prevent reading exams from spawning slow full test suites unnecessarily. */
 const CHECK_READING_INSTRUCTIONS = [
@@ -116,7 +116,7 @@ function formatMessage({ clauses, diff, failures }: FormatMessageInput): string 
     lines.push('\nThese listed checks did not hold. For each one, decide whether the code breaks the sentence or the check is at fault:', ...explained, ...EXPLAIN_RULES);
   }
 
-  lines.push('\nRun commands to find out. Submit holds, violated or unverified for each clause, one sentence why, and findings.');
+  lines.push('\nRead the governed files first (run a targeted command only if needed). Submit holds, violated or unverified for each clause, one sentence why, and findings.');
 
   return lines.join('\n');
 }

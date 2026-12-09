@@ -70,13 +70,13 @@ function buildRunInput({ signal, streams, working }: BuildRunInput): RunCliInput
   return base;
 }
 
-function handleFailure({ error, streams }: HandleErrorInput): never {
+async function handleFailure({ error, streams }: HandleErrorInput): Promise<never> {
   const what = formatError({ error });
   const message = renderPanicMessage({ place: 'tenet', what });
 
   streams.error.write(message);
 
-  return streams.exit({ code: EXIT_FAILED });
+  return await streams.exit({ code: EXIT_FAILED });
 }
 
 async function executeCli({ signal, streams }: ExecuteCliInput): Promise<number> {
@@ -105,10 +105,10 @@ async function runMain(): Promise<void> {
   detach();
 
   if (Result.isFailure(outcome)) {
-    handleFailure({ error: outcome.failure, streams });
+    return await handleFailure({ error: outcome.failure, streams });
   }
 
-  streams.exit({ code: outcome.success });
+  return await streams.exit({ code: outcome.success });
 }
 
 function start(): void {

@@ -1,4 +1,4 @@
-/** The exam run at once: the scripts of one contract share a 4-slot lane, and a spent budget starts no new conversation. */
+/** The exam run at once: the scripts of one contract share an 8-slot lane, and a spent budget starts no new conversation. */
 import { strict as assert } from 'node:assert';
 import { describe, it, type TestContext } from 'node:test';
 import { Deferred, Effect } from 'effect';
@@ -13,7 +13,7 @@ const EXTRA_SLOT_SETTLE_MS = 10;
 
 const CHECK = { body: 'exit 0\n', name: 'check.sh' } as const satisfies CheckSpec;
 
-const FIVE_CLAUSES = ['a', 'b', 'c', 'd', 'e'] as const;
+const NINE_CLAUSES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] as const;
 const TWO_CLAUSES = ['a', 'b'] as const;
 
 type ReadOwnerInput = { readonly clause: string; readonly contract: Contract; readonly suffix: string };
@@ -117,10 +117,10 @@ async function measurePeakConcurrency({ barrierAt, clauseIds, context, suffix }:
 
 async function checkTwoGatesOfOneContract(context: TestContext): Promise<void> {
   const pairInOne = await measurePeakConcurrency({ barrierAt: 2, clauseIds: TWO_CLAUSES, context, suffix: '' });
-  const fiveInOne = await measurePeakConcurrency({ barrierAt: 4, clauseIds: FIVE_CLAUSES, context, suffix: '' });
+  const nineInOne = await measurePeakConcurrency({ barrierAt: 8, clauseIds: NINE_CLAUSES, context, suffix: '' });
   const twoContracts = await measurePeakConcurrency({ barrierAt: 2, clauseIds: TWO_CLAUSES, context, suffix: '-other' });
 
-  assert.deepEqual([pairInOne, fiveInOne, twoContracts], [2, 4, 2]);
+  assert.deepEqual([pairInOne, nineInOne, twoContracts], [2, 8, 2]);
 }
 
 /** The keeper readings that may start before the budget counts as spent. */
@@ -180,8 +180,8 @@ async function checkRedBaselineSkipsRewriteSuiteRejection(context: TestContext):
 }
 
 void describe('exam parallel', () => {
-  // Clause sandbox (checks of one contract run in parallel up to the 4-slot lane, and gates of two contracts run together)
-  void it('checks of one contract share a 4-slot lane and gates of two contracts run them together', async (context) => await checkTwoGatesOfOneContract(context));
+  // Clause sandbox (checks of one contract run in parallel up to the 8-slot lane, and gates of two contracts run together)
+  void it('checks of one contract share an 8-slot lane and gates of two contracts run them together', async (context) => await checkTwoGatesOfOneContract(context));
   // Clause keepers/no-model-request-starts-once-the-run-s-dollar-budget-is-spent (the exam's readings run at once)
   void it('once the budget is spent no further reading or sharpen starts, though every reading was asked at once', async (context) => await checkOnceBudgetIsSpentNo(context));
   void it('skips rejecting rewrites when the configured fixed suite already fails on baseline code', async (context) => await checkRedBaselineSkipsRewriteSuiteRejection(context));

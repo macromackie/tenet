@@ -77,7 +77,7 @@ type RunWeakestImprovementInput = LeadWorkInput & { readonly request: Request<'i
 type RunRoundsInput = RunWeakestImprovementInput & { readonly sorted: Sorted };
 
 /** At most this many pieces run through draft/sharpen/examine/find/judge concurrently in `tenet improve`. */
-const PARALLEL_IMPROVE_PIECES = 2;
+const PARALLEL_IMPROVE_PIECES = 6;
 
 /** Ranks the pieces and runs the rounds, then reports them. */
 async function runRounds({ home, lead, models, ports, request, sorted }: RunRoundsInput): Promise<void> {

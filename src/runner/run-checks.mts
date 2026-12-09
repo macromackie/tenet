@@ -9,7 +9,7 @@ import { parseFindings } from './parse-findings.mts';
 import { resolveCaseTree } from './resolve-case-tree.mts';
 
 /** How many contracts run at once by default. */
-export const DEFAULT_CONTRACT_CONCURRENCY = 4;
+export const DEFAULT_CONTRACT_CONCURRENCY = 8;
 
 type RunOneCheckInput = Readonly<{
   check: CheckEntry;

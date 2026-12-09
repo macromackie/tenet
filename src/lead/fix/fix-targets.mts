@@ -103,11 +103,12 @@ async function dropUntilPassing({ kept, runSuite }: DropUntilPassingInput): Prom
 }
 
 /**
- * Runs the fixed suite once more on every kept fix together, and while it fails drops kept fixes one at a time, the
- * last kept first, until it passes or none is left. Without a suite every fix stays.
+ * Runs the fixed suite once more when multiple fixes were kept together, and while it fails drops kept fixes one at a
+ * time, the last kept first, until it passes or none is left. A single kept fix already passed the fixed suite in
+ * `acceptPatch`, and without a suite every fix stays.
  */
 async function dropFailingFixes({ context, kept }: DropFailingFixesInput): Promise<DroppedAtEnd> {
-  if (Option.isNone(context.runSuite)) {
+  if (kept.length <= 1 || Option.isNone(context.runSuite)) {
     return { dropped: [], kept };
   }
 

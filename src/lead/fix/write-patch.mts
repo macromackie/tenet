@@ -18,7 +18,7 @@ const PATCH_JOB = 'patch';
 const PATCH_SUBMIT_TOOL = 'submit_patch';
 
 /** Maximum model requests a patch-writing fix job may spend before aborting without a submission. */
-const FIX_MAX_REQUESTS = 16;
+const FIX_MAX_REQUESTS = 20;
 const Edits = Schema.Array(Edit);
 const PatchSubmission = Schema.Struct({ edits: Edits, summary: Schema.String });
 
@@ -27,6 +27,7 @@ const PATCH_INSTRUCTIONS = [
   'confirmed that today\'s code violates one clause: it is a bug. Write the smallest patch that fixes it.',
   '',
   'Change only what the fix needs. Keep every name, signature and file path. Do not reformat, rename or refactor.',
+  'Never edit existing test files to make the fixed suite pass; fix production code only, or submit no edits if the existing tests explicitly assert the reported behavior.',
   'The patch is kept only when every contract governing a file it touches still holds and the fixed suite passes.',
   'Use the read tool to read the code, and the run tool to run a test or a script in the sandbox.',
   '',

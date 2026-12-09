@@ -3,16 +3,18 @@ import { join } from 'node:path';
 import { Option } from 'effect';
 import type { SandboxCommand } from '../command.mts';
 import { buildContainerEnvArguments } from './build-container-env.mts';
-import { DOCKER, type WarmSlot } from './constants.mts';
+import { DOCKER, GO_CACHE_MOUNT_TARGET, type WarmSlot } from './constants.mts';
 
 type MergeFilesEnvInput = Readonly<{ env: Readonly<Record<string, string>>; filesPathInContainer: Option.Option<string> }>;
 
 function mergeFilesEnv({ env, filesPathInContainer }: MergeFilesEnvInput): Readonly<Record<string, string>> {
+  const withCache = { GOCACHE: GO_CACHE_MOUNT_TARGET, ...env };
+
   if (Option.isNone(filesPathInContainer)) {
-    return env;
+    return withCache;
   }
 
-  return { ...env, TENET_FILES: filesPathInContainer.value };
+  return { ...withCache, TENET_FILES: filesPathInContainer.value };
 }
 
 /** Input of `buildWarmExecCommand`. */

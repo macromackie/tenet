@@ -29,7 +29,7 @@ const STAT_CONCURRENCY = 16;
 type ToolchainDirs = Readonly<{ dirs: readonly string[]; secrets: readonly string[] }>;
 
 /** Input of the toolchain lookup. */
-type ReadToolchainDirsInput = Readonly<{ home: string }>;
+type ReadToolchainDirsInput = Readonly<{ home: string; homes?: readonly string[] }>;
 
 type ReadPresentInput = Readonly<{ isDirectory: boolean; path: string }>;
 type KeepPresentInput = Readonly<{ isDirectory: boolean; paths: readonly string[] }>;
@@ -58,10 +58,12 @@ async function keepPresent({ isDirectory, paths }: KeepPresentInput): Promise<re
   return present.flat();
 }
 
-/** List the toolchain and package cache folders under the home folder that exist, and the credentials inside them. */
-export async function readToolchainDirs({ home }: ReadToolchainDirsInput): Promise<ToolchainDirs> {
-  const directoryPaths = TOOLCHAIN_DIRS.map((directory) => join(home, directory));
-  const secretPaths = TOOLCHAIN_SECRETS.map((file) => join(home, file));
+/** List the toolchain and package cache folders under the home folder(s) that exist, and the credentials inside them. */
+export async function readToolchainDirs({ home, homes = [] }: ReadToolchainDirsInput): Promise<ToolchainDirs> {
+  const nonEmptyHomes = [home, ...homes].filter((entry) => entry.length > 0);
+  const uniqueHomes = [...new Set(nonEmptyHomes)];
+  const directoryPaths = uniqueHomes.flatMap((root) => TOOLCHAIN_DIRS.map((directory) => join(root, directory)));
+  const secretPaths = uniqueHomes.flatMap((root) => TOOLCHAIN_SECRETS.map((file) => join(root, file)));
   const dirs = await keepPresent({ isDirectory: true, paths: directoryPaths });
   const secrets = await keepPresent({ isDirectory: false, paths: secretPaths });
 

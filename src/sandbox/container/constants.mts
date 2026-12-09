@@ -28,6 +28,9 @@ export const FILES_MOUNT_NAME = '.tenet-files';
 /** Container path of a warm slot's read-only governed-files directory. */
 export const FILES_MOUNT_TARGET = posix.join(SCRATCH_DIRECTORY, FILES_MOUNT_NAME);
 
+/** Container path of a warm slot's persistent, content-addressed Go build cache. */
+export const GO_CACHE_MOUNT_TARGET = '/var/tmp/tenet-go-cache';
+
 /** Timeout for `docker run --detach` or `docker rm --force` management calls. */
 export const DOCKER_CONTROL_TIMEOUT_MS = 30_000;
 
@@ -46,6 +49,7 @@ export type WarmSlot = Readonly<{
   disposeDirectory: () => Promise<void>;
   dockerEnv: Readonly<Record<string, string>>;
   filesDir: string;
+  goCacheDir: string;
   key: string;
   name: string;
   nodeCacheDir: string;

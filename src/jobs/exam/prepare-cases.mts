@@ -34,7 +34,7 @@ const PACK_MISSING = { cut: Option.none(), why: 'the pack ships no current cases
 const BUDGET_CUT = Option.some<Reason>('budget');
 
 /** At most this many existing cases are inspected concurrently for staleness. */
-const INSPECT_CONCURRENCY = 4;
+const INSPECT_CONCURRENCY = 8;
 
 /** Input of `hasStaleCase`. */
 type HasStaleCaseInput = { readonly cases: CasesFile; readonly work: ClauseWork };

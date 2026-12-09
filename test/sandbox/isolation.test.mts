@@ -153,6 +153,31 @@ async function checkMachineToolchainsRunInsideSandbox(context: TestContext): Pro
   assert.equal(pythonRun.output, '{"ok": 1}\n');
 }
 
+function restoreHome(previousHome: string | undefined): void {
+  if (previousHome === undefined) {
+    Reflect.deleteProperty(env, 'HOME');
+
+    return;
+  }
+
+  env['HOME'] = previousHome;
+}
+
+async function checkToolchainsRunWhenHomeOverridden(context: TestContext): Promise<void> {
+  const root = await makeProject({ context, files: {} });
+  const fakeHome = await makeProject({ context, files: {} });
+  const previousHome = env['HOME'];
+
+  env['HOME'] = fakeHome;
+
+  context.after(() => restoreHome(previousHome));
+
+  const pythonRun = await runIsolated({ argv: ['python3', '-c', 'import json; print(json.dumps({"ok": 2}))'], cwd: '', root });
+
+  assert.equal(pythonRun.exit, 0, pythonRun.output);
+  assert.equal(pythonRun.output, '{"ok": 2}\n');
+}
+
 void describe('isolation', () => {
   // Clause: The sandbox is tested once before any model request is made.
   void it('the preflight proves that this machine isolates a command', async () => await checkPreflightProvesThatThisMachine());
@@ -164,4 +189,6 @@ void describe('isolation', () => {
   void it('credentials, other home files and other environment variables are not visible', async (context) => await checkCredentialsOtherHomeFilesAnd(context));
   // Clause: The sandbox hides the home folder, except toolchains and package caches, which are read-only.
   void it('the machine toolchains run inside the sandbox', async (context) => await checkMachineToolchainsRunInsideSandbox(context));
+  // Clause: The sandbox hides the home folder, except toolchains and package caches, which are read-only.
+  void it('toolchains on PATH still run when HOME is overridden', async (context) => await checkToolchainsRunWhenHomeOverridden(context));
 });

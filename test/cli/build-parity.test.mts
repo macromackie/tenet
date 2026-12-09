@@ -25,7 +25,7 @@ const REQUIRED_BUILD_FLAGS = [
   '--no-compile-autoload-bunfig',
 ] as const;
 
-const BUN_PIN_PATTERN = /^\s*bun\s*=\s*"(?<version>[^"]+)"$/gmv;
+const BUN_PIN_PATTERN = /^\s*(?:bun\s*=|"bun-version":)\s*"(?<version>[^"]+)"$/gmv;
 const BUN_BUILD_BLOCK_PATTERN = /bun build[\s\S]*?--outfile/v;
 
 const OtherFields = Schema.Record(Schema.String, Schema.Unknown);

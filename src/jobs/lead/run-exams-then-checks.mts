@@ -48,7 +48,7 @@ function leaveReported({ received, selected }: LeaveReportedInput): readonly Sel
 }
 
 /** At most this many contracts have their standings checked concurrently before emitting stale events in order. */
-const CONTRACT_CONCURRENCY = 4;
+const CONTRACT_CONCURRENCY = 8;
 
 type SplitResult = Readonly<{ events: readonly Event[]; kept: Selected }>;
 

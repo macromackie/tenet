@@ -167,6 +167,28 @@ async function acceptPatch({ context, diff, edits, fixedTargets, summary, target
   return Result.map(suite, () => names);
 }
 
+/** Matches test directory and test file naming conventions across Python, JS/TS, Go, and Rust. */
+const TEST_FILE_PATTERN = /(?:^|\/)(?:__tests__|tests?)\/|(?:^|\/)test_[^\/]+$|(?:\.(?:test|spec)|_test)\.[^\/]+$/v;
+
+type CheckForbiddenTestEditInput = Readonly<{ contract: Contract; edits: readonly Edit[] }>;
+
+/** Fails when `edits` modifies a test file that `contract` does not govern. */
+function checkForbiddenTestEdit({ contract, edits }: CheckForbiddenTestEditInput): Result.Result<void, string> {
+  const governedFiles = new Set(contract.governed);
+  const forbidden = edits.find((edit) => !governedFiles.has(edit.path) && TEST_FILE_PATTERN.test(edit.path));
+
+  if (forbidden === undefined) {
+    return Result.void;
+  }
+
+  const file = JSON.stringify(forbidden.path);
+  const contractName = JSON.stringify(contract.name);
+
+  return Result.fail(
+    `the patch edits test file ${file}, which is not governed by ${contractName}; fix production code only or submit no edits if the existing tests assert the reported behavior`,
+  );
+}
+
 /**
  * Applies the patch on top of the kept fixes in memory, then asks for acceptance. A patch whose edits no longer apply
  * on top of the kept fixes is rejected with that reason, so the lead can write it again against the patched text.
@@ -186,6 +208,29 @@ async function tryPatch({ context, fixedTargets, keptEdits, patch, target, unfix
   return await acceptPatch({ context, diff, edits, fixedTargets, summary: patch.summary, target, touched, unfixedTargets });
 }
 
+type EvaluatePatchInput = Readonly<{
+  context: FixContext;
+  costUsd: number;
+  fixedTargets: ReadonlySet<string>;
+  kept: readonly KeptFix[];
+  patch: Patch;
+  target: FixTarget;
+  unfixedTargets: ReadonlySet<string>;
+}>;
+
+async function evaluatePatch({ context, costUsd, fixedTargets, kept, patch, target, unfixedTargets }: EvaluatePatchInput): Promise<Attempt> {
+  const testCheck = checkForbiddenTestEdit({ contract: target.contract, edits: patch.edits });
+
+  if (Result.isFailure(testCheck)) {
+    return { costUsd, outcome: Result.fail(testCheck.failure) };
+  }
+
+  const keptEdits = kept.flatMap((fix) => fix.edits);
+  const accepted = await tryPatch({ context, fixedTargets, keptEdits, patch, target, unfixedTargets });
+
+  return { costUsd, outcome: Result.map(accepted, (acceptedBy) => ({ costUsd, fix: { ...patch, acceptedBy, covered: [], target }, kind: 'kept' })) };
+}
+
 /** One attempt: write a patch, then try it. A finished outcome is a success, and a rejection's reason is a failure to retry on. */
 async function runAttempt({ context, feedback, fixedTargets = new Set<string>(), kept, keptDiff, target, unfixedTargets = new Set<string>() }: RunAttemptInput): Promise<Attempt> {
   const written = await writePatch({ context, feedback, kept: keptDiff, target });
@@ -201,10 +246,7 @@ async function runAttempt({ context, feedback, fixedTargets = new Set<string>(),
     return { costUsd, outcome: Result.succeed({ costUsd, kind: 'dropped', reason: `no fix: ${patch.summary}` }) };
   }
 
-  const keptEdits = kept.flatMap((fix) => fix.edits);
-  const accepted = await tryPatch({ context, fixedTargets, keptEdits, patch, target, unfixedTargets });
-
-  return { costUsd, outcome: Result.map(accepted, (acceptedBy) => ({ costUsd, fix: { ...patch, acceptedBy, covered: [], target }, kind: 'kept' })) };
+  return await evaluatePatch({ context, costUsd, fixedTargets, kept, patch, target, unfixedTargets });
 }
 
 /** The diff of the fixes kept so far, shown to the lead so it writes on top of them. */

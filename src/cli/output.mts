@@ -37,7 +37,7 @@ export type CliStreams = Readonly<{
 /** Process-bound streams plus process exit, opened once at the CLI entry point. */
 export type ProcessStreams = Readonly<{
   error: TextWriter;
-  exit: (input: Readonly<{ code: number }>) => never;
+  exit: (input: Readonly<{ code: number }>) => Promise<never>;
   keys: KeyReader;
   out: TextWriter;
   terminals: Terminals;
@@ -50,16 +50,68 @@ type StdinRawStateInput = Readonly<{ isTty: boolean; wasRaw: boolean }>;
 type ReadWidthInput = Readonly<{ isStdoutTerminal: boolean }>;
 type ExitInput = Readonly<{ code: number }>;
 
-function writeToStdout(text: string): void {
-  process.stdout.write(text);
-}
+type StreamTracker = Readonly<{
+  flush: () => Promise<void>;
+  writer: TextWriter;
+}>;
 
-function writeToStderr(text: string): void {
-  process.stderr.write(text);
-}
+function createTrackedWriter(stream: NodeJS.WriteStream): StreamTracker {
+  let pending = 0;
+  const waiters: (() => void)[] = [];
 
-function exitWithCode({ code }: ExitInput): never {
-  process.exit(code);
+  function releaseWaiters(): void {
+    for (const notify of waiters.splice(0)) {
+      notify();
+    }
+  }
+
+  function onStreamError(): void {
+    pending = 0;
+
+    releaseWaiters();
+  }
+
+  function onWritten(): void {
+    pending = Math.max(0, pending - 1);
+
+    if (pending === 0) {
+      releaseWaiters();
+    }
+  }
+
+  stream.on('error', () => {
+    onStreamError();
+  });
+
+  function write(text: string): void {
+    if (stream.destroyed) {
+      return;
+    }
+
+    pending += 1;
+
+    stream.write(text, () => {
+      onWritten();
+    });
+  }
+
+  async function flush(): Promise<void> {
+    if (pending === 0 || stream.destroyed) {
+      return;
+    }
+
+    const drained = Effect.callback<boolean>((resume) => {
+      waiters.push(() => {
+        const done = Effect.succeed(true);
+
+        resume(done);
+      });
+    });
+
+    await Effect.runPromise(drained);
+  }
+
+  return { flush, writer: { write } };
 }
 
 function isStreamTerminal({ stream }: CheckTtyInput): boolean {
@@ -200,11 +252,21 @@ function readCurrentTerminals(): Terminals {
 
 /** Opens the real process standard streams, terminal key reader, and exit handle. */
 export function openProcessStreams(): ProcessStreams {
+  const outTracker = createTrackedWriter(process.stdout);
+  const errorTracker = createTrackedWriter(process.stderr);
+
+  async function exitAfterFlush({ code }: ExitInput): Promise<never> {
+    await outTracker.flush();
+    await errorTracker.flush();
+
+    return process.exit(code);
+  }
+
   return {
-    error: { write: writeToStderr },
-    exit: exitWithCode,
+    error: errorTracker.writer,
+    exit: exitAfterFlush,
     keys: createStdinKeyReader(),
-    out: { write: writeToStdout },
+    out: outTracker.writer,
     terminals: readCurrentTerminals(),
   };
 }

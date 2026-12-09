@@ -47,7 +47,7 @@ async function checkRejectedThenAccepted(context: TestContext): Promise<void> {
 
 /** Clause: a-fix-is-kept-only-when-every-affected-keeper-finds-its-contract (a kept fix becomes one patch event, and the project is not written). */
 async function checkPatchEvent(context: TestContext): Promise<void> {
-  const scene = await buildFixScene({ context, outcomes: [FLOOR], suite: [true, true], verdicts: [] });
+  const scene = await buildFixScene({ context, outcomes: [FLOOR], suite: [true, false], verdicts: [] });
 
   await fixTargets({ context: scene.fixContext, emit: scene.emit, targets: scene.targets });
 
@@ -59,6 +59,7 @@ async function checkPatchEvent(context: TestContext): Promise<void> {
   assert.deepEqual([patch?.files, patch?.fixes, patch?.accepted_by], [[{ content: FIXED, original, path: 'src/refunds.ts' }], [{ clause: scene.targets[0]?.clause.id, contract: 'refunds' }], ['refunds']]);
   assert.match(patch?.diff ?? '', /-export const cap = \(cents: number\): number => Math\.ceil\(cents\);\n\+export const cap/v);
   assert.equal(onDisk, REFUNDS, 'the project is never written');
+  assert.equal(scene.suiteRuns.length, 1, 'a single kept fix is not redundantly re-run through the fixed suite');
 }
 
 /** Clause: a-fix-is-kept-only-when-every-affected-keeper-finds-its-contract (an unverified clause rejects the patch, up to the attempt limit). */
@@ -120,6 +121,26 @@ async function checkComposedFixes(context: TestContext): Promise<void> {
   assert.deepEqual([second?.original, second?.content], [afterFirst, BOTH]);
 }
 
+/** Clause: a-fix-is-kept-only-when-every-affected-keeper-finds-its-contract (a patch that edits an ungoverned test file is rejected and retried). */
+async function checkTestFileEditRejected(context: TestContext): Promise<void> {
+  const testEdit = buildSubmitted({
+    submitted: {
+      edits: [
+        { find: 'Math.ceil(cents)', path: 'src/refunds.ts', replace: 'Math.floor(cents)' },
+        { find: 'expect(1)', path: 'tests/test_refunds.ts', replace: 'expect(2)' },
+      ],
+      summary: 'edit code and weaken test',
+    },
+  });
+
+  const scene = await buildFixScene({ context, outcomes: [testEdit, FLOOR], suite: [true], verdicts: [] });
+  const report = await fixTargets({ context: scene.fixContext, emit: scene.emit, targets: scene.targets });
+
+  assert.equal(report.kept.length, 1);
+  assert.equal(scene.agent.inputs.length, 2);
+  assert.match(scene.agent.inputs[1]?.message ?? '', /edits test file "tests\/test_refunds\.ts"/v);
+}
+
 void describe('lead fixTargets', () => {
   void it('retries a patch one keeper rejected with its reason, keeps the next and emits its patch', async (context) => await checkRejectedThenAccepted(context));
   void it('emits one patch event with the new content and the original hash, and never writes the project', async (context) => await checkPatchEvent(context));
@@ -128,4 +149,5 @@ void describe('lead fixTargets', () => {
   void it('drops kept fixes last first until the final suite run passes', async (context) => await checkEndOfRunDrop(context));
   void it('needs no patch for a bug of a contract that accepted a kept fix', async (context) => await checkCoveredTarget(context));
   void it('composes fixes of one file and rewrites a patch that no longer applies', async (context) => await checkComposedFixes(context));
+  void it('rejects a patch that edits an ungoverned test file and retries with production-only guidance', async (context) => await checkTestFileEditRejected(context));
 });

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.55.0
+
+- Updated default models to `anthropic/claude-haiku-5.5` (keeper) and `openai/gpt-6.1-terra` (examiner), and fixed stdout pipe truncation on JSON reports larger than 64 KB by awaiting full stream drain before process exit.
+- Parallelized the core engine across pieces, contracts, exams, surveys, and sandboxes (`PARALLEL_IMPROVE_PIECES = 6`, `DEFAULT_CONTRACT_CONCURRENCY = 8`, `MAX_JOB_SANDBOX_RUNS = 16`, `MAX_KEEPER_JOBS = 48`, `SCRIPTS_AT_ONCE = 8`, `MAX_SUITE_RUNS = 4`, `CASE_CONCURRENCY = 8`, `SURVEY_CONCURRENCY = 12`), overlapped blind Round-0 `sharpen` with `cases + validate`, and mounted a persistent `GOCACHE` inside warm sandbox containers to speed up Go script exams.
+- Hardened the fix and repair loop: skipped redundant `dropFailingFixes` re-runs on single-fix targets, preserved full tail `drop_reasons`, added a broken-baseline suite guard so pre-existing red suites do not reject every fix, rejected ungoverned test-file edits during fixes, capped answer/maintain model turns (`ANSWER_MAX_REQUESTS = 8`, `MAINTAIN_MAX_REQUESTS = 10`), and sharpened Go/module-root check cwd guidance.
+- Fixed macOS Seatbelt `PATH` toolchain resolution so host-installed language toolchains remain accessible inside sandboxed checks without leaking outside allowed paths.
+- Unified public release CI into a single overlapping `Release` workflow using `oven-sh/setup-bun` (`no-cache: true`), parallel 4-target Bun cross-compilation on one `ubuntu-24.04` runner with fast `xz -T0 -1` archiving, inline Linux x64 smoke testing, and concurrent 3-target native smoke tests before tagging and publication.
+
 ## v0.54.0
 
 - Added `docs/philosophy.md` and updated bundled docs and all five agent skills (`skills/tenet*`) around Tenet's four pillars: the 5-rung verification ladder (Rungs 1–3 scripts + blind-examined keepers today; Rungs 4–5 deterministic simulation and formal specs as escalation paths), canonical "one right way" convergence via committed `.contracts/`, agent-first explicit factoring, and low-entropy iteration with `lock -> refactor -> verify -> delete` refactoring locks.

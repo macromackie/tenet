@@ -3,7 +3,7 @@
   "cancel-in-progress": true
   "group": "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
 # A pull request and a push start the jobs `core`, `packs` and `static`: the product's tests and its
-# compile checks, each within 3 minutes. Only Start release starts the job `release`, before it tags a version.
+# compile checks, each within 3 minutes. Only Release enables the `release` job via `release_checks: true`.
 "jobs":
   "core":
     "name": "core (${{ matrix.shard }}/2)"
@@ -12,14 +12,10 @@
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
           "persist-credentials": false
-      - "uses": "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c" # v4.3.0
+      - "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
         "with":
-          "cache": false
-          "env": false
-          "mise_toml": |
-            [tools]
-            bun = "1.4.5"
-          "version": "2026.8.12"
+          "bun-version": "1.4.5"
+          "no-cache": true
       - "run": "bun install --frozen-lockfile --ignore-scripts"
       - "name": "Install the Linux sandbox"
         "run": "bash .github/scripts/install-sandbox.sh"
@@ -53,14 +49,10 @@
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
           "persist-credentials": false
-      - "uses": "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c" # v4.3.0
+      - "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
         "with":
-          "cache": false
-          "env": false
-          "mise_toml": |
-            [tools]
-            bun = "1.4.5"
-          "version": "2026.8.12"
+          "bun-version": "1.4.5"
+          "no-cache": true
       - "name": "Test all built-in packs"
         "run": |
           set -euo pipefail
@@ -79,9 +71,9 @@
           exit "${status}"
     "timeout-minutes": 3
   # What only a release needs: the locked copies of the house checks and the dependency policies.
-  # Release builds and smoke-tests the production binary for every target.
+  # Release builds and smoke-tests the production binary for every target in parallel with these checks.
   "release":
-    "if": "github.workflow == 'Start release'"
+    "if": "inputs.release_checks == true"
     "name": "release"
     "runs-on": "ubuntu-24.04"
     "steps":
@@ -116,14 +108,10 @@
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
           "persist-credentials": false
-      - "uses": "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c" # v4.3.0
+      - "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
         "with":
-          "cache": false
-          "env": false
-          "mise_toml": |
-            [tools]
-            bun = "1.4.5"
-          "version": "2026.8.12"
+          "bun-version": "1.4.5"
+          "no-cache": true
       - "run": "bun install --frozen-lockfile --ignore-scripts"
       # The compile checks that the tests do not make: TypeScript types and the compiled Bun single binary.
       - "name": "Check types and compile the standalone binary"
@@ -136,7 +124,12 @@
 "on":
   "pull_request": {}
   "push": {}
-  "workflow_call": {}
+  "workflow_call":
+    "inputs":
+      "release_checks":
+        "default": false
+        "required": false
+        "type": "boolean"
 "permissions":
   "contents": "read"
 ...
