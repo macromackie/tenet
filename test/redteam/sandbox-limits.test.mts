@@ -5,11 +5,12 @@
  */
 
 import { strict as assert } from 'node:assert';
-import { env } from 'node:process';
+import { env, platform } from 'node:process';
 import { describe, it, type TestContext } from 'node:test';
-import { Effect, Option } from 'effect';
+import { Option } from 'effect';
 import type { Isolated, IsolatedInput } from 'tenet/protocol';
-import { hasImage, makeProject, runIsolated, runTool } from '../sandbox/index.mts';
+import { makeCgroup, removeCgroup } from 'tenet/sandbox';
+import { hasImage, makeProject, runIsolated } from '../sandbox/index.mts';
 
 const IMAGE = 'alpine:3.20';
 const SMALL_MEMORY = 134_217_728;
@@ -35,38 +36,31 @@ const THREADS_SCRIPT = [
   'print(started)',
 ].join('\n');
 
-const CGROUP_POLLS = 30;
-const CGROUP_POLL_MS = 100;
+const CGROUP_PROBES = new Map<string, Promise<boolean>>();
 
-/** Input of `hasRunCgroup`. */
-type HasRunCgroupInput = { readonly polls: number };
-
-/** Looks for the control group a running sandbox run made on the host, polling while the run lives. */
-async function hasRunCgroup({ polls }: HasRunCgroupInput): Promise<boolean> {
-  const found = await runTool({ commandArguments: ['/sys/fs/cgroup', '-maxdepth', '8', '-name', 'tenet-*'], file: 'find' });
-
-  if (found.stdout.trim() !== '') {
-    return true;
-  }
-
-  if (polls === 0) {
+async function isCgroupAvailable(): Promise<boolean> {
+  if (platform !== 'linux') {
     return false;
   }
 
-  const pause = Effect.sleep(CGROUP_POLL_MS);
+  const made = await makeCgroup({ limits: { memoryBytes: SMALL_MEMORY, processes: MAX_PROCESSES } });
 
-  await Effect.runPromise(pause);
+  if (Option.isNone(made)) {
+    return false;
+  }
 
-  return await hasRunCgroup({ polls: polls - 1 });
+  await removeCgroup({ cgroup: made.value });
+
+  return true;
 }
 
 /** Whether the worker can make a control group for a run here, which bubblewrap runs need for these limits. */
 async function hasCgroup(context: TestContext): Promise<boolean> {
-  const root = await makeProject({ context, files: {} });
-  const running = runIsolated({ argv: ['/bin/sleep', '4'], cwd: '', root });
-  const isFound = await hasRunCgroup({ polls: CGROUP_POLLS });
+  const probe = CGROUP_PROBES.get('cgroup') ?? isCgroupAvailable();
 
-  await running;
+  CGROUP_PROBES.set('cgroup', probe);
+
+  const isFound = await probe;
 
   if (!isFound) {
     context.skip('the worker cannot make a control group here, so only the resource limit fallback runs');

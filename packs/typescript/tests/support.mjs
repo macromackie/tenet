@@ -3,19 +3,16 @@
  * finished contract's assets with the pack's `lib/` in `assets/checks/lib/`, as sync lays it out.
  * A contract is finished when it has an `assets/cases` folder.
  */
-import { execFile } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { closeWorkers, runCommand } from '../../worker-pool.mjs';
 
-/** The most a check may print in a test. */
-const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+after(closeWorkers);
 
-/** The checks running now, and the ones that wait for a free core. */
-let running = 0;
-const waiting = [];
+export { runCommand };
 
 export const PACK = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const CONTRACTS = path.join(PACK, 'contracts');
@@ -80,33 +77,6 @@ export function listTree(folder) {
     .toSorted();
 }
 
-/**
- * Run one check command on one tree, with `{assets}` and `{scope}` expanded. As many checks run at once as the
- * machine has cores, and the others wait their turn.
- * @param {{ assets: string, command: string, scope: string }} input
- * @returns {Promise<{ status: number | string | null, stdout: string, stderr: string }>}
- */
-export function runCommand({ assets, command, scope }) {
-  const argv = command.split(' ').map((part) => part.replaceAll('{assets}', assets).replaceAll('{scope}', scope));
-
-  return new Promise((resolve) => {
-    const start = () => {
-      running += 1;
-      execFile(argv[0], argv.slice(1), { cwd: scope, encoding: 'utf-8', maxBuffer: MAX_OUTPUT_BYTES }, (error, stdout, stderr) => {
-        running -= 1;
-        waiting.shift()?.();
-        resolve({ status: error === null ? 0 : error.code, stdout, stderr });
-      });
-    };
-
-    if (running < availableParallelism()) {
-      start();
-    } else {
-      waiting.push(start);
-    }
-  });
-}
-
 export const names = readdirSync(CONTRACTS).filter((name) => statSync(path.join(CONTRACTS, name)).isDirectory());
 export const finished = names.filter((name) => existsSync(path.join(CONTRACTS, name, 'assets/cases')));
 export const unfinished = names.filter((name) => !finished.includes(name));
@@ -120,6 +90,7 @@ export function syncFinished() {
   const synced = mkdtempSync(path.join(tmpdir(), 'typescript-pack-'));
 
   after(() => {
+    closeWorkers();
     rmSync(synced, { force: true, recursive: true });
   });
 

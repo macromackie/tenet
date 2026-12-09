@@ -76,5 +76,8 @@ async function main(): Promise<void> {
   }
 }
 
-// oxlint-disable-next-line node/no-top-level-await -- Nothing imports this module; it is the tool's entry point.
-await main();
+function start(): void {
+  void main();
+}
+
+start();

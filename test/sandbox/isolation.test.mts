@@ -122,7 +122,7 @@ async function checkMachineToolchainsRunInsideSandbox(context: TestContext): Pro
   const nodeRun = await runIsolated({ argv: ['node', '--test', 'sum.test.mjs'], cwd: '', root });
 
   assert.equal(nodeRun.exit, 0, nodeRun.output);
-  assert.match(nodeRun.output, /# pass 1/v);
+  assert.match(nodeRun.output, /(?:# pass 1|1 pass)/v);
 
   const pythonRun = await runIsolated({ argv: ['python3', '-c', 'import json; print(json.dumps({"ok": 1}))'], cwd: '', root });
 

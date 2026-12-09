@@ -186,7 +186,7 @@ async function executePlan({ plan, target }: ExecutePlanInput): Promise<CloneOut
 
   const made = await settle({ run: makeAllDirectories });
 
-  if (Result.isSuccess(made) && (await runClonePairs(plan.pairs)) === 'cloned') {
+  if (Result.isSuccess(made) && runClonePairs(plan.pairs) === 'cloned') {
     return 'cloned';
   }
 

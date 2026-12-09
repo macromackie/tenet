@@ -24,25 +24,6 @@ check_bwrap_ready() {
   fi
 }
 
-build_bwrap_from_source() (
-  local version=0.12.0
-  local digest=9760d007363e3abba7c747489910f9f82d9fca53ba3bd3282e396fa3c97a3314
-  local scratch archive
-  scratch="$(mktemp -d)"
-  trap 'rm -rf -- "${scratch}"' EXIT
-  archive="bubblewrap-${version}.tar.xz"
-  sudo apt-get install --no-install-recommends -y libcap-dev meson ninja-build
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    "https://github.com/containers/bubblewrap/releases/download/v${version}/${archive}" \
-    --output "${scratch}/${archive}"
-  cd "${scratch}"
-  printf '%s  %s\n' "${digest}" "${archive}" | sha256sum --check --strict
-  tar -xf "${archive}"
-  meson setup build "bubblewrap-${version}" -Dtests=false -Dman=disabled -Dselinux=disabled
-  meson compile -C build
-  sudo install -m 0755 build/bwrap /usr/bin/bwrap
-)
-
 if [[ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] \
   && [[ "$(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" != "0" ]]; then
   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -50,12 +31,15 @@ fi
 
 check_bwrap_ready
 if [[ "${bwrap_ready}" != "true" ]]; then
-  sudo apt-get update -qq
-  sudo apt-get install --no-install-recommends -y bubblewrap
-  check_bwrap_ready
-  if [[ "${bwrap_ready}" != "true" ]]; then
-    build_bwrap_from_source
+  if [[ -f /etc/apt/sources.list.d/ubuntu.sources ]]; then
+    sudo apt-get update -qq \
+      -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" \
+      -o Dir::Etc::sourceparts="-" \
+      -o APT::Get::List-Cleanup="0"
+  else
+    sudo apt-get update -qq
   fi
+  sudo apt-get install --no-install-recommends -y bubblewrap
 fi
 
 /usr/bin/bwrap --version

@@ -2,7 +2,7 @@
 import { env } from 'node:process';
 import { Effect, Option, Result } from 'effect';
 import { handlers, type JobResult } from '../jobs/index.mts';
-import type { AnyRequest, DoneEvent, Emit, Event, JobError } from '../protocol/index.mts';
+import { type AnyRequest, type DoneEvent, type Emit, type Event, type JobError, waitForAbort } from '../protocol/index.mts';
 import type { EngineEnvironment, RunJobRunnerInput } from './types.mts';
 
 /** Grace period a cancelled in-process job handler gets to clean up before the engine moves on. */
@@ -180,22 +180,6 @@ function buildDoneEvent({ finished }: BuildDoneInput): DoneEvent {
   }
 
   return buildSettledDone({ settled: finished.value });
-}
-
-function waitForAbort({ signal }: WaitForAbortInput): Effect.Effect<void> {
-  return Effect.callback((resume) => {
-    if (signal.aborted) {
-      resume(Effect.void);
-
-      return;
-    }
-
-    function handleAbort(): void {
-      resume(Effect.void);
-    }
-
-    signal.addEventListener('abort', () => handleAbort(), { once: true });
-  });
 }
 
 function keepThrown(cause: unknown): Thrown {

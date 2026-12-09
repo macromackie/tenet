@@ -8,7 +8,7 @@ import {
   readQuestions,
 } from '../../contracts/index.mts';
 import type { Failure } from '../../report/index.mts';
-import { buildDocumentFailure, buildFailure } from '../failure/index.mts';
+import { buildDocumentFailure } from '../failure/index.mts';
 
 const OWNER_CONCURRENCY = 4;
 
@@ -38,11 +38,11 @@ function findMatchingOwner({ id, outcomes }: SearchOwnersInput): Result.Result<C
   const quoted = JSON.stringify(id);
   const message = `No open question has the id ${quoted}.`;
 
-  const missingFailure = buildFailure({
+  const missingFailure = {
     code: 'unknown_question',
     help: 'Run `tenet review` to list the open questions.',
     message,
-  });
+  };
 
   return Result.fail(missingFailure);
 }

@@ -1,6 +1,6 @@
 {
   "name": "tenet",
-  "version": "0.53.0",
+  "version": "0.53.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -32,9 +32,9 @@
     "typescript": "7.0.2"
   },
   "scripts": {
-    "build": "bun run build:packs && bun build --compile --minify src/tenet.mts --outfile bin/tenet",
+    "build": "bun run build:packs && bun build --compile --minify --bytecode --format=esm --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/tenet.mts --outfile bin/tenet",
     "build:packs": "bun src/pack-sync/build-embedded-packs.mts",
     "test": "bun test ./test --timeout 30000",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "bun --bun tsc -p tsconfig.json"
   }
 }

@@ -4,7 +4,6 @@ import type { Request } from '../../protocol/index.mts';
 import type { Failure, Report } from '../../report/index.mts';
 import { finishReport, type ReportedJob, runReportedJob } from '../close/index.mts';
 import { buildContextReport, type ProjectContext, resolveRelativePath } from '../context/index.mts';
-import { buildFailure } from '../failure/index.mts';
 import type { ProgressSink } from '../types.mts';
 
 /** Input of `runRequireCommand`. */
@@ -27,7 +26,7 @@ function buildOutsideFailure({ path, root }: BuildOutsideInput): Failure {
   const quotedRoot = JSON.stringify(root);
   const message = `The path ${quotedArg} is outside the project at ${quotedRoot}.`;
 
-  return buildFailure({ code: 'target', help: 'Name a path inside the project.', message });
+  return { code: 'target', help: 'Name a path inside the project.', message };
 }
 
 function resolveOptionalPath({ context, path }: ResolveOptionalPathInput): Result.Result<Option.Option<string>, Failure> {

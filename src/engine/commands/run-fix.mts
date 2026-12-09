@@ -2,7 +2,6 @@
 import { Option, Result } from 'effect';
 import type { Request } from '../../protocol/index.mts';
 import type { Failure, Report } from '../../report/index.mts';
-import { buildStep } from '../build-step.mts';
 import { finishReport, type ReportedJob, runReportedJob } from '../close/index.mts';
 import { buildContextReport, type ProjectContext } from '../context/index.mts';
 import type { ProgressSink } from '../types.mts';
@@ -33,7 +32,7 @@ function attachCheckNextIfApplied({ report }: AttachCheckNextInput): Report {
   const hasApplied = report.patch?.files.some((file) => file.outcome !== 'left_alone') ?? false;
 
   if (hasApplied) {
-    const step = buildStep({ command: 'tenet check', why: 'Confirm that every contract still holds.' });
+    const step = { command: 'tenet check', why: 'Confirm that every contract still holds.' };
 
     return { ...report, next: [...report.next, step] };
   }
@@ -88,7 +87,7 @@ async function executeFix({ context, report, signal, sink, target }: ExecuteFixI
   }
 
   if (fixesResult.success.length === 0) {
-    const step = buildStep({ command: 'tenet check', why: 'No violated clause is known here. Run a check first.' });
+    const step = { command: 'tenet check', why: 'No violated clause is known here. Run a check first.' };
 
     return Result.succeed({ ...report, next: [...report.next, step] });
   }

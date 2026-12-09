@@ -29,7 +29,7 @@ export type StartProcessWorkerInput = Readonly<{ commandArguments: readonly stri
 
 /** Start a worker process that runs one host command through the process runner and waits for it to end. */
 export function startProcessWorker({ commandArguments, file }: StartProcessWorkerInput): ChildProcess {
-  const workerArguments = ['--input-type=module', '--eval', WORKER, CASES_URL, PROCESS_URL];
+  const workerArguments = ['--eval', WORKER, CASES_URL, PROCESS_URL];
   const command = JSON.stringify({ commandArguments, file });
 
   return spawn(execPath, workerArguments, { env: { TENET_TEST_COMMAND: command }, stdio: 'ignore' });

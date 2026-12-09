@@ -20,7 +20,7 @@ type StartViewWorkerInput = Readonly<{ image?: string; kind: string; root: strin
 /** Start a worker process that runs a long command on a view of the project, as a job's worker does. */
 export function startViewWorker({ image, kind, root, seconds }: StartViewWorkerInput): ChildProcess {
   const backend = image !== undefined && { TENET_SANDBOX: 'container', TENET_SANDBOX_IMAGE: image };
-  const commandArguments = ['--input-type=module', '--eval', WORKER, SANDBOX_URL, root, kind, seconds];
+  const commandArguments = ['--eval', WORKER, SANDBOX_URL, root, kind, seconds];
 
   return spawn(execPath, commandArguments, { env: { ...env, ...backend }, stdio: 'ignore' });
 }

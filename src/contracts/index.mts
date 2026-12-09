@@ -1,7 +1,4 @@
-/**
- * Contract documents, receipts, cases, questions, notes, settings, and project discovery on disk.
- * TypeScript + Effect port of `tenet-contracts`.
- */
+/** Contract documents, receipts, cases, questions, notes, settings, and project discovery on disk. */
 export {
   addQuestion,
   type Answered,

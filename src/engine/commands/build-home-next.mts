@@ -1,7 +1,6 @@
 /** Choosing the next-command hints shown on the home screen. */
 import { Option } from 'effect';
 import type { Next } from '../../report/index.mts';
-import { buildStep } from '../build-step.mts';
 import { chooseForm } from '../choose-form.mts';
 import { countItems } from '../count-items.mts';
 
@@ -35,7 +34,7 @@ function buildViolatedHomeStep({ violated }: ViolatedNamesInput): Option.Option<
   const command = pickViolatedCommand({ violated });
   const noun = countItems({ noun: 'contract', number: violated.length });
   const verb = chooseForm({ many: 'are', number: violated.length, one: 'is' });
-  const step = buildStep({ command, why: `${noun} ${verb} violated.` });
+  const step = { command, why: `${noun} ${verb} violated.` };
 
   return Option.some(step);
 }
@@ -47,7 +46,7 @@ function buildUnexaminedStep({ unexamined }: UnexaminedCountInput): Option.Optio
 
   const noun = countItems({ noun: 'clause', number: unexamined });
   const verb = chooseForm({ many: 'need', number: unexamined, one: 'needs' });
-  const step = buildStep({ command: 'tenet scan', why: `${noun} ${verb} a passed exam.` });
+  const step = { command: 'tenet scan', why: `${noun} ${verb} a passed exam.` };
 
   return Option.some(step);
 }
@@ -79,7 +78,7 @@ function collectActiveSteps({ questions, unexamined, violated }: ActiveStepsInpu
 /** Builds the ordered next-command suggestions for the `tenet` home report. */
 export function buildHomeNext({ contracts, questions, unexamined, violated }: BuildHomeNextInput): readonly Next[] {
   if (contracts === 0) {
-    const emptyStep = buildStep({ command: 'tenet scan', why: 'Nothing is under contract yet.' });
+    const emptyStep = { command: 'tenet scan', why: 'Nothing is under contract yet.' };
 
     return [emptyStep];
   }
@@ -87,7 +86,7 @@ export function buildHomeNext({ contracts, questions, unexamined, violated }: Bu
   const steps = collectActiveSteps({ questions, unexamined, violated });
 
   if (steps.length === 0) {
-    const checkStep = buildStep({ command: 'tenet check', why: 'Check the code you changed.' });
+    const checkStep = { command: 'tenet check', why: 'Check the code you changed.' };
 
     return [checkStep];
   }

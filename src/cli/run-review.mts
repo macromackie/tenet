@@ -3,7 +3,6 @@ import { Effect, Option, Result } from 'effect';
 import type { Report } from '../report/index.mts';
 import { buildTerminal } from './emit/index.mts';
 import type { Environment } from './environment/index.mts';
-import { buildFailure } from './failure/index.mts';
 import { createLiveLine } from './live.mts';
 import type { EngineOperations } from './operations.mts';
 import type { CliStreams } from './output.mts';
@@ -92,11 +91,11 @@ async function failPrompt({ error, operations }: FailPromptInput): Promise<Revie
   const detail = formatPromptError({ error });
   const message = `Tenet could not prompt on the terminal: ${detail}`;
 
-  const failure = buildFailure({
+  const failure = {
     code: 'prompt',
     help: 'Answer one question with tenet review <question> <key>.',
     message,
-  });
+  };
 
   return { isInterrupted: false, report: { ...listed, failure } };
 }
@@ -132,11 +131,11 @@ async function failMissingAnswer({ operations, questionId }: MissingAnswerInput)
   const listed = await operations.listQuestions();
   const message = `No answer was given for question ${questionId}.`;
 
-  const failure = buildFailure({
+  const failure = {
     code: 'no_answer',
     help: 'Answer it with tenet review <question> <key>, or run tenet review on a terminal.',
     message,
-  });
+  };
 
   return { isInterrupted: false, report: { ...listed, failure } };
 }

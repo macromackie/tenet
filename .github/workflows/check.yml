@@ -1,13 +1,12 @@
 ---
 "concurrency":
   "cancel-in-progress": true
-  # Start release calls this workflow too; its own workflow name keeps its run out of the push group.
-  "group": "${{ github.workflow }}-check-${{ github.ref }}"
+  "group": "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
 # A pull request and a push start the jobs `core`, `packs` and `static`: the product's tests and its
 # compile checks, each within 3 minutes. Only Start release starts the job `release`, before it tags a version.
 "jobs":
   "core":
-    "name": "core (${{ matrix.shard }}/3)"
+    "name": "core (${{ matrix.shard }}/2)"
     "runs-on": "ubuntu-24.04"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
@@ -19,26 +18,36 @@
           "env": false
           "mise_toml": |
             [tools]
-            bun = "1.4.4"
-            node = "22.23.2"
+            bun = "1.4.5"
           "version": "2026.8.12"
-      - "run": "npm ci --ignore-scripts"
+      - "run": "bun install --frozen-lockfile --ignore-scripts"
       - "name": "Install the Linux sandbox"
         "run": "bash .github/scripts/install-sandbox.sh"
       - "env":
           "SHARD": "${{ matrix.shard }}"
-        "run": "bun test --shard=\"${SHARD}/3\" --timeout 30000 ./test"
-    # The core tests take 3 minutes on one runner, so three runners each take a third of the test files.
+        "name": "Run core tests (2 parallel sub-shards)"
+        "run": |
+          set -euo pipefail
+          first=$((2 * SHARD - 1))
+          second=$((2 * SHARD))
+          bun test --shard="${first}/4" --timeout 30000 ./test &
+          pid_first=$!
+          bun test --shard="${second}/4" --timeout 30000 ./test &
+          pid_second=$!
+          status=0
+          wait "${pid_first}" || status=$?
+          wait "${pid_second}" || status=$?
+          exit "${status}"
+    # The core tests run across two parallel shards so each stays well under 3 minutes.
     "strategy":
       "fail-fast": false
       "matrix":
         "shard":
           - 1
           - 2
-          - 3
     "timeout-minutes": 3
   "packs":
-    "name": "packs (${{ matrix.pack }})"
+    "name": "packs"
     "runs-on": "ubuntu-24.04"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
@@ -50,21 +59,24 @@
           "env": false
           "mise_toml": |
             [tools]
-            bun = "1.4.4"
+            bun = "1.4.5"
           "version": "2026.8.12"
-      - "env":
-          "PACK": "${{ matrix.pack }}"
-        "name": "Test the ${{ matrix.pack }} pack"
+      - "name": "Test all built-in packs"
         "run": |
-          cd "packs/${PACK}"
-          bun test --concurrent --timeout 30000 tests/*.test.mjs
-    "strategy":
-      "fail-fast": false
-      "matrix":
-        "pack":
-          - "python"
-          - "rust"
-          - "typescript"
+          set -euo pipefail
+          pids=()
+          for pack in python rust typescript; do
+            (
+              cd "packs/${pack}"
+              exec bun test --concurrent --timeout 30000 tests/*.test.mjs
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do
+            wait "${pid}" || status=$?
+          done
+          exit "${status}"
     "timeout-minutes": 3
   # What only a release needs: the locked copies of the house checks and the dependency policies.
   # Release builds and smoke-tests the production binary for every target.
@@ -91,6 +103,7 @@
           "env": false
           "mise_toml": |
             [tools]
+            bun = "1.4.5"
             node = "22.23.2"
           "version": "2026.8.12"
       - "name": "Check package dependencies"
@@ -109,10 +122,9 @@
           "env": false
           "mise_toml": |
             [tools]
-            bun = "1.4.4"
-            node = "22.23.2"
+            bun = "1.4.5"
           "version": "2026.8.12"
-      - "run": "npm ci --ignore-scripts"
+      - "run": "bun install --frozen-lockfile --ignore-scripts"
       # The compile checks that the tests do not make: TypeScript types and the compiled Bun single binary.
       - "name": "Check types and compile the standalone binary"
         "run": |

@@ -4,7 +4,7 @@ import { settle } from '../cases/index.mts';
 import { prepareStateDirectory } from '../contracts/index.mts';
 import type { Event, Request } from '../protocol/index.mts';
 import { canCallModel } from './can-call-model.mts';
-import { buildDocumentFailure, buildFailure, REPORT_BUG } from './failure/index.mts';
+import { buildDocumentFailure, REPORT_BUG } from './failure/index.mts';
 import { applyFoldEvent, type FoldHandle } from './fold/index.mts';
 import type { ProgressSink } from './types.mts';
 
@@ -131,7 +131,7 @@ async function invokeRunner({ emit, fold, request, signal }: InvokeRunnerInput):
   const outcome = await settle({ run: runRunner });
 
   if (Result.isFailure(outcome)) {
-    const failure = buildFailure({ code: 'worker_broken', help: REPORT_BUG, message: outcome.failure.message });
+    const failure = { code: 'worker_broken', help: REPORT_BUG, message: outcome.failure.message };
 
     fold.fail({ failure });
   }

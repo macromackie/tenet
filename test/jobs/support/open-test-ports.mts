@@ -1,7 +1,7 @@
 /** The real ports of a job, with fake models or none, collecting every event. */
 import { Option } from 'effect';
 import { type Capture, composePorts, type Models, type OpenedMeter, openEventRoute, openMeter, type Ports } from 'tenet/jobs';
-import type { Contract, Emit, Event, Request } from 'tenet/protocol';
+import type { Contract, Emit, Event, Request, RunIsolated } from 'tenet/protocol';
 import { createRunIsolated } from 'tenet/sandbox';
 import { buildFakeModels, type FakeCalls, type FakeScript } from './build-fake-models.mts';
 
@@ -9,6 +9,7 @@ import { buildFakeModels, type FakeCalls, type FakeScript } from './build-fake-m
 type OpenTestPortsInput = {
   readonly base?: string;
   readonly request: Request;
+  readonly runIsolated?: RunIsolated;
   readonly script?: FakeScript;
 };
 
@@ -44,22 +45,33 @@ function openRoutedFakes({ emit, request, script, wrapAgent }: OpenRoutedFakesIn
   return { ...fakes, capture: route.capture };
 }
 
+type ResolveIsolatedInput = Pick<OpenTestPortsInput, 'request' | 'runIsolated'> & {
+  readonly signal: AbortSignal;
+};
+
+function resolveIsolated({ request, runIsolated, signal }: ResolveIsolatedInput): RunIsolated {
+  if (runIsolated !== undefined) {
+    return runIsolated;
+  }
+
+  return createRunIsolated({ signal, stateDirectory: request.state_dir });
+}
+
 /** Opens the ports. The fakes serve the first contract of the request. */
-export function openTestPorts({ base, request, script }: OpenTestPortsInput): TestPorts {
+export function openTestPorts(input: OpenTestPortsInput): TestPorts {
   const events: Event[] = [];
   const { meter, wrapAgent } = openMeter();
-  const given = Option.fromUndefinedOr(script);
+  const given = Option.fromUndefinedOr(input.script);
   const { signal } = new AbortController();
 
   function emit(event: Event): void {
     events.push(event);
   }
 
-  const { calls, capture, models } = openRoutedFakes({ emit, request, script: given, wrapAgent });
-  const from = Option.fromUndefinedOr(base);
-  const runIsolated = createRunIsolated({ signal, stateDirectory: request.state_dir });
-  const ports = composePorts({ base: from, capture, emit, meter, models, request, runIsolated, signal });
+  const { calls, capture, models } = openRoutedFakes({ emit, request: input.request, script: given, wrapAgent });
+  const from = Option.fromUndefinedOr(input.base);
+  const isolated = resolveIsolated({ ...input, signal });
+  const ports = composePorts({ base: from, capture, emit, meter, models, request: input.request, runIsolated: isolated, signal });
 
   return { calls, events, ports };
-
 }

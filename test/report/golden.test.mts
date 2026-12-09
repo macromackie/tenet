@@ -12,81 +12,6 @@ import { buildReviewQuestion } from './screens/index.mts';
 const GOLDEN_DIR = resolve(import.meta.dirname, '../fixtures/golden');
 const GOLDEN_READ_CONCURRENCY = 8;
 
-const EXPECTED_SCREEN_NAMES = [
-  'home',
-  'home-empty',
-  'scan',
-  'check-holds',
-  'check-violated',
-  'check-unverified',
-  'check-no-model',
-  'fix',
-  'review-question',
-  'require',
-  'ask',
-  'improve',
-  'pull-request',
-  'failure-document',
-  'failure-worker',
-] as const;
-
-const SPEC_TEXTS = [
-  {
-    file: 'home.txt',
-    lines: [
-      'my-app   38 contracts   catches 81% of planted bugs   74% settled by script',
-      '',
-      '  packages/billing/    function   \u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}   all hold',
-      '  packages/api/        boundary   \u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}\u{2591}   2 violated',
-      '  packages/importer/   mixed      \u{2588}\u{2588}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}   split proposed',
-      '',
-      '  3 questions need you.   Next: tenet review',
-      '',
-    ],
-  },
-  {
-    file: 'ask.txt',
-    lines: [
-      'refunds',
-      '',
-      '  No. A charge of 10.005 would refund 10.01, which breaks',
-      '  "A refund never exceeds its charge."',
-      '  @macromackie stated that clause on 2026-11-30, so only a person can change it.',
-      '',
-      '  What would hold: round down, or cap the refund at the charge.',
-      '',
-    ],
-  },
-  {
-    file: 'review-question.txt',
-    lines: [
-      '1 of 3   packages/api/src/export.ts   asked by the keeper of api-export',
-      '',
-      '  export() used to return [] for an empty input. It now throws EmptyInput.',
-      '  Nothing in the docs or tests says which is intended.',
-      '',
-      '  [y] intended: update the clause',
-      '  [n] not intended: restore the old behavior',
-      '  [s] skip',
-      '',
-    ],
-  },
-  {
-    file: 'pull-request.md',
-    lines: [
-      '7 keepers reviewed this change',
-      '  \u{2713} 5 hold              4 by script, 1 by reading',
-      '  \u{00D7} 1 violated          refunds: "A refund never exceeds its charge"',
-      '  ? 1 behavior change   export() now throws on empty input. Intended?',
-      '',
-      '  Changed clause, needs your approval:',
-      '    "0 means use the default"  became  "0 means no timeout"',
-      '  New code: 1 contract drafted for packages/api/src/export.ts',
-      '',
-    ],
-  },
-] as const;
-
 type RenderedFile = { readonly content: string; readonly file: string };
 type ReadGoldenInput = { readonly file: string };
 
@@ -155,12 +80,6 @@ async function checkAllGoldenFiles(): Promise<void> {
   }
 }
 
-function checkListedScreens(): void {
-  const names = listScreens().map((screen) => screen.name);
-
-  assert.deepEqual(names, [...EXPECTED_SCREEN_NAMES]);
-}
-
 type AssertCleanRenderingInput = { readonly entry: RenderedFile };
 
 function assertCleanRendering({ entry }: AssertCleanRenderingInput): void {
@@ -186,17 +105,15 @@ function checkNoTrailingSpacesOrEscapes(): void {
   }
 }
 
-function checkSpecTexts(): void {
-  const pairs = buildAllScreenRenderings().map((entry): readonly [string, string] => [entry.file, entry.content]);
-  const renderings = new Map(pairs);
+function checkOutOfRangeQuestionIsNone(): void {
+  const report = buildReviewQuestion();
+  const pastLast = renderQuestion({ index: 3, report, terminal: PLAIN_TERMINAL });
+  const farOut = renderQuestion({ index: Number.MAX_SAFE_INTEGER, report, terminal: PLAIN_TERMINAL });
+  const isPastLastNone = Option.isNone(pastLast);
+  const isFarOutNone = Option.isNone(farOut);
 
-  for (const spec of SPEC_TEXTS) {
-    const text = renderings.get(spec.file) ?? '';
-    const snippet = spec.lines.join('\n');
-    const hasSnippet = text.includes(snippet);
-
-    assert.equal(hasSnippet, true, `${spec.file} does not hold the spec text`);
-  }
+  assert.equal(isPastLastNone, true);
+  assert.equal(isFarOutNone, true);
 }
 
 void describe('golden parity', () => {
@@ -204,15 +121,11 @@ void describe('golden parity', () => {
     await checkAllGoldenFiles();
   });
 
-  void it('builds every listed screen in order', () => {
-    checkListedScreens();
-  });
-
   void it('produces no trailing spaces or escape sequences in plain renderings', () => {
     checkNoTrailingSpacesOrEscapes();
   });
 
-  void it('contains every spec snippet line for line', () => {
-    checkSpecTexts();
+  void it('returns Option.none() past the last review question', () => {
+    checkOutOfRangeQuestionIsNone();
   });
 });

@@ -24,7 +24,7 @@ tenet ask refunds "Can I round refunds to the nearest cent instead of down?"
 tenet improve                           # Run the whole loop on the weakest piece first, within a budget
 ```
 
-The only flags are `--all`, `--json`, `--budget` and `--private`. The exit code is 0 when every clause holds, 1 when a clause is violated, 2 when a clause is unverified or a question is open, and 3 when Tenet itself failed.
+The only flags are `--all`, `--json`, `--budget`, `--time-limit` and `--private`. The exit code is 0 when every clause holds, 1 when a clause is violated, 2 when a clause is unverified or a question is open, 3 when Tenet itself failed, and 130 when the command was cancelled (finished work is kept).
 
 ## Contracts
 
@@ -68,16 +68,16 @@ The same pages are at [tenet-contracts.com/docs](https://tenet-contracts.com/doc
 
 ## Build
 
-Tenet is written in TypeScript and compiled into one standalone binary with Bun 1.4.4.
+Tenet is written in TypeScript and compiled into one standalone binary with Bun 1.4.5.
 
 ```sh
-npm ci --ignore-scripts
-npm run typecheck
+bun install --frozen-lockfile --ignore-scripts
+bun run typecheck
 bun test ./test --timeout 30000
 bun run build
 ```
 
-`bun run build` regenerates the embedded packs from `packs/` and writes `bin/tenet`.
+`bun run build` regenerates the embedded packs from `packs/` and compiles `bin/tenet` with `--bytecode --format=esm --no-compile-autoload-dotenv --no-compile-autoload-bunfig`.
 
 ## Package boundaries
 

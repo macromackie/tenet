@@ -1,11 +1,18 @@
 # Changelog
 
+## v0.53.1
+
+- Compiled standalone release binaries with Bun 1.4.5 bytecode caching (`--bytecode --format=esm`) and disabled runtime `.env` / `bunfig.toml` autoloading (`--no-compile-autoload-dotenv --no-compile-autoload-bunfig`), cutting cold CLI startup roughly 10× and preventing target repositories' `.env` or `bunfig.toml` files from affecting `tenet`.
+- Fixed `node --test <file>` check commands when executed offline through the compiled binary (`BUN_BE_BUN=1`) by translating `--test` to `test`, so Node test-runner checks work with no external Node installation on `PATH`.
+- Fixed `AbortSignal` listener leaks on job and engine cancellation, compiled complex contract glob patterns once instead of per path, and fixed missing spacing in internal panic messages.
+- Updated bundled documentation and the `tenet` skill to cover `--time-limit`, `TENET_TRACE`, `summary.stages`, `TENET_SANDBOX=container`, and exit code `130`.
+
 ## v0.53.0
 
 - Added built-in Effect `Tracer` stage telemetry across all 13 pipeline stages (`survey`, `draft`, `cases`, `validate`, `sharpen`, `exam_script`, `exam_reading`, `check`, `find`, `judge`, `fix`, `model`, `sandbox`), reporting per-stage call counts, durations, and errors in `tenet.report/1` (`summary.stages`) and optionally exporting Chrome Trace / Perfetto timelines via `TENET_TRACE=<path>`.
 - Sped up warm-container sandbox runs by bind-mounting untouched top-level dependency folders (`node_modules`, `.venv`, `venv`) read-only (with an isolated writable `node_modules/.cache` reset between runs) and replacing synchronous per-run `rm -rf` cleanup with O(1) atomic rename into a sequentially reaped background trash folder — cutting `node_modules` sandbox latency up to 14× and lifting overall sandbox throughput 2×–5×.
 - Restored full case-level concurrency in reading exams with immediate intra-case sibling repeat and inter-case cancellation on the first wrong answer, and capped exploratory agent `run` tool commands at 30 seconds so hung interactive prompts fail fast instead of stalling for 2 minutes.
-- Added `--time-limit <seconds>` (and `time_limit_seconds` in `tenet.toml`) with a 78% soft wrap-up that stops starting new pieces, clause exams, and reading exams so active pieces finish `find -> judge -> fix`, plus a 95% hard stop that flushes the final report and funnel cleanly.
+- Added `--time-limit <seconds>` with a 78% soft wrap-up that stops starting new pieces, clause exams, and reading exams so active pieces finish `find -> judge -> fix`, plus a 95% hard stop that flushes the final report and funnel cleanly.
 - Parallelized exam case inspection, suite validation, and contract exam passes (`CONCURRENCY = 4`) and capped initial `improve` clause exam batches at 5 weak clauses per piece (`stated` > `derived` > `observed`) so every piece reaches `find -> judge -> fix` quickly.
 
 ## v0.52.0

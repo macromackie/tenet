@@ -4,28 +4,42 @@ import { describe, it } from 'node:test';
 import { renderPanicMessage } from 'tenet/cli';
 import { assertTextMatch } from './support/index.mts';
 
-const RAW_PANIC_LEAKS = ['backtrace', 'RUST_BACKTRACE', 'panicked', '0: main'] as const;
+const STACK_FRAME_LEAKS = ['at runCli', 'run-cli.mts', 'at executeCli'] as const;
 
 function checkPanicMessageHasNoBacktrace(): void {
   const message = renderPanicMessage({
-    place: ' at src/x.rs:3',
-    what: 'index out of bounds\nstack backtrace:\n  0: main',
+    place: 'tenet',
+    what: 'unexpected failure\n    at runCli (src/cli/run-cli.mts:12:5)\n    at executeCli (src/tenet.mts:86:3)',
   });
 
-  const hasPrefix = message.startsWith('error  Tenet stopped on an internal error at src/x.rs:3');
+  const hasPrefix = message.startsWith('error  Tenet stopped on an internal error in tenet: unexpected failure\n');
   const headlines = message.split('\n').filter((line) => line.startsWith('error')).length;
 
   assert.equal(hasPrefix, true);
-  assertTextMatch({ expected: true, haystack: message, needle: ': index out of bounds\n' });
   assert.equal(headlines, 1);
 
-  for (const leak of RAW_PANIC_LEAKS) {
+  for (const leak of STACK_FRAME_LEAKS) {
     assertTextMatch({ expected: false, haystack: message, needle: leak });
   }
+}
+
+function checkEmptyPlaceOmitsLocation(): void {
+  const message = renderPanicMessage({
+    place: '',
+    what: 'boom',
+  });
+
+  const hasPrefix = message.startsWith('error  Tenet stopped on an internal error: boom\n');
+
+  assert.equal(hasPrefix, true);
 }
 
 void describe('cli failure formatting', () => {
   void it('prints one located panic message without a backtrace', () => {
     checkPanicMessageHasNoBacktrace();
+  });
+
+  void it('omits the location suffix when place is empty', () => {
+    checkEmptyPlaceOmitsLocation();
   });
 });

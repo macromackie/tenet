@@ -4,10 +4,12 @@ import { delimiter, join } from 'node:path';
 import { execPath as processExecPath } from 'node:process';
 import { Option, Result } from 'effect';
 import { settle } from '../cases/index.mts';
-import { isCompiledBunBinary } from './is-compiled-bun-binary.mts';
+import { IS_BUN_RUNTIME, isCompiledBunBinary } from './is-compiled-bun-binary.mts';
 
 const BUN_COMMAND = 'bun';
 const NODE_COMMAND = 'node';
+const NODE_TEST_FLAG = '--test';
+const BUN_TEST_SUBCOMMAND = 'test';
 const REWRITTEN_COMMANDS: ReadonlySet<string> = new Set([BUN_COMMAND, NODE_COMMAND]);
 
 /** Input of `resolveCheckCommand`: the command, its extra environment, and optional runtime overrides for tests. */
@@ -29,6 +31,8 @@ export type ResolvedCheckCommand = Readonly<{
 
 type HasExecutableInput = Readonly<{ name: string; path: string }>;
 
+type RewriteArgsInput = Readonly<{ args: readonly string[]; program: string }>;
+
 type RewriteCommandInput = Readonly<{
   args: readonly string[];
   env: Readonly<Record<string, string>>;
@@ -42,10 +46,6 @@ type ShouldUseBunBinaryInput = Readonly<{
   path: string;
   program: string;
 }>;
-
-function isBunRuntime(): boolean {
-  return Object.hasOwn(globalThis, 'Bun');
-}
 
 async function isExecutableFile(candidate: string): Promise<boolean> {
   async function checkAccess(): Promise<void> {
@@ -92,6 +92,16 @@ async function shouldRewriteToBun({ execPath, hasNodeOnPath, isBun, path, progra
   return !commandAvailable;
 }
 
+function buildRewrittenArgs({ args, program }: RewriteArgsInput): readonly string[] {
+  const [first, ...rest] = args;
+
+  if (program === NODE_COMMAND && first === NODE_TEST_FLAG) {
+    return [BUN_TEST_SUBCOMMAND, ...rest];
+  }
+
+  return args;
+}
+
 function buildRewrittenCommand({ args, env, execPath }: RewriteCommandInput): ResolvedCheckCommand {
   return {
     argv: [execPath, ...args],
@@ -102,15 +112,16 @@ function buildRewrittenCommand({ args, env, execPath }: RewriteCommandInput): Re
 
 /**
  * Rewrite `["node", ...args]` and `["bun", ...args]` checks to execute through the compiled Bun binary with
- * `BUN_BE_BUN=1` so JS/TS checks run offline without Node or a separate Bun shim on `PATH`. Under plain `bun`, only
- * rewrites when the requested binary is absent from `PATH`. Leaves plain `node` and other commands untouched.
+ * `BUN_BE_BUN=1` so JS/TS checks run offline without Node or a separate Bun shim on `PATH`. Translates
+ * `node --test ...` to `test ...` for Bun's test runner. Under plain `bun`, only rewrites when the requested binary is
+ * absent from `PATH`. Leaves plain `node` and other commands untouched.
  */
 export async function resolveCheckCommand({
   argv,
   env = {},
   execPath = processExecPath,
   hasNodeOnPath,
-  isBun = isBunRuntime(),
+  isBun = IS_BUN_RUNTIME,
   path = '',
 }: ResolveCheckCommandInput): Promise<ResolvedCheckCommand> {
   const [program, ...args] = argv;
@@ -126,5 +137,7 @@ export async function resolveCheckCommand({
     return { argv, env, readableFiles: [] };
   }
 
-  return buildRewrittenCommand({ args, env, execPath });
+  const rewrittenArgs = buildRewrittenArgs({ args, program });
+
+  return buildRewrittenCommand({ args: rewrittenArgs, env, execPath });
 }

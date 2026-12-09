@@ -3,7 +3,7 @@ import { Option } from 'effect';
 import type { ProjectInventory } from '../../contracts/index.mts';
 import type { Action, Command, Funnel } from '../../report/index.mts';
 import type { ProjectContext } from '../context/index.mts';
-import { buildFailure, buildJobFailure, buildProtocolFailure, REPORT_BUG } from '../failure/index.mts';
+import { buildJobFailure, buildProtocolFailure, REPORT_BUG } from '../failure/index.mts';
 import { FoldStore } from './build-fold-records.mts';
 import { buildQuestionKey } from './build-question-key.mts';
 import type {
@@ -95,12 +95,12 @@ function recordFunnelEvent({ command, context, event, store }: RecordFunnelEvent
   if (command !== 'improve' || store.hasFunnel()) {
     store.markBroken();
 
-    const failure = buildFailure({
+    const failure = {
       code: 'worker_broken',
       help: REPORT_BUG,
       message:
         'The Tenet worker broke the job protocol: it sent a `funnel` event that only one `improve` job may send, once.',
-    });
+    };
 
     store.addFailure({ failure });
 

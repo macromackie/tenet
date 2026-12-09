@@ -1,4 +1,4 @@
-/** Shared fixtures and helpers for `workspaces/core/worker/test/engine/`. */
+/** Shared fixtures and helpers for `workspaces/core/test/engine/`. */
 export { exitCode } from 'tenet/report';
 export { makeProject } from '../../sandbox/index.mts';
 export { buildContractDoc, type BuildContractDocInput, type ClauseSpec } from './build-contract-doc.mts';

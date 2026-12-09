@@ -88,7 +88,7 @@ fixed  refunds: A refund never exceeds its charge.
 
 **ask** never changes a contract. See [Keepers](./keepers.md#ask-a-keeper).
 
-**improve** works on the weakest piece first and stops at its budget.
+**improve** works on the weakest piece first and stops at its budget. With `--time-limit`, it enters a soft wrap-up at 78% of the limit (stopping new pieces, clause exams and reading exams so active pieces finish) and triggers a hard stop at 95% to flush the report cleanly.
 
 <!-- Excerpt copied from workspaces/core/test/fixtures/golden/improve.txt (first lines) -->
 
@@ -103,12 +103,13 @@ fixed  refunds: A refund never exceeds its charge.
 
 ## Flags
 
-| Flag        | Meaning                                                                   |
-| ----------- | ------------------------------------------------------------------------- |
-| `--all`     | Cover the whole repository, not only what changed.                        |
-| `--json`    | Print the report as one JSON document.                                    |
-| `--budget`  | A ceiling in dollars for one command. It overrides `[budget] usd`.        |
-| `--private` | Keep every Tenet file under the state directory and leave the tree alone. |
+| Flag                     | Meaning                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `--all`                  | Cover the whole repository, not only what changed.                           |
+| `--json`                 | Print the report as one JSON document.                                       |
+| `--budget`               | A ceiling in dollars for one command. It overrides `[budget] usd`.           |
+| `--time-limit <seconds>` | Stop starting new work after this many seconds and finish what is in flight. |
+| `--private`              | Keep every Tenet file under the state directory and leave the tree alone.    |
 
 Every verb accepts every flag, beside `--help` and `--version`. `tenet fix` and `tenet improve` still change project source under `--private`.
 
@@ -136,7 +137,7 @@ error  The sandbox could not start, so no check ran.
   help      Install bubblewrap 0.7 or later, or run Tenet where Docker is available.
 ```
 
-With `--json`, standard output holds exactly one JSON document, even after a failure. Its `schema` is `tenet.report/1`, keys are snake case, and absent optional values are omitted.
+With `--json`, standard output holds exactly one JSON document, even after a failure. Its `schema` is `tenet.report/1`, keys are snake case, and absent optional values are omitted. When pipeline stages run, `summary.stages` records per-stage call counts, durations and errors across the 13 traced stages.
 
 <!-- Excerpt copied from workspaces/core/test/fixtures/golden/check-holds.json (last lines) -->
 
@@ -160,13 +161,14 @@ Color is used only when standard output is a terminal and `NO_COLOR` is unset.
 
 ## Environment variables
 
-| Variable                                                         | Use                                                                  |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `OPENROUTER_API_KEY`                                             | The model key. Without it, only script-settled clauses get verdicts. |
-| `OPENROUTER_BASE_URL`                                            | The provider URL. Default `https://openrouter.ai/api/v1`.            |
-| `TENET_KEEPER_MODEL`, `TENET_LEAD_MODEL`, `TENET_EXAMINER_MODEL` | Model ids. They beat `tenet.toml`, which beats the defaults.         |
-| `TENET_STATE_DIR`                                                | The state directory. Default `.tenet/`.                              |
-| `TENET_SANDBOX`, `TENET_SANDBOX_IMAGE`                           | Setting `TENET_SANDBOX_IMAGE` runs checks in Docker with that image. |
-| `TENET_COMMENT_FILE`                                             | Where `tenet check` writes the pull request Markdown.                |
-| `TENET_REPLAY`                                                   | A folder of recorded model turns. No network request is made.        |
-| `NO_COLOR`                                                       | Turns color off.                                                     |
+| Variable                                                         | Use                                                                                                                                                                        |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENROUTER_API_KEY`                                             | The model key. Without it, only script-settled clauses get verdicts.                                                                                                       |
+| `OPENROUTER_BASE_URL`                                            | The provider URL. Default `https://openrouter.ai/api/v1`.                                                                                                                  |
+| `TENET_KEEPER_MODEL`, `TENET_LEAD_MODEL`, `TENET_EXAMINER_MODEL` | Model ids. They beat `tenet.toml`, which beats the defaults.                                                                                                               |
+| `TENET_STATE_DIR`                                                | The state directory. Default `.tenet/`.                                                                                                                                    |
+| `TENET_SANDBOX`, `TENET_SANDBOX_IMAGE`                           | `TENET_SANDBOX=container` (or setting `TENET_SANDBOX_IMAGE`) runs checks in a warm Docker container pool with read-only dependency mounts and O(1) background trash reset. |
+| `TENET_TRACE`                                                    | File path where Tenet writes a Chrome Trace / Perfetto timeline JSON covering the 13 Effect `Tracer` pipeline stages.                                                      |
+| `TENET_COMMENT_FILE`                                             | Where `tenet check` writes the pull request Markdown.                                                                                                                      |
+| `TENET_REPLAY`                                                   | A folder of recorded model turns. No network request is made.                                                                                                              |
+| `NO_COLOR`                                                       | Turns color off.                                                                                                                                                           |

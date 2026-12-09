@@ -9,7 +9,7 @@ curl -fsSL https://tenet-contracts.com/install.sh | bash
 tenet --version
 ```
 
-To pin a release, use its path, such as `/v0.53.0/install.sh`.
+To pin a release, use its path, such as `/v0.53.1/install.sh`.
 
 Tenet also needs these on the machine:
 

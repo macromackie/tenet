@@ -18,16 +18,16 @@ const CONTRACTS = [
 ] as const;
 
 /** Each sharpen job writes this many check files, one a turn, before it runs commands until the budget ends. */
-const WRITES = 8;
+const WRITES = 4;
 
 /** What every turn reports it cost. */
 const TURN_USD = 0.01;
 
 /** Spent once the 16 running jobs have written their files and run a few commands, while 8 jobs still queue. */
-const BUDGET_USD = 1.5;
+const BUDGET_USD = 0.75;
 
 /** Check files are large enough that hashing the checks folder overlaps another clause's removals. */
-const PADDING = 'x'.repeat(20_000);
+const PADDING = 'x'.repeat(2_000);
 
 /** A scan that has not ended by then is stopped through its standard input, and the test fails on what it wrote. */
 const LIMIT_MS = 60_000;

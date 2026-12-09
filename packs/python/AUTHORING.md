@@ -95,11 +95,11 @@ checks of one contract share lives beside them in `assets/checks/`, such as `rea
 
 ## Checking your work
 
-From this folder, `node --test tests/*.test.mjs` runs every check of every finished contract three times on each of its
+From this folder, `bun test --concurrent tests/*.test.mjs` runs every check of every finished contract on each of its
 cases, and checks the shape of every contract. A contract counts as finished once it has an `assets/cases/` folder, and
 must then be complete: a cases file with a `good`, a `bug` and a `rewrite` for every clause, the check file that each
 `Check:` line names, and no file under `assets/` that no clause uses. The test prints how many contracts are not
-finished yet. From `workspaces/core`, `cargo test -p tenet-packs --locked` proves the crate embeds and syncs the pack.
+finished yet. From `workspaces/core`, `mise run test:packs` runs every built-in pack's tests offline.
 
 To finish a contract, write its checks under the names its `Check:` lines already give, then its cases. If a script
 clause cannot be decided reliably from tokens and statements, drop its `Check:` line so that it is settled by reading,

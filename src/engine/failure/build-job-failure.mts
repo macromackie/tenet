@@ -1,7 +1,6 @@
 /** Building a report `Failure` from a worker `JobError`. */
 import type { JobError } from '../../protocol/index.mts';
 import type { Failure } from '../../report/index.mts';
-import { buildFailure } from './build-failure.mts';
 import { REPORT_BUG } from './constants.mts';
 
 /** Input of `buildJobFailure`. */
@@ -22,5 +21,5 @@ const HELP_BY_CODE = {
 export function buildJobFailure({ error }: BuildJobFailureInput): Failure {
   const help = HELP_BY_CODE[error.code];
 
-  return buildFailure({ code: error.code, help, message: error.message });
+  return { code: error.code, help, message: error.message };
 }

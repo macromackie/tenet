@@ -111,5 +111,8 @@ async function runMain(): Promise<void> {
   streams.exit({ code: outcome.success });
 }
 
-// oxlint-disable-next-line node/no-top-level-await -- The CLI owns this process; nothing imports this module.
-await runMain();
+function start(): void {
+  void runMain();
+}
+
+start();

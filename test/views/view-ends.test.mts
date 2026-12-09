@@ -6,6 +6,7 @@ import { Effect } from 'effect';
 import { createRunIsolated, type ViewKind } from 'tenet/sandbox';
 import { makeProject, runTool } from '../sandbox/index.mts';
 import { countViewsOf } from './count-views-of.mts';
+import { waitUntil } from './wait-until.mts';
 
 const KINDS: readonly ViewKind[] = ['copy', 'overlay'];
 const STATE_DIRECTORY = '.tenet';
@@ -17,8 +18,8 @@ const SHORT_WALL_MS = 300;
 /** How long a cancelled run may take to end: the command is stopped at once, not at its wall time. */
 const STOP_BOUND_MS = 5_000;
 
-/** How long the test waits before it cancels, so the command has usually started. */
-const CANCEL_AFTER_MS = 1_500;
+/** Unique sleep argument for this process so polling only matches this test's command. */
+const CANCEL_SLEEP = String(607_000 + pid);
 
 /** Input of one check: the kind of view, and the test's context. */
 type KindInput = Readonly<{ context: TestContext; kind: ViewKind }>;
@@ -61,16 +62,14 @@ type Cancelled = Readonly<{ elapsed: number; ended: string }>;
 /** Input of `runAndCancel`: one check of the suite. */
 type RunAndCancelInput = KindInput;
 
-/** Run a long command on a view of the given kind, cancel its job once it has usually started, and time its end. */
+/** Run a long command on a view of the given kind, cancel its job once running, and time its end. */
 async function runAndCancel({ context, kind }: RunAndCancelInput): Promise<Cancelled> {
   const root = await makeProject({ context, files: {} });
   const controller = new AbortController();
   const runIsolated = createRunIsolated({ signal: controller.signal, stateDirectory: STATE_DIRECTORY, view: kind });
-  const running = runIsolated({ argv: ['sleep', '607'], cwd: '', limits: { wallMs: LONG_WALL_MS }, root });
+  const running = runIsolated({ argv: ['sleep', CANCEL_SLEEP], cwd: '', limits: { wallMs: LONG_WALL_MS }, root });
 
-  const pause = Effect.sleep(CANCEL_AFTER_MS);
-
-  await Effect.runPromise(pause);
+  await waitUntil(async () => (await countViewsOf(pid)) > 0 && (await isRunning(`sleep ${CANCEL_SLEEP}`)));
 
   const cancelled = performance.now();
 
@@ -85,7 +84,7 @@ async function runAndCancel({ context, kind }: RunAndCancelInput): Promise<Cance
 async function checkCancelStopsAtOnce(input: KindInput): Promise<void> {
   const { elapsed, ended } = await runAndCancel(input);
   const left = await countViewsOf(pid);
-  const isLeft = await isRunning('sleep 607');
+  const isLeft = await isRunning(`sleep ${CANCEL_SLEEP}`);
 
   assert.equal(ended, 'timeout');
 

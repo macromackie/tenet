@@ -15,7 +15,6 @@ export {
   type ScreenEnvironment,
 } from './environment/index.mts';
 export {
-  buildFailure,
   buildFailureReport,
   renderPanicMessage,
 } from './failure/index.mts';

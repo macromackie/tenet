@@ -3,7 +3,7 @@ import { Function as Fn, Option } from 'effect';
 import { NO_SOURCES, type Report, type SourceLines } from '../report/index.mts';
 import { executeVerb } from './dispatch.mts';
 import { buildEngineEnvironment, type Environment } from './environment/index.mts';
-import { buildFailure, buildFailureReport } from './failure/index.mts';
+import { buildFailureReport } from './failure/index.mts';
 import type { OpenEngineInput, OpenOperations } from './operations.mts';
 import type { CliStreams } from './output.mts';
 import type { Invocation } from './parser/index.mts';
@@ -102,11 +102,11 @@ function buildOpenInput({ cwd, environment, invocation, person, streams, today }
 function buildCwdFailureResult({ error, invocation }: BuildCwdFailureInput): ExecutionResult {
   const message = `Tenet cannot read the working directory: ${error}`;
 
-  const failure = buildFailure({
+  const failure = {
     code: 'working_directory',
     help: 'Run Tenet from a folder that exists.',
     message,
-  });
+  };
 
   return {
     isInterrupted: false,

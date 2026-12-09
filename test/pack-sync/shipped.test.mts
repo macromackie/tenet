@@ -1,16 +1,23 @@
 /** Tests against the build-time embedded shipped packs (`typescript@1`, `python@1`, `rust@1`). */
 import { strict as assert } from 'node:assert';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Option } from 'effect';
-import { Catalog, detectPacks, isPackFollowed, readReceipt } from 'tenet/pack-sync';
+import { Effect, Option } from 'effect';
+import { Catalog, detectPacks, isPackFollowed, readEmbeddedPackFiles, readReceipt } from 'tenet/pack-sync';
 import { runInProject, syncProject, type TestProject } from './support/index.mts';
 
-const TS_LIB_URL = new URL('../../packs/typescript/lib/index.mjs', import.meta.url);
-const TS_LIB_INDEX = fileURLToPath(TS_LIB_URL);
+const PACKS_URL = new URL('../../packs', import.meta.url);
+const PACKS_DIR = fileURLToPath(PACKS_URL);
+const TS_LIB_INDEX = join(PACKS_DIR, 'typescript/lib/index.mjs');
+const PACK_FOLDERS = ['contracts', 'lib'] as const;
+const IO_CONCURRENCY = 32;
 
 type VerifyContractInput = { readonly contractName: string; readonly expectedLib: string; readonly project: TestProject };
+type ListSubtreeInput = { readonly folder: string; readonly prefix: string };
+type CollectDiskPackInput = { readonly packName: string };
+type CompareEntryInput = { readonly bytes: Uint8Array; readonly path: string };
 
 function checkEmbeddedCatalogLoadsAllShippedPacks(): void {
   const catalog = Catalog.readEmbedded();
@@ -79,6 +86,100 @@ async function checkShippedTypescriptSyncCopiesLibAndReceipt(): Promise<void> {
   });
 }
 
+async function hasPath(target: string): Promise<boolean> {
+  const attempt = Effect.tryPromise(async () => await stat(target));
+  const settled = Effect.option(attempt);
+  const found = await Effect.runPromise(settled);
+
+  return Option.isSome(found);
+}
+
+async function listSubtreePaths({ folder, prefix }: ListSubtreeInput): Promise<readonly string[]> {
+  if (!(await hasPath(folder))) {
+    return [];
+  }
+
+  const entries = await readdir(folder, { recursive: true, withFileTypes: true });
+
+  return entries
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => {
+      const full = join(entry.parentPath, entry.name);
+      const local = relative(folder, full).split(sep).join('/');
+
+      return `${prefix}/${local}`;
+    });
+}
+
+async function collectDiskPackPaths({ packName }: CollectDiskPackInput): Promise<readonly string[]> {
+  const packRoot = join(PACKS_DIR, packName);
+  const manifest = join(packRoot, 'pack.toml');
+
+  if (!(await hasPath(manifest))) {
+    return [];
+  }
+
+  const listing = Effect.forEach(
+    PACK_FOLDERS,
+    (folder) => {
+      const folderPath = join(packRoot, folder);
+
+      return Effect.promise(async () => await listSubtreePaths({ folder: folderPath, prefix: `${packName}/${folder}` }));
+    },
+    { concurrency: IO_CONCURRENCY },
+  );
+
+  const nested = await Effect.runPromise(listing);
+
+  return [`${packName}/pack.toml`, ...nested.flat()];
+}
+
+async function listAllDiskPackPaths(): Promise<readonly string[]> {
+  const top = await readdir(PACKS_DIR, { withFileTypes: true });
+  const directories = top.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+
+  const collecting = Effect.forEach(
+    directories,
+    (packName) => Effect.promise(async () => await collectDiskPackPaths({ packName })),
+    { concurrency: IO_CONCURRENCY },
+  );
+
+  const perPack = await Effect.runPromise(collecting);
+
+  return perPack.flat().toSorted();
+}
+
+async function checkEmbeddedEntryMatchesDisk({ bytes, path }: CompareEntryInput): Promise<readonly string[]> {
+  const diskPath = join(PACKS_DIR, path);
+  const disk = await readFile(diskPath);
+  const embedded = Buffer.from(bytes);
+
+  if (disk.equals(embedded)) {
+    return [];
+  }
+
+  return [path];
+}
+
+async function checkEmbeddedPacksMatchDisk(): Promise<void> {
+  const embedded = readEmbeddedPackFiles();
+  const embeddedPaths = embedded.map((entry) => entry.path);
+  const diskPaths = await listAllDiskPackPaths();
+
+  assert.deepEqual(embeddedPaths, diskPaths, 'embedded-packs.json paths drifted from packs/; run `bun run build:packs`');
+
+  const comparing = Effect.forEach(
+    embedded,
+    (entry) => Effect.promise(async () => await checkEmbeddedEntryMatchesDisk(entry)),
+    { concurrency: IO_CONCURRENCY },
+  );
+
+  const results = await Effect.runPromise(comparing);
+  const mismatches = results.flat();
+
+  assert.deepEqual(mismatches, [], 'embedded-packs.json content drifted from packs/; run `bun run build:packs`');
+}
+
 void describe('shipped embedded packs', () => {
   void it('embeds typescript@1, python@1, and rust@1 cleanly', () => {
     checkEmbeddedCatalogLoadsAllShippedPacks();
@@ -88,5 +189,8 @@ void describe('shipped embedded packs', () => {
   });
   void it('syncs typescript@1 with byte-identical lib files and followed receipts', async () => {
     await checkShippedTypescriptSyncCopiesLibAndReceipt();
+  });
+  void it('keeps embedded-packs.json byte-for-byte fresh against packs/', async () => {
+    await checkEmbeddedPacksMatchDisk();
   });
 });

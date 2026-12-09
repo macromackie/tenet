@@ -1,4 +1,4 @@
-/** Golden screen fixture builders matching `crates/tenet-report/tests/report/screens/`. */
+/** Golden screen fixture builders for report rendering tests. */
 export { buildAsk } from './build-ask.mts';
 export { buildCheckHolds } from './build-check-holds.mts';
 export { buildCheckNoModel } from './build-check-no-model.mts';

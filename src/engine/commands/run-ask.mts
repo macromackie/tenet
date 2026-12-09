@@ -5,7 +5,6 @@ import type { Request } from '../../protocol/index.mts';
 import type { Failure, Report } from '../../report/index.mts';
 import { finishReport, type ReportedJob, runReportedJob } from '../close/index.mts';
 import { buildContextReport, findContextContract, type ProjectContext } from '../context/index.mts';
-import { buildFailure } from '../failure/index.mts';
 import type { ProgressSink } from '../types.mts';
 
 /** Input of `runAskCommand`. */
@@ -58,11 +57,11 @@ function buildMissingContractFailure({ contract }: MissingContractInput): Result
   const quoted = JSON.stringify(contract);
   const message = `No contract is named ${quoted}.`;
 
-  const failure = buildFailure({
+  const failure = {
     code: 'unknown_contract',
     help: 'Run `tenet` to see the contracts and their names.',
     message,
-  });
+  };
 
   return Result.fail(failure);
 }

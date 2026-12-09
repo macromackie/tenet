@@ -2,7 +2,7 @@
 import { Effect } from 'effect';
 import { findProjectRoot } from '../../contracts/index.mts';
 import { EXIT_FAILED, renderJson } from '../../report/index.mts';
-import { buildFailure, buildFailureReport } from '../failure/index.mts';
+import { buildFailureReport } from '../failure/index.mts';
 import type { CliStreams } from '../output.mts';
 
 /** Input of `writeUsageError`. */
@@ -46,11 +46,11 @@ export async function writeUsageError({
     const root = await resolveRoot({ cwd, hasCwdError });
     const firstLine = (message.split(/\r?\n/v)[0] ?? '').replace(/^error: /v, '');
 
-    const failure = buildFailure({
+    const failure = {
       code: 'usage',
       help: 'Run tenet --help to see every command and flag.',
       message: firstLine,
-    });
+    };
 
     const report = buildFailureReport({ failure, root, verb: 'home' });
     const rendered = renderJson({ report });

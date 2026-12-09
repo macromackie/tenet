@@ -3,7 +3,6 @@ import { appendFile, writeFile } from 'node:fs/promises';
 import { Effect, Option, Result } from 'effect';
 import { renderPullRequest, type Report, type SourceLines } from '../../report/index.mts';
 import type { GitHubEnvironment } from '../environment/index.mts';
-import { buildFailure } from '../failure/index.mts';
 
 /** Input of `publishPullRequest`. */
 type PublishPullRequestInput = Readonly<{
@@ -102,11 +101,11 @@ export async function publishPullRequest({
   const detail = formatError({ error: failed.value.error });
   const message = `Tenet could not write ${failed.value.path}: ${detail}`;
 
-  const problem = buildFailure({
+  const problem = {
     code: 'pull_request',
     help: "Check that the file's folder exists and can be written.",
     message,
-  });
+  };
 
   return { ...report, failure: problem };
 }

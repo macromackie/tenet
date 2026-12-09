@@ -11,7 +11,7 @@ import { listContainersAt } from './list-containers-at.mts';
 import { makeProject } from './make-project.mts';
 
 const CANDIDATE_IMAGES = ['alpine:3.20', 'ubuntu:22.04'] as const;
-const SHORT_WALL_MS = 2_000;
+const SHORT_WALL_MS = 500;
 const FIRST_SCRIPT = 'cat /etc/hostname; echo dirty > a.txt; echo tmpdirty > /tmp/leak; cat "$TENET_FILES"; (echo x > "$TENET_FILES" && echo WRITABLE || echo READONLY) 2>/dev/null';
 const SECOND_SCRIPT = 'cat /etc/hostname; cat a.txt; test ! -e /tmp/leak && echo CLEAN_TMP; cat "$TENET_FILES"';
 const PINNED_FIRST_SCRIPT = 'cat node_modules/pkg/index.js; (echo bad > node_modules/pkg/index.js && echo WRITABLE || echo RO_NM) 2>/dev/null; echo cached > node_modules/.cache/item';

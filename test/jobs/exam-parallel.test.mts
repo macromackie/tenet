@@ -1,19 +1,17 @@
-/** The exam run at once: the scripts of one contract go one after another, and a spent budget starts no new conversation. */
+/** The exam run at once: the scripts of one contract share a 4-slot lane, and a spent budget starts no new conversation. */
 import { strict as assert } from 'node:assert';
-import { performance } from 'node:perf_hooks';
 import { describe, it, type TestContext } from 'node:test';
-import { Effect } from 'effect';
+import { Deferred, Effect } from 'effect';
 import { runContractExams } from 'tenet/jobs';
-import type { Contract, Decision } from 'tenet/protocol';
+import type { Contract, Decision, Isolated, RunIsolated } from 'tenet/protocol';
 import { buildCases, buildExamineRequest, buildProject, type CheckSpec, type KeeperCheckInput, openTestPorts } from './support/index.mts';
 
-/** How long each check sleeps, in seconds. */
-const SLEEP_SECONDS = 0.4;
+const PASSING: Isolated = { ended: 'exit', exit: 0, ms: 0, output: '', truncated: false };
+const OPEN_GATE = Effect.succeed(true as const);
+const BARRIER_TIMEOUT_MS = 2_000;
+const EXTRA_SLOT_SETTLE_MS = 10;
 
-/** The least gap between two finishes that shows the second check waited for the first, in milliseconds. */
-const WAITED_MS = 300;
-
-const SLOW = { body: `sleep ${String(SLEEP_SECONDS)}\n`, name: 'slow.sh' } as const satisfies CheckSpec;
+const CHECK = { body: 'exit 0\n', name: 'check.sh' } as const satisfies CheckSpec;
 
 const FIVE_CLAUSES = ['a', 'b', 'c', 'd', 'e'] as const;
 const TWO_CLAUSES = ['a', 'b'] as const;
@@ -28,44 +26,101 @@ function readOwner({ clause, contract, suffix }: ReadOwnerInput): Contract {
   return { ...contract, name: `${contract.name}${suffix}-${clause}` };
 }
 
-/** Input of `measureFinishGap`. `clauseIds` are the clauses to run together, and `suffix` separates contract lanes. */
-type MeasureFinishGapInput = { readonly clauseIds: readonly string[]; readonly context: TestContext; readonly suffix: string };
+/** Input of `buildLaneProbe`. `barrierAt` callers must overlap before the barrier opens; extra callers are given a brief window to prove they remain blocked. */
+type BuildLaneProbeInput = { readonly barrierAt: number; readonly hasOverflow: boolean };
 
-/**
- * Runs the slow check of every listed clause through its own gate at once, and returns how far apart the first and
- * last finished. With a non-empty `suffix`, each clause gets its own contract name and lane.
- */
-async function measureFinishGap({ clauseIds, context, suffix }: MeasureFinishGapInput): Promise<number> {
-  const clauses = clauseIds.map((id) => ({ checks: [SLOW], id }));
-  const project = await buildProject({ clauses, context, files: { 'src/value.txt': 'ok\n' } });
-  const { contract, root } = project;
+/** A fake sandbox that proves `barrierAt` checks overlap while tracking peak concurrency. */
+type LaneProbe = { readonly readPeak: () => number; readonly runIsolated: RunIsolated };
+
+function buildLaneProbe({ barrierAt, hasOverflow }: BuildLaneProbeInput): LaneProbe {
+  const release = Deferred.makeUnsafe<true>();
+  let inFlight = 0;
+  let peak = 0;
+  let isReleasing = false;
+
+  function scheduleRelease(): void {
+    if (isReleasing) {
+      return;
+    }
+
+    isReleasing = true;
+
+    if (!hasOverflow) {
+      Deferred.doneUnsafe(release, OPEN_GATE);
+
+      return;
+    }
+
+    const pause = Effect.sleep(EXTRA_SLOT_SETTLE_MS);
+
+    const open = Effect.sync(() => {
+      Deferred.doneUnsafe(release, OPEN_GATE);
+    });
+
+    const delayed = Effect.andThen(pause, open);
+
+    void Effect.runPromise(delayed);
+  }
+
+  async function runIsolated(): Promise<Isolated> {
+    inFlight += 1;
+    peak = Math.max(peak, inFlight);
+
+    try {
+      if (inFlight >= barrierAt) {
+        scheduleRelease();
+      }
+
+      const opened = Deferred.await(release);
+      const waiting = Effect.timeout(opened, BARRIER_TIMEOUT_MS);
+
+      await Effect.runPromise(waiting);
+    } finally {
+      inFlight -= 1;
+    }
+
+    return PASSING;
+  }
+
+  function readPeak(): number {
+    return peak;
+  }
+
+  return { readPeak, runIsolated };
+}
+
+/** Input of `measurePeakConcurrency`. `clauseIds` are the clauses to run together, and `suffix` separates contract lanes. */
+type MeasurePeakConcurrencyInput = { readonly barrierAt: number; readonly clauseIds: readonly string[]; readonly context: TestContext; readonly suffix: string };
+
+/** Runs the check of every listed clause through its own gate at once, and returns peak simultaneous sandbox calls. */
+async function measurePeakConcurrency({ barrierAt, clauseIds, context, suffix }: MeasurePeakConcurrencyInput): Promise<number> {
+  const clauses = clauseIds.map((id) => ({ checks: [CHECK], id }));
+  const { contract, root } = await buildProject({ clauses, context, files: { 'src/value.txt': 'ok\n' } });
   const request = buildExamineRequest({ contracts: [contract], payload: { clauses: { [contract.name]: [...clauseIds] }, sharpen: false }, root });
-  const { ports } = openTestPorts({ request });
+  const probe = buildLaneProbe({ barrierAt, hasOverflow: clauseIds.length > barrierAt });
+  const { ports } = openTestPorts({ request, runIsolated: probe.runIsolated });
 
-  async function runOne(clause: string): Promise<number> {
+  async function runOne(clause: string): Promise<void> {
     const owner = readOwner({ clause, contract, suffix });
     const checks = contract.receipt?.clauses[clause]?.checks ?? [];
     const gate = ports.buildGate({ clause, contract: owner });
 
     await gate.runChecks({ checks, tree: { root } });
-
-    return performance.now();
   }
 
   const running = Effect.forEach(clauseIds, (clause) => Effect.promise(async () => await runOne(clause)), { concurrency: clauseIds.length });
-  const finishes = await Effect.runPromise(running);
 
-  return Math.max(...finishes) - Math.min(...finishes);
+  await Effect.runPromise(running);
+
+  return probe.readPeak();
 }
 
 async function checkTwoGatesOfOneContract(context: TestContext): Promise<void> {
-  const pairInOne = await measureFinishGap({ clauseIds: TWO_CLAUSES, context, suffix: '' });
-  const fiveInOne = await measureFinishGap({ clauseIds: FIVE_CLAUSES, context, suffix: '' });
-  const twoContracts = await measureFinishGap({ clauseIds: TWO_CLAUSES, context, suffix: '-other' });
+  const pairInOne = await measurePeakConcurrency({ barrierAt: 2, clauseIds: TWO_CLAUSES, context, suffix: '' });
+  const fiveInOne = await measurePeakConcurrency({ barrierAt: 4, clauseIds: FIVE_CLAUSES, context, suffix: '' });
+  const twoContracts = await measurePeakConcurrency({ barrierAt: 2, clauseIds: TWO_CLAUSES, context, suffix: '-other' });
 
-  assert.ok(pairInOne < WAITED_MS, 'two checks of one contract run in parallel inside the 4-slot lane');
-  assert.ok(fiveInOne >= WAITED_MS, 'a fifth check of one contract waits behind the 4-slot lane');
-  assert.ok(twoContracts < WAITED_MS, 'checks of two contracts ran at the same time');
+  assert.deepEqual([pairInOne, fiveInOne, twoContracts], [2, 4, 2]);
 }
 
 /** The keeper readings that may start before the budget counts as spent. */

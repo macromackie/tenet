@@ -1,13 +1,14 @@
 /**
  * End-to-end tests running the compiled `bin/tenet` CLI (or `bun src/tenet.mts` when not yet built) on a real git
  * repository: replayed `clamp-scan` (`scan` -> cached `check` -> planted bug `check`) and empty-survey budget
- * exhaustion against a local loopback `Bun.serve` OpenRouter stub.
+ * exhaustion against the local fake OpenRouter provider.
  */
 import { strict as assert } from 'node:assert';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
 import type { Report } from 'tenet/report';
+import { type FakeTurn, startFakeProvider, TEST_PRICES } from '../agent/index.mts';
 import { validateJsonSchema } from '../report/index.mts';
 import { CLAMP_SOURCE, type ClampProject, createClampProject } from './create-clamp-project.mts';
 import { isRegularFile } from './is-regular-file.mts';
@@ -20,58 +21,22 @@ const REPORT_SCHEMA_PATH = resolve(CORE_DIR, 'schemas/report.schema.json');
 const CLAMP_EXAMINER_MODEL = 'google/gemini-3.8-flash';
 const STUB_MODEL = 'test/model';
 const STUB_EXAMINER_MODEL = 'test/examiner';
-const STUB_CONTEXT_LENGTH = 64_000;
 const STUB_BUDGET_USD = 0.01;
+const STUB_TURN_COST_USD = 0.02;
 
-const STUB_MODELS_JSON = JSON.stringify({
-  data: [
-    { context_length: STUB_CONTEXT_LENGTH, id: STUB_MODEL, pricing: { completion: '0.00001', prompt: '0.00001' } },
-    { context_length: STUB_CONTEXT_LENGTH, id: STUB_EXAMINER_MODEL, pricing: { completion: '0.00001', prompt: '0.00001' } },
-  ],
-});
-
-const STUB_EMPTY_SURVEY_SSE = [
-  String.raw`data: {"created":1,"id":"fake","model":"test/model","object":"chat.completion.chunk","choices":[{"delta":{"role":"assistant","tool_calls":[{"id":"call-submit","index":0,"type":"function","function":{"name":"submit","arguments":"{\"not_code\":[\"package.json\"],\"pieces\":[]}"}}]},"index":0}]}`,
-  '',
-  'data: {"created":1,"id":"fake","model":"test/model","object":"chat.completion.chunk","choices":[{"delta":{},"finish_reason":"tool_calls","index":0}]}',
-  '',
-  'data: {"created":1,"id":"fake","model":"test/model","object":"chat.completion.chunk","choices":[],"usage":{"completion_tokens":100,"prompt_tokens":1000,"total_tokens":1100,"cost":0.02}}',
-  '',
-  'data: [DONE]',
-  '',
-  '',
-].join('\n');
+const STUB_EMPTY_SURVEY_TURN = {
+  call: { arguments: { not_code: ['package.json'], pieces: [] }, tool: 'submit' },
+  reportedUsd: STUB_TURN_COST_USD,
+} as const satisfies FakeTurn;
 
 const EXPECTED_HOLDING_STATES = ['holds', 'holds', 'holds', 'holds', 'holds', 'holds'] as const;
 const CACHED_CLAUSES = 6;
 const EXIT_VIOLATED = 1;
 const EXIT_UNSETTLED = 2;
 const EXIT_FAILED = 3;
-const HTTP_OK = 200;
 
 type ReplayCheckInput = Readonly<{ extraEnv: Readonly<Record<string, string>>; project: ClampProject }>;
 type AssertBudgetOutcomeInput = Readonly<{ code: number; report: Report; schema: unknown; stderr: string; value: unknown }>;
-
-function answerStubRequest(request: Request): Response {
-  const url = new URL(request.url);
-
-  if (url.pathname.endsWith('/models')) {
-    return new Response(STUB_MODELS_JSON, { headers: { 'content-type': 'application/json' }, status: HTTP_OK });
-  }
-
-  return new Response(STUB_EMPTY_SURVEY_SSE, { headers: { 'content-type': 'text/event-stream' }, status: HTTP_OK });
-}
-
-function startEmptySurveyStub(context: TestContext): Readonly<{ baseUrl: string }> {
-  // ast-grep-ignore: lookup-names-typescript -- Bun.serve requires the `fetch` handler property name.
-  const server = Bun.serve({ fetch: answerStubRequest, hostname: '127.0.0.1', port: 0 });
-
-  context.after(() => {
-    server.stop(true);
-  });
-
-  return { baseUrl: `http://127.0.0.1:${String(server.port)}/api/v1` };
-}
 
 function readClauseStates(report: Report): readonly string[] {
   const [first] = report.contracts;
@@ -149,13 +114,16 @@ function assertBudgetOutcome({ code, report, schema, stderr, value }: AssertBudg
 
 async function checkEmptySurveyBudgetExhaustion(context: TestContext): Promise<void> {
   const project = await createClampProject(context);
-  const { baseUrl } = startEmptySurveyStub(context);
+  const models = [STUB_MODEL, STUB_EXAMINER_MODEL] as const;
+  const fake = await startFakeProvider({ models, prices: TEST_PRICES, turns: [STUB_EMPTY_SURVEY_TURN] });
   const schemaText = await readFile(REPORT_SCHEMA_PATH, 'utf-8');
   const schema: unknown = JSON.parse(schemaText);
 
+  context.after(fake.close);
+
   const extraEnv = {
     OPENROUTER_API_KEY: 'test-key',
-    OPENROUTER_BASE_URL: baseUrl,
+    OPENROUTER_BASE_URL: fake.baseUrl,
     TENET_EXAMINER_MODEL: STUB_EXAMINER_MODEL,
     TENET_KEEPER_MODEL: STUB_MODEL,
     TENET_LEAD_MODEL: STUB_MODEL,

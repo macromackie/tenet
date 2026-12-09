@@ -1,6 +1,6 @@
 /** Building fast path matchers for common validated globs, falling back to `protocol` for complex syntax. */
 import { Option } from 'effect';
-import { isExempt } from '../../../protocol/index.mts';
+import { compileGlob, isPathMatch } from '../../../protocol/index.mts';
 import type { PathMatcher } from '../types.mts';
 
 /** Input of `buildPatternMatcher`. */
@@ -108,8 +108,8 @@ function buildFastMatcher({ pattern }: PatternInput): Option.Option<PathMatcher>
 }
 
 /**
- * Compiles one validated glob pattern (without a leading `!`) into a fast `PathMatcher`, delegating complex
- * glob syntax (character classes, braces, `?`, escapes) to `protocol`'s `isExempt`.
+ * Compiles one validated glob pattern (without a leading `!`) into a fast `PathMatcher`, compiling complex glob
+ * syntax (character classes, braces, `?`, escapes) once via `protocol`'s `compileGlob`.
  */
 export function buildPatternMatcher({ pattern }: BuildPatternMatcherInput): PathMatcher {
   if (pattern === '**') {
@@ -126,7 +126,8 @@ export function buildPatternMatcher({ pattern }: BuildPatternMatcherInput): Path
     return fast.value;
   }
 
-  const single = [pattern];
+  const expression = compileGlob({ glob: pattern, pattern });
+  const expressions = [expression];
 
-  return ({ path }) => isExempt({ exempt: single, path });
+  return ({ path }) => isPathMatch({ expressions, path });
 }

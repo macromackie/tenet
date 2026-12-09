@@ -79,6 +79,6 @@ skip, and the manifest reader all 235 of its `Cargo.toml` and other TOML files.
 
 ## Tests
 
-Run `node --test tests/*.test.mjs` from this folder. `checks.test.mjs` runs each check three times on each case of a
+Run `bun test --concurrent tests/*.test.mjs` from this folder. `checks.test.mjs` runs each check on each case of a
 finished contract. `cases.test.mjs` checks the cases files, the trees and unused assets, and prints how many contracts
 are not finished. `lib.test.mjs` covers the tokenizer and the readers.

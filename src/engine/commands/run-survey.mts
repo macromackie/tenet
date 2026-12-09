@@ -10,7 +10,7 @@ import {
   reloadProjectContracts,
   resolveRelativePath,
 } from '../context/index.mts';
-import { buildDocumentFailure, buildFailure } from '../failure/index.mts';
+import { buildDocumentFailure } from '../failure/index.mts';
 import { isUnderPath } from '../selection/index.mts';
 import type { ProgressSink } from '../types.mts';
 
@@ -60,11 +60,11 @@ function resolveInsideProject({ argument, context }: ResolveInsideInput): Result
   const quotedRoot = JSON.stringify(context.project.root);
   const message = `The path ${quotedArg} is outside the project at ${quotedRoot}.`;
 
-  const failure = buildFailure({
+  const failure = {
     code: 'target',
     help: 'Name a path inside the project.',
     message,
-  });
+  };
 
   return Result.fail(failure);
 }

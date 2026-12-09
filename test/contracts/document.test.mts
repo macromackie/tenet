@@ -169,7 +169,7 @@ function checkSentenceAndDocumentLimits(): void {
 }
 
 void describe('contracts document parser', () => {
-  void it('parses every valid fixture document in tenet-contracts', async () => await checkValidFixtureDocuments());
+  void it('parses every valid contract fixture document', async () => await checkValidFixtureDocuments());
   void it('reports the broken YAML line for the commands fixture', async () => await checkCommandsFixtureYamlError());
   void it('parses the refunds fixture metadata and sources', async () => await checkRefundsFixtureSources());
   void it('renders the refunds fixture identically', async () => await checkRefundsFixtureRender());

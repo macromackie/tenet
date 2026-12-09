@@ -53,5 +53,8 @@ async function runChild(): Promise<void> {
   await writeFile(reportFile, report, 'utf-8');
 }
 
-// oxlint-disable-next-line node/no-top-level-await -- The parent test runs this process; nothing imports this module.
-await runChild();
+function start(): void {
+  void runChild();
+}
+
+start();

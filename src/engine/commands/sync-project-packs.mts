@@ -6,7 +6,7 @@ import { buildPrivatePath, CONTRACTS_DIRECTORY, listProjectFiles } from '../../c
 import { PackSyncError, type PackSyncInput, syncPacks } from '../../pack-sync/index.mts';
 import type { Change, Report } from '../../report/index.mts';
 import { buildEmptyReport, type ProjectContext } from '../context/index.mts';
-import { buildDocumentFailure, buildFailure, buildPackFailure, DEFAULT_DOCUMENT_HELP } from '../failure/index.mts';
+import { buildDocumentFailure, buildPackFailure, DEFAULT_DOCUMENT_HELP } from '../failure/index.mts';
 import { buildSyncChanges } from './build-sync-changes.mts';
 
 /** Input of `syncProjectPacks`. */
@@ -37,7 +37,7 @@ function buildSyncErrorReport({ error, root }: BuildErrorReportInput): Report {
     return { ...base, failure: packFailure };
   }
 
-  const docFailure = buildFailure({ code: 'document', help: DEFAULT_DOCUMENT_HELP, message: error.message });
+  const docFailure = { code: 'document', help: DEFAULT_DOCUMENT_HELP, message: error.message };
 
   return { ...base, failure: docFailure };
 }

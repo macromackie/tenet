@@ -6,8 +6,8 @@ import { performance } from 'node:perf_hooks';
 import { kill } from 'node:process';
 import { Effect, Option, Result } from 'effect';
 import { convertFailure, settle } from '../../cases/index.mts';
+import { waitForAbort } from '../../protocol/index.mts';
 import type { Running, SandboxCommand } from './process-types.mts';
-import { readMessage } from './read-message.mts';
 import { startChild } from './start-child.mts';
 
 const EXIT_CODE_KEY = '"exit-code"';
@@ -81,30 +81,6 @@ async function stopRun({ command, running }: StopRunInput): Promise<void> {
   await killGroup({ running });
 }
 
-function waitForAbort(signal: AbortSignal): Effect.Effect<Stopped> {
-  return Effect.callback<Stopped>((resume) => {
-    const none: Stopped = Option.none();
-    const stopped = Effect.succeed(none);
-    const listening = new AbortController();
-
-    if (signal.aborted) {
-      resume(stopped);
-    }
-
-    signal.addEventListener(
-      'abort',
-      () => {
-        resume(stopped);
-      },
-      { once: true, signal: listening.signal },
-    );
-
-    return Effect.sync(() => {
-      listening.abort();
-    });
-  });
-}
-
 async function waitWithin({ running, signal, wallMs }: WaitWithinInput): Promise<Waited> {
   async function readExit(): Promise<Option.Option<number>> {
     return await running.exit;
@@ -112,7 +88,9 @@ async function waitWithin({ running, signal, wallMs }: WaitWithinInput): Promise
 
   const waiting = Effect.tryPromise({ catch: convertFailure, try: readExit });
   const limited = Effect.timeoutOption(waiting, wallMs);
-  const aborted = waitForAbort(signal);
+  const none: Stopped = Option.none();
+  const abortWait = waitForAbort({ signal });
+  const aborted = Effect.as(abortWait, none);
   const raced = Effect.race(limited, aborted);
   const settled = Effect.result(raced);
 
@@ -121,9 +99,7 @@ async function waitWithin({ running, signal, wallMs }: WaitWithinInput): Promise
 
 function buildOutcome({ command, ms, status, hasTimedOut, waited }: BuildOutcomeInput): ProcessOutcome {
   if (Result.isFailure(waited)) {
-    const message = readMessage(waited.failure);
-
-    return { code: Option.none(), failure: Option.some(message), hasStarted: false, hasTimedOut, ms };
+    return { code: Option.none(), failure: Option.some(waited.failure.message), hasStarted: false, hasTimedOut, ms };
   }
 
   const code = Option.flatten(waited.success);

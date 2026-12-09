@@ -2,7 +2,7 @@
 import { env } from 'node:process';
 import { Duration, Effect, Option, Result } from 'effect';
 import { settle } from '../../cases/index.mts';
-import type { Emit, JobError, Request } from '../../protocol/index.mts';
+import { type Emit, type JobError, type Request, waitForAbort } from '../../protocol/index.mts';
 import { assertSandboxAvailable, type ViewKind } from '../../sandbox/index.mts';
 import { createTraceCollector, type TraceCollector, writeTraceFile } from '../trace/index.mts';
 import { type OpenedPorts, openPorts } from './build-ports.mts';
@@ -22,27 +22,6 @@ type OpenJobInput = {
 
 /** How a job ended: its cost, its request count and its error, left out when the job succeeded. */
 export type JobEnding = { readonly costUsd: number; readonly error?: JobError; readonly requests: number };
-
-/** Input of `waitForAbort`. */
-type WaitForAbortInput = { readonly signal: AbortSignal };
-
-/** Resolves with none once the signal aborts. The dispatcher reports the cancel. */
-function waitForAbort({ signal }: WaitForAbortInput): Effect.Effect<Option.Option<JobError>> {
-  return Effect.callback((resume) => {
-    const none = Option.none<JobError>();
-    const ended = Effect.succeed(none);
-
-    if (signal.aborted) {
-      resume(ended);
-
-      return;
-    }
-
-    signal.addEventListener('abort', () => {
-      resume(ended);
-    });
-  });
-}
 
 type RunUntilAbortInput = Pick<OpenJobInput, 'emit' | 'runWork' | 'signal'> & {
   readonly hardController: AbortController;
@@ -99,6 +78,17 @@ async function flushTrace({ emit, trace }: FlushTraceInput): Promise<void> {
   }
 }
 
+type WaitForStopInput = WaitForHardLimitInput & Readonly<{ signal: AbortSignal }>;
+
+function buildStopEffect({ hardController, hardLimitMs, signal }: WaitForStopInput): Effect.Effect<Option.Option<JobError>> {
+  const none = Option.none<JobError>();
+  const abortWait = waitForAbort({ signal });
+  const aborted = Effect.as(abortWait, none);
+  const timedOut = waitForHardLimit({ hardController, hardLimitMs });
+
+  return Effect.raceFirst(aborted, timedOut);
+}
+
 /**
  * Runs the work until it ends or the job is cancelled, and closes the ports in either case. Work that fails ends the
  * race too, so its failure ends the job instead of leaving it waiting for a cancel that never comes.
@@ -115,9 +105,7 @@ async function runUntilAbort({ emit, hardController, hardLimitMs, opened, runWor
     await opened.close();
   });
 
-  const aborted = waitForAbort({ signal });
-  const timedOut = waitForHardLimit({ hardController, hardLimitMs });
-  const stopped = Effect.raceFirst(aborted, timedOut);
+  const stopped = buildStopEffect({ hardController, hardLimitMs, signal });
   const raced = Effect.raceFirst(working, stopped);
   const closed = Effect.ensuring(raced, closing);
 

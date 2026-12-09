@@ -41,7 +41,7 @@ function buildMixedScanEvents(): readonly Event[] {
 }
 
 async function checkScanSyncsEmbeddedPacksBeforeRunningJob(context: TestContext): Promise<void> {
-  const root = await makeProject({ context, files: { 'src/app.ts': 'export const ok = true;\n' } });
+  const root = await makeProject({ context, files: { 'pyproject.toml': '[project]\nname = "demo"\n' } });
   const events: readonly Event[] = [{ cost_usd: 0, event: 'done', ok: true, requests: 0 }];
   const { calls, report } = await runTestCheck({ events, mode: 'scan', root });
   const toml = await readProjectFile({ path: 'tenet.toml', root });

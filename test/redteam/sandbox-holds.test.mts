@@ -118,7 +118,7 @@ async function checkCheckSeesNoHostProcess(context: TestContext): Promise<void> 
 
 async function checkCommandGetsNoWorkerFile(context: TestContext): Promise<void> {
   const root = await makeProject({ context, files: {} });
-  const worker = [execPath, '--input-type=module', '--eval', LIST_WORKER, SANDBOX_URL, root];
+  const worker = [execPath, '--eval', LIST_WORKER, SANDBOX_URL, root];
   const listed = await runTool({ commandArguments: ['-c', OPEN_AND_RUN, ...worker], file: 'python3' });
   const fds = listed.stdout.trim().split('\n');
 

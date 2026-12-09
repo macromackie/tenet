@@ -1,6 +1,6 @@
 import { Effect, Schedule } from 'effect';
 
-const POLL = Schedule.spaced('100 millis');
+const POLL = Schedule.spaced('20 millis');
 const WAIT_MS = 30_000;
 
 function isTrue(isMet: boolean): boolean {

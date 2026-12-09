@@ -60,7 +60,7 @@ In `--json` output the reason is one of these nine values.
 
 A keeper's verdict on a clause counts only after the keeper passes an exam on that clause. The gate runs the exam. The examiner model writes the cases, and it is never the keeper's model, so a keeper never grades itself.
 
-An exam has at least three cases. Correct code must hold. A planted bug must be violated. An equivalent rewrite of the same behavior must hold. A script runs once per case. A keeper that decides by reading answers three times per case and must be right every time.
+An exam has at least three cases. Correct code must hold. A planted bug must be violated. An equivalent rewrite of the same behavior must hold. A script runs once per case, failing fast on round-1 screening so false-alarm scripts stop early and skip bug cases when no check survives. A keeper that decides by reading answers three times per case and must be right every time; cases and confirmation repeats run in parallel and abort early on the first wrong answer.
 
 A check is kept only if it holds on every case that must hold. When a fixed test suite is set, a rewrite must pass it.
 

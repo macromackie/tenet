@@ -215,5 +215,8 @@ async function main(): Promise<void> {
   await writeFile(LOADER_FILE, loader, 'utf-8');
 }
 
-// oxlint-disable-next-line node/no-top-level-await -- This script is the build-time generator entry point.
-await main();
+function start(): void {
+  void main();
+}
+
+start();

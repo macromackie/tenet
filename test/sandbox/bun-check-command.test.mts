@@ -17,7 +17,7 @@ import {
 } from 'tenet/sandbox';
 
 const COMPILED_BINARY = '/Users/scott/bin/tenet';
-const PLAIN_BUN = '/Users/scott/.local/share/mise/installs/bun/1.4.4/bin/bun';
+const PLAIN_BUN = '/Users/scott/.local/share/mise/installs/bun/1.4.5/bin/bun';
 const PLAIN_NODE = '/usr/local/bin/node';
 const MKDIR_CONCURRENCY = 3;
 
@@ -115,7 +115,7 @@ function hasSequence({ sequence, values }: HasSequenceInput): boolean {
 function checkCompiledBinaryDetection(): void {
   const cases = [
     { execPath: COMPILED_BINARY, expected: true, isBun: true },
-    { execPath: '/usr/local/bin/tenet-worker', expected: true, isBun: true },
+    { execPath: '/usr/local/bin/tenet-tool', expected: true, isBun: true },
     { execPath: PLAIN_BUN, expected: false, isBun: true },
     { execPath: 'C:/tools/bun.exe', expected: false, isBun: true },
     { execPath: PLAIN_NODE, expected: false, isBun: true },
@@ -153,6 +153,32 @@ async function checkCompiledBunRewritesNodeChecks(): Promise<void> {
     argv: [COMPILED_BINARY, 'checks/rule.ts', '--flag'],
     env: { BUN_BE_BUN: '1', EXISTING: 'yes' },
     readableFiles: [COMPILED_BINARY],
+  });
+}
+
+async function checkNodeTestFlagRewritesToBunTest(): Promise<void> {
+  const compiled = await resolveCheckCommand({
+    argv: ['node', '--test', 'foo.test.mjs'],
+    execPath: COMPILED_BINARY,
+    isBun: true,
+  });
+
+  const plainBunWithoutNode = await resolveCheckCommand({
+    argv: ['node', '--test', 'foo.test.mjs'],
+    execPath: PLAIN_BUN,
+    hasNodeOnPath: false,
+    isBun: true,
+  });
+
+  assert.deepEqual(compiled, {
+    argv: [COMPILED_BINARY, 'test', 'foo.test.mjs'],
+    env: { BUN_BE_BUN: '1' },
+    readableFiles: [COMPILED_BINARY],
+  });
+  assert.deepEqual(plainBunWithoutNode, {
+    argv: [PLAIN_BUN, 'test', 'foo.test.mjs'],
+    env: { BUN_BE_BUN: '1' },
+    readableFiles: [PLAIN_BUN],
   });
 }
 
@@ -231,6 +257,10 @@ void describe('compiled Bun check command resolution', () => {
   // Clause (sandbox): Every command that a keeper, the gate or the lead runs on project code is run in the sandbox.
   void it('rewrites node checks to the compiled Bun binary with BUN_BE_BUN=1', async () => {
     await checkCompiledBunRewritesNodeChecks();
+  });
+  // Clause (sandbox): Every command that a keeper, the gate or the lead runs on project code is run in the sandbox.
+  void it('translates node --test checks to Bun test subcommand when rewriting to Bun', async () => {
+    await checkNodeTestFlagRewritesToBunTest();
   });
   // Clause (sandbox): The sandbox hides the home folder, except toolchains and package caches, which are read-only.
   void it('leaves non-node commands and plain runtimes with node on PATH untouched', async () => {

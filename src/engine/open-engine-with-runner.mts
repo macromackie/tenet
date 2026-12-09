@@ -13,7 +13,6 @@ import {
   syncProjectPacks,
 } from './commands/index.mts';
 import { buildBrokenReport, buildEmptyReport, type OpenedProject, openProjectContext, type ProjectContext } from './context/index.mts';
-import { buildFailure } from './failure/index.mts';
 import { readReportSources } from './read-report-sources.mts';
 import type {
   AnswerInput,
@@ -45,11 +44,11 @@ type SignedRunInput = ReadyRunInput & Readonly<{ person: Option.Option<string> }
 function refuseUnsigned({ command, root }: RefuseUnsignedInput): Report {
   const base = buildEmptyReport({ command, root });
 
-  const failure = buildFailure({
+  const failure = {
     code: 'no_git_name',
     help: 'Set it with git config user.name, then run the command again.',
     message: 'Tenet signs what you state or answer with your git name, and git has none.',
-  });
+  };
 
   return { ...base, failure };
 }

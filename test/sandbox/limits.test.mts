@@ -4,7 +4,7 @@ import { makeProject } from './make-project.mts';
 import { runTool } from './run-tool.mts';
 import { runIsolated } from './test-sandbox.mts';
 
-const SHORT_WALL_MS = 1_500;
+const SHORT_WALL_MS = 500;
 const LARGE_OUTPUT_LINES = 20_000;
 const SMALL_CAP = 100;
 /** The default output cap: 64 KiB. */

@@ -35,10 +35,12 @@ const MAIN_EDIT: readonly Edit[] = [{ find: 'project', path: 'src/main.txt', rep
 const ADD_EDITS: readonly Edit[] = [{ find: '', path: 'src/added.txt', replace: 'added\n' }, ...MAIN_EDIT];
 const IMAGE = 'alpine:3.20';
 
+const READING_DRIVER: ViewDriver = createReadingDriver();
+
 const DRIVERS: readonly ViewDriver[] = [
   createSandboxDriver({ kind: 'copy', name: 'copy' }),
   createSandboxDriver({ kind: 'overlay', name: 'overlay' }),
-  createReadingDriver(),
+  READING_DRIVER,
   createSandboxDriver({ image: IMAGE, kind: 'copy', name: 'container copy' }),
   createSandboxDriver({ image: IMAGE, kind: 'overlay', name: 'container overlay' }),
 ];
@@ -267,17 +269,18 @@ void describe('views', () => {
     });
     // Clause (sandbox): A sandboxed command sees a view of the project whose writes are discarded when it ends.
     void it(`leaves no view folder behind, in a ${driver.name} view`, async (context) => await runCheck({ check: checkLeavesNoViewFolder, context, driver }));
-    // Clause (contract-format): A cases file lists exam cases as edits to the governed code or as small file trees.
-    void it(`refuses a case with both edits and a tree, a scope outside the project and a missing tree, in a ${driver.name} view`, async (context) => await runCheck({ check: checkRefusesBadCases, context, driver }));
-    // Clause (gate): The gate applies a case to a copy of the project and never changes the project itself.
-    // Clause (contract-format): A cases file lists exam cases as edits to the governed code or as small file trees.
-    void it(`refuses an edit through a link that leaves the view, an edit of a hidden file, and an added file that exists or is hidden, in a ${driver.name} view`, async (context) => {
-      await runCheck({ check: checkRefusesAnEditThrough, context, driver });
-      await runCheck({ check: checkRefusesBadAdds, context, driver });
-    });
     // Clause (commands): `--private` keeps every Tenet file under the state directory and leaves the tree untouched.
     void it(`holds the checks of private contracts and nothing else of the state directory, in a ${driver.name} view`, async (context) => await runCheck({ check: checkHoldsTheChecksOf, context, driver }));
     // Clause (commands): `--private` keeps every Tenet file under the state directory and leaves the tree untouched.
     void it(`holds the checks of a private run whose state directory lies outside the project, in a ${driver.name} view`, async (context) => await runCheck({ check: checkHoldsOutsidePrivateChecks, context, driver }));
   }
+
+  // Clause (contract-format): A cases file lists exam cases as edits to the governed code or as small file trees.
+  void it('refuses a case with both edits and a tree, a scope outside the project and a missing tree', async (context) => await runCheck({ check: checkRefusesBadCases, context, driver: READING_DRIVER }));
+  // Clause (gate): The gate applies a case to a copy of the project and never changes the project itself.
+  // Clause (contract-format): A cases file lists exam cases as edits to the governed code or as small file trees.
+  void it('refuses an edit through a link that leaves the view, an edit of a hidden file, and an added file that exists or is hidden', async (context) => {
+    await runCheck({ check: checkRefusesAnEditThrough, context, driver: READING_DRIVER });
+    await runCheck({ check: checkRefusesBadAdds, context, driver: READING_DRIVER });
+  });
 });

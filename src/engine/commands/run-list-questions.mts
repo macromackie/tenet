@@ -1,7 +1,6 @@
 /** `tenet review` (no answer): lists every open question across the project. */
 import { Result } from 'effect';
 import type { Next, QuestionReport, Report } from '../../report/index.mts';
-import { buildStep } from '../build-step.mts';
 import { listOpenQuestions } from '../close/index.mts';
 import { buildContextReport, type ProjectContext } from '../context/index.mts';
 import { buildDocumentFailure } from '../failure/index.mts';
@@ -20,10 +19,10 @@ function buildReviewNext({ baseNext, open }: BuildNextInput): readonly Next[] {
     return baseNext;
   }
 
-  const step = buildStep({
+  const step = {
     command: `tenet review ${firstQuestion.id} ${firstOption.key}`,
     why: 'Answer one without a prompt.',
-  });
+  };
 
   return [...baseNext, step];
 }

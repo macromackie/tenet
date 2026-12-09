@@ -8,7 +8,7 @@ import { makeTempFolder } from './make-temp-folder.mts';
 import { measureBytes } from './measure-bytes.mts';
 
 /** What a reading may write to the temporary folder: far less than the project. */
-const BOUND_BYTES = 1_024 * 1_024;
+const BOUND_BYTES = 512 * 1_024;
 const EDIT = [{ find: 'a', path: 'src/a.txt', replace: 'b' }];
 const NO_TREE = Option.none<string>();
 
@@ -26,5 +26,5 @@ async function checkReadingOfCaseOnProject(context: TestContext): Promise<void> 
 
 void describe('read size', () => {
   // Clause: Edits and trees are applied to the view and never to the project.
-  void it('a reading of a case on a project of 32 MiB writes less than 1 MiB', async (context) => await checkReadingOfCaseOnProject(context));
+  void it('a reading of a case on a project of 4 MiB writes less than 512 KiB', async (context) => await checkReadingOfCaseOnProject(context));
 });

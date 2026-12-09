@@ -6,6 +6,21 @@ import type { ExamResult } from 'tenet/protocol';
 import { buildCasesFile, buildFakeRead, buildReadingScript, buildStandardCases, LAX, type RandomTrial, runRandomScenarios } from './support/index.mts';
 
 const MUST_HOLD_CASES: readonly string[] = ['as-is', 'trunc-for-floor'];
+const BASE_TRIAL_RUNS = new Map<string, Promise<readonly RandomTrial[]>>();
+
+async function readBaseTrials(): Promise<readonly RandomTrial[]> {
+  const cached = BASE_TRIAL_RUNS.get('base');
+
+  if (cached !== undefined) {
+    return await cached;
+  }
+
+  const running = runRandomScenarios({});
+
+  BASE_TRIAL_RUNS.set('base', running);
+
+  return await running;
+}
 
 type IsListedValidInput = { readonly trial: RandomTrial };
 
@@ -26,7 +41,7 @@ function isCaughtOrHolds({ result }: IsCaughtOrHoldsInput): boolean {
 
 /** Clause: a-clause-is-settled-by-script-only-when-its-listed-checks-alone (a check that holds everywhere changes nothing). */
 async function checkHoldingCheckKeepsScript(): Promise<void> {
-  const before = await runRandomScenarios({});
+  const before = await readBaseTrials();
   const after = await runRandomScenarios({ extraRows: [['steady', LAX]] });
   const settledBefore = before.map((trial) => trial.examined.entry.settled_by);
   const settledAfter = after.map((trial) => trial.examined.entry.settled_by);
@@ -50,7 +65,7 @@ async function checkNoBugNeverPasses(): Promise<void> {
 
 /** Clause: a-check-is-listed-in-the-receipt-only-if-it-gives-holds-on-every. */
 async function checkListedChecksHoldOnMustHold(): Promise<void> {
-  const trials = await runRandomScenarios({});
+  const trials = await readBaseTrials();
   const invalid = trials.filter((trial) => !isListedValid({ trial })).map((trial) => trial.seed);
 
   assert.deepEqual(invalid, []);
@@ -58,7 +73,7 @@ async function checkListedChecksHoldOnMustHold(): Promise<void> {
 
 /** Clause: a-check-is-listed-in-the-receipt-only-if-it-gives-holds-on-every (every candidate is listed or dropped). */
 async function checkListedAndDroppedPartitionCandidates(): Promise<void> {
-  const trials = await runRandomScenarios({});
+  const trials = await readBaseTrials();
   const counts = trials.map((trial) => trial.examined.entry.checks.length + trial.examined.dropped.length);
   const candidates = trials.map((trial) => trial.rows.length);
 
@@ -67,7 +82,7 @@ async function checkListedAndDroppedPartitionCandidates(): Promise<void> {
 
 /** Clause: the-share-of-bug-cases-answered-violated-is-the-catch-rate (a scripted clause caught every bug). */
 async function checkScriptSettlementCatchesEveryBug(): Promise<void> {
-  const trials = await runRandomScenarios({});
+  const trials = await readBaseTrials();
   const scripted = trials.filter((trial) => trial.examined.entry.settled_by === 'script');
   const uncaught = scripted.filter((trial) => !(trial.examined.entry.exam?.results ?? []).every((result) => isCaughtOrHolds({ result })));
 

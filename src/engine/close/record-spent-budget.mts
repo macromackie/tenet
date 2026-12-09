@@ -3,7 +3,6 @@ import type { Reason } from '../../contracts/index.mts';
 import type { ContractReport } from '../../report/index.mts';
 import { chooseForm } from '../choose-form.mts';
 import { countItems } from '../count-items.mts';
-import { buildFailure } from '../failure/index.mts';
 import type { FoldHandle } from '../fold/index.mts';
 
 /** One cent, in dollars. */
@@ -66,11 +65,11 @@ export function recordSpentBudget({
     const formattedBudget = formatBudget({ budget });
     const message = `The budget of ${formattedBudget} was spent before any contract could be drafted or checked.`;
 
-    const failure = buildFailure({
+    const failure = {
       code: 'budget',
       help: 'Raise the budget with --budget and run the command again.',
       message,
-    });
+    };
 
     fold.fail({ failure });
 

@@ -241,18 +241,16 @@ the move.
 
 Run from the pack folder, such as `workspaces/core/packs/typescript`:
 
-```bash
-node --test tests/*.test.mjs                                          # every test in the pack
-node --test --test-name-pattern typescript-modules tests/checks.test.mjs   # the checks of one contract
+```sh
+bun test --concurrent tests/*.test.mjs                                    # every test in the pack
+bun test --test-name-pattern typescript-modules tests/checks.test.mjs     # the checks of one contract
 ```
-
-Pass the test files by glob. `node --test tests/` does not work.
 
 Run from `workspaces/core`:
 
-```bash
-cargo test -p tenet-packs --locked
-cargo clippy -p tenet-packs --all-targets --locked -- -D warnings
+```sh
+mise run test:packs
+mise run packs:test
 ```
 
 ## Held clauses
@@ -294,16 +292,16 @@ To bring a clause back:
 - [ ] No file under `assets/` is unused, and no `assets/checks/lib/` is committed.
 - [ ] `mise run packs:bless <contract>` passed every clause, and its `assets/receipt.json` is committed.
 - [ ] No file passes about 300 lines.
-- [ ] The node tests, `cargo test` and `cargo clippy` pass.
+- [ ] The pack tests (`bun test tests/*.test.mjs`) and `mise run packs:test` pass.
 
 ## TypeScript
 
-- Checks are `.mjs` files that run on Node 22 or later. `readSource` strips types with `node:module`
-  `stripTypeScriptTypes`. Syntax that does not erase (`enum`, a `namespace` or `module` block with values, a
-  parameter property, `import x =`, `export =`, a `<Type>value` assertion) is masked first, so every valid file
-  reads: an enum, `import x =` and `export =` are code tokens, a parameter property's name is code and its
-  modifiers are blank, and a namespace is code only when its body keeps code. `stripTypes` still throws on such
-  syntax.
+- Checks are `.mjs` files that run on Node 22 or later and on Bun. `readSource` strips types with `node:module`
+  `stripTypeScriptTypes` when available, falling back to `strip-ts.mjs` on Bun. Syntax that does not erase (`enum`, a
+  `namespace` or `module` block with values, a parameter property, `import x =`, `export =`, a `<Type>value` assertion)
+  is masked first, so every valid file reads: an enum, `import x =` and `export =` are code tokens, a parameter
+  property's name is code and its modifiers are blank, and a namespace is code only when its body keeps code.
+  `stripTypes` still throws on such syntax.
 - List files with `listSourceFiles` or `listFiles`, never with `readdir`: both take their files from
   `listGovernedFiles`, which reads the list `TENET_FILES` names when it is set and walks the scope otherwise.
 - Read sources with `runCheck` or `readSources`. They skip a file that is not valid source with the line

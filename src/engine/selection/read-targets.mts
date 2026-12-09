@@ -4,7 +4,6 @@ import { Effect, Option, Result } from 'effect';
 import type { ProjectInventory } from '../../contracts/index.mts';
 import type { Failure } from '../../report/index.mts';
 import { hasDiskFile, type ProjectContext, resolveRelativePath } from '../context/index.mts';
-import { buildFailure } from '../failure/index.mts';
 import type { Targets } from './types.mts';
 
 const TARGET_CONCURRENCY = 4;
@@ -60,11 +59,11 @@ async function resolveOneTarget({ context, loaded, target }: ResolveOneTargetInp
   const quoted = JSON.stringify(target);
   const message = `No contract is named ${quoted}, and no project file is at ${quoted}.`;
 
-  const failure = buildFailure({
+  const failure = {
     code: 'target',
     help: 'Name a contract or a path inside the project. Run `tenet` to see the contracts.',
     message,
-  });
+  };
 
   return Result.fail(failure);
 }

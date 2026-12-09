@@ -2,7 +2,6 @@
 import { Option } from 'effect';
 import type { Reason } from '../contracts/index.mts';
 import type { ClauseReport, DecidedBy, Next, Report } from '../report/index.mts';
-import { buildStep } from './build-step.mts';
 import { chooseForm } from './choose-form.mts';
 import { countItems } from './count-items.mts';
 
@@ -69,7 +68,7 @@ function buildFixStep({ report, violatedCount }: BuildFixStepInput): Option.Opti
   const command = pickFixCommand({ violatedContracts });
   const noun = countItems({ noun: 'clause', number: violatedCount });
   const verb = chooseForm({ many: 'are', number: violatedCount, one: 'is' });
-  const step = buildStep({ command, why: `${noun} ${verb} violated.` });
+  const step = { command, why: `${noun} ${verb} violated.` };
 
   return Option.some(step);
 }
@@ -105,7 +104,7 @@ function buildScanStep({ stale, unexamined, untrusted }: BuildScanStepInput): Op
   }
 
   const why = parts.join(' ');
-  const step = buildStep({ command: 'tenet scan', why });
+  const step = { command: 'tenet scan', why };
 
   return Option.some(step);
 }
@@ -117,7 +116,7 @@ function buildUnreadStep({ unread }: UnreadCountInput): Option.Option<Next> {
 
   const noun = chooseForm({ many: 'clauses', number: unread, one: 'clause' });
   const verb = chooseForm({ many: 'need', number: unread, one: 'needs' });
-  const step = buildStep({ command: 'tenet check', why: `Set OPENROUTER_API_KEY to read the ${noun} that ${verb} it.` });
+  const step = { command: 'tenet check', why: `Set OPENROUTER_API_KEY to read the ${noun} that ${verb} it.` };
 
   return Option.some(step);
 }
@@ -129,10 +128,10 @@ function buildUndecidedStep({ undecided }: UndecidedCountInput): Option.Option<N
 
   const noun = countItems({ noun: 'clause', number: undecided });
 
-  const step = buildStep({
+  const step = {
     command: 'tenet check',
     why: `${noun} could not be decided. Raise the budget with --budget, or run the check again.`,
-  });
+  };
 
   return Option.some(step);
 }
@@ -170,7 +169,7 @@ function buildReviewStep({ questions }: QuestionsCountInput): Option.Option<Next
 
   const noun = countItems({ noun: 'question', number: questions });
   const verb = chooseForm({ many: 'need', number: questions, one: 'needs' });
-  const step = buildStep({ command: 'tenet review', why: `${noun} ${verb} you.` });
+  const step = { command: 'tenet review', why: `${noun} ${verb} you.` };
 
   return Option.some(step);
 }

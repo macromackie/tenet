@@ -1,15 +1,17 @@
 /** A job's sandbox stops every command still running when the job ends, so no command and no view outlives the job. */
 import { strict as assert } from 'node:assert';
+import { pid } from 'node:process';
 import { describe, it, type TestContext } from 'node:test';
-import { Effect } from 'effect';
 import { openPorts } from 'tenet/jobs';
+import { runTool } from '../sandbox/index.mts';
+import { countViewsOf, waitUntil } from '../views/index.mts';
 import { buildAskRequest, buildProject } from './support/index.mts';
 
 /** A wall time far beyond any test, so only the job's end can stop the command. */
 const LONG_WALL_MS = 600_000;
 
-/** How long the test waits before the job ends, so the command has usually started. */
-const END_AFTER_MS = 1_500;
+/** Unique sleep argument for this process so polling only matches this test's command. */
+const SLEEP_SECONDS = String(611_000 + pid);
 
 /** The signal of a job that is never cancelled. */
 const UNCANCELLED = new AbortController().signal;
@@ -21,6 +23,12 @@ function dropEvent(): void {
   // The test reads no event.
 }
 
+async function isSleeping(): Promise<boolean> {
+  const found = await runTool({ commandArguments: ['-f', `sleep ${SLEEP_SECONDS}`], file: 'pgrep' });
+
+  return found.stdout.trim().length > 0;
+}
+
 /** Input of `runUntilJobEnds`: the test's context. */
 type RunUntilJobEndsInput = Readonly<{ context: TestContext }>;
 
@@ -29,11 +37,9 @@ async function runUntilJobEnds({ context }: RunUntilJobEndsInput): Promise<Reado
   const { contract, root } = await buildProject({ clauses: [{ id: 'money' }], context, files: { 'src/value.txt': 'ok\n' } });
   const request = buildAskRequest({ contracts: [contract], payload: { contract: 'money', from: 'agent', question: null }, root });
   const opened = await openPorts({ emit: dropEvent, request, signal: UNCANCELLED });
-  const running = opened.ports.runIsolated({ argv: ['sleep', '611'], cwd: '', limits: { wallMs: LONG_WALL_MS }, root });
+  const running = opened.ports.runIsolated({ argv: ['sleep', SLEEP_SECONDS], cwd: '', limits: { wallMs: LONG_WALL_MS }, root });
 
-  const pause = Effect.sleep(END_AFTER_MS);
-
-  await Effect.runPromise(pause);
+  await waitUntil(async () => (await countViewsOf(pid)) > 0 && (await isSleeping()));
 
   const ended = performance.now();
 

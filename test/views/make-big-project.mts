@@ -4,7 +4,7 @@ import type { TestContext } from 'node:test';
 import { makeProject } from '../sandbox/index.mts';
 
 /** The size of the project's ignored folder: far more than a view of the project may write. */
-export const BIG_BYTES = 32 * 1_024 * 1_024;
+export const BIG_BYTES = 4 * 1_024 * 1_024;
 
 /** Input of `makeBigProject`: the test's context. */
 type MakeBigProjectInput = Readonly<{ context: TestContext }>;

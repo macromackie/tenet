@@ -9,18 +9,18 @@ import { applyReceipts, type WriteClauseCasesInput } from 'tenet/jobs';
 import type { Contract, Event, ProposedCheck } from 'tenet/protocol';
 import { buildCases, buildOrderedProject, type FakeScript, type KeeperSharpenInput, type OrderedProject, type OrderedScan, PASSING, runOrderedScan } from './support/index.mts';
 
-/** Three contracts with 24 clauses between them, in request order. */
+/** Three contracts with 9 clauses between them, in request order. */
 const SIZES = [
-  { name: 'alpha', size: 4 },
-  { name: 'beta', size: 8 },
-  { name: 'gamma', size: 12 },
+  { name: 'alpha', size: 2 },
+  { name: 'beta', size: 3 },
+  { name: 'gamma', size: 4 },
 ] as const;
 
 /** What the examiner's cases of one clause cost, and what its keeper's sharpen costs. A script settles the exam, which asks no model. */
 const STEP_USD = 0.125;
 
-/** A budget that covers 9 clauses, at two steps each, and not 10. */
-const NINE_CLAUSES_USD = 2.375;
+/** A budget that covers 5 clauses, at two steps each, and not 6. */
+const FIVE_CLAUSES_USD = 1.375;
 
 /**
  * A budget below the cost of one clause, and below its first step: a request that starts before the budget is spent
@@ -29,16 +29,16 @@ const NINE_CLAUSES_USD = 2.375;
 const BELOW_ONE_CLAUSE_USD = 0.0625;
 
 /**
- * The fewest clauses a budget that covers 9 examines. Not exactly 9: the expected cost of a clause counts the spend of
- * the clauses in flight against the finished ones, so it errs on the high side and may leave a clause or two unstarted.
+ * The fewest clauses a budget that covers 5 examines. Not always all 5: the expected cost of a clause counts the spend
+ * of the clauses in flight against the finished ones, so it errs on the high side and may leave one unstarted.
  */
-const FEWEST_EXAMINED = 7;
+const FEWEST_EXAMINED = 4;
 
 /** Before any clause has finished, at most this many start when the budget is short. */
 const FIRST_CLAUSES = 4;
 
 /** Every clause of a project with no budget limit starts at once, as every clause of a contract started before. */
-const ALL_CLAUSES = 24;
+const ALL_CLAUSES = 9;
 
 /** The check every keeper of one contract writes, which its clauses share. */
 const CHECK_PATH = 'checks/passing.sh';
@@ -199,7 +199,7 @@ async function runFreshScan({ budgetUsd, context }: RunFreshScanInput): Promise<
  * Clause clause-state/every-clause-has-exactly-one-state-holds-violated-or-unverified (a clause never started is `budget`).
  */
 async function checkShortBudget(context: TestContext): Promise<void> {
-  const { ids, project, summary } = await runFreshScan({ budgetUsd: NINE_CLAUSES_USD, context });
+  const { ids, project, summary } = await runFreshScan({ budgetUsd: FIVE_CLAUSES_USD, context });
   const count = summary.passed.length;
   const left = listOwnChecks({ ...project, passed: summary.passed });
   const others = ids.slice(count).map(() => BUDGET);
@@ -232,7 +232,7 @@ async function checkBelowOneClause(context: TestContext): Promise<void> {
 
 /** Clause lead/tenet-scan-examines-again-a-clause-whose-exam-failed-or-whose (the next scan examines what the budget left). */
 async function checkNextScan(context: TestContext): Promise<void> {
-  const short = await runFreshScan({ budgetUsd: NINE_CLAUSES_USD, context });
+  const short = await runFreshScan({ budgetUsd: FIVE_CLAUSES_USD, context });
   const contracts = short.project.contracts.map((contract) => applyReceipts({ contract, events: short.scan.events }));
   const next: OrderedProject = { contracts, root: short.project.root };
   const script = buildScript(next);

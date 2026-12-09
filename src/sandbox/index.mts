@@ -3,6 +3,7 @@ export { assertSandboxAvailable } from './assert-sandbox-available.mts';
 export { buildLinuxCommand } from './build-linux-command.mts';
 export { buildMacosCommand } from './build-macos-command.mts';
 export { buildSeatbeltProfile } from './build-seatbelt-profile.mts';
+export { makeCgroup, removeCgroup } from './cgroup/index.mts';
 export type { CommandPlan } from './command.mts';
 export { isCompiledBunBinary } from './is-compiled-bun-binary.mts';
 export { resolveCheckCommand, type ResolvedCheckCommand } from './resolve-check-command.mts';

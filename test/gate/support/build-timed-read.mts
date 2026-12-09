@@ -26,9 +26,9 @@ type TimedRead = { readonly read: Read; readonly readings: readonly TimedReading
 /** Input of `waitForAbort`. */
 type WaitForAbortInput = { readonly signal: AbortSignal };
 
-/** Waits until the signal aborts. */
-async function waitForAbort({ signal }: WaitForAbortInput): Promise<void> {
-  const aborted = Effect.callback<true>((resume) => {
+/** An effect that completes as soon as the signal aborts, removing its listener if interrupted first. */
+function waitForAbort({ signal }: WaitForAbortInput): Effect.Effect<true> {
+  return Effect.callback<true>((resume) => {
     const done = Effect.succeed(true as const);
 
     if (signal.aborted) {
@@ -37,29 +37,40 @@ async function waitForAbort({ signal }: WaitForAbortInput): Promise<void> {
       return;
     }
 
-    signal.addEventListener('abort', () => {
-      resume(done);
+    const cleanup = new AbortController();
+
+    signal.addEventListener(
+      'abort',
+      () => {
+        resume(done);
+      },
+      { once: true, signal: cleanup.signal },
+    );
+
+    return Effect.sync(() => {
+      cleanup.abort();
     });
   });
-
-  await Effect.runPromise(aborted);
 }
 
 /** Input of `waitReading`. */
 type WaitReadingInput = { readonly asked: number; readonly caseName: string; readonly signal: AbortSignal } & Omit<BuildTimedReadInput, 'answers'>;
 
-/** Waits as long as one reading takes: its delay, or until its signal aborts for a hanging case. */
+/** Waits as long as one reading takes: its delay or signal abort, or until its signal aborts for a hanging case. */
 async function waitReading({ asked, caseName, delays, hangingCases = new Set(), signal }: WaitReadingInput): Promise<void> {
+  const aborted = waitForAbort({ signal });
+
   if (hangingCases.has(caseName)) {
-    await waitForAbort({ signal });
+    await Effect.runPromise(aborted);
 
     return;
   }
 
   const delay = delays.get(caseName)?.at(asked) ?? 0;
   const pause = Effect.sleep(delay);
+  const waiting = Effect.race(pause, aborted);
 
-  await Effect.runPromise(pause);
+  await Effect.runPromise(waiting);
 }
 
 /** Input of `readState`. */
