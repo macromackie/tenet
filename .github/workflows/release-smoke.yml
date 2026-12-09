@@ -1,61 +1,83 @@
 ---
 "jobs":
-  "smoke":
-    "name": "Smoke ${{ matrix.target }}"
-    "runs-on": "${{ matrix.runner }}"
+  "smoke-linux-arm64":
+    "name": "Smoke aarch64-unknown-linux-gnu"
+    "runs-on": "ubuntu-24.04-arm"
     "steps":
-      - "env":
-          "EXPECTED_MACHINE": "${{ matrix.machine }}"
-        "name": "Verify native architecture"
+      - "name": "Verify native architecture"
         "run": |
           machine=$(uname -m)
-          test "${machine}" = "${EXPECTED_MACHINE}"
-      - "if": "matrix.target == 'x86_64-apple-darwin'"
-        "name": "Reject Rosetta translation"
-        "run": |
-          translated=$(/usr/sbin/sysctl -in sysctl.proc_translated)
-          [[ "${translated}" =~ ^0?$ ]]
-        "shell": "bash"
+          test "${machine}" = "aarch64"
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
           "persist-credentials": false
-          "sparse-checkout": ".github/scripts"
-      - "if": "runner.os == 'Linux'"
-        "name": "Install the Linux sandbox"
+          "sparse-checkout": |
+            .github/scripts
+            package.json
+      - "name": "Install the Linux sandbox"
         "run": "bash .github/scripts/install-sandbox.sh"
         "shell": "bash"
       - "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c" # v8.0.1
         "with":
-          "name": "artifacts-build-local-${{ matrix.target }}"
+          "name": "artifacts-build-local-aarch64-unknown-linux-gnu"
           "path": "artifacts"
-      - "env":
-          "TARGET": "${{ matrix.target }}"
-          "VERSION": "${{ inputs.version }}"
-        "name": "Run packaged binary"
-        "run": "bash .github/scripts/smoke-archive.sh \"${TARGET}\" \"${VERSION}\" \"${PWD}/artifacts\""
+      - "name": "Run packaged binary"
+        "run": |
+          set -euo pipefail
+          version=$(jq -r '.version // empty' package.json)
+          test -n "${version}"
+          bash .github/scripts/smoke-archive.sh aarch64-unknown-linux-gnu "${version}" "${PWD}/artifacts"
         "shell": "bash"
-    # x86_64-unknown-linux-gnu is smoke-tested inline on the Ubuntu x64 build runner before upload.
-    "strategy":
-      "fail-fast": false
-      "matrix":
-        "include":
-          - "machine": "arm64"
-            "runner": "macos-15"
-            "target": "aarch64-apple-darwin"
-          - "machine": "x86_64"
-            "runner": "macos-15-intel"
-            "target": "x86_64-apple-darwin"
-          - "machine": "aarch64"
-            "runner": "ubuntu-24.04-arm"
-            "target": "aarch64-unknown-linux-gnu"
+    "timeout-minutes": 5
+  # Both macOS targets run in parallel on one Apple Silicon runner (arm64 native, x86_64 via Rosetta 2)
+  # to avoid GitHub's multi-minute macos-15-intel runner queue.
+  "smoke-macos":
+    "name": "Smoke macOS (arm64 + x86_64 via Rosetta)"
+    "runs-on": "namespace-profile-public-macos"
+    "steps":
+      - "name": "Verify Apple Silicon host"
+        "run": |
+          machine=$(uname -m)
+          test "${machine}" = "arm64"
+      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
+        "with":
+          "persist-credentials": false
+          "sparse-checkout": |
+            .github/scripts
+            package.json
+      - "name": "Download macOS archives"
+        "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c" # v8.0.1
+        "with":
+          "merge-multiple": true
+          "path": "artifacts"
+          "pattern": "artifacts-build-local-*-apple-darwin"
+      - "name": "Ensure Rosetta 2 is available"
+        "run": |
+          set -euo pipefail
+          if ! /usr/bin/arch -x86_64 /usr/bin/true 2> /dev/null; then
+            softwareupdate --install-rosetta --agree-to-license
+          fi
+          rosetta_arch=$(/usr/bin/arch -x86_64 /usr/bin/uname -m)
+          test "${rosetta_arch}" = "x86_64"
+        "shell": "bash"
+      - "name": "Run packaged macOS binaries in parallel"
+        "run": |
+          set -euo pipefail
+          version=$(jq -r '.version // empty' package.json)
+          test -n "${version}"
+          bash .github/scripts/smoke-archive.sh aarch64-apple-darwin "${version}" "${PWD}/artifacts" &
+          pid_arm64=$!
+          /usr/bin/arch -x86_64 bash .github/scripts/smoke-archive.sh x86_64-apple-darwin "${version}" "${PWD}/artifacts" &
+          pid_x64=$!
+          status=0
+          wait "${pid_arm64}" || status=$?
+          wait "${pid_x64}" || status=$?
+          exit "${status}"
+        "shell": "bash"
     "timeout-minutes": 5
 "name": "Release smoke tests"
 "on":
-  "workflow_call":
-    "inputs":
-      "version":
-        "required": true
-        "type": "string"
+  "workflow_call": {}
 "permissions":
   "contents": "read"
 ...

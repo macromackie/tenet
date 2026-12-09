@@ -2,121 +2,17 @@
 "concurrency":
   "cancel-in-progress": false
   "group": "release"
-# A version commit becomes a tag and GitHub Release only after checks, 4-target compilation, and native smoke tests
+# A version commit becomes a tag and GitHub Release only after checks, 4-target compilation, and smoke tests
 # all pass in parallel. A failed check, build, or smoke run leaves no tag and no release.
 "jobs":
   "build":
-    "if": "needs.plan.outputs.should_run == 'true'"
-    "name": "Build all targets"
-    "needs": "plan"
-    "permissions":
-      "contents": "read"
-    "runs-on": "ubuntu-24.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
-        "with":
-          "bun-version": "1.4.5"
-          "no-cache": true
-      - "run": "bun install --frozen-lockfile --ignore-scripts"
-      - "name": "Build embedded packs"
-        "run": "bun run build:packs"
-      - "env":
-          "XZ_OPT": "-T0 -1"
-        "name": "Cross-compile and archive all four targets in parallel"
-        "run": |
-          set -euo pipefail
-          specs=(
-            "aarch64-apple-darwin:bun-darwin-arm64"
-            "x86_64-apple-darwin:bun-darwin-x64"
-            "aarch64-unknown-linux-gnu:bun-linux-arm64"
-            "x86_64-unknown-linux-gnu:bun-linux-x64"
-          )
-          pids=()
-          for spec in "${specs[@]}"; do
-            target="${spec%%:*}"
-            bun_target="${spec#*:}"
-            (
-              stage="dist/tenet-${target}"
-              archive="dist/tenet-${target}.tar.xz"
-              mkdir -p "${stage}"
-              bun build --compile --minify --bytecode --format=esm \
-                --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-                --target="${bun_target}" src/tenet.mts --outfile "${stage}/tenet"
-              chmod 0755 "${stage}/tenet"
-              tar -cJf "${archive}" -C dist "tenet-${target}"
-              (
-                cd dist
-                shasum -a 256 "tenet-${target}.tar.xz" > "tenet-${target}.tar.xz.sha256"
-              )
-            ) &
-            pids+=("$!")
-          done
-          status=0
-          for pid in "${pids[@]}"; do
-            wait "${pid}" || status=$?
-          done
-          exit "${status}"
-      - "name": "Verify native x86_64 architecture"
-        "run": |
-          machine=$(uname -m)
-          test "${machine}" = "x86_64"
-      - "name": "Install the Linux sandbox"
-        "run": "bash .github/scripts/install-sandbox.sh"
-      - "env":
-          "VERSION": "${{ needs.plan.outputs.version }}"
-        "name": "Smoke x86_64-unknown-linux-gnu inline"
-        "run": "bash .github/scripts/smoke-archive.sh x86_64-unknown-linux-gnu \"${VERSION}\" \"${PWD}/dist\""
-      - "name": "Upload aarch64-apple-darwin archive"
-        "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7.0.1
-        "with":
-          "name": "artifacts-build-local-aarch64-apple-darwin"
-          "path": |
-            dist/tenet-aarch64-apple-darwin.tar.xz
-            dist/tenet-aarch64-apple-darwin.tar.xz.sha256
-      - "name": "Upload x86_64-apple-darwin archive"
-        "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7.0.1
-        "with":
-          "name": "artifacts-build-local-x86_64-apple-darwin"
-          "path": |
-            dist/tenet-x86_64-apple-darwin.tar.xz
-            dist/tenet-x86_64-apple-darwin.tar.xz.sha256
-      - "name": "Upload aarch64-unknown-linux-gnu archive"
-        "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7.0.1
-        "with":
-          "name": "artifacts-build-local-aarch64-unknown-linux-gnu"
-          "path": |
-            dist/tenet-aarch64-unknown-linux-gnu.tar.xz
-            dist/tenet-aarch64-unknown-linux-gnu.tar.xz.sha256
-      - "name": "Upload x86_64-unknown-linux-gnu archive"
-        "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7.0.1
-        "with":
-          "name": "artifacts-build-local-x86_64-unknown-linux-gnu"
-          "path": |
-            dist/tenet-x86_64-unknown-linux-gnu.tar.xz
-            dist/tenet-x86_64-unknown-linux-gnu.tar.xz.sha256
-    "timeout-minutes": 10
-  "check":
-    "if": "needs.plan.outputs.should_run == 'true'"
-    "needs": "plan"
-    "permissions":
-      "contents": "read"
-    "uses": "./.github/workflows/check.yml"
-    "with":
-      "release_checks": true
-  "plan":
-    "name": "Plan"
+    "if": "github.event_name == 'workflow_dispatch' || (startsWith(github.event.head_commit.message, 'v') && !contains(github.event.head_commit.message, ' '))"
+    "name": "Build ${{ matrix.target }}"
     "outputs":
-      "publishing": "${{ steps.plan.outputs.publishing }}"
-      "should_run": "${{ steps.plan.outputs.should_run }}"
-      "tag": "${{ steps.plan.outputs.tag }}"
-      "tagged": "${{ steps.plan.outputs.tagged }}"
-      "version": "${{ steps.plan.outputs.version }}"
+      "should_build": "${{ steps.validate.outputs.should_build }}"
     "permissions":
       "contents": "read"
-    "runs-on": "ubuntu-24.04"
+    "runs-on": "${{ matrix.runner }}"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
@@ -126,80 +22,180 @@
           "GH_REPO": "${{ github.repository }}"
           "GH_TOKEN": "${{ github.token }}"
           "INPUT_TAG": "${{ inputs.tag }}"
-        "id": "plan"
-        "name": "Resolve release version and mode"
+        "id": "validate"
+        "name": "Validate version commit"
         "run": |
           set -euo pipefail
           version=$(jq -r '.version // empty' package.json)
           test -n "${version}"
           expected_tag="v${version}"
 
-          should_run=false
+          should_build=false
           publishing=false
-          tag=""
-          tagged=false
-
           if [[ "${EVENT_NAME}" = "workflow_dispatch" ]]; then
-            should_run=true
+            should_build=true
             if [[ -n "${INPUT_TAG}" && "${INPUT_TAG}" != "dry-run" ]]; then
               if [[ "${INPUT_TAG}" != "${expected_tag}" ]]; then
                 echo "::error::Tag ${INPUT_TAG} does not match package.json version ${version}."
                 exit 1
               fi
               publishing=true
-              tag="${expected_tag}"
             fi
           else
             subject=$(git log -1 --format=%B)
             if [[ "${subject}" = "${expected_tag}" ]]; then
-              should_run=true
+              should_build=true
               publishing=true
-              tag="${expected_tag}"
             else
-              echo "Not a version commit; nothing to release."
+              echo "Commit subject does not match ${expected_tag}; nothing to release."
             fi
           fi
 
           if [[ "${publishing}" = true ]]; then
-            existing=$(git ls-remote --tags origin "refs/tags/${tag}" | cut -f1)
+            existing=$(git ls-remote --tags origin "refs/tags/${expected_tag}" | cut -f1)
             if [[ -n "${existing}" && "${existing}" != "${GITHUB_SHA}" ]]; then
-              echo "::error::${tag} already points to a different commit. Use a new version."
+              echo "::error::${expected_tag} already points to a different commit. Use a new version."
               exit 1
             fi
-            published=$(gh release view "${tag}" --json isDraft --jq '.isDraft' 2>/dev/null || true)
+            published=$(gh release view "${expected_tag}" --json isDraft --jq '.isDraft' 2>/dev/null || true)
             if [[ "${published}" = false ]]; then
-              echo "${tag} is already published."
-              should_run=false
-              publishing=false
-              tag=""
-            elif [[ -n "${existing}" ]]; then
-              tagged=true
+              echo "${expected_tag} is already published."
+              should_build=false
             fi
           fi
 
           {
-            printf 'should_run=%s\n' "${should_run}"
-            printf 'publishing=%s\n' "${publishing}"
-            printf 'tag=%s\n' "${tag}"
-            printf 'tagged=%s\n' "${tagged}"
+            printf 'should_build=%s\n' "${should_build}"
             printf 'version=%s\n' "${version}"
           } >> "${GITHUB_OUTPUT}"
-    "timeout-minutes": 5
+      - "if": "steps.validate.outputs.should_build == 'true'"
+        "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
+        "with":
+          "bun-version": "1.4.5"
+          "no-cache": true
+      - "if": "steps.validate.outputs.should_build == 'true'"
+        "run": "bun install --frozen-lockfile --ignore-scripts"
+      - "env":
+          "BUN_TARGET": "${{ matrix.bun_target }}"
+          "TARGET": "${{ matrix.target }}"
+          "XZ_OPT": "-T0 -1"
+        "if": "steps.validate.outputs.should_build == 'true'"
+        "name": "Compile and archive binary"
+        "run": |
+          set -euo pipefail
+          stage="dist/tenet-${TARGET}"
+          archive="dist/tenet-${TARGET}.tar.xz"
+          mkdir -p "${stage}"
+          bun run build:packs
+          bun build --compile --minify --bytecode --format=esm \
+            --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
+            --target="${BUN_TARGET}" src/tenet.mts --outfile "${stage}/tenet"
+          chmod 0755 "${stage}/tenet"
+          tar -cJf "${archive}" -C dist "tenet-${TARGET}"
+          (
+            cd dist
+            shasum -a 256 "tenet-${TARGET}.tar.xz" > "tenet-${TARGET}.tar.xz.sha256"
+          )
+      - "if": "steps.validate.outputs.should_build == 'true' && matrix.target == 'x86_64-unknown-linux-gnu'"
+        "name": "Verify native x86_64 architecture"
+        "run": |
+          machine=$(uname -m)
+          test "${machine}" = "x86_64"
+      - "if": "steps.validate.outputs.should_build == 'true' && matrix.target == 'x86_64-unknown-linux-gnu'"
+        "name": "Install the Linux sandbox"
+        "run": "bash .github/scripts/install-sandbox.sh"
+      - "env":
+          "VERSION": "${{ steps.validate.outputs.version }}"
+        "if": "steps.validate.outputs.should_build == 'true' && matrix.target == 'x86_64-unknown-linux-gnu'"
+        "name": "Smoke x86_64-unknown-linux-gnu inline"
+        "run": "bash .github/scripts/smoke-archive.sh x86_64-unknown-linux-gnu \"${VERSION}\" \"${PWD}/dist\""
+      - "if": "steps.validate.outputs.should_build == 'true'"
+        "name": "Upload release archive"
+        "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7.0.1
+        "with":
+          "name": "artifacts-build-local-${{ matrix.target }}"
+          "path": |
+            dist/tenet-${{ matrix.target }}.tar.xz
+            dist/tenet-${{ matrix.target }}.tar.xz.sha256
+    "strategy":
+      "fail-fast": false
+      "matrix":
+        "include":
+          - "bun_target": "bun-darwin-arm64"
+            "runner": "namespace-profile-tenet-public-linux"
+            "target": "aarch64-apple-darwin"
+          - "bun_target": "bun-darwin-x64"
+            "runner": "namespace-profile-tenet-public-linux"
+            "target": "x86_64-apple-darwin"
+          - "bun_target": "bun-linux-arm64"
+            "runner": "namespace-profile-tenet-public-linux"
+            "target": "aarch64-unknown-linux-gnu"
+          # Runs inline bubblewrap smoke, which requires a full Linux VM rather than a containerized runner.
+          - "bun_target": "bun-linux-x64"
+            "runner": "ubuntu-24.04"
+            "target": "x86_64-unknown-linux-gnu"
+    "timeout-minutes": 10
+  "check":
+    "if": "github.event_name == 'workflow_dispatch' || (startsWith(github.event.head_commit.message, 'v') && !contains(github.event.head_commit.message, ' '))"
+    "permissions":
+      "contents": "read"
+    "uses": "./.github/workflows/check.yml"
+    "with":
+      "release_checks": true
   "publish":
-    "if": "needs.plan.outputs.publishing == 'true'"
+    "if": "needs.build.outputs.should_build == 'true' && (github.event_name == 'push' || (inputs.tag != '' && inputs.tag != 'dry-run'))"
     "name": "Publish"
     "needs":
       - "build"
       - "check"
-      - "plan"
       - "smoke"
     "permissions":
       "contents": "write" # Create the version tag and GitHub Release and upload verified archives.
-    "runs-on": "ubuntu-24.04"
+    "runs-on": "namespace-profile-tenet-public-linux"
     "steps":
       - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
         "with":
           "persist-credentials": false
+      - "env":
+          "EVENT_NAME": "${{ github.event_name }}"
+          "GH_REPO": "${{ github.repository }}"
+          "GH_TOKEN": "${{ github.token }}"
+          "INPUT_TAG": "${{ inputs.tag }}"
+        "id": "meta"
+        "name": "Verify release version and tag state"
+        "run": |
+          set -euo pipefail
+          version=$(jq -r '.version // empty' package.json)
+          test -n "${version}"
+          tag="v${version}"
+
+          if [[ "${EVENT_NAME}" = "workflow_dispatch" ]]; then
+            test "${INPUT_TAG}" = "${tag}"
+          else
+            subject=$(git log -1 --format=%B)
+            test "${subject}" = "${tag}"
+          fi
+
+          existing=$(git ls-remote --tags origin "refs/tags/${tag}" | cut -f1)
+          if [[ -n "${existing}" && "${existing}" != "${GITHUB_SHA}" ]]; then
+            echo "::error::${tag} already points to a different commit. Use a new version."
+            exit 1
+          fi
+          published=$(gh release view "${tag}" --json isDraft --jq '.isDraft' 2>/dev/null || true)
+          if [[ "${published}" = false ]]; then
+            echo "::error::${tag} is already published."
+            exit 1
+          fi
+
+          tagged=false
+          if [[ -n "${existing}" ]]; then
+            tagged=true
+          fi
+          {
+            printf 'tag=%s\n' "${tag}"
+            printf 'tagged=%s\n' "${tagged}"
+            printf 'version=%s\n' "${version}"
+          } >> "${GITHUB_OUTPUT}"
       - "name": "Download release archives"
         "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c" # v8.0.1
         "with":
@@ -207,8 +203,8 @@
           "path": "artifacts"
           "pattern": "artifacts-build-local-*"
       - "env":
-          "TAG": "${{ needs.plan.outputs.tag }}"
-          "VERSION": "${{ needs.plan.outputs.version }}"
+          "TAG": "${{ steps.meta.outputs.tag }}"
+          "VERSION": "${{ steps.meta.outputs.version }}"
         "name": "Generate release installer"
         "run": |
           set -euo pipefail
@@ -314,8 +310,8 @@
           "GH_REPO": "${{ github.repository }}"
           "GH_TOKEN": "${{ github.token }}"
           "RELEASE_COMMIT": "${{ github.sha }}"
-          "TAG": "${{ needs.plan.outputs.tag }}"
-          "TAGGED": "${{ needs.plan.outputs.tagged }}"
+          "TAG": "${{ steps.meta.outputs.tag }}"
+          "TAGGED": "${{ steps.meta.outputs.tagged }}"
         "name": "Tag commit and create GitHub Release"
         "run": |
           set -euo pipefail
@@ -334,16 +330,12 @@
           gh release create "${TAG}" --target "${RELEASE_COMMIT}" --title "${TAG}" --notes-file "${notes_file}" artifacts/*
     "timeout-minutes": 10
   "smoke":
-    "if": "needs.plan.outputs.should_run == 'true'"
+    "if": "needs.build.outputs.should_build == 'true'"
     "name": "Smoke"
-    "needs":
-      - "build"
-      - "plan"
+    "needs": "build"
     "permissions":
       "contents": "read"
     "uses": "./.github/workflows/release-smoke.yml"
-    "with":
-      "version": "${{ needs.plan.outputs.version }}"
 "name": "Release"
 "on":
   "push":

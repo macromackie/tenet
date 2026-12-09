@@ -22,6 +22,26 @@ mkdir -p "${work}/unpacked"
 tar -xJf "${archive}" -C "${work}/unpacked"
 binary="${work}/unpacked/tenet-${target}/tenet"
 
+binary_info=$(file "${binary}")
+case "${target}" in
+  aarch64-apple-darwin)
+    [[ "${binary_info}" == *"Mach-O 64-bit executable arm64"* ]]
+    ;;
+  x86_64-apple-darwin)
+    [[ "${binary_info}" == *"Mach-O 64-bit executable x86_64"* ]]
+    ;;
+  aarch64-unknown-linux-gnu)
+    [[ "${binary_info}" == *"ELF 64-bit"* && "${binary_info}" == *"ARM aarch64"* ]]
+    ;;
+  x86_64-unknown-linux-gnu)
+    [[ "${binary_info}" == *"ELF 64-bit"* && "${binary_info}" == *"x86-64"* ]]
+    ;;
+  *)
+    printf 'unsupported smoke target: %s\n' "${target}" >&2
+    exit 1
+    ;;
+esac
+
 reported=$("${binary}" --version)
 test "${reported}" = "tenet ${version}"
 "${binary}" --help

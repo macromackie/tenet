@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.56.0
+
+- Moved non-`bwrap` public CI, cross-compile, macOS smoke, and publish jobs onto prebaked Namespace runners (`namespace-profile-tenet-public-linux` 8x16 with `bun 1.4.5` and all four Bun cross-compile stubs preinstalled, plus `namespace-profile-public-macos` 6x14 Apple Silicon), while keeping Linux `bubblewrap` sandbox tests on full Linux VMs (`ubuntu-24.04` / `ubuntu-24.04-arm`).
+- Eliminated the `Plan` workflow hop and Intel macOS runner queue by starting `check` and all four parallel target builds immediately on version commits, smoke-testing `x86_64-unknown-linux-gnu` inline, and smoke-testing both `aarch64-apple-darwin` (native) and `x86_64-apple-darwin` (under Rosetta 2 with explicit Mach-O architecture checks) in parallel on Apple Silicon.
+- Added a direct SHA-256-verified Ubuntu 24.04 `bubblewrap` `.deb` fallback in `.github/scripts/install-sandbox.sh` when `bwrap` is not already preinstalled.
+
 ## v0.55.0
 
 - Updated default models to `anthropic/claude-haiku-5.5` (keeper) and `openai/gpt-6.1-terra` (examiner), and fixed stdout pipe truncation on JSON reports larger than 64 KB by awaiting full stream drain before process exit.
