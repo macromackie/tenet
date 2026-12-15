@@ -2,10 +2,11 @@ import { Schema } from "effect";
 import { Mode, Scope } from "../contracts/index.ts";
 import { Digest } from "../kernel/index.ts";
 import { Token } from "./decode.ts";
-import { Coverage } from "./report.ts";
+import { Coverage, Provenance } from "./report.ts";
 import type { Sealed } from "./seal.ts";
 
 export const RunSummary = Schema.Struct({
+  ...Provenance.fields,
   run: Token,
   seal: Digest,
   snapshot: Digest,
@@ -36,7 +37,9 @@ export function verdict({ manifest, report }: Sealed): RunSummary["exit"] {
 export function summarize(sealed: Sealed): RunSummary {
   const { report, manifest } = sealed;
   const { run, snapshot, mode, scope, complete, coverage } = report;
+  const inputs = Schema.decodeUnknownSync(Provenance)(report);
   return {
+    ...inputs,
     run,
     seal: manifest.digest,
     snapshot,

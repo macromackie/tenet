@@ -6,7 +6,7 @@ import { join } from "node:path";
 import * as C from "../src/contracts/index.ts";
 import { seal } from "../src/evidence/index.ts";
 import { execute, SandboxLive } from "../src/mechanical/index.ts";
-import { analyzers, standards, planSync } from "../src/packs/index.ts";
+import { analyzers, standards, planSync, syncNotes } from "../src/packs/index.ts";
 import { captureSeed } from "../src/snapshot/index.ts";
 
 const file = "universal@1#file-ceiling";
@@ -48,12 +48,13 @@ function body(lines: number, name = "work") {
 function open(headOnly = false) {
   return C.openProject({ root, base: null, cache: null, headOnly, overlay: [] }, standards);
 }
-const adopt = Effect.fnUntraced(function* (source = body(120)) {
+const adopt = Effect.fnUntraced(function* (source = body(120), prefix = "") {
   git("init", "-q");
-  mkdirSync(join(root, ".contracts/engineering"), { recursive: true });
+  mkdirSync(join(root, prefix, ".contracts/engineering"), { recursive: true });
   write("tenet.toml", toml);
-  write(path, contract);
-  write("a.ts", source);
+  write(prefix + path, contract);
+  write(prefix + "a.ts", source);
+  if (prefix) write("a.ts", source);
   const seed = commit();
   const prior = yield* open();
   const from = yield* C.effectiveRequirement(prior.head.policy, authority);
@@ -70,6 +71,7 @@ const adopt = Effect.fnUntraced(function* (source = body(120)) {
     "    - " + fn,
     "  reason: Reduce existing debt.",
   ].join("\n");
+  mkdirSync(join(root, ".contracts"), { recursive: true });
   write(decisions, record);
   return { seed, from, record };
 });
@@ -125,11 +127,16 @@ test("the smaller historical measurement binds, with strict limits for new subje
 scenario(
   "adoption preserves strict comparison proofs and shrinkage survives loss of private state",
   function* () {
-    const { seed } = yield* adopt();
+    const { seed, from } = yield* adopt();
     const project = yield* open();
     const plan = yield* planSync(project.head);
-    expect(plan.adoption).toMatchObject({
-      proposed_seed: seed,
+    expect(syncNotes(plan).join("\n")).toContain(seed);
+    expect(plan.adoption).toBeUndefined();
+    expect(plan.active_ratchet).toMatchObject({
+      authority,
+      from,
+      covered: 1,
+      seed,
       count: 1,
       excess_lines: 70,
       owner: "team",
@@ -247,31 +254,30 @@ scenario("the base owner controls adoption, seed, rule set and explicit coverage
   ).toBe(true);
 });
 
-scenario(
-  "file debt shrinks independently and removing adoption restores the strict destination",
-  function* () {
-    const lines = (n: number) => "// work\n".repeat(n);
-    yield* adopt(lines(350));
-    const adoption = yield* review(yield* open());
-    const item = adoption.manifest.inventory.items.find(
-      (o) => o.clause === file && o.cell === "head/head",
-    );
-    expect(item?.ratchet).toMatchObject({
-      outcome: "debt",
-      evidence: { nominal: 300, seed: 350, base: 350, allowed: 350 },
-    });
-    expect(adoption.report.findings).toHaveLength(0);
-    write("a.ts", lines(315));
-    commit();
-    write("a.ts", lines(316));
-    const regression = yield* review(yield* open());
-    expect(regression.report.findings).toContainEqual(expect.objectContaining({ clause: file }));
-    write("a.ts", lines(315));
-    rmSync(join(root, decisions));
-    const strict = yield* review(yield* open());
-    expect(strict.report.findings).toContainEqual(expect.objectContaining({ clause: file }));
-  },
-);
+scenario("workspace debt shrinks independently and never covers siblings", function* () {
+  const lines = (n: number) => "// work\n".repeat(n);
+  yield* adopt(lines(350), "pkg/");
+  const adoption = yield* review(yield* open());
+  const item = adoption.manifest.inventory.items.find(
+    (o) => o.clause === file && o.cell === "head/head" && o.target === "pkg/a.ts",
+  );
+  expect(item?.ratchet).toMatchObject({
+    outcome: "debt",
+    evidence: { nominal: 300, seed: 350, base: 350, allowed: 350 },
+  });
+  expect(adoption.report.findings).toMatchObject([{ path: "a.ts", clause: file }]);
+  write("pkg/a.ts", lines(315));
+  commit();
+  write("pkg/a.ts", lines(316));
+  const regression = yield* review(yield* open());
+  expect(regression.report.findings.filter((f) => f.clause === file)).toHaveLength(2);
+  write("pkg/a.ts", lines(315));
+  rmSync(join(root, decisions));
+  const strict = yield* review(yield* open());
+  expect(strict.report.findings).toContainEqual(
+    expect.objectContaining({ path: "pkg/a.ts", clause: file }),
+  );
+});
 
 scenario(
   "nominated examples use the adopted requirements for their own prerequisites",

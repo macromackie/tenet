@@ -1,18 +1,18 @@
 import { Effect, Schema } from "effect";
 import { posix } from "node:path";
 import { PackValidationError, packError, validate } from "./errors.ts";
-import { executionTargets, Tool } from "../contracts/index.ts";
+import { executionTargets, explicitRoles, Tool } from "../contracts/index.ts";
 import type * as C from "../contracts/index.ts";
 import { type Adapter, Diagnostics } from "./diagnostics.ts";
 import { under } from "./inspection.ts";
 import { oxlint } from "./typescript/oxlint.ts";
-import { oxfmt, formattable } from "./typescript/oxfmt.ts";
+import { oxfmt, formattable, emptySelection } from "./typescript/oxfmt.ts";
 import { projectFiles, tsc } from "./typescript/tsc.ts";
 import { ruff } from "./python/ruff.ts";
 import { ty } from "./python/ty.ts";
 import { clippy } from "./rust/clippy.ts";
 import { rustfmt } from "./rust/rustfmt.ts";
-import { cargo, cargoProject } from "./rust/cargo.ts";
+import { cargo, cargoProject, cargoFiles } from "./rust/cargo.ts";
 
 const adapters: Record<C.Tool, Adapter> = { oxlint, oxfmt, tsc, ruff, ty, clippy, rustfmt, cargo };
 
@@ -40,18 +40,26 @@ function inputsFor(tool: C.Tool, files: readonly string[], cwd: string) {
   });
 }
 
-function formatterPaths(
+const formatterPaths = Effect.fnUntraced(function* (
+  ctx: C.Analysis,
   files: readonly string[],
   roots: ReadonlyMap<string, unknown>,
   cwd: string,
 ) {
-  return files.filter((path) => {
+  const candidates = files.filter((path) => {
     if (!formattable.test(path)) return false;
     let dir = posix.dirname(path);
     while (dir !== "." && !roots.has(dir)) dir = posix.dirname(dir);
     return dir === cwd;
   });
-}
+  const explicit = explicitRoles(ctx.policy.config?.roles);
+  const authored: string[] = [];
+  for (const path of candidates) {
+    const role = explicit(path)[0] ?? (yield* ctx.read.get(ctx.graph.role, path)).value.role;
+    if (role !== "generated") authored.push(path);
+  }
+  return authored;
+});
 
 // Repository-wide Node targets share the same read-only projection and its full manifest.
 const planFiles = Effect.fnUntraced(function* (
@@ -78,14 +86,19 @@ export const plan = Effect.fn("tenet.packs.plan")(function* (ctx: C.Analysis, it
   const target = targets.get(cwd);
   if (!target)
     return yield* new PackValidationError({ message: "No " + tool + " sources for " + cwd });
-  const inputs = tool === "oxfmt" ? formatterPaths(files, targets, cwd) : target.paths;
+  const inputs = tool === "oxfmt" ? yield* formatterPaths(ctx, files, targets, cwd) : target.paths;
   const paths = inputs.map((path) => "./" + posix.relative(cwd, path));
   if (tool === "cargo" || tool === "clippy" || tool === "rustfmt") {
     const project = yield* cargoProject(ctx, cwd);
+    const sources = yield* cargoFiles(ctx, files);
     const argv = adapters[tool].argv(paths, target.config);
     if (tool === "rustfmt")
-      return { cwd, files, argv: [...argv, "--edition", project.edition] } satisfies C.Invocation;
-    return { cwd: project.root, files, argv };
+      return {
+        cwd,
+        files: sources,
+        argv: [...argv, "--edition", project.edition],
+      } satisfies C.Invocation;
+    return { cwd: project.root, files: sources, argv };
   }
   return {
     cwd,
@@ -133,6 +146,7 @@ function packageGap(report: Diagnostics, code: number, failures: C.Defect[]) {
 
 function parse(tool: C.Tool, out: C.Output) {
   const report = new Diagnostics(tool);
+  if (tool === "oxfmt" && emptySelection(out)) return report;
   adapters[tool].parse(out, report);
   if (out.code !== 0 && !report.failures.length)
     report.gap ??= tool + " exited " + out.code + " without diagnostics";

@@ -73,7 +73,7 @@ const isolated = Effect.fnUntraced(function* (cmd: S.Command) {
     .pipe(Effect.catchTag("SandboxUnavailableError", unavailable));
   if (!prepared) return null;
   expect(Schema.is(S.Identity)(prepared.identity)).toBe(true);
-  return yield* prepared.run();
+  return yield* prepared.run().pipe(Effect.catchTag("SandboxUnavailableError", unavailable));
 });
 
 function expectProbe(spans: Map<string, Tracer.Span>, ready: boolean) {
@@ -117,10 +117,8 @@ check("isolation denies host writes or fails closed and records the probe", func
 check("an unreadable or non-executable tool cannot pass the isolation probe", function* () {
   const tool = join(root, "source");
   const spans = new Map<string, Tracer.Span>();
-  const error = yield* S.prepare(head, { ...command(""), argv: [tool] }).pipe(
-    Effect.withTracer(recorder(spans)),
-    Effect.flip,
-  );
+  const ready = yield* S.prepare(head, { ...command(""), argv: [tool] });
+  const error = yield* ready.run().pipe(Effect.withTracer(recorder(spans)), Effect.flip);
   expect(error).toBeInstanceOf(S.LaunchFailedError);
   expectProbe(spans, false);
   expect(spans.has("tenet.sandbox.execute")).toBe(false);

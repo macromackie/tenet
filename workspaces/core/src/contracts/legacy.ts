@@ -76,7 +76,7 @@ export function migrationSummary({
   locks,
   issues,
 }: LegacyInventory): Migration | undefined {
-  if (!contracts.length && !issues.length && !locks.length) return;
+  if (!contracts.length && !issues.length) return;
   return {
     count: contracts.length,
     locks,

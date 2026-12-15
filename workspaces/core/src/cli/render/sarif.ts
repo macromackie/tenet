@@ -53,7 +53,20 @@ function notifications(input: RenderInput) {
 function accounting({ report }: RenderInput) {
   if (report.schema === "tenet.check/1") return {};
   const { comparison, advisories, causes, exclusions, timing } = report;
-  return { comparison, advisories, causes, exclusions, timing };
+  const { completeness_reason, native, overlay, overlay_file, base, clauses } = report;
+  return {
+    comparison,
+    advisories,
+    causes,
+    exclusions,
+    timing,
+    completeness_reason,
+    native,
+    overlay,
+    overlay_file,
+    base,
+    clauses,
+  };
 }
 export function sarif(sealed: RenderInput): string {
   const { manifest } = sealed;

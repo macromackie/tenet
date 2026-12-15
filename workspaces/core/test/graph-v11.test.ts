@@ -274,3 +274,26 @@ check(
     ]);
   },
 );
+
+check("standard lockfiles are generated metadata even for binary Bun locks", function* () {
+  const locks = {
+    "bun.lock": "{}",
+    "ws/bun.lockb": "\0",
+    "pnpm-lock.yaml": "",
+    "package-lock.json": "{}",
+    "yarn.lock": "",
+    "crates/Cargo.lock": "",
+    "uv.lock": "",
+    "mise.lock": "",
+  };
+  const { graph, read } = yield* project({ ...locks, "notes.lock": "notes" });
+  for (const path of Object.keys(locks)) {
+    expect((yield* read.get(graph.role, path)).value).toEqual({
+      role: "generated",
+      source: "generated",
+      reason: "Package manager lockfile",
+    });
+    expect(yield* read.get(graph.facts, path)).toEqual({ value: null, gaps: [] });
+  }
+  expect((yield* read.get(graph.facts, "notes.lock")).gaps.join()).toContain("unsupported");
+});

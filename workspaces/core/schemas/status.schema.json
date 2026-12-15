@@ -33,32 +33,7 @@
               "type": "null"
             },
             {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["run", "snapshot", "complete", "requested", "unverified", "violated"],
-              "properties": {
-                "run": {
-                  "$ref": "#/$defs/text"
-                },
-                "snapshot": {
-                  "$ref": "#/$defs/text"
-                },
-                "complete": {
-                  "type": "boolean"
-                },
-                "requested": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "unverified": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "violated": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              }
+              "$ref": "#/$defs/run"
             }
           ]
         },
@@ -334,6 +309,60 @@
               }
             }
           }
+        },
+        "last_overlay_run": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "run",
+            "snapshot",
+            "complete",
+            "requested",
+            "unverified",
+            "violated",
+            "overlay",
+            "next_action"
+          ],
+          "properties": {
+            "run": {
+              "$ref": "#/$defs/text"
+            },
+            "snapshot": {
+              "$ref": "#/$defs/text"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "requested": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unverified": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "violated": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "base": {
+              "$ref": "#/$defs/text"
+            },
+            "clauses": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "overlay": {
+              "const": true
+            },
+            "next_action": {
+              "$ref": "#/$defs/text"
+            }
+          }
         }
       }
     },
@@ -452,6 +481,45 @@
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/text"
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "snapshot", "complete", "requested", "unverified", "violated"],
+      "properties": {
+        "run": {
+          "$ref": "#/$defs/text"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/text"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "requested": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unverified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "violated": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "base": {
+          "$ref": "#/$defs/text"
+        },
+        "clauses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
       }
     }
   }

@@ -2,7 +2,7 @@ import { roadmapLines, type RenderInput } from "./preview.ts";
 import type { AskResult } from "../../review/index.ts";
 import type { Finding } from "../../evidence/index.ts";
 import type { Placement, Summary, Status } from "../../guide/index.ts";
-import type { SyncPlan } from "../../packs/index.ts";
+import { syncNotes, type SyncPlan } from "../../packs/index.ts";
 
 function diagnostic(f: Finding) {
   const lines = [`${f.path}:${f.line}:${f.column}: ${f.severity} [${f.clause}] ${f.message}`];
@@ -70,20 +70,24 @@ function details(report: RenderInput["report"], lines: string[]) {
   }
 }
 
+function incomplete({ report, manifest }: RenderInput, lines: string[]) {
+  const reason = manifest.end === "finished" ? "" : ` (${manifest.end})`;
+  lines.push(`Warning: incomplete verification${reason}.`);
+  if (report.schema === "tenet.check/2" && report.completeness_reason)
+    lines.push(report.completeness_reason + ".");
+  for (const row of report.obligations) {
+    if (row.outcome === "excluded" || !row.reason) continue;
+    const label = row.outcome === "violated" ? "remaining gap" : "unverified";
+    lines.push(`  ${row.subject} [${row.clause}] ${label}: ${row.reason}`);
+  }
+}
+
 export function text(sealed: RenderInput): string {
   const { report, manifest } = sealed;
   if (report.mode === "reshape") return preview(sealed);
-  const { run, coverage: c, obligations, findings, complete } = report;
+  const { run, coverage: c, findings, complete } = report;
   const lines = findings.map(diagnostic);
-  if (!complete) {
-    const reason = manifest.end === "finished" ? "" : ` (${manifest.end})`;
-    lines.push(`Warning: incomplete verification${reason}.`);
-    for (const row of obligations) {
-      if (row.outcome === "excluded" || !row.reason) continue;
-      const label = row.outcome === "violated" ? "remaining gap" : "unverified";
-      lines.push(`  ${row.subject} [${row.clause}] ${label}: ${row.reason}`);
-    }
-  }
+  if (!complete) incomplete(sealed, lines);
   details(report, lines);
   if (manifest.inventory.emptyReason) lines.push(manifest.inventory.emptyReason);
   lines.push(
@@ -113,26 +117,39 @@ function migrationLines(legacy: SyncPlan["legacy"]) {
   ];
 }
 
-function summary({ packs, contracts, last_run: last, next_action, legacy, health }: Summary) {
+function healthLines(health: Summary["health"], lines: string[]) {
+  if (!health) return;
+  for (const name of health.empty_scopes) lines.push("Empty scope: " + name);
+  for (const { language, status, standalone } of health.languages) {
+    if (status === "unsupported") lines.push("Unsupported language: " + language);
+    if (standalone.length) lines.push(language + " standalone files: " + standalone.length);
+  }
+  if (health.legacy_config) lines.push("Legacy configuration: " + health.legacy_config.join(", "));
+}
+
+type Repository = Summary & { last_overlay_run?: { run: string; next_action: string } };
+function summary({
+  packs,
+  contracts,
+  last_run: last,
+  last_overlay_run,
+  next_action,
+  legacy,
+  health,
+}: Repository) {
   const lines = [
     `Repository  ·  ${contracts} active contracts`,
     "Packs: " + (packs.join(", ") || "none"),
   ];
-  if (health) {
-    for (const name of health.empty_scopes) lines.push("Empty scope: " + name);
-    for (const { language, status, standalone } of health.languages) {
-      if (status === "unsupported") lines.push("Unsupported language: " + language);
-      if (standalone.length) lines.push(language + " standalone files: " + standalone.length);
-    }
-    if (health.legacy_config)
-      lines.push("Legacy configuration: " + health.legacy_config.join(", "));
-  }
+  healthLines(health, lines);
   if (last) {
     const state = last.complete ? "complete" : "incomplete";
     lines.push(
       `Last run ${last.run} (${state})  ${last.requested} requested, ${last.violated} violated, ${last.unverified} unverified`,
     );
   }
+  if (last_overlay_run && last)
+    lines.push("Last overlay run " + last_overlay_run.run + ". " + last_overlay_run.next_action);
   return [...lines, ...migrationLines(legacy), next_action];
 }
 
@@ -180,6 +197,7 @@ function describe(result: Status | SyncPlan) {
     return [
       "Packs: " + result.selected.map((s) => s.id).join(", "),
       ...migrationLines(result.legacy),
+      ...syncNotes(result),
       ...adoptionLines(result.adoption),
       ...(result.legacy
         ? ["Review migration proposals with --json. Local contracts stay unchanged."]

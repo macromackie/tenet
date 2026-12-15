@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { Context, Effect, Layer, Scope } from "effect";
+import { Context, Effect, Fiber, Layer, Scope } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { stageCargo } from "./cargo.ts";
 import { isolated, privateBin } from "./env.ts";
@@ -34,6 +34,7 @@ export { Command, Identity, Limits, Result, ToolIssue } from "./model.ts";
 
 export type Prepared = {
   readonly identity: Identity;
+  readonly details?: { workspace_root: string; executable: string; linker?: string };
   run(): Effect.Effect<Result, SandboxError>;
 };
 
@@ -57,8 +58,9 @@ const stage = Effect.fn("tenet.sandbox.materialize")(function* (
   return tree;
 }, observe("materialize"));
 
-function mounted(tool: Tool, tree: string): Tool {
+function mounted({ tool, images }: Toolchain, tree: string): Tool {
   const directories = [...tool.directories, tree];
+  for (const { image } of images) if (image.shared) directories.push(image.shared);
   if (!tool.local) return { ...tool, directories };
   const entry = join(tree, tool.local);
   const argv: [string, ...string[]] = [...tool.argv];
@@ -70,7 +72,7 @@ const workspace = Effect.fnUntraced(function* (cmd: Command, chain: Toolchain, t
   const root = yield* temporary();
   const scratch = join(root, "scratch");
   yield* io(() => mkdir(scratch));
-  const tool = mounted(chain.tool, tree);
+  const tool = mounted(chain, tree);
   yield* privateBin(root, tool);
   const cwd = join(tree, cmd.cwd);
   yield* io(() => mkdir(cwd, { recursive: true }));
@@ -78,19 +80,15 @@ const workspace = Effect.fnUntraced(function* (cmd: Command, chain: Toolchain, t
 });
 
 const execute = Effect.fn("tenet.sandbox.execute")(
-  function* (
-    cmd: Command,
-    chain: Toolchain,
-    tree: Effect.Effect<string, SandboxError, Scope.Scope>,
-  ) {
-    yield* chain.validate;
-    const { dirs, tool } = yield* workspace(cmd, chain, yield* tree);
+  function* (cmd: Command, chain: Toolchain, tree: string) {
+    yield* chain.validate();
+    const { dirs, tool } = yield* workspace(cmd, chain, tree);
     yield* stageCargo(join(dirs.scratch, "cargo"), chain.cargo);
     const argv = [...tool.argv, ...cmd.argv.slice(1)];
     const command = yield* isolated(dirs, tool, argv, cmd.limits.scratch);
     const watch = yield* monitor(dirs.root, cmd.limits);
     const result = yield* runProcess(command, cmd.limits, watch);
-    yield* chain.validate;
+    yield* chain.validate();
     return result;
   },
   withViewScope,
@@ -105,17 +103,27 @@ const acquire = Effect.fn("tenet.sandbox.prepare")(function* (
 ): Effect.fn.Return<Prepared, SandboxError> {
   const cmd = yield* dependencies(view, yield* validateScope(view, raw));
   const chain = yield* toolchain(view, cmd, cache, scope);
-  const key = hash([cmd.files, chain.images.map(({ image }) => image.mount)]);
-  const build = stage(view, cmd, chain);
-  const tree = scope ? cache.trees(key, Scope.provide(build, scope)) : build;
-  const check = Effect.gen(function* () {
-    const { dirs, tool } = yield* workspace(cmd, chain, yield* tree);
-    yield* probe(dirs, tool, cmd);
-  });
-  yield* cache.probes(chain.identity, withViewScope(check));
-  yield* chain.validate;
   const identity = yield* invocation(chain.identity, cmd);
-  return { identity, run: () => execute(cmd, chain, tree) };
+  // A caller can edit a package and immediately repeat a request before
+  // the filesystem delivers the corresponding watch event.
+  yield* chain.validate(cache.prepared.has(identity));
+  cache.prepared.add(identity);
+  let ran = false;
+  const run = Effect.fnUntraced(function* () {
+    const checkInputs = chain.validate(ran);
+    ran = true;
+    yield* checkInputs;
+    const build = stage(view, cmd, chain);
+    const key = hash([cmd.files, chain.images.map(({ image }) => image.mount)]);
+    const tree = scope ? yield* cache.trees(key, Scope.provide(build, scope)) : yield* build;
+    const check = Effect.gen(function* () {
+      const { dirs, tool } = yield* workspace(cmd, chain, tree);
+      yield* probe(dirs, tool, cmd);
+    });
+    yield* cache.probes(chain.identity, withViewScope(check));
+    return yield* execute(cmd, chain, tree);
+  }, withViewScope);
+  return { identity, details: chain.details, run };
 });
 
 export function prepare(view: Snapshot, cmd: Command) {
@@ -136,7 +144,27 @@ export class SandboxService extends Context.Service<
   { readonly prepare: typeof prepare; readonly session?: typeof session }
 >()("tenet/sandbox/Sandbox") {}
 
+// Start reclaiming a finished group's trees while other tools still run.
+// The enclosing check joins cleanup, including failures, before it returns.
+function groupSession(owner: Scope.Scope) {
+  return Effect.gen(function* () {
+    const group = yield* Effect.acquireRelease(Scope.fork(owner), (scope, exit) =>
+      Effect.gen(function* () {
+        const cleanup = yield* Effect.forkIn(Scope.close(scope, exit), owner, {
+          uninterruptible: true,
+          startImmediately: true,
+        });
+        yield* Scope.addFinalizer(owner, Fiber.join(cleanup));
+      }),
+    );
+    return yield* Scope.provide(session, group);
+  });
+}
+
 export const SandboxLive = Layer.effect(
   SandboxService,
-  Effect.map(session, (service) => ({ ...service, session })),
+  Effect.gen(function* () {
+    const scope = yield* Effect.scope;
+    return { ...(yield* session), session: groupSession(scope) };
+  }),
 );

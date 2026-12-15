@@ -3,7 +3,9 @@ import { Effect } from "effect";
 import { expectThat, WebBuildError } from "../errors.ts";
 import type { CheckReport } from "@tenet/core/evidence";
 import {
+  ceilings,
   command,
+  edits,
   corrected,
   examples,
   invocation,
@@ -154,6 +156,30 @@ export function complete(result: CheckReport) {
   );
 }
 
+const sizeGate = Effect.fn("tenet.web.sizeGate")(function* () {
+  const project = yield* Candidate;
+  yield* project.write("../edits.json", edits);
+  const snapshots = [];
+  for (const call of [examples.size, examples.file, examples.stdin]) {
+    const result = yield* report((yield* project.run(call)).stdout);
+    yield* complete(result);
+    if (result.schema !== "tenet.check/2")
+      return yield* new WebBuildError({ message: "Expected check/2" });
+    yield* expectThat(result.native?.planned === 0, "Size check scheduled native work");
+    const selected = new Set(result.obligations.map((row) => row.clause));
+    yield* expectThat(isDeepStrictEqual(selected, new Set(ceilings)), "Unexpected size checks");
+    yield* expectThat(
+      result.overlay === (call === examples.size ? undefined : true),
+      "Incorrect overlay status",
+    );
+    if (call === examples.file)
+      yield* expectThat(result.overlay_file === "../edits.json", "Missing overlay source");
+    snapshots.push(result.snapshot);
+  }
+  const [disk, file, stdin] = snapshots;
+  yield* expectThat(disk !== file && file === stdin, "Virtual inputs differ");
+});
+
 const recheck = Effect.fn("tenet.web.recheck")(function* () {
   const project = yield* Candidate;
   yield* project.move(orphan, sibling);
@@ -185,6 +211,7 @@ export const walkthrough = Effect.fn("tenet.web.walkthrough")(function* (): Effe
   const explanation = yield* explain(failure);
   const plan = yield* preview();
   const success = yield* recheck();
+  yield* sizeGate();
   const result = yield* project.run(examples.preview);
   yield* expectThat(
     /Packs: universal@1, typescript@1/.test(result.stdout),

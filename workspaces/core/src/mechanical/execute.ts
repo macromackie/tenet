@@ -9,6 +9,7 @@ import { isExample, prerequisites } from "./examples.ts";
 import { containment, hazardTests, type Inspection } from "./hazards.ts";
 import { decode, type MechanicalError } from "./errors.ts";
 import type { Execution, Job } from "./index.ts";
+import { progress, summary, type NativeExecution } from "./summary.ts";
 import { executeTarget } from "./native.ts";
 import { check } from "./tracing.ts";
 import { commandTarget, groupTargets, select, type Subject, type Target } from "./targets.ts";
@@ -88,11 +89,15 @@ const inspect = Effect.fnUntraced(function* (
   return combine(item, structural, checks);
 });
 
-function publisher(job: Job, completed: Completed) {
+function publisher(job: Job, completed: Completed, native: Map<K.Digest, NativeExecution>) {
+  const items = new Map(job.inventory.items.map((item) => [item.id, item]));
   return Effect.fnUntraced(function* (result: E.ObligationAssessment) {
     completed.set(result.id, result);
-    if (job.onAssessment) yield* job.onAssessment(result);
-    yield* job.emit(E.assessmentProgress(result));
+    const item = items.get(result.id);
+    const row = item && summary(item, result);
+    if (row) native.set(result.id, row);
+    if (job.onAssessment) yield* job.onAssessment(result, row);
+    yield* job.emit(progress(E.assessmentProgress(result), row));
   });
 }
 
@@ -137,7 +142,8 @@ const run = Effect.fn("tenet.mechanical.execute")(function* (request: Job) {
   const items = job.inventory.items.filter((item) => item.binding.kind !== "semantic");
   yield* Effect.annotateCurrentSpan({ concurrency, obligations: items.length });
   const completed: Completed = new Map();
-  const publish = publisher(job, completed);
+  const summaries = new Map<K.Digest, NativeExecution>();
+  const publish = publisher(job, completed, summaries);
   const ordinary = items.filter((item) => !isExample(item));
   const resolve = Effect.fnUntraced(function* (item: C.Obligation) {
     if (item.binding.kind === "embedded") {
@@ -161,7 +167,8 @@ const run = Effect.fn("tenet.mechanical.execute")(function* (request: Job) {
     (item) => completed.get(item.id) ?? unverified(item.id, "Missing assessment"),
   );
   yield* Effect.annotateCurrentSpan("status", "finished");
-  return { results, end: "finished", error: null } satisfies Execution;
+  const native = items.map((item) => summaries.get(item.id)).filter((row) => row !== undefined);
+  return { results, native, end: "finished", error: null } satisfies Execution;
 });
 
 export function execute(job: Job): Effect.Effect<Execution, MechanicalError, SandboxService> {

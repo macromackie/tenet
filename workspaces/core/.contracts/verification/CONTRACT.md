@@ -24,6 +24,12 @@ Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#valid
 
 Group identical tool invocations by affected execution target. Delegate to oxlint, oxfmt and tsc, Ruff and ty, or Cargo, Clippy and rustfmt as applicable. Use check-only options. Bind structured diagnostics to subjects and include tool identity, inputs and configuration in reuse decisions. Test two obligations sharing one invocation.
 
+## Preserve native results across cache hits. {#native-reuse}
+
+Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#validity).
+
+Keep generated sources available to the compiler and exclude them from oxfmt. Compare the results with a warm check. A validated native cache hit must skip staging, probing and execution.
+
 ## Keep incomplete coverage visible. {#incomplete}
 
 Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).

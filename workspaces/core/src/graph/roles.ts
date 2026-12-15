@@ -10,6 +10,20 @@ import { contents } from "./inputs.ts";
 export type FileRole = "production" | "test" | "story" | "tooling" | "generated" | "config";
 
 const marker = /@generated\b|\bauto-generated\b|\bdo not edit\b/iu;
+const lockfiles = new Set([
+  "bun.lock",
+  "bun.lockb",
+  "pnpm-lock.yaml",
+  "package-lock.json",
+  "yarn.lock",
+  "Cargo.lock",
+  "uv.lock",
+  "mise.lock",
+]);
+
+export function isLockfile(path: string) {
+  return lockfiles.has(posix.basename(path));
+}
 
 function generatedHeader(text: string) {
   let block = false;
@@ -104,6 +118,8 @@ export function roleAssignment(
       reason: "Explicit " + explicit + " role in tenet.toml",
       source: "explicit",
     };
+  if (isLockfile(path))
+    return { role: "generated", reason: "Package manager lockfile", source: "generated" };
   if (generated(path, text, gitattributes))
     return { role: "generated", reason: "Generated source marker or path", source: "generated" };
   const role = rules.find(([pattern]) => pattern.test(path))?.[1];

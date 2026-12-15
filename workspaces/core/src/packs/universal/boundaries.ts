@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { TopologyNode } from "../../contracts/index.ts";
-import { diagnostic, type EdgeUsage, type ImportEdge, type Span } from "../../graph/index.ts";
+import type { EdgeUsage, ImportEdge, Span } from "../../graph/index.ts";
 import type { Inspection } from "../inspection.ts";
 
 export const boundary = "The dependency bypasses the declared module or package boundary.";
@@ -21,6 +21,21 @@ function numericLayer(layer: string | undefined) {
 
 type Dependencies = Map<string, Map<string, Span | string>>;
 
+function restrictions(owner: TopologyNode, target: TopologyNode) {
+  const pair = owner.name + " → " + target.name;
+  const problems: string[] = [];
+  if (!accepts(owner.allowed, target)) problems.push("Undeclared dependency " + pair);
+  if (target.allowedConsumers && !accepts(target.allowedConsumers, owner))
+    problems.push("Disallowed consumer " + pair);
+  if (crossesLane(owner, target))
+    problems.push(`Cross-lane dependency ${pair} (${owner.lane} → ${target.lane})`);
+  if (numericLayer(target.layer) >= numericLayer(owner.layer)) {
+    const direction = owner.layer === target.layer ? "Equal" : "Upward";
+    problems.push(`${direction} layer dependency ${pair} (${owner.layer} → ${target.layer})`);
+  }
+  return problems;
+}
+
 export class Boundaries {
   readonly imports: Dependencies = new Map();
 
@@ -29,29 +44,22 @@ export class Boundaries {
   connect(
     owner: TopologyNode,
     target: TopologyNode,
-    at: Span | string,
-    usage: EdgeUsage = "runtime",
+    at: ImportEdge | string,
+    usage: EdgeUsage,
+    problems: readonly string[] = [],
   ) {
     if (owner === target) return;
     if (usage === "runtime")
       this.imports.getOrInsertComputed(owner.name, () => new Map()).set(target.name, at);
-    const pair = owner.name + " → " + target.name;
-    if (!accepts(owner.allowed, target))
-      this.check.fail(at, "Undeclared dependency " + pair, boundary);
-    if (target.allowedConsumers && !accepts(target.allowedConsumers, owner))
-      this.check.fail(at, "Disallowed consumer " + pair, boundary);
-    if (crossesLane(owner, target))
-      this.check.fail(
-        at,
-        `Cross-lane dependency ${pair} (${owner.lane} → ${target.lane})`,
-        boundary,
-      );
-    if (numericLayer(target.layer) >= numericLayer(owner.layer))
-      this.check.fail(
-        at,
-        `${owner.layer === target.layer ? "Equal" : "Upward"} layer dependency ${pair} (${owner.layer} → ${target.layer})`,
-        boundary,
-      );
+    const observed = [...problems, ...restrictions(owner, target)].join(". ");
+    if (!observed) return;
+    const reverse = this.check.ctx.policy.topology?.edges[target.name]?.includes(owner.name);
+    const anchor = typeof at === "string" ? observed : at.specifier;
+    const move = usage === "test" ? "Move the test" : "Move the dependent code";
+    const guidance = reverse
+      ? `The topology declares ${target.name} → ${owner.name}. ${move} to ${target.name} to avoid a reverse dependency.`
+      : undefined;
+    this.check.fail(at, observed, boundary, anchor, guidance);
   }
 
   cycles() {
@@ -95,10 +103,6 @@ export const imports = Effect.fn("tenet.packs.imports")(function* (
     if (edge.issue) failed.add(edge.issue.id);
     check.fail(edge, "Unresolved internal import " + edge.specifier, boundary);
   }
-  for (const item of result.issues ?? []) {
-    if (failed.has(item.id)) continue;
-    check.issues.set(item.id, item);
-    check.gaps.add(diagnostic(item));
-  }
+  for (const item of result.issues ?? []) if (!failed.has(item.id)) check.issue(item);
   return result.value;
 });

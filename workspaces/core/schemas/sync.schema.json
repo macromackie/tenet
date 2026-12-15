@@ -182,62 +182,19 @@
       }
     },
     "adoption": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["subjects", "count", "excess_lines", "owner", "proposed_seed", "gaps"],
-      "properties": {
-        "subjects": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["subject", "path", "nominal", "actual", "excess"],
-            "properties": {
-              "subject": {
-                "type": "string",
-                "minLength": 1
-              },
-              "path": {
-                "type": "string",
-                "minLength": 1
-              },
-              "nominal": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "actual": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "excess": {
-                "type": "integer",
-                "minimum": 0
-              }
+      "allOf": [
+        {
+          "$ref": "#/$defs/ratchet"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "active": {
+              "const": false
             }
           }
-        },
-        "count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "excess_lines": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "owner": {
-          "type": ["string", "null"]
-        },
-        "proposed_seed": {
-          "type": ["string", "null"]
-        },
-        "gaps": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
         }
-      }
+      ]
     },
     "health": {
       "type": "object",
@@ -383,6 +340,46 @@
           }
         }
       }
+    },
+    "active_ratchet": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ratchet"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "active": {
+              "const": true
+            }
+          }
+        }
+      ]
+    },
+    "asset_locks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "language_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unsupported_roots", "standalone_roots", "standalone_files"],
+      "properties": {
+        "unsupported_roots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "standalone_roots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "standalone_files": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   },
   "$defs": {
@@ -435,6 +432,135 @@
         },
         "tool": {
           "enum": [null, "oxlint", "oxfmt", "tsc", "ruff", "ty", "clippy", "rustfmt", "cargo"]
+        }
+      }
+    },
+    "ratchet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subjects",
+        "count",
+        "excess_lines",
+        "owner",
+        "proposed_seed",
+        "gaps",
+        "authority",
+        "from",
+        "candidates",
+        "root",
+        "rules",
+        "active",
+        "seed",
+        "covered"
+      ],
+      "properties": {
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["subject", "path", "nominal", "actual", "excess"],
+            "properties": {
+              "subject": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "nominal": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "actual": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "excess": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "excess_lines": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "owner": {
+          "type": ["string", "null"]
+        },
+        "proposed_seed": {
+          "type": ["string", "null"]
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "authority": {
+          "type": ["string", "null"]
+        },
+        "from": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^b3:[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["authority", "owner", "root", "from"],
+            "properties": {
+              "authority": {
+                "$ref": "#/$defs/text"
+              },
+              "owner": {
+                "$ref": "#/$defs/text"
+              },
+              "root": {
+                "$ref": "#/$defs/text"
+              },
+              "from": {
+                "type": "string",
+                "pattern": "^b3:[a-f0-9]{64}$"
+              }
+            }
+          }
+        },
+        "root": {
+          "type": ["string", "null"]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "enum": ["universal@1#file-ceiling", "universal@1#function-ceiling"]
+          }
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "seed": {
+          "type": ["string", "null"]
+        },
+        "covered": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

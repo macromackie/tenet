@@ -17,6 +17,7 @@ function output<T extends K.Json>(value: Schema.Codec<T>) {
       value,
       gaps: Schema.Array(D.Text),
       issues: Schema.optionalKey(Schema.Array(D.GraphIssue)),
+      warnings: Schema.optionalKey(Schema.Array(D.GraphWarning)),
     }),
   );
   const known = new WeakSet<object>();
@@ -43,7 +44,7 @@ export function register<T extends K.Json>(
   const run = Effect.fnUntraced(evaluate);
   const query: Lookup<T> = {
     name: "graph." + name,
-    version: 8,
+    version: 9,
     kind: "derived",
     input,
     output: output(schema),

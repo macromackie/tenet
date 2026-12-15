@@ -13,7 +13,8 @@ import { pythonOperations } from "./python.ts";
 import { rustOperations } from "./rust.ts";
 import { register } from "./query.ts";
 import { syntaxQueries } from "./metrics.ts";
-import { contents } from "./inputs.ts";
+import { contents, within } from "./inputs.ts";
+import { grouped } from "./issues.ts";
 import { adjacency, Adjacency, incoming } from "./reverse.ts";
 import { componentsOf } from "./components.ts";
 import { lookupSymbol, searchText } from "./symbols.ts";
@@ -24,6 +25,8 @@ export { packageOwner, packageMatches, ecosystemOf } from "./package-identity.ts
 export type LocalMetrics = typeof D.LocalMetrics.Type;
 export const GraphIssue = D.GraphIssue;
 export type GraphIssue = typeof D.GraphIssue.Type;
+export const GraphWarning = D.GraphWarning;
+export type GraphWarning = typeof D.GraphWarning.Type;
 export type RoleAssignment = typeof D.RoleAssignment.Type;
 export type EdgeUsage = typeof D.EdgeUsage.Type;
 export type PackageKey = typeof D.PackageKey.Type;
@@ -51,6 +54,7 @@ export type Resolution<T> = {
   readonly value: T;
   readonly gaps: readonly string[];
   readonly issues?: readonly GraphIssue[];
+  readonly warnings?: readonly GraphWarning[];
 };
 export type Lookup<T extends K.Json> = K.Query<string, Resolution<T>, GraphError, never>;
 
@@ -121,9 +125,9 @@ const packageQueries = Effect.fnUntraced(function* (view: Snapshot, rt: K.QueryR
     root,
     Schema.NullOr(D.PackageNode),
     function* (read, path) {
-      const result = yield* read.get(packages, ".");
-      const value = packageOwner(result.value, path);
-      return { value, gaps: result.gaps };
+      const { value, issues = [] } = yield* read.get(packages, ".");
+      const relevant = issues.filter((i) => !i.memberRoot || within(i.memberRoot, path));
+      return { value: packageOwner(value, path), ...grouped(relevant) };
     },
   );
 

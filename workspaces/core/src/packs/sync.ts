@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { isDeepStrictEqual } from "node:util";
 import { PackSyncError, packError, validate, validationError } from "./errors.ts";
 import { open, readFile, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import * as C from "../contracts/index.ts";
 import { standards } from "./catalog.ts";
 import { conflicts, readText } from "./conflicts.ts";
@@ -19,6 +19,15 @@ export const SyncPlan = Schema.Struct({
   legacy: Schema.optionalKey(C.Migration),
   health: C.Health,
   adoption: Schema.optionalKey(C.AdoptionPreview),
+  active_ratchet: Schema.optionalKey(C.AdoptionPreview),
+  asset_locks: Schema.optionalKey(Schema.Array(Schema.String)),
+  language_counts: Schema.optionalKey(
+    Schema.Struct({
+      unsupported_roots: Schema.Natural,
+      standalone_roots: Schema.Natural,
+      standalone_files: Schema.Natural,
+    }),
+  ),
   changed: Schema.Boolean,
   written: Schema.mutableKey(Schema.Boolean),
   blocking_conflicts: Schema.Array(Schema.String),
@@ -111,13 +120,75 @@ function matches(text: string, expected: C.Config) {
   );
 }
 
-export const planSync = Effect.fn("tenet.packs.planSync")(function* (view: C.View) {
+function languageCounts(languages: readonly C.LanguageCoverage[]) {
+  const roots = new Set<string>();
+  let standalone_files = 0;
+  let unsupported_roots = 0;
+  for (const { status, roots: manifests, standalone } of languages) {
+    if (status === "unsupported") unsupported_roots += manifests.length;
+    standalone_files += standalone.length;
+    for (const file of standalone) roots.add(posix.dirname(file));
+  }
+  return { unsupported_roots, standalone_roots: roots.size, standalone_files };
+}
+
+function compactCounts(languages: readonly C.LanguageCoverage[], details: boolean) {
+  if (details) return {};
+  const language_counts = languageCounts(languages);
+  if (!language_counts.unsupported_roots && !language_counts.standalone_files) return {};
+  return { language_counts };
+}
+
+function ratchetNotes(plan: SyncPlan) {
+  const lines: string[] = [];
+  const active = plan.active_ratchet;
+  if (active) {
+    lines.push("Active ceiling ratchet " + active.authority + " at seed " + active.seed);
+    lines.push(active.covered + " oversized subjects in scope out of " + active.count + " total.");
+    if (active.gaps.length) lines.push(active.gaps.length + " unmeasured files.");
+  }
+  const proposal = plan.adoption;
+  if (proposal?.from) lines.push(proposal.authority + " requires from " + proposal.from);
+  else if (proposal?.candidates.length)
+    lines.push("See --json for authority clauses and their from digests.");
+  return lines;
+}
+
+export function syncNotes(plan: SyncPlan) {
+  const lines = ratchetNotes(plan);
+  if (plan.asset_locks?.length)
+    lines.push(plan.asset_locks.length + " asset provenance lock files.");
+  const counts = plan.language_counts ?? languageCounts(plan.health.languages);
+  if (counts.unsupported_roots)
+    lines.push(counts.unsupported_roots + " unsupported language roots.");
+  if (counts.standalone_files)
+    lines.push(
+      counts.standalone_files + " standalone files in " + counts.standalone_roots + " directories.",
+    );
+  return lines;
+}
+
+function preview(adoption: C.AdoptionPreview) {
+  if (adoption.active) return { active_ratchet: adoption };
+  return adoption.count || adoption.gaps.length ? { adoption } : {};
+}
+
+function provenance(inventory: C.LegacyInventory) {
+  const legacy = C.migrationSummary(inventory);
+  if (legacy) return { legacy };
+  return inventory.locks.length ? { asset_locks: inventory.locks } : {};
+}
+
+export const planSync = Effect.fn("tenet.packs.planSync")(function* (
+  view: C.View,
+  options: { details?: boolean } = {},
+) {
   const before = yield* readText(view, "tenet.toml");
   const inspection = yield* C.inspectConfig(before);
   const config = inspection.kind === "current" ? inspection.config : null;
   const paths = (yield* view.runtime.run(view.snapshot.glob, "**/*")).value;
   const health = C.health(view.policy, paths);
-  const legacy = C.migrationSummary(yield* C.inspectLegacy(view, view.runtime));
+  const inventory = yield* C.inspectLegacy(view, view.runtime);
   const packages = (yield* view.runtime.run(view.graph.packages, ".")).value;
   const issues = [...packages.gaps, ...(yield* conflicts(view, paths, packages.value))];
   if (inspection.kind === "legacy")
@@ -133,9 +204,12 @@ export const planSync = Effect.fn("tenet.packs.planSync")(function* (view: C.Vie
   const unsupported = health.languages
     .filter((l) => l.status === "unsupported")
     .map((l) => l.language);
-  const adoption = yield* C.adoptionPreview(view);
+  const details = before !== after || issues.length > 0 || options.details === true;
+  const adoption = yield* C.adoptionPreview(view, details);
   return yield* encodePlan({
-    ...(adoption.count || adoption.gaps.length ? { adoption } : {}),
+    ...preview(adoption),
+    ...compactCounts(health.languages, details),
+    ...provenance(inventory),
     before,
     after,
     selected,
@@ -145,7 +219,6 @@ export const planSync = Effect.fn("tenet.packs.planSync")(function* (view: C.Vie
     changed: before !== after,
     written: false,
     ...(unsupported.length ? { unsupported } : {}),
-    ...(legacy ? { legacy } : {}),
   });
 }, Effect.mapError(packError));
 

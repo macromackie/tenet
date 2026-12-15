@@ -3,6 +3,8 @@ import { Effect, Schema, Struct } from "effect";
 import * as E from "../evidence/index.ts";
 import * as K from "../kernel/index.ts";
 import { corrupt, decode, encode, io } from "./errors.ts";
+import { packReport, expandReport } from "./report.ts";
+import { canonical, Entries, restoreProofs } from "./shared.ts";
 import type { ObjectFiles } from "./objects.ts";
 
 export function compress(text: string) {
@@ -25,20 +27,21 @@ export function inflate(text: string) {
 }
 
 const Block = Schema.Struct({
-  schema: Schema.Literal("tenet.objects/2"),
+  schema: Schema.Literals(["tenet.objects/2", "tenet.objects/3"]),
   data: Schema.String,
 });
 const Index = Schema.Struct({
   schema: Schema.Literal("tenet.storage/2"),
   end: E.End,
+  overlay: Schema.optionalKey(Schema.Literal(true)),
   block: K.Digest,
+  reused: Schema.optionalKey(Schema.Array(Schema.Natural).check(Schema.isUnique())),
   metadata: Schema.String,
   inventory: Schema.optionalKey(
     Schema.Struct({ items: Schema.Array(Schema.Struct({ id: K.Digest, cell: Schema.String })) }),
   ),
   compressed: Schema.Boolean,
 });
-const Entries = Schema.Array(Schema.Tuple([K.Digest, K.Json]));
 const Payload = Schema.fromJsonString(
   Schema.Struct({ keys: Schema.Array(Schema.String), entries: Schema.String }),
 );
@@ -52,18 +55,25 @@ function intern(table: Map<string, number>, value: unknown) {
 // children first so every reference points to an earlier dictionary entry.
 function references(value: unknown, keys: Map<string, number>): string {
   return JSON.stringify(value, (name, field: unknown) => {
-    if (name !== "key") return field;
+    if (name !== "key") {
+      if (!field || typeof field !== "object" || Array.isArray(field)) return field;
+      return Object.fromEntries(
+        Object.entries(field).sort(([a], [b]) => (a < b ? -1 : Number(a > b))),
+      );
+    }
     const key = references(field, keys);
     return keys.getOrInsert(key, keys.size);
   });
 }
 
-const block = Effect.fnUntraced(function* (objects: E.Sealed["objects"]) {
+const block = Effect.fnUntraced(function* (run: E.Sealed) {
   const keys = new Map<string, number>();
-  const entries = references([...objects], keys);
+  const { rows, reused } = yield* canonical(run);
+  const entries = references(rows, keys);
   const json = yield* encode(Payload, { keys: [...keys.keys()], entries });
   const data = yield* compress(json);
-  return { schema: "tenet.objects/2", data } satisfies typeof Block.Type;
+  const value = { schema: "tenet.objects/3", data } satisfies typeof Block.Type;
+  return { value, key: K.fingerprint(json), reused };
 });
 
 const resolveKeys = Effect.fnUntraced(function* (entries: string, values: K.Json[]) {
@@ -84,18 +94,28 @@ const resolveKeys = Effect.fnUntraced(function* (entries: string, values: K.Json
   return data;
 });
 
-const unpack = Effect.fnUntraced(function* (files: ObjectFiles, key: K.Digest) {
+export const blockDigest = Effect.fnUntraced(function* (value: K.Json) {
+  if (Schema.is(Block)(value) && value.schema === "tenet.objects/3") {
+    const block = yield* decode(Block, value);
+    return K.fingerprint(yield* inflate(block.data));
+  }
+  return K.fingerprint(value);
+});
+
+const unpack = Effect.fnUntraced(function* (files: ObjectFiles, index: typeof Index.Type) {
+  const { block: key, reused } = index;
   if (files.size !== 1) return yield* corrupt("Unexpected block index");
   const raw = yield* decode(Schema.fromJsonString(Block), files.get(key)?.text);
-  if (K.fingerprint(raw) !== key) return yield* corrupt("Block checksum mismatch");
-  const { keys, entries } = yield* decode(Payload, yield* inflate(raw.data));
+  const json = yield* inflate(raw.data);
+  const shared = raw.schema === "tenet.objects/3";
+  if (shared !== !!reused || K.fingerprint(shared ? json : raw) !== key)
+    return yield* corrupt("Block checksum mismatch");
+  const { keys, entries } = yield* decode(Payload, json);
   const values: K.Json[] = [];
   for (const key of keys) values.push(yield* decode(K.Json, yield* resolveKeys(key, values)));
   const data = yield* resolveKeys(entries, values);
   const rows = yield* decode(Entries, data);
-  const objects = new Map(rows);
-  if (objects.size !== rows.length) return yield* corrupt("Duplicate object");
-  return objects;
+  return yield* restoreProofs(rows, reused ?? []);
 });
 
 const Metadata = Schema.fromJsonString(
@@ -147,15 +167,16 @@ function inventoryIndex(items: readonly { id: K.Digest; cell: string }[]) {
   return { items: items.map(({ id, cell }) => ({ id, cell })) };
 }
 export const pack = Effect.fnUntraced(function* (run: E.Sealed) {
-  const value = yield* block(run.objects);
-  const key = K.fingerprint(value);
+  const { value, key, reused } = yield* block(run);
   const metadata = yield* compact(run.manifest);
   const compressed = run.bytes.length > 65536;
-  const bytes = compressed ? JSON.stringify(yield* compress(run.bytes)) : run.bytes;
+  const bytes = compressed ? JSON.stringify(yield* compress(yield* packReport(run))) : run.bytes;
   const manifest = yield* encode(Schema.fromJsonString(Index), {
     schema: "tenet.storage/2",
     end: run.manifest.end,
+    ...(run.report.schema === "tenet.check/2" && run.report.overlay ? { overlay: true } : {}),
     block: key,
+    reused,
     ...(compressed ? {} : { inventory: inventoryIndex(run.manifest.inventory.items) }),
     metadata,
     compressed,
@@ -182,8 +203,10 @@ export const openBlock = Effect.fnUntraced(function* (
   )
     return yield* corrupt("Invalid inventory index");
   if (index.end !== meta.end) return yield* corrupt("Invalid publication status");
-  const objects = yield* unpack(files, index.block);
-  if (index.compressed)
+  const objects = yield* unpack(files, index);
+  if (index.compressed) {
     bytes = yield* inflate(yield* decode(Schema.fromJsonString(Schema.String), bytes));
+    if (index.reused) bytes = yield* expandReport(bytes, meta.inventory.items, objects);
+  }
   return { bytes, meta, objects };
 });

@@ -38,9 +38,54 @@ const Summary = Schema.Struct({
   assessments: Schema.Array(Assessment),
   exclusions: Schema.optionalKey(E.Exclusions),
 });
-export const SummaryText = Schema.fromJsonString(Summary);
+export const SummaryText = Schema.fromJsonString(
+  Schema.Struct({
+    inventory: Inventory,
+    assessments: Summary.fields.assessments,
+    exclusions: Summary.fields.exclusions,
+  }),
+);
+export const AdvisoryIndex = Schema.fromJsonString(
+  Schema.Struct({
+    block: K.Digest,
+    run: RunId,
+    timing: E.Timing,
+    references: Schema.Array(Schema.Tuple([Schema.Boolean, Schema.NullOr(K.Digest)])),
+  }),
+);
 export type VerifiedRun = typeof Summary.Type;
 export type Assessment = typeof Assessment.Type;
+
+// Timing and evidence links are run-specific even when every assessment is unchanged.
+export function split({ run, timing, assessments, ...rest }: VerifiedRun) {
+  const references: [boolean, K.Digest | null][] = [];
+  const shared = assessments.map((item) => {
+    if (!item.detail) return item;
+    references.push([item.detail.reused, item.detail.evidence]);
+    return { ...item, detail: { ...item.detail, reused: false, evidence: null } };
+  });
+  return { index: { run, timing, references }, body: { ...rest, assessments: shared } };
+}
+
+export function combine(
+  { run, timing, references }: typeof AdvisoryIndex.Type,
+  body: typeof SummaryText.Type,
+): VerifiedRun | null {
+  let position = 0;
+  const assessments: Assessment[] = [];
+  for (const item of body.assessments) {
+    if (!item.detail) {
+      assessments.push(item);
+      continue;
+    }
+    const link = references[position++];
+    if (!link) return null;
+    const [reused, evidence] = link;
+    assessments.push({ ...item, detail: { ...item.detail, reused, evidence } });
+  }
+  if (position !== references.length) return null;
+  return { ...body, run, timing, assessments };
+}
 
 function sites(item: E.Proof["obligation"], failures: readonly E.Defect[]) {
   if (item.binding.kind !== "semantic") return [];

@@ -49,7 +49,7 @@ test("strict Effect 4.2.1 standard holds across all governed production sources"
   const files = [...new Bun.Glob("workspaces/{core,evals,web}/src/**/*.ts").scanSync(ROOT)]
     .filter((file) => !BROWSER_EXEMPT.has(file))
     .sort();
-  expect(files.length).toBeGreaterThanOrEqual(276);
+  expect(files.length).toBeGreaterThanOrEqual(281);
   const violations = files.flatMap(scan);
   expect(violations).toEqual([]);
 });

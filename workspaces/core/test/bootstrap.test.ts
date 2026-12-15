@@ -104,6 +104,31 @@ function standaloneCommand(cwd: string) {
   };
 }
 
+test("standalone check accepts large overlays from a file or stdin and reports input errors", () => {
+  const cwd = mkdtempSync(join(root, "overlay-"));
+  writeFileSync(
+    join(cwd, "tenet.toml"),
+    'version=1\n[pack]\nuse=["universal@1"]\n[policy]\nprofile="strict"',
+  );
+  const file = join(root, "edits.json");
+  const edits = JSON.stringify([{ path: "large.ts", text: "//" + "x".repeat(300000) }]);
+  writeFileSync(file, edits);
+  function run(value: string, stdin: string, exit: number) {
+    const args = ["check", "--all", "--mechanical", "--json", "--overlay", value];
+    const child = Bun.spawnSync([installed, ...args], { cwd, stdin: Buffer.from(stdin) });
+    expect(child.exitCode, child.stderr.toString()).toBe(exit);
+    return JSON.parse(child.stdout.toString());
+  }
+  const result = run("@../edits.json", "", 0);
+  expect(result).toMatchObject({
+    overlay: true,
+    obligations: expect.arrayContaining([expect.objectContaining({ subject: "large.ts" })]),
+  });
+  expect(run("-", edits, 0)).toMatchObject({ snapshot: result.snapshot, overlay: true });
+  for (const input of ["@missing", "-"])
+    expect(run(input, "[{}]", 3)).toMatchObject({ schema: "tenet.error/1", exit: 3 });
+}, 30000);
+
 test("command help needs neither a repository nor a command argument", () => {
   const run = standaloneCommand(root);
   const before = readdirSync(root);

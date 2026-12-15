@@ -5,6 +5,7 @@ import { Effect, Schema } from "effect";
 import * as K from "../kernel/index.ts";
 import { corrupt, decode, io, sql, type StorageError } from "./errors.ts";
 import { checkDirectories, directory, entry, readText, remove, RunId, traceOnly } from "./files.ts";
+import { summaryFile } from "./summary.ts";
 import { matchesObject } from "./objects.ts";
 import { usedRun, transaction } from "./sqlite.ts";
 
@@ -31,9 +32,10 @@ export const intent = Effect.fnUntraced(function* (db: Database) {
   return pending;
 });
 
-export function index(db: Database, { id, manifest, objects }: Intent) {
+export function index(db: Database, { id, manifest, objects }: Intent, overlay: boolean) {
   return sql(() => {
     db.query("INSERT INTO runs (id, manifest) VALUES (?, ?)").run(id, manifest);
+    db.query("INSERT OR REPLACE INTO summary_heads VALUES (?, ?)").run(Number(overlay), id);
     const link = db.query("INSERT INTO run_objects (run, digest) VALUES (?, ?)");
     for (const key of objects) link.run(id, key);
     db.query("DELETE FROM session_writers WHERE id = ?").run(id);
@@ -87,8 +89,8 @@ export const discard = Effect.fnUntraced(function* (
   yield* sql(() => db.query("DELETE FROM pending_publications WHERE id = ?").run(id));
 });
 
-export const invalidateSummary = Effect.fnUntraced(function* (base: string) {
-  const path = join(base, "latest-summary");
+export const invalidateSummary = Effect.fnUntraced(function* (base: string, overlay: boolean) {
+  const path = join(base, summaryFile(overlay));
   if ((yield* entry(path))?.isFile()) yield* io(() => fs.unlinkSync(path));
 });
 
@@ -104,8 +106,14 @@ export function withRecovery<A>(
       const pending = yield* intent(db);
       if (!pending) return { value: yield* action };
       if (yield* complete(base, pending)) {
-        yield* invalidateSummary(base);
-        yield* index(db, pending);
+        const path = join(base, "runs", pending.id, "manifest.json");
+        const header = yield* decode(
+          Schema.fromJsonString(Schema.JsonObject),
+          yield* readText(path),
+        );
+        const overlay = header.overlay === true;
+        yield* invalidateSummary(base, overlay);
+        yield* index(db, pending, overlay);
       } else yield* discard(db, base, pending, true);
       return null;
     }),

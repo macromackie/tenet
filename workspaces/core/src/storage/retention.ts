@@ -6,6 +6,7 @@ import * as K from "../kernel/index.ts";
 import { decode, invalid, io, sql } from "./errors.ts";
 import { directory, remove, RunId } from "./files.ts";
 import { type ObjectFiles, Digests, objectPath, references } from "./objects.ts";
+import { latestSummary } from "./summary.ts";
 import { pruneMemos } from "./queries.ts";
 import { invalidateSummary, withRecovery } from "./recovery.ts";
 import { exists } from "./sqlite.ts";
@@ -46,6 +47,18 @@ const runSize = Effect.fnUntraced(function* (
   });
 });
 
+const retireSummaries = Effect.fnUntraced(function* (
+  base: string,
+  rows: typeof Runs.Type,
+  retained: number,
+) {
+  const removed = new Set(rows.slice(retained).map((row) => row.id));
+  for (const overlay of [false, true]) {
+    const latest = yield* latestSummary(base, overlay);
+    if (!retained || (latest && removed.has(latest.run))) yield* invalidateSummary(base, overlay);
+  }
+});
+
 const prune = Effect.fnUntraced(function* (
   db: Database,
   base: string,
@@ -63,6 +76,7 @@ const prune = Effect.fnUntraced(function* (
       "index.sqlite-wal",
       "playbook.md",
       "latest-summary",
+      "latest-overlay-summary",
     ].reduce((n, name) => n + fileBytes(join(base, name)), 0),
   );
   let retained = 0;
@@ -78,7 +92,7 @@ const prune = Effect.fnUntraced(function* (
     }
     retained++;
   }
-  if (!retained) yield* invalidateSummary(base);
+  if (retained < rows.length) yield* retireSummaries(base, rows, retained);
   yield* sql(() => {
     const retire = db.query("INSERT INTO retired_ids VALUES (?)");
     const drop = db.query("DELETE FROM runs WHERE id = ?");

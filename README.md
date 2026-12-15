@@ -1,4 +1,4 @@
-# Tenet 1.2.0
+# Tenet 1.3.0
 
 Tenet is a check-only semantic linter and PR reviewer. It shows where a change
 belongs, checks it against repository contracts and explains findings with
@@ -31,7 +31,7 @@ Run `tenet sync` to adopt the selected standards and review `tenet.toml` in Git.
 Project-native checks require their corresponding tools. Semantic review
 requires a configured model provider.
 
-## Adopting 1.2
+## Adopting 1.3
 
 Keep `version = 1` in `tenet.toml` and the `@1` pack IDs. Start with
 `tenet sync --dry-run --json` to review migration conflicts, unsupported
@@ -42,19 +42,42 @@ matches, then subtract paths matched by patterns starting with `!`.
 
 Use `[roles]` in TOML for explicit file roles, such as
 `test = ["integration/**/*.ts"]`. A file may match only one explicit role.
+Lockfiles such as `bun.lock` default to generated. If a role change removes
+production checks, a base root contract owner must approve the change in
+`.contracts/decisions.yaml`. Use `replaces: [roles]`, `successor: [roles]`
+and the `from` and `to` digests in the finding’s guidance.
+
 For a package map, set `topology: dependencies.json` in the owning contract’s
 front matter. The path is relative to the contract’s workspace.
 
 The default production limits are 300 lines per file and 50 per function.
-A root owner can record a `ceiling_ratchet` in `.contracts/decisions.yaml`.
+Record a `ceiling_ratchet` in the repository’s root `.contracts/decisions.yaml`.
+Use the owning clause’s `authority`, `owner` and `from` digest from the sync
+preview. A workspace clause authorizes debt only inside that workspace.
 Review the [authority and history requirements](.contracts/product/CONTRACT.md)
-before adopting debt. New code keeps the strict limits. A committed reduction
+before adoption. New code keeps the strict limits. A committed reduction
 lowers the allowance.
+
+## Focused checks
+
+To check only production size without launching compilers, run
+
+```sh
+tenet check --all --mechanical --clause universal@1#file-ceiling,universal@1#function-ceiling --json
+```
+
+Repeat `--clause` or separate IDs with commas. For a virtual edit, provide
+a JSON array such as `[{"path":"draft.ts","text":"export const ready = true;"}]`
+inline, via `--overlay @../edits.json` or via `--overlay -` on stdin.
+Use `null` for deletion. Generated files stay available to the compiler
+and skip oxfmt. Status tracks `last_overlay_run` separately from disk freshness.
 
 ## Automation
 
 `tenet check --all --mechanical --json` writes one `tenet.check/2` report.
-Read `causes` for shared gaps and `advisories` for scope issues or adopted debt.
+Read `native` for planned, launched, reused and failed targets. If `complete`
+is false, check `completeness_reason` and `causes`. Look in `advisories` for
+empty workspace globs, scope issues and adopted debt.
 Progress goes to stderr. Use `--include-excluded` to expand grouped semantic
 exclusions. Invalid JSON-mode requests produce `tenet.error/1` with exit 3.
 
@@ -80,8 +103,10 @@ A blocked sync or failed strict status validation also returns 1.
 Keep the disposable `.tenet/` directory out of Git. Tenet indexes runs in
 `.tenet/index.sqlite` and stores evidence in `objects/`, sealed reports in
 `runs/<id>/` and generated advice in `playbook.md` under the same directory.
-Deleting it clears caches and history, including evidence for follow-up questions.
-A fresh check can rebuild state from the repository.
+Repeated checks share identical evidence blocks. Each run keeps its own
+verdict, timings and reuse flags. Deleting local state clears caches and
+history, including evidence for follow-up questions. A fresh check can rebuild
+state from the repository.
 
 Checks write up to 64 KiB of local spans to `.tenet/runs/<id>/traces.jsonl`.
 Use `check --trace` for up to 8 MiB of detail. Set

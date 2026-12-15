@@ -46,3 +46,9 @@ Bind the report to its snapshot, policy, inventory, outcomes and evidence refere
 Implements [Policy integrity](../engineering/CONTRACT.md#policy-integrity).
 
 For `tenet.check/2`, bind the exact membership of grouped exclusions and the digests of packed proofs and dependency records. Compare compact and expanded views by identity. Preserve shared causes and nonblocking advisories. Reject corrupt membership or proof blocks before serving evidence.
+
+## Share identical evidence without merging run histories. {#shared-blocks}
+
+Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
+
+Store identical proofs and dependencies in one content-addressed block across runs. Restore each run’s reuse flags, citations and exact report bytes. Verify warm replay after the cold run expires. Retain the block until the last referencing run expires.

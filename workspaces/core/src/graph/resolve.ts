@@ -23,13 +23,14 @@ type Context = Pick<Graph, "packages" | "owner"> & { view: Snapshot; read: Reade
 export class Resolver {
   readonly view: Snapshot;
   readonly read: Reader;
+  readonly gaps: string[] = [];
   private packages?: readonly PackageNode[];
   private owner?: PackageNode | null;
 
   constructor(
     private ctx: Context,
     readonly file: FileFacts,
-    readonly gaps: string[],
+    readonly issues: GraphIssue[],
   ) {
     this.view = ctx.view;
     this.read = ctx.read;
@@ -50,7 +51,7 @@ export class Resolver {
     return Effect.gen({ self: this }, function* () {
       if (!this.packages) {
         const result = yield* this.read.get(this.ctx.packages, ".");
-        this.gaps.push(...result.gaps);
+        this.issues.push(...(result.issues ?? []));
         this.packages = result.value;
       }
       return this.packages;
@@ -61,7 +62,7 @@ export class Resolver {
     return Effect.gen({ self: this }, function* () {
       if (this.owner === undefined) {
         const result = yield* this.read.get(this.ctx.owner, this.file.path);
-        this.gaps.push(...result.gaps);
+        this.issues.push(...(result.issues ?? []));
         this.owner = result.value;
       }
       return this.owner?.root ?? ".";
@@ -143,9 +144,9 @@ export const resolveImports = Effect.fnUntraced(function* (
   index: RustIndex,
   role: Graph["role"],
 ) {
-  const ctx = new Resolver(context, file, []);
-  yield* globalScope(ctx);
   const issues = [...initial];
+  const ctx = new Resolver(context, file, issues);
+  yield* globalScope(ctx);
   const imports: ImportEdge[] = [];
   for (const edge of file.imports) {
     const target = yield* resolve(ctx, edge, index);

@@ -266,3 +266,18 @@ scenario(
     expect(checks.some((item) => item.subject === "src/demo.ts#demo")).toBe(true);
   },
 );
+
+scenario("size-only selection skips native and example prerequisites", function* () {
+  const project = yield* exampleProject(implementation, "src/demo.ts", true, {
+    "tenet.toml": config.replace('"universal@1"', '"universal@1","typescript@1"'),
+    "package.json": "{}",
+  });
+  const clauses = C.CeilingRule.literals;
+  const selected = yield* C.compile(project, "all", "mechanical", clauses);
+  expect(new Set(selected.items.map((item) => item.clause))).toEqual(new Set(clauses));
+  expect(selected.items.every((o) => o.binding.kind === "embedded" && o.side)).toBe(true);
+  expect(selected.omitted).toBeUndefined();
+  for (const invalid of [[], ["universal@1#typo"], ["bad"]]) {
+    yield* Effect.flip(C.compile(project, "all", "mechanical", invalid));
+  }
+});

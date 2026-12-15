@@ -239,3 +239,62 @@ scenario("stale scopes report each missed glob relative to its own workspace", f
     { id: "layers", path: nested, glob: "old/**" },
   ]);
 });
+
+scenario("reviewed replacements retain a bounded gap for excluded proofs", function* () {
+  const old = "pnpm-lock.yaml";
+  const base = (yield* C.openProject(options({ [path]: policy("", [old]), [old]: "old" }), []))
+    .head;
+  const clause = "layers#layers";
+  const from = yield* C.effectiveRequirement(base.policy, clause);
+  const decision = {
+    id: "bun",
+    owner: "team",
+    replaces: [clause],
+    successor: [clause],
+    from,
+    reason: "Bun",
+  };
+  const files = {
+    [path]: policy("", ["bun.lock"]),
+    "bun.lock": "new",
+    ".contracts/decisions.yaml": JSON.stringify({ decisions: [decision] }),
+  };
+  const current = yield* C.openProject(options(files), []);
+  const changes = [
+    { kind: "delete", path: old },
+    { kind: "add", path: "bun.lock" },
+  ] as const;
+  const inv = yield* C.compile({ ...current, base, changes }, "all", "mechanical");
+  expect(inv.items.find((o) => o.scopeLoss)?.scopeLoss).toMatchObject({
+    unresolved: [],
+    candidates: ["bun.lock"],
+    missing: { count: 1, sample: [old] },
+  });
+});
+
+scenario(
+  "block scalars keep YAML punctuation inside the value and preserve duplicate checks",
+  function* () {
+    const decisions = ".contracts/decisions.yaml";
+    for (const style of [">", ">-", "|", "|-"]) {
+      const text = `decisions:
+  - id: retire
+    owner: team
+    replaces: ["layers#layers"]
+    successor: []
+    reason: ${style}
+      Reason: retired
+      # no callers
+    from: b3:${"a".repeat(64)}
+`;
+      const [entry] = yield* C.parseDecisions(decisions, text);
+      const separator = style.startsWith(">") ? " " : "\n";
+      expect(entry?.reason).toBe(
+        "Reason: retired" + separator + "# no callers" + (style.endsWith("-") ? "" : "\n"),
+      );
+      yield* Effect.flip(C.parseDecisions(decisions, text + "    owner: other\n"));
+      const header = policy("").replace("owner: team", "owner: " + style + "\n  team: engineering");
+      expect((yield* C.parseContract(path, header)).owner.trim()).toBe("team: engineering");
+    }
+  },
+);

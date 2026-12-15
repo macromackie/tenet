@@ -170,3 +170,47 @@ function editionFor(declared: Package["edition"], workspace: typeof manifest.Typ
     return Effect.fail(new PackValidationError({ message: "Missing workspace edition" }));
   return Effect.succeed(version);
 }
+
+const rustInput =
+  /(?:\.rs|(?:^|\/)(?:Cargo\.(?:toml|lock)|rust-toolchain(?:\.toml)?|\.?(?:rustfmt|clippy)\.toml|\.cargo\/config(?:\.toml)?))$/u;
+const nodeDependency =
+  /(?:^|\/)(?:node_modules(?:\/|$)|(?:bun\.lockb?|pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$)/u;
+
+function references(paths: Set<string>, file: string, text: string) {
+  const base = posix.dirname(file);
+  const build = posix.basename(file) === "build.rs";
+  const literals = build
+    ? /"(?:cargo:{1,2}rerun-if-changed=)?([^"\n]+)"/gu
+    : /\binclude(?:_bytes|_str)?!\s*\(\s*(?:r#*)?"([^"\n]+)"/gu;
+  for (const [, path] of text.matchAll(literals)) {
+    if (path && !posix.isAbsolute(path)) paths.add(posix.join(base, path).replace(/\/$/u, ""));
+  }
+}
+
+function referenced(paths: Set<string>, file: string) {
+  for (let path = file; path !== "."; path = posix.dirname(path)) {
+    if (paths.has(path)) return true;
+  }
+  return false;
+}
+
+export const cargoFiles = Effect.fnUntraced(function* (
+  { snapshot, read }: Analysis,
+  files: readonly string[],
+) {
+  const candidates = files.filter((path) => !nodeDependency.test(path));
+  const inputs = new Set(candidates.filter((path) => rustInput.test(path)));
+  const assets = new Set<string>();
+  let migrations = false;
+  for (const path of inputs) {
+    if (!path.endsWith(".rs")) continue;
+    const text = yield* contents(snapshot, yield* read.get(snapshot.file, path));
+    if (text === null) continue;
+    references(assets, path, text);
+    if (posix.basename(path) === "build.rs" && /migrations?|\.sql/iu.test(text)) migrations = true;
+  }
+  // Build scripts can assemble migration paths at runtime or enumerate a directory.
+  return candidates.filter(
+    (path) => inputs.has(path) || referenced(assets, path) || (migrations && path.endsWith(".sql")),
+  );
+});

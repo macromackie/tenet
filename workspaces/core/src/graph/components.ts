@@ -11,7 +11,8 @@ export function componentsOf(
   projection: "all" | "runtime" | "ordered",
 ) {
   const rows = graph.value.filter((row) => within(root, row.path));
-  const coverage = grouped(rows.flatMap((row) => row.issues));
+  const ids = new Set(rows.flatMap((row) => row.issueIds));
+  const coverage = grouped((graph.issues ?? []).filter((item) => ids.has(item.id)));
   const edges = new Map(
     rows.map((row) => [row.path, projection === "all" ? row.all : row.runtime]),
   );

@@ -168,21 +168,23 @@ sandbox(
     });
     const service = yield* S.SandboxService;
     const view = yield* captureHead(root);
-    const jobs = Array.from({ length: 60 }).keys();
-    const ready = yield* Effect.forEach(
-      jobs,
-      (cmd) => service.prepare(view, command(core + "/packages/p" + cmd)),
-      {
-        concurrency: 60,
-      },
-    ).pipe(Effect.withTracer(tracer));
+    const jobs = Array.from(Array(60).keys(), (i) => command(core + "/packages/p" + i));
+    const prepare = Effect.forEach(jobs, (cmd) => service.prepare(view, cmd), {
+      concurrency: 60,
+    }).pipe(Effect.withTracer(tracer));
+    const ready = yield* prepare;
+    expect((yield* prepare).map((p) => p.identity)).toEqual(ready.map((p) => p.identity));
     expect(new Set(ready.map((p) => p.identity)).size).toBe(60);
+    expect(counts.has("tenet.sandbox.materialize")).toBe(false);
+    expect(counts.has("tenet.sandbox.probe")).toBe(false);
     const pair = yield* Effect.forEach(ready.slice(0, 2), (p) => p.run(), { concurrency: 2 }).pipe(
       Effect.withTracer(tracer),
     );
     expect(pair[0]?.stdout).not.toBe(pair[1]?.stdout);
     for (const step of ["resolve", "fingerprint", "probe", "materialize"])
       expect(counts.get("tenet.sandbox." + step), step).toBe(1);
+    write(core + "/node_modules/added.d.ts", "export {}");
+    expect(yield* Effect.flip(prepare)).toBeInstanceOf(S.ChangedIdentityError);
   },
 );
 
@@ -194,6 +196,9 @@ sandbox(
     const acquire = () =>
       Effect.flatMap(captureHead(root), (view) => service.prepare(view, command()));
     const before = yield* acquire();
+    write("node_modules/.vite/vitest/results.json", "{}");
+    expect((yield* acquire()).identity).toBe(before.identity);
+    expect((yield* before.run()).code).toBe(0);
     const identities = new Set([before.identity]);
     write(core + "/node_modules/added.d.ts", "export {}");
     expect(yield* Effect.flip(before.run())).toBeInstanceOf(S.ChangedIdentityError);
@@ -281,7 +286,8 @@ sandbox("an installed launcher that cannot start fails its isolated preflight", 
   const view = yield* captureHead(root);
   const failures = yield* Effect.forEach(
     [".", ".config"],
-    (cwd) => Effect.flip(service.prepare(view, command(cwd))),
+    (cwd) =>
+      Effect.flatMap(service.prepare(view, command(cwd)), (ready) => Effect.flip(ready.run())),
     { concurrency: 2 },
   );
   expect(failures[0]).toMatchObject({ _tag: "LaunchFailedError", code: 127 });

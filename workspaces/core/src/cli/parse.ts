@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { Effect, Schema } from "effect";
 import type { Scope } from "../contracts/index.ts";
 import {
@@ -24,18 +26,40 @@ const edits = Schema.fromJsonString(
 
 const decodeEdits = Schema.decodeEffect(edits, { onExcessProperty: "error" });
 
-const overlayEdits = Effect.fnUntraced(function* (value: string | undefined) {
-  if (value === undefined) return [];
-  return yield* decodeEdits(value).pipe(
+function input(value: string, cwd: () => string) {
+  if (value === "-")
+    return Effect.tryPromise({
+      try: () => Bun.stdin.text(),
+      catch: () => usage("Could not read --overlay from stdin."),
+    });
+  if (!value.startsWith("@")) return Effect.succeed(value);
+  const file = value.slice(1);
+  if (!file.trim()) return Effect.fail(usage("Missing path after --overlay @."));
+  return Effect.tryPromise({
+    try: (signal) => readFile(resolve(cwd(), file), { encoding: "utf8", signal }),
+    catch: () => usage("Could not read --overlay file " + file + "."),
+  });
+}
+
+const overlayEdits = Effect.fnUntraced(function* (value: string | undefined, cwd: () => string) {
+  if (value === undefined) return { overlay: [] };
+  const overlay = yield* decodeEdits(yield* input(value, cwd)).pipe(
     Effect.mapError(() =>
       usage(
         "Expected --overlay to be a JSON array of {path, text} edits with string paths and string or null text.",
       ),
     ),
   );
+  const edits = { overlay, virtual: true } as const;
+  return value.startsWith("@") ? { ...edits, overlayFile: value.slice(1) } : edits;
 });
 type Options = Map<string, string>;
 type Decoded = { options: Options; paths: string[]; format: Format; spec: CommandSpec };
+
+function validValue(arg: string, value: string | undefined): value is string {
+  if (!value?.trim()) return false;
+  return !value.startsWith("-") || (arg === "--overlay" && value === "-");
+}
 
 const option = Effect.fnUntraced(function* (
   options: Options,
@@ -44,12 +68,12 @@ const option = Effect.fnUntraced(function* (
 ) {
   const arg = spec.name;
   const key = spec.alias?.name ?? arg;
-  if (options.has(key)) return yield* usage(`Specify ${key} only once.`);
+  if (options.has(key) && key !== "--clause") return yield* usage(`Specify ${key} only once.`);
   if (spec.value) {
-    const next = args.next();
-    if (next.done || !next.value.trim() || next.value.startsWith("-"))
-      return yield* usage(`Missing value for ${arg}.`);
-    options.set(key, next.value);
+    const { value } = args.next();
+    if (!validValue(arg, value)) return yield* usage(`Missing value for ${arg}.`);
+    const prior = options.get(key);
+    options.set(key, prior ? prior + "," + value : value);
   } else options.set(key, spec.alias?.value ?? "");
 });
 
@@ -100,8 +124,16 @@ const validateCheck = Effect.fnUntraced(function* (parsed: Decoded) {
   return headOnly;
 });
 
+const clausesFor = Effect.fnUntraced(function* (raw: string | undefined) {
+  if (!raw) return {};
+  const [first, ...rest] = raw.split(",").map((id) => id.trim());
+  if (!first || rest.includes("")) return yield* usage("Expected a clause ID after --clause.");
+  return { clauses: [first, ...rest] as const };
+});
+
 const check = Effect.fnUntraced(function* (
   parsed: Decoded,
+  cwd: () => string,
 ): Effect.fn.Return<Action, CliUsageError> {
   const { options, format, paths } = parsed;
   const headOnly = yield* validateCheck(parsed);
@@ -130,7 +162,8 @@ const check = Effect.fnUntraced(function* (
   const [first, ...rest] = paths;
   let scope: Scope = options.has("--all") ? "all" : "changed";
   if (first) scope = [first, ...rest];
-  const overlay = yield* overlayEdits(options.get("--overlay"));
+  const filter = yield* clausesFor(options.get("--clause"));
+  const edits = yield* overlayEdits(options.get("--overlay"), cwd);
   return {
     cmd: "check",
     scope,
@@ -139,7 +172,8 @@ const check = Effect.fnUntraced(function* (
     trace,
     base: options.get("--base") ?? null,
     mode: options.has("--mechanical") ? "mechanical" : "full",
-    overlay,
+    ...edits,
+    ...filter,
     format,
   };
 });
@@ -166,13 +200,14 @@ const status = Effect.fnUntraced(function* (
 
 const command = Effect.fnUntraced(function* (
   parsed: Decoded,
+  cwd: () => string,
 ): Effect.fn.Return<Action, CliUsageError> {
   const {
     options,
     paths,
     spec: { name: cmd },
   } = parsed;
-  if (cmd === "check") return yield* check(parsed);
+  if (cmd === "check") return yield* check(parsed, cwd);
   if (cmd === "status") return yield* status(parsed);
   if (cmd === "ask") {
     const [target, question = null] = paths;
@@ -184,11 +219,14 @@ const command = Effect.fnUntraced(function* (
   return { cmd, dryRun: options.has("--dry-run"), format: yield* basic(parsed) };
 });
 
-export function parse(args: readonly string[]): Effect.Effect<Action, CliUsageError> {
+export function parse(
+  args: readonly string[],
+  cwd = process.cwd,
+): Effect.Effect<Action, CliUsageError> {
   const [name = globals.bare, ...rest] = args;
   const immediate = bootstrap(args);
   if (immediate) return Effect.succeed(immediate);
   const spec = commands.find((c) => c.name === name);
   if (!spec) return Effect.fail(usage(`Unknown command: ${name}`));
-  return Effect.flatMap(decode(spec, rest), command);
+  return Effect.flatMap(decode(spec, rest), (parsed) => command(parsed, cwd));
 }

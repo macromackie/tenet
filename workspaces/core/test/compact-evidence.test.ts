@@ -1,7 +1,16 @@
 import { Database } from "bun:sqlite";
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  readdirSync,
+  statSync,
+  mkdtempSync,
+  rmSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { main } from "../src/cli/index.ts";
 import { openStore } from "../src/storage/index.ts";
 import { Effect, Schema } from "effect";
 import { expect, test } from "bun:test";
@@ -178,3 +187,57 @@ test("v1 loose history remains readable and cannot be republished as a new seal"
     rmSync(root, { recursive: true });
   }
 });
+
+function stateBytes(dir: string) {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" }).reduce((total, path) => {
+    const info = statSync(join(dir, path));
+    return total + (info.isFile() ? info.size : 0);
+  }, 0);
+}
+
+test("a warm mechanical check shares its block and replays after the cold run expires", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tenet-shared-"));
+  const state = join(root, ".tenet");
+  const objects = join(state, "objects");
+  const check = async () => {
+    let bytes = "";
+    const io = { cwd: () => root, out: (s: string) => (bytes += s), err: () => {} };
+    const exit = await Effect.runPromise(
+      main(["check", "--all", "--mechanical", "--json"], "test", io),
+    );
+    expect(exit, bytes.slice(0, 200)).toBe(0);
+    return Schema.decodeSync(E.ReportBytes)(bytes);
+  };
+  try {
+    writeFileSync(
+      join(root, "tenet.toml"),
+      'version=1\n[pack]\nuse=["universal@1"]\n[policy]\nprofile="strict"',
+    );
+    const source = Array.from(
+      { length: 250 },
+      (...[, i]) => `export function f${i}(){return ${i};}`,
+    );
+    writeFileSync(join(root, "index.ts"), source.join("\n"));
+    const first = await check();
+    const before = stateBytes(state);
+    const blocks = readdirSync(objects);
+    expect(blocks).toHaveLength(1);
+    const warm = await check();
+    expect(warm.run).not.toBe(first.run);
+    expect(warm.coverage.reused).toBeGreaterThan(0);
+    expect(readdirSync(objects)).toEqual(blocks);
+    expect(stateBytes(state) - before).toBeLessThan(64 * 1024);
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* openStore(root);
+          yield* store.gc({ runs: 1, bytes: Infinity });
+          expect(yield* store.read(first.run)).toBeNull();
+          expect((yield* store.read(warm.run))?.report).toEqual(warm);
+        }),
+      ),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30000);

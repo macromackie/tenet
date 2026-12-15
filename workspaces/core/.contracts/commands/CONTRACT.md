@@ -24,6 +24,12 @@ Implements [Immutable reports](../../../../.contracts/evidence/CONTRACT.md#seale
 
 Compare text, JSON, JSONL, SARIF and GitHub output for the same run. Preserve finding identities, locations, clause references and outcomes across applicable fields. Render final results from the sealed report. Emit human progress on stderr, one schema-valid document on stdout for `--json` and versioned progress plus a matching terminal result for `--format jsonl`.
 
+## Explain the scope of a check in JSON. {#check-summary}
+
+Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).
+
+Report native targets and reuse in `native`, nonblocking workspace warnings in `advisories` and the reason for incomplete verification in `completeness_reason`. Reconcile target identities and counts on replay.
+
 ## Explain each actionable finding. {#finding}
 
 Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).

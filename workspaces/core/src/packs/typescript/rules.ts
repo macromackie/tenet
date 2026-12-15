@@ -70,7 +70,7 @@ export const explicitExports = Effect.fn("tenet.packs.explicitExports")(function
 
   if (entry && !named(facts, exports)) check.fail(path, "Entry point has no named exports", risk);
   if (exports.length === 0) return;
-  for (const edge of exports) if (edge.issue) check.gaps.add(edge.issue.detail);
+  for (const edge of exports) if (edge.issue) check.issue(edge.issue);
   return yield* wildcards(check, exports, entry);
 });
 

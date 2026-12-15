@@ -1,3 +1,4 @@
+import { fingerprint } from "../src/kernel/index.ts";
 import { afterEach, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import { Effect, Schema } from "effect";
@@ -189,5 +190,110 @@ test("reshape nominates examples only for production inside the effective scope"
       (s) => s.subject === contract && s.kind === "example",
     );
     expect(nomination).toBe(name === "public");
+  }
+});
+
+const config = 'version=1\n[pack]\nuse=["universal@1"]\n[policy]\nprofile="strict"';
+const sizePolicy = {
+  "tenet.toml": config,
+  ".contracts/size/CONTRACT.md":
+    '---\nid: size\nowner: app\nkind: package\ngoverns: ["*.js"]\n---\n## Size {#limits}',
+};
+
+test("sync supplies the decision digest and keeps an active lock out of migration advice", async () => {
+  const run = fixture({
+    ...sizePolicy,
+    ".tenet.lock": "assets",
+    "app.js": "// work\n".repeat(325),
+  });
+  const args = ["sync", "--dry-run"];
+  const data: unknown = JSON.parse(await run([...args, "--json"]));
+  if (!validSync(data) || !data.adoption) throw Error("Missing preview");
+  const { from, authority } = data.adoption;
+  expect(data.adoption).toMatchObject({ count: 1, subjects: [], authority: "size#limits" });
+  expect(data.asset_locks).toEqual([".tenet.lock"]);
+  expect(data.legacy).toBeUndefined();
+  const decision = {
+    id: "adopt",
+    reason: "Keep shrinking",
+    owner: "app",
+    from,
+    authority,
+    seed: "a".repeat(40),
+    rules: ["universal@1#file-ceiling"],
+  };
+  const document = { decisions: [], ceiling_ratchet: decision };
+  writeFileSync(join(roots[0] ?? "", ".contracts/decisions.yaml"), JSON.stringify(document));
+  expect(JSON.parse(await run([...args, "--json"]))).toMatchObject({
+    active_ratchet: { covered: 1, from, seed: decision.seed, subjects: [] },
+  });
+  expect(await run(args)).not.toMatch(/before recording|legacy Tenet/u);
+});
+
+function commitFixture() {
+  const cwd = roots[0] ?? "";
+  const git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org"];
+  for (const args of ["init -q", "add .", "commit --no-gpg-sign -qm base"])
+    expect(Bun.spawnSync([...git, ...args.split(" ")], { cwd }).exitCode).toBe(0);
+  return cwd;
+}
+
+test("one lost path groups owners and suggests only in-scope additions", async () => {
+  const path = ".contracts/size/CONTRACT.md";
+  const before = sizePolicy[path].replace("*.js", "pnpm-lock.yaml") + "\n## CI {#ci}";
+  const run = fixture({ [path]: before, "pnpm-lock.yaml": "old" });
+  const cwd = commitFixture();
+  rmSync(join(cwd, "pnpm-lock.yaml"));
+  writeFileSync(join(cwd, path), before.replace("pnpm-lock.yaml", "bun.lock"));
+  writeFileSync(join(cwd, "bun.lock"), "new");
+  writeFileSync(join(cwd, "outside.txt"), "unrelated");
+  const data: unknown = JSON.parse(await run(["check", "--all", "--mechanical", "--json"], 1));
+  if (!validPreview(data)) throw Error(ajv.errorsText(validPreview.errors));
+  expect(data.findings).toMatchObject([{ path: "pnpm-lock.yaml" }]);
+  const message = data.findings[0]?.message;
+  for (const value of ["app", "size#ci", "size#limits", "bun.lock"])
+    expect(message).toContain(value);
+  expect(message).not.toContain("outside.txt");
+  expect(data.complete).toBe(false);
+});
+
+test("roles approvals cover only the two reviewed classifications", async () => {
+  const run = fixture({
+    ...sizePolicy,
+    "qualify.js": "function test() {\n" + "// work\n".repeat(320) + "}",
+    "run.js": "// production\n".repeat(310),
+  });
+  const cwd = commitFixture();
+  const roles = { test: ["qualify.js"] };
+  writeFileSync(join(cwd, "tenet.toml"), config + '\n[roles]\ntest=["qualify.js"]');
+  const check = async () => {
+    const data: unknown = JSON.parse(await run(["check", "--all", "--mechanical", "--json"], 1));
+    if (!validPreview(data)) throw Error(ajv.errorsText(validPreview.errors));
+    expect(
+      data.findings.filter((f) => f.path === "run.js" && f.clause.endsWith("file-ceiling")),
+    ).toHaveLength(1);
+    return data.findings.find((f) => f.clause.endsWith("policy-authority"));
+  };
+  const failure = await check();
+  expect(failure?.message).toContain("qualify.js");
+  expect(failure?.message).toContain("300-line file ceiling");
+  expect(failure?.message).toContain("50-line function ceiling");
+  expect(failure?.message).not.toContain("run.js");
+  const record = {
+    id: "test",
+    reason: "Qualification",
+    owner: "app",
+    replaces: ["roles"],
+    successor: ["roles"],
+    from: fingerprint({}),
+    to: fingerprint(roles),
+  };
+  for (const [entry, approved] of [
+    [{ ...record, owner: "other" }, false],
+    [{ ...record, to: fingerprint({}) }, false],
+    [record, true],
+  ] as const) {
+    writeFileSync(join(cwd, ".contracts/decisions.yaml"), JSON.stringify({ decisions: [entry] }));
+    expect((await check()) === undefined).toBe(approved);
   }
 });

@@ -12,17 +12,49 @@ function countKeys(value: Schema.Json): number {
   );
 }
 
+// Mapping separators inside a block belong to its text. Bun handles folding and chomping.
+function blockEnd(source: string, start: number) {
+  const header = /[|>]-?[ \t]*(?:#[^\n]*)?(?:\n|$)/uy;
+  header.lastIndex = start;
+  if (!header.test(source)) return null;
+  const prefix = source.slice(source.lastIndexOf("\n", start) + 1, start);
+  const indent = /^ *(?:- +)*(?=\S)/u.exec(prefix)?.[0].length ?? prefix.indexOf("-");
+  let offset = header.lastIndex;
+  const line = /( *)([^\n]*)(?:\n|$)/uy;
+  while (offset < source.length) {
+    line.lastIndex = offset;
+    const match = line.exec(source);
+    if (!match || (match[2] && (match[1]?.length ?? 0) <= indent)) break;
+    offset = line.lastIndex;
+  }
+  return offset;
+}
+
+function tokenAt(tokens: RegExp[], source: string, offset: number) {
+  for (const pattern of tokens) {
+    pattern.lastIndex = offset;
+    const match = pattern.exec(source);
+    if (match) return match[0];
+  }
+  return null;
+}
+
 // Quotes only open a quoted scalar at its start. In a plain scalar they are literal.
 function mappingKeys(source: string) {
   const punctuation = /\s+|#[^\n]*|[[\]{},:]|-(?=\s)/uy;
   const quoted = /"(?:\\.|[^"\\\n])*"|'(?:''|[^'\n])*'/uy;
   const plain = /[^\n,[\]{}]+?(?=$|[\n,[\]{}]|[ \t]#|:(?=\s|$|[[\]{},]))/uy;
   let offset = 0;
+  const tokens = [punctuation, quoted, plain];
   let keys = 0;
   while (offset < source.length) {
-    punctuation.lastIndex = quoted.lastIndex = plain.lastIndex = offset;
-    const token =
-      punctuation.exec(source)?.[0] ?? quoted.exec(source)?.[0] ?? plain.exec(source)?.[0];
+    if (source[offset] === "|" || source[offset] === ">") {
+      const end = blockEnd(source, offset);
+      if (end === null) return null;
+      offset = end;
+      continue;
+    }
+    const token = tokenAt(tokens, source, offset);
     if (!token || /^[&*!|>]/u.test(token)) return null;
     if (token === ":") keys++;
     offset += token.length;

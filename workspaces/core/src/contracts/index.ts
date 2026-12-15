@@ -9,7 +9,7 @@ import type * as K from "../kernel/index.ts";
 import type * as S from "../snapshot/index.ts";
 import type { Graph, GraphError, Span } from "../graph/index.ts";
 
-export { GraphIssue, diagnostic } from "../graph/index.ts";
+export { GraphIssue, GraphWarning, diagnostic } from "../graph/index.ts";
 export type MeasurementView = Pick<View, "snapshot" | "runtime" | "graph">;
 
 export type View = {
@@ -145,7 +145,8 @@ export {
 export { compileScope, governed, Governs } from "./scope.ts";
 export { findStaleScopes, type StaleScope, ScopeHealth, scopeHealth } from "./stale.ts";
 export { Projection } from "./projection.ts";
-export { Binding, Cell, Mode, Obligation, Scope } from "./obligation.ts";
+export { ClauseFilter } from "./selection.ts";
+export { Binding, Cell, Mode, Obligation, Scope, Side, comparisonSide } from "./obligation.ts";
 export { discover } from "./discover.ts";
 export {
   Decision,
@@ -155,6 +156,7 @@ export {
   parseDecisionDocument,
   parseDecisions,
   decisionDisposition,
+  roleAuthority,
 } from "./decisions.ts";
 export { parseContract } from "./markdown.ts";
 export { openProject, openPreview } from "./project.ts";

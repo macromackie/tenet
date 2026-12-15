@@ -64,10 +64,12 @@ function connect(
   pkg: PackageNode,
   at: string | ImportEdge,
   usage: EdgeUsage,
+  problems: string[] = [],
 ) {
   const node = ws.nodes.get(pkg.manifest);
-  if (node) ws.graph.connect(owner, node, at, usage);
-  else ws.graph.check.fail(at, "Undeclared dependency " + owner.name + " → " + pkg.id, boundary);
+  if (node) return ws.graph.connect(owner, node, at, usage, problems);
+  problems.push("Undeclared dependency " + owner.name + " → " + pkg.id);
+  ws.graph.check.fail(at, problems.join(". "), boundary);
 }
 
 function restricted(ws: Workspace, owner: TopologyNode, id: string, at: string | ImportEdge) {
@@ -103,21 +105,13 @@ function crossing(
   edge: ImportEdge,
 ) {
   if (pkg.manifest === target.manifest) return;
-  const { check } = ws.graph;
-  connect(ws, owner, target, edge, edge.usage);
+  const problems: string[] = [];
+  if (!publicEntry(target, edge))
+    problems.push("Private import " + edge.specifier + " bypasses " + target.id + " exports");
   const declared = dependency(pkg, target.id);
   if (!declared || (edge.usage === "runtime" && declared !== "runtime"))
-    check.fail(
-      edge,
-      "Missing " + edge.usage + " dependency " + target.id + " in " + pkg.manifest,
-      boundary,
-    );
-  if (!publicEntry(target, edge))
-    check.fail(
-      edge,
-      "Private import " + edge.specifier + " bypasses " + target.id + " exports",
-      boundary,
-    );
+    problems.push("Missing " + edge.usage + " dependency " + target.id + " in " + pkg.manifest);
+  connect(ws, owner, target, edge, edge.usage, problems);
 }
 
 function sourceEdge(ws: Workspace, pkg: PackageNode, owner: TopologyNode, edge: ImportEdge) {

@@ -15,6 +15,9 @@ export type Action =
       base: string | null;
       mode: Mode;
       overlay: Open["overlay"];
+      overlayFile?: string;
+      virtual?: true;
+      clauses?: readonly [string, ...string[]];
       headOnly: boolean;
       includeExcluded: boolean;
       trace: boolean;
@@ -87,16 +90,16 @@ const output: readonly Option[] = [
   {
     name: jsonFlag,
     alias: jsonAlias,
-    description: "Write one JSON document.",
+    description: "Emit one JSON document.",
   },
-  { name: jsonAlias.name, value: "format", description: "Select the output format." },
+  { name: jsonAlias.name, value: "format", description: "Set output format." },
 ];
 
 export const reshapeOption = {
   name: "--reshape",
   requires: ["--all"],
-  excludes: ["--mechanical", "--overlay", "--base", "--trace", "--include-excluded"],
-  description: "Preview dependency-ordered changes without editing files or saving a run.",
+  excludes: ["--mechanical", "--overlay", "--clause", "--base", "--trace", "--include-excluded"],
+  description: "Preview changes in dependency order without saving.",
 };
 
 const statusFormats = { unless: "--run", formats: basicFormats };
@@ -106,33 +109,38 @@ export const commands: readonly CommandSpec[] = [
   {
     name: "check",
     usage:
-      "check [paths... | --all] [--base <ref>] [--mechanical] [--head-only] [--include-excluded] [--trace] [--overlay <json>]\ncheck --all --reshape",
+      "check [paths... | --all] [--base <ref>] [--mechanical] [--head-only] [--include-excluded] [--trace] [--clause <ids>] [--overlay <json|@path|->]\ncheck --all --reshape",
     arguments: [
       {
         name: "paths",
         required: false,
         multiple: true,
-        description: "Limit verification to these paths.",
+        description: "Check only these paths.",
       },
     ],
     options: [
       {
         name: "--base",
         value: "ref",
-        description: "Compare with the merge base of HEAD and a Git revision.",
+        description: "Compare with the merge base of HEAD and ref.",
       },
-      { name: "--all", description: "Check the entire repository." },
+      { name: "--all", description: "Check all files." },
       { name: "--mechanical", description: "Skip semantic review." },
       {
+        name: "--clause",
+        value: "ids",
+        description: "Repeat or list clause IDs with commas.",
+      },
+      {
         name: "--overlay",
-        value: "json",
-        description: "Apply a virtual JSON array of {path, text} edits. Use null text to delete.",
+        value: "input",
+        description: "Read {path, text} edits as a JSON array, @path or - for stdin. Null deletes.",
       },
       {
         name: "--head-only",
         requires: ["--all", "--mechanical"],
         excludes: ["--base"],
-        description: "Assess migration without base policy. Requires --all --mechanical.",
+        description: "Skip base policy. Requires --all --mechanical.",
       },
       { name: "--include-excluded", description: "Expand excluded obligations." },
       { name: "--trace", description: "Record detailed local spans up to 8 MiB." },
@@ -163,10 +171,10 @@ export const commands: readonly CommandSpec[] = [
       {
         name: "--no-replay-exit",
         requires: ["--run"],
-        description: "Exit successfully after retrieving a saved report.",
+        description: "Exit zero on successful replay.",
       },
       { name: "--strict", description: "Validate adoption and contract scopes." },
-      { name: "--run", value: "id", description: "Render a saved check with its exit status." },
+      { name: "--run", value: "id", description: "Replay a check and its exit status." },
       ...output,
     ],
     defaults: { scope: "repository" },
@@ -179,7 +187,7 @@ export const commands: readonly CommandSpec[] = [
     usage: "sync [--dry-run]",
     arguments: [],
     options: [
-      { name: "--dry-run", description: "Preview pack selection and conflicts without writing." },
+      { name: "--dry-run", description: "Preview pack selection and conflicts." },
       ...output,
     ],
     defaults: { action: "update tenet.toml" },
@@ -200,7 +208,7 @@ export const commands: readonly CommandSpec[] = [
         name: "question",
         required: false,
         multiple: false,
-        description: "Quote a multiword question as one argument.",
+        description: "Quote multiword questions.",
       },
     ],
     defaults: { question: "explain the recorded evidence" },
@@ -256,7 +264,7 @@ export function help(spec?: CommandSpec): string {
     ...commands.map(synopsis),
     "",
     `Status without ${statusFormats.unless} supports ${basicFormats.join(" and ")}. ${jsonFlag} means ${jsonAlias.name} ${jsonAlias.value}.`,
-    "Use --overlay with a JSON array of {path, text} edits. Set text to null to delete a file.",
+    "Use --overlay with a JSON array of {path, text} edits, @path or - for stdin. Null deletes a file.",
     "Use --mechanical to skip semantic review. Preview adoption with sync --dry-run.",
     "Use --all --reshape to preview architectural changes without saving a run or changing files.",
     "Ask about a saved run (R42), a finding (R42/F1), or a contract[#clause] in the latest run.",

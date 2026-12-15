@@ -124,6 +124,67 @@ test("clean repository status works with inaccessible history and strict discove
   });
 });
 
+test("a file overlay alone has no disk verdict and retains its recheck command", async () => {
+  fixture();
+  write(".gitignore", ".tenet/\nedits.json\n");
+  commit();
+  write("edits.json", JSON.stringify([{ path: "src/a.ts", text: "export const a=43;" }]));
+  const clause = "universal@1#file-ceiling";
+  const flags = "--base HEAD --overlay @edits.json --clause " + clause;
+  const overlay = decode((await invoke(check + " " + flags)).value);
+  expect(overlay).toMatchObject({ overlay: true, overlay_file: "edits.json", clauses: [clause] });
+  const result = (await invoke("status")).value;
+  expect(result).toMatchObject({
+    repository: {
+      last_run: null,
+      freshness: "unknown",
+      last_overlay_run: { run: overlay.run, overlay: true },
+      next_action: expect.stringContaining("--base HEAD --overlay @edits.json --clause"),
+    },
+  });
+  const disk = decode((await invoke(check)).value);
+  expect((await invoke("status")).value).toMatchObject({
+    repository: {
+      last_run: { run: disk.run },
+      last_overlay_run: { run: overlay.run },
+      freshness: "current",
+    },
+  });
+});
+
+test("virtual comparisons keep the last disk check current and preserve replay inputs", async () => {
+  fixture();
+  write(".gitignore", ".tenet/\n");
+  commit();
+  const disk = decode((await invoke(check + " --base HEAD")).value);
+  const edits = [{ path: "src/routeTree.gen.ts", text: "export{};" }];
+  const args = check + " --base HEAD --overlay " + JSON.stringify(edits);
+  const overlay = decode((await invoke(args)).value);
+  expect(overlay.snapshot).not.toBe(disk.snapshot);
+  for (const cmd of ["status", "status --strict"]) {
+    expect((await invoke(cmd)).value).toMatchObject({
+      repository: {
+        freshness: "current",
+        last_run: { run: disk.run, base: "HEAD" },
+        last_overlay_run: {
+          run: overlay.run,
+          overlay: true,
+          base: "HEAD",
+          next_action: expect.stringContaining("--base HEAD --overlay -"),
+        },
+      },
+    });
+  }
+  expect((await invoke("status --run " + overlay.run)).value).toEqual(overlay);
+  write("src/a.ts", "export const a=1;");
+  expect((await invoke("status")).value).toMatchObject({
+    repository: {
+      freshness: "changed",
+      next_action: expect.stringContaining("--base HEAD"),
+    },
+  });
+});
+
 test("a legacy base keeps its revision and migration checks preserve the comparison gap", async () => {
   write("tenet.toml", legacy);
   const revision = commit();
@@ -185,6 +246,8 @@ test("argument and operational failures produce a single versioned JSON error", 
     expect(value).toMatchObject({ code: "usage", hint: expect.stringContaining(hint) });
   }
   await invoke("status --run missing --no-replay-exit", 3);
+  fixture();
+  await invoke(check + " --clause universal@1#nonexistent", 3);
   write("tenet.toml", "[invalid");
   expect((await invoke(check, 3)).value).toMatchObject({ side: "head", path: "tenet.toml" });
 });
@@ -193,6 +256,7 @@ test("ambiguous and malformed requests never start a check", async () => {
   const invalid = [
     "other",
     "check --unknown",
+    "check --clause universal@1#file-ceiling,",
     "check --base",
     "check --head-only --all",
     "check --head-only --mechanical",

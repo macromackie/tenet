@@ -1,11 +1,12 @@
 import { Effect, Schema } from "effect";
 import { roleAssignment, readGeneratedPatterns, type FileRole } from "../graph/index.ts";
-import { fingerprint } from "../kernel/index.ts";
-import { inventory } from "../snapshot/index.ts";
+import { Digest, fingerprint } from "../kernel/index.ts";
+import { GitOid, inventory } from "../snapshot/index.ts";
+import { indexPolicy } from "./changes.ts";
 import { explicitRoles } from "./config.ts";
 import { CeilingRule } from "./decisions.ts";
-import { contractsError } from "./errors.ts";
-import type { PolicyChange, MeasurementView, Obligation, Policy, Project, View } from "./index.ts";
+import { contractsError, invalid } from "./errors.ts";
+import type { MeasurementView, Obligation, Policy, Project, View } from "./index.ts";
 import {
   calculateRatchet,
   history,
@@ -15,7 +16,7 @@ import {
 } from "./ratchet.ts";
 import { reader } from "./source.ts";
 import { source } from "./targets.ts";
-import { Text } from "./validate.ts";
+import { ClauseId, Text } from "./validate.ts";
 
 export const ceilingRule = Schema.is(CeilingRule);
 
@@ -54,9 +55,10 @@ export const production = Effect.fnUntraced(function* (
   view: MeasurementView,
   policy: Policy,
   paths: readonly string[],
+  overrides = policy.config?.roles,
 ) {
   const { snapshot, runtime } = view;
-  const roles = explicitRoles(policy.config?.roles);
+  const roles = explicitRoles(overrides);
   const hazards = new Set(policy.config?.hazard.map((h) => h.path));
   const generated = patterns.get(view) ?? [
     "**/generated/**",
@@ -76,20 +78,27 @@ export const production = Effect.fnUntraced(function* (
 
 const measured = new WeakMap<MeasurementView, Map<string, Sizes>>();
 
-const measure = Effect.fn("tenet.contracts.measure")(function* (
-  view: MeasurementView,
-  policy: Policy,
-) {
-  const cache = measured.getOrInsertComputed(view, () => new Map<string, Sizes>());
-  const key = fingerprint({
+function measurementKey(policy: Policy, root: string) {
+  return fingerprint({
+    root,
     roles: policy.config?.roles ?? {},
     hazards: policy.config?.hazard.map((h) => h.path) ?? [],
   });
+}
+
+const measure = Effect.fn("tenet.contracts.measure")(function* (
+  view: MeasurementView,
+  policy: Policy,
+  root = "",
+) {
+  const cache = measured.getOrInsertComputed(view, () => new Map<string, Sizes>());
+  const key = measurementKey(policy, root);
   const existing = cache.get(key);
   if (existing) return existing;
   const paths = (yield* view.runtime.run(view.snapshot.glob, "**/*")).value;
+  const scoped = root ? paths.filter((path) => path.startsWith(root + "/")) : paths;
   const result: Sizes = { files: new Map(), gaps: new Set() };
-  for (const [path, { text, reason }] of yield* production(view, policy, paths)) {
+  for (const [path, { text, reason }] of yield* production(view, policy, scoped)) {
     const { value: facts } = yield* view.runtime.run(view.graph.facts, path);
     if (!facts.value || facts.issues?.some((issue) => issue.kind === "parse")) {
       result.gaps.add(path);
@@ -101,10 +110,10 @@ const measure = Effect.fn("tenet.contracts.measure")(function* (
   return result;
 });
 
-const contexts = Effect.fnUntraced(function* (project: Project, policy: Policy) {
-  const base = project.baseSha ? yield* measure(project.base, policy) : null;
-  const seed = project.seed ? yield* measure(project.seed, policy) : null;
-  const head = yield* measure(project.head, policy);
+const contexts = Effect.fnUntraced(function* (project: Project, policy: Policy, root: string) {
+  const base = project.baseSha ? yield* measure(project.base, policy, root) : null;
+  const seed = project.seed ? yield* measure(project.seed, policy, root) : null;
+  const head = yield* measure(project.head, policy, root);
   return (item: Obligation, authority: string) => {
     const sizes = item.cell.endsWith("/base") ? base : head;
     const row = sizes?.files.get(item.target)?.find((s) => s.subject === item.subject);
@@ -121,6 +130,18 @@ const contexts = Effect.fnUntraced(function* (project: Project, policy: Policy) 
   };
 });
 
+function authorityRoot(policy: Policy, authority: string) {
+  return policy.contracts.find((c) => c.clauses.some((clause) => clause.id === authority))?.root;
+}
+
+function applies(item: Obligation, side: string, root: string) {
+  return (
+    item.cell.startsWith(side + "/") &&
+    item.scope !== "discovery" &&
+    (!root || item.target.startsWith(root + "/"))
+  );
+}
+
 export const bindRatchet = Effect.fn("tenet.contracts.bindRatchet")(function* (
   project: Project,
   items: Obligation[],
@@ -129,11 +150,13 @@ export const bindRatchet = Effect.fn("tenet.contracts.bindRatchet")(function* (
     const policy = project[side].policy;
     const record = policy.ceiling_ratchet;
     if (!record) continue;
+    const root = authorityRoot(policy, record.authority);
+    if (root === undefined) return yield* invalid("Missing ceiling authority " + record.authority);
     let context: Effect.Success<ReturnType<typeof contexts>> | undefined;
     for (const [index, item] of items.entries()) {
-      if (!item.cell.startsWith(side + "/") || item.scope === "discovery") continue;
+      if (!applies(item, side, root)) continue;
       if (!record.rules.some((rule) => rule === item.clause)) continue;
-      context ??= yield* contexts(project, policy);
+      context ??= yield* contexts(project, policy, root);
       const ratchet = context(item, record.authority);
       const requirement = fingerprint({
         rule: item.requirement,
@@ -158,7 +181,16 @@ const Debt = Schema.Struct({
   actual: Schema.Natural,
   excess: Schema.Natural,
 });
+const Candidate = Schema.Struct({ authority: ClauseId, owner: Text, root: Text, from: Digest });
 export const AdoptionPreview = Schema.Struct({
+  authority: Schema.NullOr(ClauseId),
+  from: Schema.NullOr(Digest),
+  candidates: Schema.Array(Candidate),
+  root: Schema.NullOr(Text),
+  rules: Schema.Array(CeilingRule),
+  active: Schema.Boolean,
+  seed: Schema.NullOr(GitOid),
+  covered: Schema.Natural,
   subjects: Schema.Array(Debt),
   count: Schema.Natural,
   excess_lines: Schema.Natural,
@@ -172,59 +204,73 @@ function debt({ subject, path, nominal, lines }: SizeSubject) {
   return { subject, path, nominal, actual: lines, excess: lines - nominal };
 }
 
-export const adoptionPreview = Effect.fn("tenet.contracts.adoptionPreview")(function* (view: View) {
+const candidatesFor = Effect.fnUntraced(function* (
+  policy: Policy,
+  subjects: ReturnType<typeof debt>[],
+) {
+  const active = policy.ceiling_ratchet;
+  if (!active && !subjects.length) return [];
+  const { entries } = yield* indexPolicy(policy);
+  const candidates: (typeof Candidate.Type)[] = [];
+  const eligible = new Map<string, boolean>();
+  for (const [authority, { contract, effective: from }] of entries) {
+    const { root, owner } = contract;
+    if (active && active.authority !== authority) continue;
+    if (
+      !active &&
+      root &&
+      !eligible.getOrInsertComputed(root, () => subjects.some((s) => s.path.startsWith(root + "/")))
+    )
+      continue;
+    candidates.push({ authority, owner, root: root || ".", from });
+  }
+  return candidates;
+});
+
+function previewAuthority(
+  policy: Policy,
+  candidates: (typeof Candidate.Type)[],
+  subjects: ReturnType<typeof debt>[],
+) {
+  const owners = new Set(candidates.map((c) => c.owner));
+  const owner = owners.size === 1 ? (candidates[0]?.owner ?? null) : null;
+  const fallback = { root: null, owner, authority: null, from: null };
+  const candidate = candidates.length === 1 ? (candidates[0] ?? fallback) : fallback;
+  const record = policy.ceiling_ratchet;
+  const rules = record?.rules ?? CeilingRule.literals;
+  const { root } = candidate;
+  const covered = subjects.filter((s) => {
+    const clause = s.nominal === 300 ? CeilingRule.literals[0] : CeilingRule.literals[1];
+    return record && rules.includes(clause) && (root === "." || s.path.startsWith(root + "/"));
+  });
+  return {
+    active: !!record,
+    candidates: candidates.length === 1 ? [] : candidates,
+    ...candidate,
+    rules,
+    covered: covered.length,
+  };
+}
+
+export const adoptionPreview = Effect.fn("tenet.contracts.adoptionPreview")(function* (
+  view: View,
+  details = true,
+) {
   const { files, gaps } = yield* measure(view, view.policy);
   const subjects = [...files.values()]
     .flat()
     .filter((s) => s.lines > s.nominal)
     .map(debt);
-  const owners = new Set(view.policy.contracts.filter((c) => !c.root).map((c) => c.owner));
+  const candidates = yield* candidatesFor(view.policy, subjects);
   const record = view.policy.ceiling_ratchet;
-  const owner = record?.owner ?? (owners.size === 1 ? ([...owners][0] ?? null) : null);
-  const proposed_seed = record?.seed ?? (view.root ? (yield* inventory(view.root)).head : null);
+  const proposed_seed = !record && view.root ? (yield* inventory(view.root)).head : null;
   return {
-    subjects,
+    ...previewAuthority(view.policy, candidates, subjects),
+    seed: record?.seed ?? null,
+    subjects: details ? subjects : [],
     count: subjects.length,
     excess_lines: subjects.reduce((sum, s) => sum + s.excess, 0),
-    owner,
     proposed_seed,
     gaps: [...gaps],
   } satisfies AdoptionPreview;
 }, Effect.mapError(contractsError));
-
-// Keep strict proofs for the newly authorized debt in the comparison partition.
-export function adoptionChanges(project: Project, items: readonly Obligation[]) {
-  const record = project.head.policy.ceiling_ratchet;
-  const changes: PolicyChange[] = [];
-  if (!record || project.base.policy.ceiling_ratchet) return changes;
-  for (const clause of record.rules) {
-    const prior = items.filter((item) => item.cell === "base/head" && item.clause === clause);
-    const from = prior[0]?.requirement;
-    if (!from) continue;
-    const subjects = new Set(prior.map((item) => item.subject));
-    const covered = items.filter(
-      (item) =>
-        item.cell === "head/head" &&
-        item.clause === clause &&
-        subjects.has(item.subject) &&
-        item.ratchet?.outcome === "debt",
-    );
-    const next = covered[0]?.requirement;
-    if (!next) continue;
-    const { id, owner, reason } = record;
-    changes.push({
-      clause,
-      kind: "modified",
-      baseOwner: owner,
-      affectedOwners: [owner],
-      successors: [clause],
-      missingProjections: [],
-      obsoleteChecks: [],
-      lostSubjects: covered.map((item) => item.subject),
-      baseRequirement: from,
-      headRequirement: next,
-      decision: { id, owner, reason, from, replaces: [clause], successor: [clause] },
-    });
-  }
-  return changes;
-}

@@ -2,9 +2,16 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Tracer } from "effect";
+import * as C from "../src/contracts/index.ts";
+import type * as K from "../src/kernel/index.ts";
+import { execute } from "../src/mechanical/index.ts";
+import { analyzers, standards } from "../src/packs/index.ts";
 import {
   type Command,
+  ChangedIdentityError,
+  SandboxService,
+  SandboxLive,
   Identity,
   prepare,
   SandboxInvalidError,
@@ -56,20 +63,16 @@ test("workspace redirects bind locked identity and scoped siblings use the froze
       const modules = join(root, path);
       const scoped = join(modules, "@demo");
       const core = join(scoped, "core");
-      for (const dir of [
-        "workspaces/a",
-        "workspaces/b",
-        path + "/@demo/ordinary",
-        path + "/@other",
-      ]) {
+      const dirs = ["workspaces/a", "workspaces/b", path + "/@demo/ordinary", path + "/@other"];
+      for (const dir of dirs) {
         fs.mkdirSync(join(root, dir), { recursive: true });
       }
       fs.symlinkSync("../../../a", core);
       fs.symlinkSync("../../a", join(modules, "top"));
       fs.symlinkSync("ordinary", join(scoped, "internal"));
       fs.symlinkSync("missing", join(scoped, "broken"));
-      cmd = { ...cmd, readOnlyLinks: [{ path, target: modules }] };
       const mount = { path, target: modules };
+      cmd = { ...cmd, readOnlyLinks: [mount] };
       const topology = (yield* freeze(root, mount)).fingerprint;
       const before = missingLauncher ? null : yield* key();
       fs.unlinkSync(core);
@@ -164,6 +167,132 @@ test("dependency links expose only validated directories without shadowing input
           const error = yield* Effect.flip(prepare(head, { ...input, readOnlyLinks: [bad] }));
           expect(error).toBeInstanceOf(SandboxInvalidError);
         }
+      }),
+    ),
+  ));
+
+test("Vitest writes during execution leave the staged installation and reuse key intact", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const service = yield* SandboxService;
+      const modules = join(root, "node_modules");
+      const cache = join(modules, ".vite/vitest");
+      fs.writeFileSync(
+        entry,
+        'console.log(require("fs").readdirSync("node_modules").sort().join(","))',
+      );
+      for (const dir of [".cache", ".turbo", ".vitest", ".parcel-cache"])
+        fs.mkdirSync(join(modules, dir));
+      const packageDir = join(modules, "checker");
+      for (let i = 0; i < 1024; i++) fs.writeFileSync(join(packageDir, "f" + i), "");
+      fs.writeFileSync(join(modules, ".eslintcache"), "");
+      fs.writeFileSync(join(modules, "app.tsbuildinfo"), "");
+      const ready = yield* service.prepare(yield* captureHead(root), cmd);
+      const tracer = Tracer.make({
+        span(options) {
+          if (options.name === "tenet.sandbox.execute") {
+            fs.mkdirSync(cache, { recursive: true });
+            fs.writeFileSync(join(cache, "results.json"), "{}");
+          }
+          return Tracer.nativeTracer.span(options);
+        },
+      });
+      const result = yield* ready.run().pipe(Effect.withTracer(tracer));
+      expect(result.stdout.trim()).toBe(".bin,checker");
+      expect(fs.existsSync(join(cache, "results.json"))).toBe(true);
+      expect(yield* key()).toBe(ready.identity);
+      fs.writeFileSync(join(cache, "results.json"), '{"success":true}');
+      expect((yield* ready.run()).code).toBe(0);
+      fs.writeFileSync(metadata, '{"name":"changed"}');
+      expect(yield* Effect.flip(ready.run())).toBeInstanceOf(ChangedIdentityError);
+    }).pipe(Effect.provide(SandboxLive)),
+  ));
+
+test("persisted native hits skip staging, preflight and execution across sandbox sessions", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const memos = new Map<K.Digest, K.Memo>();
+        const cache: K.PersistenceAdapter = {
+          load: (key) => Effect.succeed(memos.get(key)),
+          replace: (key, memo) => Effect.sync(() => void memos.set(key, memo)),
+          dependents: () => Effect.succeed([]),
+        };
+        fs.symlinkSync(entry, join(root, "node_modules/.bin/tsc"));
+        fs.writeFileSync(entry, 'if (process.argv[2] === "--version") console.log("1.0.0")');
+        fs.writeFileSync(
+          join(root, "tenet.toml"),
+          'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"',
+        );
+        const check = Effect.fnUntraced(function* (text: string, reused: boolean) {
+          const overlay = [{ path: "main.ts", text }];
+          const project = yield* C.openProject({ root, base: null, cache, overlay }, standards);
+          const inventory = yield* C.compile(project, "all", "mechanical");
+          const items = inventory.items.filter((item) => item.clause.endsWith("#tsc"));
+          const spans = new Set<string>();
+          const tracer = Tracer.make({
+            span(options) {
+              spans.add(options.name);
+              return Tracer.nativeTracer.span(options);
+            },
+          });
+          const job = { project, limits, analyzers, emit: () => Effect.void };
+          const { results, native } = yield* execute({
+            ...job,
+            inventory: { ...inventory, items },
+          }).pipe(Effect.provide(SandboxLive), Effect.withTracer(tracer));
+          expect(results).toMatchObject([{ outcome: "holds", proof: { trace: { reused } } }]);
+          const executable = "node_modules/checker/cli.js";
+          expect(native).toMatchObject([
+            { tool: "tsc", workspace_root: ".", executable, exit_code: 0, reused },
+          ]);
+          for (const step of ["materialize", "probe", "execute"])
+            expect(spans.has("tenet.sandbox." + step), step).toBe(!reused);
+        });
+        yield* check("export {}", false);
+        yield* check("export {}", true);
+        yield* check("export const x = 1", false);
+      }),
+    ),
+  ));
+
+test("generated inputs reach tsc while oxfmt checks only authored files", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const config =
+          'version = 1\n[pack]\nuse = ["typescript@1"]\n[policy]\nprofile = "strict"\n[roles]\ngenerated = ["schema.ts"]\n';
+        fs.writeFileSync(join(root, "tenet.toml"), config);
+        fs.writeFileSync(join(root, "package.json"), "{}\n");
+        for (const name of ["routeTree.gen.ts", "schema.ts"])
+          fs.writeFileSync(join(root, name), "export const x=1");
+        fs.writeFileSync(join(root, "app.ts"), "export const y = 1;\n");
+        const project = yield* C.openProject(
+          { root, base: null, cache: null, overlay: [] },
+          standards,
+        );
+        const { items } = yield* C.compile(project, "all", "mechanical");
+        const { head } = project;
+        const get: K.Reader["get"] = (q, input) =>
+          Effect.map(head.runtime.run(q, input), (t) => t.value);
+        const plans = yield* Effect.forEach(
+          items.filter((i) => i.binding.kind === "native"),
+          (item) => analyzers.plan({ ...head, read: { get } }, item),
+        );
+        const tsc = plans.find((p) => p.argv[0] === "tsc");
+        expect(tsc?.files).toContain("routeTree.gen.ts");
+        expect(tsc?.files).toContain("schema.ts");
+        const fmt = plans.find((p) => p.argv[0] === "oxfmt");
+        if (!fmt) throw new Error("Missing formatter");
+        const bin = join(import.meta.dir, "../../../node_modules/.bin/oxfmt");
+        const check = () =>
+          Bun.spawnSync([process.execPath, bin, ...fmt.argv.slice(1)], { cwd: root });
+        const clean = check();
+        expect(clean.exitCode, clean.stdout.toString() + clean.stderr.toString()).toBe(0);
+        fs.writeFileSync(join(root, "app.ts"), "export const y=1");
+        const bad = check();
+        expect(bad.exitCode).toBe(1);
+        expect(bad.stdout.toString().trim()).toBe("app.ts");
       }),
     ),
   ));

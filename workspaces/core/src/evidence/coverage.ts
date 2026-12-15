@@ -57,14 +57,22 @@ export function validComparison(inventory: Inventory, rows: readonly Row[]) {
   );
 }
 
-export function isComplete(end: End, rows: readonly Row[]): boolean {
-  return (
-    end === "finished" &&
-    !rows.some(
-      (row) =>
-        row.outcome === "unverified" || (row.outcome === "violated" && row.reason !== undefined),
-    )
-  );
+export function completion(end: End, rows: readonly Row[]) {
+  const reason = incompleteReason(end, rows);
+  return reason ? { complete: false, completeness_reason: reason } : { complete: true };
+}
+
+function incompleteReason(end: End, rows: readonly Row[]) {
+  if (end === "cancelled") return "Verification cancelled";
+  if (end === "failed") return "Verification failed";
+  let comparison = false;
+  for (const row of rows) {
+    if (row.outcome === "excluded" || !row.reason) continue;
+    if (row.side === "comparison" || row.side === "base") comparison = true;
+    else if (row.outcome === "unverified") return "Unverified obligations";
+    else return "Incomplete violation proofs";
+  }
+  return comparison ? "Incomplete comparison proofs" : undefined;
 }
 
 export function isComparison(item: Obligation) {

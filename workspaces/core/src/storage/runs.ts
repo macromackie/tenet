@@ -101,8 +101,9 @@ const commit = Effect.fnUntraced(function* (writer: Writer, sealed: E.Sealed) {
     const files: ObjectFiles = new Map();
     files.set(packed.key, yield* writeObject(base, packed.key, packed.value));
     yield* move(base, pending, packed.bytes, manifest, session);
-    yield* invalidateSummary(base);
-    yield* index(db, pending);
+    const overlay = sealed.report.schema === "tenet.check/2" && !!sealed.report.overlay;
+    yield* invalidateSummary(base, overlay);
+    yield* index(db, pending, overlay);
     return { sealed, files, manifest, digest };
   });
   const rollback = Effect.gen(function* () {

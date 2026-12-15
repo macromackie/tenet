@@ -293,6 +293,7 @@ test("an incomplete unapproved loss keeps independent authority defects on repla
   const run = await replay(seal(inventory, reconciled));
   expect(exitCode(run)).toBe(1);
   expect(run.report.complete).toBe(false);
+  expect(run.report).toMatchObject({ completeness_reason: "Incomplete comparison proofs" });
   expect(run.report.findings.map((f) => f.message)).toContain(defect.message);
   expect(run.report.findings).toHaveLength(2);
 });

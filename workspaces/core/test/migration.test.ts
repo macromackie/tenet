@@ -221,7 +221,9 @@ scenario("role conflicts fail and health agrees across status, sync and check", 
   expect(yield* Effect.flip(open())).toBeInstanceOf(C.ContractConfigError);
   for (const value of ["[]", '["a","a"]', '["../a"]', '["!a"]'])
     yield* Effect.flip(C.parseConfig(current + "\n[roles]\ntest=" + value));
-  write("tenet.toml", current + '\n[roles]\ntest=["src/**"]');
+  const adopted = current.replace('"universal@1"', '"universal@1","typescript@1"');
+  write("tenet.toml", adopted + '\n[roles]\ntest=["src/**"]');
+  write("tsconfig.json", '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}');
   write("package.json", "{}");
   write("svc/go.mod", "module app");
   for (const name of ["a", "b", "c", "d"]) write("tools/" + name + ".py", "");
@@ -237,6 +239,11 @@ scenario("role conflicts fail and health agrees across status, sync and check", 
   const observation = yield* analyzers.inspect({ ...project.head, read: { get } }, authority);
   expect(observation.support).toMatchObject({ health: plan.health });
   expect((yield* status(project, null, null)).repository?.health).toEqual(plan.health);
+  expect(plan.language_counts).toEqual({
+    unsupported_roots: 1,
+    standalone_roots: 1,
+    standalone_files: 4,
+  });
   expect(plan.selected.some((s) => s.id === "python@1")).toBe(false);
   expect(plan.health.languages).toContainEqual({
     language: "go",

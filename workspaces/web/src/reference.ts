@@ -42,12 +42,12 @@ function section(spec: CommandSpec) {
 
 export const reference = Effect.fn("tenet.web.reference")(function () {
   const anchors = commands.map(({ name }) => `<a href="#${name}">${name}</a>`);
-  return Effect.succeed(`<p>Run <code>tenet</code> alone for ${globals.bare}. Append a command below to choose another action.</p>
+  return Effect.succeed(`<p>Run <code>tenet</code> alone for ${globals.bare}.</p>
     <nav class="jump">${anchors.join("")}<a href="#exits">Exit codes</a></nav>
     <h2>Global options</h2>
     <dl>${definition(globals.help.join(", "), "Show help. Use one of these forms on its own.")}
     ${definition(globals.version.join(", "), "Print the installed version.")}</dl>
-    <p>Output defaults to <code>${globals.format}</code>. Specify each option once. Choose either ${globals.output.map((flag) => `<code>${escape(flag)}</code>`).join(" or ")}.</p>
+    <p>Output defaults to <code>${globals.format}</code>. Only <code>--clause</code> can repeat. Choose either ${globals.output.map((flag) => `<code>${escape(flag)}</code>`).join(" or ")}.</p>
     ${commands.map(section).join("")}
     <h2 id="exits">Exit codes</h2><p>The first matching condition wins.</p>
     <dl>${exits.map(({ code, description }) => definition(String(code), description)).join("")}</dl>`);

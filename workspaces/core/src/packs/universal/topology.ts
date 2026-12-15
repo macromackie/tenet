@@ -44,9 +44,10 @@ function moduleImport(
   if (!target?.node)
     return check.fail(edge, "Import outside declared modules " + edge.to, boundary);
   if (target.node === owner) return;
-  graph.connect(owner, target.node, edge, edge.usage);
+  const problems: string[] = [];
   if (target.relative !== target.node.name + "/index.ts")
-    check.fail(edge, "Private import " + edge.specifier + " resolves to " + edge.to, boundary);
+    problems.push("Private import " + edge.specifier + " resolves to " + edge.to);
+  graph.connect(owner, target.node, edge, edge.usage, problems);
 }
 
 function entries(
@@ -132,9 +133,12 @@ export const topology = Effect.fn("tenet.packs.topology")(function* (check: Insp
   } = check.ctx;
   const files = new Set(yield* read.get(snapshot.glob, "**/*"));
   const boundaries = new Boundaries(check);
+  const discovery = yield* read.get(graph.packages, ".");
+  if (discovery.warnings && check.item.cell === "head/head")
+    check.support.warnings = discovery.warnings;
   if (policy?.declared && policy.kind === "modules") yield* modules(boundaries, policy, files);
   else {
-    const packages = check.resolved(yield* read.get(graph.packages, "."));
+    const packages = check.resolved(discovery);
     if (!policy?.declared) {
       if (packages.length >= 2 || multipleModules(files))
         check.gaps.add("No module or package topology table declared for multi-package repository");

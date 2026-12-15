@@ -1,6 +1,12 @@
 import { Effect } from "effect";
-import { authorityEscalationReason, health } from "../../contracts/index.ts";
+import {
+  authorityEscalationReason,
+  health,
+  roleAuthority,
+  CeilingRule,
+} from "../../contracts/index.ts";
 import type { Clause, Policy, PolicyChange, DecisionRecord } from "../../contracts/index.ts";
+import type { Analyzers, Observation, Obligation } from "../../contracts/index.ts";
 import type { Inspection } from "../inspection.ts";
 
 // The authority plan validates the whole decision, then projects one predecessor per change.
@@ -50,7 +56,7 @@ function lost(change: PolicyChange) {
 
 function violation(check: Inspection, change: PolicyChange, absent: readonly string[]) {
   const { baseOwner, affectedOwners, missingProjections, obsoleteChecks, lostSubjects } = change;
-  const listed = (values: readonly string[]) => values.join(", ") || "none";
+  const listed = (values: readonly string[]) => sample(values, check.item.requirement);
   const name = change.clause.includes("#") ? change.clause : "Pack " + change.clause;
   const details = [
     `${name} was ${change.kind} without complete authorization or migration.`,
@@ -101,7 +107,8 @@ function equivalent(check: Inspection, change: PolicyChange, head: ReadonlyMap<s
 
 export const authority = Effect.fn("tenet.packs.authority")(function* (check: Inspection) {
   const { policyChanges } = check.ctx;
-  const { subject } = check.item;
+  const { subject, scopeLoss } = check.item;
+  if (scopeLoss) return removedSubject(check, scopeLoss);
   if (subject === ".") {
     const { read, snapshot, policy } = check.ctx;
     check.support.health = health(policy, yield* read.get(snapshot.glob, "**/*"));
@@ -153,5 +160,96 @@ function approvedAdoption(policy: Policy, change: PolicyChange) {
     record.owner === change.baseOwner &&
     record.rules.some((rule) => rule === change.clause) &&
     projected(change)
+  );
+}
+
+function sample(values: readonly string[], id: string) {
+  const shown = values
+    .slice(0, 4)
+    .map((s) => (s.length <= 180 ? s : s.slice(0, 177).toWellFormed() + "…"));
+  const list = shown.join(", ");
+  return shown.length === values.length && shown.every((s, i) => s === values[i])
+    ? list || "none"
+    : list + "… (" + values.length + " total, " + id + ")";
+}
+
+export const inspectRoles = Effect.fn("tenet.packs.roles")(function* (
+  check: Inspection,
+  inspect: Analyzers["inspect"],
+) {
+  const { basePolicy, policy, policyChanges } = check.ctx;
+  const change = policyChanges?.find((c) => c.clause === "roles");
+  if (!basePolicy || !change) return void check.gaps.add("Missing base roles");
+  const { from, to, decision } = roleAuthority(basePolicy, policy);
+  const comparisons = yield* compareRoles(check, inspect, change, basePolicy);
+  if (!comparisons) return;
+  if (decision && decision.id === change.decision?.id) return;
+  const defects = comparisons.flatMap((c) => c.failures.map((d) => d.path + " — " + d.message));
+  const message = [
+    "[roles] removes production ceilings from " +
+      sample(change.lostSubjects, check.item.requirement),
+    "Affected owners — " + sample(change.affectedOwners, check.item.id),
+    "Prior ceiling violations — " + sample(defects, check.item.requirement),
+  ];
+  check.fail(
+    check.path,
+    message.join("\n"),
+    "Reclassified files lose size checks.",
+    "roles",
+    "Record a root decision in .contracts/decisions.yaml with replaces: [roles], successor: [roles], from: " +
+      from +
+      ", to: " +
+      to,
+  );
+});
+
+const compareRoles = Effect.fnUntraced(function* (
+  check: Inspection,
+  inspect: Analyzers["inspect"],
+  change: PolicyChange,
+  basePolicy: Policy,
+) {
+  const paths = new Set(change.lostSubjects);
+  const lost = new Set(paths);
+  const comparisons: Observation[] = [];
+  const prior = { ...check.ctx, policy: basePolicy };
+  for (const item of check.item.priorCeilings ?? []) {
+    if (!CeilingRule.literals.some((id) => id === item.clause) || !paths.has(item.target))
+      return void check.gaps.add("Invalid role comparison");
+    comparisons.push(yield* inspect(prior, item));
+    if (item.scope === "file") lost.delete(item.target);
+  }
+  Object.assign(check.support, { change, comparisons });
+  const gaps = comparisons.filter((c) => c.gap).map((c) => c.id);
+  if (lost.size + gaps.length)
+    check.gaps.add("Incomplete base/head proofs for " + sample([...lost, ...gaps], check.item.id));
+  return comparisons;
+});
+
+function removedSubject(check: Inspection, group: NonNullable<Obligation["scopeLoss"]>) {
+  const { missing, owners, clauses, candidates } = group;
+  check.support.scopeLoss = group;
+  check.gaps.add(
+    "Incomplete base/head proofs for " +
+      sample(missing.sample, missing.id) +
+      " (" +
+      missing.count +
+      " excluded claims, " +
+      missing.id +
+      ")",
+  );
+  if (!group.unresolved.length) return;
+  const list = (values: readonly string[]) => sample(values, check.item.requirement);
+  check.fail(
+    check.path,
+    [
+      "Removed " + list([check.path]) + " from " + clauses.length + " governing clauses.",
+      "Affected owners — " + list(owners),
+      "Clauses needing approval — " + list(group.unresolved),
+      "Possible successors in scope — " + list(candidates),
+    ].join("\n"),
+    "The replacement may lose a required guarantee.",
+    check.path,
+    "Review the proposed paths and record a decision for each affected clause with its base owner.",
   );
 }

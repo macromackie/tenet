@@ -7,6 +7,7 @@ export {
 } from "./errors.ts";
 export { decodeEvidence } from "./decode.ts";
 export { ExclusionGroup, Exclusions, expand } from "./exclusions.ts";
+export { isComparison } from "./coverage.ts";
 export { prepareInventory } from "./seal.ts";
 export {
   Timing,

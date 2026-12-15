@@ -4,7 +4,7 @@ import type { Program } from "oxc-parser";
 import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { parseIssues } from "./issues.ts";
-import { roleAssignment } from "./roles.ts";
+import { isLockfile, roleAssignment } from "./roles.ts";
 import { Source } from "./source.ts";
 import { measure } from "./complexity.ts";
 import type { Language } from "./index.ts";
@@ -26,6 +26,10 @@ export const parseFile = Effect.fnUntraced(function* (
   metrics = true,
 ) {
   const gaps: string[] = [];
+  if (isLockfile(path)) {
+    const entry = yield* read.get(view.file, path);
+    if (entry && entry.mode !== "symlink") return { value: null, gaps };
+  }
   const text = yield* contents(view, read, path, gaps);
   if (text === null) return { value: null, gaps };
   const language = languageOf(path);

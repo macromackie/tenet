@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { PackReadError, type ReadError } from "./errors.ts";
 import type { Entry, Snapshot } from "../snapshot/index.ts";
 import type * as C from "../contracts/index.ts";
-import type { GraphIssue, Resolution, Span } from "../graph/index.ts";
+import { diagnostic, type GraphIssue, type Resolution, type Span } from "../graph/index.ts";
 
 export const source = /\.(?:[cm]?[jt]s|[jt]sx|py|rs)$/u;
 export const unsafe = /(?:^|\/)unsafe_?\//u;
@@ -31,7 +31,7 @@ export class Inspection {
   readonly gaps = new Set<string>();
   readonly support: Record<string, C.Observation["support"]> = {};
 
-  readonly issues = new Map<string, GraphIssue>();
+  private readonly issues = new Map<string, GraphIssue>();
   constructor(
     readonly ctx: Analysis,
     readonly item: C.Obligation,
@@ -65,6 +65,12 @@ export class Inspection {
     );
   }
 
+  issue(item: GraphIssue) {
+    if (this.issues.has(item.id)) return;
+    this.issues.set(item.id, item);
+    this.gaps.add(diagnostic(item));
+  }
+
   resolved<T>({ value, gaps, issues }: Resolution<T>) {
     if (
       value &&
@@ -72,7 +78,7 @@ export class Inspection {
       issues?.every((i) => i.kind === "parse")
     )
       return value;
-    for (const issue of issues ?? []) this.issues.set(issue.id, issue);
+    for (const issue of issues ?? []) this.issue(issue);
     for (const gap of gaps) this.gaps.add(gap);
     return value;
   }

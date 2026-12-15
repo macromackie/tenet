@@ -233,6 +233,7 @@
             "enum": [
               "ratchet_debt",
               "empty_scope",
+              "empty_workspace_glob",
               "unmatched_include",
               "ineffective_exclusion",
               "unsupported",
@@ -300,6 +301,93 @@
           }
         }
       }
+    },
+    "base": {
+      "$ref": "#/$defs/text"
+    },
+    "overlay": {
+      "const": true
+    },
+    "overlay_file": {
+      "$ref": "#/$defs/text"
+    },
+    "clauses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "completeness_reason": {
+      "$ref": "#/$defs/text"
+    },
+    "native": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["planned", "launched", "reused", "failed", "targets"],
+      "properties": {
+        "planned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "launched": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reused": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "tool",
+              "target",
+              "workspace_root",
+              "executable",
+              "exit_code",
+              "reused"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^b3:[a-f0-9]{64}$"
+              },
+              "tool": {
+                "enum": ["oxlint", "oxfmt", "tsc", "ruff", "ty", "clippy", "rustfmt", "cargo"]
+              },
+              "target": {
+                "type": "string"
+              },
+              "workspace_root": {
+                "type": "string"
+              },
+              "executable": {
+                "type": ["string", "null"]
+              },
+              "linker": {
+                "type": "string"
+              },
+              "exit_code": {
+                "type": ["integer", "null"]
+              },
+              "reused": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "description": "Counts refer to targets, including comparison targets. Launched targets have a fresh exit code. Failed targets have a nonzero or missing exit code, including cached failures."
     }
   },
   "if": {
@@ -451,6 +539,9 @@
         },
         "reason": {
           "$ref": "#/$defs/text"
+        },
+        "side": {
+          "enum": ["head", "base", "comparison"]
         }
       },
       "if": {
@@ -634,5 +725,13 @@
         }
       }
     }
-  ]
+  ],
+  "else": {
+    "required": ["completeness_reason"],
+    "properties": {
+      "completeness_reason": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  }
 }

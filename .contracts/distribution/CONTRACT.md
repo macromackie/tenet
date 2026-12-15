@@ -36,3 +36,9 @@ Preview pack conflicts before adoption. Compare the tree after a dry run and two
 Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
 
 Keep TOML version 1 and the embedded `@1` pack identities for Tenet 1.2.0. Regenerate implementation digests at build time. Show migration conflicts, scope gaps and proposed size debt before adoption. A blocking sync conflict returns 1 and leaves the configuration unchanged.
+
+## Upgrade a 1.2.0 project to 1.3.0 without rewriting its configuration. {#upgrade-1-3}
+
+Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
+
+Check an unchanged version 1 project with the 1.3.0 binary. Resolve its existing `@1` pack IDs to the new implementation digests. A no-change sync preview must retain the debt count and any active authority digest without listing every oversized subject.

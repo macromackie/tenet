@@ -3,6 +3,7 @@ import type { Exit } from "@tenet/core/cli";
 export type Invocation = {
   argv: readonly string[];
   expectedExit: Exit;
+  stdin?: string;
   effect: "none" | "history" | "adoption";
 };
 
@@ -24,7 +25,14 @@ export function invocation(
   return { argv, expectedExit, effect };
 }
 
+export const ceilings = ["universal@1#file-ceiling", "universal@1#function-ceiling"];
+export const edits = JSON.stringify([{ path: "draft.ts", text: "export const ready = true;" }]);
+const gate = ["check", "--all", "--mechanical", "--clause", ceilings.join(","), "--json"];
+
 export const examples = {
+  size: invocation(gate, 0, "history"),
+  file: invocation([...gate, "--overlay", "@../edits.json"], 0, "history"),
+  stdin: { ...invocation([...gate, "--overlay", "-"], 0, "history"), stdin: edits },
   preview: invocation(["sync", "--dry-run"]),
   adopt: invocation(["sync"], 0, "adoption"),
   status: invocation(["status", mail]),

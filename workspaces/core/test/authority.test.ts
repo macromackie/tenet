@@ -65,7 +65,6 @@ const transition = Effect.fnUntraced(function* (before: Files, delta: Files) {
 function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
   test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
 }
-
 function checkAuthority(inventory: C.Inventory, subject: string) {
   const checks = inventory.items.filter((o) => o.subject === subject && o.clause === authority);
   const binding = { kind: "embedded", rule: authority };
@@ -89,6 +88,7 @@ scenario("a parent edit reaches all four cells, descendants and callers", functi
   ]) {
     const items = inventory.items.filter((o) => o.clause === id && o.subject === subject);
     expect(items.map((o) => o.cell)).toEqual(["base/base", "base/head", "head/base", "head/head"]);
+    expect(items.map((o) => o.side)).toEqual(["base", "comparison", "comparison", "head"]);
   }
   expect(inventory.items.some((o) => o.subject === caller)).toBe(true);
   expect(inventory.policyChanges?.[0]?.affectedOwners).toEqual(["core", "engineering", "product"]);

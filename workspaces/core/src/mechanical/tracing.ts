@@ -11,7 +11,7 @@ export const check = Effect.fn("tenet.mechanical.check")(function* <R>(
 ) {
   const { binding, id, clause } = item;
   const tool = binding.kind === "native" ? binding.tool : binding.kind;
-  const fields = { check: clause, tool, obligation: id };
+  const fields = { check: clause, tool, target: item.target, obligation: id };
   yield* Effect.annotateCurrentSpan(fields);
   const result = yield* work.pipe(
     Effect.catch((error) => Effect.succeed(unverified(id, error.message))),

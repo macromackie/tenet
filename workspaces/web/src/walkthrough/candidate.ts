@@ -91,7 +91,7 @@ const execute = Effect.fn("tenet.web.execute")(function* (
     attempt("Start tenet (run mise run build first)", () =>
       Bun.spawn([binary, ...args], {
         ...project,
-        stdin: "ignore",
+        stdin: call.stdin === undefined ? "ignore" : new Blob([call.stdin]),
         stdout: "pipe",
         stderr: "pipe",
         timeout: 15000,

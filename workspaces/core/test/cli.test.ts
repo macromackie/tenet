@@ -137,6 +137,23 @@ test("status and previews leave no state and adoption preserves local policy", a
   expect(fs.existsSync(join(root, ".tenet"))).toBe(false);
 });
 
+function verifySarif(output: string, finding: CheckReport["findings"][number], first: CheckReport) {
+  const physicalLocation = {
+    artifactLocation: { uri: "index.ts" },
+    region: { startLine: 1, startColumn: 1 },
+  };
+  const result = {
+    ruleId: finding.clause,
+    level: "error",
+    message: { text: `${finding.message} · tenet ask ${finding.ask}` },
+    properties: { guidance: finding.guidance },
+    partialFingerprints: { "tenet/v1": finding.fingerprint },
+    locations: [{ physicalLocation }],
+  };
+  const runs = [{ properties: { coverage: first.coverage }, results: [result] }];
+  expect(JSON.parse(output)).toMatchObject({ version: "2.1.0", runs });
+}
+
 test("all formats preserve a published violation across replay, reuse and a cold restart", async () => {
   const root = repository(broken);
   await adopt(root);
@@ -152,20 +169,7 @@ test("all formats preserve a published violation across replay, reuse and a cold
   expect(first.timing.first_diagnostic_ms).toBeLessThanOrEqual(first.timing.total_ms);
   const replay = ["status", "--run", first.run, "--format"];
   const sarif = await invoke(root, [...replay, "sarif"], 1);
-  const physicalLocation = {
-    artifactLocation: { uri: "index.ts" },
-    region: { startLine: 1, startColumn: 1 },
-  };
-  const result = {
-    ruleId: finding.clause,
-    level: "error",
-    message: { text: `${finding.message} · tenet ask ${finding.ask}` },
-    properties: { guidance: finding.guidance },
-    partialFingerprints: { "tenet/v1": finding.fingerprint },
-    locations: [{ physicalLocation }],
-  };
-  const runs = [{ properties: { coverage: first.coverage }, results: [result] }];
-  expect(JSON.parse(sarif.out)).toMatchObject({ version: "2.1.0", runs });
+  verifySarif(sarif.out, finding, first);
   expect(render(sealed, "text")).toContain(finding.ask);
   const title = finding.clause + " [" + finding.fingerprint.replace(":", "%3A") + "]";
   expect(render(sealed, "github")).toBe(
@@ -177,7 +181,11 @@ test("all formats preserve a published violation across replay, reuse and a cold
   expect(escaped).toEndWith(`::50%25%0D%0A::error:: · tenet ask ${finding.ask}\n`);
   for (const format of ["text", "json", "jsonl", "sarif", "github"] as const)
     expect((await invoke(root, [...replay, format], 1)).out).toBe(render(sealed, format));
-  const warm = report((await invoke(root, args, 1)).out);
+  const repeat = await invoke(root, args, 1);
+  const warm = report(repeat.out);
+  expect(repeat.err).toMatch(/tsc .*hit/u);
+  expect(first).toMatchObject({ native: { planned: 3, launched: 3, reused: 0, failed: 0 } });
+  expect(warm).toMatchObject({ native: { planned: 3, launched: 0, reused: 3, failed: 0 } });
   expect(warm.coverage.reused).toBe(first.coverage.requested);
   expect(executed.sort()).toEqual(["oxfmt", "oxlint", "tsc"]);
   fs.rmSync(join(root, ".tenet"), { recursive: true });
@@ -225,6 +233,21 @@ test("a violation outranks gaps and overlay edits stay virtual", async () => {
   expect(mixed.err).not.toContain("index.ts:1:1");
   expect(await Bun.file(join(root, "index.ts")).text()).toBe(source);
   expect(fs.existsSync(join(root, "other.ts"))).toBe(false);
+});
+
+test("ceiling filters select the same obligations without launching native tools", async () => {
+  const root = repository();
+  await adopt(root);
+  const tools = nativeTools();
+  const file = "universal@1#file-ceiling";
+  const fn = "universal@1#function-ceiling";
+  const args = [...check, "--json", "--clause"];
+  for (const flags of [[file + "," + fn], [file, "--clause", fn]]) {
+    const result = report((await invoke(root, [...args, ...flags])).out);
+    expect(new Set(result.obligations.map((r) => r.clause))).toEqual(new Set([file, fn]));
+    expect(result.obligations.every((r) => r.side === "head")).toBeTrue();
+  }
+  expect(tools).toEqual([]);
 });
 
 test("publication failure does not emit a success", async () => {

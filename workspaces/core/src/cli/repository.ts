@@ -49,15 +49,20 @@ export const cached = Effect.fnUntraced(function* (root: string, raw: unknown) {
 });
 
 function quote(path: string) {
-  if (/^[\w./-]+$/u.test(path)) return path;
+  if (/^[\w.@/-]+$/u.test(path)) return path;
   return "'" + path.replaceAll("'", "'\\''") + "'";
 }
 
-function rerun({ scope, mode }: RunSummary) {
+function rerun(run: RunSummary) {
+  const { scope, mode } = run;
   const args = ["tenet", "check"];
   if (mode === "mechanical") args.push("--mechanical");
   if (scope === "all") args.push("--all");
   else if (typeof scope !== "string") args.push(...scope.map(quote));
+  if (run.comparison) args.push("--head-only");
+  if (run.base) args.push("--base", quote(run.base));
+  if (run.overlay) args.push("--overlay", run.overlay_file ? quote("@" + run.overlay_file) : "-");
+  if (run.clauses) args.push("--clause", quote(run.clauses.join(",")));
   return args.join(" ") + ".";
 }
 
@@ -74,18 +79,37 @@ function next(current: Current, last: RunSummary | null, changed: boolean) {
   return "All requested checks passed.";
 }
 
-export function summary(current: Current, last: RunSummary | null, snapshot: string) {
-  const { contracts, packs, health, legacy } = current;
-  const changed = last?.snapshot !== snapshot;
-  const freshness = !last ? "unknown" : changed ? "changed" : "current";
-  const last_run = last && {
+function lastRun(last: RunSummary) {
+  return {
     run: last.run,
     snapshot: last.snapshot,
+    ...(last.base ? { base: last.base } : {}),
+    ...(last.clauses ? { clauses: last.clauses } : {}),
     complete: last.complete,
     requested: last.coverage.requested,
     violated: last.coverage.violated,
     unverified: last.coverage.unverified,
   };
+}
+
+function virtualRun(overlay: RunSummary) {
+  const source = overlay.overlay_file ? "the original file" : "the original JSON on stdin";
+  const replay = "Replay with tenet status --run " + overlay.run + ".";
+  const next_action = replay + " To recheck with " + source + ", run " + rerun(overlay);
+  return { ...lastRun(overlay), overlay: true, next_action } as const;
+}
+
+export function summary(
+  current: Current,
+  last: RunSummary | null,
+  snapshot: string,
+  overlay: RunSummary | null,
+) {
+  const { contracts, packs, health, legacy } = current;
+  const changed = last?.snapshot !== snapshot;
+  const freshness = !last ? "unknown" : changed ? "changed" : "current";
+  const last_run = last && lastRun(last);
+  const last_overlay_run = overlay && virtualRun(overlay);
   return {
     contracts,
     packs,
@@ -93,6 +117,8 @@ export function summary(current: Current, last: RunSummary | null, snapshot: str
     ...(legacy ? { legacy } : {}),
     last_run,
     freshness,
-    next_action: next(current, last, changed),
+    ...(last_overlay_run ? { last_overlay_run } : {}),
+    next_action:
+      !last && last_overlay_run ? last_overlay_run.next_action : next(current, last, changed),
   } as const;
 }

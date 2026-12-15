@@ -45,6 +45,8 @@ export function github(input: RenderInput): string {
   const status = manifest.end === "finished" ? "incomplete" : manifest.end;
   const gap = report.obligations.find((row) => row.outcome !== "excluded" && row.reason);
   let message = `${report.run} ${status}. ${report.coverage.unverified} unverified obligations.`;
+  if (report.schema === "tenet.check/2" && report.completeness_reason)
+    message += ` ${report.completeness_reason}.`;
   if (gap) message += ` Remaining gap for ${gap.subject} [${gap.clause}] — ${gap.reason}`;
   return annotations + `::warning title=tenet incomplete verification::${escapeData(message)}\n`;
 }

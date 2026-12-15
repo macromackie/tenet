@@ -1,14 +1,43 @@
 import { posix } from "node:path";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { invalid, type ReadError } from "./errors.ts";
 import type { Contract, Project, Scope, View } from "./index.ts";
 import type { AuthorityPlan } from "./authority.ts";
 import { descendants } from "./projection.ts";
 import { source } from "./targets.ts";
+import { ClauseId, decode } from "./validate.ts";
 import { within } from "./subjects.ts";
 
 type Paths = ReadonlySet<string> | null;
+export const ClauseFilter = Schema.NonEmptyArray(ClauseId).check(Schema.isUnique());
+
+export const selectClauses = Effect.fnUntraced(function* (
+  plan: AuthorityPlan,
+  clauses?: readonly string[],
+) {
+  if (clauses === undefined) return;
+  const selected = yield* decode(ClauseFilter, clauses);
+  const known = new Set<string>();
+  if (plan.changes.length) known.add("universal@1#policy-authority");
+  for (const { entries, policy } of [plan.base, plan.head]) {
+    for (const id of entries.keys()) known.add(id);
+    for (const pack of policy.packs) for (const rule of pack.rules) known.add(rule.clause);
+  }
+  for (const id of selected) {
+    if (!known.has(id)) return yield* invalid("Unknown clause " + id);
+  }
+  return new Set<string>(selected);
+});
+
 type Selection = { scope: Scope; paths: Paths };
+
+// Preserve every reclassified path during a scoped review without expanding
+// the old policy's ceiling checks to unrelated files.
+export function priorRolePaths(paths: Paths, plan: AuthorityPlan, clauses?: ReadonlySet<string>) {
+  if (!paths || (clauses && !clauses.has("universal@1#policy-authority"))) return paths;
+  const roles = plan.changes.find((c) => c.clause === "roles");
+  return roles ? new Set([...paths, ...roles.lostSubjects]) : paths;
+}
 
 function resolverInput(path: string) {
   return /(?:^|\/)(?:tsconfig(?:\..+)?\.json|package\.json|pyproject\.toml|Cargo\.toml)$/u.test(

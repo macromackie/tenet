@@ -3,7 +3,14 @@ import { basename, delimiter, dirname, isAbsolute, join, relative } from "node:p
 import { Effect } from "effect";
 import { AmbiguousToolError, invalid, missing, MissingRuntimeError } from "./errors.ts";
 import { inside } from "./links.ts";
-import { ancestors, nodePin, packageInfo, workspaceRoot, type Metadata } from "./metadata.ts";
+import {
+  ancestors,
+  nearest,
+  nodePin,
+  packageInfo,
+  workspaceRoot,
+  type Metadata,
+} from "./metadata.ts";
 import type { Command } from "./model.ts";
 import { rustBinaries } from "./rust.ts";
 
@@ -16,6 +23,14 @@ export type Tool = {
   local?: string;
 };
 
+export function rustTool(name: string) {
+  return name === "cargo" || name === "rustfmt";
+}
+
+function skipPath(name: string, path: string) {
+  return path.includes("/shims/") || (rustTool(name) && path.includes("/node_modules/"));
+}
+
 export function search(name: string) {
   return Effect.try({
     try: () => {
@@ -26,7 +41,7 @@ export function search(name: string) {
             .filter(isAbsolute)
             .map((dir) => join(dir, name));
       for (const path of paths) {
-        if (path.includes("/shims/") || !existsSync(path)) continue;
+        if (skipPath(name, path) || !existsSync(path)) continue;
         const entry = realpathSync(path);
         if (basename(entry) === "mise" || !statSync(entry).isFile()) continue;
         if (!isAbsolute(name) && !(statSync(entry).mode & 0o111)) continue;
@@ -103,15 +118,22 @@ export const locate = Effect.fnUntraced(function* (cmd: Command, data: Metadata)
   const root = cmd.projectRoot;
   if (!isAbsolute(name) && !validName(name))
     return yield* invalid("Expected an absolute tool or name");
+  const rust = rustTool(name);
   const local =
-    root && !isAbsolute(name) ? yield* projectTool(root, cmd.cwd, name, data) : undefined;
-  const path = root && local ? join(root, local) : name;
-  const rust = name === "cargo" || name === "rustfmt";
+    !rust && root && !isAbsolute(name) ? yield* projectTool(root, cmd.cwd, name, data) : undefined;
+  const path = local && root ? join(root, local) : name;
   const owner = local ? dirname(dirname(dirname(local))) : cmd.cwd;
   const pin = yield* nodePinFor(name, data, owner);
   const tools = rust ? yield* rustBinaries(name, action, data, cmd.cwd, search) : undefined;
-  return { name, path, local, tools, pin };
+  const workspace = yield* toolWorkspace(data, owner, name);
+  return { name, path, local, tools, pin, workspace };
 });
+
+function toolWorkspace(data: Metadata, owner: string, name: string) {
+  if (["tsc", "oxfmt", "oxlint"].includes(name)) return workspaceRoot(data, owner);
+  const lock = rustTool(name) && nearest(data, owner, ["Cargo.lock"]);
+  return Effect.succeed(lock ? dirname(lock.path) : owner);
+}
 
 function validName(name: string) {
   return !name.includes("/") && name !== "." && name !== "..";

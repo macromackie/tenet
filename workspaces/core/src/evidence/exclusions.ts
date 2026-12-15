@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { Cell, type Inventory, type Obligation } from "../contracts/index.ts";
+import { Cell, comparisonSide, type Inventory, type Obligation } from "../contracts/index.ts";
 import { Digest, fingerprint } from "../kernel/index.ts";
 import { Text } from "./decode.ts";
 import { invalid } from "./errors.ts";
@@ -153,12 +153,13 @@ export function withPrior(inventory: Inventory, data?: Exclusions): Inventory {
 
 export function expandedRows(data: Exclusions): Row[] {
   const rows: Row[] = [];
-  for (const { id, clause, subject, scope } of members(data, false))
+  for (const { id, cell, clause, subject, scope } of members(data, false))
     rows.push({
       id,
       clause,
       subject,
       scope,
+      side: comparisonSide({ cell, scope }),
       reason,
       outcome: "excluded",
       reused: false,

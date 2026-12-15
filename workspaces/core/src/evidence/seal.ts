@@ -4,14 +4,15 @@ import type * as K from "../kernel/index.ts";
 import { assess } from "./assessment.ts";
 import { authorityResults } from "./authority.ts";
 import { advisories, causes } from "./causes.ts";
-import { isComplete, coverage, validComparison } from "./coverage.ts";
+import { nativeSummary } from "./native.ts";
+import { completion, coverage, validComparison } from "./coverage.ts";
 import { decodeEvidence, encode } from "./decode.ts";
 import { invalid, type EvidenceError } from "./errors.ts";
 import { partition, summaries, withPrior } from "./exclusions.ts";
 import { findings, rowOrder } from "./findings.ts";
 import { buildManifest, End, Inventory, type Manifest, type Policies } from "./manifest.ts";
 import type { ObligationAssessment, StoredProof } from "./proof.ts";
-import { CheckReport, type Archived, type Row, Timing } from "./report.ts";
+import { CheckReport, type Archived, type Provenance, type Row, Timing } from "./report.ts";
 import { comparisonIds, transitions } from "./transitions.ts";
 
 export type Sealed = {
@@ -51,6 +52,12 @@ function phases(timing: Timing, start?: number) {
   return { ...timing, prepare_ms, verify_ms, seal_ms, total_ms: prepare_ms + verify_ms + seal_ms };
 }
 
+type Context = {
+  health?: C.Health;
+  inputs?: typeof Provenance.Type;
+  native?: Parameters<typeof nativeSummary>[1];
+};
+
 const finish = Effect.fn("tenet.evidence.seal")(function* (
   prepared: Prepared,
   run: string,
@@ -59,7 +66,7 @@ const finish = Effect.fn("tenet.evidence.seal")(function* (
   end: End,
   costUsd = 0,
   policy?: Policies,
-  health?: C.Health,
+  context: Context = {},
 ): Effect.fn.Return<Sealed, EvidenceError> {
   const start = timing.verify_ms === undefined ? undefined : performance.now();
   const data = yield* assessInventory(prepared, results);
@@ -75,14 +82,16 @@ const finish = Effect.fn("tenet.evidence.seal")(function* (
     snapshot: selection.snapshot,
     mode: selection.mode,
     scope: selection.scope,
+    ...context.inputs,
+    ...nativeSummary(selection, context.native),
     ...(selection.comparison ? { comparison: selection.comparison } : {}),
     coverage: coverage(obligations, count),
     findings: diagnostics.findings,
     obligations,
     exclusions,
     causes: causes(obligations, byId),
-    advisories: advisories(selection, health),
-    complete: isComplete(end, obligations),
+    advisories: advisories(selection, byId, context.health),
+    ...completion(end, obligations),
     timing: phases(yield* decodeEvidence(Timing, timing), start),
     cost_usd: costUsd,
   };

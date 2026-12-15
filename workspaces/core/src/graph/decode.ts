@@ -30,10 +30,16 @@ export const RoleAssignment = Schema.Struct({
   reason: Text,
   source: Schema.Literals(["explicit", "attribute", "generated", "path", "default"]),
 });
+export const GraphWarning = Schema.Struct({
+  kind: Schema.Literal("empty_workspace_glob"),
+  path: Path,
+  pattern: Text,
+});
 export const GraphIssue = Schema.Struct({
   ...Span.fields,
   id: Digest,
   detail: Text,
+  memberRoot: Schema.optionalKey(Path),
   kind: Schema.Literals([
     "parse",
     "resolution",

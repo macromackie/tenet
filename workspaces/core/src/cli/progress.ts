@@ -1,7 +1,9 @@
 import { Effect } from "effect";
+import type { NativeExecution } from "../mechanical/index.ts";
 import type { Inventory } from "../contracts/index.ts";
 import {
   decodeEvidence,
+  isComparison,
   StoredProof,
   type Progress,
   type Sealed,
@@ -26,24 +28,29 @@ const remaining = Effect.fnUntraced(function* (
   }
 });
 
+function targetLine(data: Partial<NativeExecution>, item: Inventory["items"][number] | undefined) {
+  if (!item || !data.tool) return "";
+  const cache = data.reused ? "hit" : "miss";
+  const exit = data.exit_code == null ? "no exit code" : "exit " + data.exit_code;
+  return `Completed target ${data.tool} ${item.target} [${item.cell}] · cache ${cache} · ${exit}\n`;
+}
+
 function reporter(
   io: typeof CliIO.Service,
   run: string,
   format: Format,
   start: number,
   human: boolean,
-  targets: Map<string, string>,
+  inventory: Inventory,
 ) {
-  let previous = 0;
+  const items = new Map(inventory.items.map((item) => [item.id, item]));
   let first: number | undefined;
   let failure: CliIoError | undefined;
   const publish = Effect.fnUntraced(
-    function* (data: Progress) {
-      const target = targets.get(data.id);
-      if (target && human && (!previous || performance.now() - previous > 500)) {
-        previous = performance.now();
-        yield* io.err("Completed target " + target + "\n");
-      }
+    function* (data: Progress & Partial<NativeExecution>, immediate = true) {
+      const line = targetLine(data, items.get(data.id));
+      if (human && line) yield* io.err(line);
+      if (!immediate) return;
       if (data.outcome === "violated") {
         first ??= performance.now() - start;
         if (format === "text") {
@@ -79,12 +86,9 @@ export const liveProgress = Effect.fnUntraced(function* (
   const io = yield* CliIO;
   const human = format === "text" || format === "json";
   const ready = performance.now();
-  const targets = new Map(
-    inventory.items
-      .filter((i) => i.binding.kind === "native" || i.binding.kind === "declared")
-      .map((i) => [i.id, i.target]),
-  );
-  if (human) yield* io.err(`Checking ${inventory.items.length} obligations…\n`);
+  const planned = inventory.items.length;
+  const expected = planned - inventory.items.filter(isComparison).length;
+  if (human) yield* io.err(`Checking ${expected} obligations…\n`);
   const pending = new Set<string>(inventory.items.map((item) => item.id));
   // Historical and policy assessments can change during reconciliation.
   const immediate = new Set(
@@ -92,7 +96,7 @@ export const liveProgress = Effect.fnUntraced(function* (
       .filter((item) => item.cell === "head/head" && item.scope !== "policy")
       .map((item) => item.id),
   );
-  const output = reporter(io, run, format, start, human, targets);
+  const output = reporter(io, run, format, start, human, inventory);
   return {
     sealing: human ? io.err("Sealing verification results…\n") : Effect.void,
     timing(): Timing {
@@ -101,13 +105,21 @@ export const liveProgress = Effect.fnUntraced(function* (
       const { first } = output;
       return first === undefined ? timing : { ...timing, first_diagnostic_ms: first };
     },
-    emit(data: Progress) {
-      if (!immediate.has(data.id) || !pending.delete(data.id)) return Effect.void;
+    emit(data: Progress & Partial<NativeExecution>) {
+      if (!immediate.has(data.id)) return output.publish(data, false);
+      if (!pending.delete(data.id)) return Effect.void;
       return output.publish(data);
     },
     finish: Effect.fnUntraced(function* (sealed: Sealed) {
       yield* remaining(sealed, pending, output.publish);
       if (output.failure) return yield* output.failure;
+      const { requested } = sealed.report.coverage;
+      if (human && (expected !== requested || (format === "text" && planned !== requested))) {
+        const comparisons = sealed.manifest.comparisons?.length ?? 0;
+        yield* io.err(
+          `${planned} planned, ${requested} requested after reconciliation, ${comparisons} comparison records.\n`,
+        );
+      }
     }),
   };
 });

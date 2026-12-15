@@ -9,12 +9,13 @@ import { checkError, decode, invalid } from "./errors.ts";
 import type { Job } from "./index.ts";
 import { prepare } from "./manifest.ts";
 import { query, type Member, type Target } from "./targets.ts";
+import { withDetails } from "./summary.ts";
 import { check } from "./tracing.ts";
 import { gap, launchFailure } from "./issues.ts";
 
-type Decoded = { output: K.Digest; rows: readonly C.Observation[] };
+type Decoded = { code: number; output: K.Digest; rows: readonly C.Observation[] };
 const envelope = K.decodeSchema(
-  Schema.Struct({ output: K.Digest, rows: Schema.Array(Schema.Unknown) }),
+  Schema.Struct({ code: Schema.Int, output: K.Digest, rows: Schema.Array(Schema.Unknown) }),
 );
 const identified = Schema.is(Schema.Struct({ id: K.Digest }));
 
@@ -27,7 +28,7 @@ const validate = Effect.fnUntraced(function* (
   items: readonly C.Obligation[],
   snapshot: K.Digest,
 ) {
-  const { output, rows } = yield* envelope(raw);
+  const { code, output, rows } = yield* envelope(raw);
   const expected = new Map(items.map((item) => [item.id, item]));
   const observations = new Map<K.Digest, C.Observation>();
   let unmatched = false;
@@ -53,7 +54,7 @@ const validate = Effect.fnUntraced(function* (
     if (unmatched && !value.gap) return { ...value, gap: "Unexpected observation identity" };
     return value;
   });
-  return { output, rows: ordered };
+  return { code, output, rows: ordered };
 });
 
 function proofTrace(
@@ -98,13 +99,17 @@ const run = Effect.fnUntraced(function* (
     target.tool === "declared"
       ? yield* declared(output, items, target.hazardEntries)
       : yield* job.analyzers.decode(target.tool, output, items).pipe(Effect.mapError(checkError));
-  return { output: K.fingerprint(output), rows };
+  return { code, output: K.fingerprint(output), rows };
 });
 
 const command = Effect.fn("tenet.mechanical.command")(function* (job: Job, target: Target) {
   const { view, tool, invocation, members } = target;
   const items = members.map(({ item }) => item);
-  yield* Effect.annotateCurrentSpan({ tool, obligations: items.length });
+  yield* Effect.annotateCurrentSpan({
+    tool,
+    targets: items.map((item) => item.target),
+    obligations: items.length,
+  });
   const { prepared, digest, inputs } = yield* prepare(job, target);
   const input = {
     tool,
@@ -121,8 +126,13 @@ const command = Effect.fn("tenet.mechanical.command")(function* (job: Job, targe
     output: (raw) => validate(raw, items, view.snapshot.id),
     reusable: (value) => value.rows.every((row) => row.gap === null),
   });
-  yield* Effect.annotateCurrentSpan({ reused: trace.reused, status: "finished" });
-  return { trace, inputs };
+  yield* Effect.annotateCurrentSpan({
+    ...prepared.details,
+    exit_code: trace.value.code,
+    reused: trace.reused,
+    status: "finished",
+  });
+  return { trace, inputs, details: prepared.details };
 });
 
 type Publish = (result: E.ObligationAssessment) => Effect.Effect<void>;
@@ -137,9 +147,11 @@ export const executeTarget = Effect.fnUntraced(function* (
     const { item } = member;
     const assessment = Effect.sync(() => {
       if (result._tag === "Failure") return gap(item, target.tool, result.failure);
-      const value = result.success.trace.value.rows[index];
+      const { trace, inputs, details } = result.success;
+      const value = trace.value.rows[index];
       if (!value) return unverified(item.id, "Missing observation");
-      return assess(item, proofTrace(member, result.success.trace, value, result.success.inputs));
+      const row = withDetails(value, item, details, target.invocation.cwd, trace.value.code);
+      return assess(item, proofTrace(member, trace, row, inputs));
     });
     yield* publish(yield* check(item, assessment));
   }

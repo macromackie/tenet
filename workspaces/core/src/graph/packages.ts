@@ -4,7 +4,8 @@ import { fingerprint, type Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { describe, metadata } from "./metadata.ts";
 import { GraphInvalidError } from "./errors.ts";
-import type { PackageNode } from "./index.ts";
+import type { GraphIssue, GraphWarning, PackageNode } from "./index.ts";
+import { grouped, issue } from "./issues.ts";
 import { classifyFileRole } from "./roles.ts";
 import { within, contents } from "./inputs.ts";
 import { ecosystemOf } from "./package-identity.ts";
@@ -84,7 +85,6 @@ const manifestNode = Effect.fnUntraced(function* (
   read: Reader,
   manifest: string,
   gaps: string[],
-  all?: readonly string[],
 ) {
   const source = yield* contents(view, read, manifest, gaps);
   if (source === null) return null;
@@ -97,19 +97,13 @@ const manifestNode = Effect.fnUntraced(function* (
   if (!data) return null;
   const { name, dependencies, entries, members } = data;
   const root = posix.dirname(manifest);
-  if (all)
-    yield* Effect.try({
-      try: () => checkMembers(manifest, members, all, gaps),
-      catch: (cause) =>
-        new GraphInvalidError({ message: manifest + ": invalid workspace pattern", cause }),
-    });
   const paths = entries.map((entry) => posix.join(root, entry).replace(/\/$/u, ""));
   if (paths.some((p) => !repoPath(p) || p === ".")) {
     gaps.push(manifest + ": invalid package metadata");
     return null;
   }
   const id = name ?? root;
-  return {
+  const node: PackageNode = {
     id,
     ecosystem: ecosystemOf(manifest),
     digest: fingerprint(source),
@@ -122,33 +116,58 @@ const manifestNode = Effect.fnUntraced(function* (
     devDependencies: unique(data.devDependencies),
     isPrivateHost: data.private && (yield* privateHost(view, read, root, data.workspaces)),
   };
+  return { node, members };
 });
 
 function checkMembers(
   manifest: string,
   members: readonly string[],
   all: readonly string[],
-  gaps: string[],
+  issues: GraphIssue[],
+  warnings: GraphWarning[],
 ) {
-  for (const member of members) {
+  const at = { path: manifest, line: 1, column: 1 };
+  for (const member of new Set(members)) {
     if (member.startsWith("!")) continue;
     const pattern = posix.join(posix.dirname(manifest), member, posix.basename(manifest));
-    const glob = new Bun.Glob(pattern);
-    if (!all.some((p) => glob.match(p)))
-      gaps.push(manifest + ": missing workspace member " + member);
+    if (/[*?]|\{[^{}]*\}|\[[^\]]+\]/u.test(member)) {
+      const glob = new Bun.Glob(pattern);
+      if (!all.some((p) => glob.match(p)))
+        warnings.push({ kind: "empty_workspace_glob", path: manifest, pattern: member });
+      continue;
+    }
+    if (all.includes(pattern)) continue;
+    const missing = issue(at, "ownership", "missing workspace member " + member);
+    const memberRoot = posix.dirname(pattern);
+    if (memberRoot === "." || !repoPath(memberRoot)) issues.push(missing);
+    else issues.push({ ...missing, memberRoot });
   }
 }
 
 export const discover = Effect.fnUntraced(function* (view: Snapshot, read: Reader, root: string) {
   const all = yield* read.get(view.glob, "**/{package.json,Cargo.toml,pyproject.toml}");
   const value: PackageNode[] = [];
-  const gaps: string[] = [];
+  const issues: GraphIssue[] = [];
+  const warnings: GraphWarning[] = [];
   for (const path of all) {
     if (!within(root, path)) continue;
-    const node = yield* manifestNode(view, read, path, gaps, all);
-    if (node) value.push(node);
+    const gaps: string[] = [];
+    const result = yield* manifestNode(view, read, path, gaps);
+    if (result) {
+      value.push(result.node);
+      yield* Effect.try({
+        try: () => checkMembers(path, result.members, all, issues, warnings),
+        catch: (cause) =>
+          new GraphInvalidError({ message: path + ": invalid workspace pattern", cause }),
+      });
+    }
+    for (const gap of gaps) {
+      const detail = gap.startsWith(path + ": ") ? gap.slice(path.length + 2) : gap;
+      issues.push(issue({ path, line: 1, column: 1 }, "ownership", detail));
+    }
   }
-  return { value, gaps };
+  const result = { value, ...grouped(issues) };
+  return warnings.length ? { ...result, warnings } : result;
 });
 
 function details(data: Effect.Success<ReturnType<typeof describe>>) {

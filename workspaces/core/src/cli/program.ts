@@ -12,7 +12,7 @@ export function main(
 ): Effect.Effect<ExitCode> {
   const json = wantsJson(args);
   return Effect.gen(function* () {
-    const action = yield* parse(args);
+    const action = yield* parse(args, io.cwd);
     if (action.cmd === "help" || action.cmd === "version") {
       yield* write(io.out, action.cmd === "help" ? help(action.command) : version + "\n");
       return 0 as const;

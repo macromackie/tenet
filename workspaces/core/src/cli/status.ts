@@ -12,16 +12,20 @@ type Status = Extract<Action, { cmd: "status" }>;
 
 const repository = Effect.fnUntraced(function* (root: string, history: History, strict: boolean) {
   const last = yield* history.latestSummary();
+  const overlay = yield* history.latestOverlaySummary();
   if (last && !strict) {
     const current = yield* cached(root, last.repository);
     if (current)
-      return { snapshot: last.snapshot, repository: summary(current, last, last.snapshot) };
+      return {
+        snapshot: last.snapshot,
+        repository: summary(current, last, last.snapshot, overlay),
+      };
   }
   const project = yield* workingTree(root);
   const { repository, snapshot } = yield* guide(project, null, null);
   if (!repository?.health) return yield* new CliIoError({ message: "Missing repository health" });
   const current = { ...repository, health: repository.health };
-  return { snapshot, repository: summary(current, last, snapshot) };
+  return { snapshot, repository: summary(current, last, snapshot, overlay) };
 });
 
 function invalid({ legacy, health, contracts }: ReturnType<typeof summary>) {

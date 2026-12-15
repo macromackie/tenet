@@ -2,9 +2,9 @@ import { Effect, Schema } from "effect";
 import { Digest, fingerprint } from "../kernel/index.ts";
 import { changeKind, comparisons, type Comparison } from "./changes.ts";
 import { contractsError } from "./errors.ts";
-import { Obligation } from "./obligation.ts";
+import { Obligation, withSide } from "./obligation.ts";
 import type { Policy, Project } from "./index.ts";
-import { Decision, destination } from "./decisions.ts";
+import { Decision, DecisionTarget, destination, roleAuthority } from "./decisions.ts";
 import { production } from "./adoption.ts";
 import { coverage } from "./coverage.ts";
 import { descendants } from "./projection.ts";
@@ -26,7 +26,7 @@ export const PolicyChange = Schema.Struct({
   kind: Schema.Literals(["deleted", "narrowed", "modified", "replaced", "split", "moved"]),
   baseOwner: Text,
   affectedOwners: Schema.Array(Text),
-  successors: Schema.Array(ClauseId).check(Schema.isUnique()),
+  successors: Schema.Array(DecisionTarget).check(Schema.isUnique()),
   missingProjections: Schema.Array(ClauseId),
   obsoleteChecks: Schema.Array(ClauseId),
   lostSubjects: Schema.Array(Text),
@@ -190,7 +190,7 @@ export function authorityObligation(
     cell: "head/head",
     clause,
     subject: change.clause,
-    scope: "policy",
+    scope: change.clause === "roles" ? "roles" : "policy",
   };
   const base = project.base.policy.digest;
   const head = project.head.policy.digest;
@@ -234,31 +234,34 @@ export const authorityPlan = Effect.fn("tenet.contracts.authorityPlan")(function
     return authorityObligation(item, target, project);
   });
   const authority = yield* encode(Authority, { changes, obligations, candidates });
-  return { ...comparison, ...authority } satisfies AuthorityPlan;
+  return {
+    ...comparison,
+    ...authority,
+    obligations: authority.obligations.map(withSide),
+  } satisfies AuthorityPlan;
 }, Effect.mapError(contractsError));
 
 const roleChange = Effect.fnUntraced(function* (project: Project, paths: readonly string[]) {
   const { base, head } = project;
-  const before = base.policy.config?.roles ?? {};
+  const { from, to, decision, owners } = roleAuthority(base.policy, head.policy);
+  if (from === to || !adopted(base.policy).has("universal@1")) return;
   const after = head.policy.config?.roles ?? {};
-  if (fingerprint(before) === fingerprint(after) || !adopted(base.policy).has("universal@1"))
-    return;
   const old = yield* production(head, base.policy, paths);
-  const current = yield* production(head, head.policy, paths);
+  const current = yield* production(head, base.policy, paths, after);
   const lostSubjects = [...old.keys()].filter((path) => !current.has(path));
   if (!lostSubjects.length) return;
-  const owner = base.policy.ceiling_ratchet?.owner ?? "universal@1";
+  const owner = decision?.owner ?? owners[0] ?? "universal@1";
   return {
     clause: "roles",
     kind: "narrowed",
     baseOwner: owner,
-    affectedOwners: [owner],
-    successors: [],
+    affectedOwners: owners.length ? owners : [owner],
+    successors: ["roles"],
     missingProjections: [],
     obsoleteChecks: ["universal@1#file-ceiling", "universal@1#function-ceiling"],
     lostSubjects,
-    baseRequirement: fingerprint(before),
-    headRequirement: fingerprint(after),
-    decision: null,
+    baseRequirement: from,
+    headRequirement: to,
+    decision,
   } satisfies PolicyChange;
 });

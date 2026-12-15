@@ -33,6 +33,7 @@ const DEFAULT_LIMITS = {
 
 function assessments() {
   const completed = new Map<Id, ObligationAssessment>();
+  const native = new Map<Id, mechanical.NativeExecution>();
   const pending = new Map<Id, Deferred.Deferred<void>>();
   let finished = false;
   const wait = Effect.fnUntraced(function* (id: Id) {
@@ -46,7 +47,12 @@ function assessments() {
   });
   return {
     completed,
-    onAssessment: Effect.fnUntraced(function* (result: ObligationAssessment) {
+    native,
+    onAssessment: Effect.fnUntraced(function* (
+      result: ObligationAssessment,
+      target?: mechanical.NativeExecution,
+    ) {
+      if (target) native.set(result.id, target);
       completed.set(result.id, result);
       const gate = pending.get(result.id);
       if (gate) yield* Deferred.succeed(gate, undefined);
@@ -128,6 +134,15 @@ const execute = Effect.fn("tenet.cli.verify")(function* (job: Job, live: Live) {
   return end;
 });
 
+function inputs({ base, virtual, overlayFile, clauses }: Check) {
+  return {
+    ...(base ? { base } : {}),
+    ...(virtual ? { overlay: virtual } : {}),
+    ...(overlayFile ? { overlay_file: overlayFile } : {}),
+    ...(clauses ? { clauses } : {}),
+  };
+}
+
 const verify = Effect.fnUntraced(function* (
   action: Check,
   project: Project,
@@ -138,7 +153,8 @@ const verify = Effect.fnUntraced(function* (
   sandbox: typeof mechanical.SandboxLive,
 ) {
   const store = yield* StorageService;
-  const prepared = yield* prepareInventory(yield* compile(project, action.scope, action.mode));
+  const selected = yield* compile(project, action.scope, action.mode, action.clauses);
+  const prepared = yield* prepareInventory(selected);
   const { inventory } = prepared;
   const { head } = project;
   const paths = (yield* head.runtime.run(head.snapshot.glob, "**/*")).value;
@@ -158,7 +174,8 @@ const verify = Effect.fnUntraced(function* (
     const final = reviewed?.inventory ? yield* prepareInventory(reviewed.inventory) : prepared;
     yield* progress.sealing;
     const timing = progress.timing();
-    const sealed = yield* final.seal(run, results, timing, end, costUsd, policies, coverage);
+    const context = { health: coverage, inputs: inputs(action), native: live.native };
+    const sealed = yield* final.seal(run, results, timing, end, costUsd, policies, context);
     yield* progress.finish(sealed);
     return sealed;
   });
@@ -210,7 +227,7 @@ export const check = Effect.fnUntraced(function* (action: Check, services: Servi
     observer.attach(yield* store.createRunSpanSink(run));
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const before = overlay.length ? null : yield* identity(root);
+        const before = action.virtual ? null : yield* identity(root);
         const project = yield* openProject(
           { root, base, overlay, headOnly: action.headOnly, cache: store.cache },
           standards,

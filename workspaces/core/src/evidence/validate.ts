@@ -1,16 +1,28 @@
 import { isDeepStrictEqual } from "node:util";
 import { Effect } from "effect";
-import { checkExclusion, isComplete, coverage, reconcile, validComparison } from "./coverage.ts";
+import { comparisonSide } from "../contracts/index.ts";
+import { checkExclusion, completion, coverage, reconcile, validComparison } from "./coverage.ts";
 import { decodeEvidence } from "./decode.ts";
 import { EvidenceIntegrityError, integrity } from "./errors.ts";
 import { Manifest } from "./manifest.ts";
+import { matchesNative, type Native } from "./native.ts";
 import { disjoint, summaries, expandedRows } from "./exclusions.ts";
 import { Archived, type Finding, type Row } from "./report.ts";
 import { comparisonIds } from "./transitions.ts";
 
+function matches(item: Manifest["inventory"]["items"][number], row: Row) {
+  return (
+    row.clause === item.clause &&
+    row.subject === item.subject &&
+    row.scope === item.scope &&
+    (!row.side || row.side === comparisonSide(item))
+  );
+}
+
 const matchRows = Effect.fnUntraced(function* (
   { inventory: inv, comparisons, exclusions }: Manifest,
   rows: readonly Row[],
+  native?: typeof Native.Type,
 ) {
   const byId = yield* reconcile(
     inv,
@@ -18,6 +30,8 @@ const matchRows = Effect.fnUntraced(function* (
     Boolean(exclusions?.groups.length),
   );
   yield* integrity(byId.size === inv.items.length, "Missing obligation");
+  if (native)
+    yield* integrity(matchesNative(native, inv, byId), "Native targets do not match inventory");
   const reported = new Map(rows.map((r) => [r.id, r]));
   const historical = comparisons && (yield* comparisonIds(inv, byId));
   if (inv.mode === "reshape") {
@@ -35,10 +49,7 @@ const matchRows = Effect.fnUntraced(function* (
       );
     const row = byId.get(item.id);
     if (!row) return yield* new EvidenceIntegrityError({ message: "Missing obligation" });
-    yield* integrity(
-      row.clause === item.clause && row.subject === item.subject && row.scope === item.scope,
-      "Report does not match inventory",
-    );
+    yield* integrity(matches(item, row), "Report does not match inventory");
     yield* checkExclusion(inv.mode, item, row.outcome);
   }
   return reported;
@@ -106,13 +117,20 @@ export const checkReport = Effect.fnUntraced(function* (report: Archived, manife
     }
   } else yield* integrity(!compact, "Unexpected exclusion inventory");
   yield* integrity(validComparison(inventory, requested), "Missing head-only comparison gap");
-  const rows = yield* matchRows(manifest, requested);
+  const native = report.schema === "tenet.check/2" ? report.native : undefined;
+  const rows = yield* matchRows(manifest, requested, native);
   yield* matchLinks(run, findings, rows, links);
   yield* integrity(
     isDeepStrictEqual(report.coverage, coverage(requested, excluded)),
     "Incorrect coverage",
   );
-  yield* integrity(report.complete === isComplete(end, obligations), "Incorrect completion status");
+  const expected = completion(end, obligations);
+  yield* integrity(report.complete === expected.complete, "Incorrect completion status");
+  if (report.schema === "tenet.check/2" && report.completeness_reason)
+    yield* integrity(
+      report.completeness_reason === expected.completeness_reason,
+      "Incorrect completion reason",
+    );
   return report;
 });
 

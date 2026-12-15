@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Advisory, CauseGroup } from "./causes.ts";
-import { Mode, Scope } from "../contracts/index.ts";
+import { Native } from "./native.ts";
+import { ClauseFilter, Mode, Scope, Side } from "../contracts/index.ts";
 import { Digest } from "../kernel/index.ts";
 import { Position, Text, Token } from "./decode.ts";
 
@@ -51,7 +52,13 @@ export const Finding = Schema.Struct({
 });
 export type Finding = typeof Finding.Type;
 
-const identity = { id: Digest, clause: Text, subject: Text, scope: Text };
+const identity = {
+  id: Digest,
+  clause: Text,
+  subject: Text,
+  scope: Text,
+  side: Schema.optionalKey(Side),
+};
 export const Row = Schema.Union([
   Schema.Struct({
     ...identity,
@@ -83,10 +90,19 @@ const fields = {
   complete: Schema.Boolean,
   cost_usd: Amount,
 };
+export const Provenance = Schema.Struct({
+  comparison: Schema.optionalKey(Schema.Literal("head-only")),
+  overlay: Schema.optionalKey(Schema.Literal(true)),
+  overlay_file: Schema.optionalKey(Text),
+  base: Schema.optionalKey(Text),
+  clauses: Schema.optionalKey(ClauseFilter),
+});
 export const CheckReportV2 = Schema.Struct({
   schema: Schema.Literal("tenet.check/2"),
   ...fields,
-  comparison: Schema.optionalKey(Schema.Literal("head-only")),
+  ...Provenance.fields,
+  completeness_reason: Schema.optionalKey(Text),
+  native: Schema.optionalKey(Native),
   exclusions: Schema.Array(
     Schema.Struct({ clause: Text, scope: Text, reason: Text, count: Position }),
   ),

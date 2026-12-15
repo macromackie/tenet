@@ -1,3 +1,4 @@
+import { blockDigest } from "./blocks.ts";
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { Effect, Schema } from "effect";
@@ -21,7 +22,8 @@ export function objectPath(base: string, digest: K.Digest) {
 
 function matchesText(text: string, key: K.Digest) {
   return decode(JsonText, text).pipe(
-    Effect.map((value) => K.fingerprint(value) === key),
+    Effect.flatMap(blockDigest),
+    Effect.map((digest) => digest === key),
     Effect.catchTag("StorageCorruptError", () => Effect.succeed(false)),
   );
 }

@@ -246,3 +246,33 @@ scenario("a bundled license notice cannot hide executable private imports", func
     (yield* inspect(code)).result.failures.some((f) => f.message.includes("Private import")),
   ).toBeTrue();
 });
+
+scenario("private test imports explain the reverse dependency once per site", function* () {
+  const table = [
+    "| Package | May depend on |",
+    "| --- | --- |",
+    "| apps/platform | none |",
+    "| apps/web | apps/platform |",
+  ].join("\n");
+  const path = "apps/platform/test/sign-in.test.ts";
+  const { result } = yield* inspect({
+    ".contracts/design/CONTRACT.md": header + title + table,
+    "apps/platform/package.json": '{"name":"@exo/platform"}',
+    "apps/web/package.json": '{"name":"@exo/web","dependencies":{"@exo/platform":"*"}}',
+    "apps/web/src/session.ts": "export const session = 1",
+    "apps/web/src/server.ts": "export const server = 1",
+    [path]: "import '../../web/src/session.ts'\nimport '../../web/src/server.ts'",
+  });
+  expect(result.gap).toBeNull();
+  expect(result.failures.map((d) => [d.path, d.line])).toEqual([
+    [path, 1],
+    [path, 2],
+  ]);
+  for (const defect of result.failures) {
+    expect(defect.message).toContain("Private import");
+    expect(defect.message).toContain("Missing test dependency @exo/web");
+    expect(defect.message).toContain("Undeclared dependency apps/platform → apps/web");
+    expect(defect.guidance).toContain("apps/web → apps/platform");
+    expect(defect.guidance).toMatch(/move .*test.*apps\/web/iu);
+  }
+});

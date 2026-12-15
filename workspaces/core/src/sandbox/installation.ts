@@ -1,40 +1,26 @@
 import * as fs from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { Effect, Scope } from "effect";
+import { Effect, Fiber, Scope } from "effect";
 import { changed, invalid, io, materializeError } from "./errors.ts";
+import { singleFlight } from "./cache.ts";
 import { inside, temporary } from "./links.ts";
+import { dependencyNames, signature, unchanged, validation, volatile } from "./stamps.ts";
 import type { Command } from "./model.ts";
 
 type Mount = NonNullable<Command["readOnlyLinks"]>[number];
-type File = { path: string; source: string; mode: number; bytes: Buffer | undefined };
+type File = { path: string; source: string; mode: number };
 type Redirect = { path: string; target: string };
 type Image = {
-  projected?: boolean;
   shared?: string;
   root: string;
   mount: Mount;
-  store: string | undefined;
+  members: Map<string, string>;
   directories: string[];
   redirects: Redirect[];
   files: File[];
   stamps: Map<string, string>;
   hash: Bun.CryptoHasher;
 };
-
-export function stamp(path: string) {
-  const info = fs.lstatSync(path, { throwIfNoEntry: false, bigint: true });
-  return info ? [info.dev, info.ino, info.mode, info.size, info.ctimeNs].join("/") : "absent";
-}
-
-export function unchanged(stamps: Map<string, string>) {
-  return Effect.try({
-    try: () => {
-      for (const [path, value] of stamps) if (stamp(path) !== value) return path;
-      return;
-    },
-    catch: invalid,
-  }).pipe(Effect.flatMap((path) => (path ? Effect.fail(changed(path)) : Effect.void)));
-}
 
 function redirect(image: Image, path: string, source: string) {
   const raw = fs.readlinkSync(source);
@@ -52,7 +38,7 @@ function redirect(image: Image, path: string, source: string) {
 
 function collect(image: Image, path: string, source: string) {
   const info = fs.lstatSync(source, { bigint: true });
-  image.stamps.set(source, [info.dev, info.ino, info.mode, info.size, info.ctimeNs].join("/"));
+  image.stamps.set(source, signature(info));
   if (info.isSymbolicLink()) return redirect(image, path, source);
   if (info.isDirectory()) {
     image.directories.push(path);
@@ -61,7 +47,7 @@ function collect(image: Image, path: string, source: string) {
   }
   if (!info.isFile()) return invalid("Unsupported dependency: " + source);
   const mode = info.mode & 0o111n ? 0o700 : 0o600;
-  image.files.push({ path, mode, source, bytes: undefined });
+  image.files.push({ path, mode, source });
   return;
 }
 
@@ -73,86 +59,38 @@ function* scan(
   const count = image.directories.length;
   yield collect(image, path, source);
   if (image.directories.length === count) return;
-  for (const name of fs.readdirSync(source).sort())
-    yield* scan(image, join(path, name), join(source, name));
-}
-
-const copy = Effect.fnUntraced(function* (image: Image, store: string) {
-  const { path, target } = image.mount;
-  if (process.platform === "darwin") {
-    const dest = join(store, path);
-    yield* io(() => fs.promises.mkdir(dirname(dest), { recursive: true }));
-    const cloned = yield* Effect.result(
-      io(() => fs.promises.copyFile(target, dest, fs.constants.COPYFILE_FICLONE_FORCE)),
-    );
-    if (cloned._tag === "Failure") {
-      const { cause } = cloned.failure;
-      // The temporary volume may not support a directory clone.
-      if (
-        cause instanceof Error &&
-        "code" in cause &&
-        (cause.code === "EXDEV" || cause.code === "ENOTSUP")
-      )
-        return yield* batches(copyFiles(image, store));
-      return yield* cloned.failure;
-    }
-    for (const link of image.redirects) yield* io(() => fs.promises.unlink(join(store, link.path)));
-    return;
-  }
-  yield* batches(copyFiles(image, store));
-});
-
-function* copyFiles(image: Image, store: string) {
-  const { path, target } = image.mount;
-  for (const dir of image.directories) {
-    fs.mkdirSync(join(store, dir), { recursive: true });
-    yield;
-  }
-  for (const file of image.files) {
-    const source = join(target, relative(path, file.path));
-    fs.copyFileSync(
-      source,
-      join(store, file.path),
-      fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL,
-    );
-    yield;
-  }
+  const modules = path.split("/").includes("node_modules");
+  const names = modules ? dependencyNames(source) : fs.readdirSync(source).sort();
+  if (modules) image.members.set(source, JSON.stringify(names));
+  for (const name of names) yield* scan(image, join(path, name), join(source, name));
 }
 
 const fingerprintFiles = Effect.fnUntraced(function* (image: Image) {
-  // Keep the manifest order deterministic while overlapping reads of cold dependencies.
-  for (let i = 0; i < image.files.length; i += 32) {
-    const files = image.files.slice(i, i + 32);
-    const buffers = yield* Effect.tryPromise({
-      try: () =>
-        Promise.all(
-          files.map((file) =>
-            fs.promises.readFile(file.source, {
-              flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
-            }),
-          ),
-        ),
+  if (!image.files.length) return;
+  const batch = 128;
+  const read = (start: number) => {
+    const files = image.files.slice(start, start + batch);
+    const flag = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW;
+    const work = Effect.tryPromise({
+      try: () => Promise.all(files.map(({ source }) => fs.promises.readFile(source, { flag }))),
       catch: materializeError,
     });
+    return Effect.forkChild(work, { startImmediately: true });
+  };
+  // Read one batch ahead while hashing in deterministic manifest order.
+  let next = yield* read(0);
+  for (let i = 0; i < image.files.length; i += batch) {
+    const buffers = yield* Fiber.join(next);
+    if (i + batch < image.files.length) next = yield* read(i + batch);
     for (const [index, bytes] of buffers.entries()) {
-      const file = files[index];
+      const file = image.files[i + index];
       if (!file) return yield* invalid("Missing dependency metadata");
       image.hash.update(JSON.stringify(["file", file.path, file.mode, bytes.length])).update(bytes);
-      if (!image.store) file.bytes = bytes;
     }
   }
 });
 
-const capture = Effect.fnUntraced(function* (image: Image) {
-  yield* batches(scan(image));
-  // Both operations read the same stamped source. Validate again before publication.
-  yield* Effect.all(
-    [fingerprintFiles(image), image.store ? copy(image, image.store) : Effect.void],
-    { concurrency: 2 },
-  );
-});
-
-function batches(items: Generator<void | ReturnType<typeof invalid>>) {
+function batches(items: Generator<void | ReturnType<typeof invalid | typeof changed>>) {
   return Effect.gen(function* () {
     while (true) {
       const result = yield* Effect.try({
@@ -173,112 +111,151 @@ function batches(items: Generator<void | ReturnType<typeof invalid>>) {
   });
 }
 
-const changes = Effect.fnUntraced(function* (path: string) {
-  let dirty = false;
-  const mark = () => {
-    dirty = true;
-  };
-  yield* Effect.acquireRelease(
-    Effect.try({
-      try: () => fs.watch(path, { recursive: true }, mark).on("error", mark),
-      catch: materializeError,
-    }),
-    (watcher) => Effect.sync(() => watcher.close()),
-  );
-  return () => {
-    const previous = dirty;
-    dirty = false;
-    return previous;
-  };
-});
-
 export const freeze = Effect.fn("tenet.sandbox.fingerprint")(function* (
   root: string,
   mount: Mount,
   scope?: Scope.Scope,
 ) {
-  const store = scope ? yield* Scope.provide(temporary(), scope) : undefined;
   const image: Image = {
     root,
     mount,
-    store,
+    members: new Map(),
     files: [],
     directories: [],
     redirects: [],
     stamps: new Map(),
     hash: new Bun.CryptoHasher("sha256"),
   };
-  yield* capture(image);
+  yield* batches(scan(image));
+  yield* fingerprintFiles(image);
   const fingerprint = image.hash.digest("hex");
-  if (store && image.redirects.every(({ target }) => inside(image.mount.path, target))) {
-    yield* batches(redirects(store, image));
-    image.shared = join(store, mount.path);
-  }
-  const dirty =
-    scope && image.stamps.size > 1024
-      ? yield* Scope.provide(changes(mount.target), scope).pipe(
-          Effect.catch(() => Effect.succeed(undefined)),
-        )
-      : undefined;
-  yield* unchanged(image.stamps);
-  const critical = new Map(
-    [...image.stamps].filter(([path]) => path === mount.target || path.includes("/.bin/")),
-  );
-  // Filesystem events can coalesce or report metadata activity. Confirm a change
-  // against the captured inode stamps before refusing an immutable projection.
-  let stale = false;
-  const validate = Effect.suspend(() => {
-    if (stale) return Effect.fail(changed(mount.target));
-    const stamps = !dirty || dirty() ? image.stamps : critical;
-    return unchanged(stamps).pipe(
-      Effect.tapError(() =>
-        Effect.sync(() => {
-          stale = true;
-        }),
-      ),
-    );
-  });
-  return { image, fingerprint, validate };
+  const checks = yield* validation(mount.target, image.stamps, image.members, scope);
+  return { image, fingerprint, ...checks, project: projection(image, scope) };
 });
 
 export type Installation = Effect.Success<ReturnType<typeof freeze>>;
 
-function* project(tree: string, image: Image) {
-  if (image.shared) {
-    const dest = join(tree, image.mount.path);
-    fs.mkdirSync(dirname(dest), { recursive: true });
-    fs.symlinkSync(image.shared, dest);
-    return;
+function manifest(image: Image) {
+  const expected = new Map<string, string>();
+  for (const file of image.files) expected.set(file.path, "file");
+  for (const link of image.redirects) expected.set(link.path, "link");
+  for (const dir of image.directories) expected.set(dir, "directory");
+  expected.delete(image.mount.path);
+  return expected;
+}
+
+function* cleanClone(image: Image, tree: string): Generator<void | ReturnType<typeof changed>> {
+  // A cache can appear between fingerprinting and cloning. Walk the private
+  // clone in parent-first order and never descend through a copied link.
+  const expected = manifest(image);
+  for (const path of image.directories) {
+    const dir = join(tree, path);
+    if (!fs.lstatSync(dir).isDirectory()) yield changed(path);
+    const modules = path.split("/").includes("node_modules");
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const child = join(path, entry.name);
+      if (modules && volatile(entry.name)) {
+        fs.rmSync(join(tree, child), { recursive: true });
+        continue;
+      }
+      if (expected.get(child) !== kind(entry)) yield changed(child);
+      expected.delete(child);
+    }
+    yield;
   }
-  if (image.store && !image.projected) {
-    const dest = join(tree, image.mount.path);
-    fs.mkdirSync(dirname(dest), { recursive: true });
-    fs.renameSync(join(image.store, image.mount.path), dest);
-    image.projected = true;
-    image.store = tree;
-    yield* redirects(tree, image);
-    return;
+  if (expected.size) yield changed(image.mount.target);
+}
+
+function kind(entry: fs.Dirent) {
+  if (entry.isFile()) return "file";
+  if (entry.isDirectory()) return "directory";
+  if (entry.isSymbolicLink()) return "link";
+  return "unsupported";
+}
+
+const clone = Effect.fnUntraced(function* (image: Image, tree: string) {
+  const { path, target } = image.mount;
+  const dest = join(tree, path);
+  yield* io(() => fs.promises.mkdir(dirname(dest), { recursive: true }));
+  const result = yield* Effect.result(
+    io(() => fs.promises.copyFile(target, dest, fs.constants.COPYFILE_FICLONE_FORCE)),
+  );
+  if (result._tag === "Failure") {
+    const { cause } = result.failure;
+    if (
+      cause instanceof Error &&
+      "code" in cause &&
+      (cause.code === "EXDEV" || cause.code === "ENOTSUP" || cause.code === "EISDIR")
+    )
+      return false;
+    return yield* result.failure;
   }
+  yield* batches(cleanClone(image, tree));
+  yield* batches(redirects(tree, image, true));
+  return true;
+});
+
+const stage = Effect.fnUntraced(function* (tree: string, image: Image, scope?: Scope.Scope) {
+  const share =
+    scope &&
+    process.platform === "darwin" &&
+    image.redirects.every(({ target }) => inside(image.mount.path, target));
+  const store = share ? yield* Scope.provide(temporary(), scope) : tree;
+  const cloned = process.platform === "darwin" && (yield* clone(image, store));
+  if (!cloned) yield* batches(projectFiles(tree, image));
+  // The bytes copied on a miss must still match the original fingerprint,
+  // even when a watch notification hasn't reached the event loop yet.
+  yield* unchanged(image.stamps, image.members);
+  if (cloned && share) image.shared = join(store, image.mount.path);
+  return tree;
+});
+
+function projection(image: Image, scope?: Scope.Scope) {
+  const first = singleFlight<string>();
+  return Effect.fnUntraced(function* (tree: string) {
+    const build = stage(tree, image, scope);
+    const source = scope ? yield* first("projection", build) : yield* build;
+    const shared = image.shared;
+    if (shared) {
+      const dest = join(tree, image.mount.path);
+      yield* io(() => fs.promises.mkdir(dirname(dest), { recursive: true }));
+      yield* io(() => fs.promises.symlink(shared, dest));
+    } else if (source !== tree) yield* batches(projectFiles(tree, image, source));
+  });
+}
+
+function* projectFiles(tree: string, image: Image, staged?: string) {
   for (const path of image.directories) {
     fs.mkdirSync(join(tree, path), { recursive: true });
     yield;
   }
-  for (const { path, mode, bytes } of image.files) {
+  for (const { path, source } of image.files) {
     const destination = join(tree, path);
-    if (bytes) fs.writeFileSync(destination, bytes, { mode, flag: "wx" });
-    else if (image.store) fs.linkSync(join(image.store, path), destination);
+    if (staged) fs.linkSync(join(staged, path), destination);
+    else
+      fs.copyFileSync(
+        source,
+        destination,
+        fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL,
+      );
     yield;
   }
   yield* redirects(tree, image);
 }
 
-function* redirects(tree: string, image: Image) {
+function* redirects(tree: string, image: Image, cloned = false) {
   for (const { path, target } of image.redirects) {
-    fs.symlinkSync(relative(dirname(path), target), join(tree, path));
+    const dest = join(tree, path);
+    const normalized = relative(dirname(path), target);
+    if (cloned) {
+      if (fs.readlinkSync(dest) === normalized) continue;
+      fs.unlinkSync(dest);
+    }
+    fs.symlinkSync(normalized, dest);
     yield;
   }
 }
 
 export const install = Effect.fnUntraced(function* (tree: string, images: readonly Installation[]) {
-  for (const { image } of images) yield* batches(project(tree, image));
+  for (const image of images) yield* image.project(tree);
 });

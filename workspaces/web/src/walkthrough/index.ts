@@ -2,6 +2,7 @@ export { Candidate, isolated } from "./candidate.ts";
 export {
   command,
   corrected,
+  edits,
   examples,
   invocation,
   mail,

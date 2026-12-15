@@ -137,14 +137,23 @@ export function cache(db: Database): K.PersistenceAdapter {
   // Keep space for execution results. Large graphs stay in the snapshot runtime.
   const reader = reads(db);
   let remaining = 1024 * 1024;
+  const counted = new Set<K.Digest>();
+  function charge(id: K.Digest, memo: K.Memo | null) {
+    if (!memo || counted.has(id)) return;
+    counted.add(id);
+    remaining -= 1024 + memo.deps.length * 384;
+  }
   const transient = (name?: string) =>
     remaining <= 0 && (name?.startsWith("graph.") || name === "mechanical.embedded");
   const writer = writes(db);
   return {
-    load: (id, key) => (transient(key?.name) ? Effect.succeed(null) : load(reader, id, key)),
+    load: (id, key) => {
+      if (!counted.has(id) && transient(key?.name)) return Effect.succeed(null);
+      return load(reader, id, key).pipe(Effect.tap((memo) => Effect.sync(() => charge(id, memo))));
+    },
     replace: (id, memo) => {
-      if (transient(memo.key.name)) return Effect.void;
-      remaining -= 1024 + memo.deps.length * 384;
+      if (!counted.has(id) && transient(memo.key.name)) return Effect.void;
+      charge(id, memo);
       return replace(writer, id, memo);
     },
     dependents: (id) => dependents(db, id),

@@ -11,7 +11,7 @@ import {
   functionSize,
 } from "./universal/rules.ts";
 import { hazards } from "./universal/hazards.ts";
-import { authority } from "./universal/authority.ts";
+import { authority, inspectRoles } from "./universal/authority.ts";
 import { previews } from "./universal/reshape.ts";
 import { examples } from "./universal/examples.ts";
 import { orphans } from "./universal/orphans.ts";
@@ -23,7 +23,7 @@ import { packError, type ReadError, type PacksError } from "./errors.ts";
 
 export { type PacksError, PackValidationError, PackReadError, PackSyncError } from "./errors.ts";
 export { standards };
-export { planSync, selectStandards, applySync, SyncPlan, SyncResult } from "./sync.ts";
+export { planSync, syncNotes, selectStandards, applySync, SyncPlan, SyncResult } from "./sync.ts";
 
 const checks = new Map<string, Check>([
   ["universal@1#module-dag", topology],
@@ -62,42 +62,49 @@ const discovery = Effect.fn("tenet.packs.discovery")(function* (
   return { id: item.id, support: { subject: item.subject, issues }, failures: [], gap };
 });
 
+const inspectRule = Effect.fn("tenet.packs.inspect")(function* (
+  ctx: Analysis,
+  item: C.Obligation,
+): Effect.fn.Return<C.Observation, ReadError> {
+  const rule = rules.find((r) => r.clause === item.clause);
+  const inspect = checks.get(item.clause);
+  const unknown = {
+    id: item.id,
+    support: null,
+    failures: [],
+    gap: "Unknown embedded rule " + item.clause,
+  };
+  if (!rule || item.binding.kind !== "embedded" || item.binding.rule !== item.clause)
+    return unknown;
+  if (item.scope === "discovery") return yield* discovery(ctx, item, rule);
+  if (!inspect) return unknown;
+  const check = new Inspection(ctx, item, rule);
+  if (item.scope === "roles") yield* inspectRoles(check, inspectRule);
+  else if (item.measurementGap) check.gaps.add(item.measurementGap);
+  else if (item.ratchet) yield* ratcheted(check, item.ratchet);
+  else if (useSelectedRole(check)) yield* strictProduction(check);
+  else yield* inspect(check);
+  return check.result();
+});
+
 export const analyzers = {
-  inspect: Effect.fn("tenet.packs.inspect")(function* (
-    ctx: Analysis,
-    item: C.Obligation,
-  ): Effect.fn.Return<C.Observation, ReadError> {
-    const rule = rules.find((r) => r.clause === item.clause);
-    const inspect = checks.get(item.clause);
-    const unknown = {
-      id: item.id,
-      support: null,
-      failures: [],
-      gap: "Unknown embedded rule " + item.clause,
-    };
-    if (!rule || item.binding.kind !== "embedded" || item.binding.rule !== item.clause)
-      return unknown;
-    if (item.scope === "discovery") return yield* discovery(ctx, item, rule);
-    if (!inspect) return unknown;
-    const check = new Inspection(ctx, item, rule);
-    if (item.measurementGap) check.gaps.add(item.measurementGap);
-    else if (item.ratchet) yield* ratcheted(check, item.ratchet);
-    else if (explicitProduction(check)) yield* strictProduction(check);
-    else yield* inspect(check);
-    return check.result();
-  }, Effect.mapError(packError)),
+  inspect: (ctx: Analysis, item: C.Obligation) =>
+    inspectRule(ctx, item).pipe(Effect.mapError(packError)),
   plan,
   decode,
 } satisfies C.Analyzers<PacksError>;
 
-function explicitProduction(check: Inspection) {
+function useSelectedRole(check: Inspection) {
   if (!C.CeilingRule.literals.some((rule) => rule === check.item.clause)) return false;
+  // Cross-policy subjects carry the governing role. The source graph can already
+  // reflect a reclassification that this comparison is meant to review.
+  if (check.item.cell === "base/head" || check.item.cell === "head/base") return true;
   return C.explicitRoles(check.ctx.policy.config?.roles)(check.path)[0] === "production";
 }
 
 const strictProduction = Effect.fnUntraced(function* (check: Inspection) {
   const { read, graph } = check.ctx;
-  const facts = check.resolved(yield* read.get(graph.facts, check.path));
+  const facts = check.resolved(yield* read.get(graph.metrics, check.path));
   if (!facts) return;
   if (check.item.scope === "file") {
     check.support.lines = facts.lines;

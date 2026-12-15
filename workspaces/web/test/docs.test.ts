@@ -79,6 +79,7 @@ function* headOnly(overlay: string) {
   ];
   const partial = yield* report((yield* p.run(invocation(migration, 2, "history"))).stdout);
   assert.equal(partial.coverage.unverified, 1);
+  assert(partial.schema === "tenet.check/2" && partial.completeness_reason);
   assert(
     partial.obligations.some((row) => row.scope === "comparison" && row.outcome === "unverified"),
   );

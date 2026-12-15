@@ -2,7 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { Effect, Schema } from "effect";
 import { changed, invalid, io, unavailable, type SandboxError } from "./errors.ts";
-import { stamp } from "./installation.ts";
+import { stamp } from "./stamps.ts";
 import { Identity, type Command } from "./model.ts";
 import type { Tool } from "./tools.ts";
 import { launcher } from "./env.ts";
@@ -52,6 +52,6 @@ export const binaries = Effect.fnUntraced(function* (
 export function invocation(toolchain: string, cmd: Command) {
   const { argv, cwd, files, limits } = cmd;
   return Schema.encodeEffect(Identity)(
-    hash({ policy: 2, toolchain, argv, cwd, files, limits }),
+    hash({ policy: 3, toolchain, argv, cwd, files, limits }),
   ).pipe(Effect.mapError(invalid));
 }

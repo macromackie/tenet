@@ -3,16 +3,18 @@ import { GitOid } from "../snapshot/index.ts";
 import { fingerprint, Digest } from "../kernel/index.ts";
 import { yaml } from "./frontmatter.ts";
 import { ContractDecisionError, invalid } from "./errors.ts";
+import type { Policy } from "./policy.ts";
 import type { PolicyIndex } from "./changes.ts";
-import { ClauseId, decode, distinctIds, Predecessors, Relative, Root, Text } from "./validate.ts";
+import { ClauseId, decode, distinctIds, Relative, Root, Text } from "./validate.ts";
 
-const Successors = Schema.Array(ClauseId).check(Schema.isUnique());
+export const DecisionTarget = Schema.Union([ClauseId, Schema.Literal("roles")]);
+const Successors = Schema.Array(DecisionTarget).check(Schema.isUnique());
 const Revisions = Schema.Record(ClauseId, Digest);
 const Binding = Schema.Union([Digest, Revisions]);
 const fields = {
   id: Text,
   owner: Text,
-  replaces: Predecessors,
+  replaces: Successors.check(Schema.isMinLength(1)),
   successor: Successors,
   reason: Text,
 };
@@ -37,12 +39,27 @@ const approval = {
   to: Schema.optionalKey(Binding),
   disposition: Schema.optionalKey(Digest),
 };
+function reclassification(row: typeof DecisionRecord.Type) {
+  return (
+    (row.root === "" &&
+      row.replaces.length === 1 &&
+      row.replaces[0] === "roles" &&
+      row.successor.length === 1 &&
+      row.successor[0] === "roles" &&
+      typeof row.from === "string" &&
+      typeof row.to === "string" &&
+      !row.disposition) ||
+    "A root roles decision must bind roles to roles with from and to digests"
+  );
+}
 export const DecisionRecord = Schema.Struct({
   ...approval,
   file: Relative,
   root: Root,
 }).check(
   Schema.makeFilter((row) => {
+    if (row.replaces.includes("roles") || row.successor.includes("roles"))
+      return reclassification(row);
     if (!binds(row.from, row.replaces, false)) return "Invalid decision.from binding";
     return (
       row.to === undefined || binds(row.to, row.successor, true) || "Invalid decision.to binding"
@@ -132,13 +149,8 @@ export function ratchetError(message: string) {
 
 export function validateAuthority(index: PolicyIndex, record: CeilingRatchet) {
   const entry = index.entries.get(record.authority);
-  if (
-    !entry ||
-    entry.contract.root ||
-    entry.contract.owner !== record.owner ||
-    entry.effective !== record.from
-  )
-    return ratchetError("Ceiling adoption requires the root owner's effective authority digest");
+  if (!entry || entry.contract.owner !== record.owner || entry.effective !== record.from)
+    return ratchetError("Ceiling adoption requires the clause owner's effective authority digest");
   return Effect.void;
 }
 
@@ -213,4 +225,26 @@ export function matchDecisions(ctx: Context) {
     }
   }
   return matches;
+}
+
+export function roleAuthority(base: Policy, head: Policy) {
+  const from = fingerprint(base.config?.roles ?? {});
+  const to = fingerprint(head.config?.roles ?? {});
+  const owners = [...new Set(base.contracts.filter((c) => !c.root).map((c) => c.owner))].sort();
+  const matches = head.decisions?.filter(
+    (d) =>
+      scoped(d) &&
+      d.file === decisionsPath &&
+      d.replaces[0] === "roles" &&
+      owners.includes(d.owner) &&
+      d.from === from &&
+      d.to === to,
+  );
+  const record = matches?.length === 1 ? matches[0] : undefined;
+  let decision: Decision | null = null;
+  if (record) {
+    const { id, owner, reason, replaces, successor } = record;
+    decision = { id, owner, reason, replaces, successor, from };
+  }
+  return { owners, decision, from, to };
 }

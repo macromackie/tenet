@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, spyOn } from "bun:test";
 import * as fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type * as K from "../src/kernel/index.ts";
 import { mixedSession } from "./native-session.ts";
 import { Schema, Effect } from "effect";
 import * as C from "../src/contracts/index.ts";
@@ -51,12 +52,15 @@ const limits = {
   scratch: 512 * 1024 ** 2,
 };
 
-const project = Effect.fnUntraced(function* (edits: Record<string, string> = {}) {
+const project = Effect.fnUntraced(function* (
+  edits: Record<string, string> = {},
+  cache: K.PersistenceAdapter | null = null,
+) {
   const overlay = Object.entries({ ...workspace, ...edits }).map(([path, text]) => ({
     path,
     text,
   }));
-  const current = yield* C.openProject({ root, base: null, cache: null, overlay }, standards);
+  const current = yield* C.openProject({ root, base: null, cache, overlay }, standards);
   const inventory = yield* C.compile(current, "all", "mechanical");
   const items = inventory.items.filter((item) => item.binding.kind === "native");
   return {
@@ -78,12 +82,16 @@ test("member obligations share frozen workspace commands and retain inherited ed
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const job = yield* project();
+        const job = yield* project({ "bun.lock": "{}", [migrations + "b.sql"]: "select 2;" });
         const plans = yield* Effect.forEach(job.inventory.items, (item) =>
           analyzers.plan(analysis(job.project.head), item),
         );
         expect(plans).toHaveLength(6);
         for (const plan of plans) {
+          expect(plan.files).not.toContain("bun.lock");
+          expect(plan.files).toContain(migrations + "a.sql");
+          expect(plan.files).toContain(migrations + "b.sql");
+          expect(plan.files).toContain(".cargo/config.toml");
           if (plan.argv[0] === "rustfmt") {
             expect(plan.argv).toContain("2024");
             continue;
@@ -92,8 +100,6 @@ test("member obligations share frozen workspace commands and retain inherited ed
           expect(plan.argv).toContain("--workspace");
           expect(plan.argv).toContain("--all-targets");
           expect(plan.argv).toContain("--frozen");
-          expect(plan.files).toContain(migrations + "a.sql");
-          expect(plan.files).toContain(".cargo/config.toml");
         }
       }),
     ),
@@ -139,20 +145,41 @@ const pin = fs.existsSync(installed)
 const available = process.platform === "darwin" || fs.existsSync("/usr/bin/bwrap");
 
 test.skipIf(!pin || !available)(
-  "pinned Cargo and Clippy compile path dependencies and generated SQL in isolation",
+  "pinned Rust checks reuse JS edits but invalidate Cargo.lock and migration changes",
   () =>
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const toolchain = { "rust-toolchain.toml": '[toolchain]\nchannel="' + pin + '"' };
-          const job = yield* project(toolchain);
-          const { results } = yield* execute(job).pipe(Effect.provide(SandboxLive));
-          for (const result of results) {
-            if (!("proof" in result))
-              throw new Error(result.reason + " " + JSON.stringify(result.support));
-            expect(result.outcome, JSON.stringify(result.proof.trace.value)).toBe("holds");
-          }
-          expect(results).toHaveLength(6);
+          const memos = new Map<K.Digest, K.Memo>();
+          const cache: K.PersistenceAdapter = {
+            load: (id) => Effect.succeed(memos.get(id)),
+            replace: (id, memo) => Effect.sync(() => void memos.set(id, memo)),
+            dependents: () => Effect.succeed([]),
+          };
+          const verify = Effect.fnUntraced(function* (
+            edits: Record<string, string>,
+            reused: boolean,
+          ) {
+            const job = yield* project({ ...toolchain, "bun.lock": "{}", ...edits }, cache);
+            const { results, native } = yield* execute(job).pipe(Effect.provide(SandboxLive));
+            const db = native.filter((row) => row.target === "crates/db");
+            expect(db.map((row) => row.tool).sort()).toEqual(["cargo", "clippy", "rustfmt"]);
+            for (const row of db)
+              expect(row).toMatchObject({ workspace_root: ".", reused, exit_code: 0 });
+            expect(results).toHaveLength(6);
+            for (const result of results) {
+              if (!("proof" in result)) throw new Error(result.reason);
+              expect(result.outcome, JSON.stringify(result.proof.trace.value)).toBe("holds");
+              expect(result.proof.trace.reused, result.proof.verifier).toBe(reused);
+            }
+          });
+          yield* verify({}, false);
+          yield* verify({ "bun.lock": "{}\n" }, true);
+          yield* verify({ "pnpm-lock.yaml": "{}", "app.ts": "" }, true);
+          yield* verify({ "Cargo.lock": workspace["Cargo.lock"] + "\n" }, false);
+          yield* verify({ [migrations + "a.sql"]: "select 2;" }, false);
+          yield* verify({ [migrations + "b.sql"]: "select 2;" }, false);
           expect(fs.readdirSync(root)).toEqual([]);
         }),
       ),
@@ -241,32 +268,6 @@ test("an effective project keeps workspace dependencies and maps exit 2 to a con
             trace: { value: { failures: [{ path: "packages/a/src/a.ts", code: "TS2322" }] } },
           },
         });
-      }),
-    ),
-  ));
-
-test("both SQL edits and new migration files invalidate a workspace invocation", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const keys = new Set<string>();
-        for (const edits of [
-          {},
-          { [migrations + "a.sql"]: "select 2;" },
-          { [migrations + "b.sql"]: "select 2;" },
-        ]) {
-          const job = yield* project(edits);
-          const item = job.inventory.items.find((o) => o.clause.endsWith("#cargo"));
-          if (!item) throw new Error("Missing Cargo check");
-          const view = job.project.head;
-          const ctx = analysis(view);
-          const plan = yield* analyzers.plan(ctx, item);
-          const files = yield* Effect.forEach(plan.files, (path) =>
-            ctx.read.get(view.snapshot.file, path),
-          );
-          keys.add(JSON.stringify(files));
-        }
-        expect(keys.size).toBe(3);
       }),
     ),
   ));

@@ -172,9 +172,15 @@ test("a shared target executes and decodes once and revalidates its identity and
   expect(first.results.map((r) => r.outcome)).toEqual(["violated", "holds", "holds"]);
   expect(decode).toHaveBeenCalledTimes(1);
   expect(events[0]?.failures).toEqual([defect]);
+  expect(events[0]).toMatchObject({ tool: "tsc", target: "source", reused: false });
   const warm = await execute(job);
   const sealed = Effect.runSync(seal("R1", job.inventory, warm.results, { total_ms: 1 }, warm.end));
   expect(sealed.report.coverage.reused).toBe(3);
+  expect(warm.native.map((r) => r.reused)).toEqual([true, true, true]);
+  const hashes = (rows: readonly ObligationAssessment[]) =>
+    rows.map((row) => "proof" in row && row.proof.trace.root.hash);
+  expect(hashes(warm.results)).toEqual(hashes(first.results));
+  expect(events.at(-1)).toMatchObject({ tool: "tsc", target: "source", reused: true });
   expect(run).toHaveBeenCalledTimes(1);
   expect(prepare).toHaveBeenCalledTimes(2);
   expect(prepare.mock.calls[0]?.[1].files.map((f) => f.path)).toEqual(["source"]);

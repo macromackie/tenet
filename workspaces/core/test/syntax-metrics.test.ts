@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { Effect, type Scope } from "effect";
 import * as C from "../src/contracts/index.ts";
+import { seal } from "../src/evidence/index.ts";
+import { execute, SandboxLive } from "../src/mechanical/index.ts";
 import { analyzers, standards } from "../src/packs/index.ts";
 
 function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
@@ -184,5 +186,106 @@ scenario(
       expect(result.issues).toEqual(root.issues);
       expect(result.gaps).toHaveLength(1);
     }
+  },
+);
+
+const browser = "ws/packages/browser/app";
+const shared = "ws/packages/shared/api";
+const lanes = ["packages/browser/*", "packages/shared/*"];
+const workspace = Effect.fnUntraced(function* (
+  pattern: string,
+  extra: Record<string, string> = {},
+) {
+  const files = {
+    "tenet.toml": config.replace(',"typescript@1"', ""),
+    "ws/package.json": JSON.stringify({ private: true, workspaces: [pattern, ...lanes] }),
+    "ws/.contracts/design/CONTRACT.md": `---
+id: design
+owner: team
+kind: boundary
+governs: ["**/*"]
+topology: dependencies.json
+---
+## Layers {#layers}
+Check the workspace package map.`,
+    "ws/dependencies.json": JSON.stringify({
+      api: { layer: 1, lane: "shared" },
+      app: { layer: 2, lane: "browser" },
+    }),
+    [shared + "/package.json"]: '{"name":"api","exports":"./index.ts"}',
+    [shared + "/index.ts"]: "export const value=1",
+    [browser + "/package.json"]: '{"name":"app","dependencies":{"api":"workspace:*"}}',
+    [browser + "/index.ts"]: "import 'api'",
+    ...extra,
+  };
+  const overlay = Object.entries(files).map(([path, text]) => ({ path, text }));
+  const root = resolve(import.meta.dir, "../../../.contracts/product");
+  const project = yield* C.openPreview({ root, overlay }, standards);
+  const inventory = yield* C.compile(project, "all", "mechanical");
+  const { results } = yield* execute({
+    project,
+    inventory,
+    analyzers,
+    limits: { ms: 1000, bytes: 4096, memory: 512 * 1024 ** 2, processes: 4, scratch: 1024 ** 2 },
+    emit: () => Effect.void,
+  }).pipe(Effect.provide(SandboxLive));
+  const { report } = yield* seal("R1", inventory, results, { total_ms: 1 }, "finished");
+  if (report.schema !== "tenet.check/2") throw Error("Missing causes");
+  const { graph, runtime } = project.head;
+  const packages = (yield* runtime.run(graph.packages, ".")).value;
+  const dag = results.find((r) => "proof" in r && r.proof.obligation.clause.endsWith("module-dag"));
+  const support = dag && "proof" in dag ? dag.proof.trace.value.support : null;
+  return { report, packages, support };
+});
+
+scenario("empty lane globs preserve complete package topology and issue one warning", function* () {
+  const { report, support } = yield* workspace("packages/*");
+  expect(report.advisories).toMatchObject([
+    {
+      kind: "empty_workspace_glob",
+      subject: "ws/package.json",
+      message: expect.stringContaining("packages/*"),
+    },
+  ]);
+  expect(report.coverage).toMatchObject({ unverified: 0, violated: 0 });
+  expect(report.complete).toBeTrue();
+  expect(support).toMatchObject({
+    packages: ["api", "app"],
+    warnings: [{ kind: "empty_workspace_glob", path: "ws/package.json", pattern: "packages/*" }],
+  });
+});
+
+scenario("package discovery failures keep their manifest identity across importers", function* () {
+  const { report, packages } = yield* workspace("packages/missing-pkg", {
+    [browser + "/test.ts"]: "import 'api'",
+  });
+  expect(packages.gaps.join()).toContain("missing workspace member packages/missing-pkg");
+  const [issue] = packages.issues ?? [];
+  expect(issue?.path).toBe("ws/package.json");
+  expect(report.causes).toMatchObject([{ id: issue?.id, kind: "ownership", count: 2 }]);
+});
+
+scenario("a missing literal leaves ownership uncertain only under that member", function* () {
+  const patterns = ["unused/?", "unused/{a,b}", "unused/?", "missing", "!excluded/*"];
+  const { graph, get } = yield* inspect({
+    "package.json": JSON.stringify({ workspaces: patterns }),
+    "other/package.json": '{"name":"other"}',
+  });
+  const packages = yield* get(graph.packages, ".");
+  expect(packages.warnings?.map((w) => w.pattern)).toEqual(["unused/?", "unused/{a,b}"]);
+  expect((yield* get(graph.owner, "other/index.ts")).gaps).toEqual([]);
+  expect((yield* get(graph.owner, "missing/index.ts")).issues).toEqual(packages.issues);
+});
+
+scenario(
+  "the DAG and cycle checks share the import site's cause even with a violation",
+  function* () {
+    const { report, support } = yield* workspace("packages/shared/api", {
+      [browser + "/load.ts"]: "export const load = (path: string) => import(path)",
+      [browser + "/bad.ts"]: "import '../../shared/api/index.ts'",
+    });
+    expect(report.coverage).toMatchObject({ violated: 1, unverified: 1 });
+    expect(report.causes).toMatchObject([{ kind: "dynamic_import", count: 2 }]);
+    expect(support).toMatchObject({ issues: [{ id: report.causes[0]?.id }] });
   },
 );

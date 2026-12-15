@@ -6,7 +6,14 @@ import { isDeepStrictEqual } from "node:util";
 import { Effect, Schema } from "effect";
 import * as E from "../evidence/index.ts";
 import * as K from "../kernel/index.ts";
-import { project, SummaryText, type VerifiedRun } from "./advisory.ts";
+import {
+  AdvisoryIndex,
+  combine,
+  project,
+  split,
+  SummaryText,
+  type VerifiedRun,
+} from "./advisory.ts";
 import { corrupt, decode, encode, io, sql, type StorageError } from "./errors.ts";
 import { checkDirectories, directory, readText, RunId, runId } from "./files.ts";
 import type { Publication } from "./runs.ts";
@@ -129,7 +136,7 @@ const captureRecent = Effect.fnUntraced(function* (
     const entry = cached
       ? yield* sql(() => db.query("SELECT json, checksum FROM advisories WHERE run = ?").get(id))
       : null;
-    const run = yield* cachedRun(source, entry);
+    const run = yield* cachedRun(db, source, entry);
     if (run?.run === id) return { source, run };
     if (published?.sealed.report.run === id && published.digest === manifest)
       return { source, sealed: published.sealed };
@@ -146,24 +153,33 @@ function checksum(source: string, json: string) {
 }
 
 const cachedRun = Effect.fnUntraced(
-  function* (source: string, entry: unknown) {
+  function* (db: Database, source: string, entry: unknown) {
     if (!entry) return null;
     const { json, checksum: expected } = yield* decode(Cached, entry);
     if (checksum(source, json) !== expected) return null;
-    return yield* decode(SummaryText, yield* inflate(json));
+    const index = yield* decode(AdvisoryIndex, json);
+    const raw = yield* sql(() =>
+      db.query("SELECT data FROM advisory_blocks WHERE digest=?").get(index.block),
+    );
+    const { data } = yield* decode(Schema.Struct({ data: Schema.String }), raw);
+    if (K.fingerprint(data) !== index.block) return null;
+    return combine(index, yield* decode(SummaryText, yield* inflate(data)));
   },
   Effect.catch(() => Effect.succeed(null)),
 );
 
-type Update = { run: string; json: string; checksum: string };
+type Update = { run: string; json: string; checksum: string; block: K.Digest; data: string };
 
 type Candidate = NonNullable<Effect.Success<ReturnType<typeof captureRecent>>["data"][number]>;
 const advisory = Effect.fnUntraced(function* (candidate: Candidate, updates: Update[]) {
   if (candidate.run) return candidate.run;
   const sealed = candidate.sealed ?? (yield* restore(candidate.data));
   const run = yield* project(sealed);
-  const json = yield* compress(yield* encode(SummaryText, run));
-  updates.push({ run: run.run, json, checksum: checksum(candidate.source, json) });
+  const { index, body } = split(run);
+  const data = yield* compress(yield* encode(SummaryText, body));
+  const block = K.fingerprint(data);
+  const json = yield* encode(AdvisoryIndex, { ...index, block });
+  updates.push({ run: run.run, json, checksum: checksum(candidate.source, json), block, data });
   return run;
 });
 
@@ -202,7 +218,15 @@ export function ifCurrent(
         const save = db.query(
           "INSERT OR REPLACE INTO advisories(run,json,checksum) VALUES (?,?,?)",
         );
-        for (const u of updates) save.run(u.run, u.json, u.checksum);
+        const insert = db.query(`INSERT INTO advisory_blocks VALUES (?, ?)
+          ON CONFLICT(digest) DO UPDATE SET data=excluded.data WHERE data<>excluded.data`);
+        for (const u of updates) {
+          insert.run(u.block, u.data);
+          save.run(u.run, u.json, u.checksum);
+        }
+        db.run(`DELETE FROM advisory_blocks WHERE digest NOT IN (
+          SELECT json_extract(json, '$.block') FROM advisories WHERE json_valid(json)
+        )`);
       });
       yield* write;
     }),

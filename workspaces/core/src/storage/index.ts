@@ -32,6 +32,7 @@ export type { RunSpanSink };
 
 export interface History {
   latestSummary(): Effect.Effect<Latest | null>;
+  latestOverlaySummary(): Effect.Effect<Latest | null>;
   readPlaybook(): Effect.Effect<Playbook, StorageError>;
   readGraduations(): Effect.Effect<readonly GraduationProposal[], StorageError>;
   copySession(run: string): Effect.Effect<SessionCopy | null, StorageError, Scope.Scope>;
@@ -54,6 +55,7 @@ export class StorageService extends Context.Service<StorageService, Store>()(
 function history(db: Database | null, base: string): History {
   return {
     latestSummary: () => latestSummary(base),
+    latestOverlaySummary: () => latestSummary(base, true),
     read: (run) => read(db, base, run),
     readPlaybook: () => readPlaybook(db, base),
     readGraduations: () => Effect.flatMap(recent(db, base), ({ runs }) => graduations(runs)),

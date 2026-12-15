@@ -16,11 +16,12 @@ const Document = Schema.fromJsonString(Schema.Struct({ summary: Summary, checksu
 export type Latest = typeof Summary.Type;
 
 export const latestSummary = Effect.fnUntraced(
-  function* (base: string) {
+  function* (base: string, overlay = false) {
     if (!(yield* directory(base))) return null;
-    const file = join(base, "latest-summary");
+    const file = join(base, summaryFile(overlay));
     if (!(yield* entry(file))?.isFile()) return null;
     const { summary, checksum } = yield* decode(Document, yield* readText(file));
+    if (Boolean(summary.overlay) !== overlay) return null;
     if (K.fingerprint(summary) !== checksum || !Schema.is(RunSummary)(summary)) return null;
     if (
       !(yield* directory(join(base, "runs"))) ||
@@ -32,16 +33,20 @@ export const latestSummary = Effect.fnUntraced(
   Effect.catch(() => Effect.succeed(null)),
 );
 
+export function summaryFile(overlay: boolean) {
+  return overlay ? "latest-overlay-summary" : "latest-summary";
+}
+
 export function publishSummary(db: Database, base: string, run: Sealed, repository?: K.Json) {
   return transaction(
     db,
     Effect.gen(function* () {
-      const latest = "SELECT 1 FROM runs WHERE seq=(SELECT max(seq) FROM runs) AND id=?";
-      if (!(yield* exists(db, latest, run.report.run))) return;
       const data = summarize(run);
+      const latest = "SELECT 1 FROM summary_heads WHERE run=?";
+      if (!(yield* exists(db, latest, data.run))) return;
       const summary = repository === undefined ? data : { ...data, repository };
       const bytes = yield* encode(Document, { summary, checksum: K.fingerprint(summary) });
-      yield* replaceFile(join(base, "latest-summary"), bytes);
+      yield* replaceFile(join(base, summaryFile(!!data.overlay)), bytes);
     }),
   );
 }

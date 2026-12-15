@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import {
   GraphIssue,
+  GraphWarning,
   diagnostic,
   CeilingEvidence,
   type Health,
@@ -39,6 +40,7 @@ export const Advisory = Schema.Struct({
   kind: Schema.Literals([
     "ratchet_debt",
     "empty_scope",
+    "empty_workspace_glob",
     "unmatched_include",
     "ineffective_exclusion",
     "unsupported",
@@ -115,8 +117,32 @@ function languageIssues(health: Health, result: Advisory[]) {
   }
 }
 
-export function advisories(inv: Inventory, health?: Health) {
-  const result: Advisory[] = [];
+const hasWarnings = Schema.is(Schema.Struct({ warnings: Schema.Array(GraphWarning) }));
+
+function workspaceWarnings(
+  inv: Inventory,
+  results: ReadonlyMap<string, ObligationAssessment>,
+): Advisory[] {
+  const dag = inv.items.find(
+    (item) => item.cell === "head/head" && item.clause === "universal@1#module-dag",
+  );
+  const result = dag && results.get(dag.id);
+  if (!result) return [];
+  const support: unknown = "proof" in result ? result.proof.trace.value.support : result.support;
+  if (!hasWarnings(support)) return [];
+  return support.warnings.map(({ kind, path, pattern }) => ({
+    kind,
+    subject: path,
+    message: "No package manifests match " + JSON.stringify(pattern) + ".",
+  }));
+}
+
+export function advisories(
+  inv: Inventory,
+  results: ReadonlyMap<string, ObligationAssessment>,
+  health?: Health,
+) {
+  const result = workspaceWarnings(inv, results);
   for (const { ratchet, subject, clause, cell } of inv.items) {
     if (cell !== "head/head" || ratchet?.outcome !== "debt") continue;
     const ceiling = ratchet.evidence;

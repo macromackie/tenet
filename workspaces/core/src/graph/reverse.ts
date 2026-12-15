@@ -11,7 +11,7 @@ const Neighbors = Schema.Struct({
   all: Schema.Array(Path),
   runtime: Schema.Array(Path),
   development: Schema.Array(Path),
-  issues: Schema.Array(GraphIssue),
+  issueIds: Schema.Array(GraphIssue.fields.id),
 });
 type Neighbors = typeof Neighbors.Type;
 export const Adjacency = Schema.Array(Neighbors);
@@ -27,8 +27,11 @@ export const adjacency = Effect.fnUntraced(function* (
   imports: Graph["imports"],
 ) {
   const value: Neighbors[] = [];
+  const issues: (typeof GraphIssue.Type)[] = [];
   for (const path of yield* sources(view, read)) {
     const result = yield* read.get(imports, path);
+    const local = result.issues ?? [];
+    issues.push(...local);
     const all = new Set<string>();
     const runtime = new Set<string>();
     const development = new Set<string>();
@@ -41,12 +44,12 @@ export const adjacency = Effect.fnUntraced(function* (
     value.push({
       path,
       development: [...development],
-      issues: result.issues ?? [],
+      issueIds: local.map((item) => item.id),
       all: [...all],
       runtime: [...runtime],
     });
   }
-  return { value, ...grouped(value.flatMap((row) => row.issues)) };
+  return { value, ...grouped(issues) };
 });
 
 const indexes = new WeakMap<Adjacency, Map<string, string[]>>();

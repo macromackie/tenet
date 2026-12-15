@@ -1,10 +1,12 @@
-import { mkdir, realpath, stat, symlink, writeFile } from "node:fs/promises";
+import { realpathSync, statSync } from "node:fs";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix } from "node:path";
 import { Effect, Schema } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { invalid, io, materializeError, type SandboxInvalidError } from "./errors.ts";
 import { inside, temporary } from "./links.ts";
 import { freeze, install } from "./installation.ts";
+import { ancestors } from "./metadata.ts";
 import { Command } from "./model.ts";
 import { observe } from "./tracing.ts";
 
@@ -37,14 +39,35 @@ export const validateScope = Effect.fnUntraced(function* (view: Snapshot, raw: C
 
 const directory = Effect.fnUntraced(function* (path: string) {
   if (!isAbsolute(path)) return yield* invalid("Expected an absolute dependency path");
-  const target = yield* io(() => realpath(path)).pipe(Effect.mapError(invalid));
-  const info = yield* io(() => stat(target)).pipe(Effect.mapError(invalid));
-  if (!info.isDirectory()) return yield* invalid("Expected a dependency directory");
+  // Keep mount resolution in one turn so concurrent targets can share the pending stamp scan.
+  const target = yield* Effect.try({
+    try: () => {
+      const resolved = realpathSync.native(path);
+      return statSync(resolved).isDirectory() ? resolved : null;
+    },
+    catch: invalid,
+  });
+  if (!target) return yield* invalid("Expected a dependency directory");
   return target;
 });
 
-function overlaps(left: string, right: string) {
-  return left === right || left.startsWith(right + "/") || right.startsWith(left + "/");
+function mountPaths(cmd: Command) {
+  const occupied = new Set<string>();
+  const directories = new Set(ancestors(cmd.cwd));
+  function add(path: string) {
+    occupied.add(path);
+    for (const parent of ancestors(dirname(path))) {
+      if (directories.has(parent)) break;
+      directories.add(parent);
+    }
+  }
+  for (const file of cmd.files) add(file.path);
+  return (path: string) => {
+    if (directories.has(path)) return false;
+    for (const parent of ancestors(path)) if (occupied.has(parent)) return false;
+    add(path);
+    return true;
+  };
 }
 
 export const dependencies = Effect.fnUntraced(function* (
@@ -56,20 +79,14 @@ export const dependencies = Effect.fnUntraced(function* (
     return cmd;
   }
   const projectRoot = yield* directory(cmd.projectRoot);
-  const paths = cmd.files.map((item) => item.path);
+  if (!cmd.readOnlyLinks?.length) return { ...cmd, projectRoot, readOnlyLinks: [] };
+  const reserve = mountPaths(cmd);
   const readOnlyLinks = [];
-  for (const item of cmd.readOnlyLinks ?? []) {
+  for (const item of cmd.readOnlyLinks) {
     const path = yield* view.file.input(item.path).pipe(Effect.mapError(invalid));
     const target = yield* directory(item.target);
     if (!inside(projectRoot, target)) return yield* invalid("Dependency outside project root");
-    if (
-      paths.some((other) => overlaps(path, other)) ||
-      cmd.cwd === path ||
-      cmd.cwd.startsWith(path + "/")
-    ) {
-      return yield* invalid("Overlapping dependency path");
-    }
-    paths.push(path);
+    if (!reserve(path)) return yield* invalid("Overlapping dependency path");
     readOnlyLinks.push({ path, target });
   }
   return { ...cmd, projectRoot, readOnlyLinks };

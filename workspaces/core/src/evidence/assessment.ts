@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { Effect, Schema } from "effect";
-import type * as C from "../contracts/index.ts";
+import * as C from "../contracts/index.ts";
 import * as K from "../kernel/index.ts";
 import { checkExclusion } from "./coverage.ts";
 import { decodeEvidence, encode } from "./decode.ts";
@@ -110,7 +110,7 @@ export const assess = Effect.fnUntraced(function* (
   objects: Map<K.Digest, K.Json>,
 ): Effect.fn.Return<Row, EvidenceError> {
   const { id, clause, subject, scope } = item;
-  const identity = { id, clause, subject, scope };
+  const identity = { id, clause, subject, scope, side: C.comparisonSide(item) };
   if (!result) {
     return {
       ...identity,
