@@ -1,17 +1,22 @@
 import { isDeepStrictEqual } from "node:util";
 import { Effect } from "effect";
-import { checkExclusion, isComplete, coverage, reconcile } from "./coverage.ts";
+import { checkExclusion, isComplete, coverage, reconcile, validComparison } from "./coverage.ts";
 import { decodeEvidence } from "./decode.ts";
 import { EvidenceIntegrityError, integrity } from "./errors.ts";
 import { Manifest } from "./manifest.ts";
-import { CheckReport, type Finding, type Row } from "./report.ts";
+import { disjoint, summaries, expandedRows } from "./exclusions.ts";
+import { Archived, type Finding, type Row } from "./report.ts";
 import { comparisonIds } from "./transitions.ts";
 
 const matchRows = Effect.fnUntraced(function* (
-  { inventory: inv, comparisons }: Manifest,
+  { inventory: inv, comparisons, exclusions }: Manifest,
   rows: readonly Row[],
 ) {
-  const byId = yield* reconcile(inv, comparisons ? [...rows, ...comparisons] : rows);
+  const byId = yield* reconcile(
+    inv,
+    comparisons ? [...rows, ...comparisons] : rows,
+    Boolean(exclusions?.groups.length),
+  );
   yield* integrity(byId.size === inv.items.length, "Missing obligation");
   const reported = new Map(rows.map((r) => [r.id, r]));
   const historical = comparisons && (yield* comparisonIds(inv, byId));
@@ -67,15 +72,46 @@ const matchLinks = Effect.fnUntraced(function* (
   }
 });
 
-export const checkReport = Effect.fnUntraced(function* (report: CheckReport, manifest: Manifest) {
+export const checkReport = Effect.fnUntraced(function* (report: Archived, manifest: Manifest) {
   const { inventory, links, end } = manifest;
   const { run, mode, scope, snapshot, obligations, findings } = report;
   yield* integrity(mode === inventory.mode, "Mode mismatch");
   yield* integrity(isDeepStrictEqual(scope, inventory.scope), "Scope mismatch");
   yield* integrity(snapshot === inventory.snapshot, "Snapshot mismatch");
-  const rows = yield* matchRows(manifest, obligations);
+  const compact = manifest.exclusions;
+  let requested = obligations;
+  let excluded = 0;
+  if (report.schema === "tenet.check/2") {
+    if (!compact)
+      return yield* new EvidenceIntegrityError({ message: "Missing exclusion inventory" });
+    yield* integrity(disjoint(inventory, compact), "Overlapping exclusions");
+    yield* integrity(
+      isDeepStrictEqual(summaries(compact), report.exclusions),
+      "Invalid exclusions",
+    );
+    yield* integrity(report.comparison === inventory.comparison, "Comparison mismatch");
+    excluded = report.exclusions.reduce((n, g) => n + g.count, 0);
+    const expanded = obligations.filter((o) => o.outcome === "excluded");
+    if (expanded.length) {
+      const expected = new Map(expandedRows(compact).map((row) => [row.id, row]));
+      for (const row of expanded) {
+        yield* integrity(
+          isDeepStrictEqual(row, expected.get(row.id)),
+          "Invalid expanded exclusion",
+        );
+        expected.delete(row.id);
+      }
+      yield* integrity(!expected.size, "Missing expanded exclusion");
+      requested = obligations.filter((o) => o.outcome !== "excluded");
+    }
+  } else yield* integrity(!compact, "Unexpected exclusion inventory");
+  yield* integrity(validComparison(inventory, requested), "Missing head-only comparison gap");
+  const rows = yield* matchRows(manifest, requested);
   yield* matchLinks(run, findings, rows, links);
-  yield* integrity(isDeepStrictEqual(report.coverage, coverage(obligations)), "Incorrect coverage");
+  yield* integrity(
+    isDeepStrictEqual(report.coverage, coverage(requested, excluded)),
+    "Incorrect coverage",
+  );
   yield* integrity(report.complete === isComplete(end, obligations), "Incorrect completion status");
   return report;
 });
@@ -85,6 +121,6 @@ export const validateReport = Effect.fn("tenet.evidence.validateReport")(functio
   meta: unknown,
 ) {
   const manifest = yield* decodeEvidence(Manifest, meta);
-  const report = yield* decodeEvidence(CheckReport, raw);
+  const report = yield* decodeEvidence(Archived, raw);
   return yield* checkReport(report, manifest);
 });

@@ -45,12 +45,8 @@ function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope
   test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
 }
 
-const checked = Effect.fnUntraced(function* (
-  p: C.Project,
-  path: string | null,
-  last: Sealed | null = null,
-) {
-  const result = yield* status(p, path, last);
+const checked = Effect.fnUntraced(function* (p: C.Project, path: string | null, last?: Sealed) {
+  const result = yield* status(p, path, last ?? null);
   expect(accepts(result)).toBe(true);
   expect(yield* validateStatus(result)).toEqual(result);
   expect(result.snapshot).toBe(p.head.snapshot.id);
@@ -62,8 +58,10 @@ scenario("repository distinguishes an absent run, current gaps and a stale check
   const bare = yield* checked(project, null);
   expect(bare.mode).toBe("repository");
   expect(bare.repository).toEqual({
+    health: expect.objectContaining({ languages: expect.any(Array) }),
     packs: ["typescript@1", "universal@1"],
     contracts: project.head.policy.contracts.length,
+    freshness: "unknown",
     last_run: null,
     next_action: expect.stringContaining("tenet check --mechanical"),
   });
@@ -72,6 +70,7 @@ scenario("repository distinguishes an absent run, current gaps and a stale check
   const current = yield* checked(project, null, last);
   const requested = last.report.coverage.requested;
   expect(requested + (last.manifest.comparisons?.length ?? 0)).toBe(inventory.items.length);
+  expect(last.report.coverage.excluded).toBe(7);
   expect(current.repository?.last_run).toEqual({
     run: "R1",
     snapshot: project.head.snapshot.id,
@@ -264,7 +263,7 @@ scenario("validator rejects the same malformed status documents as Draft 2020-12
     null,
     [],
     {},
-    { ...repo, schema: "tenet.status/2" },
+    { ...repo, schema: "tenet.status/3" },
     { ...repo, extra: true },
     { ...repo, snapshot: "" },
     { ...repo, guide },

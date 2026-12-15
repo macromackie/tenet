@@ -49,6 +49,7 @@ export class SnapshotService extends Context.Service<SnapshotService, Snapshot>(
 ) {}
 
 export type Revision = {
+  readonly baseSha?: string | null;
   readonly base: Snapshot;
   readonly head: Snapshot;
   readonly changes: readonly Change[];

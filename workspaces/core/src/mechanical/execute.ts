@@ -1,5 +1,5 @@
 import { Effect, Schema, Semaphore } from "effect";
-import { Limits, type SandboxService } from "../sandbox/index.ts";
+import { Limits, SandboxService } from "../sandbox/index.ts";
 import type * as C from "../contracts/index.ts";
 import * as E from "../evidence/index.ts";
 import * as K from "../kernel/index.ts";
@@ -102,10 +102,35 @@ const plan = Effect.fnUntraced(function* (job: Job, item: C.Obligation) {
   return yield* commandTarget(job, subject);
 });
 
+// Release large package installations as soon as their last consumer finishes.
+// Rust tools share their own source tree and can keep compiling during cleanup.
+const commands = Effect.fnUntraced(function* (
+  job: Inspection,
+  targets: Target[],
+  publish: ReturnType<typeof publisher>,
+) {
+  const groups = [...groupTargets(job, targets)];
+  const service = yield* SandboxService;
+  const rust = ({ tool }: Target) => tool === "cargo" || tool === "clippy" || tool === "rustfmt";
+  const compilers = groups.filter(rust);
+  const rest = groups.filter((t) => !rust(t));
+  const runGroup = (batch: Target[]) =>
+    Effect.forEach(
+      batch,
+      (target) => executeTarget(job, target, publish).pipe(job.focusedWorkers.withPermits(1)),
+      { concurrency: job.concurrency, discard: true },
+    );
+  if (!service.session || !compilers.length || !rest.length) return yield* runGroup(groups);
+  const scoped = Effect.flatMap(service.session, (local) =>
+    Effect.provideService(runGroup(rest), SandboxService, local),
+  );
+  yield* Effect.all([runGroup(compilers), Effect.scoped(scoped)], { concurrency: 2 });
+});
+
 const concurrencyLimit = Schema.Int.check(Schema.isGreaterThan(0));
 
 const run = Effect.fn("tenet.mechanical.execute")(function* (request: Job) {
-  const concurrency = yield* decode(concurrencyLimit, request.concurrency ?? 4);
+  const concurrency = yield* decode(concurrencyLimit, request.concurrency ?? 8);
   // Concurrent containment obligations share the same sandbox capacity.
   const job = { ...request, concurrency, focusedWorkers: yield* Semaphore.make(concurrency) };
   yield* decode(Limits, job.limits);
@@ -127,11 +152,7 @@ const run = Effect.fn("tenet.mechanical.execute")(function* (request: Job) {
   });
   const plans = yield* Effect.forEach(ordinary, resolve, { concurrency });
   const targets: Target[] = plans.filter((target) => target !== undefined);
-  yield* Effect.forEach(
-    groupTargets(job, targets),
-    (target) => executeTarget(job, target, publish),
-    { concurrency, discard: true },
-  );
+  yield* commands(job, targets, publish);
   // Examples share supplementary checks and need the completed command assessments.
   for (const item of items.filter(isExample)) {
     yield* publish(yield* check(item, inspect(job, item, completed)));

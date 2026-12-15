@@ -115,6 +115,7 @@ export const parseContract = Effect.fn("tenet.contracts.parseContract")(function
     Effect.mapError(
       (cause) =>
         new ContractParseError({
+          path,
           message: "Invalid contract " + path + ": " + cause.message,
           cause,
         }),

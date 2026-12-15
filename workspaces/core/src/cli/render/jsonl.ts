@@ -7,10 +7,10 @@ function line(event: Event): string {
 }
 
 export function progress(run: string, data: Progress): string {
-  return line({ schema: "tenet.event/1", run, type: "progress", data });
+  return line({ schema: "tenet.event/2", run, type: "progress", data });
 }
 
 export function jsonl(run: RenderInput): string {
   const report = orderedReport(run);
-  return line({ schema: "tenet.event/1", run: report.run, type: "result", report });
+  return line({ schema: "tenet.event/2", run: report.run, type: "result", report });
 }

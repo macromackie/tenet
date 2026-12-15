@@ -55,7 +55,7 @@ function localRules(root: string, parent: string, inherited: Rule[]) {
   });
 }
 
-function unversioned(root: string) {
+export function unversioned(root: string) {
   return Effect.gen(function* () {
     const paths: string[] = [];
     function* walk(parent: string, inherited: Rule[]): Effect.fn.Return<void, SnapshotError> {

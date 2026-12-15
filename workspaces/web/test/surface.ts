@@ -23,10 +23,19 @@ import {
 const formats: readonly Format[] = ["text", "json", "jsonl", "sarif", "github"];
 
 const exercised = {
-  check: ["--base", "--all", "--mechanical", "--overlay", "--reshape"],
+  check: [
+    "--base",
+    "--all",
+    "--mechanical",
+    "--overlay",
+    "--reshape",
+    "--trace",
+    "--include-excluded",
+    "--head-only",
+  ],
   ask: [],
   sync: ["--dry-run"],
-  status: ["--run"],
+  status: ["--run", "--strict", "--include-excluded", "--no-replay-exit"],
 };
 
 export function* globalInterface() {
@@ -94,7 +103,7 @@ export function* invalid() {
     ["ask", "R1", "a", "b"],
     ["check", "--all", mail],
     ["check", "--base", "HEAD", mail],
-    ["check", "--base", "HEAD", "--all"],
+    ["check", "--base", "HEAD", "--all", "--mechanical", "--head-only"],
     ["check", "--reshape"],
     ["check", "--all", "--reshape", "--mechanical"],
     ["check", "--all", "--reshape", "--overlay", "[]"],
@@ -115,6 +124,11 @@ export function* invalid() {
     rejected,
     Effect.fnUntraced(function* (args: string[]) {
       const { stdout, stderr } = yield* p.run(invocation(args, 3));
+      if (args.includes("--json")) {
+        assert.match(stderr, /Run tenet --help/);
+        assert.partialDeepStrictEqual(JSON.parse(stdout), { code: "usage", exit: 3 });
+        return;
+      }
       assert.equal(stdout, "");
       assert.match(stderr, /Run tenet --help/);
     }),
@@ -133,11 +147,15 @@ export function* adoption() {
   const applied = yield* sync(
     (yield* p.run(invocation(["sync", "--format", "json"], 0, "adoption"))).stdout,
   );
-  assert.deepEqual(applied, plan);
+  assert.equal(plan.written, false);
+  assert.deepEqual(applied, { ...plan, written: true });
   assert.equal(yield* p.read("tenet.toml"), plan.after);
   assert.match((yield* p.run(invocation(["sync", "--format", "text"]))).stdout, /unchanged/);
   yield* p.write("biome.json", "{}");
   yield* p.write(mail, corrected);
+  yield* p.write("package.json", '{"name":"mailer"}');
+  yield* p.write("pyproject.toml", '[project]\nname="mailer"');
+  yield* p.write("Cargo.toml", '[package]\nname="mailer"\nversion="0.0.1"');
   yield* p.write("test.py", "pass");
   yield* p.write("lib.rs", "fn main() {}");
   const result = yield* sync(

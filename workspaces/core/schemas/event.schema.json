@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:tenet:event:1",
+  "$id": "urn:tenet:event:2",
   "title": "Tenet JSONL verification event",
   "oneOf": [
     {
@@ -9,7 +9,7 @@
       "required": ["schema", "run", "type", "data"],
       "properties": {
         "schema": {
-          "const": "tenet.event/1"
+          "const": "tenet.event/2"
         },
         "run": {
           "$ref": "#/$defs/text"
@@ -28,7 +28,7 @@
       "required": ["schema", "run", "type", "report"],
       "properties": {
         "schema": {
-          "const": "tenet.event/1"
+          "const": "tenet.event/2"
         },
         "run": {
           "$ref": "#/$defs/text"
@@ -37,7 +37,7 @@
           "const": "result"
         },
         "report": {
-          "$ref": "urn:tenet:check:1"
+          "$ref": "urn:tenet:check:2"
         }
       }
     }

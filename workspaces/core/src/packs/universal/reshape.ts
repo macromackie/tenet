@@ -1,13 +1,14 @@
 import { Effect } from "effect";
 import {
   findStaleScopes,
+  governed,
   type Contract,
   ReshapeAction,
   reshapeClause,
   type Rule,
 } from "../../contracts/index.ts";
 import type { OperationRef } from "../../graph/index.ts";
-import { type Check, type Inspection, under, unsafe } from "../inspection.ts";
+import { type Check, type Inspection, unsafe } from "../inspection.ts";
 import { validateExample } from "./examples.ts";
 import { hazardPredicate, operations } from "./hazard-operations.ts";
 import { ranked, risky, type Candidate } from "./complexity.ts";
@@ -36,13 +37,23 @@ const cycles = Effect.fn("tenet.packs.reshape.cycles")(function* (check: Inspect
 const ceilings = Effect.fn("tenet.packs.reshape.ceilings")(function* (check: Inspection) {
   const { graph, read } = check.ctx;
   const candidates: Candidate[] = [];
-  const paths = yield* productionFiles(check, (yield* ordered(check)).flat());
+  const paths = yield* productionFiles(
+    check,
+    (yield* read.get(graph.orderedComponents, ".")).value.flat(),
+  );
   for (const path of paths) {
     if (check.declared(path)) continue;
-    const file = check.resolved(yield* read.get(graph.facts, path));
+    const result = yield* read.get(graph.metrics, path);
+    const file = check.resolved(result);
     if (!file) continue;
     fileSize(check, path, file.lines);
-    for (const symbol of file.symbols) functionSize(check, symbol);
+    if (result.gaps.length) continue;
+    for (const symbol of file.symbols)
+      functionSize(
+        check,
+        symbol,
+        file.complexity.find((f) => f.line === symbol.line && f.name === symbol.name),
+      );
     for (const fn of file.complexity) if (risky(fn)) candidates.push({ ...fn, path });
   }
   check.support.advisories = ranked(candidates);
@@ -69,8 +80,7 @@ function nomination(subject: string, name: string) {
 }
 
 function hasProduction(contract: Contract, paths: string[]) {
-  const patterns = contract.governs.map((glob) => new Bun.Glob(under(contract.root, glob)));
-  return paths.some((path) => patterns.some((pattern) => pattern.match(path)));
+  return paths.some(governed(contract));
 }
 
 const productionOwners = Effect.fnUntraced(function* (check: Inspection, production: string[]) {

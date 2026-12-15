@@ -30,3 +30,9 @@ Ship `universal@1`, `typescript@1`, `python@1` and `rust@1` in the executable. R
 Implements [Explicit effects](../engineering/CONTRACT.md#explicit-effects).
 
 Preview pack conflicts before adoption. Compare the tree after a dry run and two successive syncs. Only the first actual adoption may change `tenet.toml` for identical inputs. Preserve authored contracts and native configuration. Never copy pack check trees, executables or helper libraries into the user’s repository.
+
+## Preserve the project format across pack upgrades. {#pack-upgrades}
+
+Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
+
+Keep TOML version 1 and the embedded `@1` pack identities for Tenet 1.2.0. Regenerate implementation digests at build time. Show migration conflicts, scope gaps and proposed size debt before adoption. A blocking sync conflict returns 1 and leaves the configuration unchanged.

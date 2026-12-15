@@ -11,6 +11,7 @@ export type Adapter = {
 
 export class Diagnostics {
   readonly failures: C.Defect[] = [];
+  readonly owners = new Map<number, string>();
   gap: string | null = null;
 
   constructor(readonly tool: C.Tool) {}

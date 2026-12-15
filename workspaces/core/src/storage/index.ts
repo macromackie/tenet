@@ -17,6 +17,7 @@ import {
   sessionWriter,
   type SessionCopy,
 } from "./sessions.ts";
+import { latestSummary, publishSummary, type Latest } from "./summary.ts";
 import { writer } from "./sqlite.ts";
 
 export {
@@ -30,6 +31,7 @@ export {
 export type { RunSpanSink };
 
 export interface History {
+  latestSummary(): Effect.Effect<Latest | null>;
   readPlaybook(): Effect.Effect<Playbook, StorageError>;
   readGraduations(): Effect.Effect<readonly GraduationProposal[], StorageError>;
   copySession(run: string): Effect.Effect<SessionCopy | null, StorageError, Scope.Scope>;
@@ -41,7 +43,7 @@ export interface Store extends History {
   readonly cache: K.PersistenceAdapter;
   sessionDirectory(run: string): Effect.Effect<string, StorageError>;
   createRunSpanSink(run: string): Effect.Effect<RunSpanSink, StorageError, Scope.Scope>;
-  publish(run: Sealed): Effect.Effect<void, StorageError>;
+  publish(run: Sealed, repository?: K.Json): Effect.Effect<void, StorageError>;
   gc(keep: Budget): Effect.Effect<void, StorageError>;
 }
 
@@ -51,6 +53,7 @@ export class StorageService extends Context.Service<StorageService, Store>()(
 
 function history(db: Database | null, base: string): History {
   return {
+    latestSummary: () => latestSummary(base),
     read: (run) => read(db, base, run),
     readPlaybook: () => readPlaybook(db, base),
     readGraduations: () => Effect.flatMap(recent(db, base), ({ runs }) => graduations(runs)),
@@ -86,8 +89,9 @@ export const openStore = Effect.fn("tenet.storage.openStore")(function* (
     cache: cache(db),
     sessionDirectory: (run) => sessionDirectory(sessions, run),
     createRunSpanSink: (run) => createRunSpanSink(sessions, run),
-    publish: Effect.fn("tenet.storage.publishRun")(function* (run: Sealed) {
+    publish: Effect.fn("tenet.storage.publishRun")(function* (run: Sealed, repository?: K.Json) {
       const verified = yield* publish(sessions, run);
+      yield* maintenance(publishSummary(db, base, verified.sealed, repository));
       yield* Metric.update(publishedRuns, 1);
       yield* maintenance(collect(db, base, retention, verified.files));
       yield* maintenance(regenerate(db, base, verified));

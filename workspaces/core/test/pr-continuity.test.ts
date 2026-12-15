@@ -148,7 +148,7 @@ for (const [name, results, end, code, complete] of cases) {
     compareCompletion(run, code, log, github, text);
     expect(render(run, "json")).toBe(bytes + "\n");
     expect(JSON.parse(render(run, "jsonl"))).toEqual({
-      schema: "tenet.event/1",
+      schema: "tenet.event/2",
       run: "R42",
       type: "result",
       report: JSON.parse(bytes),

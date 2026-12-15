@@ -13,6 +13,11 @@ export class SandboxTimeoutError extends Data.TaggedError("SandboxTimeoutError")
 export class SandboxInvalidError extends Data.TaggedError("SandboxInvalidError")<Failure> {}
 
 export type SandboxError =
+  | MissingToolError
+  | MissingRuntimeError
+  | AmbiguousToolError
+  | ChangedIdentityError
+  | LaunchFailedError
   | SandboxUnavailableError
   | SandboxMaterializeError
   | SandboxExecError
@@ -37,4 +42,20 @@ export function materializeError(cause: unknown) {
 
 export function io<A>(operation: () => Promise<A>) {
   return Effect.uninterruptible(Effect.tryPromise({ try: operation, catch: materializeError }));
+}
+
+export class MissingToolError extends Data.TaggedError("MissingToolError")<Failure> {}
+export class MissingRuntimeError extends Data.TaggedError("MissingRuntimeError")<Failure> {}
+export class AmbiguousToolError extends Data.TaggedError("AmbiguousToolError")<Failure> {}
+export class ChangedIdentityError extends Data.TaggedError("ChangedIdentityError")<Failure> {}
+export class LaunchFailedError extends Data.TaggedError("LaunchFailedError")<
+  Failure & { readonly code: number | null; readonly stderr: string }
+> {}
+
+export function missing(name: string) {
+  return new MissingToolError({ message: "Missing tool: " + name });
+}
+
+export function changed(path: string) {
+  return new ChangedIdentityError({ message: "Prepared input changed: " + path });
 }

@@ -1,4 +1,6 @@
 import { Context, type Effect } from "effect";
+import { parseTopology as parseTables } from "./topology.ts";
+import { topologyScope } from "./scope.ts";
 import type { ContractsError } from "./errors.ts";
 import type { Tool, Policy } from "./policy.ts";
 import type { Argv } from "./validate.ts";
@@ -7,7 +9,11 @@ import type * as K from "../kernel/index.ts";
 import type * as S from "../snapshot/index.ts";
 import type { Graph, GraphError, Span } from "../graph/index.ts";
 
+export { GraphIssue, diagnostic } from "../graph/index.ts";
+export type MeasurementView = Pick<View, "snapshot" | "runtime" | "graph">;
+
 export type View = {
+  root?: string;
   snapshot: S.Snapshot;
   graph: Graph;
   runtime: K.QueryRuntime;
@@ -16,6 +22,9 @@ export type View = {
 
 export type Project = {
   readonly root: string;
+  readonly seed?: MeasurementView | null;
+  readonly baseSha?: string | null;
+  readonly comparison?: "head-only" | "base";
   base: View;
   head: View;
   changes: readonly S.Change[];
@@ -34,6 +43,7 @@ export type Open = {
 };
 
 export type Analysis = {
+  workspace?: boolean;
   read: K.Reader;
   snapshot: S.Snapshot;
   graph: Graph;
@@ -95,7 +105,15 @@ export {
   ContractGraphError,
 } from "./errors.ts";
 export { Argv } from "./validate.ts";
-export { Config, PackId, parseConfig } from "./config.ts";
+export {
+  Config,
+  PackId,
+  parseConfig,
+  RoleOverrides,
+  explicitRoles,
+  inspectConfig,
+  ConfigInspection,
+} from "./config.ts";
 export {
   Hazard,
   HazardRule,
@@ -114,21 +132,42 @@ export {
   Topology,
   TopologyNode,
 } from "./policy.ts";
-export { parseTopology, topologyRoot } from "./topology.ts";
-export { inspectLegacy, type LegacyInventory, type LegacyContract } from "./legacy.ts";
-export { findStaleScopes, type StaleScope } from "./stale.ts";
+export { topologyRoot } from "./topology.ts";
+export const parseTopology: typeof parseTables = (contracts, packages) =>
+  parseTables(contracts.map(topologyScope), packages);
+export {
+  Migration,
+  migrationSummary,
+  inspectLegacy,
+  type LegacyInventory,
+  type LegacyContract,
+} from "./legacy.ts";
+export { compileScope, governed, Governs } from "./scope.ts";
+export { findStaleScopes, type StaleScope, ScopeHealth, scopeHealth } from "./stale.ts";
 export { Projection } from "./projection.ts";
 export { Binding, Cell, Mode, Obligation, Scope } from "./obligation.ts";
 export { discover } from "./discover.ts";
-export { Decision, DecisionRecord, parseDecisions, decisionDisposition } from "./decisions.ts";
+export {
+  Decision,
+  DecisionRecord,
+  CeilingRatchet,
+  CeilingRule,
+  parseDecisionDocument,
+  parseDecisions,
+  decisionDisposition,
+} from "./decisions.ts";
 export { parseContract } from "./markdown.ts";
 export { openProject, openPreview } from "./project.ts";
 export { placement } from "./placement.ts";
+export { CeilingEvidence, RatchetContext, calculateRatchet } from "./ratchet.ts";
+export { AdoptionPreview, adoptionPreview } from "./adoption.ts";
+export { LanguageCoverage, languageCoverage } from "./languages.ts";
+export { Health, health } from "./health.ts";
 export { Inventory, compile } from "./inventory.ts";
 export { executionTargets } from "./targets.ts";
 export { examplePrerequisites } from "./subjects.ts";
 export { evaluateExampleShape } from "./examples.ts";
-export { ReshapeAction, reshapeClause, reshapePolicy } from "./reshape.ts";
+export { ReshapeAction, reshapeClause, reshapePolicy, nominationScopes } from "./reshape.ts";
 export {
   Authority,
   authorityPlan,
@@ -139,3 +178,4 @@ export {
   needsSemanticWordingEscalation,
 } from "./authority.ts";
 export { effectiveRequirement, type Comparison } from "./changes.ts";
+export { inventory } from "../snapshot/index.ts";

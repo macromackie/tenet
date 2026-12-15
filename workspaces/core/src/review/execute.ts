@@ -217,6 +217,9 @@ function publisher(job: ReviewJob, results: Map<string, E.ObligationAssessment>)
 export function execute(
   job: ReviewJob,
 ): Effect.Effect<ReviewResult, ReviewError, ReviewProviderService> {
+  // Mechanical exclusions are inventory memberships, never review assignments.
+  if (job.inventory.mode === "mechanical")
+    return Effect.succeed({ results: [], end: "finished", error: null, costUsd: 0 });
   return run(job);
 }
 
@@ -227,15 +230,7 @@ const run = Effect.fn("tenet.review.execute")(function* (job: ReviewJob) {
   const inventory = reviewInventory(job.inventory, comparisons);
   const items = selectSemantic(inventory);
   let costUsd = 0;
-  if (inventory.mode === "mechanical") {
-    for (const { id } of items) {
-      yield* publish({
-        id,
-        outcome: "excluded",
-        reason: "Semantic obligation excluded in mechanical mode",
-      });
-    }
-  } else if (items.length) {
+  if (items.length) {
     const runtime = job.options ? yield* configure(job.options) : undefined;
     yield* review(job, items, results, publish, runtime, comparisons);
     costUsd = runtime?.budget.costUsd ?? 0;

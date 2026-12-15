@@ -46,24 +46,28 @@ async function fixture(mode: C.Mode, files: Record<string, string> = {}) {
   return { project, inventory, events, emit };
 }
 
-for (const [mode, outcome, reason] of [
-  ["mechanical", "excluded", "Semantic obligation excluded in mechanical mode"],
-  ["full", "unverified", "Semantic review requires a configured model provider"],
-] as const) {
-  test(mode + " reports only semantic work once per obligation", async () => {
-    const job = await fixture(mode);
-    const selected = R.selectSemantic(job.inventory);
-    expect(selected.map((o) => o.subject)).toEqual(["src/a.ts", "src/b.ts"]);
-    expect(selected.every((o) => o.clause === "example#review")).toBe(true);
-    expect(await execute(job)).toEqual({
-      results: selected.map(({ id }) => ({ id, outcome, reason })),
-      end: "finished",
-      error: null,
-      costUsd: 0,
-    });
-    expect(job.events).toEqual(selected.map(({ id }) => ({ id, outcome, failures: [] })));
+test("mechanical mode groups semantic subjects without scheduling review", async () => {
+  const job = await fixture("mechanical");
+  expect(R.selectSemantic(job.inventory)).toEqual([]);
+  expect((await execute(job)).results).toEqual([]);
+  expect(job.events).toEqual([]);
+});
+
+test("full review reports each semantic obligation once", async () => {
+  const job = await fixture("full");
+  const selected = R.selectSemantic(job.inventory);
+  const outcome = "unverified",
+    reason = "Semantic review requires a configured model provider";
+  expect(selected.map((o) => o.subject)).toEqual(["src/a.ts", "src/b.ts"]);
+  expect(selected.every((o) => o.clause === "example#review")).toBe(true);
+  expect(await execute(job)).toEqual({
+    results: selected.map(({ id }) => ({ id, outcome, reason })),
+    end: "finished",
+    error: null,
+    costUsd: 0,
   });
-}
+  expect(job.events).toEqual(selected.map(({ id }) => ({ id, outcome, failures: [] })));
+});
 
 test("cancellation retains only published assessments", async () => {
   const job = await fixture("full");
@@ -80,11 +84,7 @@ function analysis(project: C.Project): C.Analysis {
   const { head } = project;
   return {
     ...head,
-    read: {
-      get(query, input) {
-        return Effect.map(head.runtime.run(query, input), (trace) => trace.value);
-      },
-    },
+    read: { get: (q, input) => Effect.map(head.runtime.run(q, input), (t) => t.value) },
   };
 }
 
@@ -142,7 +142,7 @@ test("mixed inventory partitions semantic work without spurious language or cycl
   ]);
   expect(subjects("universal@1#function-ceiling")).toEqual([]);
   expect(subjects("universal@1#acyclic-components")).toEqual([]);
-  expect(R.selectSemantic(inventory).map((o) => o.subject)).toEqual(["src/a.ts", "src/b.ts"]);
+  expect(inventory.omitted?.flatMap((g) => g.subjects)).toEqual(["src/a.ts", "src/b.ts"]);
 });
 
 test("unresolved discovery and missing topology stay visible to mechanical verification", async () => {
@@ -154,10 +154,10 @@ test("unresolved discovery and missing topology stay visible to mechanical verif
   });
   const ctx = analysis(job.project);
   const { items } = job.inventory;
+  expect(items.some((o) => o.clause === "universal@1#function-ceiling")).toBeFalse();
   for (const clause of [
     "universal@1#module-dag",
     "universal@1#acyclic-components",
-    "universal@1#function-ceiling",
     "typescript@1#tsc",
   ]) {
     const item = items.find((o) => o.clause === clause && o.binding.kind === "embedded");

@@ -1,9 +1,10 @@
+import { governed as matcher, included } from "./scope.ts";
 import { Effect } from "effect";
 import { posix } from "node:path";
 import type { Comparison, Contract, Project } from "./index.ts";
 
 function patterns(contract: Contract) {
-  return contract.governs.map((pattern) => posix.join(contract.root, pattern));
+  return contract.governs.filter(included).map((pattern) => posix.join(contract.root, pattern));
 }
 
 const wildcard = /[*?{[]/u;
@@ -15,8 +16,7 @@ function narrowed(match: Comparison) {
   const literals = next.every((path) => !wildcard.test(path));
   return [...new Set(patterns(match.base.contract))].filter((pattern) => {
     if (literals && pattern.includes("*")) {
-      const glob = new Bun.Glob(pattern);
-      return next.some((path) => glob.match(path));
+      return next.some(matcher({ root: "", governs: [pattern] }));
     }
     if (!pattern.endsWith("**")) return false;
     const prefix = pattern.slice(0, -2);

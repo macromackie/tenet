@@ -1,5 +1,12 @@
 import { Effect } from "effect";
-import type { ExportOrigin, FileOperations, OperationRef, Resolution } from "./index.ts";
+import { grouped } from "./issues.ts";
+import type {
+  GraphIssue,
+  ExportOrigin,
+  FileOperations,
+  OperationRef,
+  Resolution,
+} from "./index.ts";
 import { canonical, classify, operation, type Site } from "./operations.ts";
 import type { Local as Syntax } from "./decode.ts";
 import type { ReadError } from "./errors.ts";
@@ -34,12 +41,14 @@ class Origins {
     private load: Load,
     private checkData: CheckData,
     readonly gaps: Set<string>,
+    readonly issues: GraphIssue[],
   ) {}
   rows(file: string) {
     return Effect.gen({ self: this }, function* () {
       const known = this.modules.get(file);
       if (known) return known;
-      const { value, gaps } = yield* this.load(file);
+      const { value, gaps, issues } = yield* this.load(file);
+      if (issues) this.issues.push(...issues);
       for (const gap of gaps) this.gaps.add(gap);
       const rows = value.filter((e) => !e.typeOnly);
       this.modules.set(file, rows);
@@ -132,12 +141,13 @@ const resolveSite = Effect.fnUntraced(function* (s: Site, origins: Origins) {
 
 export const link = Effect.fnUntraced(function* (
   local: Local,
-  gaps: readonly string[],
+  coverage: Omit<Resolution<Local>, "value">,
   load: Load,
   checkData: CheckData,
 ) {
   const { path, language } = local.file;
-  const origins = new Origins(load, checkData, new Set([...gaps, ...local.operationGaps]));
+  const gaps = new Set([...coverage.gaps, ...local.operationGaps]);
+  const origins = new Origins(load, checkData, gaps, [...(coverage.issues ?? [])]);
   const calls: FileOperations["calls"][number][] = [];
   const operations: OperationRef[] = [];
   const counts = new Map<string, number>();
@@ -149,5 +159,9 @@ export const link = Effect.fnUntraced(function* (
     operations.push(operation(resolved, counts));
   }
   const exports = language === "typescript" ? yield* expand(local, origins) : local.exports;
-  return { value: { path, operations, calls, exports }, gaps: [...origins.gaps] };
+  return {
+    value: { path, operations, calls, exports },
+    ...grouped(origins.issues),
+    gaps: [...gaps],
+  };
 });

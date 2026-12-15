@@ -53,7 +53,7 @@ test("invalid adoption fails explicitly and preserves the authored configuration
   write("tenet.toml", 'version = "invalid"');
   const before = manifest(cwd);
   const { stdout, stderr } = run(3, "status", "--json");
-  expect(stdout).toBe("");
+  expect(JSON.parse(stdout)).toMatchObject({ schema: "tenet.error/1", exit: 3 });
   expect(stderr).toContain("Invalid tenet.toml");
   expect(manifest(cwd)).toEqual(before);
 });

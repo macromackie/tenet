@@ -217,6 +217,10 @@ check("GC charges nested session files exactly and never removes an active sessi
   yield* store.publish(yield* sealed("old"));
   yield* store.publish(yield* sealed("new"));
   let bytes = Buffer.byteLength("childparent");
+  for (const name of fs.readdirSync(disk())) {
+    const info = fs.lstatSync(disk(name));
+    if (info.isFile()) bytes += info.size;
+  }
   for (const id of ["old", "new"]) {
     for (const name of ["manifest.json", "report.json"]) {
       bytes += fs.statSync(disk("runs", id, name)).size;

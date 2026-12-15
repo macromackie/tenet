@@ -140,7 +140,7 @@ text = """eval(code)"""
 run(); sp.run(cmd); os.system(cmd); open(get_path(a,b), 'w'); requests.get(url)
 launch = sp.run; launch(cmd); urllib.request.urlopen(url); f"{os.system(cmd)}"`,
     "raw.rs": "pub fn raw() {}",
-    "lib.rs": `pub use crate::raw::raw as run;
+    "lib.rs": `mod raw; pub use crate::raw::raw as run;
 fn shadow(run: fn()) { run(); }
 pub unsafe fn main() {
   let w = std::fs::write; w(path,data); std::fs::write::<_, _>(p,d);

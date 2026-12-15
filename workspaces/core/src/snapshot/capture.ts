@@ -4,7 +4,7 @@ import { Git } from "./git.ts";
 import type { Revision, Snapshot } from "./model.ts";
 import { content, snapshot, type File } from "./inputs.ts";
 import { revision } from "./overlay.ts";
-import { hasGit, repository, workingTree } from "./walk.ts";
+import { hasGit, repository, unversioned, workingTree } from "./walk.ts";
 
 const filesCaptured = Metric.counter("tenet.snapshot.files.total");
 
@@ -35,7 +35,7 @@ export const capture = Effect.fn("tenet.snapshot.capture")(function* (
   const moves = git && commit ? yield* git.renames(commit) : new Map<string, string>();
   const before = yield* snapshot(dir, tree);
   const head = yield* current(dir, git);
-  return yield* revision(before, head, moves);
+  return yield* revision(before, head, moves, commit || null);
 });
 
 export const captureHead = Effect.fn("tenet.snapshot.captureHead")(function* (
@@ -54,4 +54,31 @@ export const changedSince = Effect.fn("tenet.snapshot.changedSince")(function* (
   const original = yield* content(snapshotAtCapture);
   const head = yield* captureHead(root);
   return head.id !== original.host;
+});
+
+export const captureSeed = Effect.fn("tenet.snapshot.captureSeed")(function* (
+  root: string,
+  seed: string,
+  baseSha: string | null,
+): Effect.fn.Return<Snapshot | null, SnapshotError> {
+  if (!baseSha) return null;
+  const dir = yield* repository(root);
+  if (!(yield* hasGit(dir))) return null;
+  const tree = yield* new Git(dir).seed(seed, baseSha);
+  return tree ? yield* snapshot(dir, tree) : null;
+});
+
+export type WorkingInventory = {
+  head: string | null;
+  tracked: readonly string[];
+  paths: readonly string[];
+  changed: readonly string[] | null;
+};
+
+export const inventory = Effect.fn("tenet.snapshot.inventory")(function* (
+  root: string,
+): Effect.fn.Return<WorkingInventory, SnapshotError> {
+  const dir = yield* repository(root);
+  if (yield* hasGit(dir)) return yield* new Git(dir).inventory();
+  return { head: null, tracked: [], paths: (yield* unversioned(dir)).sort(), changed: null };
 });

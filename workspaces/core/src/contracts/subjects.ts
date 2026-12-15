@@ -4,7 +4,9 @@ import { contractsError, type ReadError } from "./errors.ts";
 import type { Project, View, Cell, Contract, Obligation } from "./index.ts";
 import { indexPolicy } from "./changes.ts";
 import { canonical, requirements, obligation, type Requirement } from "./requirements.ts";
-import { governed } from "./discover.ts";
+import { bindRatchet, production } from "./adoption.ts";
+import { callable } from "./ratchet.ts";
+import { governed } from "./scope.ts";
 import { executionTargets, source } from "./targets.ts";
 
 export type Subject = {
@@ -43,11 +45,7 @@ const declarations = Effect.fn("tenet.contracts.declarations")(function* (
       continue;
     }
     for (const symbol of facts.value.symbols) {
-      if (
-        rule.clause === "universal@1#function-ceiling" &&
-        !["function", "method", "def", "fn"].includes(symbol.shape)
-      )
-        continue;
+      if (rule.clause === "universal@1#function-ceiling" && !callable(symbol)) continue;
       result.push({ subject: symbol.id, target });
     }
   }
@@ -122,7 +120,10 @@ const collect = Effect.fn("tenet.contracts.collect")(function* (
     case "package":
       return yield* packages(view, selected, rule);
     default: {
-      const paths = (yield* files(view)).filter((path) => !selected || selected.has(path));
+      const candidates = (yield* files(view)).filter((path) => !selected || selected.has(path));
+      const paths = rule.ceilingPolicy
+        ? [...(yield* production(view, rule.ceilingPolicy, candidates)).keys()]
+        : candidates;
       if (rule.domain === "file") return paths.map((path) => ({ subject: path, target: path }));
       return yield* declarations(view, paths, rule);
     }
@@ -133,7 +134,10 @@ export function subjects(view: View, selected: Paths) {
   const cache = new Map<string, Subject[]>();
   return Effect.fnUntraced(function* (rule: Requirement, wide: boolean) {
     if (rule.contract) return yield* collect(view, rule, wide ? null : selected);
-    const group = rule.domain === "file" ? "file" : [rule.domain, rule.clause, rule.binding];
+    const group =
+      rule.domain === "file" && !rule.ceilingPolicy
+        ? "file"
+        : [rule.domain, rule.clause, rule.binding, rule.revision];
     const key = JSON.stringify([group, wide]);
     const result = cache.get(key) ?? (yield* collect(view, rule, wide ? null : selected));
     cache.set(key, result);
@@ -193,5 +197,7 @@ export const examplePrerequisites = Effect.fn("tenet.contracts.examplePrerequisi
   for (const member of index.components.get(path) ?? [path]) {
     for (const item of index.byPath.get(member) ?? []) items.add(item);
   }
-  return [...items];
+  const result = [...items];
+  yield* bindRatchet(project, result);
+  return result;
 }, Effect.mapError(contractsError));

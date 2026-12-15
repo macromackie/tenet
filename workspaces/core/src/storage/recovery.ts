@@ -87,6 +87,11 @@ export const discard = Effect.fnUntraced(function* (
   yield* sql(() => db.query("DELETE FROM pending_publications WHERE id = ?").run(id));
 });
 
+export const invalidateSummary = Effect.fnUntraced(function* (base: string) {
+  const path = join(base, "latest-summary");
+  if ((yield* entry(path))?.isFile()) yield* io(() => fs.unlinkSync(path));
+});
+
 export function withRecovery<A>(
   db: Database,
   base: string,
@@ -98,8 +103,10 @@ export function withRecovery<A>(
       yield* checkDirectories(base);
       const pending = yield* intent(db);
       if (!pending) return { value: yield* action };
-      if (yield* complete(base, pending)) yield* index(db, pending);
-      else yield* discard(db, base, pending, true);
+      if (yield* complete(base, pending)) {
+        yield* invalidateSummary(base);
+        yield* index(db, pending);
+      } else yield* discard(db, base, pending, true);
       return null;
     }),
   );

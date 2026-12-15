@@ -47,13 +47,18 @@ const Invocation = Schema.Struct({
 });
 export type Invocation = typeof Invocation.Type;
 
-export const IdentityPayload = Schema.Struct({
-  platform: Schema.String,
-  arch: Schema.String,
-  tool: Schema.Array(Schema.Tuple([argument, Identity])),
-  links: Schema.Array(Schema.Struct({ ...link.fields, hash: Identity })),
-  launcher: Identity,
-  invocation: Invocation,
-  limits: Limits,
-  files,
+export const ToolIssue = Schema.Struct({
+  kind: Schema.Literals([
+    "missing_tool",
+    "missing_runtime",
+    "ambiguous_tool",
+    "launch_failed",
+    "isolation_unavailable",
+    "input_unavailable",
+  ]),
+  tool: Schema.String,
+  target: Schema.String,
+  exit_code: Schema.NullOr(Schema.Int),
+  stderr_head: Schema.String.check(Schema.makeFilter((text) => Buffer.byteLength(text) <= 2048)),
 });
+export type ToolIssue = typeof ToolIssue.Type;

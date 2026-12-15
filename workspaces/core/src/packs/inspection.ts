@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { PackReadError, type ReadError } from "./errors.ts";
 import type { Entry, Snapshot } from "../snapshot/index.ts";
 import type * as C from "../contracts/index.ts";
-import type { Resolution, Span } from "../graph/index.ts";
+import type { GraphIssue, Resolution, Span } from "../graph/index.ts";
 
 export const source = /\.(?:[cm]?[jt]s|[jt]sx|py|rs)$/u;
 export const unsafe = /(?:^|\/)unsafe_?\//u;
@@ -31,11 +31,17 @@ export class Inspection {
   readonly gaps = new Set<string>();
   readonly support: Record<string, C.Observation["support"]> = {};
 
+  readonly issues = new Map<string, GraphIssue>();
   constructor(
     readonly ctx: Analysis,
     readonly item: C.Obligation,
     readonly rule: C.Rule,
-  ) {}
+  ) {
+    if (item.ratchet) {
+      const { role, role_reason } = item.ratchet.evidence;
+      Object.assign(this.support, { role, role_reason });
+    }
+  }
 
   get path() {
     return this.item.target;
@@ -59,12 +65,33 @@ export class Inspection {
     );
   }
 
-  resolved<T>({ value, gaps }: Resolution<T>) {
+  resolved<T>({ value, gaps, issues }: Resolution<T>) {
+    if (
+      value &&
+      this.item.clause === "universal@1#file-ceiling" &&
+      issues?.every((i) => i.kind === "parse")
+    )
+      return value;
+    for (const issue of issues ?? []) this.issues.set(issue.id, issue);
     for (const gap of gaps) this.gaps.add(gap);
     return value;
   }
 
-  fail(at: string | Span, observed: string, consequence: string, anchor = observed) {
+  fail(
+    at: string | Span,
+    observed: string,
+    consequence: string,
+    anchor = observed,
+    guidance = this.rule.text,
+  ) {
+    const ratchet = this.item.ratchet?.evidence;
+    const expected = ratchet
+      ? "Keep this subject at or below its adopted " + ratchet.allowed + "-line limit."
+      : this.rule.text;
+    const role = this.support.role;
+    const message = role
+      ? observed + " (" + role + ", " + this.support.role_reason + ")"
+      : observed;
     const span = typeof at === "string" ? { path: at, line: 1, column: 1 } : at;
     this.failures.push({
       path: span.path,
@@ -73,15 +100,16 @@ export class Inspection {
       anchor,
       code: this.rule.clause,
       severity: "error",
-      message: observed,
+      message,
       observed,
-      expected: this.rule.text,
+      expected,
       consequence,
-      guidance: this.rule.text,
+      guidance: ratchet ? expected : guidance,
     });
   }
 
   result(): C.Observation {
+    if (this.issues.size) this.support.issues = [...this.issues.values()];
     return {
       id: this.item.id,
       support: { subject: this.item.subject, ...this.support },

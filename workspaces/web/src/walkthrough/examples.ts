@@ -34,6 +34,11 @@ export const examples = {
   reshape: invocation(["check", "--all", "--reshape"], 1),
   success: invocation(["check"], 0, "history"),
   offline: invocation(["check", "--all", "--mechanical", "--json"], 0, "history"),
+  previewJson: invocation(["sync", "--dry-run", "--json"]),
+  strictText: invocation(["status", "--strict"], 1),
+  head: invocation(["check", "--all", "--mechanical", "--head-only"], 2, "history"),
+  replay: invocation(["status", "--run", "$run", "--json", "--no-replay-exit"]),
+  strict: invocation(["status", "--strict", "--json"], 1),
   version: invocation(["--version"]),
 };
 

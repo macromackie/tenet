@@ -18,9 +18,7 @@ function annotation(f: Finding, preview: boolean) {
   return `::${level} file=${property(f.path)},line=${f.line},col=${f.column},title=${title}::${message}\n`;
 }
 
-export function github(input: RenderInput): string {
-  const { manifest, roadmap } = input;
-  const report = orderedReport(input);
+function advice({ roadmap, report }: RenderInput) {
   const notices = [];
   for (const step of roadmap?.steps ?? []) {
     if (!step.advisory) continue;
@@ -30,9 +28,19 @@ export function github(input: RenderInput): string {
       "::notice " + location + "title=" + title + "::" + escapeData(guidance(step)) + "\n",
     );
   }
+  if (report.schema === "tenet.check/2") {
+    for (const a of report.advisories.slice(0, 12)) {
+      const detail = escapeData(a.subject + " — " + a.message);
+      notices.push("::notice title=tenet " + property(a.kind) + "::" + detail + "\n");
+    }
+  }
+  return notices.join("");
+}
+export function github(input: RenderInput): string {
+  const { manifest } = input;
+  const report = orderedReport(input);
   const annotations =
-    report.findings.map((f) => annotation(f, report.mode === "reshape")).join("") +
-    notices.join("");
+    report.findings.map((f) => annotation(f, report.mode === "reshape")).join("") + advice(input);
   if (report.complete) return annotations;
   const status = manifest.end === "finished" ? "incomplete" : manifest.end;
   const gap = report.obligations.find((row) => row.outcome !== "excluded" && row.reason);

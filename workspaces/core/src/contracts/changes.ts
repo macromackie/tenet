@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { fingerprint, type Digest } from "../kernel/index.ts";
-import { governed } from "./discover.ts";
+import { governed } from "./scope.ts";
 import type { Clause, Contract, Decision, Policy, PolicyChange } from "./index.ts";
 import { matchDecisions } from "./decisions.ts";
 import { ordered, projectionError, reverse } from "./projection.ts";
@@ -21,8 +21,19 @@ export type Comparison = {
 
 export type PolicyIndex = Effect.Success<ReturnType<typeof indexPolicy>>;
 
-export function contractMetadataDigest({ id, root, owner, kind, governs }: Contract) {
-  return fingerprint({ id, root, owner, kind, governs: [...new Set(governs)].sort() });
+export function contractMetadataDigest({
+  id,
+  root,
+  owner,
+  kind,
+  governs,
+  topology,
+  topologyDigest,
+}: Contract) {
+  const metadata = { id, root, owner, kind, governs: [...new Set(governs)].sort() };
+  return fingerprint(
+    topology ? { ...metadata, topology, topologyDigest: topologyDigest ?? null } : metadata,
+  );
 }
 
 export const indexPolicy = Effect.fn("tenet.contracts.indexPolicy")(function* (policy: Policy) {

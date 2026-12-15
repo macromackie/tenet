@@ -59,6 +59,17 @@ function gapSummary(report: RenderInput["report"], roadmap: RenderInput["roadmap
   return [...summary, ...lines];
 }
 
+function details(report: RenderInput["report"], lines: string[]) {
+  for (const row of report.obligations)
+    if (row.outcome === "excluded")
+      lines.push("Excluded " + row.subject + " [" + row.clause + "] " + row.reason);
+  if (report.schema === "tenet.check/2") {
+    for (const advisory of report.advisories.slice(0, 12))
+      lines.push(advisory.kind + " " + advisory.subject + " — " + advisory.message);
+    if (report.advisories.length > 12) lines.push("See --json for all advisories.");
+  }
+}
+
 export function text(sealed: RenderInput): string {
   const { report, manifest } = sealed;
   if (report.mode === "reshape") return preview(sealed);
@@ -73,6 +84,7 @@ export function text(sealed: RenderInput): string {
       lines.push(`  ${row.subject} [${row.clause}] ${label}: ${row.reason}`);
     }
   }
+  details(report, lines);
   if (manifest.inventory.emptyReason) lines.push(manifest.inventory.emptyReason);
   lines.push(
     `${run}  ${c.requested} requested, ${c.holds} passed, ${c.violated} violated, ${c.unverified} unverified, ${c.excluded} excluded, ${c.reused} reused`,
@@ -80,6 +92,13 @@ export function text(sealed: RenderInput): string {
   return lines.join("\n") + "\n";
 }
 
+function adoptionLines(preview: SyncPlan["adoption"]) {
+  if (!preview) return [];
+  const lines = [preview.count + " oversized subjects, " + preview.excess_lines + " excess lines."];
+  if (preview.proposed_seed) lines.push("Proposed ceiling seed " + preview.proposed_seed);
+  if (preview.gaps.length) lines.push("Unmeasured files: " + preview.gaps.join(", "));
+  return [...lines, "Review the measurements with --json before recording a ceiling_ratchet."];
+}
 function migrationLines(legacy: SyncPlan["legacy"]) {
   if (!legacy) return [];
   const { count, locks, packCovered, localProduct, obsolete } = legacy;
@@ -94,11 +113,20 @@ function migrationLines(legacy: SyncPlan["legacy"]) {
   ];
 }
 
-function summary({ packs, contracts, last_run: last, next_action, legacy }: Summary) {
+function summary({ packs, contracts, last_run: last, next_action, legacy, health }: Summary) {
   const lines = [
     `Repository  ·  ${contracts} active contracts`,
     "Packs: " + (packs.join(", ") || "none"),
   ];
+  if (health) {
+    for (const name of health.empty_scopes) lines.push("Empty scope: " + name);
+    for (const { language, status, standalone } of health.languages) {
+      if (status === "unsupported") lines.push("Unsupported language: " + language);
+      if (standalone.length) lines.push(language + " standalone files: " + standalone.length);
+    }
+    if (health.legacy_config)
+      lines.push("Legacy configuration: " + health.legacy_config.join(", "));
+  }
   if (last) {
     const state = last.complete ? "complete" : "incomplete";
     lines.push(
@@ -152,6 +180,7 @@ function describe(result: Status | SyncPlan) {
     return [
       "Packs: " + result.selected.map((s) => s.id).join(", "),
       ...migrationLines(result.legacy),
+      ...adoptionLines(result.adoption),
       ...(result.legacy
         ? ["Review migration proposals with --json. Local contracts stay unchanged."]
         : []),

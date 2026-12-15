@@ -3,7 +3,13 @@ import type { GraphError } from "../graph/index.ts";
 import type { KernelError } from "../kernel/index.ts";
 import type { SnapshotError } from "../snapshot/index.ts";
 
-type Failure = { readonly message: string; readonly cause?: unknown };
+type Failure = {
+  readonly message: string;
+  readonly cause?: unknown;
+  readonly path?: string;
+  readonly side?: "base" | "head";
+  readonly revision?: string;
+};
 
 export class ContractConfigError extends Data.TaggedError("ContractConfigError")<Failure> {}
 export class ContractParseError extends Data.TaggedError("ContractParseError")<Failure> {}

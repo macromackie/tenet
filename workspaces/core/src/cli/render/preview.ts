@@ -1,8 +1,8 @@
-import type { CheckReport, Sealed } from "../../evidence/index.ts";
+import type { Archived, Sealed } from "../../evidence/index.ts";
 import { localStep, type Roadmap, type RoadmapStep } from "../../guide/index.ts";
 
 type PreviewStep = Omit<RoadmapStep, "findings"> & { findingIds: readonly string[] };
-export type PreviewReport = CheckReport & {
+export type PreviewReport = Archived & {
   roadmap: { steps: readonly PreviewStep[]; gaps: readonly string[] };
 };
 

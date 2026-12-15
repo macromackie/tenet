@@ -26,7 +26,7 @@ export const status = Effect.fn("tenet.guide.status")(function* (
   last: Sealed | null,
 ): Effect.fn.Return<Status, GuideError> {
   const header: Pick<Status, "schema" | "snapshot"> = {
-    schema: "tenet.status/1",
+    schema: "tenet.status/2",
     snapshot: project.head.snapshot.id,
   };
   if (path !== null) {
@@ -36,6 +36,6 @@ export const status = Effect.fn("tenet.guide.status")(function* (
   return yield* encode(Status, {
     ...header,
     mode: "repository",
-    repository: summarize(project.head, last, yield* migration(project.head)),
+    repository: yield* summarize(project.head, last),
   });
 });

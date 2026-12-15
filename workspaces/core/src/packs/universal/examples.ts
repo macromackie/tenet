@@ -12,7 +12,10 @@ export const examples = Effect.fn("tenet.packs.examples")(function* (check: Insp
     check.gaps.add("Missing contract " + check.item.subject);
     return;
   }
-  if (!contract.example) return;
+  if (!contract.example) {
+    check.gaps.add("No example nominated for " + contract.id);
+    return;
+  }
   check.support.example = under(contract.root, contract.example);
   yield* validateExample(check, contract);
 });
@@ -21,14 +24,10 @@ export const validateExample = Effect.fn("tenet.packs.validateExample")(function
   check: Inspection,
   contract: C.Contract,
 ) {
-  const { example, root, governs } = contract;
+  const { example, root } = contract;
   if (!example) return;
   const path = under(root, example);
-  if (
-    example.startsWith("/") ||
-    example.split("/").includes("..") ||
-    !governs.some((g) => new Bun.Glob(g).match(example))
-  )
+  if (example.startsWith("/") || example.split("/").includes("..") || !C.governed(contract)(path))
     return check.fail(contract.path, "Example outside owner " + path, risk);
   if (unsafe.test(path) || check.declared(path))
     return check.fail(path, "Hazardous example " + path, risk);

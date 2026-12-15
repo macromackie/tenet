@@ -1,23 +1,41 @@
 import { Effect, Schema } from "effect";
-import { Digest } from "../kernel/index.ts";
-import { contractsError } from "./errors.ts";
-import { Scope, Mode, Obligation } from "./obligation.ts";
-import { authorityPlan, type AuthorityPlan, PolicyChange } from "./authority.ts";
+import { adoptionChanges, bindRatchet } from "./adoption.ts";
+import { Digest, fingerprint } from "../kernel/index.ts";
+import { contractsError, invalid } from "./errors.ts";
+import { Scope, Mode, Cell, Obligation } from "./obligation.ts";
+import {
+  authorityObligation,
+  authorityPlan,
+  type AuthorityPlan,
+  PolicyChange,
+} from "./authority.ts";
 import { descendants } from "./projection.ts";
 import { reshape } from "./reshape.ts";
 import type { Project } from "./index.ts";
 import { selection } from "./selection.ts";
 import { subjects, type Subject } from "./subjects.ts";
-import { requirements, emit, type Requirement } from "./requirements.ts";
+import { requirements, emit, type Selection, type Requirement } from "./requirements.ts";
 import { compare, decode, distinctIds, encode, Text } from "./validate.ts";
 
 export const Inventory = Schema.Struct({
+  comparison: Schema.optionalKey(Schema.Literal("head-only")),
   baseSnapshot: Digest,
   basePolicy: Digest,
   snapshot: Digest,
   policy: Digest,
   scope: Scope,
   mode: Mode,
+  omitted: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        cell: Cell,
+        clause: Text,
+        scope: Text,
+        requirement: Digest,
+        subjects: Schema.Array(Text).check(Schema.isMinLength(1)),
+      }),
+    ),
+  ),
   items: Schema.Array(Obligation).check(Schema.makeFilter(distinctIds)),
   emptyReason: Schema.NullOr(Text),
   policyChanges: Schema.optionalKey(Schema.Array(PolicyChange)),
@@ -46,7 +64,7 @@ function subjectKey(item: Subject) {
 }
 
 const ordinary = Effect.fn("tenet.contracts.ordinary")(function* (
-  items: Obligation[],
+  items: Selection,
   rule: Requirement,
   head: Subjects,
   base: Subjects,
@@ -62,7 +80,7 @@ const ordinary = Effect.fn("tenet.contracts.ordinary")(function* (
 });
 
 const comparePrior = Effect.fn("tenet.contracts.comparePrior")(function* (
-  items: Obligation[],
+  items: Selection,
   rule: Requirement,
   before: Subjects,
   after: Subjects,
@@ -111,6 +129,7 @@ const obligations = Effect.fn("tenet.contracts.obligations")(function* (
   scope: Scope,
   paths: ReadonlySet<string> | null,
   plan: AuthorityPlan,
+  mode: Mode,
 ) {
   const base = yield* requirements(plan.base);
   const head = yield* requirements(plan.head);
@@ -118,7 +137,8 @@ const obligations = Effect.fn("tenet.contracts.obligations")(function* (
   const before = subjects(project.base, paths);
   const after = subjects(project.head, paths);
   const wide = scope === "changed";
-  const items: Obligation[] = [...plan.obligations];
+  const items: Selection = { items: [...plan.obligations] };
+  if (mode === "mechanical") items.omitted = [];
   const lost = priorCoverage(plan);
   for (const rule of base.values()) {
     if (!changed(rule)) continue;
@@ -133,7 +153,9 @@ const obligations = Effect.fn("tenet.contracts.obligations")(function* (
       yield* ordinary(items, rule, after, before, scope === "all" ? undefined : base.get(key));
     }
   }
-  return items.sort(order);
+  yield* bindRatchet(project, items.items);
+  items.items.sort(order);
+  return items;
 });
 
 function order(a: Obligation, b: Obligation) {
@@ -146,6 +168,45 @@ function order(a: Obligation, b: Obligation) {
   );
 }
 
+function comparisonGap(project: Project): Obligation {
+  const clause = "universal@1#policy-authority";
+  const identity = { cell: "head/head", clause, subject: ".", scope: "comparison" } as const;
+  return {
+    ...identity,
+    id: fingerprint(identity),
+    binding: { kind: "embedded", rule: clause },
+    target: "tenet.toml",
+    requirement: fingerprint({ comparison: "head-only", policy: project.head.policy.digest }),
+  };
+}
+
+function explainEmpty(
+  project: Project,
+  scope: Scope,
+  items: readonly Obligation[],
+  omitted: Selection["omitted"],
+) {
+  if (scope !== "changed" || items.length || omitted?.length) return null;
+  return project.changes.length
+    ? "No changed subjects match the governing policy."
+    : "No changes since the base snapshot.";
+}
+
+function markComparison(project: Project, items: Obligation[]) {
+  const gap = comparisonGap(project);
+  const index = items.findIndex(
+    (item) => item.clause === gap.clause && item.scope === "repository",
+  );
+  if (index === -1) items.push(gap);
+  else items[index] = gap;
+}
+
+function validateMode(project: Project, scope: Scope, mode: Mode) {
+  if (project.comparison === "head-only" && (mode !== "mechanical" || scope !== "all"))
+    return invalid("Head-only checks require all subjects and mechanical mode");
+  return Effect.void;
+}
+
 export const compile = Effect.fn("tenet.contracts.compile")(function* (
   project: Project,
   scope: Scope,
@@ -153,17 +214,25 @@ export const compile = Effect.fn("tenet.contracts.compile")(function* (
 ) {
   yield* decode(Scope, scope);
   yield* decode(Mode, mode);
+  yield* validateMode(project, scope, mode);
   if (mode === "reshape") return yield* encode(Inventory, yield* reshape(project.head, scope));
   const plan = yield* authorityPlan(project);
   const selected = yield* selection(project, scope, plan);
-  const items = yield* obligations(project, selected.scope, selected.paths, plan);
-  let emptyReason = null;
-  if (scope === "changed" && !items.length) {
-    emptyReason = project.changes.length
-      ? "No changed subjects match the governing policy."
-      : "No changes since the base snapshot.";
-  }
+  const { items, omitted } = yield* obligations(
+    project,
+    selected.scope,
+    selected.paths,
+    plan,
+    mode,
+  );
+  if (project.comparison === "head-only") markComparison(project, items);
+  const adoptions = adoptionChanges(project, items);
+  for (const change of adoptions)
+    items.push(authorityObligation(change, ".contracts/decisions.yaml", project));
+  const policyChanges = [...plan.changes, ...adoptions];
+  const emptyReason = explainEmpty(project, scope, items, omitted);
   const inventory: Inventory = {
+    ...(project.comparison === "head-only" ? { comparison: project.comparison } : {}),
     baseSnapshot: project.base.snapshot.id,
     basePolicy: project.base.policy.digest,
     snapshot: project.head.snapshot.id,
@@ -171,9 +240,9 @@ export const compile = Effect.fn("tenet.contracts.compile")(function* (
     scope: selected.scope,
     mode,
     items,
+    ...(omitted?.length ? { omitted } : {}),
     emptyReason,
   };
-  if (plan.changes.length)
-    return yield* encode(Inventory, { ...inventory, policyChanges: plan.changes });
+  if (policyChanges.length) return yield* encode(Inventory, { ...inventory, policyChanges });
   return yield* encode(Inventory, inventory);
 }, Effect.mapError(contractsError));

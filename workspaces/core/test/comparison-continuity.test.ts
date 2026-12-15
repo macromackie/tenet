@@ -131,7 +131,9 @@ for (const cell of ["base/base", "head/base"]) {
     expect(report.complete).toBe(true);
     expect(report.findings).toEqual([]);
     expect(exitCode(sealed)).toBe(0);
-    expect(render(sealed, "github")).toBe("");
+    const annotations = render(sealed, "github");
+    expect(annotations).toContain("::notice title=tenet standalone::a.ts");
+    expect(annotations).not.toMatch(/::(?:warning|error)|tenet ask/u);
     const log: unknown = JSON.parse(render(sealed, "sarif"));
     expect(log).toMatchObject({ runs: [{ results: [], invocations: [{ exitCode: 0 }] }] });
     const corrupt = (id: K.Digest) => Effect.succeed(id === key ? {} : objects.get(id));
@@ -188,17 +190,15 @@ test("a pre-separation finding cites its base proof while the session stays boun
   if (!item || !finding || row?.outcome !== "violated") throw new Error("Missing cycle");
   const inventory = { ...manifest.inventory, items: [item] };
   const links = { F1: item.id };
-  const coverage = {
-    applicable: 1,
-    requested: 1,
-    violated: 1,
-    holds: 0,
-    unverified: 0,
-    reused: 0,
-    excluded: 0,
-  };
+  const passed = { holds: 0, unverified: 0, reused: 0, excluded: 0 };
+  const coverage = { ...passed, applicable: 1, requested: 1, violated: 1 };
+  const { run, mode, snapshot, scope } = report;
+  const header = { schema: "tenet.check/1", run, mode, snapshot, scope };
   const bytes = JSON.stringify({
-    ...report,
+    ...header,
+    complete: true,
+    cost_usd: 0,
+    timing: { total_ms: 1 },
     coverage,
     obligations: [row],
     findings: [{ ...finding, id: "F1", ask: report.run + "/F1", evidence: row.evidence }],

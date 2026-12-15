@@ -25,6 +25,7 @@ function write(path: string, data: string, mode = 0o644) {
 function git(...args: string[]) {
   const result = Bun.spawnSync(["git", ...args], { cwd: root });
   expect(result.exitCode, result.stderr.toString()).toBe(0);
+  return result.stdout.toString().trim();
 }
 
 function commit(message: string) {
@@ -63,8 +64,8 @@ check("merge base includes branch work and every visible working-tree change", f
   write("untracked\nfile", "new");
   write("ignored", "hidden");
   write(".tenet/index", "private");
-
   const rev = yield* S.capture(root, "main");
+  expect(rev.baseSha).toBe(git("merge-base", "main", "HEAD"));
   expect(rev.changes).toEqual([
     { kind: "edit", path: ".gitignore" },
     { kind: "add", path: "committed" },

@@ -146,7 +146,7 @@ notes: |
 | @exo/store | storage | none |
 | apps/cli | runtime | store |`;
     const files = options({ [path]: layers, "libs/storage/package.json": '{"name":"@exo/store"}' });
-    const preview = { ...files, base: "unavailable", headOnly: true };
+    const preview = { ...files, base: null, headOnly: true };
     expect(yield* Effect.flip(C.openProject(preview, []))).toBeInstanceOf(C.ContractParseError);
     const { head } = yield* C.openProject({ ...preview, allowLegacy: true }, []);
     expect(head.policy.topology).toBeNull();
@@ -186,13 +186,14 @@ scenario(
     expect(report.locks).toEqual([".tenet.lock", "apps/cli/.tenet.lock"]);
     expect(report.contracts).toHaveLength(3);
     expect(report.contracts[0]).toMatchObject({
-      disposition: "obsolete",
+      candidate_overlaps: [],
+      proposedGoverns: [],
       scopeRoot: ".",
       hasChecks: true,
     });
     expect(report.contracts[1]).toMatchObject({
       scopeRoot: "apps/cli",
-      disposition: "pack-covered",
+      candidate_overlaps: [],
       legacyName: "code-typescript-package-boundaries",
       hasLocalAdaptations: true,
       hasChecks: true,
@@ -201,7 +202,7 @@ scenario(
     expect(report.contracts[2]).toMatchObject({
       path: nested,
       scopeRoot: "workspaces/core",
-      disposition: "local-product",
+      candidate_overlaps: [],
       proposedKind: "package",
       proposedGoverns: ["packages/shared/**"],
     });

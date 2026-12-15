@@ -127,7 +127,7 @@ test("only full semantic checks consult provider settings and offline gaps retai
   expect(resolve).not.toHaveBeenCalled();
   const { code, out, err } = await invoke(root, ["--format", "json"]);
   expect(code).toBe(2);
-  expect(err).toBe("");
+  expect(err).toContain("Sealing");
   expect(JSON.parse(out)).toMatchObject({
     cost_usd: 0,
     coverage: { unverified: 1, violated: 0, excluded: 0 },
@@ -272,7 +272,7 @@ test("an unrelated violation streams while Pi is blocked, then the identical run
   expect(code, err).toBe(1);
   const report = await published(root);
   expect(JSON.parse(out.trim().split("\n").pop() ?? "")).toEqual({
-    schema: "tenet.event/1",
+    schema: "tenet.event/2",
     run: report.run,
     type: "result",
     report,

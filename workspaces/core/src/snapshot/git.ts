@@ -15,7 +15,12 @@ function spawn(repo: string, args: string[], input?: Blob) {
     try: () =>
       Bun.spawn(["git", ...args], {
         cwd: repo,
-        env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_OPTIONAL_LOCKS: "0" },
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          GIT_OPTIONAL_LOCKS: "0",
+          GIT_NO_REPLACE_OBJECTS: "1",
+        },
         stdin: input ?? "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -68,8 +73,8 @@ const run = Effect.fn("tenet.snapshot.git")(function* (
   );
 });
 
-const objectId = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u));
-const validOid = Schema.is(objectId);
+export const GitOid = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u));
+const validOid = Schema.is(GitOid);
 const modes = new Map<string, Entry["mode"]>([
   ["100644", "file"],
   ["100755", "executable"],
@@ -153,6 +158,63 @@ export class Git {
       ]);
       const paths = (yield* decode(data)).split("\0").filter((path) => path && !excluded(path));
       return [...new Set(paths)];
+    });
+  }
+
+  inventory() {
+    return Effect.gen({ self: this }, function* () {
+      const [head, tracked, output] = yield* Effect.all(
+        [
+          this.base(null),
+          run(this.root, ["ls-files", "-z", "--cached"]),
+          run(this.root, [
+            "status",
+            "--porcelain=v1",
+            "--no-renames",
+            "-z",
+            "--untracked-files=all",
+          ]),
+        ],
+        { concurrency: 3 },
+      );
+      const files = new Set((yield* decode(tracked)).split("\0").filter((p) => p && !excluded(p)));
+      const paths = new Set(files);
+      const changed = new Set<string>();
+      for (const row of (yield* decode(output)).split("\0")) {
+        if (!row) continue;
+        const path = row.slice(3);
+        if (!path || row[2] !== " ") return yield* gitError("Invalid Git status entry");
+        if (excluded(path)) continue;
+        changed.add(path);
+        if (row[1] === "D") paths.delete(path);
+        if (row.startsWith("??")) paths.add(path);
+      }
+      return {
+        head: head || null,
+        tracked: [...files].sort(),
+        paths: [...paths].sort(),
+        changed: [...changed].sort(),
+      };
+    });
+  }
+
+  seed(oid: string, base: string) {
+    return Effect.gen({ self: this }, function* () {
+      if (!validOid(oid) || !validOid(base)) return yield* gitError("Expected full Git commit IDs");
+      const commit = yield* resolve(this.root, oid);
+      if (!commit) return null;
+      if (commit !== oid) return yield* gitError("Expected a commit, not a tag");
+      const common = yield* decode(
+        yield* run(this.root, ["merge-base", oid, base], undefined, true),
+      );
+      if (common.trim() !== oid) {
+        const shallow = yield* decode(
+          yield* run(this.root, ["rev-parse", "--is-shallow-repository"]),
+        );
+        if (shallow.trim() === "true") return null;
+        return yield* gitError("Ceiling seed is not an ancestor of the comparison base");
+      }
+      return yield* this.tree(commit);
     });
   }
 

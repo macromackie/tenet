@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Layer, Logger, Metric, Option, Schema, Tracer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Otlp } from "effect/observability";
+import { localTrace } from "./trace.ts";
 import type { RunSpanSink } from "../storage/index.ts";
 
 type SpanRecord = Parameters<RunSpanSink>[0];
@@ -16,7 +17,7 @@ function outcome(
   const error = Cause.squash(exit.cause);
   const errorTag = error instanceof Error ? error.name : null;
   const errorMessage = error instanceof Error ? error.message : String(error);
-  return { status: "error", errorTag, errorMessage };
+  return { status: "error", errorTag, errorMessage: errorMessage.slice(0, 512) };
 }
 
 function record(span: Tracer.Span, end: bigint, exit: Exit.Exit<unknown, unknown>): SpanRecord {
@@ -39,7 +40,8 @@ function record(span: Tracer.Span, end: bigint, exit: Exit.Exit<unknown, unknown
 }
 
 // Review settles charges during interrupted session cleanup, before its span ends.
-export function observeReview(sink?: RunSpanSink) {
+export function observeReview(sink?: RunSpanSink, detailed = false) {
+  const capture = sink && localTrace(sink, record, detailed);
   let settled = 0;
   const layer = Layer.effect(
     Tracer.Tracer,
@@ -54,7 +56,7 @@ export function observeReview(sink?: RunSpanSink) {
               const cost = span.attributes.get("cost_usd");
               if (typeof cost === "number") settled = cost;
             }
-            sink?.(record(span, time, exit));
+            capture?.(span, time, exit);
           };
           return span;
         },
@@ -65,13 +67,13 @@ export function observeReview(sink?: RunSpanSink) {
 }
 
 // The store and its trace file are themselves opened inside the command span.
-export function observeRun() {
+export function observeRun(detailed = false) {
   const pending: SpanRecord[] = [];
   let sink: RunSpanSink | undefined;
   const observer = observeReview((span) => {
     if (sink) sink(span);
     else pending.push(span);
-  });
+  }, detailed);
   return {
     ...observer,
     attach(write: RunSpanSink) {

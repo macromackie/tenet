@@ -41,16 +41,22 @@ export class WaitGraph {
   }
 }
 
+// All readers of a completed query share its immutable dependency objects.
+const identities = new WeakMap<Dependency, Digest>();
+export function dependencyId(dep: Dependency) {
+  return identities.getOrInsertComputed(dep, () => queryId(dep.key));
+}
+
 export class Dependencies {
   failedRead = false;
   private readonly direct = new Map<Digest, Dependency>();
   private readonly manifest = new Map<Digest, Dependency>();
 
   record(trace: Trace<Json>): void {
-    const id = queryId(trace.root.key);
+    const id = dependencyId(trace.root);
     this.direct.set(id, trace.root);
     this.manifest.set(id, trace.root);
-    for (const dep of trace.deps) this.manifest.set(queryId(dep.key), dep);
+    for (const dep of trace.deps) this.manifest.set(dependencyId(dep), dep);
   }
 
   get deps(): Dependency[] {

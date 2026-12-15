@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { fingerprint, type Digest } from "../kernel/index.ts";
+import { ceilingRule } from "./adoption.ts";
 import { applies } from "./targets.ts";
 import { contractMetadataDigest, type PolicyIndex } from "./changes.ts";
 import type { Binding, Cell, Contract, Obligation, Policy, Rule, Standard } from "./index.ts";
@@ -12,12 +13,22 @@ export type Requirement = {
   clause: string;
   path?: string;
   contract?: Contract;
+  ceilingPolicy?: Policy;
   binding: Binding;
   domain: Rule["domain"];
   scope: string;
   applies: (path: string) => boolean;
   revision: Digest;
 };
+
+function ceilingInputs(policy: Policy, clause: string) {
+  const paths = (policy.config?.hazard ?? []).map((h) => h.path).sort();
+  const roles = policy.config?.roles;
+  const record = policy.ceiling_ratchet;
+  const ratchet = record?.rules.some((rule) => rule === clause) ? record : null;
+  if (!roles && !ratchet) return paths;
+  return { paths, roles: roles ?? {}, ratchet };
+}
 
 function inputs(policy: Policy, clause: string) {
   const hazards = policy.config?.hazard ?? [];
@@ -31,6 +42,7 @@ function inputs(policy: Policy, clause: string) {
       return hazards.map(({ path, rule }) => ({ path, rule }));
     case "universal@1#file-ceiling":
     case "universal@1#function-ceiling":
+      return ceilingInputs(policy, clause);
     case "rust@1#unsafe-containment":
       return hazards.map((h) => h.path).sort();
     default:
@@ -52,11 +64,13 @@ function* packRequirements(policy: Policy, pack: Standard) {
       revision,
       applies: (path) => applies(clause, path),
     };
+    if (ceilingRule(clause)) base.ceilingPolicy = policy;
     if (clause !== canonical) {
       yield base;
       continue;
     }
     for (const contract of policy.contracts) {
+      if (!contract.example) continue;
       const metadata = contractMetadataDigest(contract);
       const { example, exampleSpec = null } = contract;
       yield {
@@ -112,12 +126,34 @@ export function obligation(
   return { id, cell, clause, subject, scope, requirement, binding, target };
 }
 
+export type Omitted = {
+  cell: Cell;
+  clause: string;
+  scope: string;
+  requirement: Requirement["revision"];
+  subjects: string[];
+};
+export type Selection = { items: Obligation[]; omitted?: Omitted[] };
+
 export function emit(
-  items: Obligation[],
+  { items, omitted }: Selection,
   rule: Requirement,
   cell: Cell,
   subjects: readonly Subject[],
 ) {
+  if (omitted && rule.binding.kind === "semantic") {
+    const names: string[] = [];
+    for (const { subject, target } of subjects) if (rule.applies(target)) names.push(subject);
+    if (names.length)
+      omitted.push({
+        cell,
+        clause: rule.clause,
+        scope: rule.scope,
+        requirement: rule.revision,
+        subjects: names,
+      });
+    return;
+  }
   for (const subject of subjects) {
     const item = obligation(rule, cell, subject);
     if (item) items.push(item);

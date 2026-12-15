@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { Digest } from "../kernel/index.ts";
 
 export const Text = Schema.NonEmptyString.check(Schema.makeFilter((s) => s.isWellFormed()));
 export const Path = Text.check(
@@ -16,11 +17,49 @@ export const SymbolId = Text.check(
 const Count = Schema.Int.check(Schema.isGreaterThan(0));
 export const Span = Schema.Struct({ path: Path, line: Count, column: Count });
 
+export const Role = Schema.Literals([
+  "production",
+  "test",
+  "story",
+  "tooling",
+  "generated",
+  "config",
+]);
+export const RoleAssignment = Schema.Struct({
+  role: Role,
+  reason: Text,
+  source: Schema.Literals(["explicit", "attribute", "generated", "path", "default"]),
+});
+export const GraphIssue = Schema.Struct({
+  ...Span.fields,
+  id: Digest,
+  detail: Text,
+  kind: Schema.Literals([
+    "parse",
+    "resolution",
+    "dynamic_import",
+    "generated_input",
+    "macro_expansion",
+    "ownership",
+  ]),
+});
+export const EdgeUsage = Schema.Literals(["runtime", "type", "test", "build"]);
+export const PackageKey = Schema.Struct({
+  ecosystem: Schema.Literals(["node", "cargo", "python"]),
+  manifest: Path,
+  id: Text,
+});
+
 export const SymbolRef = Schema.Struct({
   ...Span.fields,
   id: SymbolId,
   name: Text,
   shape: Text,
+  role: Schema.optionalKey(Role),
+  role_reason: Schema.optionalKey(Text),
+  semanticKey: Schema.optionalKey(Text),
+  module: Schema.optionalKey(Schema.Array(Text)),
+  inline: Schema.optionalKey(Schema.Boolean),
   lines: Count,
   exported: Schema.Boolean,
   erased: Schema.optionalKey(Schema.Boolean),
@@ -30,6 +69,12 @@ export const ImportEdge = Schema.Struct({
   ...Span.fields,
   id: Text,
   specifier: Text,
+  usage: EdgeUsage,
+  module: Schema.optionalKey(Schema.Array(Text)),
+  alias: Schema.optionalKey(Text),
+  declaration: Schema.optionalKey(Schema.Boolean),
+  sideEffectOnly: Schema.optionalKey(Schema.Literal(true)),
+  issue: Schema.optionalKey(GraphIssue),
   kind: Schema.Literals(["static", "dynamic", "reexport", "require"]),
   typeOnly: Schema.Boolean,
   erased: Schema.Boolean,
@@ -38,9 +83,14 @@ export const ImportEdge = Schema.Struct({
 }).check(Schema.makeFilter(({ to, external }) => !external || to === null));
 
 export const PackageNode = Schema.Struct({
-  id: Text,
+  ...PackageKey.fields,
+  virtual: Schema.Boolean,
+  peerDependencies: Schema.Array(Text),
+  optionalDependencies: Schema.Array(Text),
+  buildDependencies: Schema.Array(Text),
+  exports: Schema.optionalKey(Schema.Record(Text, Schema.Array(Text))),
+  digest: Digest,
   root: Schema.Union([Schema.Literal("."), Path]),
-  manifest: Path,
   entries: Schema.Array(Path),
   dependencies: Schema.Array(Text),
   runtimeDependencies: Schema.Array(Text),
@@ -54,6 +104,7 @@ export const FunctionComplexity = Schema.Struct({
   line: Count,
   endLine: Count,
   lines: Count,
+  markupLines: Total,
   branches: Total,
   maxDepth: Total,
   weightedNesting: Total,
@@ -62,7 +113,17 @@ export const FunctionComplexity = Schema.Struct({
   broadCatches: Total,
   messageSwitches: Total,
 });
+export const LocalMetrics = Schema.Struct({
+  path: Path,
+  lines: Count,
+  symbols: Schema.Array(SymbolRef),
+  complexity: Schema.Array(FunctionComplexity),
+}).check(Schema.makeFilter(({ path, symbols }) => symbols.every((s) => s.path === path)));
+const Expansion = Schema.Struct({ module: Schema.Array(Text), issue: GraphIssue });
 export const FileFacts = Schema.Struct({
+  includes: Schema.optionalKey(Schema.Array(Expansion)),
+  globalScript: Schema.optionalKey(Schema.Boolean),
+  role: Schema.optionalKey(RoleAssignment),
   complexity: Schema.Array(FunctionComplexity),
   path: Path,
   language: Schema.Literals(["typescript", "python", "rust"]),

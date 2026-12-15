@@ -5,6 +5,7 @@ import { contractsError } from "./errors.ts";
 import { Obligation } from "./obligation.ts";
 import type { Policy, Project } from "./index.ts";
 import { Decision, destination } from "./decisions.ts";
+import { production } from "./adoption.ts";
 import { coverage } from "./coverage.ts";
 import { descendants } from "./projection.ts";
 import { compare, encode, Text, ClauseId } from "./validate.ts";
@@ -179,7 +180,11 @@ function removals(base: Policy, head: Policy): PolicyChange[] {
   return changes;
 }
 
-function obligation(change: PolicyChange, target: string, project: Project): Obligation {
+export function authorityObligation(
+  change: PolicyChange,
+  target: string,
+  project: Project,
+): Obligation {
   const clause = "universal@1#policy-authority";
   const identity: Pick<Obligation, "cell" | "clause" | "subject" | "scope"> = {
     cell: "head/head",
@@ -205,6 +210,8 @@ export const authorityPlan = Effect.fn("tenet.contracts.authorityPlan")(function
   const changes = removals(base.policy, head.policy);
   const comparison = yield* comparisons(base.policy, head.policy);
   const { candidates, lostSubjects } = yield* coverage(project);
+  const roles = yield* roleChange(project, candidates);
+  if (roles) changes.push(roles);
   const changed = new Map<string, Comparison>();
   for (const [id, match] of comparison.matches) {
     const current = comparison.head.entries.get(id);
@@ -224,8 +231,34 @@ export const authorityPlan = Effect.fn("tenet.contracts.authorityPlan")(function
   changes.sort((a, b) => compare(a.clause, b.clause));
   const obligations = changes.map((item) => {
     const target = ctx.base.entries.get(item.clause)?.contract.path ?? "tenet.toml";
-    return obligation(item, target, project);
+    return authorityObligation(item, target, project);
   });
   const authority = yield* encode(Authority, { changes, obligations, candidates });
   return { ...comparison, ...authority } satisfies AuthorityPlan;
 }, Effect.mapError(contractsError));
+
+const roleChange = Effect.fnUntraced(function* (project: Project, paths: readonly string[]) {
+  const { base, head } = project;
+  const before = base.policy.config?.roles ?? {};
+  const after = head.policy.config?.roles ?? {};
+  if (fingerprint(before) === fingerprint(after) || !adopted(base.policy).has("universal@1"))
+    return;
+  const old = yield* production(head, base.policy, paths);
+  const current = yield* production(head, head.policy, paths);
+  const lostSubjects = [...old.keys()].filter((path) => !current.has(path));
+  if (!lostSubjects.length) return;
+  const owner = base.policy.ceiling_ratchet?.owner ?? "universal@1";
+  return {
+    clause: "roles",
+    kind: "narrowed",
+    baseOwner: owner,
+    affectedOwners: [owner],
+    successors: [],
+    missingProjections: [],
+    obsoleteChecks: ["universal@1#file-ceiling", "universal@1#function-ceiling"],
+    lostSubjects,
+    baseRequirement: fingerprint(before),
+    headRequirement: fingerprint(after),
+    decision: null,
+  } satisfies PolicyChange;
+});

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import * as K from "../kernel/index.ts";
 import { checkProof } from "./assessment.ts";
 import { verifyAuthority } from "./authority.ts";
@@ -9,13 +9,17 @@ import { findings } from "./findings.ts";
 import { Manifest, sealDigest } from "./manifest.ts";
 import { decodeExcerpt, type PolicyClause } from "./policy-excerpt.ts";
 import { Dependencies, StoredProof } from "./proof.ts";
-import { ReportBytes } from "./report.ts";
+import { withPrior } from "./exclusions.ts";
+import { Archived } from "./report.ts";
 import type { Sealed } from "./seal.ts";
 import { checkReport } from "./validate.ts";
 
 const header = Effect.fnUntraced(function* (bytes: string, meta: unknown) {
   const manifest = yield* decodeEvidence(Manifest, meta);
-  const report = yield* checkReport(yield* decodeEvidence(ReportBytes, bytes), manifest);
+  const report = yield* checkReport(
+    yield* decodeEvidence(Schema.fromJsonString(Archived), bytes),
+    manifest,
+  );
   const rows = [...report.obligations, ...(manifest.comparisons ?? [])];
   const keys = new Set(rows.flatMap((row) => row.evidence));
   const { digest, ...metadata } = manifest;
@@ -45,7 +49,7 @@ const verifiedProofs = Effect.fnUntraced(function* <E, R>(
     yield* integrity(proof.trace.value.gap === (row.reason ?? null), "Gap disagrees with proof");
     proofs.set(key, proof);
   }
-  yield* verifyAuthority(manifest.inventory, proofs);
+  yield* verifyAuthority(withPrior(manifest.inventory, manifest.exclusions), proofs);
   const expected = yield* findings(report.run, report.obligations, proofs, report.mode);
   yield* integrity(
     isDeepStrictEqual(report.findings, expected.findings),

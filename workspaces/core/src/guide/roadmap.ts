@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
-import { ReshapeAction, reshapeClause, type View } from "../contracts/index.ts";
+import { ReshapeAction, reshapeClause, nominationScopes, type View } from "../contracts/index.ts";
 import type { Finding } from "../evidence/index.ts";
 import { readError, type GuideError } from "./errors.ts";
 import { encode, Roadmap, type Advisory, type RoadmapStep } from "./validate.ts";
@@ -195,7 +195,10 @@ export const buildRoadmap = Effect.fn("tenet.guide.buildRoadmap")(function* (
       advisory: false,
     });
   }
+  const scopes = yield* nominationScopes(view).pipe(Effect.mapError(readError));
   for (const advice of advisories) {
+    if (advice.kind === "example" && !advice.mechanism && scopes.get(advice.subject) === false)
+      continue;
     candidates.push({
       ...advice,
       kind: advisoryKind(advice),

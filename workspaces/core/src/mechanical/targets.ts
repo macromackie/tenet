@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Effect, Schema } from "effect";
 import * as C from "../contracts/index.ts";
@@ -36,7 +37,7 @@ export function query<I extends K.Json, O extends K.Json, E>(
   const q: K.Query<I, O, E> = {
     ...operations,
     name: "mechanical." + name,
-    version: 1,
+    version: 2,
     input(raw) {
       if (!isDeepStrictEqual(raw, input))
         return Effect.fail(new K.QueryInvalidError({ message: "Unexpected query input" }));
@@ -72,6 +73,13 @@ const decodeInvocation = Effect.fnUntraced(function* (raw: unknown, snapshot: C.
   return { argv: plan.argv, cwd, files: [...new Set(files)].sort() };
 });
 
+function workspacePlan({ inventory }: Job) {
+  return (
+    inventory.scope === "all" &&
+    inventory.items.some((i) => i.binding.kind === "native" && i.binding.tool === "oxfmt")
+  );
+}
+
 export const commandTarget = Effect.fn("tenet.mechanical.plan")(function* (
   job: Job,
   subject: Subject,
@@ -82,16 +90,17 @@ export const commandTarget = Effect.fn("tenet.mechanical.plan")(function* (
     return yield* invalid("Expected a command binding");
   const tool = binding.kind === "native" ? binding.tool : "declared";
   yield* Effect.annotateCurrentSpan({ check: item.clause, tool, obligation: item.id });
+  const workspace = workspacePlan(job);
   const plan = yield* query(
     view,
     "plan",
-    { ...item, policy: policy.digest },
+    { ...item, policy: policy.digest, workspace },
     {
       kind: "input",
       evaluate: Effect.fnUntraced(function* (read: K.Reader) {
         const ctx = analysis(subject, read);
         if (binding.kind === "declared") return yield* declaredPlan(ctx, item, binding.command);
-        return yield* job.analyzers.plan(ctx, item);
+        return yield* job.analyzers.plan({ ...ctx, workspace }, item);
       }, Effect.mapError(checkError)),
       output: (raw) => decodeInvocation(raw, view.snapshot),
     },
@@ -100,6 +109,9 @@ export const commandTarget = Effect.fn("tenet.mechanical.plan")(function* (
   const source = item.cell.startsWith("base/") ? job.project.base : job.project.head;
   const checker = tool === "declared" ? yield* checkerSource(source, plan.value, item) : undefined;
   let invocation: Target["invocation"] = plan.value;
+  if (job.inventory.scope !== "all" && (tool === "cargo" || tool === "clippy")) {
+    invocation = selectPackage(invocation, item.target);
+  }
   if (checker) {
     const files = [...new Set([...plan.value.files, ...checker.entries.keys()])].sort();
     invocation = { ...plan.value, files, checker: checker.provenance };
@@ -118,4 +130,12 @@ export function groupTargets(job: Job, targets: readonly Target[]) {
     else groups.set(id, { ...target, members: [...target.members] });
   }
   return groups.values();
+}
+
+function selectPackage(invocation: C.Invocation, target: string): C.Invocation {
+  const [name, action, ...args] = invocation.argv;
+  if (!action || !args.includes("--workspace")) return invocation;
+  const manifest = posix.relative(invocation.cwd, posix.join(target, "Cargo.toml"));
+  const options = args.filter((arg) => arg !== "--workspace");
+  return { ...invocation, argv: [name, action, "--manifest-path", manifest, ...options] };
 }

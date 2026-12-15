@@ -1,3 +1,4 @@
+import { grouped } from "./issues.ts";
 import { within } from "./inputs.ts";
 import type { Resolution } from "./index.ts";
 import type { Adjacency } from "./reverse.ts";
@@ -10,18 +11,18 @@ export function componentsOf(
   projection: "all" | "runtime" | "ordered",
 ) {
   const rows = graph.value.filter((row) => within(root, row.path));
-  const gaps = root === "." ? graph.gaps : [...new Set(rows.flatMap((row) => row.gaps))];
+  const coverage = grouped(rows.flatMap((row) => row.issues));
   const edges = new Map(
     rows.map((row) => [row.path, projection === "all" ? row.all : row.runtime]),
   );
   const groups = partition(edges);
-  if (projection === "ordered") return { value: dependencyOrder(groups, edges), gaps };
-  if (projection === "all") return { value: groups, gaps };
+  if (projection === "ordered") return { value: dependencyOrder(groups, edges), ...coverage };
+  if (projection === "all") return { value: groups, ...coverage };
   const value = groups.filter((group) => {
     const first = group[0];
     return group.length > 1 || (first !== undefined && edges.get(first)?.includes(first));
   });
-  return { value, gaps };
+  return { value, ...coverage };
 }
 
 function partition(edges: Map<string, readonly string[]>) {

@@ -221,7 +221,7 @@ test("structural checks reject malformed reports independently of the seal", () 
   const [row, missing] = r.obligations;
   const invalid = [
     { ...r, extra: 1 },
-    { ...r, schema: "tenet.check/2" },
+    { ...r, schema: "tenet.check/3" },
     { ...r, cost_usd: -1 },
     { ...r, scope: ["x", "x"] },
     { ...r, mode: "invalid" },

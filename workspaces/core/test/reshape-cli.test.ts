@@ -94,7 +94,7 @@ test("machine previews keep ordered findings and advisory steps separate", async
   const report: unknown = JSON.parse(await format("json"));
   if (!validate(report)) throw new Error(JSON.stringify(validate.errors));
   expect(report).toMatchObject({
-    schema: "tenet.check/1",
+    schema: "tenet.check/2",
     mode: "reshape",
     scope: "all",
     cost_usd: 0,
@@ -110,7 +110,7 @@ test("machine previews keep ordered findings and advisory steps separate", async
     "b.ts",
   ]);
   const event: unknown = JSON.parse((await format("jsonl")).trim().split("\n").at(-1) ?? "");
-  expect(event).toEqual({ schema: "tenet.event/1", run: report.run, type: "result", report });
+  expect(event).toEqual({ schema: "tenet.event/2", run: report.run, type: "result", report });
   for (const name of ["github", "sarif"]) {
     const output = await format(name);
     expect(output).not.toContain("tenet ask");
@@ -155,7 +155,7 @@ test("a nomination alone passes and unresolved imports leave a visible gap", asy
 });
 
 test("reshape accepts only the entire working tree", async () => {
-  expect(Effect.runSync(parse([...preview, "--json"]))).toEqual({
+  expect(Effect.runSync(parse([...preview, "--json"]))).toMatchObject({
     cmd: "check",
     scope: "all",
     base: null,
@@ -182,7 +182,7 @@ async function machine(root: string, exit: Exit) {
   const report: unknown = JSON.parse(await format("json"));
   if (!validate(report)) throw new Error(JSON.stringify(validate.errors));
   const last: unknown = JSON.parse((await format("jsonl")).trim().split("\n").at(-1) ?? "");
-  expect(last).toEqual({ schema: "tenet.event/1", run: report.run, type: "result", report });
+  expect(last).toEqual({ schema: "tenet.event/2", run: report.run, type: "result", report });
   return report;
 }
 

@@ -2,18 +2,28 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { Effect, Schema, Scope } from "effect";
+import { pack } from "./blocks.ts";
+import { Effect, Scope } from "effect";
 import * as E from "../evidence/index.ts";
 import * as K from "../kernel/index.ts";
 import { corrupt, encode, invalid, io, sql, StorageInvalidError } from "./errors.ts";
 import { checkDirectories, descriptor, directory, entry, runId } from "./files.ts";
 import { type ObjectFiles, writeObject } from "./objects.ts";
-import { discard, index, intent, type Intent, ObjectKeys, withRecovery } from "./recovery.ts";
+import {
+  invalidateSummary,
+  discard,
+  index,
+  intent,
+  type Intent,
+  ObjectKeys,
+  withRecovery,
+} from "./recovery.ts";
 import { active, checkOwner, reserve, type Writer } from "./sessions.ts";
 import { exists, transaction } from "./sqlite.ts";
 
 const validate = Effect.fnUntraced(function* (run: E.Sealed) {
   yield* runId(run.report.run);
+  if (run.report.schema !== "tenet.check/2") return yield* invalid("Legacy seals are read-only");
   for (const key of run.objects.keys())
     if (!K.isDigest(key)) return yield* invalid("Invalid object digest");
   // Restore checks the hash of every referenced proof, dependency list and policy excerpt.
@@ -57,11 +67,12 @@ const move = Effect.fnUntraced(function* (
 const prepare = Effect.fnUntraced(function* (writer: Writer, sealed: E.Sealed) {
   const { db, base } = writer;
   const id = sealed.report.run;
-  const manifest = yield* encode(Schema.fromJsonString(E.Manifest), sealed.manifest);
-  const objects = yield* encode(ObjectKeys, [...sealed.objects.keys()]);
+  const packed = yield* pack(sealed);
+  const { manifest, bytes } = packed;
+  const objects = yield* encode(ObjectKeys, [packed.key]);
   const stage = ".tmp-" + randomUUID();
   const digest = K.fingerprint(manifest);
-  const report = K.fingerprint(sealed.bytes);
+  const report = K.fingerprint(bytes);
   const session = yield* withRecovery(
     db,
     base,
@@ -76,20 +87,21 @@ const prepare = Effect.fnUntraced(function* (writer: Writer, sealed: E.Sealed) {
       return path;
     }),
   );
-  return { stage, session, manifest, digest };
+  return { stage, session, manifest, digest, packed };
 });
 
 const commit = Effect.fnUntraced(function* (writer: Writer, sealed: E.Sealed) {
   const { db, base } = writer;
-  const { stage, session, manifest, digest } = yield* prepare(writer, sealed);
+  const { stage, session, manifest, digest, packed } = yield* prepare(writer, sealed);
   const write = Effect.gen(function* () {
     const pending = yield* intent(db);
     // Another writer can recover an empty intent between transactions.
     if (pending?.stage !== stage) return null;
     yield* checkDirectories(base);
     const files: ObjectFiles = new Map();
-    for (const [key, value] of sealed.objects) files.set(key, yield* writeObject(base, key, value));
-    yield* move(base, pending, sealed.bytes, manifest, session);
+    files.set(packed.key, yield* writeObject(base, packed.key, packed.value));
+    yield* move(base, pending, packed.bytes, manifest, session);
+    yield* invalidateSummary(base);
     yield* index(db, pending);
     return { sealed, files, manifest, digest };
   });

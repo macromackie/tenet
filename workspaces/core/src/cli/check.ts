@@ -1,6 +1,11 @@
-import { Deferred, Effect, Layer } from "effect";
-import { compile, openProject, type Inventory, type Project } from "../contracts/index.ts";
-import { seal, type End, type Sealed, type ObligationAssessment } from "../evidence/index.ts";
+import { Deferred, Effect, Layer, Scope, Exit } from "effect";
+import { health, compile, openProject, type Inventory, type Project } from "../contracts/index.ts";
+import {
+  prepareInventory,
+  type End,
+  type Sealed,
+  type ObligationAssessment,
+} from "../evidence/index.ts";
 import * as mechanical from "../mechanical/index.ts";
 import * as review from "../review/index.ts";
 import { analyzers, standards } from "../packs/index.ts";
@@ -10,6 +15,7 @@ import { CliIO } from "./io.ts";
 import { commandSpan, observeRun } from "./observability.ts";
 import { liveProgress } from "./progress.ts";
 import { report } from "./report.ts";
+import { identity, projection } from "./repository.ts";
 import { reshape } from "./reshape.ts";
 import { reviewOptions } from "./review.ts";
 
@@ -61,7 +67,7 @@ function assessments() {
 type Live = ReturnType<typeof assessments> & { reviewed?: review.ReviewResult };
 const semantic = Effect.fnUntraced(function* (job: Job, live: Live) {
   const request = { ...job, mechanical: live.mechanical };
-  if (job.inventory.mode === "mechanical") return yield* review.execute(job);
+
   if (!review.selectSemantic(job.inventory).length) {
     const ids = job.inventory.items
       .filter((o) => o.scope === "policy" && o.binding.kind === "embedded")
@@ -98,6 +104,8 @@ const execute = Effect.fn("tenet.cli.verify")(function* (job: Job, live: Live) {
       Effect.catch(() => io.err("tenet: Mechanical verification failed.\n").pipe(Effect.as(false))),
       Effect.ensuring(live.finish),
     );
+  if (job.inventory.mode === "mechanical")
+    return (yield* checks) ? ("finished" as const) : ("failed" as const);
   const failed: review.ReviewResult = {
     results: [],
     end: "failed",
@@ -113,7 +121,7 @@ const execute = Effect.fn("tenet.cli.verify")(function* (job: Job, live: Live) {
     Effect.catch(() => Effect.succeed(failed)),
   );
   const [success, reviewed] = yield* Effect.all([checks, reviewTask], {
-    concurrency: job.inventory.mode === "full" ? 2 : 1,
+    concurrency: 2,
   });
   if (reviewed.error) yield* io.err("tenet: Semantic review failed.\n");
   const end: End = success ? reviewed.end : "failed";
@@ -126,10 +134,19 @@ const verify = Effect.fnUntraced(function* (
   run: string,
   start: number,
   cost: () => number,
+  before: string | null,
+  sandbox: typeof mechanical.SandboxLive,
 ) {
   const store = yield* StorageService;
-  const inventory = yield* compile(project, action.scope, action.mode);
+  const prepared = yield* prepareInventory(yield* compile(project, action.scope, action.mode));
+  const { inventory } = prepared;
+  const { head } = project;
+  const paths = (yield* head.runtime.run(head.snapshot.glob, "**/*")).value;
+  const coverage = health(head.policy, paths);
+  const cache = yield* projection(head, coverage, before);
   const live: Live = assessments();
+  const scope = yield* Scope.fork(yield* Effect.scope);
+  const services = yield* Layer.buildWithScope(scope)(sandbox);
   const progress = yield* liveProgress(inventory, run, action.format, start);
   const job = { inventory, project, run, emit: progress.emit };
   const policies = { base: project.base.policy, head: project.head.policy };
@@ -138,36 +155,40 @@ const verify = Effect.fnUntraced(function* (
     const results = reviewed ? combine(live, reviewed) : [...live.completed.values()];
     const costUsd = reviewed?.costUsd ?? cost();
     yield* Effect.annotateCurrentSpan({ cost_usd: costUsd, end });
-    const sealed = yield* seal(
-      run,
-      reviewed?.inventory ?? inventory,
-      results,
-      progress.timing(),
-      end,
-      costUsd,
-      policies,
-    );
+    const final = reviewed?.inventory ? yield* prepareInventory(reviewed.inventory) : prepared;
+    yield* progress.sealing;
+    const timing = progress.timing();
+    const sealed = yield* final.seal(run, results, timing, end, costUsd, policies, coverage);
     yield* progress.finish(sealed);
     return sealed;
   });
   const publish = Effect.fnUntraced(function* (sealed: Sealed) {
-    yield* store.publish(sealed);
-    return yield* report(sealed, action.format);
+    yield* store.publish(sealed, cache);
+    return yield* report(sealed, action.format, action.includeExcluded);
   });
-  // Preserve completed assessments when interruption stops the concurrent workers.
-  return yield* Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      const work = execute(job, live).pipe(Effect.flatMap(finalize));
-      const sealed = yield* restore(work).pipe(
-        Effect.onInterrupt(() =>
-          finalize("cancelled").pipe(Effect.flatMap(publish), Effect.catch(Effect.logError)),
-        ),
-      );
-      return yield* publish(sealed);
-    }),
-  );
+  const work = execute(job, live).pipe(Effect.provide(services));
+  return yield* settle(work, scope, (end) => Effect.flatMap(finalize(end), publish));
 });
 
+function settle<A, E, R, S, X>(
+  work: Effect.Effect<End, X, S>,
+  scope: Scope.Closeable,
+  finish: (end: End) => Effect.Effect<A, E, R>,
+) {
+  // Preserve completed assessments when interruption stops the concurrent workers.
+  return Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const end = yield* restore(work).pipe(
+        Effect.onInterrupt(() => finish("cancelled").pipe(Effect.catch(Effect.logError))),
+      );
+      // All native readers have finished. Await cleanup and publication together.
+      const [exit] = yield* Effect.all([finish(end), Scope.close(scope, Exit.void)], {
+        concurrency: 2,
+      });
+      return exit;
+    }),
+  );
+}
 export const check = Effect.fnUntraced(function* (action: Check, services: Services) {
   const sandbox = services.sandbox ?? mechanical.SandboxLive;
   if (action.mode === "reshape")
@@ -177,22 +198,24 @@ export const check = Effect.fnUntraced(function* (action: Check, services: Servi
     );
   const io = yield* CliIO;
   const root = yield* io.cwd;
-  const layers = Layer.mergeAll(
-    sandbox,
-    review.reviewProviderLayer(services.provider),
-    storageLayer(root),
-  );
+  const layers = Layer.mergeAll(review.reviewProviderLayer(services.provider), storageLayer(root));
   const start = performance.now();
   const run = "R" + crypto.randomUUID();
-  const observer = observeRun();
+  const observer = observeRun(action.trace);
   const { base, overlay } = action;
   return yield* Effect.gen(function* () {
     const store = yield* StorageService;
+    if (action.format === "text" || action.format === "json")
+      yield* io.err("Preparing repository…\n");
     observer.attach(yield* store.createRunSpanSink(run));
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const project = yield* openProject({ root, base, overlay, cache: store.cache }, standards);
-        return yield* verify(action, project, run, start, observer.cost);
+        const before = overlay.length ? null : yield* identity(root);
+        const project = yield* openProject(
+          { root, base, overlay, headOnly: action.headOnly, cache: store.cache },
+          standards,
+        );
+        return yield* verify(action, project, run, start, observer.cost, before, sandbox);
       }),
     );
   }).pipe(

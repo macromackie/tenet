@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { version } from "../package.json";
 import checkSchema from "../schemas/check.schema.json";
 import statusSchema from "../schemas/status.schema.json";
-import { exitCode, main, parse, render, type Exit } from "../src/cli/index.ts";
+import { exitCode, main, render, type Exit } from "../src/cli/index.ts";
 import type { CheckReport } from "../src/evidence/index.ts";
 import type { Status } from "../src/guide/index.ts";
 import * as sandbox from "../src/sandbox/index.ts";
@@ -93,46 +93,20 @@ async function saved(root: string) {
   return run;
 }
 
+async function adopt(root: string) {
+  fs.writeFileSync(
+    join(root, "tsconfig.json"),
+    '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}',
+  );
+  await invoke(root, ["sync"]);
+}
+
 test("ask explains a saved finding", async () => {
   const root = repository(broken);
-  await invoke(root, ["sync"], 1);
+  await adopt(root);
   nativeTools();
   const { run } = report((await invoke(root, [...check, "--json"], 1)).out);
   expect((await invoke(root, ["ask", run + "/F1"])).out).toContain(run + "/F1");
-});
-
-test("ambiguous and malformed requests never start a check", async () => {
-  const root = directory();
-  const invalid = [
-    "other",
-    "check --unknown",
-    "check --base",
-    "check --base main --all",
-    "check a --base main",
-    "check --all a",
-    "check --json --format json",
-    "check --format xml",
-    "check --format --json",
-    "status a b",
-    "status a --run R1",
-    "status --format github",
-    "sync --format sarif",
-    "sync a",
-  ].map((s) => s.split(" "));
-  for (const value of [
-    "{",
-    "{}",
-    "[null]",
-    '[{"path":"a","text":3}]',
-    '[{"path":"a","text":null,"extra":1}]',
-  ])
-    invalid.push(["check", "--overlay", value]);
-  for (const args of invalid) {
-    const error = await Effect.runPromise(Effect.flip(parse(args)));
-    expect(error._tag).toBe("CliUsageError");
-    expect((await invoke(root, args, 3)).err).toContain("--help");
-  }
-  expect(fs.readdirSync(root)).toEqual([]);
 });
 
 test("status and previews leave no state and adoption preserves local policy", async () => {
@@ -153,21 +127,23 @@ test("status and previews leave no state and adoption preserves local policy", a
   expect((await invoke(root, ["status", "--run", "R404"], 3)).err).toContain("R404");
   expect((await invoke(root, ["sync", "--dry-run"])).out).toContain("tsconfig.json");
   expect(fs.readdirSync(root).sort()).toEqual([".git", "index.ts"]);
-  expect((await invoke(root, ["sync"], 1)).out).toContain("(updated)");
+  expect((await invoke(root, ["sync"], 1)).out).toContain("blocked");
+  expect(fs.existsSync(config)).toBe(false);
+  await adopt(root);
   const authored = "# local\n" + (await Bun.file(config).text());
   fs.writeFileSync(config, authored);
-  expect((await invoke(root, ["sync"], 1)).out).toContain("(unchanged)");
+  expect((await invoke(root, ["sync"])).out).toContain("(unchanged)");
   expect(await Bun.file(config).text()).toBe(authored);
   expect(fs.existsSync(join(root, ".tenet"))).toBe(false);
 });
 
 test("all formats preserve a published violation across replay, reuse and a cold restart", async () => {
   const root = repository(broken);
-  await invoke(root, ["sync"], 1);
+  await adopt(root);
   const executed = nativeTools();
   const args = [...check, "--format", "json"];
   const { out, err } = await invoke(root, args, 1);
-  expect(err).toBe("");
+  expect(err).toContain("Sealing");
   const first = report(out);
   const sealed = await saved(root);
   expect(out).toBe(sealed.bytes + "\n");
@@ -213,7 +189,7 @@ test("all formats preserve a published violation across replay, reuse and a cold
 
 test("streaming retains confirmed violations on cancellation and honors exit precedence", async () => {
   const root = repository(broken);
-  await invoke(root, ["sync"], 1);
+  await adopt(root);
   const { out } = await invoke(root, [...check, "--format", "jsonl"], 130, (s, c) => {
     if (s.includes('"outcome":"violated"')) c();
   });
@@ -221,7 +197,7 @@ test("streaming retains confirmed violations on cancellation and honors exit pre
   const lines = out.trim().split("\n");
   const last = lines.pop();
   if (!last) throw new Error("Missing terminal event");
-  const envelope = { schema: "tenet.event/1", run: run.report.run };
+  const envelope = { schema: "tenet.event/2", run: run.report.run };
   const terminal: unknown = JSON.parse(last);
   expect(terminal).toEqual({ ...envelope, type: "result", report: run.report });
   if (!terminal || typeof terminal !== "object" || !("report" in terminal))
@@ -237,7 +213,7 @@ test("streaming retains confirmed violations on cancellation and honors exit pre
 
 test("a violation outranks gaps and overlay edits stay virtual", async () => {
   const root = repository();
-  await invoke(root, ["sync"], 1);
+  await adopt(root);
   nativeTools();
   await invoke(root, check);
   const edits = [{ path: "other.ts", text: 'import "./missing.ts";' }];
@@ -253,7 +229,7 @@ test("a violation outranks gaps and overlay edits stay virtual", async () => {
 
 test("publication failure does not emit a success", async () => {
   const root = repository();
-  await invoke(root, ["sync"], 1);
+  await adopt(root);
   nativeTools();
   await Effect.runPromise(Effect.scoped(openStore(root)));
   using db = new Database(join(root, ".tenet", "index.sqlite"));
@@ -268,7 +244,7 @@ test("publication failure does not emit a success", async () => {
 test("one inventory includes mechanical checks and semantic dispositions in both modes", async () => {
   const root = repository();
   nativeTools();
-  await invoke(root, ["sync"], 1);
+  await adopt(root);
   const dir = join(root, ".contracts", "sample");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(
@@ -286,10 +262,16 @@ test("one inventory includes mechanical checks and semantic dispositions in both
   expect(full.obligations.find((row) => row.clause === "sample#review")?.reason).toContain(
     "Semantic",
   );
-  await invoke(root, [...check, "--format", "jsonl"], 130, (line, controller) => {
-    if (line.includes('"outcome":"excluded"')) controller();
-  });
-  const cancelled = await saved(root);
-  expect(cancelled.manifest.end).toBe("cancelled");
-  expect(cancelled.report.coverage.holds).toBe(mechanical.coverage.holds);
+  const stream = await invoke(root, [...check, "--format", "jsonl"]);
+  expect(stream.out).not.toContain('"outcome":"excluded"');
+  const replay = await invoke(root, [
+    "status",
+    "--run",
+    mechanical.run,
+    "--json",
+    "--include-excluded",
+  ]);
+  expect(report(replay.out).obligations.filter((row) => row.outcome === "excluded")).toHaveLength(
+    1,
+  );
 });

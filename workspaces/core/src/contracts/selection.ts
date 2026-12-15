@@ -1,6 +1,7 @@
+import { posix } from "node:path";
 import { Effect } from "effect";
 import { invalid, type ReadError } from "./errors.ts";
-import type { Project, Scope, View } from "./index.ts";
+import type { Contract, Project, Scope, View } from "./index.ts";
 import type { AuthorityPlan } from "./authority.ts";
 import { descendants } from "./projection.ts";
 import { source } from "./targets.ts";
@@ -51,6 +52,10 @@ const callersOf = Effect.fn("tenet.contracts.callersOf")(function* (
   return paths;
 });
 
+function topologySelected(paths: ReadonlySet<string>, { topology, root }: Contract) {
+  return topology && paths.has(posix.join(root, topology));
+}
+
 function projectionRoots(project: Project, paths: ReadonlySet<string>, plan: AuthorityPlan) {
   const roots = new Set<string>();
   const revised = new Set(plan.changes.map((change) => change.clause));
@@ -58,6 +63,7 @@ function projectionRoots(project: Project, paths: ReadonlySet<string>, plan: Aut
   for (const index of [plan.base, plan.head]) {
     for (const [id, { clause, contract }] of index.entries) {
       if (clause.checkFiles?.some((path) => paths.has(path))) roots.add(id);
+      if (topologySelected(paths, contract)) roots.add(id);
       if (!paths.has(contract.path)) continue;
       if (!edited.has(contract.path) || revised.has(id) || !plan.base.entries.has(id))
         roots.add(id);

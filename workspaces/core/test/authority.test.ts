@@ -109,8 +109,8 @@ scenario("deleted and narrowed clauses retain prior coverage", function* () {
       lostSubjects: [file],
       baseOwner: "core",
     });
-    const old = inventory.items.filter((o) => o.clause === clause && o.subject === file);
-    expect(old.map((o) => o.cell)).toEqual(["base/base", "base/head"]);
+    const old = inventory.omitted?.filter((o) => o.clause === clause && o.subjects.includes(file));
+    expect(old?.map((o) => o.cell)).toEqual(["base/base", "base/head"]);
   }
 });
 
@@ -215,11 +215,11 @@ scenario("example nominations leave intent intact", function* () {
   const nominate = (path: string) => layers[local].replace("kind:", "example: " + path + "\nkind:");
   const before = { ...layers, "tenet.toml": config, "pkg/src/b.ts": layers[file] };
   const first = nominate("src/runner.ts");
-  for (const [old, next] of [
-    [layers[local], first],
-    [first, nominate("src/b.ts")],
-    [first, layers[local]],
-  ] satisfies [string, string][]) {
+  for (const [old, next, revisions] of [
+    [layers[local], first, 1],
+    [first, nominate("src/b.ts"), 2],
+    [first, layers[local], 1],
+  ] as const) {
     const project = yield* transition({ ...before, [local]: old }, { [local]: next });
     const inv = yield* C.compile(project, "changed", "full");
     expect(inv.policyChanges ?? []).toEqual([]);
@@ -228,7 +228,8 @@ scenario("example nominations leave intent intact", function* () {
     );
     expect(inv.items.some((o) => o.clause === clause && o.cell !== "head/head")).toBe(false);
     const examples = inv.items.filter((o) => o.clause === canonical && o.subject === "core.review");
-    expect(new Set(examples.map((o) => o.requirement)).size).toBe(2);
+    expect(new Set(examples.map((o) => o.requirement)).size).toBe(revisions);
+    expect(examples.some((o) => o.cell === "head/head")).toBe(next.includes("example:"));
   }
   for (const next of [first + "\nStronger.", first.replace("src/**", "src/*.ts")]) {
     const project = yield* transition({ ...before, [local]: first }, { [local]: next });

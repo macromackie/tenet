@@ -46,6 +46,10 @@ export const strictConfig = Effect.fn("tenet.packs.strictConfig")(function* (che
   check.fail(missing, "Missing " + missing, risk);
 });
 
+function named(facts: { symbols: readonly { exported: boolean }[] }, exports: ImportEdge[]) {
+  return exports.length || facts.symbols.some((s) => s.exported);
+}
+
 const risk = "Consumers could depend on implementation details.";
 
 export const explicitExports = Effect.fn("tenet.packs.explicitExports")(function* (
@@ -60,11 +64,13 @@ export const explicitExports = Effect.fn("tenet.packs.explicitExports")(function
   if (!facts) return;
   const owner = check.resolved(yield* read.get(graph.owner, path));
   const entry = owner?.entries.includes(path) || /(?:^|\/)index\.[cm]?tsx?$/u.test(path);
-  const exports = facts.imports.filter((edge) => edge.kind === "reexport");
+  const exports = (yield* read.get(graph.imports, path)).value.filter(
+    (edge) => edge.kind === "reexport",
+  );
 
-  if (entry && !exports.length && !facts.symbols.some((s) => s.exported))
-    check.fail(path, "Entry point has no named exports", risk);
-  if (!exports.length) return;
+  if (entry && !named(facts, exports)) check.fail(path, "Entry point has no named exports", risk);
+  if (exports.length === 0) return;
+  for (const edge of exports) if (edge.issue) check.gaps.add(edge.issue.detail);
   return yield* wildcards(check, exports, entry);
 });
 

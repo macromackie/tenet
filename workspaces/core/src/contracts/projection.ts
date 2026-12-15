@@ -6,13 +6,14 @@ import { ClauseId, decode, unique } from "./validate.ts";
 export const Projection = Schema.Struct({ clause: ClauseId, parents: Schema.Array(ClauseId) });
 export type Projection = typeof Projection.Type;
 
-export function projectionError(message: string) {
-  return new ContractProjectionError({ message });
+export function projectionError(message: string, path?: string) {
+  return new ContractProjectionError(path ? { message, path } : { message });
 }
 
 export const ordered = Effect.fnUntraced(function* (
   edges: ReadonlyMap<string, readonly string[]>,
   label: string,
+  paths?: ReadonlyMap<string, string>,
 ) {
   const pending = new Map<string, number>();
   const children = new Map<string, Set<string>>();
@@ -26,8 +27,8 @@ export const ordered = Effect.fnUntraced(function* (
     }
   }
   drain(ready, children, pending);
-  if (pending.size)
-    return yield* projectionError(`${label} cycle at ${pending.keys().next().value}`);
+  const cycle = pending.keys().next().value;
+  if (cycle) return yield* projectionError(label + " cycle at " + cycle, paths?.get(cycle));
   return ready;
 });
 
@@ -48,10 +49,14 @@ export const resolve = Effect.fn("tenet.contracts.resolve")(function* (
   contracts: readonly Contract[],
 ) {
   const ids = new Set<string>();
+  const paths = new Map<string, string>();
   const names = new Map<string, string>();
   for (const contract of contracts) {
-    yield* unique(ids, contract.id, "contract id");
+    yield* unique(ids, contract.id, "contract id").pipe(
+      Effect.mapError((e) => Object.assign(e, { path: contract.path })),
+    );
     for (const clause of contract.clauses) {
+      paths.set(clause.id, contract.path);
       names.set(contract.path + clause.id.slice(contract.id.length), clause.id);
     }
   }
@@ -64,7 +69,10 @@ export const resolve = Effect.fn("tenet.contracts.resolve")(function* (
       for (const link of clause.parents) {
         const parent = names.get(link);
         if (!parent)
-          return yield* projectionError(`Unresolved Implements link ${link} in ${clause.id}`);
+          return yield* projectionError(
+            `Unresolved Implements link ${link} in ${clause.id}`,
+            contract.path,
+          );
         parents.push(parent);
       }
       const projection = yield* decode(Projection, { clause: clause.id, parents });
@@ -73,7 +81,7 @@ export const resolve = Effect.fn("tenet.contracts.resolve")(function* (
     }
     result.push({ ...contract, clauses });
   }
-  yield* ordered(edges, "projection");
+  yield* ordered(edges, "projection", paths);
   return result;
 });
 

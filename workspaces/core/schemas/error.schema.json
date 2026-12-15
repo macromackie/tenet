@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tenet:error:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "code", "message", "exit"],
+  "properties": {
+    "schema": {
+      "const": "tenet.error/1"
+    },
+    "code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "side": {
+      "enum": ["base", "head"]
+    },
+    "revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "hint": {
+      "type": "string",
+      "minLength": 1
+    },
+    "exit": {
+      "const": 3
+    }
+  }
+}

@@ -1,14 +1,51 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { GlobPattern, governed, included } from "./scope.ts";
 import { Hazard } from "./hazards.ts";
 import { ContractConfigError } from "./errors.ts";
 import { decode, distinctIds, unique } from "./validate.ts";
 
 export const PackId = Schema.Literals(["universal@1", "typescript@1", "python@1", "rust@1"]);
 export type PackId = typeof PackId.Type;
+const Patterns = Schema.optionalKey(
+  Schema.Array(GlobPattern).check(
+    Schema.isMinLength(1),
+    Schema.isUnique(),
+    Schema.makeFilter((patterns) => patterns.every(included) || "Role globs must be positive"),
+  ),
+);
+const roles = Schema.Struct({
+  production: Patterns,
+  test: Patterns,
+  story: Patterns,
+  tooling: Patterns,
+  generated: Patterns,
+  config: Patterns,
+});
+export type RoleOverrides = typeof roles.Type;
+export function explicitRoles(overrides: RoleOverrides = {}) {
+  const matchers = Role.literals.flatMap((role) => {
+    const governs = overrides[role];
+    return governs ? [{ role, matches: governed({ root: "", governs }) }] : [];
+  });
+  return (path: string) => matchers.filter((m) => m.matches(path)).map((m) => m.role);
+}
+const Role = Schema.Literals(["production", "test", "story", "tooling", "generated", "config"]);
+export const RoleOverrides = roles.check(
+  Schema.makeFilter((table) => {
+    const patterns = Object.values(table).flat();
+    const matches = explicitRoles(table);
+    return (
+      (new Set(patterns).size === patterns.length &&
+        patterns.every((p) => /[*?{[]/u.test(p) || matches(p).length < 2)) ||
+      "Conflicting explicit roles"
+    );
+  }),
+);
 export const Config = Schema.Struct({
   version: Schema.Literal(1),
   pack: Schema.Struct({ use: Schema.Array(PackId).check(Schema.isUnique()) }),
   policy: Schema.Struct({ profile: Schema.Literal("strict") }),
+  roles: Schema.optionalKey(RoleOverrides),
   hazard: Schema.Array(Hazard)
     .check(Schema.makeFilter(distinctIds))
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -46,12 +83,41 @@ const checkKeys = Effect.fnUntraced(function* (source: string) {
 });
 
 function configError(cause: unknown) {
-  return new ContractConfigError({ message: `Invalid tenet.toml: ${String(cause)}`, cause });
+  return new ContractConfigError({
+    path: "tenet.toml",
+    message: `Invalid tenet.toml: ${String(cause)}`,
+    cause,
+  });
 }
 
-export const parseConfig = Effect.fn("tenet.contracts.parseConfig")(function* (source: string) {
+const readConfig = Effect.fnUntraced(function* (source: string) {
   yield* decode(Schema.String, source).pipe(Effect.mapError(configError));
   yield* checkKeys(source).pipe(Effect.mapError(configError));
-  const raw = yield* Effect.try({ try: (): unknown => Bun.TOML.parse(source), catch: configError });
-  return yield* decode(Config, raw).pipe(Effect.mapError(configError));
+  return yield* Effect.try({ try: (): unknown => Bun.TOML.parse(source), catch: configError });
+});
+
+export const parseConfig = Effect.fn("tenet.contracts.parseConfig")(function* (source: string) {
+  return yield* decode(Config, yield* readConfig(source)).pipe(Effect.mapError(configError));
+});
+
+export const ConfigInspection = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("absent") }),
+  Schema.Struct({ kind: Schema.Literal("current"), config: Config }),
+  Schema.Struct({ kind: Schema.Literal("legacy"), sections: Schema.Array(Schema.String) }),
+]);
+export type ConfigInspection = typeof ConfigInspection.Type;
+
+const LegacyConfig = Schema.Struct({
+  budget: Schema.Record(Schema.String, Schema.Unknown),
+  pack: Schema.optionalKey(Schema.Struct({ use: Schema.Array(Schema.String) })),
+});
+
+export const inspectConfig = Effect.fn("tenet.contracts.inspectConfig")(function* (
+  source: string | null,
+): Effect.fn.Return<ConfigInspection, ContractConfigError> {
+  if (source === null) return { kind: "absent" };
+  const raw = yield* readConfig(source);
+  const legacy = Schema.decodeUnknownOption(LegacyConfig, { onExcessProperty: "error" })(raw);
+  if (Option.isSome(legacy)) return { kind: "legacy", sections: Object.keys(legacy.value).sort() };
+  return { kind: "current", config: yield* decode(Config, raw).pipe(Effect.mapError(configError)) };
 });

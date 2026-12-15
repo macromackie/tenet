@@ -53,22 +53,12 @@ function seal(run: string, subject = "a.ts") {
   return E.seal(run, inventory, [{ id, outcome: "holds", proof }], { total_ms: 1 }, "finished");
 }
 
-// Pre-cache history has the same sealed bytes and object links, without advisory rows.
-function seedSharedHistory(runs: readonly E.Sealed[]) {
-  using db = new Database(disk("index.sqlite"));
-  const insert = db.query("INSERT INTO runs(id, manifest) VALUES (?, ?)");
-  const link = db.query("INSERT INTO run_objects(run,digest) VALUES (?,?)");
-  db.transaction(() => {
-    for (const { report, manifest, bytes, objects } of runs) {
-      const path = disk("runs", report.run);
-      fs.mkdirSync(path);
-      const text = JSON.stringify(manifest);
-      fs.writeFileSync(join(path, "report.json"), bytes);
-      fs.writeFileSync(join(path, "manifest.json"), text);
-      insert.run(report.run, K.fingerprint(text));
-      for (const key of objects.keys()) link.run(report.run, key);
-    }
-  })();
+function retainedBytes() {
+  const contents = fs.readdirSync(disk(), { recursive: true, encoding: "utf8" });
+  return contents.reduce((total, name) => {
+    const info = fs.lstatSync(disk(name));
+    return total + (info.isFile() ? info.size : 0);
+  }, 0);
 }
 
 check(
@@ -81,7 +71,7 @@ check(
       Array.from({ length: 19 }, (...[, i]) => "R" + (i + 2)),
       (id) => seal(id),
     );
-    seedSharedHistory(prior);
+    for (const run of prior) yield* store.publish(run);
     yield* store.publish(yield* seal("R21"));
     yield* store.publish(yield* seal("R22"));
     expect(fs.readdirSync(disk("runs"))).toHaveLength(21);
@@ -90,8 +80,7 @@ check(
     expect(yield* store.read("R2")).toEqual(yield* seal("R2"));
     const latest = yield* seal("R22");
     expect(yield* store.read(null)).toEqual(latest);
-    const expected = [...latest.objects.keys()].map((key) => key.slice(3));
-    expect(new Set(fs.readdirSync(disk("objects")))).toEqual(new Set(expected));
+    expect(fs.readdirSync(disk("objects"))).toHaveLength(1);
     expect((yield* store.readPlaybook()).generatedFromRuns).toEqual(
       Array.from({ length: 20 }, (...[, i]) => "R" + (22 - i)),
     );
@@ -122,11 +111,7 @@ check("the byte limit charges each shared proof once across the retained runs", 
   const last = yield* seal("last");
   yield* store.publish(first);
   yield* store.publish(last);
-  let bytes = 0;
-  for (const run of [first, last]) {
-    bytes += Buffer.byteLength(run.bytes) + Buffer.byteLength(JSON.stringify(run.manifest));
-  }
-  for (const object of last.objects.values()) bytes += Buffer.byteLength(JSON.stringify(object));
+  const bytes = retainedBytes();
   yield* store.gc({ runs: 50, bytes });
   expect(yield* store.read("first")).toEqual(first);
   yield* store.gc({ runs: 50, bytes: bytes - 1 });
@@ -169,7 +154,7 @@ check("memo maintenance evicts old rows and their reverse edges together", funct
   expect(yield* store.cache.load(K.queryId(key))).toBeNull();
   expect(yield* store.cache.dependents(K.queryId(dep.key))).toEqual([id]);
   expect(yield* store.cache.load(id)).toEqual({ ...memo, key: fresh });
-  expect(db.query("SELECT COUNT(*) AS count FROM memos").get()).toEqual({ count: 50000 });
+  expect(db.query("SELECT 1 FROM memos LIMIT 1 OFFSET 20000").get()).toBeNull();
 });
 
 check(
@@ -198,15 +183,9 @@ check("GC charges shared evidence once and collects only unreachable files", fun
   expect(yield* store.read("old")).toBeNull();
   expect(fs.existsSync(disk("runs", "old"))).toBe(false);
   expect((yield* Effect.flip(store.publish(oldest))).message).toMatch(/already/);
-  const expected = [...latest.objects.keys()].map((k) => k.slice(3));
-  expect(new Set(fs.readdirSync(disk("objects")))).toEqual(new Set(expected));
+  expect(fs.readdirSync(disk("objects"))).toHaveLength(1);
 
-  let bytes = 0;
-  for (const id of ["middle", "latest"]) {
-    for (const file of ["report.json", "manifest.json"])
-      bytes += fs.statSync(disk("runs", id, file)).size;
-  }
-  for (const key of latest.objects.keys()) bytes += fs.statSync(disk("objects", key.slice(3))).size;
+  const bytes = retainedBytes();
   yield* store.gc({ runs: 2, bytes });
   expect(yield* store.read("middle")).toEqual(middle);
   yield* store.gc({ runs: 2, bytes: bytes - 1 });
@@ -229,7 +208,7 @@ check("GC defers reclamation while a WAL reader still sees the retired run", fun
   yield* store.gc(keep);
   expect(yield* history.read("pinned")).toBeNull();
   expect(fs.readFileSync(disk("runs", "pinned", "report.json"), "utf8")).toBe(run.bytes);
-  expect(fs.readdirSync(disk("objects"))).toHaveLength(run.objects.size);
+  expect(fs.readdirSync(disk("objects"))).toHaveLength(1);
   reader.run("COMMIT");
   yield* store.gc(keep);
   expect(fs.readdirSync(disk("runs"))).toEqual([]);
@@ -283,15 +262,35 @@ check(
     yield* store.publish(latest);
     const original = yield* store.readPlaybook();
     using db = new Database(disk("index.sqlite"));
-    const changed = db.run(
-      "UPDATE advisories SET json=json_set(json,'$.timing.total_ms',999) WHERE run='a'",
-    );
+    const changed = db.run("UPDATE advisories SET json='broken' WHERE run='a'");
     expect(changed.changes).toBe(1);
     expect(yield* store.readPlaybook()).toEqual(original);
     const key = latest.report.obligations[0]?.evidence[0];
     if (!key) return yield* Effect.fail("Missing proof");
-    const path = disk("objects", key.slice(3));
-    fs.writeFileSync(path, fs.readFileSync(path, "utf8").replace("b.ts", "c.ts"));
+    const index: unknown = JSON.parse(fs.readFileSync(disk("runs", "b", "manifest.json"), "utf8"));
+    if (
+      !index ||
+      typeof index !== "object" ||
+      !("block" in index) ||
+      typeof index.block !== "string"
+    )
+      throw Error("Missing block");
+    const path = disk("objects", index.block.slice(3));
+    fs.writeFileSync(path, "{}");
     expect((yield* store.readPlaybook()).generatedFromRuns).toEqual(["a"]);
   },
 );
+
+check("large command keys require the exact input identity on lookup", function* (store) {
+  const files = Array.from(Array(1000).keys(), (i) => "src/" + i + ".ts");
+  const key = { name: "mechanical.command", version: 1, input: { files } };
+  const id = K.queryId(key);
+  const memo = { key, value: true, hash: K.fingerprint(true), deps: [] };
+  yield* store.cache.replace(id, memo);
+  expect(yield* store.cache.load(id, key)).toEqual(memo);
+  expect(yield* store.cache.load(id, { ...key, input: { files: [] } })).toBeNull();
+  using db = new Database(disk("index.sqlite"));
+  expect(db.query("SELECT length(json)<512 AS small FROM memos WHERE id=?").get(id)).toEqual({
+    small: 1,
+  });
+});

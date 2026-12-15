@@ -3,7 +3,18 @@ import { Effect } from "effect";
 import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { validateImport } from "./json.ts";
-import type { FileFacts, Graph, ImportEdge, PackageNode } from "./index.ts";
+import { nearestConfig } from "./tsconfig.ts";
+import { issue, grouped } from "./issues.ts";
+import { usage } from "./role-assignment.ts";
+import { rustTarget, type RustIndex } from "./rust-modules.ts";
+import type {
+  GraphIssue,
+  RoleAssignment,
+  FileFacts,
+  Graph,
+  ImportEdge,
+  PackageNode,
+} from "./index.ts";
 import { javascript } from "./javascript.ts";
 import { repoPath } from "./packages.ts";
 
@@ -92,91 +103,78 @@ const pythonPackage = Effect.fnUntraced(function* (ctx: Resolver, module: string
   return { to: null, external: !local };
 });
 
-function moduleDir(path: string) {
-  if (/(?:^|\/)(?:main|lib|mod)\.rs$/u.test(path)) return posix.dirname(path);
-  return path.slice(0, -3);
-}
-
-const rustModule = Effect.fnUntraced(function* (ctx: Resolver, dir: string, parts: string[]) {
-  while (parts.length) {
-    const path = posix.join(dir, ...parts);
-    const to = yield* ctx.find([path + ".rs", posix.join(path, "mod.rs")]);
-    if (to) return to;
-    parts.pop();
-  }
-  return null;
-});
-
-const crateRoot = Effect.fnUntraced(function* (ctx: Resolver) {
-  const root = yield* ctx.root();
-  const dir = posix.dirname(ctx.file.path);
-  if (root !== "." || ctx.file.path.startsWith("src/")) return posix.join(root, "src");
-  const src = dir.match(/^(.*\/src)(?:\/|$)/u);
-  return src?.[1] ?? ".";
-});
-
-const rust = Effect.fnUntraced(function* (ctx: Resolver, edge: ImportEdge) {
-  const name = edge.specifier;
-  const parts = name.replace(/^::/u, "").split("::");
-  const first = parts[0] ?? "";
-  const mod = ctx.file.symbols.some(
-    (s) => s.shape === "mod" && s.name === name && s.line === edge.line,
-  );
-  if (mod) return { to: yield* rustModule(ctx, moduleDir(ctx.file.path), parts), external: false };
-  if (["std", "core", "alloc"].includes(first)) return { to: null, external: true };
-  const dir = yield* rustDirectory(ctx, parts, first);
-  const internal = ["crate", "self", "super"].includes(first);
-  const to = yield* rustModule(ctx, dir, parts);
-  if (to || internal) return { to, external: false };
-  return yield* rustPackage(ctx, name, first);
-});
-
-const rustDirectory = Effect.fnUntraced(function* (ctx: Resolver, parts: string[], first: string) {
-  let dir = yield* crateRoot(ctx);
-  if (first === "self" || first === "super") dir = moduleDir(ctx.file.path);
-  if (first === "crate" || first === "self") parts.shift();
-  while (parts[0] === "super") {
-    dir = posix.dirname(dir);
-    parts.shift();
-  }
-  return dir;
-});
-
-const rustPackage = Effect.fnUntraced(function* (ctx: Resolver, name: string, first: string) {
-  const pkg = (yield* ctx.workspace()).find(
-    (p) => p.manifest.endsWith("Cargo.toml") && p.id.replaceAll("-", "_") === first,
-  );
-  if (!pkg) return { to: null, external: true };
-  const target = yield* rustModule(ctx, posix.join(pkg.root, "src"), name.split("::").slice(1));
-  return { to: target ?? (yield* ctx.find(pkg.entries)), external: false };
-});
-
-function resolve(ctx: Resolver, edge: ImportEdge) {
+function resolve(ctx: Resolver, edge: ImportEdge, index: RustIndex) {
   switch (ctx.file.language) {
     case "python":
       return python(ctx, edge.specifier);
     case "rust":
-      return rust(ctx, edge);
+      return Effect.gen(function* () {
+        return rustTarget(index, edge, yield* ctx.workspace());
+      });
     case "typescript":
-      return javascript(ctx, edge.specifier);
+      return javascript(ctx, edge);
   }
+}
+
+const globalScope = Effect.fnUntraced(function* (ctx: Resolver) {
+  if (!ctx.file.globalScript) return;
+  const data = yield* nearestConfig(ctx.view, ctx.read, ctx.file.path, ctx.gaps);
+  if (data?.compilerOptions.moduleDetection !== "force")
+    ctx.gaps.push(
+      "Global script scope in " + ctx.file.path + " may participate without explicit imports",
+    );
+});
+
+function unresolved(edge: ImportEdge, generated: string | null) {
+  if (edge.external || edge.to || edge.issue) return edge;
+  if (generated) {
+    const at = { path: generated, line: 1, column: 1 };
+    return { ...edge, issue: issue(at, "generated_input", "missing generated input " + generated) };
+  }
+  const detail = "Unknown effects of unresolved import " + edge.specifier;
+  return { ...edge, issue: issue(edge, "resolution", detail) };
 }
 
 export const resolveImports = Effect.fnUntraced(function* (
   context: Context,
   file: FileFacts,
-  initial: readonly string[],
+  initial: readonly GraphIssue[],
+  assignment: RoleAssignment,
+  index: RustIndex,
+  role: Graph["role"],
 ) {
-  const ctx = new Resolver(context, file, [...initial]);
+  const ctx = new Resolver(context, file, []);
+  yield* globalScope(ctx);
+  const issues = [...initial];
   const imports: ImportEdge[] = [];
   for (const edge of file.imports) {
-    const { to, external } = yield* resolve(ctx, edge);
-    if (!external && !to)
-      ctx.gaps.push(file.path + ":" + edge.line + " unresolved import " + edge.specifier);
-    const resolved = { ...edge, to, external };
+    const target = yield* resolve(ctx, edge, index);
+    const generated = yield* generatedInput(ctx, edge, target, role);
+    const resolved = unresolved({ ...edge, ...target, usage: usage(edge, assignment) }, generated);
+    if (resolved.issue) issues.push(resolved.issue);
     if (file.language === "typescript")
       yield* validateImport(ctx.view, ctx.read, resolved, ctx.gaps);
     imports.push(resolved);
   }
-  return { value: { ...file, imports }, gaps: [...new Set(ctx.gaps)] };
+  for (const gap of ctx.gaps)
+    issues.push(issue({ path: file.path, line: 1, column: 1 }, "resolution", gap));
+  return { value: imports, ...grouped(issues) };
+});
+
+const generatedInput = Effect.fnUntraced(function* (
+  ctx: Resolver,
+  edge: ImportEdge,
+  target: Pick<ImportEdge, "to" | "external">,
+  role: Graph["role"],
+) {
+  if (
+    target.to ||
+    target.external ||
+    ctx.file.language !== "typescript" ||
+    !edge.specifier.startsWith(".")
+  )
+    return null;
+  const path = posix.join(posix.dirname(edge.path), edge.specifier);
+  if (!repoPath(path) || path === ".") return null;
+  return (yield* ctx.read.get(role, path)).value.role === "generated" ? path : null;
 });

@@ -1,6 +1,6 @@
 import { Effect, Exit as FxExit, Scope, Cause } from "effect";
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exitCode, render } from "../src/cli/index.ts";
@@ -166,11 +166,6 @@ test("only complete embedded proofs survive revalidation of files and requiremen
 test("a shared target executes and decodes once and revalidates its identity and absent files", async () => {
   const items = ["bad", "second", "third"].map((name) => item(native, name));
   const { job, events } = await fixture(items);
-  const links = ["node_modules", "nested/node_modules"].map((path) => ({
-    path,
-    target: join(root, path),
-  }));
-  for (const { target } of links) await mkdir(target, { recursive: true });
   const { run, prepare, prepared } = command();
   const decode = spyOn(job.analyzers, "decode");
   const first = await execute(job);
@@ -183,7 +178,7 @@ test("a shared target executes and decodes once and revalidates its identity and
   expect(run).toHaveBeenCalledTimes(1);
   expect(prepare).toHaveBeenCalledTimes(2);
   expect(prepare.mock.calls[0]?.[1].files.map((f) => f.path)).toEqual(["source"]);
-  expect(prepare.mock.calls[0]?.[1]).toMatchObject({ projectRoot: root, readOnlyLinks: links });
+  expect(prepare.mock.calls[0]?.[1]).toMatchObject({ projectRoot: root });
   const added = await fixture(items, "initial", "new");
   await execute(added.job);
   expect(run).toHaveBeenCalledTimes(2);
@@ -202,7 +197,7 @@ test("missing tools leave the entire target unverified", async () => {
   const { results, end } = await execute(job);
   expect(end).toBe("finished");
   expect(results.map((r) => r.outcome)).toEqual(["unverified", "unverified"]);
-  expect(results[0]).toMatchObject({ reason: expect.stringContaining("Missing tool") });
+  expect(results[0]).toMatchObject({ support: { kind: "missing_tool" } });
 });
 
 const incomplete = [

@@ -55,7 +55,12 @@ function changesBetween(before: Tree, after: Tree, hints: ReadonlyMap<string, st
 const encodeChanges = Schema.encodeEffect(Schema.Array(Change));
 const decodeOverlay = Schema.decodeUnknownEffect(SnapshotOverlay);
 
-export function revision(base: Snapshot, head: Snapshot, hints: ReadonlyMap<string, string>) {
+export function revision(
+  base: Snapshot,
+  head: Snapshot,
+  hints: ReadonlyMap<string, string>,
+  baseSha: string | null = null,
+) {
   return Effect.gen(function* () {
     const before = yield* content(base);
     const after = yield* content(head);
@@ -63,7 +68,7 @@ export function revision(base: Snapshot, head: Snapshot, hints: ReadonlyMap<stri
       Effect.mapError(invalid),
     );
     changes.forEach(Object.freeze);
-    return Object.freeze({ base, head, changes: Object.freeze(changes) });
+    return Object.freeze({ base, head, baseSha, changes: Object.freeze(changes) });
   });
 }
 
@@ -89,5 +94,5 @@ export const overlay = Effect.fn("tenet.snapshot.overlay")(function* (
     if (change.kind === "rename") moves.set(change.path, change.from);
   }
   const head = yield* snapshot(original.repo, tree, original.host);
-  return yield* revision(rev.base, head, moves);
+  return yield* revision(rev.base, head, moves, rev.baseSha);
 });

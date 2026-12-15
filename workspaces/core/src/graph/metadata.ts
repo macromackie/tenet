@@ -72,9 +72,15 @@ function nodePackage(data: typeof NodePackage.Type) {
   const members: readonly string[] = Array.isArray(workspace)
     ? workspace
     : ("packages" in workspace && workspace.packages) || [];
-  const entries = [data.exports, data.main, data.module, data.types].flatMap(targets);
+  const entries =
+    data.exports === undefined
+      ? [data.main, data.module, data.types].flatMap(targets)
+      : targets(data.exports);
   return {
     name: data.name,
+    exports: publicExports(data.exports),
+    peerDependencies: Object.keys(data.peerDependencies ?? {}),
+    optionalDependencies: Object.keys(data.optionalDependencies ?? {}),
     members,
     entries,
     dependencies: dependencies(data),
@@ -89,35 +95,31 @@ function nodePackage(data: typeof NodePackage.Type) {
   };
 }
 
-function tomlDependencies(
-  data: typeof DependencyMap.Type,
-  workspace: typeof DependencyMap.Type = {},
-  extra: readonly string[] = [],
-) {
+function tomlDependencies(data: typeof DependencyMap.Type, extra: readonly string[] = []) {
   return {
-    dependencies: [...extra, ...dependencies(data), ...dependencies(workspace)],
-    runtimeDependencies: [
-      ...extra,
-      ...Object.keys(data.dependencies ?? {}),
-      ...Object.keys(workspace.dependencies ?? {}),
-    ],
-    devDependencies: [
-      ...Object.keys(data["dev-dependencies"] ?? {}),
-      ...Object.keys(workspace["dev-dependencies"] ?? {}),
-    ],
+    dependencies: [...extra, ...dependencies(data)],
+    runtimeDependencies: [...extra, ...Object.keys(data.dependencies ?? {})],
+    devDependencies: Object.keys(data["dev-dependencies"] ?? {}),
   };
+}
+
+function cargoTargets(data: typeof CargoPackage.Type, name?: string) {
+  const entries = targets(data.lib?.path ?? (name ? "src/lib.rs" : undefined));
+  for (const bin of data.bin ?? []) entries.push(...targets(bin.path));
+  if (name) entries.push("src/main.rs");
+  return entries;
 }
 
 function cargoPackage(data: typeof CargoPackage.Type) {
   const name = data.package?.name;
-  const entries = targets(data.lib?.path);
-  for (const bin of data.bin ?? []) entries.push(...targets(bin.path));
-  if (name && !entries.length) entries.push("src/lib.rs", "src/main.rs");
+  const entries = cargoTargets(data, name);
   return {
     name,
     members: data.workspace?.members ?? [],
+    virtual: !data.package && !!data.workspace,
+    buildDependencies: Object.keys(data["build-dependencies"] ?? {}),
     entries,
-    ...tomlDependencies(data, data.workspace),
+    ...tomlDependencies(data),
     private: false,
     workspaces: false,
   };
@@ -133,10 +135,17 @@ function pythonPackage({ project, tool }: typeof PythonPackage.Type) {
     name: project?.name ?? poetry?.name,
     members: [],
     entries,
-    ...tomlDependencies(poetry ?? {}, {}, deps),
+    ...tomlDependencies(poetry ?? {}, deps),
     private: false,
     workspaces: false,
   };
+}
+
+function publicExports(value: Target | undefined) {
+  if (value === undefined) return undefined;
+  if (isMapping(value) && Object.keys(value).some((key) => key.startsWith(".")))
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, targets(entry)]));
+  return { ".": targets(value) };
 }
 
 export const Exports = Schema.Struct({ exports: Schema.optionalKey(Target) });
@@ -166,7 +175,11 @@ export function metadata<T>(
   );
 }
 
-export function describe(path: string, source: string) {
+type Manifest = ReturnType<typeof cargoPackage | typeof nodePackage | typeof pythonPackage>;
+export function describe(
+  path: string,
+  source: string,
+): Effect.Effect<Manifest, GraphDecodeError | GraphParseError> {
   if (path.endsWith("pyproject.toml"))
     return Effect.map(metadata(path, source, PythonPackage), pythonPackage);
   if (path.endsWith("Cargo.toml"))

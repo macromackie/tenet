@@ -1,26 +1,10 @@
-import {
-  chmod,
-  lstat,
-  mkdir,
-  mkdtemp,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, posix, relative } from "node:path";
+import { mkdir, realpath, stat, symlink, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, posix } from "node:path";
 import { Effect, Schema } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
-import {
-  invalid,
-  io,
-  materializeError,
-  type SandboxInvalidError,
-  type SandboxMaterializeError,
-} from "./errors.ts";
-import { entries, mountReadOnlyLink } from "./links.ts";
+import { invalid, io, materializeError, type SandboxInvalidError } from "./errors.ts";
+import { inside, temporary } from "./links.ts";
+import { freeze, install } from "./installation.ts";
 import { Command } from "./model.ts";
 import { observe } from "./tracing.ts";
 
@@ -50,11 +34,6 @@ export const validateScope = Effect.fnUntraced(function* (view: Snapshot, raw: C
   }
   return { ...cmd, cwd, files };
 });
-
-export function inside(root: string, target: string) {
-  const path = relative(root, target);
-  return path !== "" && path !== ".." && !path.startsWith("../") && !isAbsolute(path);
-}
 
 const directory = Effect.fnUntraced(function* (path: string) {
   if (!isAbsolute(path)) return yield* invalid("Expected an absolute dependency path");
@@ -96,30 +75,31 @@ export const dependencies = Effect.fnUntraced(function* (
   return { ...cmd, projectRoot, readOnlyLinks };
 });
 
-const populate = Effect.fnUntraced(function* (view: Snapshot, cmd: Command, tree: string) {
+export const populate = Effect.fnUntraced(function* (view: Snapshot, cmd: Command, tree: string) {
   const files = new Set<string>();
   const links = new Map<string, string>();
-  for (const { path, entry } of cmd.files) {
-    const name = join(tree, path);
-    const bytes = yield* view.bytes(entry.hash).pipe(Effect.mapError(materializeError));
-    yield* io(() => mkdir(dirname(name), { recursive: true }));
-    if (entry.mode === "symlink") {
-      const target = yield* Effect.try({
-        try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-        catch: materializeError,
-      });
-      links.set(path, target);
-    } else {
-      const mode = entry.mode === "executable" ? 0o700 : 0o600;
-      yield* io(() => writeFile(name, bytes, { flag: "wx", mode }));
-      files.add(path);
-    }
-  }
-  // Create parents before links can redirect writes to the host.
-  const mounts = cmd.readOnlyLinks ?? [];
-  for (const { path } of mounts) {
-    yield* io(() => mkdir(dirname(join(tree, path)), { recursive: true }));
-  }
+  const parents = new Set(cmd.files.map(({ path }) => dirname(join(tree, path))));
+  const parallel = { concurrency: 16, discard: true } as const;
+  yield* Effect.forEach(parents, (dir) => io(() => mkdir(dir, { recursive: true })), parallel);
+  yield* Effect.forEach(
+    cmd.files,
+    Effect.fnUntraced(function* ({ path, entry }: Command["files"][number]) {
+      const name = join(tree, path);
+      const bytes = yield* view.bytes(entry.hash).pipe(Effect.mapError(materializeError));
+      if (entry.mode === "symlink") {
+        const target = yield* Effect.try({
+          try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+          catch: materializeError,
+        });
+        links.set(path, target);
+      } else {
+        const mode = entry.mode === "executable" ? 0o700 : 0o600;
+        yield* io(() => writeFile(name, bytes, { flag: "wx", mode }));
+        files.add(path);
+      }
+    }),
+    parallel,
+  );
   for (const [path, target] of links) {
     const dest = posix.join(dirname(path), target);
     if (posix.isAbsolute(target) || !files.has(dest)) {
@@ -127,44 +107,23 @@ const populate = Effect.fnUntraced(function* (view: Snapshot, cmd: Command, tree
     }
     yield* io(() => symlink(posix.relative(dirname(path), dest), join(tree, path)));
   }
-  for (const { path, target } of mounts) {
-    yield* mountReadOnlyLink(tree, cmd.projectRoot, path, target);
-  }
 });
-
-// A tool can remove access to its own output directories. Never chmod a linked dependency.
-function restoreAccess(dir: string): Effect.Effect<void, SandboxMaterializeError> {
-  return Effect.gen(function* () {
-    if (!(yield* io(() => lstat(dir))).isDirectory()) return;
-    yield* io(() => chmod(dir, 0o700));
-    for (const entry of yield* entries(dir)) {
-      if (entry.isDirectory()) yield* restoreAccess(join(dir, entry.name));
-    }
-  });
-}
-
-function dispose(dir: string) {
-  const remove = io(() => rm(dir, { force: true, recursive: true, maxRetries: 3 }));
-  return remove.pipe(
-    Effect.catch(() => Effect.andThen(restoreAccess(dir), remove)),
-    Effect.orDie,
-  );
-}
 
 export const materialize = Effect.fn("tenet.sandbox.materialize")(function* (
   view: Snapshot,
   cmd: Command,
 ) {
-  const parent = yield* io(() => realpath(tmpdir()));
-  const root = yield* Effect.acquireRelease(
-    io(() => mkdtemp(join(parent, "tenet-view-"))),
-    dispose,
-  );
+  const root = yield* temporary();
   const scratch = join(root, "scratch");
   const tree = join(root, "repo");
   const cwd = join(tree, cmd.cwd);
   yield* io(() => mkdir(scratch));
   yield* io(() => mkdir(cwd, { recursive: true }));
   yield* populate(view, cmd, tree);
+  if (cmd.projectRoot) {
+    const root = cmd.projectRoot;
+    const images = yield* Effect.forEach(cmd.readOnlyLinks ?? [], (mount) => freeze(root, mount));
+    yield* install(tree, images);
+  }
   return { root, cwd, scratch };
 }, observe("materialize"));

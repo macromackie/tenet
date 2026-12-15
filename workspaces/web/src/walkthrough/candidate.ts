@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Context, Effect, Layer, Schema } from "effect";
 import { attempt, expectThat, failure, WebBuildError } from "../errors.ts";
+import { errorDocument } from "./schemas.ts";
 import { command, examples, type Invocation } from "./examples.ts";
 
 const core = resolve(import.meta.dir, "../../../core");
@@ -63,8 +64,13 @@ const interrupt = Effect.fn("tenet.web.interrupt")(function* (
     (reader) => Effect.sync(() => reader.releaseLock()),
   );
   const read = Effect.tryPromise({ try: () => reader.read(), catch: failure("Read progress") });
-  const first = yield* read;
-  const progress = new TextDecoder().decode(first.value);
+  let progress = "";
+  const decoder = new TextDecoder();
+  while (!/Checking \d+ obligations/.test(progress)) {
+    const part = yield* read;
+    if (part.done) break;
+    progress += decoder.decode(part.value, { stream: true });
+  }
   yield* expectThat(/Checking \d+ obligations/.test(progress), "Expected active verification");
   yield* attempt("Interrupt tenet", () => child.kill("SIGINT"));
   while (!(yield* read).done) continue;
@@ -76,9 +82,11 @@ type Environment = { cwd: string; env: Record<string, string> };
 const execute = Effect.fn("tenet.web.execute")(function* (
   project: Environment,
   call: Invocation,
-  finding?: string,
+  reference?: string,
 ) {
-  const args = call.argv.map((arg) => (arg === "$finding" && finding ? finding : arg));
+  const args = call.argv.map((arg) =>
+    (arg === "$finding" || arg === "$run") && reference ? reference : arg,
+  );
   const child = yield* Effect.acquireRelease(
     attempt("Start tenet (run mise run build first)", () =>
       Bun.spawn([binary, ...args], {
@@ -101,31 +109,49 @@ const execute = Effect.fn("tenet.web.execute")(function* (
   );
 }, Effect.scoped);
 
+const checkStreams = Effect.fnUntraced(function* (
+  call: Invocation,
+  code: number,
+  stdout: string,
+  stderr: string,
+) {
+  const { argv } = call;
+  const format = argv.includes("--json") ? "json" : argv[argv.indexOf("--format") + 1];
+  if (code === 3) {
+    if (format === "json") yield* errorDocument(stdout);
+    else yield* expectThat(stderr.trim().length > 0, command(call) + " omitted the error");
+    return;
+  }
+  if (format === "json" && argv[0] === "check" && !argv.includes("--reshape")) {
+    const progress =
+      /^Preparing repository…\nChecking \d+ obligations…\n(?:Completed target .+\n)*Sealing verification results…\n$/u;
+    yield* expectThat(
+      progress.test(stderr),
+      command(call) + " emitted unexpected progress: " + stderr,
+    );
+  } else if (format === "json" || format === "jsonl")
+    yield* expectThat(stderr === "", command(call) + " wrote to stderr");
+});
+
 function candidate(project: Environment) {
   const { cwd } = project;
   const executed = new Set<string>();
-  const capture = Effect.fn("tenet.web.capture")(function* (call: Invocation, finding?: string) {
+  const capture = Effect.fn("tenet.web.capture")(function* (call: Invocation, reference?: string) {
     const before = yield* tree(cwd, call.effect);
-    const result = yield* execute(project, call, finding);
+    const result = yield* execute(project, call, reference);
     const after = yield* tree(cwd, call.effect);
     yield* expectThat(isDeepStrictEqual(before, after), command(call) + " changed files");
     return result;
   });
-  const run = Effect.fn("tenet.web.run")(function* (call: Invocation, finding?: string) {
-    const { code, stdout, stderr } = yield* capture(call, finding);
+  const run = Effect.fn("tenet.web.run")(function* (call: Invocation, reference?: string) {
+    const { code, stdout, stderr } = yield* capture(call, reference);
     const name = command(call);
     yield* expectThat(
       code === call.expectedExit,
       `${name} exited ${code}, expected ${call.expectedExit}\n${stderr}\n${stdout.slice(0, 500)}`,
     );
-    if (code === 3) yield* expectThat(stderr.trim().length > 0, name + " omitted the error");
-    else {
-      const index = call.argv.indexOf("--format");
-      const format = index < 0 ? undefined : call.argv[index + 1];
-      if (call.argv.includes("--json") || format === "json" || format === "jsonl")
-        yield* expectThat(stderr === "", name + " wrote to stderr");
-      executed.add(name);
-    }
+    yield* checkStreams(call, code, stdout, stderr);
+    if (code !== 3) executed.add(name);
     return { stdout, stderr };
   });
   return {

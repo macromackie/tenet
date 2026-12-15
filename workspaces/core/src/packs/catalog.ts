@@ -40,11 +40,7 @@ export const standards: readonly C.Standard[] = [
         "repository",
         "Declare each marked hazard and isolate it behind one safe entry.",
       ],
-      [
-        "canonical-examples",
-        "contract",
-        "Nominate a safe, valid example with public exports inside the contract scope.",
-      ],
+      ["canonical-examples", "contract", "Validate each nominated canonical example."],
       ["no-orphan-helpers", "repository", "Place helpers and types with their owning module."],
       [
         "policy-authority",

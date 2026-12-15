@@ -40,3 +40,9 @@ Reuse completed evidence only after validating positive and negative dependencie
 Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
 
 Bind the report to its snapshot, policy, inventory, outcomes and evidence references. Compare the sealed bytes before and after rendering, restart and follow-up. Deleting `.tenet/` may remove history. Cold verification must still produce correct outcomes without private state.
+
+## Verify compact evidence by identity. {#compact}
+
+Implements [Policy integrity](../engineering/CONTRACT.md#policy-integrity).
+
+For `tenet.check/2`, bind the exact membership of grouped exclusions and the digests of packed proofs and dependency records. Compare compact and expanded views by identity. Preserve shared causes and nonblocking advisories. Reject corrupt membership or proof blocks before serving evidence.

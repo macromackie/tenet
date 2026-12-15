@@ -17,16 +17,19 @@ import {
   type Walkthrough,
 } from "./examples.ts";
 import { Candidate } from "./candidate.ts";
-import { answer, inventory, report, status } from "./schemas.ts";
+import { answer, inventory, report, status, sync } from "./schemas.ts";
 
 export const adopt = Effect.fn("tenet.web.adopt")(function* () {
   const project = yield* Candidate;
   const preview = (yield* project.run(examples.preview)).stdout.trimEnd();
   yield* expectThat(/dry-run, would update/.test(preview), "Expected dry-run preview");
   yield* expectThat(preview.endsWith("Packs: universal@1"), "Unexpected initial packs");
+  const plan = yield* sync((yield* project.run(examples.previewJson)).stdout);
+  yield* expectThat(!plan.written && plan.before === null, "Preview modified configuration");
   const adopt = (yield* project.run(examples.adopt)).stdout.trimEnd();
   yield* expectThat(/updated/.test(adopt), "Expected adoption update");
   const config = yield* project.read("tenet.toml");
+  yield* expectThat(config === plan.after, "Configuration differs from preview");
   yield* expectThat(/use = \["universal@1"\]/.test(config), "Missing universal pack");
   yield* project.write("package.json", manifest);
   return { preview, adopt };
@@ -53,8 +56,23 @@ const placement = Effect.fn("tenet.web.placement")(function* (mode: "guide" | "h
 export const saved = Effect.fn("tenet.web.saved")(function* (run: string, exit: 0 | 1) {
   const project = yield* Candidate;
   const { stdout } = yield* project.run(invocation(["status", "--run", run, "--json"], exit));
+  const replayed = yield* project.run(examples.replay, run);
+  yield* expectThat(stdout === replayed.stdout, "Read-only replay changed report bytes");
   const sealed = yield* report(stdout);
   yield* expectThat(sealed.run === run, "Unexpected saved run");
+  const replay = invocation([
+    "status",
+    "--run",
+    run,
+    "--no-replay-exit",
+    "--include-excluded",
+    "--json",
+  ]);
+  const expanded = yield* report((yield* project.run(replay)).stdout);
+  yield* expectThat(
+    isDeepStrictEqual(expanded.coverage, sealed.coverage),
+    "Replay changed coverage",
+  );
   const dir = ".tenet/runs/" + run;
   yield* inventory(yield* project.read(dir + "/manifest.json"), sealed);
   const stored = yield* project.read(dir + "/report.json");
@@ -147,6 +165,8 @@ const recheck = Effect.fn("tenet.web.recheck")(function* () {
   yield* complete(yield* saved(match[1], 0));
   yield* expectThat(/0 violated, 0 unverified/.test(match[2]), "Incomplete recheck");
   yield* complete(yield* report((yield* project.run(examples.offline)).stdout));
+  const partial = yield* project.run(examples.head);
+  yield* expectThat(/0 violated, 1 unverified/.test(partial.stdout), "Expected comparison gap");
   return match[2];
 });
 
@@ -157,6 +177,8 @@ export const walkthrough = Effect.fn("tenet.web.walkthrough")(function* (): Effe
 > {
   const project = yield* Candidate;
   const adoption = yield* adopt();
+  yield* status((yield* project.run(examples.strict)).stdout);
+  yield* project.run(examples.strictText);
   const future = yield* placement("hypothetical");
   const failure = yield* violate();
   const existing = yield* placement("guide");

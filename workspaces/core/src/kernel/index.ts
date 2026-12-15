@@ -1,7 +1,7 @@
 import type { Effect } from "effect";
 import type { KernelError } from "./errors.ts";
 import type { Digest, Json } from "./fingerprint.ts";
-import type { Dependency, Memo } from "./validate.ts";
+import type { Dependency, Key, Memo } from "./validate.ts";
 
 export { Digest, Json, fingerprint, hashBytes, isDigest, queryId } from "./fingerprint.ts";
 export { Dependency, Key, Memo, decodeSchema } from "./validate.ts";
@@ -24,7 +24,7 @@ export {
 } from "./observability.ts";
 
 export interface PersistenceAdapter {
-  load(id: Digest): Effect.Effect<unknown, KernelError>;
+  load(id: Digest, requested?: Key): Effect.Effect<unknown, KernelError>;
   replace(id: Digest, memo: Memo): Effect.Effect<void, KernelError>;
   dependents(id: Digest): Effect.Effect<readonly Digest[], KernelError>;
 }
@@ -64,3 +64,4 @@ export interface QueryRuntime {
   ): Effect.Effect<Trace<O>, E | KernelError, R>;
   close(): Effect.Effect<void>;
 }
+export { dependencyId } from "./dependencies.ts";

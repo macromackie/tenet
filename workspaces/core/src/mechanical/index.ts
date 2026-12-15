@@ -20,5 +20,5 @@ export type Execution = {
 };
 
 export { MechanicalCheckError, MechanicalInvalidError, type MechanicalError } from "./errors.ts";
-export { SandboxLive } from "../sandbox/index.ts";
+export { SandboxLive, ToolIssue } from "../sandbox/index.ts";
 export { execute } from "./execute.ts";

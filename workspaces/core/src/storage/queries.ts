@@ -1,27 +1,40 @@
+import { compress, inflate } from "./blocks.ts";
 import type { Database } from "bun:sqlite";
 import { Effect, Exit, Request, RequestResolver, Schedule, Schema } from "effect";
 import * as K from "../kernel/index.ts";
 import { decode, encode, sql, type StorageError } from "./errors.ts";
 
-const Count = Schema.Struct({ count: Schema.Natural });
 const RecordRow = Schema.Struct({ json: Schema.String, checksum: K.Digest });
 const Edges = Schema.Array(Schema.Struct({ memo: K.Digest }));
-const MemoText = Schema.fromJsonString(K.Memo);
+const MemoText = Schema.fromJsonString(
+  Schema.Struct({
+    key: Schema.optionalKey(K.Key),
+    hash: K.Digest,
+    deps: Schema.Array(K.Dependency),
+    value: K.Json,
+  }),
+);
 
-// Older memos could omit failed reads, so their dependency lists cannot establish reuse.
-function checksum(json: string) {
-  return K.fingerprint(["memo-v2", json]);
+// Bind the compressed contents to the lookup identity even when the key is omitted.
+function checksum(id: K.Digest, json: string) {
+  return K.fingerprint(["memo-v5", id, json]);
 }
 
-export const pruneMemos = Effect.fnUntraced(function* (db: Database) {
-  const row = yield* sql(() => db.query("SELECT count(*) AS count FROM memos").get());
-  const { count } = yield* decode(Count, row);
-  const excess = count - 50_000;
-  if (excess <= 0) return;
-  const oldest = "SELECT id FROM memos ORDER BY rowid LIMIT ?";
+export const pruneMemos = Effect.fnUntraced(function* (db: Database, budget: number) {
+  // Include reverse-edge index space in the eviction decision.
+  const cut = `SELECT max(rowid) AS boundary FROM (
+    SELECT rowid, row_number() OVER newest AS ordinal,
+    sum(length(json) + 256 + 384*(SELECT count(*) FROM memo_deps WHERE memo=id)) OVER newest AS bytes
+    FROM memos WINDOW newest AS (ORDER BY rowid DESC)
+  ) WHERE ordinal > 50000 OR bytes > ?`;
+  const row = yield* sql(() => db.query(cut).get(budget));
+  const { boundary } = yield* decode(Schema.Struct({ boundary: Schema.NullOr(Schema.Int) }), row);
+  if (boundary === null) return;
   yield* sql(() => {
-    db.query("DELETE FROM memo_deps WHERE memo IN (" + oldest + ")").run(excess);
-    db.query("DELETE FROM memos WHERE id IN (" + oldest + ")").run(excess);
+    db.query("DELETE FROM memo_deps WHERE memo IN (SELECT id FROM memos WHERE rowid<=?)").run(
+      boundary,
+    );
+    db.query("DELETE FROM memos WHERE rowid<=?").run(boundary);
   });
 });
 
@@ -68,7 +81,7 @@ function writes(db: Database) {
         for (const { request } of entries) {
           const { id, json, deps } = request;
           remove.run(id);
-          insert.run(id, json, checksum(json));
+          insert.run(id, json, checksum(id, json));
           for (const dep of deps) edge.run(id, dep);
         }
       }).immediate();
@@ -78,12 +91,15 @@ function writes(db: Database) {
 }
 
 const load = Effect.fn("tenet.storage.cache.load")(
-  function* (resolver: ReturnType<typeof reads>, id: K.Digest) {
+  function* (resolver: ReturnType<typeof reads>, id: K.Digest, requested?: K.Key) {
     const raw = yield* Effect.request(new Load({ id }), resolver);
     if (!raw) return null;
     const row = yield* decode(RecordRow, raw);
-    if (checksum(row.json) !== row.checksum) return null;
-    return yield* decode(MemoText, row.json);
+    if (checksum(id, row.json) !== row.checksum) return null;
+    const record = yield* decode(MemoText, yield* inflate(row.json));
+    const key = record.key ?? requested;
+    if (!key || K.queryId(key) !== id) return null;
+    return yield* decode(K.Memo, { ...record, key });
   },
   (effect) =>
     effect.pipe(
@@ -97,7 +113,12 @@ const replace = Effect.fn("tenet.storage.cache.replace")(function* (
   id: K.Digest,
   memo: K.Memo,
 ) {
-  const json = yield* encode(MemoText, memo);
+  // The lookup already supplies the entire key, including large input file lists.
+  const { key, ...contents } = memo;
+  const inline = JSON.stringify(key).length <= 4096;
+  if (!inline && K.queryId(key) !== id) return;
+  const json = yield* compress(yield* encode(MemoText, inline ? memo : contents));
+  if (json.length > 512 * 1024) return;
   const deps = memo.deps.map((dep) => K.queryId(dep.key));
   yield* Effect.request(new Replace({ id, json, deps }), resolver);
 }, Effect.mapError(persistence));
@@ -113,11 +134,19 @@ const dependents = Effect.fn("tenet.storage.cache.dependents")(function* (
 }, Effect.mapError(persistence));
 
 export function cache(db: Database): K.PersistenceAdapter {
+  // Keep space for execution results. Large graphs stay in the snapshot runtime.
   const reader = reads(db);
+  let remaining = 1024 * 1024;
+  const transient = (name?: string) =>
+    remaining <= 0 && (name?.startsWith("graph.") || name === "mechanical.embedded");
   const writer = writes(db);
   return {
-    load: (id) => load(reader, id),
-    replace: (id, memo) => replace(writer, id, memo),
+    load: (id, key) => (transient(key?.name) ? Effect.succeed(null) : load(reader, id, key)),
+    replace: (id, memo) => {
+      if (transient(memo.key.name)) return Effect.void;
+      remaining -= 1024 + memo.deps.length * 384;
+      return replace(writer, id, memo);
+    },
     dependents: (id) => dependents(db, id),
   };
 }

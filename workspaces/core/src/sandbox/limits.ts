@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import { execError } from "./errors.ts";
 import type { Limits } from "./model.ts";
 import { type Monitor, runProcess } from "./process.ts";
@@ -28,8 +28,18 @@ const usage = Effect.fnUntraced(function* (pid: number) {
   return { processes, memory };
 });
 
+// A compiler can remove a temporary file between du's directory read and stat.
+// Require a complete sample on retry. Never treat a partial total as a pass.
+export function sampleScratch(read: Effect.Effect<string, ReturnType<typeof execError>>) {
+  return read.pipe(
+    Effect.retry({
+      while: (error) => error.message.includes("No such file or directory"),
+      schedule: Schedule.recurs(2),
+    }),
+  );
+}
 const size = Effect.fnUntraced(function* (root: string) {
-  const stdout = yield* inspect(["/usr/bin/du", "-sk", root]);
+  const stdout = yield* sampleScratch(inspect(["/usr/bin/du", "-sk", root]));
   const bytes = Number.parseInt(stdout, 10) * 1024;
   if (!Number.isFinite(bytes)) return yield* execError("Scratch accounting unavailable");
   return bytes;

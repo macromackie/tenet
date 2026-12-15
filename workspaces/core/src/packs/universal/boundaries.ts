@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { TopologyNode } from "../../contracts/index.ts";
-import type { Span } from "../../graph/index.ts";
+import { diagnostic, type EdgeUsage, type ImportEdge, type Span } from "../../graph/index.ts";
 import type { Inspection } from "../inspection.ts";
 
 export const boundary = "The dependency bypasses the declared module or package boundary.";
@@ -26,9 +26,15 @@ export class Boundaries {
 
   constructor(readonly check: Inspection) {}
 
-  connect(owner: TopologyNode, target: TopologyNode, at: Span | string) {
+  connect(
+    owner: TopologyNode,
+    target: TopologyNode,
+    at: Span | string,
+    usage: EdgeUsage = "runtime",
+  ) {
     if (owner === target) return;
-    this.imports.getOrInsertComputed(owner.name, () => new Map()).set(target.name, at);
+    if (usage === "runtime")
+      this.imports.getOrInsertComputed(owner.name, () => new Map()).set(target.name, at);
     const pair = owner.name + " → " + target.name;
     if (!accepts(owner.allowed, target))
       this.check.fail(at, "Undeclared dependency " + pair, boundary);
@@ -40,10 +46,10 @@ export class Boundaries {
         `Cross-lane dependency ${pair} (${owner.lane} → ${target.lane})`,
         boundary,
       );
-    if (numericLayer(target.layer) > numericLayer(owner.layer))
+    if (numericLayer(target.layer) >= numericLayer(owner.layer))
       this.check.fail(
         at,
-        `Upward layer dependency ${pair} (${owner.layer} → ${target.layer})`,
+        `${owner.layer === target.layer ? "Equal" : "Upward"} layer dependency ${pair} (${owner.layer} → ${target.layer})`,
         boundary,
       );
   }
@@ -72,18 +78,9 @@ export class Boundaries {
   }
 }
 
-function reportGaps(check: Inspection, path: string, gaps: readonly string[]) {
-  for (const gap of gaps) {
-    const location =
-      /:(\d+):(\d+) (?:non-literal (?:import|require)|invalid import specifier|Oxc:)/u.exec(gap);
-    if (location) {
-      check.fail(
-        { path, line: Number(location[1]), column: Number(location[2]) },
-        gap,
-        "The module loader cannot be checked statically.",
-      );
-    } else if (!gap.includes(" unresolved import ")) check.gaps.add(gap);
-  }
+function broken(edge: ImportEdge) {
+  if (edge.to || (edge.external && !edge.specifier.startsWith("file:"))) return false;
+  return !edge.issue || edge.issue.kind === "resolution";
 }
 
 export const imports = Effect.fn("tenet.packs.imports")(function* (
@@ -91,13 +88,17 @@ export const imports = Effect.fn("tenet.packs.imports")(function* (
   path: string,
 ) {
   const { read, graph } = check.ctx;
-  const facts = yield* read.get(graph.facts, path);
-  reportGaps(check, path, facts.gaps);
-  if (!facts.value) check.gaps.add("Unavailable source facts for " + path);
-  const edges = facts.value?.imports ?? [];
-  for (const edge of edges) {
-    if (!edge.to && (!edge.external || edge.specifier.startsWith("file:")))
-      check.fail(edge, "Unresolved internal import " + edge.specifier, boundary);
+  const result = yield* read.get(graph.imports, path);
+  const failed = new Set<string>();
+  for (const edge of result.value) {
+    if (!broken(edge)) continue;
+    if (edge.issue) failed.add(edge.issue.id);
+    check.fail(edge, "Unresolved internal import " + edge.specifier, boundary);
   }
-  return edges;
+  for (const item of result.issues ?? []) {
+    if (failed.has(item.id)) continue;
+    check.issues.set(item.id, item);
+    check.gaps.add(diagnostic(item));
+  }
+  return result.value;
 });

@@ -1,8 +1,9 @@
 import { Effect } from "effect";
 import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
+import { issue } from "./issues.ts";
 import { within } from "./inputs.ts";
-import type { ImportEdge, Span, SymbolRef } from "./index.ts";
+import type { GraphIssue, ImportEdge, Span, SymbolRef } from "./index.ts";
 
 export const sources = Effect.fnUntraced(function* (view: Snapshot, read: Reader, root = ".") {
   const files = yield* read.get(view.glob, "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,rs}");
@@ -15,7 +16,14 @@ export class Source {
   readonly imports: ImportEdge[] = [];
   readonly effects = new Set<string>();
   readonly gaps: string[] = [];
-  private readonly ranges: { start: number; end: number; name: string }[] = [];
+  readonly linkedIssues: GraphIssue[] = [];
+  private readonly ranges: {
+    start: number;
+    end: number;
+    name: string;
+    shape: string;
+    binding: string;
+  }[] = [];
   private readonly counts = new Map<string, number>();
 
   constructor(
@@ -49,7 +57,11 @@ export class Source {
     start: number,
     end: number,
     erased = false,
+    options: Pick<SymbolRef, "module" | "inline" | "role" | "role_reason"> & {
+      binding?: string;
+    } = {},
   ) {
+    const { binding = name, ...fields } = options;
     const at = this.at(start);
     const count = (this.counts.get(name) ?? 0) + 1;
     this.counts.set(name, count);
@@ -57,9 +69,16 @@ export class Source {
       this.path + "#" + name.replaceAll("%", "%25").replaceAll("#", "%23").replaceAll(":", "%3A");
     const id = count === 1 ? base : base + ":" + count;
     const lines = this.at(Math.max(start, end - 1)).line - at.line + 1;
-    if (/^(?:function|method|fn|class)$/u.test(shape)) this.ranges.push({ start, end, name });
+    const owners = this.ranges
+      .filter((r) => r.start <= start && end <= r.end)
+      .map((r) => [r.shape, r.binding]);
+    const semanticKey = JSON.stringify([this.path, owners, shape, binding]);
+    if (/^(?:function|method|fn|class|def|impl|mod)$/u.test(shape))
+      this.ranges.push({ start, end, name, shape, binding });
     const symbol = {
       ...at,
+      semanticKey,
+      ...fields,
       id,
       name,
       shape,
@@ -77,11 +96,26 @@ export class Source {
     kind: ImportEdge["kind"] = "static",
     typeOnly = false,
     erased = false,
+    context: Pick<ImportEdge, "alias" | "declaration" | "module" | "sideEffectOnly"> & {
+      usage?: ImportEdge["usage"];
+    } = {},
   ) {
-    if (!specifier || !specifier.isWellFormed()) return this.gap(start, "invalid import specifier");
+    if (!specifier || !specifier.isWellFormed())
+      return void this.issue(start, "invalid import specifier");
     const at = this.at(start);
     const id = this.path + "@" + at.line + ":" + at.column + ":" + this.imports.length;
-    this.imports.push({ ...at, id, specifier, kind, typeOnly, erased, to: null, external: false });
+    this.imports.push({
+      ...at,
+      id,
+      specifier,
+      kind,
+      typeOnly,
+      erased,
+      to: null,
+      external: false,
+      usage: erased ? "type" : "runtime",
+      ...context,
+    });
     if (!erased) this.effect(specifier);
   }
 
@@ -91,6 +125,12 @@ export class Source {
     for (const [effect, names] of Object.entries(indicators)) {
       if (names.includes(module)) this.effects.add(effect);
     }
+  }
+
+  issue(start: number, detail: string, kind: GraphIssue["kind"] = "resolution") {
+    const cause = issue(this.at(start), kind, detail);
+    this.linkedIssues.push(cause);
+    return cause;
   }
 
   gap(start: number, message: string) {

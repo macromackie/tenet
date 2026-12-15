@@ -36,6 +36,7 @@ const Summary = Schema.Struct({
   timing: E.Timing,
   inventory: Inventory,
   assessments: Schema.Array(Assessment),
+  exclusions: Schema.optionalKey(E.Exclusions),
 });
 export const SummaryText = Schema.fromJsonString(Summary);
 export type VerifiedRun = typeof Summary.Type;
@@ -102,5 +103,6 @@ export const project = Effect.fnUntraced(function* (sealed: E.Sealed) {
     timing: report.timing,
     inventory: { snapshot, baseSnapshot, policy },
     assessments,
+    ...(manifest.exclusions ? { exclusions: manifest.exclusions } : {}),
   };
 });

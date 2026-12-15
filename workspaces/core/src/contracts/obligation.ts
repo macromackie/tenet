@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { RatchetContext } from "./ratchet.ts";
 import { Digest } from "../kernel/index.ts";
 import { Tool } from "./policy.ts";
 import { Argv, Text } from "./validate.ts";
@@ -28,5 +29,7 @@ export const Obligation = Schema.Struct({
   requirement: Digest,
   target: Text,
   binding: Binding,
+  ratchet: Schema.optionalKey(RatchetContext),
+  measurementGap: Schema.optionalKey(Text),
 });
 export type Obligation = typeof Obligation.Type;

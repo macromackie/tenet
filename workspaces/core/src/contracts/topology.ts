@@ -1,12 +1,15 @@
 import { Effect } from "effect";
 import type { Graph, PackageNode } from "../graph/index.ts";
 import type { Reader } from "../kernel/index.ts";
+import { structured } from "./topology-source.ts";
 import { markdown } from "./markdown.ts";
 import { type Contract, Topology, type TopologyNode } from "./policy.ts";
 import { ordered, projectionError } from "./projection.ts";
 import { decode, Relative } from "./validate.ts";
 
-type Document = Pick<Contract, "root" | "governs"> & { clauses: readonly { text: string }[] };
+type Document = Pick<Contract, "root" | "governs" | "topology"> & {
+  clauses: readonly { text: string }[];
+};
 type Package = Pick<PackageNode, "id" | "root">;
 type Table = {
   kind: Topology["kind"];
@@ -145,21 +148,37 @@ const rows = Effect.fnUntraced(function* (table: Table, packages: readonly Packa
   return result;
 });
 
-function packageNames(nodes: readonly TopologyNode[]) {
+const packageNames = Effect.fnUntraced(function* (nodes: readonly TopologyNode[]) {
   const names = new Set(nodes.map((node) => node.name));
   const aliases = new Map<string, string | null>();
   for (const name of names) {
     const short = name.slice(name.lastIndexOf("/") + 1);
     aliases.set(short, aliases.has(short) ? null : name);
   }
-  return nodes.map((node) => {
-    const resolve = (name: string) => (names.has(name) ? name : (aliases.get(name) ?? name));
+  function resolve(label: string) {
+    const name = label.replace(/\s+\([^()]+\)$/u, "");
+    if (names.has(name)) return name;
+    return aliases.get(name) ?? label;
+  }
+  const result: TopologyNode[] = [];
+  for (const node of nodes) {
+    for (const label of [...node.allowed, ...(node.allowedConsumers ?? [])]) {
+      if (/^(?:and|or)\s+|\s+(?:only )?in development\b/iu.test(label))
+        return yield* projectionError(
+          "Unsupported dependency expression in " + node.name + ": " + label,
+        );
+      if (/\s+\([^()]+\)$/u.test(label) && resolve(label) === label)
+        return yield* projectionError(
+          "Expected a unique qualified package in " + node.name + ": " + label,
+        );
+    }
     const allowed = node.allowed.map(resolve);
     if (node.allowedConsumers)
-      return { ...node, allowed, allowedConsumers: node.allowedConsumers.map(resolve) };
-    return { ...node, allowed };
-  });
-}
+      result.push({ ...node, allowed, allowedConsumers: node.allowedConsumers.map(resolve) });
+    else result.push({ ...node, allowed });
+  }
+  return result;
+});
 
 const collect = Effect.fnUntraced(function* (
   declarations: readonly Table[],
@@ -186,7 +205,7 @@ const assemble = Effect.fnUntraced(function* (
 ) {
   const { kind, roots, declared } = yield* collect(declarations, packages);
   const values = [...declared.values()];
-  const nodes = kind === "packages" ? packageNames(values) : values;
+  const nodes = kind === "packages" ? yield* packageNames(values) : values;
   const edges = new Map<string, readonly string[]>();
   for (const { name, allowed } of nodes) {
     if (new Set(allowed).size !== allowed.length)
@@ -225,6 +244,13 @@ export const topology = Effect.fn("tenet.contracts.topology")(function* (
   graph?: Graph,
 ) {
   const declarations = [...tables(contracts)];
+  const sources = contracts.filter((c) => c.topology);
+  if (sources.length) {
+    if (declarations.length)
+      return yield* projectionError("Conflicting Markdown and structured topology declarations");
+    if (!graph) return yield* projectionError("Missing graph for structured topology");
+    return yield* structured(sources, read, graph, (yield* read.get(graph.packages, ".")).value);
+  }
   if (!declarations.length) return null;
   const packages =
     graph && declarations[0]?.kind === "packages"

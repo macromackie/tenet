@@ -1,8 +1,9 @@
 import { Schema } from "effect";
 import { Digest } from "../kernel/index.ts";
 import { Config, PackId } from "./config.ts";
-import { Decision, DecisionRecord } from "./decisions.ts";
+import { CeilingRatchet, Decision, DecisionRecord } from "./decisions.ts";
 import { ExampleSpec, Kind } from "./frontmatter.ts";
+import { Governs } from "./scope.ts";
 import { Argv, ClauseId, ContractId, distinctIds, Relative, Root, Text } from "./validate.ts";
 
 export const Tool = Schema.Literals([
@@ -59,7 +60,9 @@ export const Contract = Schema.Struct({
   root: Root,
   owner: Text,
   kind: Kind,
-  governs: Schema.Array(Relative).check(Schema.isMinLength(1)),
+  governs: Governs,
+  topology: Schema.optionalKey(Relative),
+  topologyDigest: Schema.optionalKey(Digest),
   example: Schema.NullOr(Relative),
   exampleSpec: Schema.optionalKey(Schema.NullOr(ExampleSpec)),
   clauses: Schema.Array(Clause).check(Schema.isMinLength(1), Schema.makeFilter(distinctIds)),
@@ -91,6 +94,8 @@ export const Policy = Schema.Struct({
   topology: Schema.NullOr(Topology),
   digest: Digest,
   config: Schema.NullOr(Config),
+  legacy_config: Schema.optionalKey(Schema.Array(Text)),
+  ceiling_ratchet: Schema.optionalKey(CeilingRatchet),
   decisions: Schema.optionalKey(
     Schema.Array(Schema.Union([DecisionRecord, Decision])).check(Schema.makeFilter(distinctIds)),
   ),

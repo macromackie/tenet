@@ -45,6 +45,7 @@ export function ranked(candidates: Candidate[]) {
     const location = path + ":" + line;
     const counts = [
       count(lines, "line"),
+      count(fn.markupLines, "JSX line"),
       count(branches, "branch", "branches"),
       "depth " + maxDepth,
       count(awaits, "await"),

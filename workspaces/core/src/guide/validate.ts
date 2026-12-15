@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { ReshapeAction } from "../contracts/index.ts";
+import { Health, Migration, ReshapeAction } from "../contracts/index.ts";
 import { Finding } from "../evidence/index.ts";
 import type { OperationRef } from "../graph/index.ts";
 import { GuideValidationError } from "./errors.ts";
@@ -19,31 +19,12 @@ export const LastRun = Schema.Struct({
 });
 export type LastRun = typeof LastRun.Type;
 
-const Legacy = Schema.Struct({
-  count: Schema.Natural,
-  locks: List,
-  packCovered: Schema.Natural,
-  localProduct: Schema.Natural,
-  obsolete: Schema.Natural,
-  contracts: Schema.Array(
-    Schema.Struct({
-      path: Text,
-      scopeRoot: Text,
-      legacyName: Text,
-      disposition: Schema.Literals(["pack-covered", "local-product", "obsolete"]),
-      proposedId: Text,
-      proposedKind: Schema.Literals(["boundary", "package"]),
-      proposedGoverns: Schema.Array(Text),
-      hasLocalAdaptations: Schema.Boolean,
-      hasChecks: Schema.Boolean,
-    }),
-  ),
-});
-
 export const Summary = Schema.Struct({
   packs: List,
   contracts: Schema.Natural,
-  legacy: Schema.optionalKey(Legacy),
+  legacy: Schema.optionalKey(Migration),
+  health: Health,
+  freshness: Schema.Literals(["current", "changed", "unknown"]),
   last_run: Schema.NullOr(LastRun),
   next_action: Text,
 });
@@ -65,7 +46,7 @@ export const Placement = Schema.Struct({
 });
 export type Placement = typeof Placement.Type;
 
-const header = { schema: Schema.Literal("tenet.status/1"), snapshot: Text };
+const header = { schema: Schema.Literal("tenet.status/2"), snapshot: Text };
 export const Status = Schema.Union([
   Schema.Struct({
     ...header,

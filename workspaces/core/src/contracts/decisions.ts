@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { GitOid } from "../snapshot/index.ts";
 import { fingerprint, Digest } from "../kernel/index.ts";
 import { yaml } from "./frontmatter.ts";
 import { ContractDecisionError, invalid } from "./errors.ts";
@@ -50,7 +51,24 @@ export const DecisionRecord = Schema.Struct({
 );
 export type DecisionRecord = typeof DecisionRecord.Type;
 
+export const CeilingRule = Schema.Literals([
+  "universal@1#file-ceiling",
+  "universal@1#function-ceiling",
+]);
+export const CeilingRatchet = Schema.Struct({
+  id: Text,
+  owner: Text,
+  authority: ClauseId,
+  from: Digest,
+  seed: GitOid,
+  rules: Schema.Array(CeilingRule).check(Schema.isMinLength(1), Schema.isUnique()),
+  reason: Text,
+});
+export type CeilingRatchet = typeof CeilingRatchet.Type;
+export const decisionsPath = ".contracts/decisions.yaml";
+
 const Document = Schema.Struct({
+  ceiling_ratchet: Schema.optionalKey(CeilingRatchet),
   decisions: Schema.Array(
     Schema.Struct({ ...approval, successor: Schema.Union([Successors, Revisions]) }),
   ).check(Schema.makeFilter(distinctIds)),
@@ -62,7 +80,7 @@ function mapped(
   return !Array.isArray(value);
 }
 
-export const parseDecisions = Effect.fn("tenet.contracts.parseDecisions")(function* (
+export const parseDecisionDocument = Effect.fn("tenet.contracts.parseDecisionDocument")(function* (
   path: string,
   source: string,
 ) {
@@ -71,7 +89,9 @@ export const parseDecisions = Effect.fn("tenet.contracts.parseDecisions")(functi
     const text = yield* decode(Schema.String, source);
     const data = yield* decode(Document, yield* yaml(text.replaceAll("\r\n", "\n")));
     const root = file.split("/").slice(0, -2).join("/");
-    return yield* Effect.forEach(data.decisions, (row) => {
+    if (data.ceiling_ratchet && file !== decisionsPath)
+      return yield* invalid("Only the root can adopt a ceiling ratchet");
+    const decisions = yield* Effect.forEach(data.decisions, (row) => {
       const { successor } = row;
       if (mapped(successor) && row.to !== undefined) return invalid("Duplicate successor binding");
       const record = { ...row, file, root, replaces: [...row.replaces].sort() };
@@ -83,17 +103,53 @@ export const parseDecisions = Effect.fn("tenet.contracts.parseDecisions")(functi
         });
       return decode(DecisionRecord, { ...record, successor: [...successor].sort() });
     });
+    if (data.ceiling_ratchet && decisions.some((d) => d.id === data.ceiling_ratchet?.id))
+      return yield* invalid("Duplicate ceiling ratchet decision id");
+    return { decisions, ratchet: data.ceiling_ratchet };
   });
   return yield* parse.pipe(
     Effect.mapError(
       (cause) =>
         new ContractDecisionError({
+          path,
           message: `Invalid decisions in ${path}: ${cause.message}`,
           cause,
         }),
     ),
   );
 });
+
+export const parseDecisions = Effect.fn("tenet.contracts.parseDecisions")(function* (
+  path: string,
+  source: string,
+) {
+  return (yield* parseDecisionDocument(path, source)).decisions;
+});
+
+export function ratchetError(message: string) {
+  return new ContractDecisionError({ path: decisionsPath, message });
+}
+
+export function validateAuthority(index: PolicyIndex, record: CeilingRatchet) {
+  const entry = index.entries.get(record.authority);
+  if (
+    !entry ||
+    entry.contract.root ||
+    entry.contract.owner !== record.owner ||
+    entry.effective !== record.from
+  )
+    return ratchetError("Ceiling adoption requires the root owner's effective authority digest");
+  return Effect.void;
+}
+
+export function validateTransition(prior: CeilingRatchet | undefined, next: CeilingRatchet) {
+  if (!prior) return Effect.void;
+  if (prior.owner !== next.owner || prior.authority !== next.authority || prior.id !== next.id)
+    return ratchetError("Cannot replace the controlling ceiling authority");
+  if (prior.seed !== next.seed || next.rules.some((rule) => !prior.rules.includes(rule)))
+    return ratchetError("Cannot advance the ceiling seed or expand an active ratchet");
+  return Effect.void;
+}
 
 type Context = {
   base: PolicyIndex;

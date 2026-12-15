@@ -26,6 +26,7 @@ function score(source: Source, node: FunctionLike, name: string) {
     line,
     endLine,
     lines: endLine - line + 1,
+    markupLines: 0,
     branches: 0,
     maxDepth: 0,
     weightedNesting: 0,
@@ -62,6 +63,7 @@ class Frame {
   readonly handlers: Handler[] = [];
   readonly conditions: Expression[] = [];
   depth = 0;
+  readonly markup = new Set<number>();
   constructor(readonly result: ReturnType<typeof score>) {}
 
   branch() {
@@ -192,23 +194,28 @@ function flow(current: () => Frame | undefined): VisitorObject {
 export function measure(source: Source, program: Program) {
   const frames: Frame[] = [];
   const results: FunctionComplexity[] = [];
-  const wrappers = new Map<number, string>();
   function enter(node: FunctionLike) {
-    const name = wrappers.get(node.start) ?? source.enclosing(node.start);
+    const name = source.enclosing(node.start);
     const frame = new Frame(score(source, node, name));
     frames.push(frame);
     results.push(frame.result);
   }
   function exit() {
-    frames.pop();
+    const frame = frames.pop();
+    if (frame) frame.result.markupLines = frame.markup.size;
+  }
+  function markup(node: { start: number; end: number }) {
+    const frame = frames.at(-1);
+    if (!frame) return;
+    const end = source.at(node.end - 1).line;
+    for (let line = source.at(node.start).line; line <= end; line++) frame.markup.add(line);
   }
   new Visitor({
-    VariableDeclarator(node) {
-      if (node.id.type !== "Identifier" || node.init?.type !== "CallExpression") return;
-      const first = node.init.arguments[0];
-      if (first?.type === "FunctionExpression" || first?.type === "ArrowFunctionExpression")
-        wrappers.set(first.start, first.id?.name ?? node.id.name);
-    },
+    JSXOpeningElement: markup,
+    JSXClosingElement: markup,
+    JSXOpeningFragment: markup,
+    JSXClosingFragment: markup,
+    JSXText: markup,
     FunctionDeclaration: enter,
     "FunctionDeclaration:exit": exit,
     FunctionExpression: enter,

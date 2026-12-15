@@ -1,171 +1,181 @@
-import { existsSync, lstatSync } from "node:fs";
-import { realpath, stat } from "node:fs/promises";
-import { homedir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { basename, delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { Effect } from "effect";
-import { invalid, unavailable } from "./errors.ts";
+import { AmbiguousToolError, invalid, missing, MissingRuntimeError } from "./errors.ts";
+import { inside } from "./links.ts";
+import { ancestors, nodePin, packageInfo, workspaceRoot, type Metadata } from "./metadata.ts";
 import type { Command } from "./model.ts";
-import { inside } from "./materialize.ts";
+import { rustBinaries } from "./rust.ts";
 
 export type Tool = {
   entry: string;
   argv: [string, ...string[]];
+  binaries: Record<string, string>;
   directories: string[];
-  manifests: string[];
+  pin?: string;
+  local?: string;
 };
 
-const executable = Effect.fnUntraced(function* (path: string) {
-  const entry = yield* Effect.tryPromise({ try: () => realpath(path), catch: unavailable });
-  if (path.includes("/shims/") || basename(entry) === "mise") return;
-  const info = yield* Effect.tryPromise({ try: () => stat(entry), catch: unavailable });
-  if (!info.isFile()) return yield* invalid(`Invalid tool: ${entry}`);
-  return entry;
-});
-
-const search = Effect.fnUntraced(function* (name: string) {
-  if (isAbsolute(name)) return existsSync(name) ? yield* executable(name) : undefined;
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    if (!isAbsolute(dir)) continue;
-    const path = yield* Effect.try({ try: () => Bun.which(name, { PATH: dir }), catch: invalid });
-    if (!path) continue;
-    const entry = yield* executable(path);
-    if (entry) return entry;
-  }
-  return undefined;
-});
-
-const local = Effect.fnUntraced(function* (name: string, root: string, cwd: string) {
-  let current = join(root, cwd);
-  while (current === root || inside(root, current)) {
-    const modules = join(current, "node_modules");
-    const path = join(modules, ".bin", name);
-    if (existsSync(path)) {
-      const entry = yield* executable(path);
-      const directory = yield* Effect.tryPromise({ try: () => realpath(modules), catch: invalid });
-      if (!entry || !inside(root, directory) || !inside(root, entry)) {
-        return yield* invalid(`Invalid project tool: ${path}`);
+export function search(name: string) {
+  return Effect.try({
+    try: () => {
+      const paths = isAbsolute(name)
+        ? [name]
+        : (process.env.PATH ?? "")
+            .split(delimiter)
+            .filter(isAbsolute)
+            .map((dir) => join(dir, name));
+      for (const path of paths) {
+        if (path.includes("/shims/") || !existsSync(path)) continue;
+        const entry = realpathSync(path);
+        if (basename(entry) === "mise" || !statSync(entry).isFile()) continue;
+        if (!isAbsolute(name) && !(statSync(entry).mode & 0o111)) continue;
+        return { entry, path };
       }
-      return { entry, directory };
-    }
-    if (current === root) break;
-    current = dirname(current);
-  }
-  return undefined;
-});
-
-const javascript = Effect.fnUntraced(function* (entry: string) {
-  if (/\.[cm]?[jt]s$/u.test(entry)) return true;
-  const prefix = yield* Effect.tryPromise({
-    try: () => Bun.file(entry).slice(0, 256).text(),
-    catch: unavailable,
+      return;
+    },
+    catch: invalid,
   });
-  return /^#![^\n]*[ /](?:node|bun)(?:\s|$)/u.test(prefix);
-});
-
-const runtime = Effect.fnUntraced(function* () {
-  // A compiled Tenet binary is its own process.execPath.
-  if (basename(process.execPath) === "bun") {
-    return yield* Effect.tryPromise({ try: () => realpath(process.execPath), catch: unavailable });
-  }
-  const path = (yield* search("bun")) ?? (yield* search("node"));
-  if (!path) return yield* unavailable("Missing tool: JavaScript runtime");
-  return path;
-});
-
-function packageDirectory(entry: string, root: string | undefined) {
-  let dir = dirname(entry);
-  while (dirname(dir) !== dir) {
-    if (existsSync(join(dir, "package.json"))) return dir;
-    if (dir === root || basename(dir) === "node_modules") break;
-    dir = dirname(dir);
-  }
-  return undefined;
 }
 
-const manifests = Effect.fnUntraced(function* (cmd: Command, pkg: string | undefined) {
-  const paths = new Set<string>();
-  if (cmd.projectRoot) {
-    paths.add(join(cmd.projectRoot, "package.json"));
-    paths.add(join(cmd.projectRoot, "bun.lock"));
+const declared = Effect.fnUntraced(function* (data: Metadata, name: string) {
+  const dependency = name === "tsc" ? "typescript" : name;
+  const owners: string[] = [];
+  for (const [path, text] of data.manifests) {
+    if (basename(path) !== "package.json") continue;
+    const pkg = yield* packageInfo(text);
+    const groups = [
+      pkg.devDependencies,
+      pkg.dependencies,
+      pkg.optionalDependencies,
+      pkg.peerDependencies,
+    ];
+    if (groups.some((group) => group && Object.hasOwn(group, dependency)))
+      owners.push(dirname(path));
   }
-  if (pkg) paths.add(join(pkg, "package.json"));
-  for (const link of cmd.readOnlyLinks ?? []) paths.add(join(link.target, "package.json"));
-  const files = [];
-  for (const path of paths) {
-    const info = yield* Effect.try({
-      try: () => lstatSync(path, { throwIfNoEntry: false }),
-      catch: invalid,
-    });
-    if (!info) continue;
-    if (!info.isFile()) return yield* invalid(`Invalid package metadata: ${path}`);
-    files.push(path);
-  }
-  return files;
+  return owners;
 });
 
-const locate = Effect.fnUntraced(function* (cmd: Command) {
-  const name = cmd.argv[0];
-  if (name.includes("/") && !isAbsolute(name))
-    return yield* invalid("Expected an absolute tool or name");
-  if (cmd.projectRoot && !isAbsolute(name)) {
-    const project = yield* local(name, cmd.projectRoot, cmd.cwd);
-    if (project) return project;
-  }
-  const entry = yield* search(name);
-  if (!entry) return yield* unavailable(`Missing tool: ${name}`);
-  return { entry, directory: undefined };
-});
-
-function enclosingNodeModules(entry: string, root: string | undefined) {
-  let dir = dirname(entry);
-  let found: string | undefined;
-  while (dirname(dir) !== dir) {
-    if (basename(dir) === "node_modules") found = dir;
-    if (dir === root) break;
-    dir = dirname(dir);
-  }
-  return found;
-}
-
-function toolchainPrefix(entry: string, root: string | undefined) {
-  const bin = dirname(entry);
-  if (basename(bin) !== "bin") return undefined;
-  const prefix = dirname(bin);
-  const blocked = new Set([root, homedir(), "/", "/usr", "/usr/local"]);
-  if (blocked.has(prefix) || !existsSync(join(prefix, "lib"))) return undefined;
-  return prefix;
-}
-
-function addReadDirectories(
-  directories: Set<string>,
-  entry: string,
-  directory: string | undefined,
-  pkg: string | undefined,
-  root: string | undefined,
-  script: boolean,
+const installations = Effect.fnUntraced(function* (
+  data: Metadata,
+  owners: string[],
+  installed: (dir: string) => boolean,
 ) {
-  if (!script) {
-    const prefix = toolchainPrefix(entry, root);
-    if (prefix) directories.add(prefix);
-    return;
+  const matches = new Set<string>();
+  for (const owner of owners) {
+    const workspace = yield* workspaceRoot(data, owner);
+    const candidates = owners.includes(workspace) ? [workspace, owner] : [owner, workspace];
+    const match = yield* Effect.try({ try: () => candidates.find(installed), catch: invalid });
+    if (match) matches.add(match);
   }
-  // Bun installs platform bindings alongside the wrapper in node_modules.
-  if (directory) directories.add(directory);
-  const dir = enclosingNodeModules(entry, root) ?? pkg ?? dirname(entry);
-  if (dir !== root && ![...directories].some((path) => inside(path, entry))) directories.add(dir);
+  return [...matches];
+});
+
+const projectTool = Effect.fnUntraced(function* (
+  root: string,
+  cwd: string,
+  name: string,
+  data: Metadata,
+) {
+  const bin = (dir: string) => join(dir, "node_modules/.bin", name);
+  const installed = (dir: string) =>
+    lstatSync(join(root, bin(dir)), { throwIfNoEntry: false }) !== undefined;
+  const local = yield* Effect.try({
+    try: () => [...ancestors(cwd)].find(installed),
+    catch: invalid,
+  });
+  if (local) return bin(local);
+  if (!["tsc", "oxlint", "oxfmt"].includes(name)) return;
+  const owners = yield* declared(data, name);
+  const matches = yield* installations(data, owners, installed);
+  if (matches.length > 1)
+    return yield* new AmbiguousToolError({
+      message: "Ambiguous tool " + name + ": " + matches.join(", "),
+    });
+  const owner = matches[0];
+  if (owner) return bin(owner);
+  if (owners.length) return yield* missing(name + " in " + owners.join(", "));
+  return;
+});
+
+export const locate = Effect.fnUntraced(function* (cmd: Command, data: Metadata) {
+  const [name, action] = cmd.argv;
+  const root = cmd.projectRoot;
+  if (!isAbsolute(name) && !validName(name))
+    return yield* invalid("Expected an absolute tool or name");
+  const local =
+    root && !isAbsolute(name) ? yield* projectTool(root, cmd.cwd, name, data) : undefined;
+  const path = root && local ? join(root, local) : name;
+  const rust = name === "cargo" || name === "rustfmt";
+  const owner = local ? dirname(dirname(dirname(local))) : cmd.cwd;
+  const pin = yield* nodePinFor(name, data, owner);
+  const tools = rust ? yield* rustBinaries(name, action, data, cmd.cwd, search) : undefined;
+  return { name, path, local, tools, pin };
+});
+
+function validName(name: string) {
+  return !name.includes("/") && name !== "." && name !== "..";
 }
 
-export const resolveTool = Effect.fnUntraced(function* (cmd: Command) {
-  const { entry, directory } = yield* locate(cmd);
-  const pkg = packageDirectory(entry, cmd.projectRoot);
-  const directories = new Set(cmd.readOnlyLinks?.map(({ target }) => target));
-  const script = yield* javascript(entry);
-  const argv: Tool["argv"] = [script ? yield* runtime() : entry];
-  if (script) {
-    if (basename(argv[0]) === "bun") argv.push("--no-install", "--no-env-file");
-    argv.push(entry);
+function nodePinFor(name: string, data: Metadata, owner: string) {
+  if (["tsc", "oxlint", "oxfmt", "node"].includes(name)) return nodePin(data, owner);
+  return Effect.succeed(undefined);
+}
+
+export type Location = Effect.Success<ReturnType<typeof locate>>;
+
+const interpreter = Effect.fnUntraced(function* (entry: string, local: string | undefined) {
+  const start = yield* Effect.tryPromise({
+    try: () => Bun.file(entry).slice(0, 8192).text(),
+    catch: invalid,
+  });
+  if (/^#![^\n]*[ /]bun(?:\s|$)/u.test(start)) return "bun";
+  if (/^#![^\n]*[ /]node(?:\s|$)/u.test(start) || /\.[cm]?[jt]s$/u.test(entry)) return "node";
+  if (local && /^#![^\n]*sh\b/u.test(start) && /\bnode\b/u.test(start)) return "wrapper";
+  return;
+});
+
+function modules(entry: string) {
+  const at = entry.indexOf("/node_modules/");
+  return at < 0 ? [] : [entry.slice(0, at) + "/node_modules"];
+}
+
+const scriptTool = Effect.fnUntraced(function* (entry: string, location: Location) {
+  const { local, pin } = location;
+  const tool: Tool = { entry, argv: [entry], directories: [], binaries: {} };
+  if (local) tool.local = local;
+  const script = yield* interpreter(entry, local);
+  if (!script) return tool;
+  const runtime = script === "bun" ? "bun" : "node";
+  const binary = yield* search(runtime);
+  if (!binary) return yield* new MissingRuntimeError({ message: "Missing runtime: " + runtime });
+  tool.binaries[runtime] = binary.entry;
+  if (pin && runtime === "node") tool.pin = pin;
+  if (script === "node") tool.argv = [binary.entry, entry];
+  if (script === "bun") tool.argv = [binary.entry, "--no-install", "--no-env-file", entry];
+  if (!local) tool.directories = modules(entry);
+  return tool;
+});
+
+export const resolveTool = Effect.fn("tenet.sandbox.resolve")(function* (
+  location: Location,
+  root?: string,
+) {
+  const { name, path, local, tools } = location;
+  if (tools) {
+    const entry = tools.binaries[name];
+    if (!entry) return yield* missing(name);
+    return { entry, argv: [entry], ...tools } satisfies Tool;
   }
-  addReadDirectories(directories, entry, directory, pkg, cmd.projectRoot, script);
-  argv.push(...cmd.argv.slice(1));
-  return { entry, argv, directories: [...directories], manifests: yield* manifests(cmd, pkg) };
+  const binary = yield* search(path);
+  if (!binary || basename(binary.entry) === "rustup") return yield* missing(path);
+  if (
+    local &&
+    root &&
+    (!inside(root, binary.entry) ||
+      !relative(root, binary.entry).split("/").includes("node_modules"))
+  ) {
+    return yield* invalid("Invalid project tool: " + path);
+  }
+  return yield* scriptTool(binary.entry, location);
 });

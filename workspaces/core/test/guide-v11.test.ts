@@ -1,20 +1,20 @@
 import { afterEach, expect, test } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { version } from "../package.json";
 import check from "../schemas/check.schema.json";
 import status from "../schemas/status.schema.json";
-import sync from "../schemas/sync.schema.json";
+import { SyncPlan } from "../src/packs/index.ts";
 import { main, type Exit, type PreviewReport } from "../src/cli/index.ts";
 import { ReshapeAction } from "../src/contracts/index.ts";
-import type { Status } from "../src/guide/index.ts";
+import { Status } from "../src/guide/index.ts";
 
 const ajv = new Ajv2020({ strict: true });
 const validStatus = ajv.compile<Status>(status);
-const validSync = ajv.compile(sync);
+const validSync = Schema.is(SyncPlan);
 const validPreview = ajv.compile<PreviewReport>(check);
 const preview = ["check", "--all", "--reshape"];
 const roots: string[] = [];
@@ -86,19 +86,19 @@ test("migration inventory survives legacy metadata without adopting or awarding 
     "src/index.ts": "export const ok = true;",
   });
   const result: unknown = JSON.parse(await run(["status", "--json"]));
-  expect(validStatus(result), ajv.errorsText(validStatus.errors)).toBe(true);
+  expect(Schema.is(Status)(result)).toBe(true);
   expect(result).toMatchObject({
     repository: {
       contracts: 0,
-      legacy: { count: 2, packCovered: 1, localProduct: 1 },
+      legacy: { count: 2, packCovered: 0, localProduct: 2 },
       next_action: expect.stringContaining("sync --dry-run"),
     },
   });
   for (const args of [["status"], ["sync", "--dry-run"]])
     expect(await run(args)).toMatch(/2 legacy/i);
   const plan: unknown = JSON.parse(await run(["sync", "--dry-run", "--json"]));
-  expect(validSync(plan), ajv.errorsText(validSync.errors)).toBe(true);
-  expect(plan).toMatchObject({ legacy: { count: 2, packCovered: 1, localProduct: 1 } });
+  expect(validSync(plan)).toBe(true);
+  expect(plan).toMatchObject({ legacy: { count: 2, packCovered: 0, localProduct: 2 } });
   const report: unknown = JSON.parse(await run([...preview, "--json"]));
   if (!validPreview(report)) throw Error(ajv.errorsText(validPreview.errors));
   expect(report.coverage.requested).toBe(ReshapeAction.literals.length);
@@ -112,7 +112,9 @@ test("conflicting adoption signals failure on both update and repeat", async () 
   expect(await run(["sync", "--dry-run"])).toContain(".prettierrc");
   expect(await run(["sync"], 1)).toContain(".prettierrc");
   expect(JSON.parse(await run(["sync", "--json"], 1))).toMatchObject({
-    before: expect.any(String),
+    before: null,
+    written: false,
+    changed: true,
     conflicts: [expect.stringContaining(".prettierrc")],
   });
 });
@@ -169,4 +171,23 @@ governs: ["src/**"]
       outcome: "violated",
     }),
   );
+});
+
+test("reshape nominates examples only for production inside the effective scope", async () => {
+  const scope = '["src/**", "!src/private/**"]';
+  const policy =
+    "---\nid: app\nkind: package\nowner: team\ngoverns: " + scope + "\n---\n## Shape {#api}";
+  const contract = ".contracts/app/CONTRACT.md";
+  for (const name of ["private", "public"]) {
+    const run = fixture({
+      [contract]: policy,
+      ["src/" + name + "/app.ts"]: "export const app = 1;",
+    });
+    const report: unknown = JSON.parse(await run([...preview, "--json"]));
+    if (!validPreview(report)) throw Error(ajv.errorsText(validPreview.errors));
+    const nomination = report.roadmap.steps.some(
+      (s) => s.subject === contract && s.kind === "example",
+    );
+    expect(nomination).toBe(name === "public");
+  }
 });

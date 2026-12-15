@@ -1,5 +1,6 @@
 import { Effect, Schema, SchemaGetter } from "effect";
 import { invalid } from "./errors.ts";
+import { Governs } from "./scope.ts";
 import { Argv, ContractId, decode, Predecessors, Relative, Text } from "./validate.ts";
 
 function countKeys(value: Schema.Json): number {
@@ -83,7 +84,8 @@ export const Frontmatter = Schema.Struct({
   id: ContractId,
   owner: Text,
   kind: Kind,
-  governs: Schema.Array(Relative).check(Schema.isMinLength(1)),
+  governs: Governs,
+  topology: Schema.optionalKey(Relative),
   checks: Schema.optionalKey(Schema.Record(Text, Check)),
   replaces: Schema.optionalKey(Schema.Record(Text, Predecessors)),
   example: Schema.optionalKey(Schema.Union([Relative, NamedExample])),

@@ -114,15 +114,15 @@ scenario("sync selects owned languages and projects legacy metadata", function* 
   expect(plan.legacy).toMatchObject({
     count: 3,
     locks: [".tenet.lock"],
-    packCovered: 1,
-    localProduct: 1,
-    obsolete: 1,
+    packCovered: 0,
+    localProduct: 3,
+    obsolete: 0,
   });
   expect(plan.legacy?.contracts.find((c) => c.path === contract)).toEqual({
     path: contract,
     scopeRoot: ".",
     legacyName: "function-size",
-    disposition: "pack-covered",
+    candidate_overlaps: [],
     proposedId: "function-size",
     proposedKind: "package",
     proposedGoverns: ["src/**"],
@@ -217,11 +217,10 @@ scenario("both ceiling checks and reshape exempt nonproduction sources", functio
     ".gitattributes": "src/data.ts linguist-generated",
     "src/a.ts": big,
   };
-  const run = yield* inspect(files);
-  for (const path of exempt) {
-    expect(yield* run("file-ceiling", path)).toMatchObject(clean);
-    expect(yield* run("function-ceiling", path + "#f")).toMatchObject(clean);
-  }
+  const project = yield* open({ "tenet.toml": config, ...files });
+  const { items } = yield* C.compile(project, "all", "mechanical");
+  const sizes = items.filter((i) => i.clause.endsWith("-ceiling"));
+  expect(new Set(sizes.map((i) => i.target))).toEqual(new Set(["src/a.ts"]));
   const preview = yield* inspect(files, "reshape");
   expect((yield* preview("reshape-ceilings")).failures.map((d) => d.path)).toEqual([
     "src/a.ts",

@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { lstatSync, readFileSync } from "node:fs";
+import { unlinkSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { manifest, report, type Project } from "./isolation.ts";
 
@@ -39,6 +39,10 @@ export function adoption({ cwd, run, write }: Project) {
   });
 
   expect(run(1, "sync", "--json").stdout).toBe(plan);
+  expect(manifest(cwd)).toEqual(initial);
+  unlinkSync(join(cwd, ".prettierrc"));
+  initial.delete(".prettierrc");
+  expect(JSON.parse(run(0, "sync", "--json").stdout)).toMatchObject({ written: true });
   const config = readFileSync(join(cwd, "tenet.toml"), "utf8");
   expect(parsed).toMatchObject({ after: config });
   const adopted = manifest(cwd);
@@ -46,7 +50,7 @@ export function adoption({ cwd, run, write }: Project) {
   expect(preserved.delete("tenet.toml")).toBe(true);
   expect(preserved).toEqual(initial);
   const created = directory();
-  run(1, "sync");
+  run(0, "sync");
   expect(manifest(cwd)).toEqual(adopted);
   expect(directory()).toBe(created);
 

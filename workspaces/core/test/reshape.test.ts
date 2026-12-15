@@ -234,8 +234,15 @@ scenario(
     );
     expect(Exit.hasInterrupts(cancellation)).toBe(true);
     expect(yield* Effect.promise(() => readdir(root))).toEqual(["tenet.toml"]);
-    expect(yield* applySync(root, plan)).toBe("updated");
-    const repeat = yield* planSync((yield* open(files, root)).head);
+    expect(yield* applySync(root, plan)).toBe("unchanged");
+    expect(yield* Effect.promise(() => Bun.file(path).text())).toBe(before);
+    const clean = {
+      "x.ts": "",
+      "tsconfig.json": '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}',
+    };
+    const ready = yield* planSync((yield* open(clean, root)).head);
+    expect(yield* applySync(root, ready)).toBe("updated");
+    const repeat = yield* planSync((yield* open(clean, root)).head);
     expect(yield* applySync(root, repeat)).toBe("unchanged");
     yield* Effect.promise(() => writeFile(path, "# concurrent edit"));
     expect((yield* Effect.flip(applySync(root, repeat))).message).toContain("Concurrent");

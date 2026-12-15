@@ -7,7 +7,7 @@ import { decode, invalid, io, sql } from "./errors.ts";
 import { directory, remove, RunId } from "./files.ts";
 import { type ObjectFiles, Digests, objectPath, references } from "./objects.ts";
 import { pruneMemos } from "./queries.ts";
-import { withRecovery } from "./recovery.ts";
+import { invalidateSummary, withRecovery } from "./recovery.ts";
 import { exists } from "./sqlite.ts";
 
 export type Budget = { runs: number; bytes: number };
@@ -55,7 +55,16 @@ const prune = Effect.fnUntraced(function* (
   const raw = yield* sql(() => db.query("SELECT id FROM runs ORDER BY seq DESC").all());
   const rows = yield* decode(Runs, raw);
   const counted = new Set<string>();
-  let bytes = 0;
+  yield* pruneMemos(db, Math.min(4 * 1024 ** 2, Math.floor(keep.bytes / 4)));
+  let bytes = yield* io(() =>
+    [
+      "index.sqlite",
+      "index.sqlite-shm",
+      "index.sqlite-wal",
+      "playbook.md",
+      "latest-summary",
+    ].reduce((n, name) => n + fileBytes(join(base, name)), 0),
+  );
   let retained = 0;
   for (const { id } of rows) {
     if (retained >= keep.runs || !keep.bytes) break;
@@ -69,6 +78,7 @@ const prune = Effect.fnUntraced(function* (
     }
     retained++;
   }
+  if (!retained) yield* invalidateSummary(base);
   yield* sql(() => {
     const retire = db.query("INSERT INTO retired_ids VALUES (?)");
     const drop = db.query("DELETE FROM runs WHERE id = ?");
@@ -77,7 +87,6 @@ const prune = Effect.fnUntraced(function* (
       drop.run(id);
     }
   });
-  yield* pruneMemos(db);
 });
 
 const sweep = Effect.fnUntraced(function* (db: Database, base: string) {

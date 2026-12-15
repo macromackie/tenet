@@ -15,10 +15,10 @@ export const source = Effect.fn("tenet.contracts.source")(function* (
 ) {
   const entry = yield* reader(read).get(snapshot.file, path);
   if (!entry || entry.mode === "symlink")
-    return yield* invalid(`Expected regular policy file ${path}`);
+    return yield* Object.assign(invalid(`Expected regular policy file ${path}`), { path });
   const bytes = yield* snapshot.bytes(entry.hash);
   return yield* Effect.try({
     try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-    catch: (cause) => new ContractParseError({ message: "Invalid UTF-8 in " + path, cause }),
+    catch: (cause) => new ContractParseError({ path, message: "Invalid UTF-8 in " + path, cause }),
   });
 });

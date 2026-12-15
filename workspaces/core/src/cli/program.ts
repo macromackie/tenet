@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Fiber } from "effect";
 import { help, type Exit as ExitCode, type Services, type IO } from "./definitions.ts";
-import { CliUsageError, ioError, ioLayer, write } from "./io.ts";
+import { ioError, ioLayer, write } from "./io.ts";
+import { failure, wantsJson } from "./failure.ts";
 import { parse } from "./parse.ts";
 
 export function main(
@@ -9,6 +10,7 @@ export function main(
   io: IO,
   services: Services = {},
 ): Effect.Effect<ExitCode> {
+  const json = wantsJson(args);
   return Effect.gen(function* () {
     const action = yield* parse(args);
     if (action.cmd === "help" || action.cmd === "version") {
@@ -21,13 +23,8 @@ export function main(
     });
     return yield* dispatch(action, version, services).pipe(Effect.provide(ioLayer(io)));
   }).pipe(
-    Effect.catch((error) => {
-      const hint = error instanceof CliUsageError ? " Run tenet --help for usage." : "";
-      return write(io.err, `tenet: ${error.message}${hint}\n`).pipe(
-        Effect.ignore,
-        Effect.as(3 as const),
-      );
-    }),
+    Effect.catch((error) => failure(io, json, error)),
+    Effect.catchDefect((error) => failure(io, json, ioError(error))),
   );
 }
 

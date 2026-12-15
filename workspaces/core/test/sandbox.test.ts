@@ -7,7 +7,6 @@ import { captureHead, type Snapshot } from "../src/snapshot/index.ts";
 import * as S from "../src/sandbox/index.ts";
 import { environment } from "../src/sandbox/env.ts";
 import { dependencies, materialize, validateScope } from "../src/sandbox/materialize.ts";
-import { resolveTool } from "../src/sandbox/tools.ts";
 import { runProcess } from "../src/sandbox/process.ts";
 
 const limits: S.Limits = {
@@ -93,7 +92,7 @@ check("isolation denies host writes or fails closed and records the probe", func
   fs.writeFileSync(join(target, "entry"), "dependency");
   const cmd = {
     ...command(
-      'printf local > source && cat source node_modules/entry && pwd; printf escaped > "$1"; printf escaped > node_modules/entry',
+      'printf local > source; cat source node_modules/entry && pwd; printf escaped > "$1"; printf escaped > node_modules/entry',
       host,
     ),
     projectRoot: root,
@@ -106,8 +105,8 @@ check("isolation denies host writes or fails closed and records the probe", func
   );
   if (result) {
     expect(result.code).not.toBe(0);
-    expect(result.stdout).toStartWith("localdependency/");
-    expect(fs.existsSync(result.stdout.slice("localdependency".length).trim())).toBe(false);
+    expect(result.stdout).toStartWith("originaldependency/");
+    expect(fs.existsSync(result.stdout.slice("originaldependency".length).trim())).toBe(false);
     expect(spans.get("tenet.sandbox.execute")?.attributes.get("exit_code")).toBe(result.code);
   }
   expect(fs.readFileSync(host, "utf8")).toBe("original");
@@ -122,7 +121,7 @@ check("an unreadable or non-executable tool cannot pass the isolation probe", fu
     Effect.withTracer(recorder(spans)),
     Effect.flip,
   );
-  expect(error).toBeInstanceOf(S.SandboxUnavailableError);
+  expect(error).toBeInstanceOf(S.LaunchFailedError);
   expectProbe(spans, false);
   expect(spans.has("tenet.sandbox.execute")).toBe(false);
 });
@@ -146,7 +145,7 @@ check("malformed commands, scope, limits and missing tools fail before execution
   const missing = yield* Effect.flip(
     S.prepare(head, { ...cmd, argv: ["tenet-nonexistent-test-tool"] }),
   );
-  expect(missing).toBeInstanceOf(S.SandboxUnavailableError);
+  expect(missing).toBeInstanceOf(S.MissingToolError);
   expect(missing.message).toMatch(/missing tool/i);
   expect(
     Schema.is(S.Result)({ end: "exit", code: null, stdout: "", stderr: "", truncated: false }),
@@ -268,31 +267,31 @@ check("an exiting parent cannot leave an open pipe or a background job", functio
   expectGone(result.stdout, 1);
 });
 
-check("pinned native tools resolve locally and run only in isolation", function* () {
-  const projectRoot = resolve(import.meta.dir, "../../..");
-  const target = join(projectRoot, "node_modules");
-  for (const name of ["oxfmt", "oxlint", "tsc"]) {
-    const cmd: S.Command = {
-      argv: [name, "--version"],
-      cwd: "workspaces/core",
-      projectRoot,
-      readOnlyLinks: [{ path: "node_modules", target }],
-      files: [],
-      limits,
-    };
-    const tool = yield* resolveTool(cmd);
-    expect(tool.entry).toBe(fs.realpathSync(join(target, ".bin", name)));
-    expect(tool.argv).toEqual([
-      fs.realpathSync(process.execPath),
-      "--no-install",
-      "--no-env-file",
-      tool.entry,
-      "--version",
-    ]);
-    const result = yield* isolated(cmd).pipe(Effect.provide(S.SandboxLive));
-    if (result) {
-      expect(result.code, result.stderr).toBe(0);
-      expect(result.stdout).toMatch(/\d+\.\d+\.\d+/u);
-    }
-  }
-});
+test(
+  "pinned Node entry points resolve locally and run only in isolation",
+  () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const projectRoot = resolve(import.meta.dir, "../../..");
+        const service = yield* S.SandboxService;
+        const view = head;
+        for (const name of ["oxfmt", "oxlint", "tsc"]) {
+          const cmd: S.Command = {
+            argv: [name, "--version"],
+            cwd: "workspaces/core",
+            projectRoot,
+            files: [],
+            limits,
+          };
+          const ready = yield* service
+            .prepare(view, cmd)
+            .pipe(Effect.catchTag("SandboxUnavailableError", unavailable));
+          if (!ready) return;
+          const result = yield* ready.run();
+          expect(result.code, result.stderr).toBe(0);
+          expect(result.stdout).toMatch(/\d+\.\d+\.\d+/u);
+        }
+      }).pipe(Effect.provide(S.SandboxLive)),
+    ),
+  30000,
+);

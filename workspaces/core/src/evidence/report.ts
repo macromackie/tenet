@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { Advisory, CauseGroup } from "./causes.ts";
 import { Mode, Scope } from "../contracts/index.ts";
 import { Digest } from "../kernel/index.ts";
 import { Position, Text, Token } from "./decode.ts";
@@ -16,6 +17,9 @@ export type Coverage = typeof Coverage.Type;
 
 const Amount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 export const Timing = Schema.Struct({
+  prepare_ms: Schema.optionalKey(Amount),
+  verify_ms: Schema.optionalKey(Amount),
+  seal_ms: Schema.optionalKey(Amount),
   total_ms: Amount,
   first_diagnostic_ms: Schema.optionalKey(Amount),
 });
@@ -66,8 +70,7 @@ export const Row = Schema.Union([
 ]);
 export type Row = typeof Row.Type;
 
-export const CheckReport = Schema.Struct({
-  schema: Schema.Literal("tenet.check/1"),
+const fields = {
   run: Token,
   snapshot: Digest,
   mode: Mode,
@@ -78,8 +81,31 @@ export const CheckReport = Schema.Struct({
   findings: Schema.Array(Finding),
   obligations: Schema.Array(Row),
   complete: Schema.Boolean,
-  timing: Timing,
   cost_usd: Amount,
+};
+export const CheckReportV2 = Schema.Struct({
+  schema: Schema.Literal("tenet.check/2"),
+  ...fields,
+  comparison: Schema.optionalKey(Schema.Literal("head-only")),
+  exclusions: Schema.Array(
+    Schema.Struct({ clause: Text, scope: Text, reason: Text, count: Position }),
+  ),
+  causes: Schema.Array(CauseGroup),
+  advisories: Schema.Array(Advisory),
+  timing: Schema.Struct({
+    ...Timing.fields,
+    prepare_ms: Amount,
+    verify_ms: Amount,
+    seal_ms: Amount,
+  }),
 });
-export type CheckReport = typeof CheckReport.Type;
+const Legacy = Schema.Struct({
+  schema: Schema.Literal("tenet.check/1"),
+  ...fields,
+  timing: Schema.Struct({ total_ms: Amount, first_diagnostic_ms: Schema.optionalKey(Amount) }),
+});
+export const Archived = Schema.Union([CheckReportV2, Legacy]);
+export type Archived = typeof Archived.Type;
+export const CheckReport = Archived;
+export type CheckReport = Archived;
 export const ReportBytes = Schema.fromJsonString(CheckReport);

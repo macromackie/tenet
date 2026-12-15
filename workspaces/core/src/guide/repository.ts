@@ -1,8 +1,8 @@
-import { Effect, Struct } from "effect";
+import { Effect } from "effect";
 import { readError } from "./errors.ts";
-import { inspectLegacy, type View } from "../contracts/index.ts";
+import { health, migrationSummary, inspectLegacy, type View } from "../contracts/index.ts";
 import type { CheckReport, Sealed } from "../evidence/index.ts";
-import type { LastRun, Summary } from "./validate.ts";
+import type { LastRun } from "./validate.ts";
 import { sorted } from "./dependencies.ts";
 
 function summarizeRun({ run, snapshot, complete, coverage }: CheckReport): LastRun {
@@ -11,6 +11,7 @@ function summarizeRun({ run, snapshot, complete, coverage }: CheckReport): LastR
 }
 
 function nextAction(head: View, last: LastRun | null): string {
+  if (head.policy.legacy_config) return "Review the Tenet 0.x migration with tenet sync --dry-run.";
   if (!head.policy.config) return "Preview available standards with tenet sync --dry-run.";
   if (!last) return "Run tenet check --mechanical.";
   if (last.snapshot !== head.snapshot.id) return "The snapshot has changed. Run tenet check.";
@@ -25,30 +26,35 @@ export const migration = Effect.fn("tenet.guide.migration")(function* (head: Vie
     "**/.contracts/**/CONTRACT.md",
   );
   if (paths.length === head.policy.contracts.length) return;
-  const { contracts, locks } = yield* inspectLegacy(head, head.runtime);
-  if (!contracts.length) return;
-  return {
-    count: contracts.length,
-    locks,
-    packCovered: contracts.filter((c) => c.disposition === "pack-covered").length,
-    localProduct: contracts.filter((c) => c.disposition === "local-product").length,
-    obsolete: contracts.filter((c) => c.disposition === "obsolete").length,
-    contracts: contracts.map((contract) => Struct.omit(contract, ["paths", "topology"])),
-  };
+  return migrationSummary(yield* inspectLegacy(head, head.runtime));
 }, Effect.mapError(readError));
 
-export function summarize(head: View, last: Sealed | null, legacy: Summary["legacy"]): Summary {
+export const summarize = Effect.fn("tenet.guide.summarize")(function* (
+  head: View,
+  last: Sealed | null,
+) {
+  const legacy = yield* migration(head);
+  const paths = (yield* head.runtime
+    .run(head.snapshot.glob, "**/*")
+    .pipe(Effect.mapError(readError))).value;
   const lastRun = last ? summarizeRun(last.report) : null;
+  const freshness = !lastRun
+    ? "unknown"
+    : lastRun.snapshot === head.snapshot.id
+      ? "current"
+      : "changed";
   const summary = {
+    freshness,
+    health: health(head.policy, paths),
     packs: sorted(head.policy.config?.pack.use ?? []),
     contracts: head.policy.contracts.length,
     last_run: lastRun,
     next_action: nextAction(head, lastRun),
-  };
+  } as const;
   if (!legacy) return summary;
   return {
     ...summary,
     legacy,
     next_action: "Review the Tenet 0.x migration with tenet sync --dry-run.",
   };
-}
+});

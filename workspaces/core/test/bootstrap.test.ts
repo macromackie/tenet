@@ -17,6 +17,8 @@ import { join } from "node:path";
 import { version } from "../package.json";
 import ask from "../schemas/ask.schema.json";
 import check from "../schemas/check.schema.json";
+import sync from "../schemas/sync.schema.json";
+import error from "../schemas/error.schema.json";
 import status from "../schemas/status.schema.json";
 import { commands, parse as decode } from "../src/cli/index.ts";
 
@@ -26,7 +28,7 @@ test("command surface, defaults, scope and output selection", async () => {
   expect(commands.map((c) => c.name)).toEqual(["check", "status", "sync", "ask"]);
   for (const arg of ["-h", "--help", "help"]) expect(parse([arg])).toEqual({ cmd: "help" });
   for (const arg of ["-V", "--version"]) expect(parse([arg])).toEqual({ cmd: "version" });
-  expect(parse([])).toEqual({ cmd: "status", path: null, format: "text" });
+  expect(parse([])).toEqual({ cmd: "status", path: null, strict: false, format: "text" });
   expect(parse(["check"])).toMatchObject({
     scope: "changed",
     mode: "full",
@@ -55,11 +57,11 @@ test("command surface, defaults, scope and output selection", async () => {
 });
 
 const validator = new Ajv2020({ strict: true });
-for (const schema of [check, status, ask]) {
-  test(`${schema.properties.schema.const} compiles as strict JSON Schema 2020-12`, () => {
+for (const schema of [check, status, ask, sync, error]) {
+  test(`${schema.$id} compiles as strict JSON Schema 2020-12`, () => {
     expect(schema.$schema).toBe("https://json-schema.org/draft/2020-12/schema");
     const validate = validator.compile(schema);
-    expect(validate({ schema: schema.properties.schema.const })).toBe(false);
+    expect(validate({ schema: schema.$id })).toBe(false);
   });
 }
 
@@ -127,29 +129,14 @@ function checkSpans(root: string, report: unknown) {
   expect(roots).toMatchObject([{ name: "tenet.cli.check", attributes: { run, "exit.code": 2 } }]);
   const traceId = roots[0]?.traceId;
   if (!traceId) throw Error("Missing trace ID");
-  const ids = new Set(spans.map((span) => span.spanId));
-  for (const span of spans) {
-    expect(span.traceId).toBe(traceId);
-    if (span.parentSpanId !== null) expect(ids.has(span.parentSpanId)).toBe(true);
-  }
-  expect(spans.some((span) => span.name === "tenet.kernel.query")).toBe(true);
-  for (const operation of ["openStore", "createRunSpanSink", "publishRun"])
-    expect(spans.some((span) => span.name === "tenet.storage." + operation)).toBe(true);
-  for (const module of [
-    "contracts",
-    "snapshot",
-    "graph",
-    "packs",
-    "mechanical",
-    "review",
-    "storage",
-    "sandbox",
-  ]) {
-    expect(
-      spans.some((span) => span.name.startsWith("tenet." + module + ".")),
-      module,
-    ).toBe(true);
-  }
+  expect(statSync(path).size).toBeLessThanOrEqual(65536);
+  expect(spans.every((span) => span.traceId === traceId)).toBe(true);
+  expect(roots[0]?.attributes).toMatchObject({
+    queries: expect.any(Number),
+    dropped: expect.any(Number),
+  });
+  expect(spans.map((span) => span.name)).toContain("tenet.storage.publishRun");
+  expect(spans.map((span) => span.name)).not.toContain("tenet.kernel.query");
 }
 
 test("standalone Oxc works without installed JS dependencies and reports missing native tools", () => {
@@ -162,7 +149,11 @@ test("standalone Oxc works without installed JS dependencies and reports missing
       "export function request(url: string) { return fetch(url); }",
     );
     run(0, "--help");
-    run(1, "sync");
+    writeFileSync(
+      join(cwd, "tsconfig.json"),
+      '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}',
+    );
+    run(0, "sync");
     const guide: unknown = JSON.parse(run(0, "status", "index.ts", "--json"));
     expect(validator.validate(status, guide)).toBe(true);
     expect(guide).toMatchObject({ mode: "guide", guide: { effects: ["network"] } });

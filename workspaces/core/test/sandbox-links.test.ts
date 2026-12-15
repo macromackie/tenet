@@ -12,9 +12,7 @@ import {
 } from "../src/sandbox/index.ts";
 import { captureHead } from "../src/snapshot/index.ts";
 import { dependencies, materialize, validateScope } from "../src/sandbox/materialize.ts";
-import { identity } from "../src/sandbox/identity.ts";
-import { linkTopology, mountReadOnlyLink } from "../src/sandbox/links.ts";
-import { resolveTool } from "../src/sandbox/tools.ts";
+import { freeze, install } from "../src/sandbox/installation.ts";
 
 const limits = {
   ms: 5000,
@@ -46,12 +44,12 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { force: true, recursive: true }));
 
 const key = Effect.fnUntraced(function* () {
-  return yield* identity(yield* resolveTool(cmd), cmd);
+  return (yield* prepare(yield* captureHead(root), cmd)).identity;
 });
 
 const missingLauncher = process.platform === "linux" && !fs.existsSync("/usr/bin/bwrap");
 
-test("workspace redirects bind locked identity and scoped siblings stay on the host", () =>
+test("workspace redirects bind locked identity and scoped siblings use the frozen tree", () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const path = "workspaces/web/node_modules";
@@ -71,24 +69,28 @@ test("workspace redirects bind locked identity and scoped siblings stay on the h
       fs.symlinkSync("ordinary", join(scoped, "internal"));
       fs.symlinkSync("missing", join(scoped, "broken"));
       cmd = { ...cmd, readOnlyLinks: [{ path, target: modules }] };
-      const topology = yield* linkTopology(modules, root);
+      const mount = { path, target: modules };
+      const topology = (yield* freeze(root, mount)).fingerprint;
       const before = missingLauncher ? null : yield* key();
       fs.unlinkSync(core);
       fs.symlinkSync("../../../b", core);
-      expect(yield* linkTopology(modules, root)).not.toBe(topology);
+      const image = yield* freeze(root, mount);
+      expect(image.fingerprint).not.toBe(topology);
       if (before) expect(yield* key()).not.toBe(before);
 
       const tree = join(root, "view");
       for (const dir of ["workspaces/a", "workspaces/b"]) {
         fs.mkdirSync(join(tree, dir), { recursive: true });
       }
-      yield* mountReadOnlyLink(tree, root, path, modules);
+      yield* install(tree, [image]);
       const mounted = join(tree, path);
       expect(fs.realpathSync(join(mounted, "@demo/core"))).toBe(join(tree, "workspaces/b"));
       expect(fs.realpathSync(join(mounted, "top"))).toBe(join(tree, "workspaces/a"));
-      expect(fs.realpathSync(join(mounted, "@demo/internal"))).toBe(join(scoped, "ordinary"));
-      expect(fs.readlinkSync(join(mounted, "@demo/broken"))).toBe(join(scoped, "broken"));
-      expect(fs.readlinkSync(join(mounted, "@other"))).toBe(join(modules, "@other"));
+      expect(fs.realpathSync(join(mounted, "@demo/internal"))).toBe(
+        join(mounted, "@demo/ordinary"),
+      );
+      expect(fs.readlinkSync(join(mounted, "@demo/broken"))).toBe("missing");
+      expect(fs.realpathSync(join(mounted, "@other"))).toBe(join(mounted, "@other"));
     }),
   ));
 
@@ -124,8 +126,10 @@ test("a symlink cannot substitute mise for the requested tool", () =>
       const mise = join(root, "mise");
       const alias = join(root, "checker");
       fs.writeFileSync(mise, "#!/bin/sh\nexit 0", { mode: 0o755 });
-      fs.symlinkSync(mise, alias);
-      const error = yield* Effect.flip(resolveTool({ ...cmd, argv: [alias, "--version"] }));
+      fs.symlinkSync("mise", alias);
+      const error = yield* Effect.flip(
+        prepare(yield* captureHead(root), { ...cmd, argv: [alias, "--version"] }),
+      );
       expect(error.message).toMatch(/missing tool/i);
     }),
   ));

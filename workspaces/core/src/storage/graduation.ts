@@ -49,17 +49,31 @@ function sameSnapshot(inventory: Inventory, latest: Inventory) {
   return inventory.policy === latest.policy && inventory.snapshot === latest.snapshot;
 }
 
+function supersedes(data: VerifiedRun["exclusions"]) {
+  if (!data) return () => false;
+  const index = new Map(data.subjects.map((s, i) => [s, i]));
+  const groups = new Map<string, (readonly number[])[]>();
+  for (const { cell, clause, subjects } of data.groups) {
+    if (cell === "head/head") groups.getOrInsertComputed(clause, () => []).push(subjects);
+  }
+  return ({ clause, subject }: Assessment) =>
+    groups.get(clause)?.some((ids) => ids.includes(index.get(subject) ?? -1));
+}
+
 function groupViolations(runs: readonly VerifiedRun[]) {
   const groups = new Map<string, Group>();
   const requirements = new Map<string, K.Digest | null>();
   const latest = runs[0]?.inventory;
   if (!latest) return groups.values();
   const seen = new Map<string, Assessment>();
+  const skipped: ReturnType<typeof supersedes>[] = [];
   for (const run of runs) {
     const { inventory } = run;
     // A partial run cannot prove that dependencies of omitted subjects stayed current.
     if (!sameSnapshot(inventory, latest)) break;
+    skipped.push(supersedes(run.exclusions));
     for (const assessment of run.assessments) {
+      if (skipped.some((test) => test(assessment))) continue;
       const { clause, requirement, subject } = assessment;
       if (requirements.getOrInsert(clause, requirement) !== requirement) {
         requirements.set(clause, null);

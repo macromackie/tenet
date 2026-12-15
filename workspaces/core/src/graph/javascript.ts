@@ -1,9 +1,9 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
-import { Exports, exportPaths, mapping } from "./metadata.ts";
+import { mapping } from "./metadata.ts";
 import { nearestConfig, type ResolvedTsConfig } from "./tsconfig.ts";
-import { config } from "./packages.ts";
-import type { PackageNode } from "./index.ts";
+import { issue } from "./issues.ts";
+import type { ImportEdge, PackageNode } from "./index.ts";
 import type { Resolver } from "./resolve.ts";
 
 const replacements = new Map([
@@ -42,16 +42,26 @@ const aliases = Effect.fnUntraced(function* (ctx: Resolver, name: string) {
   return { paths: [], matched: false };
 });
 
-const entryPoints = Effect.fnUntraced(function* (ctx: Resolver, pkg: PackageNode, name: string) {
+function entryPoints(pkg: PackageNode, name: string) {
   const subpath = name.slice(pkg.id.length + 1);
-  const data = yield* config(ctx.view, ctx.read, pkg.manifest, ctx.gaps, Exports);
-  const paths = exportPaths(data?.exports, subpath);
-  if (paths) return paths.map((path) => posix.join(pkg.root, path));
+  if (pkg.exports) {
+    const selected = mapping(pkg.exports, subpath ? "./" + subpath : ".") ?? [];
+    return selected.map((path) => posix.join(pkg.root, path));
+  }
   if (subpath) return [posix.join(pkg.root, subpath)];
   return [...pkg.entries, posix.join(pkg.root, "index"), posix.join(pkg.root, "src/index")];
-});
+}
 
-export const javascript = Effect.fnUntraced(function* (ctx: Resolver, name: string) {
+export function publicEntry(pkg: PackageNode, edge: ImportEdge) {
+  if (pkg.ecosystem !== "node" || !edge.to) return true;
+  if (pkg.exports && edge.specifier !== pkg.id && !edge.specifier.startsWith(pkg.id + "/"))
+    return false;
+  const name = pkg.exports ? edge.specifier : pkg.id;
+  return entryPoints(pkg, name).flatMap(candidates).includes(edge.to);
+}
+
+export const javascript = Effect.fnUntraced(function* (ctx: Resolver, edge: ImportEdge) {
+  const name = edge.specifier;
   if (/^(?:node:|bun:)/u.test(name)) return { to: null, external: true };
   if (/^\.{1,2}(?:\/|$)/u.test(name)) {
     const path = posix.join(posix.dirname(ctx.file.path), name);
@@ -65,9 +75,15 @@ export const javascript = Effect.fnUntraced(function* (ctx: Resolver, name: stri
     (pkg) =>
       pkg.manifest.endsWith("package.json") && (name === pkg.id || name.startsWith(pkg.id + "/")),
   );
-  if (matches.length > 1) ctx.gaps.push("ambiguous workspace package " + name);
+  if (matches.length > 1) {
+    return {
+      to: null,
+      external: false,
+      issue: issue(edge, "ownership", "Ambiguous workspace package " + name),
+    };
+  }
   const pkg = matches[0];
   if (!pkg) return { to: null, external: !name.startsWith("/") && !name.startsWith("#") };
-  const paths = yield* entryPoints(ctx, pkg, name);
+  const paths = entryPoints(pkg, name);
   return { to: yield* ctx.find(paths.flatMap(candidates)), external: false };
 });

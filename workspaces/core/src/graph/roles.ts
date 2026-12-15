@@ -1,5 +1,7 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
+import type { RoleAssignment } from "./index.ts";
+import { testOnly } from "./rust-declarations.ts";
 import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { graphError, GraphInvalidError } from "./errors.ts";
@@ -62,7 +64,10 @@ function generatedPath(path: string, patterns: readonly string[]) {
 }
 
 const rules: readonly [RegExp, FileRole][] = [
-  [/(?:^|\/)(?:tests?|__tests__|fixtures|smoke)\/|\.(?:test|spec)\.[^/]+$/u, "test"],
+  [/(?:^|\/)(?:tests?|testing|__tests__|fixtures|smoke)\/|\.(?:test|spec)\.[^/]+$/u, "test"],
+  [/(?:_tests?|\.test)\.rs$/u, "test"],
+  [/(?:^|\/)build\.rs$/u, "tooling"],
+  [/^(?:(?:apps|packages)\/[^/]+\/)?dev\.[cm]?[jt]s$/u, "tooling"],
   [/(?:^|\/)\.storybook\/|\.stor(?:y|ies)\.[^/]+$/u, "story"],
   [/(?:^|\/)(?:\.config|\.github|scripts|mise-tasks|tooling|lint)\//u, "tooling"],
   [
@@ -76,13 +81,36 @@ export function classifyFileRole(
   text = "",
   gitattributes: readonly string[] = [],
 ): FileRole {
-  if (
-    /\.(?:gen|generated)\.[^/]+$/u.test(path) ||
+  return roleAssignment(path, text, gitattributes).role;
+}
+
+function generated(path: string, text: string, patterns: readonly string[]) {
+  return (
+    /\.(?:gen|generated)(?:\.[^/]+)?$/u.test(path) ||
     generatedHeader(text) ||
-    generatedPath(path, gitattributes)
-  )
-    return "generated";
-  return rules.find(([pattern]) => pattern.test(path))?.[1] ?? "production";
+    generatedPath(path, patterns)
+  );
+}
+
+export function roleAssignment(
+  path: string,
+  text = "",
+  gitattributes: readonly string[] = [],
+  explicit?: FileRole,
+): RoleAssignment {
+  if (explicit)
+    return {
+      role: explicit,
+      reason: "Explicit " + explicit + " role in tenet.toml",
+      source: "explicit",
+    };
+  if (generated(path, text, gitattributes))
+    return { role: "generated", reason: "Generated source marker or path", source: "generated" };
+  const role = rules.find(([pattern]) => pattern.test(path))?.[1];
+  if (role) return { role, reason: "Matched " + role + " path", source: "path" };
+  if (path.endsWith(".rs") && testOnly(text))
+    return { role: "test", reason: "Rust test attributes", source: "attribute" };
+  return { role: "production", reason: "Production source", source: "default" };
 }
 
 export function detectLanguageManifests(files: readonly string[]) {

@@ -1,3 +1,5 @@
+import { openBlock, compress, inflate } from "./blocks.ts";
+import { lstatSync } from "node:fs";
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -5,7 +7,7 @@ import { Effect, Schema } from "effect";
 import * as E from "../evidence/index.ts";
 import * as K from "../kernel/index.ts";
 import { project, SummaryText, type VerifiedRun } from "./advisory.ts";
-import { corrupt, decode, encode, sql, type StorageError } from "./errors.ts";
+import { corrupt, decode, encode, io, sql, type StorageError } from "./errors.ts";
 import { checkDirectories, directory, readText, RunId, runId } from "./files.ts";
 import type { Publication } from "./runs.ts";
 import { objectPath, references, objectFile, type ObjectFiles } from "./objects.ts";
@@ -13,7 +15,6 @@ import { exists, readIndex, transaction } from "./sqlite.ts";
 
 const Row = Schema.Struct({ id: RunId, manifest: K.Digest });
 const Cached = Schema.Struct({ json: Schema.String, checksum: Schema.String });
-const JsonText = Schema.fromJsonString(K.Json);
 
 const snapshot = Effect.fnUntraced(function* (
   db: Database,
@@ -44,11 +45,11 @@ type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
 
 const restore = Effect.fnUntraced(function* ({ id, bytes, text, manifest, files }: Snapshot) {
   if (K.fingerprint(text) !== manifest) return yield* corrupt("Manifest checksum mismatch");
-  const meta = yield* decode(Schema.fromJsonString(E.Manifest), text);
-  const sealed = yield* E.restore(bytes, meta, (key) =>
-    decode(JsonText, files.get(key)?.text),
+  const data = yield* openBlock(text, bytes, files);
+  const sealed = yield* E.restore(data.bytes, data.meta, (key) =>
+    Effect.succeed(data.objects.get(key)),
   ).pipe(Effect.mapError((cause) => corrupt(cause.message, cause)));
-  if (sealed.report.run !== id || sealed.objects.size !== files.size)
+  if (sealed.report.run !== id || sealed.objects.size !== data.objects.size)
     return yield* corrupt("Run index mismatch");
   return sealed;
 });
@@ -86,31 +87,53 @@ function windowRows(db: Database) {
   return sql(() => db.query("SELECT id, manifest FROM runs ORDER BY seq DESC LIMIT 20").all());
 }
 
-// The cache binds the serialized projection to the exact bytes verified by restore.
-// Sorted, fixed-width digest pairs also detect removed or substituted index entries.
-function signature({ id, manifest, bytes, text, files }: Snapshot) {
-  const hash = new Bun.CryptoHasher("sha256");
-  hash.update("advisory-v1").update(id).update(manifest);
-  hash.update(Bun.SHA256.hash(bytes)).update(Bun.SHA256.hash(text));
-  for (const [key, file] of files) hash.update(key).update(file.hash);
-  return hash.digest("hex");
-}
+// Immutable files can skip decoding while their publication and file identities match.
+const signature = Effect.fnUntraced(function* (
+  db: Database,
+  base: string,
+  id: string,
+  manifest: K.Digest,
+) {
+  const refs = yield* references(db, id);
+  const dir = join(base, "runs", id);
+  yield* checkDirectories(base);
+  if (!(yield* directory(dir))) return yield* corrupt("Missing run");
+  const paths = [
+    join(dir, "report.json"),
+    join(dir, "manifest.json"),
+    ...refs.map(({ digest }) => objectPath(base, digest)),
+  ];
+  return yield* io(() => {
+    const hash = new Bun.CryptoHasher("sha256").update("advisory-v2").update(id).update(manifest);
+    for (const path of paths) {
+      const stat = lstatSync(path, { bigint: true });
+      hash.update(
+        JSON.stringify([path, String(stat.ino), String(stat.ctimeNs), String(stat.size)]),
+      );
+    }
+    return hash.digest("hex");
+  });
+});
 
 const captureRecent = Effect.fnUntraced(function* (
   db: Database,
   base: string,
-  shared: ObjectFiles,
+  published?: Publication,
 ) {
   const rows = yield* windowRows(db);
   const cached = yield* exists(db, "SELECT 1 FROM sqlite_schema WHERE name = 'advisories'");
+  const shared: ObjectFiles = new Map();
   const capture = Effect.fnUntraced(function* (row: unknown) {
-    const data = yield* snapshot(db, base, row, shared);
+    const { id, manifest } = yield* decode(Row, row);
+    const source = yield* signature(db, base, id, manifest);
     const entry = cached
-      ? yield* sql(() =>
-          db.query("SELECT json, checksum FROM advisories WHERE run = ?").get(data.id),
-        )
+      ? yield* sql(() => db.query("SELECT json, checksum FROM advisories WHERE run = ?").get(id))
       : null;
-    return { data, entry };
+    const run = yield* cachedRun(source, entry);
+    if (run?.run === id) return { source, run };
+    if (published?.sealed.report.run === id && published.digest === manifest)
+      return { source, sealed: published.sealed };
+    return { source, data: yield* snapshot(db, base, row, shared) };
   });
   const data = yield* Effect.forEach(rows, (row) =>
     capture(row).pipe(Effect.catch(() => Effect.succeed(null))),
@@ -127,44 +150,29 @@ const cachedRun = Effect.fnUntraced(
     if (!entry) return null;
     const { json, checksum: expected } = yield* decode(Cached, entry);
     if (checksum(source, json) !== expected) return null;
-    return yield* decode(SummaryText, json);
+    return yield* decode(SummaryText, yield* inflate(json));
   },
   Effect.catch(() => Effect.succeed(null)),
 );
 
 type Update = { run: string; json: string; checksum: string };
 
-const advisory = Effect.fnUntraced(function* (
-  data: Snapshot,
-  entry: unknown,
-  updates: Update[],
-  published?: Publication,
-) {
-  const source = signature(data);
-  const cached = yield* cachedRun(source, entry);
-  if (cached?.run === data.id) return cached;
-  const sealed = published && matches(data, published) ? published.sealed : yield* restore(data);
+type Candidate = NonNullable<Effect.Success<ReturnType<typeof captureRecent>>["data"][number]>;
+const advisory = Effect.fnUntraced(function* (candidate: Candidate, updates: Update[]) {
+  if (candidate.run) return candidate.run;
+  const sealed = candidate.sealed ?? (yield* restore(candidate.data));
   const run = yield* project(sealed);
-  const json = yield* encode(SummaryText, run);
-  updates.push({ run: data.id, json, checksum: checksum(source, json) });
+  const json = yield* compress(yield* encode(SummaryText, run));
+  updates.push({ run: run.run, json, checksum: checksum(candidate.source, json) });
   return run;
 });
-
-function matches(data: Snapshot, { sealed, manifest, digest, files }: Publication) {
-  if (data.id !== sealed.report.run || data.manifest !== digest || data.text !== manifest)
-    return false;
-  if (data.bytes !== sealed.bytes || data.files.size !== files.size) return false;
-  for (const key of files.keys()) if (!data.files.has(key)) return false;
-  return true;
-}
 
 export const recent = Effect.fn("tenet.storage.recent")(function* (
   connection: Database | null,
   base: string,
   published?: Publication,
 ) {
-  const load = (db: Database) =>
-    transaction(db, captureRecent(db, base, new Map(published?.files)), true);
+  const load = (db: Database) => transaction(db, captureRecent(db, base, published), true);
   const captured = yield* connection ? load(connection) : readIndex(base, load);
   const runs: VerifiedRun[] = [];
   const updates: Update[] = [];
@@ -172,7 +180,7 @@ export const recent = Effect.fn("tenet.storage.recent")(function* (
   // A damaged run cannot support advice, but other runs can still qualify.
   for (const candidate of captured.data) {
     if (!candidate) continue;
-    const verified = yield* advisory(candidate.data, candidate.entry, updates, published).pipe(
+    const verified = yield* advisory(candidate, updates).pipe(
       Effect.catch(() => Effect.succeed(null)),
     );
     if (verified) runs.push(verified);

@@ -1,10 +1,8 @@
-import { statSync } from "node:fs";
-import { join, posix } from "node:path";
 import type * as C from "../contracts/index.ts";
 import * as K from "../kernel/index.ts";
 import * as sandbox from "../sandbox/index.ts";
 import { Effect } from "effect";
-import { checkError } from "./errors.ts";
+
 import type { Job } from "./index.ts";
 import { query, type Target } from "./targets.ts";
 
@@ -52,28 +50,6 @@ const entries = Effect.fnUntraced(function* (raw: unknown, snapshot: C.View["sna
   return files;
 });
 
-const dependencies = Effect.fnUntraced(function* (
-  root: string,
-  { argv, cwd, files }: C.Invocation,
-) {
-  if (!["oxlint", "oxfmt", "tsc"].includes(argv[0])) return [];
-  const paths = new Set(["node_modules", posix.join(cwd, "node_modules")]);
-  for (const file of files) {
-    if (posix.basename(file) === "package.json")
-      paths.add(posix.join(posix.dirname(file), "node_modules"));
-  }
-  const links = [];
-  for (const path of paths) {
-    const target = join(root, path);
-    const directory = yield* Effect.try({
-      try: () => statSync(target, { throwIfNoEntry: false })?.isDirectory(),
-      catch: checkError,
-    });
-    if (directory) links.push({ path, target });
-  }
-  return links;
-});
-
 export const prepare = Effect.fnUntraced(function* (job: Job, target: Target) {
   const { view, invocation } = target;
   const {
@@ -91,8 +67,8 @@ export const prepare = Effect.fnUntraced(function* (job: Job, target: Target) {
       output: (raw) => entries(raw, view.snapshot),
     },
   );
-  const readOnlyLinks = yield* dependencies(projectRoot, invocation);
-  const command = { argv, cwd, files: manifest.value, limits, projectRoot, readOnlyLinks };
+  const command = { argv, cwd, files: manifest.value, limits, projectRoot };
   const sandboxService = yield* sandbox.SandboxService;
-  return yield* sandboxService.prepare(executionSnapshot(target), command);
+  const prepared = yield* sandboxService.prepare(executionSnapshot(target), command);
+  return { prepared, inputs: manifest.deps, digest: manifest.root.hash };
 });

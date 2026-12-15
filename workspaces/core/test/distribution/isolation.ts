@@ -160,7 +160,12 @@ export function missingTools(
   tools: string[],
 ) {
   repo.write(file, source);
-  repo.run(file.endsWith(".ts") ? 1 : 0, "sync");
+  if (file.endsWith(".ts"))
+    repo.write(
+      "tsconfig.json",
+      '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}',
+    );
+  repo.run(0, "sync");
   const production = manifest(repo.cwd);
   const result = report(repo.run(2, ...mechanical).stdout);
   expect(result.complete).toBe(false);

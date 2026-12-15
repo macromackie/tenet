@@ -8,12 +8,12 @@ export { pythonCode };
 function imports(s: Source, start: number, line: string) {
   const match = /^(?:from\s+([\w.]+)\s+)?import\s+(.+)$/u.exec(line);
   if (!match?.[2]) {
-    if (/^(?:import|from)\b/u.test(line)) s.gap(start, "unsupported Python import");
+    if (/^(?:import|from)\b/u.test(line)) s.issue(start, "unsupported Python import");
     return;
   }
   const prefix = match[1] ?? "";
   if (prefix && !prefix.endsWith(".")) {
-    if (match[2].includes("*")) s.gap(start, "unsupported Python wildcard import");
+    if (match[2].includes("*")) s.issue(start, "unsupported Python wildcard import");
     s.edge(start, prefix);
     return;
   }
@@ -24,7 +24,7 @@ function importNames(s: Source, start: number, prefix: string, names: string) {
   for (const item of names.replace(/[()]/gu, "").split(",")) {
     const name = item.trim().split(/\s+as\s+/u)[0];
     if (!name) continue;
-    if (!/^[\w.]+$/u.test(name)) s.gap(start, "unsupported Python import " + name);
+    if (!/^[\w.]+$/u.test(name)) s.issue(start, "unsupported Python import " + name);
     else s.edge(start, prefix + name);
   }
 }
@@ -33,7 +33,7 @@ function effects(s: Source, code: string) {
   for (const match of code.matchAll(
     /\b(importlib\s*\.\s*import_module|import_module|__import__|exec|eval)\s*\(/gu,
   )) {
-    s.gap(match.index, "dynamic Python " + match[1]);
+    s.issue(match.index, "dynamic Python " + match[1], "dynamic_import");
     if (match[1]?.includes("import")) s.effects.add("dynamic-import");
   }
   for (const match of code.matchAll(/\b\w+(?=\s*[.(])/gu)) s.effect(match[0]);

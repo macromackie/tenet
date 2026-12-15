@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { Project, View } from "../contracts/index.ts";
-import { placement } from "../contracts/index.ts";
+import { explicitRoles, placement } from "../contracts/index.ts";
 import type { Sealed } from "../evidence/index.ts";
 import {
   classifyFileRole,
@@ -13,7 +13,9 @@ import { currentProject, moduleAt, obligations, ownership, sorted } from "./depe
 import { example, hazardStatus } from "./examples.ts";
 import { footprint } from "./footprint.ts";
 
-const fileRole = Effect.fnUntraced(function* ({ snapshot, runtime }: View, path: string) {
+const fileRole = Effect.fnUntraced(function* ({ snapshot, runtime, policy }: View, path: string) {
+  const [override] = explicitRoles(policy.config?.roles)(path);
+  if (override) return override;
   const patterns = yield* readGeneratedPatterns(snapshot, {
     get: (query, input) => Effect.map(runtime.run(query, input), (trace) => trace.value),
   });

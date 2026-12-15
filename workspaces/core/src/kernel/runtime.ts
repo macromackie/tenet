@@ -217,7 +217,7 @@ class Runtime implements QueryRuntime {
     cache: PersistenceAdapter,
   ): Effect.Effect<Trace<O> | undefined> {
     return Effect.gen({ self: this }, function* () {
-      const memo = yield* loadMemo(cache, task.id, task.query);
+      const memo = yield* loadMemo(cache, task.id, task.key, task.query);
       if (!memo) return;
       const dependencies = new Dependencies();
       for (const dep of memo.deps) {

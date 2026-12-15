@@ -43,3 +43,11 @@ Exercise each case and mixed outcomes in precedence order. Retain completed find
 | 1 | At least one confirmed violation, even with gaps. |
 | 2 | Incomplete requested verification with no confirmed violation. |
 | 0 | The request succeeded with no violations or missing requested evidence. |
+
+## Separate report verdicts from retrieval status. {#replay}
+
+Implements [Compact evidence](../../../../.contracts/evidence/CONTRACT.md#compact).
+
+Use `tenet.check/2`, `tenet.event/2`, `tenet.sync/2` and `tenet.status/2` for current results. Emit a single `tenet.error/1` document for JSON invocation and configuration errors. Keep progress on stderr. Test `--include-excluded` against the compact report and `--trace` against the detailed trace budget.
+
+Return 1 for failed `status --strict` adoption validation or a blocked sync. Successful `status --run` retrieval replays the verdict unless `--no-replay-exit` selects retrieval status. Preserve the saved verdict in either case.

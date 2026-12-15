@@ -6,7 +6,18 @@ export {
   EvidenceInvalidError,
 } from "./errors.ts";
 export { decodeEvidence } from "./decode.ts";
-export { Timing, Defect, Finding, Row, CheckReport, ReportBytes } from "./report.ts";
+export { ExclusionGroup, Exclusions, expand } from "./exclusions.ts";
+export { prepareInventory } from "./seal.ts";
+export {
+  Timing,
+  Coverage,
+  type Archived,
+  Defect,
+  Finding,
+  Row,
+  CheckReport,
+  ReportBytes,
+} from "./report.ts";
 export {
   Observation,
   Proof,
@@ -42,3 +53,4 @@ export {
   SemanticSupport,
 } from "./semantic.ts";
 export { semanticVerifier, SemanticVerifierConfig } from "./semantic-verifier.ts";
+export { RunSummary, summarize, verdict } from "./summary.ts";

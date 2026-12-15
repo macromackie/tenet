@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as C from "../src/contracts/index.ts";
-import { analyzers, standards } from "../src/packs/index.ts";
+import { analyzers, standards, type PacksError } from "../src/packs/index.ts";
 import { makeJsonlTracerLayer } from "../src/kernel/index.ts";
 import { Effect, type Scope } from "effect";
 
@@ -39,7 +39,7 @@ function analysis(view: C.View): C.Analysis {
 const inspect = Effect.fnUntraced(function* (files: Record<string, string>) {
   const project = yield* open({ "tenet.toml": config, ...files });
   const { items } = yield* C.compile(project, "all", "mechanical");
-  return (name: string, subject = ".") => {
+  return (name: string, subject = "."): Effect.Effect<C.Observation, PacksError | string> => {
     const item = items.find(
       (o) => o.cell === "head/head" && o.clause.endsWith("#" + name) && o.subject === subject,
     );
@@ -77,6 +77,16 @@ scenario("workspaces share each root tool configuration and skip empty targets",
   }
 });
 
+const cases = [
+  'import("../snapshot/index.ts")',
+  'import "../snapshot/index.ts"',
+  'export * from "../snapshot/index.ts"',
+  'import type {X} from "../snapshot/index.ts"',
+  'import("./absent.ts")',
+  'require("node:path")',
+  "import(name)",
+  "require(name)",
+];
 scenario(
   "resolved boundaries reject unsupported loaders, cycles and private aliases",
   function* () {
@@ -95,16 +105,6 @@ scenario(
       [src + "/extra/file.ts"]: "",
       [src + "/main.ts"]: 'import "./kernel/index.ts"',
     };
-    const cases = [
-      'import("../snapshot/index.ts")',
-      'import "../snapshot/index.ts"',
-      'export * from "../snapshot/index.ts"',
-      'import type {X} from "../snapshot/index.ts"',
-      'import("./absent.ts")',
-      'require("node:path")',
-      "import(name)",
-      "require(name)",
-    ];
     const rejected = cases.map((code, i) => {
       const path = src + "/kernel/case" + i + ".ts";
       files[path] = code;
@@ -118,7 +118,7 @@ scenario(
     const failed = result.failures.map((d) => d.path);
     expect(failed).not.toContain(src + "/snapshot/legal.ts");
     for (const path of [
-      ...rejected,
+      ...rejected.slice(0, -2),
       src + "/kernel/illegal.ts",
       src + "/snapshot/private.ts",
       src + "/snapshot/alias.ts",
@@ -128,6 +128,10 @@ scenario(
     ])
       expect(failed).toContain(path);
     expect(result.failures.some((d) => d.message.includes("cycle"))).toBe(true);
+    for (const path of rejected.slice(-2)) {
+      expect(failed).not.toContain(path);
+      expect(result.gap).toContain(path);
+    }
   },
 );
 
@@ -148,7 +152,7 @@ scenario("file and symbol ceilings count physical lines and exempt tests", funct
   }
   for (const symbol of ["c.ts#f", "c.ts#m"])
     expect((yield* run("function-ceiling", symbol)).failures).toHaveLength(1);
-  expect((yield* run("file-ceiling", "b.test.ts")).failures).toHaveLength(0);
+  expect(yield* Effect.flip(run("file-ceiling", "b.test.ts"))).toContain("Missing file-ceiling");
 });
 
 scenario("hazards require a marked implementation and one safe caller without leaks", function* () {

@@ -5,8 +5,7 @@ import * as K from "../src/kernel/index.ts";
 import { capture, overlay, type Revision } from "../src/snapshot/index.ts";
 
 const { base } = await Effect.runPromise(capture(import.meta.dir, null));
-type Scenario = Generator<Effect.Effect<unknown, unknown, Scope.Scope>, void, never>;
-function check(name: string, body: () => Scenario) {
+function check(name: string, body: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
   test(name, () => {
     revision = { base, head: base, changes: [] };
     memos.clear();
@@ -48,7 +47,7 @@ function local() {} import(name); require(name);`,
     "dir/index.ts": "export default 1",
     "tsconfig.json": '{"compilerOptions":{"baseUrl":".","paths":{"@app/*":["src/*"]}}}',
   });
-  const { value, gaps } = yield* get(graph.facts, "a.ts");
+  const { value, gaps } = yield* get(graph.linked, "a.ts");
   expect(value?.symbols.map((s) => [s.name, s.exported, s.lines])).toEqual([
     ["lazy", true, 1],
     ["load", false, 1],
@@ -168,7 +167,7 @@ class Worker(Base):
 def _local(): pass  # def fake(): pass
 importlib.import_module(key); __import__('x'); exec(code); eval(code)`,
   });
-  const { value, gaps } = yield* get(graph.facts, "app/user.py");
+  const { value, gaps } = yield* get(graph.linked, "app/user.py");
   expect(value?.symbols.map((s) => [s.name, s.lines, s.exported])).toEqual([
     ["Worker", 3, true],
     ["run", 2, true],
@@ -193,18 +192,20 @@ pub struct Worker;
 impl Run for Worker {
   fn run() { println!("}"); } // }
 }
-include!("generated.rs"); make_mod!(hidden);`,
+mod helper; include!("generated.rs"); make_mod!(hidden);`,
   });
   const path = "crates/app/src/workers.rs";
-  const { value, gaps } = yield* get(graph.facts, path);
+  const { value, gaps } = yield* get(graph.linked, path);
   expect(value?.symbols.map((s) => [s.shape, s.lines, s.exported])).toEqual([
     ["struct", 1, true],
     ["impl", 3, false],
     ["fn", 1, false],
+    ["mod", 1, false],
   ]);
   expect(gaps).toHaveLength(2);
   const api = "crates/app/src/api.rs";
-  expect(value?.imports.map((e) => e.to)).toEqual([api, api, "crates/app/src/workers/helper.rs"]);
+  const helper = "crates/app/src/workers/helper.rs";
+  expect(value?.imports.map((e) => e.to)).toEqual([api, api, helper, helper]);
   const lib = yield* get(graph.imports, "crates/app/src/lib.rs");
   expect(lib.value.map((e) => e.to)).toEqual([api, path, null]);
   expect(lib.gaps).toEqual([]);

@@ -3,7 +3,8 @@ import { Effect } from "effect";
 import type { Program } from "oxc-parser";
 import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
-import { nearestConfig } from "./tsconfig.ts";
+import { parseIssues } from "./issues.ts";
+import { roleAssignment } from "./roles.ts";
 import { Source } from "./source.ts";
 import { measure } from "./complexity.ts";
 import type { Language } from "./index.ts";
@@ -18,18 +19,12 @@ function languageOf(path: string): Language | null {
   return null;
 }
 
-const parseTypescript = Effect.fnUntraced(function* (view: Snapshot, read: Reader, source: Source) {
-  const { program, globalScript } = yield* typescript(source);
-  if (!globalScript) return program;
-  const data = yield* nearestConfig(view, read, source.path, source.gaps);
-  if (data?.compilerOptions.moduleDetection === "force") return program;
-  source.gaps.push(
-    "Global script scope in " + source.path + " may participate without explicit imports",
-  );
-  return program;
-});
-
-export const parseFile = Effect.fnUntraced(function* (view: Snapshot, read: Reader, path: string) {
+export const parseFile = Effect.fnUntraced(function* (
+  view: Snapshot,
+  read: Reader,
+  path: string,
+  metrics = true,
+) {
   const gaps: string[] = [];
   const text = yield* contents(view, read, path, gaps);
   if (text === null) return { value: null, gaps };
@@ -41,18 +36,35 @@ export const parseFile = Effect.fnUntraced(function* (view: Snapshot, read: Read
       gaps: [path + ": structural extraction limit exceeded (2,097,152 code units)"],
     };
   }
-  const source = new Source(path, text);
+  return yield* extract(new Source(path, text), language, metrics);
+});
+
+const extract = Effect.fnUntraced(function* (source: Source, language: Language, metrics: boolean) {
+  const { path, text } = source;
   let program: Program | undefined;
-  if (language === "typescript") program = yield* parseTypescript(view, read, source);
+  let globalScript = false;
+  if (language === "typescript") ({ program, globalScript } = yield* typescript(source));
   else if (language === "python") python(source);
-  else rust(source);
-  const complexity = program ? measure(source, program) : [];
+  const includes = language === "rust" ? rust(source) : [];
+  const complexity = program && metrics ? measure(source, program) : [];
   const { symbols, imports, effects, starts } = source;
   const lines = Math.max(1, starts.length - Number(starts.at(-1) === text.length));
   return {
     source,
     program,
-    value: { path, language, lines, complexity, symbols, imports, effects: [...effects].sort() },
+    value: {
+      path,
+      language,
+      lines,
+      complexity,
+      symbols,
+      imports,
+      effects: [...effects].sort(),
+      globalScript,
+      ...(includes.length ? { includes } : {}),
+      role: roleAssignment(path, text),
+    },
+    issues: [...parseIssues(path, source.gaps), ...source.linkedIssues],
     gaps: source.gaps,
   };
 });

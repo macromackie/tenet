@@ -7,9 +7,10 @@ import { assess, observation, unverified } from "./assess.ts";
 import { declared } from "./declared.ts";
 import { checkError, decode, invalid } from "./errors.ts";
 import type { Job } from "./index.ts";
-import { mount, prepare } from "./manifest.ts";
+import { prepare } from "./manifest.ts";
 import { query, type Member, type Target } from "./targets.ts";
 import { check } from "./tracing.ts";
+import { gap, launchFailure } from "./issues.ts";
 
 type Decoded = { output: K.Digest; rows: readonly C.Observation[] };
 const envelope = K.decodeSchema(
@@ -59,6 +60,7 @@ function proofTrace(
   { item, plan }: Member,
   command: K.Trace<Decoded>,
   value: C.Observation,
+  inputs: readonly K.Dependency[],
 ): K.Trace<C.Observation> {
   const input = {
     id: item.id,
@@ -66,15 +68,15 @@ function proofTrace(
     plan: plan.root,
     command: command.root,
   };
-  const key = { name: "mechanical.observation", version: 1, input };
+  const key = { name: "mechanical.observation", version: 2, input };
   const deps = new Map<K.Digest, K.Dependency>();
   for (const dep of [plan.root, ...plan.deps, command.root, ...command.deps]) {
-    deps.set(K.queryId(dep.key), dep);
+    deps.set(K.dependencyId(dep), dep);
   }
   return {
     value,
     root: { key, hash: K.fingerprint(value) },
-    deps: [...deps.values()],
+    deps: [...deps.values(), ...inputs.filter((dep) => !deps.has(K.dependencyId(dep)))],
     reused: command.reused,
   };
 }
@@ -84,11 +86,11 @@ const run = Effect.fnUntraced(function* (
   target: Target,
   prepared: Prepared,
   items: C.Obligation[],
-  read: K.Reader,
 ) {
-  yield* mount(read, target);
   if (target.onStart) yield* target.onStart;
   const out = yield* decode(Result, yield* prepared.run());
+  const failed = launchFailure(out);
+  if (failed) return yield* failed;
   if (out.truncated) return yield* invalid("Truncated command output");
   const { code, stdout, stderr } = out;
   const output = { code, stdout, stderr };
@@ -103,22 +105,24 @@ const command = Effect.fn("tenet.mechanical.command")(function* (job: Job, targe
   const { view, tool, invocation, members } = target;
   const items = members.map(({ item }) => item);
   yield* Effect.annotateCurrentSpan({ tool, obligations: items.length });
-  const prepared = yield* prepare(job, target);
+  const { prepared, digest, inputs } = yield* prepare(job, target);
   const input = {
     tool,
     identity: yield* decode(Identity, prepared.identity),
     invocation,
-    group: K.fingerprint(items),
+    group: K.fingerprint({ items, digest }),
     limits: job.limits,
   };
+  // Preparation revalidates every file before lookup. The manifest hash binds
+  // their contents to the command, and each proof retains the individual reads.
   const trace = yield* query(view, "command", input, {
     kind: "derived",
-    evaluate: (read) => run(job, target, prepared, items, read),
+    evaluate: () => run(job, target, prepared, items),
     output: (raw) => validate(raw, items, view.snapshot.id),
     reusable: (value) => value.rows.every((row) => row.gap === null),
   });
   yield* Effect.annotateCurrentSpan({ reused: trace.reused, status: "finished" });
-  return trace;
+  return { trace, inputs };
 });
 
 type Publish = (result: E.ObligationAssessment) => Effect.Effect<void>;
@@ -132,10 +136,10 @@ export const executeTarget = Effect.fnUntraced(function* (
   for (const [index, member] of target.members.entries()) {
     const { item } = member;
     const assessment = Effect.sync(() => {
-      if (result._tag === "Failure") return unverified(item.id, result.failure.message);
-      const value = result.success.value.rows[index];
+      if (result._tag === "Failure") return gap(item, target.tool, result.failure);
+      const value = result.success.trace.value.rows[index];
       if (!value) return unverified(item.id, "Missing observation");
-      return assess(item, proofTrace(member, result.success, value));
+      return assess(item, proofTrace(member, result.success.trace, value, result.success.inputs));
     });
     yield* publish(yield* check(item, assessment));
   }

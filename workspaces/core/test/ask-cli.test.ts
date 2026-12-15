@@ -127,7 +127,7 @@ test("clean targets give summaries and cannot fabricate JSON anchors or redirect
     expect((await invoke(["ask", target])).out).toContain(clean.snapshot);
     const json = await invoke(["ask", target, "--format", "json"], 3);
     expect(json.err).toContain("tenet.ask/1");
-    expect(json.out).toBe("");
+    expect(JSON.parse(json.out)).toMatchObject({ schema: "tenet.error/1", exit: 3 });
   }
   const exact = await invoke(["ask", prior.run + "/F1", question, "--format", "json"]);
   expect(answer(exact.out)).toMatchObject({
@@ -148,7 +148,9 @@ test("invalid ask arguments and missing or corrupt history fail without creating
     "R1 --format",
   ]) {
     const { out, err } = await invoke(raw ? ["ask", ...raw.split(" ")] : ["ask"], 3);
-    expect(out).toBe("");
+    if (raw.includes("--json"))
+      expect(JSON.parse(out)).toMatchObject({ schema: "tenet.error/1", exit: 3 });
+    else expect(out).toBe("");
     expect(err).toContain("--help");
   }
   for (const target of ["R404/F1", clause, "R1/F0"]) {
@@ -162,7 +164,7 @@ test("invalid ask arguments and missing or corrupt history fail without creating
   fs.writeFileSync(join(root, ".tenet", "runs", run, "report.json"), "{}");
   const before = tree();
   const failed = await invoke(["ask", run, "--json"], 3);
-  expect(failed.out).toBe("");
+  expect(JSON.parse(failed.out)).toMatchObject({ schema: "tenet.error/1", exit: 3 });
   expect(failed.err).toContain(run);
   expect(tree()).toEqual(before);
 });

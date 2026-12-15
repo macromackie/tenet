@@ -2,7 +2,7 @@ import type { SandboxLive } from "../mechanical/index.ts";
 import type { ReviewProvider } from "../review/index.ts";
 import type { Mode, Open, Scope } from "../contracts/index.ts";
 import type { PreviewReport } from "./render/preview.ts";
-import type { CheckReport, Progress } from "../evidence/index.ts";
+import type { Archived, Progress } from "../evidence/index.ts";
 
 export type Format = "text" | "json" | "jsonl" | "sarif" | "github";
 export type Exit = 0 | 1 | 2 | 3 | 130;
@@ -15,21 +15,24 @@ export type Action =
       base: string | null;
       mode: Mode;
       overlay: Open["overlay"];
+      headOnly: boolean;
+      includeExcluded: boolean;
+      trace: boolean;
       format: Format;
     }
-  | { cmd: "status"; path: string | null; format: Basic }
-  | { cmd: "status"; run: string; format: Format }
+  | { cmd: "status"; path: string | null; format: Basic; strict: boolean }
+  | { cmd: "status"; run: string; format: Format; includeExcluded: boolean; noReplayExit: boolean }
   | { cmd: "sync"; dryRun: boolean; format: Basic }
   | { cmd: "ask"; target: string; question: string | null; format: Basic }
   | { cmd: "help"; command?: CommandSpec }
   | { cmd: "version" };
 
 export type Event = {
-  schema: "tenet.event/1";
+  schema: "tenet.event/2";
   run: string;
 } & (
   | { type: "progress"; data: Progress }
-  | { type: "result"; report: CheckReport & { roadmap?: PreviewReport["roadmap"] } }
+  | { type: "result"; report: Archived & { roadmap?: PreviewReport["roadmap"] } }
 );
 
 export type Services = { sandbox?: typeof SandboxLive; provider?: ReviewProvider };
@@ -92,7 +95,7 @@ const output: readonly Option[] = [
 export const reshapeOption = {
   name: "--reshape",
   requires: ["--all"],
-  excludes: ["--mechanical", "--overlay"],
+  excludes: ["--mechanical", "--overlay", "--base", "--trace", "--include-excluded"],
   description: "Preview dependency-ordered changes without editing files or saving a run.",
 };
 
@@ -103,7 +106,7 @@ export const commands: readonly CommandSpec[] = [
   {
     name: "check",
     usage:
-      "check [paths... | --base <ref> | --all] [--mechanical] [--overlay <json>]\ncheck --all --reshape",
+      "check [paths... | --all] [--base <ref>] [--mechanical] [--head-only] [--include-excluded] [--trace] [--overlay <json>]\ncheck --all --reshape",
     arguments: [
       {
         name: "paths",
@@ -125,16 +128,24 @@ export const commands: readonly CommandSpec[] = [
         value: "json",
         description: "Apply a virtual JSON array of {path, text} edits. Use null text to delete.",
       },
+      {
+        name: "--head-only",
+        requires: ["--all", "--mechanical"],
+        excludes: ["--base"],
+        description: "Assess migration without base policy. Requires --all --mechanical.",
+      },
+      { name: "--include-excluded", description: "Expand excluded obligations." },
+      { name: "--trace", description: "Record detailed local spans up to 8 MiB." },
       reshapeOption,
       ...output,
     ],
     defaults: { scope: "changed", mode: "full", base: "HEAD in Git", overlay: "[]" },
     formats: reports,
-    exclusive: ["paths", "--all", "--base"],
+    exclusive: ["paths", "--all"],
   },
   {
     name: "status",
-    usage: "status [path | --run <id>]",
+    usage: "status [path | --strict | --run <id> [--include-excluded] [--no-replay-exit]]",
     arguments: [
       {
         name: "path",
@@ -144,13 +155,24 @@ export const commands: readonly CommandSpec[] = [
       },
     ],
     options: [
+      {
+        name: "--include-excluded",
+        requires: ["--run"],
+        description: "Expand exclusions in a saved report.",
+      },
+      {
+        name: "--no-replay-exit",
+        requires: ["--run"],
+        description: "Exit successfully after retrieving a saved report.",
+      },
+      { name: "--strict", description: "Validate adoption and contract scopes." },
       { name: "--run", value: "id", description: "Render a saved check with its exit status." },
       ...output,
     ],
     defaults: { scope: "repository" },
     formats: reports,
     restricted: statusFormats,
-    exclusive: ["path", "--run"],
+    exclusive: ["path", "--run", "--strict"],
   },
   {
     name: "sync",

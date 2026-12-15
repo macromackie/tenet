@@ -147,7 +147,7 @@ scenario("Rust and Python wrappers keep their declared operations private", func
   const python = hazard("shell", "unsafe/raw.py", "api.py", "child-process");
   const files = {
     "tenet.toml": config + rust + python,
-    "lib.rs": "use crate::unsafe_::raw::run; pub fn safe() { run(); }",
+    "lib.rs": "mod unsafe_ { pub mod raw; } use crate::unsafe_::raw::run; pub fn safe() { run(); }",
     "unsafe_/raw.rs": "// ⚠ HAZARD\npub fn run(){ unsafe { call(); } }",
     "api.py": "from unsafe.raw import run as _run\ndef safe(): _run()",
     "unsafe/raw.py": "# ⚠ HAZARD\nimport os\ndef run(): os.system(cmd)",

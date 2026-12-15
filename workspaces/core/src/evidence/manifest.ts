@@ -3,6 +3,7 @@ import * as C from "../contracts/index.ts";
 import * as K from "../kernel/index.ts";
 import { encode, Text } from "./decode.ts";
 import { capturePolicy } from "./policy-excerpt.ts";
+import { Exclusions } from "./exclusions.ts";
 import { Row } from "./report.ts";
 
 export const End = Schema.Literals(["finished", "failed", "cancelled"]);
@@ -26,6 +27,7 @@ function validChange(change: C.PolicyChange) {
 }
 
 export const Inventory = C.Inventory.check(
+  Schema.makeFilter((inv) => !inv.omitted || "Unpartitioned exclusions"),
   Schema.makeFilter(({ items }) => items.every(identity) || "Invalid obligation ID"),
   Schema.makeFilter(({ scope }) => typeof scope === "string" || unique(scope) || "Duplicate scope"),
   Schema.makeFilter(
@@ -37,6 +39,7 @@ export const Inventory = C.Inventory.check(
 
 export const Manifest = Schema.Struct({
   inventory: Inventory,
+  exclusions: Schema.optionalKey(Exclusions),
   // Older seals include base-code assessments in the report and omit this field.
   comparisons: Schema.optionalKey(Schema.Array(Row)),
   links: Schema.Record(Text, K.Digest),

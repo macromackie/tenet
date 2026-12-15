@@ -64,6 +64,8 @@ const decode = Effect.fnUntraced(function* (spec: CommandSpec, args: readonly st
       continue;
     }
     const entry = spec.options.find((item) => item.name === arg);
+    if (/^--budget(?:=|$)/u.test(arg)) return yield* usage("--budget was removed.");
+    if (arg === "--private") return yield* usage("--private was removed.");
     if (!entry) return yield* usage(`Unknown option for ${spec.name}: ${arg}`);
     yield* option(options, entry, tokens);
   }
@@ -88,18 +90,42 @@ function basic({ format, spec }: Decoded) {
     : Effect.fail(usage("Choose text or json for repository or path status."));
 }
 
+const validateCheck = Effect.fnUntraced(function* (parsed: Decoded) {
+  const { paths, options } = parsed;
+  if (conflicting(parsed) || (paths.length && options.has("--base")))
+    return yield* usage("Use paths without --all or --base.");
+  const headOnly = options.has("--head-only");
+  if (headOnly && (!options.has("--all") || !options.has("--mechanical") || options.has("--base")))
+    return yield* usage("Use --head-only with --all --mechanical and without --base.");
+  return headOnly;
+});
+
 const check = Effect.fnUntraced(function* (
   parsed: Decoded,
 ): Effect.fn.Return<Action, CliUsageError> {
   const { options, format, paths } = parsed;
-  if (conflicting(parsed)) return yield* usage("Choose only one of paths, --all or --base.");
+  const headOnly = yield* validateCheck(parsed);
+  const includeExcluded = options.has("--include-excluded");
+  const trace = options.has("--trace");
   if (options.has(reshapeOption.name)) {
     if (
       reshapeOption.requires.some((key) => !options.has(key)) ||
       reshapeOption.excludes.some((key) => options.has(key))
     )
-      return yield* usage("Use --reshape with --all and without --mechanical or --overlay.");
-    return { cmd: "check", scope: "all", base: null, mode: "reshape", overlay: [], format };
+      return yield* usage(
+        "Use --reshape with --all and without " + reshapeOption.excludes.join(", ") + ".",
+      );
+    return {
+      cmd: "check",
+      scope: "all",
+      base: null,
+      mode: "reshape",
+      overlay: [],
+      format,
+      headOnly,
+      includeExcluded,
+      trace,
+    };
   }
   const [first, ...rest] = paths;
   let scope: Scope = options.has("--all") ? "all" : "changed";
@@ -108,6 +134,9 @@ const check = Effect.fnUntraced(function* (
   return {
     cmd: "check",
     scope,
+    headOnly,
+    includeExcluded,
+    trace,
     base: options.get("--base") ?? null,
     mode: options.has("--mechanical") ? "mechanical" : "full",
     overlay,
@@ -122,9 +151,17 @@ const status = Effect.fnUntraced(function* (
   const cmd = "status";
   const run = options.get("--run");
   if (conflicting(parsed)) return yield* usage("Choose either a path or --run.");
-  if (run !== undefined) return { cmd, run, format };
+  const includeExcluded = options.has("--include-excluded");
+  const noReplayExit = options.has("--no-replay-exit");
+  if (run !== undefined) return { cmd, run, format, includeExcluded, noReplayExit };
+  if (includeExcluded || noReplayExit) return yield* usage("Saved report options require --run.");
   if (paths.length > 1) return yield* usage("status accepts at most one path.");
-  return { cmd, path: paths[0] ?? null, format: yield* basic(parsed) };
+  return {
+    cmd,
+    strict: options.has("--strict"),
+    path: paths[0] ?? null,
+    format: yield* basic(parsed),
+  };
 });
 
 const command = Effect.fnUntraced(function* (

@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { authorityEscalationReason } from "../../contracts/index.ts";
+import { authorityEscalationReason, health } from "../../contracts/index.ts";
 import type { Clause, Policy, PolicyChange, DecisionRecord } from "../../contracts/index.ts";
 import type { Inspection } from "../inspection.ts";
 
@@ -99,17 +99,21 @@ function equivalent(check: Inspection, change: PolicyChange, head: ReadonlyMap<s
   return change.successors.every((id) => head.get(id)?.text === before.text);
 }
 
-export const authority = Effect.fn("tenet.packs.authority")((check: Inspection) =>
-  Effect.sync(() => evaluate(check)),
-);
-
-function evaluate(check: Inspection) {
+export const authority = Effect.fn("tenet.packs.authority")(function* (check: Inspection) {
   const { policyChanges } = check.ctx;
   const { subject } = check.item;
-  if (subject === "." && check.item.scope === "repository") {
-    check.support.clauses = [...index(check.ctx.policy).clauses.keys()];
+  if (subject === ".") {
+    const { read, snapshot, policy } = check.ctx;
+    check.support.health = health(policy, yield* read.get(snapshot.glob, "**/*"));
+    check.support.clauses = [...index(policy).clauses.keys()];
+  }
+  if (check.item.scope === "comparison") {
+    check.gaps.add(
+      "Head-only assessment cannot verify policy authority against a comparison base.",
+    );
     return;
   }
+  if (subject === "." && check.item.scope === "repository") return;
   const change =
     policyChanges &&
     changes
@@ -120,7 +124,7 @@ function evaluate(check: Inspection) {
     return;
   }
   return assess(check, change);
-}
+});
 
 function assess(check: Inspection, change: PolicyChange) {
   const { policy } = check.ctx;
@@ -132,10 +136,22 @@ function assess(check: Inspection, change: PolicyChange) {
     decision: decision?.id ?? null,
     change,
   });
+  if (approvedAdoption(policy, change)) return;
   const head = index(policy).clauses;
   const absent = successors.filter((id) => !head.has(id));
   if (change.missingProjections.length || absent.length) return violation(check, change, absent);
   if (authorized(check, change)) return;
   if (lost(change)) return violation(check, change, absent);
   if (!equivalent(check, change, head)) check.gaps.add(authorityEscalationReason(subject));
+}
+
+function approvedAdoption(policy: Policy, change: PolicyChange) {
+  const record = policy.ceiling_ratchet;
+  return (
+    record &&
+    record.id === change.decision?.id &&
+    record.owner === change.baseOwner &&
+    record.rules.some((rule) => rule === change.clause) &&
+    projected(change)
+  );
 }

@@ -7,12 +7,12 @@ import { type Adapter, Diagnostics } from "./diagnostics.ts";
 import { under } from "./inspection.ts";
 import { oxlint } from "./typescript/oxlint.ts";
 import { oxfmt, formattable } from "./typescript/oxfmt.ts";
-import { tsc } from "./typescript/tsc.ts";
+import { projectFiles, tsc } from "./typescript/tsc.ts";
 import { ruff } from "./python/ruff.ts";
 import { ty } from "./python/ty.ts";
 import { clippy } from "./rust/clippy.ts";
 import { rustfmt } from "./rust/rustfmt.ts";
-import { cargo } from "./rust/cargo.ts";
+import { cargo, cargoProject } from "./rust/cargo.ts";
 
 const adapters: Record<C.Tool, Adapter> = { oxlint, oxfmt, tsc, ruff, ty, clippy, rustfmt, cargo };
 
@@ -27,7 +27,9 @@ function inputsFor(tool: C.Tool, files: readonly string[], cwd: string) {
     return files.filter(
       (path) =>
         /\.(?:[cm]?[jt]s|[jt]sx|json[5c]?|lock)$/u.test(path) ||
-        /(?:^|\/)(?:\.gitignore|\.prettierignore|\.eslintignore|\.editorconfig)$/u.test(path) ||
+        /(?:^|\/)(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|\.gitignore|\.prettierignore|\.eslintignore|\.editorconfig)$/u.test(
+          path,
+        ) ||
         (tool === "oxfmt" && formattable.test(path)),
     );
   }
@@ -51,6 +53,20 @@ function formatterPaths(
   });
 }
 
+// Repository-wide Node targets share the same read-only projection and its full manifest.
+const planFiles = Effect.fnUntraced(function* (
+  ctx: C.Analysis,
+  tool: C.Tool,
+  files: readonly string[],
+  cwd: string,
+  config: string | null,
+) {
+  if (ctx.workspace && (tool === "tsc" || tool === "oxlint")) return inputsFor("oxfmt", files, cwd);
+  const inputs = inputsFor(tool, files, cwd);
+  if (tool === "tsc" && config) return yield* projectFiles(ctx, cwd, inputs);
+  return inputs;
+});
+
 export const plan = Effect.fn("tenet.packs.plan")(function* (ctx: C.Analysis, item: C.Obligation) {
   const { read, snapshot } = ctx;
   if (item.binding.kind !== "native")
@@ -64,9 +80,16 @@ export const plan = Effect.fn("tenet.packs.plan")(function* (ctx: C.Analysis, it
     return yield* new PackValidationError({ message: "No " + tool + " sources for " + cwd });
   const inputs = tool === "oxfmt" ? formatterPaths(files, targets, cwd) : target.paths;
   const paths = inputs.map((path) => "./" + posix.relative(cwd, path));
+  if (tool === "cargo" || tool === "clippy" || tool === "rustfmt") {
+    const project = yield* cargoProject(ctx, cwd);
+    const argv = adapters[tool].argv(paths, target.config);
+    if (tool === "rustfmt")
+      return { cwd, files, argv: [...argv, "--edition", project.edition] } satisfies C.Invocation;
+    return { cwd: project.root, files, argv };
+  }
   return {
     cwd,
-    files: inputsFor(tool, files, cwd),
+    files: yield* planFiles(ctx, tool, files, cwd, target.config),
     argv: adapters[tool].argv(paths, target.config),
   } satisfies C.Invocation;
 }, Effect.mapError(packError));
@@ -89,12 +112,23 @@ function observation(
   if (item.binding.kind !== "native" || item.binding.tool !== tool)
     return { id: item.id, support, failures: [], gap: "Tool does not match obligation" };
   const failures: C.Defect[] = [];
-  for (const defect of report.failures) {
+  for (const [index, defect] of report.failures.entries()) {
+    const owner = report.owners.get(index);
+    if (owner !== undefined) {
+      if (owner === directory(item.target)) failures.push(defect);
+      continue;
+    }
     if (roots.size === 1)
       failures.push({ ...defect, path: localize(defect.path, directory(item.target)) });
     else if (defect.path.startsWith(under(directory(item.target), ""))) failures.push(defect);
   }
-  return { id: item.id, support, failures, gap: report.gap };
+  const gap = packageGap(report, code, failures);
+  return { id: item.id, support, failures, gap };
+}
+
+function packageGap(report: Diagnostics, code: number, failures: C.Defect[]) {
+  if (code !== 0 && !failures.length) return report.gap ?? "No successful package result";
+  return report.gap;
 }
 
 function parse(tool: C.Tool, out: C.Output) {
@@ -118,6 +152,8 @@ export const decode = Effect.fn("tenet.packs.decode")(function* (
   yield* validate(Output, out);
   const report = parse(tool, out);
   const roots = new Set(items.map((item) => directory(item.target)));
+  for (const owner of report.owners.values())
+    if (!roots.has(owner)) report.gap ??= "Cargo diagnostic outside the selected packages";
   if (
     roots.size > 1 &&
     report.failures.some(

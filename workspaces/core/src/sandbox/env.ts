@@ -1,27 +1,42 @@
 import { existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdir, symlink } from "node:fs/promises";
+import { join } from "node:path";
 import { Effect } from "effect";
-import { unavailable } from "./errors.ts";
+import { io, unavailable } from "./errors.ts";
 import type { Invocation } from "./model.ts";
 import type { View } from "./materialize.ts";
 import type { Tool } from "./tools.ts";
 
-export function environment(scratch: string, tool: string) {
+export const launcher = new Map([
+  ["darwin", "/usr/bin/sandbox-exec"],
+  ["linux", "/usr/bin/bwrap"],
+]).get(process.platform);
+
+export function environment(scratch: string, bin: string) {
   return {
-    PATH: `${dirname(tool)}:/usr/bin:/bin`,
+    PATH: bin + ":/usr/bin:/bin",
     HOME: scratch,
     TMPDIR: scratch,
     LANG: "C",
     TZ: "UTC",
+    CARGO_HOME: join(scratch, "cargo"),
+    CARGO_TARGET_DIR: join(scratch, "target"),
+    CARGO_NET_OFFLINE: "true",
+    CARGO_INCREMENTAL: "0",
   };
 }
 
-function macos(root: string, tool: Tool): [string, ...string[]] {
-  const writable = JSON.stringify(root);
-  const reads = [root, ...tool.directories].map((dir) => `(subpath ${JSON.stringify(dir)})`);
-  for (const file of new Set([tool.entry, tool.argv[0]])) {
-    reads.push(`(literal ${JSON.stringify(file)})`);
-  }
+export const privateBin = Effect.fnUntraced(function* (root: string, tool: Tool) {
+  const bin = join(root, "bin");
+  yield* io(() => mkdir(bin));
+  for (const [name, path] of Object.entries(tool.binaries))
+    yield* io(() => symlink(path, join(bin, name)));
+  return bin;
+});
+
+function macos(root: string, directories: string[], files: string[]) {
+  const reads = directories.map((path) => `(subpath ${JSON.stringify(path)})`);
+  for (const path of files) reads.push(`(literal ${JSON.stringify(path)})`);
   const profile = [
     "(version 1)",
     "(deny default)",
@@ -33,16 +48,15 @@ function macos(root: string, tool: Tool): [string, ...string[]] {
     "(allow file-read*)",
     "(allow file-map-executable)",
     '(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders"))',
-    `(allow file-read-data ${reads.join(" ")})`,
-    `(allow file-write* (subpath ${writable}) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty"))`,
+    `(allow file-read-data (subpath ${JSON.stringify(root)}) ${reads.join(" ")})`,
+    `(allow file-write* (subpath ${JSON.stringify(root)}) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty"))`,
     "(deny network*)",
   ].join("\n");
-  return ["/usr/bin/sandbox-exec", "-p", profile];
+  return ["-p", profile];
 }
 
-function linux({ root, cwd }: View, tool: Tool): [string, ...string[]] {
-  const args: [string, ...string[]] = [
-    "/usr/bin/bwrap",
+function linux({ root, cwd, scratch }: View, directories: string[], files: string[]) {
+  const args = [
     "--unshare-all",
     "--die-with-parent",
     "--cap-drop",
@@ -52,17 +66,17 @@ function linux({ root, cwd }: View, tool: Tool): [string, ...string[]] {
     "--dev",
     "/dev",
   ];
-  const system = ["/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache"];
-  for (const path of system) {
-    if (existsSync(path)) args.push("--ro-bind", path, path);
-  }
-  const mounted = [...system];
-  for (const path of [...tool.directories.toSorted(), tool.entry, tool.argv[0]]) {
+  const system = ["/usr", "/bin", "/lib", "/lib64", "/etc/alternatives", "/etc/ld.so.cache"].filter(
+    existsSync,
+  );
+  const mounted: string[] = [];
+  for (const path of [...system, ...directories.toSorted(), ...files]) {
     if (mounted.some((dir) => path === dir || path.startsWith(dir + "/"))) continue;
     args.push("--ro-bind", path, path);
     mounted.push(path);
   }
-  args.push("--bind", root, root, "--chdir", cwd, "--");
+  const bin = join(root, "bin");
+  args.push("--ro-bind", bin, bin, "--bind", scratch, scratch, "--chdir", cwd, "--");
   return args;
 }
 
@@ -72,16 +86,21 @@ export const isolated = Effect.fnUntraced(function* (
   argv: readonly string[],
   scratch: number,
 ) {
-  const { root, cwd } = dirs;
-  let prefix: [string, ...string[]];
-  if (process.platform === "darwin") prefix = macos(root, tool);
-  else if (process.platform === "linux") prefix = linux(dirs, tool);
-  else return yield* unavailable("Isolation requires macOS or Linux");
+  if (!launcher) return yield* unavailable("Isolation requires macOS or Linux");
+  const files = Object.values(tool.binaries);
+  if (!tool.local) files.push(tool.entry);
+  const prefix =
+    process.platform === "darwin"
+      ? macos(dirs.scratch, [...tool.directories, join(dirs.root, "bin")], files)
+      : linux(dirs, tool.directories, files);
   const blocks = Math.floor(scratch / 512);
+  const env: Record<string, string> = environment(dirs.scratch, join(dirs.root, "bin"));
+  if (tool.binaries.cc && process.platform === "darwin")
+    env.SDKROOT = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk";
   const script = 'ulimit -c 0 && ulimit -f "$1" && shift && exec "$@"';
   return {
-    argv: [...prefix, "/bin/sh", "-c", script, "tenet", String(blocks), ...argv],
-    cwd,
-    env: environment(dirs.scratch, tool.argv[0]),
+    argv: [launcher, ...prefix, "/bin/sh", "-c", script, "tenet", String(blocks), ...argv],
+    cwd: dirs.cwd,
+    env,
   } satisfies Invocation;
 });

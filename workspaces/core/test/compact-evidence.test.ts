@@ -1,0 +1,180 @@
+import { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openStore } from "../src/storage/index.ts";
+import { Effect, Schema } from "effect";
+import { expect, test } from "bun:test";
+import type { Inventory, Obligation } from "../src/contracts/index.ts";
+import * as E from "../src/evidence/index.ts";
+import { fingerprint } from "../src/kernel/index.ts";
+
+const requirement = fingerprint("No implicit transitions");
+function claim(index: number): Obligation {
+  const clause = "api#rule" + Math.floor(index / 1000);
+  const subject = "src/" + (index % 1000) + ".ts";
+  const identity = { cell: "head/head", clause, subject, scope: "file" } as const;
+  return {
+    ...identity,
+    id: fingerprint(identity),
+    requirement,
+    target: subject,
+    binding: { kind: "semantic" },
+  };
+}
+
+function inventory(items: Obligation[]): Inventory {
+  const snapshot = fingerprint("source"),
+    policy = fingerprint("policy");
+  return {
+    items,
+    basePolicy: policy,
+    policy,
+    snapshot,
+    baseSnapshot: snapshot,
+    mode: "mechanical",
+    scope: "all",
+    emptyReason: null,
+  };
+}
+function seal(items: Obligation[]) {
+  return Effect.runPromise(E.seal("R1", inventory(items), [], { total_ms: 5 }, "finished"));
+}
+
+test("151,634 semantic obligations share a dictionary and never enter verification", async () => {
+  const size = 151634;
+  const inv = inventory(Array.from(Array(size).keys(), claim));
+  const prepared = await Effect.runPromise(E.prepareInventory(inv));
+  expect(prepared.inventory.items).toEqual([]);
+  const sealed = await Effect.runPromise(prepared.seal("R1", [], { total_ms: 1 }, "finished"));
+  const { report, manifest } = sealed;
+  if (report.schema !== "tenet.check/2") throw Error("Missing compact report");
+  expect(report.obligations).toEqual([]);
+  expect(report.exclusions).toHaveLength(152);
+  expect(report.exclusions.at(-1)?.count).toBe(634);
+  expect(report.coverage).toEqual({
+    applicable: size,
+    requested: 0,
+    excluded: size,
+    holds: 0,
+    violated: 0,
+    unverified: 0,
+    reused: 0,
+  });
+  expect(manifest.exclusions?.subjects).toHaveLength(1000);
+  expect(manifest.exclusions?.groups[0]?.subjects).toHaveLength(1000);
+  expect(Buffer.byteLength(sealed.bytes)).toBeLessThan(32000);
+  expect(sealed.objects.size).toBe(0);
+}, 30000);
+
+test("balanced substitution cannot duplicate a member, group or expanded assessment", async () => {
+  const a = claim(1),
+    b = claim(2);
+  await expect(seal([a, a])).rejects.toThrow();
+  await expect(seal([a, { ...b, id: a.id }])).rejects.toThrow();
+  const sealed = await seal([b, a]);
+  const expanded = E.expand(sealed);
+  expect(expanded.obligations.map((r) => r.id)).toEqual([a.id, b.id]);
+  const { manifest } = sealed;
+  const data = manifest.exclusions;
+  const group = data?.groups[0];
+  if (!data || !group) throw Error("No exclusions");
+  expect(data.subjects).toEqual([a.subject, b.subject]);
+  const first = expanded.obligations[0];
+  const corrupt = { ...expanded, obligations: [first, first] };
+  expect(Effect.runSync(Effect.isFailure(E.validateReport(corrupt, manifest)))).toBeTrue();
+  for (const groups of [
+    [{ ...group, subjects: [0, 0] }],
+    [
+      { ...group, subjects: [0] },
+      { ...group, subjects: [1] },
+    ],
+    [{ ...group, subjects: [0, 2] }],
+  ]) {
+    const exclusions = { ...data, groups };
+    expect(Schema.is(E.Exclusions)(exclusions)).toBeFalse();
+    const metadata = { ...manifest, exclusions };
+    expect(Effect.runSync(Effect.isFailure(E.validateReport(sealed.report, metadata)))).toBeTrue();
+  }
+  expect(Effect.runSync(E.validateReport(expanded, manifest))).toEqual(expanded);
+  expect(
+    Effect.runSync(E.restore(sealed.bytes, manifest, () => Effect.succeed(undefined))).bytes,
+  ).toBe(sealed.bytes);
+});
+
+test("tool failures and graph gaps retain one cause per shared issue", async () => {
+  const items = [1, 2, 3, 4].map((i): Obligation => ({
+    ...claim(i),
+    binding: { kind: "embedded", rule: "imports" },
+  }));
+  const results = items.map(({ id, target }, i): E.ObligationAssessment => {
+    const support = { target, tool: "tsc", kind: "missing_tool", exit_code: null, stderr_head: "" };
+    return i < 2
+      ? { id, outcome: "unverified", reason: "Missing tsc", support }
+      : { id, outcome: "unverified", reason: "Unresolved dependency" };
+  });
+  const { report } = await Effect.runPromise(
+    E.seal("R1", inventory(items), results, { total_ms: 4 }, "finished"),
+  );
+  expect(report).toMatchObject({
+    coverage: { unverified: 4 },
+    causes: [
+      { kind: "missing_tool", tool: "tsc", count: 2, targets: ["src/1.ts", "src/2.ts"] },
+      { kind: "gap", count: 2, targets: ["src/3.ts", "src/4.ts"] },
+    ],
+  });
+});
+
+function legacyReport(sealed: E.Sealed): E.CheckReport {
+  const { run, scope, snapshot, mode, coverage, complete, findings, cost_usd, obligations } =
+    E.expand(sealed);
+  return {
+    schema: "tenet.check/1",
+    run,
+    scope,
+    snapshot,
+    mode,
+    coverage,
+    complete,
+    findings,
+    cost_usd,
+    obligations,
+    timing: { total_ms: 1 },
+  };
+}
+
+test("v1 loose history remains readable and cannot be republished as a new seal", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tenet-legacy-"));
+  try {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* openStore(root);
+          const inv = inventory([claim(1)]);
+          const sealed = yield* E.seal("old", inv, [], { total_ms: 1 }, "finished");
+          const report = legacyReport(sealed);
+          const { run } = report;
+          const bytes = JSON.stringify(report);
+          const metadata = { inventory: inv, links: {}, end: "finished", comparisons: [] };
+          const manifest = JSON.stringify({
+            ...metadata,
+            digest: fingerprint({ bytes, ...metadata, objects: [] }),
+          });
+          const dir = join(root, ".tenet/runs/old");
+          mkdirSync(dir);
+          writeFileSync(join(dir, "report.json"), bytes);
+          writeFileSync(join(dir, "manifest.json"), manifest);
+          using db = new Database(join(root, ".tenet/index.sqlite"));
+          db.query("INSERT INTO runs(id,manifest) VALUES (?,?)").run(run, fingerprint(manifest));
+          const restored = yield* store.read(run);
+          if (!restored) throw Error("Missing v1 run");
+          expect(restored.report).toEqual(report);
+          expect((yield* Effect.flip(store.publish(restored))).message).toContain("read-only");
+          expect(readFileSync(join(dir, "report.json"), "utf8")).toBe(bytes);
+        }),
+      ),
+    );
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});

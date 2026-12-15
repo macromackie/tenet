@@ -35,3 +35,15 @@ A missing tool, timeout, malformed result or partial predicate leaves the unsupp
 Implements [Check-only execution](../../../../.contracts/product/CONTRACT.md#check-only).
 
 Run external commands in an isolated snapshot with explicit inputs, bounded resources and disposable writes. Deny execution when isolation is unavailable. Verify that attempted source writes leave the original tree intact and that timeout, failure and cancellation terminate descendants and release temporary resources.
+
+## Validate the native execution environment. {#capabilities}
+
+Implements [Embedded packs](../../../../.contracts/distribution/CONTRACT.md#embedded-packs).
+
+Bind the selected runtime, launcher and frozen installation to each command. Share validated inputs within a snapshot. Refuse stale inputs and distinguish launch failures from tool diagnostics. Exercise a pinned Node wrapper, a direct Rust toolchain and a changed dependency.
+
+## Keep syntax evidence independent of resolution. {#measurements}
+
+Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
+
+Measure production ceilings from local syntax independently of unresolved imports. Keep test-only imports subject to package boundaries and outside production cycles. Check structured package topology against the bound manifest. Require a nominated example before awarding example credit.

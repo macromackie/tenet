@@ -49,11 +49,39 @@ function* scopes() {
     { path: sibling, text: retry },
     { path: mail, text: corrected },
   ]);
-  const args = ["check", "--all", "--mechanical", "--overlay", overlay, "--json"];
+  const args = [
+    "check",
+    "--all",
+    "--base",
+    "HEAD",
+    "--trace",
+    "--mechanical",
+    "--overlay",
+    overlay,
+    "--json",
+  ];
   const result = yield* report((yield* p.run(invocation(args, 0, "history"))).stdout);
   assert.equal(result.mode, "mechanical");
   assert.equal(result.scope, "all");
   yield* complete(result);
+  yield* headOnly(overlay);
+}
+function* headOnly(overlay: string) {
+  const p = yield* Candidate;
+  const migration = [
+    "check",
+    "--all",
+    "--mechanical",
+    "--head-only",
+    "--json",
+    "--overlay",
+    overlay,
+  ];
+  const partial = yield* report((yield* p.run(invocation(migration, 2, "history"))).stdout);
+  assert.equal(partial.coverage.unverified, 1);
+  assert(
+    partial.obligations.some((row) => row.scope === "comparison" && row.outcome === "unverified"),
+  );
 }
 
 function verify(run: () => Effect.fn.Return<void, WebBuildError, Candidate>) {
@@ -191,7 +219,7 @@ test("reject malformed sync plans and progress events", () =>
       );
       assert.match(plan.message, /^sync:/);
       const event = yield* Effect.flip(
-        events('{"schema":"tenet.event/1","type":"progress","run":"R","data":{}}', true),
+        events('{"schema":"tenet.event/2","type":"progress","run":"R","data":{}}', true),
       );
       assert.match(event.message, /^event:/);
     }),

@@ -1,5 +1,5 @@
 import { Effect, Schema, SchemaGetter } from "effect";
-import { invalid } from "./errors.ts";
+import { invalid, type ContractValidationError } from "./errors.ts";
 
 export const Text = Schema.String.check(
   Schema.makeFilter(
@@ -53,7 +53,11 @@ export function distinctIds(values: readonly { id: string }[]) {
   return new Set(values.map((item) => item.id)).size === values.length || "Duplicate id";
 }
 
-export function unique(seen: Set<string>, key: string, label: string) {
+export function unique(
+  seen: Set<string>,
+  key: string,
+  label: string,
+): Effect.Effect<void, ContractValidationError> {
   if (seen.has(key)) return invalid(`Duplicate ${label} ${key}`);
   seen.add(key);
   return Effect.void;

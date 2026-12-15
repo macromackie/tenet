@@ -1,3 +1,4 @@
+import { governed } from "./scope.ts";
 import { posix } from "node:path";
 import type { ExportOrigin, FileFacts, FileOperations } from "../graph/index.ts";
 import type { Contract } from "./index.ts";
@@ -28,7 +29,7 @@ function localNames(contract: Contract, file: FileOperations) {
 }
 
 function nominated(contract: Contract, path: string, file?: FileOperations) {
-  if (!contract.example || /\.d\.[cm]?ts$/u.test(path)) return false;
+  if (!contract.example || !governed(contract)(path) || /\.d\.[cm]?ts$/u.test(path)) return false;
   if (posix.join(contract.root, contract.example) !== path) return false;
   return !file || file.path === path;
 }

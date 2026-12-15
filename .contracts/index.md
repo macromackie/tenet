@@ -1,4 +1,4 @@
-# Tenet 1.0 contracts
+# Tenet 1.2.0 contracts
 
 Read the engineering standard, the relevant system guarantee and the local clauses for each affected workspace. These are acceptance requirements. A clause needs evidence before it can count as verified.
 

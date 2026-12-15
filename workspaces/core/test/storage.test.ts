@@ -145,7 +145,8 @@ check("indexed reports, manifests and proofs must survive integrity checks", fun
   yield* store.publish(run);
   const history = yield* openHistory(root);
   const files = ["report.json", "manifest.json"].map((name) => disk("runs", "R1", name));
-  for (const key of run.objects.keys()) files.push(disk("objects", key.slice(3)));
+  for (const key of fs.readdirSync(disk("objects"))) files.push(disk("objects", key));
+  expect(files).toHaveLength(3);
   for (const file of files) {
     const original = fs.readFileSync(file);
     fs.writeFileSync(file, file.endsWith(".json") ? original.toString() + " " : "{}");

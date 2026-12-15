@@ -7,10 +7,12 @@ import type { Coverage, Row } from "./report.ts";
 export const reconcile = Effect.fnUntraced(function* <T extends { id: string }>(
   inv: Inventory,
   results: readonly T[],
+  hasExcluded = false,
 ) {
   const known = new Set<string>(inv.items.map((item) => item.id));
   if (known.size !== inv.items.length) return yield* invalid("Duplicate inventory obligation");
-  if (!known.size && !inv.emptyReason?.trim()) return yield* invalid("Unexpected empty inventory");
+  if (!hasExcluded && !known.size && !inv.emptyReason?.trim())
+    return yield* invalid("Unexpected empty inventory");
   const byId = new Map<string, T>();
   for (const result of results) {
     if (byId.has(result.id)) return yield* invalid(`Duplicate assessment ${result.id}`);
@@ -20,14 +22,14 @@ export const reconcile = Effect.fnUntraced(function* <T extends { id: string }>(
   return byId;
 });
 
-export function coverage(rows: readonly Row[]): Coverage {
+export function coverage(rows: readonly Row[], excluded = 0): Coverage {
   const counts = {
-    applicable: rows.length,
+    applicable: rows.length + excluded,
     requested: 0,
     holds: 0,
     violated: 0,
     unverified: 0,
-    excluded: 0,
+    excluded,
     reused: 0,
   };
   for (const row of rows) {
@@ -42,6 +44,17 @@ export function checkExclusion(mode: Mode, item: Obligation, outcome: Row["outco
   if (outcome === "excluded" && (mode !== "mechanical" || item.binding.kind !== "semantic"))
     return Effect.fail(invalid("Invalid exclusion"));
   return Effect.void;
+}
+
+export function validComparison(inventory: Inventory, rows: readonly Row[]) {
+  if (!inventory.comparison) return true;
+  if (inventory.mode !== "mechanical" || inventory.scope !== "all") return false;
+  const gaps = rows.filter((r) => r.scope === "comparison");
+  return (
+    gaps.length === 1 &&
+    gaps[0]?.clause === "universal@1#policy-authority" &&
+    gaps[0].outcome === "unverified"
+  );
 }
 
 export function isComplete(end: End, rows: readonly Row[]): boolean {

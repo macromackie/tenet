@@ -57,8 +57,10 @@ scenario("nested workspaces compile every module row and nested verification cla
   expect(project.head.policy.topology?.edges.review).toEqual(["contracts", "evidence"]);
   expect(project.head.policy.contracts.length).toBeGreaterThanOrEqual(10);
   for (const scope of ["all", "changed"] as const) {
-    const { items } = yield* C.compile(project, scope, "mechanical");
-    expect(items.some((o) => o.clause === "core.queries#parity" && o.subject === file)).toBe(true);
+    const { items, omitted } = yield* C.compile(project, scope, "mechanical");
+    expect(
+      omitted?.some((o) => o.clause === "core.queries#parity" && o.subjects.includes(file)),
+    ).toBe(true);
     expect(new Set(items.map((o) => o.id)).size).toBe(items.length);
   }
 });

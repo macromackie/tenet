@@ -50,6 +50,11 @@ function notifications(input: RenderInput) {
   return messages;
 }
 
+function accounting({ report }: RenderInput) {
+  if (report.schema === "tenet.check/1") return {};
+  const { comparison, advisories, causes, exclusions, timing } = report;
+  return { comparison, advisories, causes, exclusions, timing };
+}
 export function sarif(sealed: RenderInput): string {
   const { manifest } = sealed;
   const report = orderedReport(sealed);
@@ -71,7 +76,16 @@ export function sarif(sealed: RenderInput): string {
           },
         ],
         results: findings.map((f) => result(f, mode === "reshape")),
-        properties: { run, snapshot, mode, scope, complete, coverage, end: manifest.end },
+        properties: {
+          run,
+          snapshot,
+          mode,
+          scope,
+          complete,
+          coverage,
+          end: manifest.end,
+          ...accounting(sealed),
+        },
       },
     ],
   };

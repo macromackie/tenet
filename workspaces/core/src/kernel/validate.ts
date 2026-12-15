@@ -48,10 +48,11 @@ const decodeMemo = decodeSchema(Memo);
 export function loadMemo<O extends Json>(
   cache: PersistenceAdapter,
   id: Digest,
+  key: Key,
   query: Pick<Query<Json, O>, "output" | "reusable">,
 ) {
   return Effect.gen(function* () {
-    const memo = yield* decodeMemo(yield* cache.load(id));
+    const memo = yield* decodeMemo(yield* cache.load(id, key));
     if (queryId(memo.key) !== id || fingerprint(memo.value) !== memo.hash) return;
     const value = yield* query.output(memo.value);
     if (!Schema.is(Json)(value) || fingerprint(value) !== memo.hash) return;

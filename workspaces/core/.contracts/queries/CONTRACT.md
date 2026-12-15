@@ -36,3 +36,9 @@ Track missing files, directory and glob membership, empty searches, resolver set
 Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).
 
 Compare warm and cold runs for the same snapshot, policy and controlled external evidence. Require identical obligation identities, outcomes, findings and exit status. Ignore run IDs, timing and reuse attribution. Replay a two-file edit, deletion and rename. An identical fully verified repeat must require zero inference.
+
+## Invalidate stale graph and status projections. {#projections}
+
+Implements [Valid reuse](../../../../.contracts/evidence/CONTRACT.md#validity).
+
+Include role assignments, graph issues and the bytes of bound topology inputs in the relevant query results or dependencies. Invalidate incompatible query versions. Verify the repository status summary against the current Git inventory and pack identities. Fall back to fresh discovery on uncertainty.

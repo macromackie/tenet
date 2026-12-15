@@ -126,9 +126,10 @@ export const authorityResults = Effect.fnUntraced(function* (
   inv: C.Inventory,
   assessments: readonly ObligationAssessment[],
   plan: Transition[],
+  hasExcluded = false,
 ) {
   const checked = yield* validateAssessments(inv, assessments);
-  const results = yield* reconcile(inv, checked);
+  const results = yield* reconcile(inv, checked, hasExcluded);
   const lookup = (item: C.Obligation) => checkSource(inv, item, results.get(item.id));
   for (const transition of plan) {
     const { item, approved } = transition;

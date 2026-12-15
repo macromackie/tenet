@@ -31,6 +31,18 @@ const run = Effect.fnUntraced(function* (action: Command, services: Services) {
 });
 
 export function dispatch(action: Command, version: string, services: Services) {
+  if (
+    action.cmd === "status" &&
+    "path" in action &&
+    action.path === null &&
+    !process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim()
+  ) {
+    return load(() => import("./status.ts")).pipe(
+      Effect.flatMap(({ status }) => status(action)),
+      Effect.scoped,
+      Effect.mapError(ioError),
+    );
+  }
   return run(action, services).pipe(
     Effect.scoped,
     Effect.provide(observability(version)),

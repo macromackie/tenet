@@ -3,8 +3,14 @@ import { Effect } from "effect";
 import { createGraph, type Graph } from "../graph/index.ts";
 import { fingerprint, type QueryRuntime } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
-import { type DecisionRecord, parseDecisions } from "./decisions.ts";
-import { parseConfig } from "./config.ts";
+import { indexPolicy } from "./changes.ts";
+import {
+  type CeilingRatchet,
+  type DecisionRecord,
+  parseDecisionDocument,
+  validateAuthority,
+} from "./decisions.ts";
+import { explicitRoles, inspectConfig } from "./config.ts";
 import { parseContract } from "./markdown.ts";
 import { resolve } from "./projection.ts";
 import { reader, source } from "./source.ts";
@@ -12,14 +18,9 @@ import { legacyMetadata, visible } from "./legacy.ts";
 import { topology } from "./topology.ts";
 import { compare, decode } from "./validate.ts";
 import { type Clause, type Contract, Policy, type Standard, Standards } from "./policy.ts";
-import { ContractDecisionError, contractsError, invalid } from "./errors.ts";
+import { ContractConfigError, ContractDecisionError, contractsError, invalid } from "./errors.ts";
 
-export function governed(contract: Pick<Contract, "root" | "governs">) {
-  const patterns = contract.governs.map((pattern) => new Bun.Glob(pattern));
-  const prefix = contract.root && contract.root !== "." ? contract.root + "/" : "";
-  return (path: string) =>
-    path.startsWith(prefix) && patterns.some((glob) => glob.match(path.slice(prefix.length)));
-}
+import { governed, topologyScope } from "./scope.ts";
 
 const bindChecks = Effect.fn("tenet.contracts.bindChecks")(function* (
   contract: Contract,
@@ -89,20 +90,90 @@ const decisions = Effect.fn("tenet.contracts.decisions")(function* (
   const paths = (yield* runtime.run(snapshot.glob, "**/.contracts/decisions.yaml")).value;
   const seen = new Set<string>();
   const result: DecisionRecord[] = [];
+  let ceiling_ratchet: CeilingRatchet | undefined;
   for (const path of paths) {
     const text = yield* source(snapshot, runtime, path);
-    for (const entry of yield* parseDecisions(path, text)) {
+    const document = yield* parseDecisionDocument(path, text);
+    if (document.ratchet) {
+      ceiling_ratchet = document.ratchet;
+      seen.add(ceiling_ratchet.id);
+    }
+    for (const entry of document.decisions) {
       if (seen.has(entry.id))
-        return yield* new ContractDecisionError({ message: "Duplicate decision id " + entry.id });
+        return yield* new ContractDecisionError({
+          path,
+          message: "Duplicate decision id " + entry.id,
+        });
       seen.add(entry.id);
       result.push(entry);
     }
   }
-  return result.sort((a, b) => compare(a.id, b.id));
+  const decisions = result.sort((a, b) => compare(a.id, b.id));
+  return ceiling_ratchet ? { decisions, ceiling_ratchet } : { decisions };
 });
 
 // Unadopted standards must stay outside the digest used for ordinary checks.
 export const previewStandards = new WeakMap<Policy, readonly Standard[]>();
+
+const configuration = Effect.fnUntraced(function* (
+  snapshot: Snapshot,
+  runtime: QueryRuntime,
+  allowLegacy: boolean,
+) {
+  const exists = (yield* runtime.run(snapshot.exists, "tenet.toml")).value;
+  const inspection = yield* inspectConfig(
+    exists ? yield* source(snapshot, runtime, "tenet.toml") : null,
+  );
+  if (inspection.kind === "legacy") {
+    if (!allowLegacy)
+      return yield* new ContractConfigError({
+        path: "tenet.toml",
+        message: "Legacy tenet.toml requires migration: " + inspection.sections.join(", "),
+      });
+    return { config: null, legacy_config: inspection.sections };
+  }
+  const config = inspection.kind === "current" ? inspection.config : null;
+  if (config?.roles) {
+    const roles = explicitRoles(config.roles);
+    for (const path of (yield* runtime.run(snapshot.glob, "**/*")).value) {
+      if (roles(path).length > 1)
+        return yield* new ContractConfigError({
+          path: "tenet.toml",
+          message: "Conflicting explicit roles for " + path,
+        });
+    }
+  }
+  return { config };
+});
+
+const documents = Effect.fnUntraced(function* (
+  snapshot: Snapshot,
+  runtime: QueryRuntime,
+  graph: Graph,
+  allowLegacy: boolean,
+) {
+  const paths = (yield* runtime.run(snapshot.glob, "**/.contracts/**/CONTRACT.md")).value;
+  const parsed: Contract[] = [];
+  for (const path of paths) {
+    if (allowLegacy && !visible(path)) continue;
+    const text = yield* source(snapshot, runtime, path);
+    if (allowLegacy && (yield* legacyMetadata(text).pipe(Effect.orElseSucceed(() => null))))
+      continue;
+    const contract = yield* parseContract(path, text);
+    const bound = yield* bindChecks(contract, snapshot, runtime, graph);
+    if (contract.topology) {
+      const file = posix.join(contract.root, contract.topology);
+      const topologyDigest = fingerprint(yield* source(snapshot, runtime, file));
+      parsed.push({ ...bound, topologyDigest });
+    } else parsed.push(bound);
+  }
+  const contracts = yield* resolve(parsed.sort((a, b) => compare(a.id, b.id)));
+  for (const contract of contracts)
+    yield* validateExample(contract, snapshot, runtime, graph.owner).pipe(
+      Effect.mapError((error) => Object.assign(error, { path: contract.path })),
+    );
+  return contracts;
+});
 
 export const discover = Effect.fn("tenet.contracts.discover")(function* (
   snapshot: Snapshot,
@@ -112,34 +183,22 @@ export const discover = Effect.fn("tenet.contracts.discover")(function* (
   allowLegacy = false,
 ) {
   const graph = existing ?? (yield* createGraph(snapshot, runtime));
-  const config = (yield* runtime.run(snapshot.exists, "tenet.toml")).value
-    ? yield* parseConfig(yield* source(snapshot, runtime, "tenet.toml"))
-    : null;
-  const paths = (yield* runtime.run(snapshot.glob, "**/.contracts/**/CONTRACT.md")).value;
-  const parsed: Contract[] = [];
-  for (const path of paths) {
-    if (allowLegacy && !visible(path)) continue;
-    const text = yield* source(snapshot, runtime, path);
-    if (allowLegacy && (yield* legacyMetadata(text).pipe(Effect.orElseSucceed(() => null))))
-      continue;
-    const contract = yield* parseContract(path, text);
-    parsed.push(yield* bindChecks(contract, snapshot, runtime, graph));
-  }
-  const contracts = yield* resolve(parsed.sort((a, b) => compare(a.id, b.id)));
-  for (const contract of contracts)
-    yield* validateExample(contract, snapshot, runtime, graph.owner);
+  const settings = yield* configuration(snapshot, runtime, allowLegacy);
+  const contracts = yield* documents(snapshot, runtime, graph, allowLegacy);
   const available = yield* decode(Standards, standards);
   const packs = available
-    .filter((s) => config?.pack.use.includes(s.id))
+    .filter((s) => settings.config?.pack.use.includes(s.id))
     .sort((a, b) => compare(a.id, b.id));
   const policy = {
-    config,
+    ...settings,
     contracts,
     packs,
-    topology: yield* topology(contracts, reader(runtime), graph),
-    decisions: yield* decisions(snapshot, runtime),
+    topology: yield* topology(contracts.map(topologyScope), reader(runtime), graph),
+    ...(yield* decisions(snapshot, runtime)),
   };
   const result = yield* decode(Policy, { ...policy, digest: fingerprint(policy) });
+  if (result.ceiling_ratchet)
+    yield* validateAuthority(yield* indexPolicy(result), result.ceiling_ratchet);
   previewStandards.set(result, available);
   return result;
 }, Effect.mapError(contractsError));

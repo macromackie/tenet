@@ -5,6 +5,7 @@ import type { Event } from "@tenet/core/cli";
 import type { CheckReport, AskReport } from "@tenet/core/evidence";
 import type { Status } from "@tenet/core/guide";
 import type { SyncPlan } from "@tenet/core/packs";
+import errorSchema from "../../../core/schemas/error.schema.json";
 import askSchema from "../../../core/schemas/ask.schema.json";
 import checkSchema from "../../../core/schemas/check.schema.json";
 import eventSchema from "../../../core/schemas/event.schema.json";
@@ -22,6 +23,7 @@ function decoder<T>(name: string, schema: object) {
   });
 }
 
+export const errorDocument = decoder<{ code: string; hint?: string }>("error", errorSchema);
 const check = decoder<CheckReport>("check", checkSchema);
 const event = decoder<Event>("event", eventSchema);
 export const status = decoder<Status>("status", statusSchema);
@@ -62,10 +64,19 @@ const reconcile = Effect.fn("tenet.web.reconcile")(function* (report: CheckRepor
   const { coverage, obligations, findings, run } = report;
   const ids = new Set(obligations.map((row) => row.id));
   yield* expectThat(ids.size === obligations.length, "Duplicate obligation");
-  yield* expectThat(ids.size === coverage.applicable, "Incorrect applicable count");
+  const expanded = obligations.some((row) => row.outcome === "excluded");
+  const grouped =
+    report.schema === "tenet.check/2" ? report.exclusions.reduce((n, g) => n + g.count, 0) : 0;
+  if (report.schema === "tenet.check/2")
+    yield* expectThat(grouped === coverage.excluded, "Incorrect exclusion groups");
+  const omitted = expanded ? 0 : grouped;
+  yield* expectThat(ids.size + omitted === coverage.applicable, "Incorrect applicable count");
   for (const outcome of outcomes) {
     const count = obligations.filter((row) => row.outcome === outcome).length;
-    yield* expectThat(count === coverage[outcome], "Incorrect coverage for " + outcome);
+    yield* expectThat(
+      count + (outcome === "excluded" ? omitted : 0) === coverage[outcome],
+      "Incorrect coverage for " + outcome,
+    );
   }
   yield* expectThat(
     coverage.reused === obligations.filter((row) => row.reused).length,

@@ -3,17 +3,30 @@ import * as K from "../kernel/index.ts";
 import { bind, type Snapshot } from "../snapshot/index.ts";
 import { dataMethod } from "./json.ts";
 import * as D from "./decode.ts";
-import { graphError, type GraphError, type ReadError } from "./errors.ts";
-import { discover, ownerOf } from "./packages.ts";
+import { graphError, type GraphError } from "./errors.ts";
+import { discover } from "./packages.ts";
+import { packageOwner } from "./package-identity.ts";
 import { parseFile } from "./parse.ts";
 import { Operations, typescriptOperations } from "./operations.ts";
 import { link } from "./link.ts";
 import { pythonOperations } from "./python.ts";
 import { rustOperations } from "./rust.ts";
-import { resolveImports } from "./resolve.ts";
+import { register } from "./query.ts";
+import { syntaxQueries } from "./metrics.ts";
+import { contents } from "./inputs.ts";
 import { adjacency, Adjacency, incoming } from "./reverse.ts";
 import { componentsOf } from "./components.ts";
 import { lookupSymbol, searchText } from "./symbols.ts";
+
+export { publicEntry } from "./javascript.ts";
+export { diagnostic } from "./issues.ts";
+export { packageOwner, packageMatches, ecosystemOf } from "./package-identity.ts";
+export type LocalMetrics = typeof D.LocalMetrics.Type;
+export const GraphIssue = D.GraphIssue;
+export type GraphIssue = typeof D.GraphIssue.Type;
+export type RoleAssignment = typeof D.RoleAssignment.Type;
+export type EdgeUsage = typeof D.EdgeUsage.Type;
+export type PackageKey = typeof D.PackageKey.Type;
 
 export {
   type GraphError,
@@ -34,11 +47,21 @@ export type ImportEdge = typeof D.ImportEdge.Type;
 export type PackageNode = typeof D.PackageNode.Type;
 
 /** A nonempty gap list means the value supplies only partial evidence. */
-export type Resolution<T> = { readonly value: T; readonly gaps: readonly string[] };
-type Lookup<T extends K.Json> = K.Query<string, Resolution<T>, GraphError, never>;
+export type Resolution<T> = {
+  readonly value: T;
+  readonly gaps: readonly string[];
+  readonly issues?: readonly GraphIssue[];
+};
+export type Lookup<T extends K.Json> = K.Query<string, Resolution<T>, GraphError, never>;
 
 /** File queries take snapshot paths. Package and component roots accept ".". */
 export type Graph = {
+  source: Lookup<string | null>;
+  metrics: Lookup<LocalMetrics | null>;
+  role: Lookup<RoleAssignment>;
+  /** Resolved import targets, declarations and their combined coverage. */
+  linked: Lookup<FileFacts | null>;
+  /** Local declarations and import sites. Read imports or linked for resolved edges. */
   facts: Lookup<FileFacts | null>;
   operations: Lookup<FileOperations | null>;
   owner: Lookup<PackageNode | null>;
@@ -56,50 +79,6 @@ export type Graph = {
 
 export class GraphService extends Context.Service<GraphService, Graph>()("tenet/graph/Graph") {}
 
-function freeze(value: K.Json) {
-  if (!value || typeof value !== "object") return;
-  for (const child of Object.values(value)) freeze(child);
-  Object.freeze(value);
-}
-
-// The runtime revalidates even in-memory hits. Only reuse objects frozen by this codec.
-function output<T extends K.Json>(value: Schema.Codec<T>) {
-  const decode = K.decodeSchema(Schema.Struct({ value, gaps: Schema.Array(D.Text) }));
-  const known = new WeakSet<object>();
-  function cached(raw: unknown): raw is Resolution<T> {
-    return typeof raw === "object" && raw !== null && known.has(raw);
-  }
-  return (raw: unknown) => {
-    if (cached(raw)) return Effect.succeed(raw);
-    return Effect.map(decode(raw), (result) => {
-      freeze(result);
-      known.add(result);
-      return result;
-    });
-  };
-}
-
-function register<T extends K.Json>(
-  rt: K.QueryRuntime,
-  name: string,
-  input: Lookup<T>["input"],
-  schema: Schema.Codec<T>,
-  evaluate: (read: K.Reader, key: string) => Effect.fn.Return<Resolution<T>, ReadError>,
-) {
-  const run = Effect.fnUntraced(evaluate);
-  const query: Lookup<T> = {
-    name: "graph." + name,
-    version: 6,
-    kind: "derived",
-    input,
-    output: output(schema),
-    evaluate: Effect.fn(`tenet.graph.${name}`)(function* (read: K.Reader, key: string) {
-      return yield* run(read, key).pipe(Effect.mapError(graphError));
-    }),
-  };
-  return rt.register(query).pipe(Effect.as(Object.freeze(query)), Effect.mapError(graphError));
-}
-
 /** Bind once per snapshot, using the same scoped runtime for all subsequent reads. */
 export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
   view: Snapshot,
@@ -108,39 +87,21 @@ export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
   yield* bind(view, rt).pipe(Effect.mapError(graphError));
   const file = view.file.input;
   const { packages, owner } = yield* packageQueries(view, rt);
-  const syntax = yield* register(
+  const source = yield* register(
     rt,
-    "syntax",
+    "source",
     file,
-    Schema.NullOr(D.Local),
+    Schema.NullOr(Schema.String),
     function* (read, path) {
-      return yield* extract(view, read, path, owner, packages);
+      const gaps: string[] = [];
+      return { value: yield* contents(view, read, path, gaps), gaps };
     },
   );
-  const facts = yield* register(
-    rt,
-    "facts",
-    file,
-    Schema.NullOr(D.FileFacts),
-    function* (read, path) {
-      const { value, gaps } = yield* read.get(syntax, path);
-      return { value: value?.file ?? null, gaps };
-    },
-  );
-  const imports = yield* register(
-    rt,
-    "imports",
-    file,
-    Schema.Array(D.ImportEdge),
-    function* (read, path) {
-      const { value, gaps } = yield* read.get(facts, path);
-      return { value: value?.imports ?? [], gaps };
-    },
-  );
-  const operations = yield* operationQueries(view, rt, syntax);
-  const edges = yield* edgeQueries(view, rt, imports);
-  const symbols = yield* symbolQueries(view, rt, facts);
-  return { facts, operations, owner, packages, imports, ...edges, ...symbols };
+  const queries = yield* syntaxQueries(view, rt, owner, packages);
+  const operations = yield* operationQueries(view, rt, queries.linked);
+  const edges = yield* edgeQueries(view, rt, queries.imports);
+  const symbols = yield* symbolQueries(view, rt, queries.linked);
+  return { ...queries, source, operations, owner, packages, ...edges, ...symbols };
 });
 
 const packageQueries = Effect.fnUntraced(function* (view: Snapshot, rt: K.QueryRuntime) {
@@ -160,7 +121,9 @@ const packageQueries = Effect.fnUntraced(function* (view: Snapshot, rt: K.QueryR
     root,
     Schema.NullOr(D.PackageNode),
     function* (read, path) {
-      return yield* ownerOf(view, read, path);
+      const result = yield* read.get(packages, ".");
+      const value = packageOwner(result.value, path);
+      return { value, gaps: result.gaps };
     },
   );
 
@@ -170,17 +133,20 @@ const packageQueries = Effect.fnUntraced(function* (view: Snapshot, rt: K.QueryR
 const operationQueries = Effect.fnUntraced(function* (
   view: Snapshot,
   rt: K.QueryRuntime,
-  syntax: Lookup<typeof D.Local.Type | null>,
+  linked: Graph["linked"],
 ) {
   const file = view.file.input;
+  const syntax = yield* register(rt, "sites", file, Schema.NullOr(D.Local), function* (read, path) {
+    return yield* extract(view, read, path, linked);
+  });
   const origins = yield* register(
     rt,
     "origins",
     file,
     Schema.Array(D.ExportOrigin),
     function* (read, path) {
-      const { value, gaps } = yield* read.get(syntax, path);
-      return { value: value?.exports ?? [], gaps };
+      const { value, ...coverage } = yield* read.get(syntax, path);
+      return { value: value?.exports ?? [], ...coverage };
     },
   );
   return yield* register(
@@ -189,11 +155,11 @@ const operationQueries = Effect.fnUntraced(function* (
     file,
     Schema.NullOr(D.FileOperations),
     function* (read, path) {
-      const { value, gaps } = yield* read.get(syntax, path);
-      if (!value) return { value: null, gaps };
+      const { value, ...coverage } = yield* read.get(syntax, path);
+      if (!value) return { value: null, ...coverage };
       return yield* link(
         value,
-        gaps,
+        coverage,
         (file) => read.get(origins, file),
         (path, name) => dataMethod(view, read, path, name),
       );
@@ -205,24 +171,20 @@ const extract = Effect.fnUntraced(function* (
   view: Snapshot,
   read: K.Reader,
   path: string,
-  owner: Graph["owner"],
-  packages: Graph["packages"],
+  linked: Graph["linked"],
 ) {
-  const parsed = yield* parseFile(view, read, path);
+  const { value: file, ...coverage } = yield* read.get(linked, path);
+  if (!file) return { value: null, ...coverage };
+  const parsed = yield* parseFile(view, read, path, false);
   if (!parsed.value) return { value: null, gaps: parsed.gaps };
   const { source, program } = parsed;
-  const { value: file, gaps } = yield* resolveImports(
-    { view, read, owner, packages },
-    parsed.value,
-    parsed.gaps,
-  );
   const offset = source.gaps.length;
   const log = new Operations(source, file);
   if (program) typescriptOperations(log, program);
   else if (file.language === "python") pythonOperations(log);
   else rustOperations(log);
   const { sites, exports } = log;
-  return { value: { file, sites, exports, operationGaps: source.gaps.slice(offset) }, gaps };
+  return { value: { file, sites, exports, operationGaps: source.gaps.slice(offset) }, ...coverage };
 });
 
 const edgeQueries = Effect.fnUntraced(function* (
@@ -290,6 +252,7 @@ const symbolQueries = Effect.fnUntraced(function* (
 export { resolveTsConfig, type ResolvedTsConfig } from "./tsconfig.ts";
 export {
   classifyFileRole,
+  roleAssignment,
   readGeneratedPatterns,
   detectLanguageManifests,
   type FileRole,

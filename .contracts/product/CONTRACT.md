@@ -32,3 +32,9 @@ Derive help and public references from the same command definitions. Verify the 
 Implements [Policy integrity](../engineering/CONTRACT.md#policy-integrity).
 
 Evaluate affected combinations of base and proposed policy against base and proposed code. Accept a replacement that preserves the guarantees. Require an explicit authorized decision for weaker intent. Identify affected owners, missing projections, obsolete checks and unresolved decisions. Exercise both an authorized change and a deletion that hides a defect.
+
+## Preserve comparison and adoption authority. {#migration}
+
+Implements [Policy integrity](../engineering/CONTRACT.md#policy-integrity).
+
+A migration check with `--head-only` requires `--all --mechanical` and records an unverified comparison. Preserve prior scope when reviewing exclusions, explicit `[roles]`, a `topology:` binding or a `ceiling_ratchet`. Only a decision bound to the root owner’s effective authority may grant size debt. Keep the Git seed fixed and lower the allowance when the base shrinks.
