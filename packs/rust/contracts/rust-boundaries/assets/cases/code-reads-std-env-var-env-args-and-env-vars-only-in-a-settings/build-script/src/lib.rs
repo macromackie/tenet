@@ -1,1 +1,0 @@
-//! A demo crate.

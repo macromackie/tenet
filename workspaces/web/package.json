@@ -1,0 +1,16 @@
+{
+  "name": "@tenet/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun --no-env-file src/build.ts",
+    "test": "bun test test/docs.test.ts"
+  },
+  "dependencies": {
+    "effect": "4.2.1"
+  },
+  "devDependencies": {
+    "@tenet/core": "workspace:*",
+    "ajv": "8.20.0"
+  }
+}

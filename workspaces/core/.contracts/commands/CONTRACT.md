@@ -1,0 +1,45 @@
+---
+id: core.commands
+kind: boundary
+owner: core
+example: { path: src/cli/parse.ts, export: parse, shape: function }
+governs:
+  - "src/main.ts"
+  - "src/cli/**"
+  - "src/guide/**"
+  - "schemas/**"
+---
+
+# Command interface
+
+## Keep help independent of the repository. {#bootstrap}
+
+Implements [Four commands](../../../../.contracts/product/CONTRACT.md#four-commands).
+
+Load only definitions and argument decoding for `tenet --help`. Verify no repository reads, database work, grammar loads or provider initialization. Require warm standalone launch through help at p95 below 50 ms. Measure with the release binary in CI.
+
+## Derive every format from one report model. {#renderers}
+
+Implements [Immutable reports](../../../../.contracts/evidence/CONTRACT.md#sealed-report).
+
+Compare text, JSON, JSONL, SARIF and GitHub output for the same run. Preserve finding identities, locations, clause references and outcomes across applicable fields. Render final results from the sealed report. Emit human progress on stderr, one schema-valid document on stdout for `--json` and versioned progress plus a matching terminal result for `--format jsonl`.
+
+## Explain each actionable finding. {#finding}
+
+Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
+
+Identify the governing clause, source location, observed and expected behavior, consequence, guidance and evidence. Preserve the finding fingerprint across line shifts. Resolve the run and finding reference used by `ask` against exactly that assessment.
+
+## Return the exit status determined by the run. {#exit-status}
+
+Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).
+
+Exercise each case and mixed outcomes in precedence order. Retain completed findings and account for outstanding work.
+
+| Exit | Condition |
+| --- | --- |
+| 130 | The caller cancelled the operation. |
+| 3 | Invalid invocation, configuration or operational failure. |
+| 1 | At least one confirmed violation, even with gaps. |
+| 2 | Incomplete requested verification with no confirmed violation. |
+| 0 | The request succeeded with no violations or missing requested evidence. |

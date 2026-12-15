@@ -1,0 +1,45 @@
+diff --git a/dist/contracts/evolve.d.ts b/dist/contracts/evolve.d.ts
+--- a/dist/contracts/evolve.d.ts
++++ b/dist/contracts/evolve.d.ts
+@@ -134,11 +134,11 @@ type EventNames<V extends MembersShape> = keyof NonNullable<V["events"]>;
+ type PutEvent<V extends MembersShape, M extends string, T> = {
+     [S in keyof V | "events"]: S extends "events" ? {
+         [K in keyof NonNullable<V["events"]> | M]: K extends M ? T : NonNullable<V["events"]>[K];
+-    } : V[S & keyof V];
++    } : NonNullable<V[S & keyof V]>;
+ };
+ /** The members without event member `M`. */
+ type DropEvent<V extends MembersShape, M extends string> = {
+-    [S in keyof V]: S extends "events" ? Omit<NonNullable<V["events"]>, M> : V[S];
++    [S in keyof V]: S extends "events" ? Omit<NonNullable<V["events"]>, M> : NonNullable<V[S]>;
+ };
+ /** The keyed member names. */
+ type KeyedNames<V extends MembersShape> = keyof NonNullable<V["keyed"]>;
+@@ -146,11 +146,11 @@ type KeyedNames<V extends MembersShape> = keyof NonNullable<V["keyed"]>;
+ type PutKeyed<V extends MembersShape, M extends string, T> = {
+     [S in keyof V | "keyed"]: S extends "keyed" ? {
+         [K in keyof NonNullable<V["keyed"]> | M]: K extends M ? T : NonNullable<V["keyed"]>[K];
+-    } : V[S & keyof V];
++    } : NonNullable<V[S & keyof V]>;
+ };
+ /** The members without keyed member `M`. */
+ type DropKeyed<V extends MembersShape, M extends string> = {
+-    [S in keyof V]: S extends "keyed" ? Omit<NonNullable<V["keyed"]>, M> : V[S];
++    [S in keyof V]: S extends "keyed" ? Omit<NonNullable<V["keyed"]>, M> : NonNullable<V[S]>;
+ };
+ type Editor<K extends Kind, V extends MembersShape, T extends TicksShape, C extends Change> = K extends "remote" ? RemoteEditor<V, T, C> : LocalEditor<V, T, C>;
+ type EditorOf<C extends Contract> = Editor<ShapeOf<C>["kind"], CurrentMembers<C>, CurrentTicks<C>, never>;
+@@ -158,11 +158,11 @@ type EditorOf<C extends Contract> = Editor<ShapeOf<C>["kind"], CurrentMembers<C>
+ type Put<V extends MembersShape, Side extends EditedSide, M extends string, T> = {
+     [S in keyof V]: S extends Side ? {
+         [K in keyof V[S] | M]: K extends M ? T : V[S][K];
+-    } : V[S];
++    } : NonNullable<V[S]>;
+ };
+ /** The members without member `M` of `Side`. */
+ type Drop<V extends MembersShape, Side extends EditedSide, M extends string> = {
+-    [S in keyof V]: S extends Side ? Omit<V[S], M> : V[S];
++    [S in keyof V]: S extends Side ? Omit<V[S], M> : NonNullable<V[S]>;
+ };
+ /** The sides `Put` and `Drop` edit (keyed and event members have their own). */
+ type EditedSide = "state" | "methods";

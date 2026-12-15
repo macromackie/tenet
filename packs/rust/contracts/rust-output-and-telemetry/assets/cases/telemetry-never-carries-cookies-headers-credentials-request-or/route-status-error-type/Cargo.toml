@@ -1,7 +1,0 @@
-[package]
-name = "route_status_error_type"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-tracing = "0.1"

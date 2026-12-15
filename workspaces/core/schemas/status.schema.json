@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tenet:status:1",
+  "title": "Tenet repository status and pre-edit guide",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "snapshot", "mode"],
+  "properties": {
+    "schema": { "const": "tenet.status/1" },
+    "snapshot": { "$ref": "#/$defs/text" },
+    "mode": { "enum": ["repository", "guide", "hypothetical"] },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packs", "contracts", "last_run", "next_action"],
+      "properties": {
+        "packs": { "$ref": "#/$defs/list" },
+        "contracts": { "type": "integer", "minimum": 0 },
+        "last_run": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["run", "snapshot", "complete", "requested", "unverified", "violated"],
+              "properties": {
+                "run": { "$ref": "#/$defs/text" },
+                "snapshot": { "$ref": "#/$defs/text" },
+                "complete": { "type": "boolean" },
+                "requested": { "type": "integer", "minimum": 0 },
+                "unverified": { "type": "integer", "minimum": 0 },
+                "violated": { "type": "integer", "minimum": 0 }
+              }
+            }
+          ]
+        },
+        "next_action": { "$ref": "#/$defs/text" }
+      }
+    },
+    "guide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "owner",
+        "name_conforms",
+        "placement_conforms",
+        "example",
+        "allowed_dependencies",
+        "requirements",
+        "effects",
+        "hazards",
+        "verification",
+        "edit_footprint"
+      ],
+      "properties": {
+        "path": { "$ref": "#/$defs/text" },
+        "owner": { "$ref": "#/$defs/optionalText" },
+        "name_conforms": { "type": ["boolean", "null"] },
+        "placement_conforms": { "type": ["boolean", "null"] },
+        "example": { "$ref": "#/$defs/optionalText" },
+        "allowed_dependencies": { "$ref": "#/$defs/list" },
+        "requirements": { "$ref": "#/$defs/list" },
+        "effects": { "$ref": "#/$defs/list" },
+        "hazards": { "$ref": "#/$defs/list" },
+        "verification": { "$ref": "#/$defs/list" },
+        "edit_footprint": { "$ref": "#/$defs/list" }
+      }
+    }
+  },
+  "if": { "properties": { "mode": { "const": "repository" } } },
+  "then": { "required": ["repository"], "properties": { "repository": true, "guide": false } },
+  "else": { "required": ["guide"], "properties": { "guide": true, "repository": false } },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "optionalText": { "type": ["string", "null"], "minLength": 1 },
+    "list": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/text" } }
+  }
+}

@@ -1,4 +1,0 @@
-description = "Tenet's opinion of a Rust codebase."
-detect = ["**/*.rs", "**/Cargo.toml", "**/Cargo.lock", "**/rust-toolchain.toml"]
-name = "rust"
-version = "1"

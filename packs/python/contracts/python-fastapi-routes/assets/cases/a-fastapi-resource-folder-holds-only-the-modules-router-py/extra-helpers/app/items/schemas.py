@@ -1,1 +1,0 @@
-"""Wire models of items."""

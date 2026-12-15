@@ -1,3 +1,0 @@
-[workspace]
-members = ["crates/app", "crates/util"]
-resolver = "3"

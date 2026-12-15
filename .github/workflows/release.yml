@@ -1,334 +1,230 @@
----
-"concurrency":
-  "cancel-in-progress": false
-  "group": "release"
-# A version commit becomes a tag and GitHub Release only after checks, 4-target compilation, and smoke tests
-# all pass in parallel. A failed check, build, or smoke run leaves no tag and no release.
-"jobs":
-  "build":
-    "if": "github.event_name == 'workflow_dispatch' || (startsWith(github.event.head_commit.message, 'v') && !contains(github.event.head_commit.message, ' '))"
-    "name": "Build ${{ matrix.target }}"
-    "outputs":
-      "should_build": "${{ steps.validate.outputs.should_build }}"
-    "permissions":
-      "contents": "read"
-    "runs-on": "ubuntu-24.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "env":
-          "EVENT_NAME": "${{ github.event_name }}"
-          "GH_REPO": "${{ github.repository }}"
-          "GH_TOKEN": "${{ github.token }}"
-          "INPUT_TAG": "${{ inputs.tag }}"
-        "id": "validate"
-        "name": "Validate version commit"
-        "run": |
-          set -euo pipefail
-          version=$(jq -r '.version // empty' package.json)
-          test -n "${version}"
-          expected_tag="v${version}"
+name: Qualify standalone releases
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
-          should_build=false
-          publishing=false
-          if [[ "${EVENT_NAME}" = "workflow_dispatch" ]]; then
-            should_build=true
-            if [[ -n "${INPUT_TAG}" && "${INPUT_TAG}" != "dry-run" ]]; then
-              if [[ "${INPUT_TAG}" != "${expected_tag}" ]]; then
-                echo "::error::Tag ${INPUT_TAG} does not match package.json version ${version}."
-                exit 1
-              fi
-              publishing=true
-            fi
-          else
-            subject=$(git log -1 --format=%B)
-            if [[ "${subject}" = "${expected_tag}" ]]; then
-              should_build=true
-              publishing=true
-            else
-              echo "Commit subject does not match ${expected_tag}; nothing to release."
-            fi
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &mise
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - &cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'bun.lock', 'patches/*') }}
+      - &install
+        run: mise exec -- bun install --frozen-lockfile
+      - name: Check formatting, lint, types and knowledge
+        run: mise exec -- mise-tasks/check --static
+
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - *mise
+      - *cache
+      - *install
+      - &isolation
+        name: Verify Linux isolation
+        run: |
+          if ! command -v bwrap && ! sudo apt-get install -y --no-install-recommends bubblewrap; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap
           fi
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
+      - &build
+        run: mise run build
+      - run: mise run web
+      - run: mise exec -- mise-tasks/check --unit workspaces/web/test
 
-          if [[ "${publishing}" = true ]]; then
-            existing=$(git ls-remote --tags origin "refs/tags/${expected_tag}" | cut -f1)
-            if [[ -n "${existing}" && "${existing}" != "${GITHUB_SHA}" ]]; then
-              echo "::error::${expected_tag} already points to a different commit. Use a new version."
-              exit 1
-            fi
-            published=$(gh release view "${expected_tag}" --json isDraft --jq '.isDraft' 2>/dev/null || true)
-            if [[ "${published}" = false ]]; then
-              echo "${expected_tag} is already published."
-              should_build=false
-            fi
+  evals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - *mise
+      - *cache
+      - *install
+      - *isolation
+      - *build
+      - name: Run fast offline tests and certify the graders
+        run: mise exec -- mise-tasks/check --evals
+
+  mechanical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - *mise
+      - *cache
+      - *install
+      - *isolation
+      - *build
+      - run: mise exec -- ./workspaces/core/bin/tenet check --all --mechanical
+
+  qualify:
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: linux-x64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+      TENET_RELEASE_SANDBOX: "1"
+      TENET_RELEASE_REQUIRE_OS_SANDBOX: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          persist-credentials: false
+      - name: Bind version to the tag
+        run: |
+          version=$(jq -er '.version' candidate/workspaces/core/package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            test "$GITHUB_REF" = "refs/tags/v$version"
           fi
-
-          {
-            printf 'should_build=%s\n' "${should_build}"
-            printf 'version=%s\n' "${version}"
-          } >> "${GITHUB_OUTPUT}"
-      - "if": "steps.validate.outputs.should_build == 'true'"
-        "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
-        "with":
-          "bun-version": "1.4.5"
-          "no-cache": true
-      - "if": "steps.validate.outputs.should_build == 'true'"
-        "run": "bun install --frozen-lockfile --ignore-scripts"
-      - "env":
-          "BUN_TARGET": "${{ matrix.bun_target }}"
-          "TARGET": "${{ matrix.target }}"
-          "XZ_OPT": "-T0 -1"
-        "if": "steps.validate.outputs.should_build == 'true'"
-        "name": "Compile and archive binary"
-        "run": |
-          set -euo pipefail
-          stage="dist/tenet-${TARGET}"
-          archive="dist/tenet-${TARGET}.tar.xz"
-          mkdir -p "${stage}"
-          bun run build:packs
-          bun build --compile --minify --bytecode --format=esm \
-            --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-            --target="${BUN_TARGET}" src/tenet.mts --outfile "${stage}/tenet"
-          chmod 0755 "${stage}/tenet"
-          tar -cJf "${archive}" -C dist "tenet-${TARGET}"
-          (
-            cd dist
-            shasum -a 256 "tenet-${TARGET}.tar.xz" > "tenet-${TARGET}.tar.xz.sha256"
-          )
-      - "if": "steps.validate.outputs.should_build == 'true'"
-        "name": "Upload release archive"
-        "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a" # v7.0.1
-        "with":
-          "name": "artifacts-build-local-${{ matrix.target }}"
-          "path": |
-            dist/tenet-${{ matrix.target }}.tar.xz
-            dist/tenet-${{ matrix.target }}.tar.xz.sha256
-    "strategy":
-      "fail-fast": false
-      "matrix":
-        "include":
-          - "bun_target": "bun-darwin-arm64"
-            "target": "aarch64-apple-darwin"
-          - "bun_target": "bun-darwin-x64-baseline"
-            "target": "x86_64-apple-darwin"
-          - "bun_target": "bun-linux-arm64"
-            "target": "aarch64-unknown-linux-gnu"
-          - "bun_target": "bun-linux-x64"
-            "target": "x86_64-unknown-linux-gnu"
-    "timeout-minutes": 10
-  "check":
-    "if": "github.event_name == 'workflow_dispatch' || (startsWith(github.event.head_commit.message, 'v') && !contains(github.event.head_commit.message, ' '))"
-    "permissions":
-      "contents": "read"
-    "uses": "./.github/workflows/check.yml"
-    "with":
-      "release_checks": true
-  "publish":
-    "if": "needs.build.outputs.should_build == 'true' && (github.event_name == 'push' || (inputs.tag != '' && inputs.tag != 'dry-run'))"
-    "name": "Publish"
-    "needs":
-      - "build"
-      - "check"
-      - "smoke"
-    "permissions":
-      "contents": "write" # Create the version tag and GitHub Release and upload verified archives.
-    "runs-on": "ubuntu-24.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "env":
-          "EVENT_NAME": "${{ github.event_name }}"
-          "GH_REPO": "${{ github.repository }}"
-          "GH_TOKEN": "${{ github.token }}"
-          "INPUT_TAG": "${{ inputs.tag }}"
-        "id": "meta"
-        "name": "Verify release version and tag state"
-        "run": |
-          set -euo pipefail
-          version=$(jq -r '.version // empty' package.json)
-          test -n "${version}"
-          tag="v${version}"
-
-          if [[ "${EVENT_NAME}" = "workflow_dispatch" ]]; then
-            test "${INPUT_TAG}" = "${tag}"
-          else
-            subject=$(git log -1 --format=%B)
-            test "${subject}" = "${tag}"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: rebuild
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          working_directory: candidate
+          cache_key_prefix: qualify-${{ hashFiles('candidate/.github/workflows/release.yml') }}
+          cache_save_post: true
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/mise.toml', 'candidate/bun.lock', 'candidate/patches/*') }}
+      - name: Verify Linux isolation
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v bwrap && ! sudo apt-get install -y --no-install-recommends bubblewrap; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap
           fi
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
+      - name: Build twice from independent checkouts
+        run: |
+          for tree in candidate rebuild; do
+            (
+              cd "$tree"
+              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+              mise exec -- bun install --frozen-lockfile
+              mise run release -- --build-only
+              jq -e --arg target "$TARGET" --arg commit "$GITHUB_SHA" \
+                --arg version "$(jq -r .version workspaces/core/package.json)" \
+                '.target == $target and .commit == $commit and .version == $version and
+                 .dirty == false and .buildOnly == true' workspaces/core/bin/release.json
+            )
+          done
+          cmp candidate/workspaces/core/bin/tenet rebuild/workspaces/core/bin/tenet
+      - name: Qualify the identical candidate in the OS sandbox
+        run: |
+          (cd candidate && mise run release -- --qualify-only)
+          jq -e '.isolation.smoke == "os" and .dirty == false' candidate/workspaces/core/bin/release.json
+          for tree in candidate rebuild; do
+            (cd "$tree/workspaces/core/bin" && shasum -a 256 -c tenet.sha256)
+          done
+      - name: Compare independent packages
+        run: |
+          bin=workspaces/core/bin
+          rebuild/mise-tasks/package-release "$TARGET" "rebuild/$bin/tenet" "rebuild/$bin/release.json" first
+          candidate/mise-tasks/package-release "$TARGET" "candidate/$bin/tenet" "candidate/$bin/release.json" assets --compare first
+          cmp "first/tenet-$TARGET.tar.gz" "assets/tenet-$TARGET.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tenet-${{ matrix.target }}
+          path: assets/
+          compression-level: 0
+          if-no-files-found: error
 
-          existing=$(git ls-remote --tags origin "refs/tags/${tag}" | cut -f1)
-          if [[ -n "${existing}" && "${existing}" != "${GITHUB_SHA}" ]]; then
-            echo "::error::${tag} already points to a different commit. Use a new version."
+  publish:
+    if: github.repository == 'macromackie/tenet-factory'
+    needs: [static, unit, evals, mechanical, qualify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tenet-*
+          path: assets
+          merge-multiple: true
+      - name: Reconcile four native qualifications
+        run: |
+          mise-tasks/package-release --aggregate assets
+          jq -e --arg commit "$GITHUB_SHA" --arg lock "$(sha256sum bun.lock | cut -d' ' -f1)" \
+            --arg version "$(jq -r .version workspaces/core/package.json)" \
+            '.commit == $commit and .version == $version and .inputs["bun.lock"] == $lock and
+             (.targets | length) == 4' assets/release-manifest.json
+          (cd assets && sha256sum -c SHA256SUMS)
+      - name: Bind the public export to the qualified source
+        run: |
+          git diff --exit-code HEAD
+          mise exec -- mise-tasks/export-release --out "$RUNNER_TEMP/export" --manifest "$RUNNER_TEMP/export.json"
+          jq -e --slurpfile snapshot "$RUNNER_TEMP/export.json" '
+            .publicExport = $snapshot[0] |
+            select(.publicExport.sourceCommit == .commit and .publicExport.version == .version and
+                   .publicExport.bunLockSha256 == .inputs["bun.lock"] and
+                   (.publicExport.treeSha256 | test("^[0-9a-f]{64}$")))
+          ' assets/release-manifest.json > "$RUNNER_TEMP/manifest.json"
+          mv "$RUNNER_TEMP/manifest.json" assets/release-manifest.json
+      - name: Require the public tag to match every exported file and mode
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: ${{ runner.temp }}/export
+        run: |
+          git init --quiet
+          git add --force --all
+          git fetch --depth=1 --no-tags https://github.com/macromackie/tenet.git "refs/tags/$GITHUB_REF_NAME"
+          test "$(git write-tree)" = "$(git rev-parse 'FETCH_HEAD^{tree}')" || {
+            echo "Public tag $GITHUB_REF_NAME differs from the qualified export" >&2
             exit 1
-          fi
-          published=$(gh release view "${tag}" --json isDraft --jq '.isDraft' 2>/dev/null || true)
-          if [[ "${published}" = false ]]; then
-            echo "::error::${tag} is already published."
-            exit 1
-          fi
-
-          tagged=false
-          if [[ -n "${existing}" ]]; then
-            tagged=true
-          fi
-          {
-            printf 'tag=%s\n' "${tag}"
-            printf 'tagged=%s\n' "${tagged}"
-            printf 'version=%s\n' "${version}"
-          } >> "${GITHUB_OUTPUT}"
-      - "name": "Download release archives"
-        "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c" # v8.0.1
-        "with":
-          "merge-multiple": true
-          "path": "artifacts"
-          "pattern": "artifacts-build-local-*"
-      - "env":
-          "TAG": "${{ steps.meta.outputs.tag }}"
-          "VERSION": "${{ steps.meta.outputs.version }}"
-        "name": "Generate release installer"
-        "run": |
-          set -euo pipefail
-          sha_darwin_arm64=$(awk '{print $1}' artifacts/tenet-aarch64-apple-darwin.tar.xz.sha256)
-          sha_darwin_x64=$(awk '{print $1}' artifacts/tenet-x86_64-apple-darwin.tar.xz.sha256)
-          sha_linux_arm64=$(awk '{print $1}' artifacts/tenet-aarch64-unknown-linux-gnu.tar.xz.sha256)
-          sha_linux_x64=$(awk '{print $1}' artifacts/tenet-x86_64-unknown-linux-gnu.tar.xz.sha256)
-          cat > artifacts/tenet-installer.sh <<EOF
-          #!/bin/sh
-          set -eu
-
-          VERSION='${VERSION}'
-          TAG='${TAG}'
-          SHA_DARWIN_ARM64='${sha_darwin_arm64}'
-          SHA_DARWIN_X64='${sha_darwin_x64}'
-          SHA_LINUX_ARM64='${sha_linux_arm64}'
-          SHA_LINUX_X64='${sha_linux_x64}'
-          EOF
-          cat >> artifacts/tenet-installer.sh <<'EOF'
-          BASE_URL="${TENET_DOWNLOAD_URL:-https://github.com/macromackie/tenet/releases/download/${TAG}}"
-          INSTALL_DIR="${TENET_INSTALL_DIR:-${HOME}/.local/bin}"
-
-          os=$(uname -s)
-          arch=$(uname -m)
-          case "${os}:${arch}" in
-            Darwin:arm64|Darwin:aarch64)
-              target="aarch64-apple-darwin"
-              expected_sha="${SHA_DARWIN_ARM64}"
-              ;;
-            Darwin:x86_64)
-              target="x86_64-apple-darwin"
-              expected_sha="${SHA_DARWIN_X64}"
-              ;;
-            Linux:aarch64|Linux:arm64)
-              target="aarch64-unknown-linux-gnu"
-              expected_sha="${SHA_LINUX_ARM64}"
-              ;;
-            Linux:x86_64|Linux:amd64)
-              target="x86_64-unknown-linux-gnu"
-              expected_sha="${SHA_LINUX_X64}"
-              ;;
-            *)
-              printf 'tenet %s: unsupported platform %s/%s\n' "${VERSION}" "${os}" "${arch}" >&2
-              exit 1
-              ;;
-          esac
-
-          work=$(mktemp -d)
-          trap 'rm -rf -- "${work}"' EXIT INT TERM
-          archive="${work}/tenet-${target}.tar.xz"
-          url="${BASE_URL}/tenet-${target}.tar.xz"
-
-          if command -v curl > /dev/null 2>&1; then
-            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "${url}" --output "${archive}"
-          elif command -v wget > /dev/null 2>&1; then
-            wget --quiet --https-only -O "${archive}" "${url}"
-          else
-            printf 'tenet %s: curl or wget is required to download %s\n' "${VERSION}" "${url}" >&2
-            exit 1
-          fi
-
-          if command -v sha256sum > /dev/null 2>&1; then
-            actual_sha=$(sha256sum "${archive}" | awk '{print $1}')
-          elif command -v shasum > /dev/null 2>&1; then
-            actual_sha=$(shasum -a 256 "${archive}" | awk '{print $1}')
-          else
-            printf 'tenet %s: sha256sum or shasum is required to verify %s\n' "${VERSION}" "${archive}" >&2
-            exit 1
-          fi
-
-          if [ "${actual_sha}" != "${expected_sha}" ]; then
-            printf 'tenet %s: checksum mismatch for tenet-%s.tar.xz\n' "${VERSION}" "${target}" >&2
-            exit 1
-          fi
-
-          tar -xJf "${archive}" -C "${work}"
-          mkdir -p "${INSTALL_DIR}"
-          staged=$(mktemp "${INSTALL_DIR}/tenet.XXXXXX")
-          cp "${work}/tenet-${target}/tenet" "${staged}"
-          chmod 0755 "${staged}"
-          mv -f "${staged}" "${INSTALL_DIR}/tenet"
-
-          printf 'Installed tenet %s to %s/tenet\n' "${VERSION}" "${INSTALL_DIR}"
-          case ":${PATH:-}:" in
-            *":${INSTALL_DIR}:"*) ;;
-            *)
-              printf 'Add %s to PATH to run tenet.\n' "${INSTALL_DIR}"
-              ;;
-          esac
-          EOF
-          chmod 0755 artifacts/tenet-installer.sh
-          sh -n artifacts/tenet-installer.sh
-      - "name": "Write combined SHA-256 checksums"
-        "run": |
-          set -euo pipefail
-          (
-            cd artifacts
-            shasum -a 256 tenet-installer.sh > tenet-installer.sh.sha256
-            shasum -a 256 tenet-*.tar.xz tenet-installer.sh > SHA256SUMS
-            shasum -a 256 --check SHA256SUMS
-          )
-      - "env":
-          "GH_REPO": "${{ github.repository }}"
-          "GH_TOKEN": "${{ github.token }}"
-          "RELEASE_COMMIT": "${{ github.sha }}"
-          "TAG": "${{ steps.meta.outputs.tag }}"
-          "TAGGED": "${{ steps.meta.outputs.tagged }}"
-        "name": "Tag commit and create GitHub Release"
-        "run": |
-          set -euo pipefail
-          if [[ "${TAGGED}" != true ]]; then
-            gh api "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${RELEASE_COMMIT}" > /dev/null
-          fi
-          notes_file="${RUNNER_TEMP}/release-notes.md"
-          awk -v heading="## ${TAG}" '
-            $0 == heading { found = 1; next }
-            found && /^## / { exit }
-            found { print }
-          ' CHANGELOG.md > "${notes_file}"
-          if [[ ! -s "${notes_file}" ]]; then
-            printf 'Release %s.\n' "${TAG}" > "${notes_file}"
-          fi
-          gh release create "${TAG}" --target "${RELEASE_COMMIT}" --title "${TAG}" --notes-file "${notes_file}" artifacts/*
-    "timeout-minutes": 10
-  "smoke":
-    "if": "needs.build.outputs.should_build == 'true'"
-    "name": "Smoke"
-    "needs": "build"
-    "permissions":
-      "contents": "read"
-    "uses": "./.github/workflows/release-smoke.yml"
-"name": "Release"
-"on":
-  "push":
-    "branches":
-      - "main"
-  "workflow_dispatch":
-    "inputs":
-      "tag":
-        "default": "dry-run"
-        "description": "Release tag (vX.Y.Z) or dry-run"
-        "required": false
-        "type": "string"
-"permissions": {}
-...
+          }
+          jq --arg commit "$(git rev-parse 'FETCH_HEAD^{commit}')" '.publicExport.tagCommit = $commit' \
+            "$GITHUB_WORKSPACE/assets/release-manifest.json" > "$RUNNER_TEMP/manifest.json"
+          mv "$RUNNER_TEMP/manifest.json" "$GITHUB_WORKSPACE/assets/release-manifest.json"
+      - name: Draft the verified public release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.TENET_PUBLIC_RELEASE_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN"
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version assets/release-manifest.json)"
+          gh release create "$GITHUB_REF_NAME" --repo macromackie/tenet --draft --verify-tag \
+            --title "Tenet ${GITHUB_REF_NAME#v}" --notes "Verify downloads against SHA256SUMS." \
+            assets/tenet-*.tar.gz assets/tenet-*.tar.gz.sha256 assets/SHA256SUMS assets/release-manifest.json
+          gh release download "$GITHUB_REF_NAME" --repo macromackie/tenet --dir downloaded
+          for file in downloaded/*; do cmp "$file" "assets/${file##*/}"; done
+          test "$(find downloaded -type f | wc -l)" -eq 10
+          (cd downloaded && sha256sum -c SHA256SUMS)

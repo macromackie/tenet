@@ -1,6 +1,0 @@
-{
-  "name": "@acme/cart",
-  "exports": {
-    ".": "./src/index.ts"
-  }
-}

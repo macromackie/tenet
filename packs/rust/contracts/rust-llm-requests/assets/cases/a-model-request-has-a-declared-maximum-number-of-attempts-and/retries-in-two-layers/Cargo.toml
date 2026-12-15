@@ -1,7 +1,0 @@
-[package]
-name = "retries_in_two_layers"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-modelkit = "0.4"

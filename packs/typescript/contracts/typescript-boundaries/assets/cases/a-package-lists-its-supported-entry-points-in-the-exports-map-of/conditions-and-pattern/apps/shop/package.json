@@ -1,8 +1,0 @@
-{
-  "name": "@acme/shop",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@acme/pricing": "workspace:*"
-  }
-}

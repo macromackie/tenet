@@ -1,6 +1,9 @@
+.tenet/
+node_modules/
 bin/
-**/node_modules/
-**/__pycache__/
+dist/
+coverage/
+.config/.env
+*.bun-build
+*.tsbuildinfo
 .DS_Store
-.env
-.env.*

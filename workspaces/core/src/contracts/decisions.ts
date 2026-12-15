@@ -1,0 +1,160 @@
+import { Effect, Schema } from "effect";
+import { fingerprint, Digest } from "../kernel/index.ts";
+import { yaml } from "./frontmatter.ts";
+import { ContractDecisionError, invalid } from "./errors.ts";
+import type { PolicyIndex } from "./changes.ts";
+import { ClauseId, decode, distinctIds, Predecessors, Relative, Root, Text } from "./validate.ts";
+
+const Successors = Schema.Array(ClauseId).check(Schema.isUnique());
+const Revisions = Schema.Record(ClauseId, Digest);
+const Binding = Schema.Union([Digest, Revisions]);
+const fields = {
+  id: Text,
+  owner: Text,
+  replaces: Predecessors,
+  successor: Successors,
+  reason: Text,
+};
+export const Decision = Schema.Struct({
+  ...fields,
+  file: Schema.optionalKey(Relative),
+  root: Schema.optionalKey(Root),
+  from: Digest,
+});
+export type Decision = typeof Decision.Type;
+
+function binds(binding: typeof Binding.Type, ids: readonly string[], combined: boolean) {
+  if (typeof binding === "string") return ids.length === 1 || (combined && ids.length > 1);
+  return (
+    Object.keys(binding).length === ids.length && ids.every((id) => Object.hasOwn(binding, id))
+  );
+}
+
+const approval = {
+  ...fields,
+  from: Binding,
+  to: Schema.optionalKey(Binding),
+  disposition: Schema.optionalKey(Digest),
+};
+export const DecisionRecord = Schema.Struct({
+  ...approval,
+  file: Relative,
+  root: Root,
+}).check(
+  Schema.makeFilter((row) => {
+    if (!binds(row.from, row.replaces, false)) return "Invalid decision.from binding";
+    return (
+      row.to === undefined || binds(row.to, row.successor, true) || "Invalid decision.to binding"
+    );
+  }),
+);
+export type DecisionRecord = typeof DecisionRecord.Type;
+
+const Document = Schema.Struct({
+  decisions: Schema.Array(
+    Schema.Struct({ ...approval, successor: Schema.Union([Successors, Revisions]) }),
+  ).check(Schema.makeFilter(distinctIds)),
+});
+
+function mapped(
+  value: typeof Successors.Type | typeof Revisions.Type,
+): value is typeof Revisions.Type {
+  return !Array.isArray(value);
+}
+
+export const parseDecisions = Effect.fn("tenet.contracts.parseDecisions")(function* (
+  path: string,
+  source: string,
+) {
+  const parse = Effect.gen(function* () {
+    const file = yield* decode(Relative, path);
+    const text = yield* decode(Schema.String, source);
+    const data = yield* decode(Document, yield* yaml(text.replaceAll("\r\n", "\n")));
+    const root = file.split("/").slice(0, -2).join("/");
+    return yield* Effect.forEach(data.decisions, (row) => {
+      const { successor } = row;
+      if (mapped(successor) && row.to !== undefined) return invalid("Duplicate successor binding");
+      const record = { ...row, file, root, replaces: [...row.replaces].sort() };
+      if (mapped(successor))
+        return decode(DecisionRecord, {
+          ...record,
+          successor: Object.keys(successor).sort(),
+          to: successor,
+        });
+      return decode(DecisionRecord, { ...record, successor: [...successor].sort() });
+    });
+  });
+  return yield* parse.pipe(
+    Effect.mapError(
+      (cause) =>
+        new ContractDecisionError({
+          message: `Invalid decisions in ${path}: ${cause.message}`,
+          cause,
+        }),
+    ),
+  );
+});
+
+type Context = {
+  base: PolicyIndex;
+  head: PolicyIndex;
+  links: ReadonlyMap<string, ReadonlySet<string>>;
+};
+
+function bound(binding: DecisionRecord["from"], id: string) {
+  return typeof binding === "string" ? binding : binding[id];
+}
+
+function approvedSource(ctx: Context, d: DecisionRecord, id: string) {
+  const entry = ctx.base.entries.get(id);
+  if (!entry || entry.contract.owner !== d.owner || entry.contract.root !== d.root) return false;
+  if (bound(d.from, id) !== entry.effective) return false;
+  const declared = ctx.links.get(id);
+  return (
+    !declared?.size ||
+    (d.successor.length === declared.size && d.successor.every((next) => declared.has(next)))
+  );
+}
+
+export function decisionDisposition(successors: Readonly<Record<string, Digest>>) {
+  return fingerprint({ successors });
+}
+
+function approved(ctx: Context, d: DecisionRecord) {
+  if (!d.replaces.every((id) => approvedSource(ctx, d, id))) return false;
+  const revisions: Record<string, Digest> = {};
+  for (const next of d.successor) {
+    const revision = ctx.head.entries.get(next)?.effective;
+    if (!revision) return false;
+    if (typeof d.to === "object" && d.to[next] !== revision) return false;
+    revisions[next] = revision;
+  }
+  if (typeof d.to === "string" && d.to !== destination(Object.values(revisions))) return false;
+  return !d.disposition || d.disposition === decisionDisposition(revisions);
+}
+
+export function destination(revisions: readonly Digest[]) {
+  return revisions.length > 1 ? fingerprint(revisions) : (revisions[0] ?? null);
+}
+
+function scoped(record: DecisionRecord | Decision): record is DecisionRecord {
+  if (record.root === undefined) return false;
+  const prefix = record.root ? record.root + "/" : "";
+  return record.file === prefix + ".contracts/decisions.yaml";
+}
+
+export function matchDecisions(ctx: Context) {
+  const matches = new Map<string, Decision | null>();
+  for (const record of ctx.head.policy.decisions ?? []) {
+    if (!scoped(record) || !approved(ctx, record)) continue;
+    const { id, owner, replaces, successor, reason } = record;
+    // The sealed change describes one predecessor. The policy retains the complete approval.
+    for (const prior of replaces) {
+      const from = ctx.base.entries.get(prior)?.effective;
+      if (!from) continue;
+      const match = { id, owner, replaces, successor, reason, from };
+      matches.set(prior, matches.has(prior) ? null : match);
+    }
+  }
+  return matches;
+}

@@ -1,3 +1,0 @@
-//! Invoices.
-
-mod invoice;

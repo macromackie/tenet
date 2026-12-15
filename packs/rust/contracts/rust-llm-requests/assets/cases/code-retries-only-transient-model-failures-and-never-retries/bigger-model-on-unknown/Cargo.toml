@@ -1,7 +1,0 @@
-[package]
-name = "bigger_model_on_unknown"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-modelkit = "0.4"

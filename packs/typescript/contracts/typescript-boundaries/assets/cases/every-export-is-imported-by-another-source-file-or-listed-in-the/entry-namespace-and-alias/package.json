@@ -1,6 +1,0 @@
-{
-  "exports": {
-    ".": "./dist/index.js"
-  },
-  "name": "@acme/pricing"
-}

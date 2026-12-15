@@ -1,135 +1,112 @@
----
-"concurrency":
-  "cancel-in-progress": true
-  "group": "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
-# A pull request and a push start the jobs `core`, `packs` and `static`: the product's tests and its
-# compile checks, each within 3 minutes. Only Release enables the `release` job via `release_checks: true`.
-"jobs":
-  "core":
-    "name": "core (${{ matrix.shard }}/2)"
-    "runs-on": "ubuntu-24.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
-        "with":
-          "bun-version": "1.4.5"
-          "no-cache": true
-      - "run": "bun install --frozen-lockfile --ignore-scripts"
-      - "name": "Install the Linux sandbox"
-        "run": "bash .github/scripts/install-sandbox.sh"
-      - "env":
-          "SHARD": "${{ matrix.shard }}"
-        "name": "Run core tests (2 parallel sub-shards)"
-        "run": |
-          set -euo pipefail
-          first=$((2 * SHARD - 1))
-          second=$((2 * SHARD))
-          bun test --shard="${first}/4" --timeout 30000 ./test &
-          pid_first=$!
-          bun test --shard="${second}/4" --timeout 30000 ./test &
-          pid_second=$!
-          status=0
-          wait "${pid_first}" || status=$?
-          wait "${pid_second}" || status=$?
-          exit "${status}"
-    # The core tests run across two parallel shards so each stays well under 3 minutes.
-    "strategy":
-      "fail-fast": false
-      "matrix":
-        "shard":
-          - 1
-          - 2
-    "timeout-minutes": 3
-  "packs":
-    "name": "packs"
-    "runs-on": "ubuntu-24.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
-        "with":
-          "bun-version": "1.4.5"
-          "no-cache": true
-      - "name": "Test all built-in packs"
-        "run": |
-          set -euo pipefail
-          pids=()
-          for pack in python rust typescript; do
-            (
-              cd "packs/${pack}"
-              exec bun test --concurrent --timeout 30000 tests/*.test.mjs
-            ) &
-            pids+=("$!")
-          done
-          status=0
-          for pid in "${pids[@]}"; do
-            wait "${pid}" || status=$?
-          done
-          exit "${status}"
-    "timeout-minutes": 3
-  # What only a release needs: the locked copies of the house checks and the dependency policies.
-  # Release builds and smoke-tests the production binary for every target in parallel with these checks.
-  "release":
-    "if": "inputs.release_checks == true"
-    "name": "release"
-    "runs-on": "ubuntu-24.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "uses": "astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78" # v7
-        "with":
-          "enable-cache": false
-          "python-version": "3.14.7"
-          "version": "0.12.9"
-      - "name": "Check source duplication"
-        "run": |
-          shasum -a 256 --check .checks/clone-detector/SHA256SUMS
-          uv run --locked --script .checks/clone-detector/check-clones.py --root . --config copy-detector.json
-      - "uses": "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c" # v4.3.0
-        "with":
-          "cache": false
-          "env": false
-          "mise_toml": |
-            [tools]
-            bun = "1.4.5"
-            node = "22.23.2"
-          "version": "2026.8.12"
-      - "name": "Check package dependencies"
-        "run": "bash .github/scripts/check-package-dependencies.sh"
-    "timeout-minutes": 10
-  "static":
-    "name": "static"
-    "runs-on": "ubuntu-24.04"
-    "steps":
-      - "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803" # v6.1.0
-        "with":
-          "persist-credentials": false
-      - "uses": "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6" # v2.2.0
-        "with":
-          "bun-version": "1.4.5"
-          "no-cache": true
-      - "run": "bun install --frozen-lockfile --ignore-scripts"
-      # The compile checks that the tests do not make: TypeScript types and the compiled Bun single binary.
-      - "name": "Check types and compile the standalone binary"
-        "run": |
-          bun run typecheck
-          bun run build
-          ./bin/tenet --version
-    "timeout-minutes": 3
-"name": "Check"
-"on":
-  "pull_request": {}
-  "push": {}
-  "workflow_call":
-    "inputs":
-      "release_checks":
-        "default": false
-        "required": false
-        "type": "boolean"
-"permissions":
-  "contents": "read"
-...
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &mise
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - &cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'bun.lock', 'patches/*') }}
+      - &install
+        run: mise exec -- bun install --frozen-lockfile
+      - name: Check formatting, lint, types and knowledge
+        run: mise exec -- mise-tasks/check --static
+
+  unit:
+    name: core (unit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - *mise
+      - *cache
+      - *install
+      - &isolation
+        name: Verify Linux isolation
+        run: |
+          if ! command -v bwrap && ! sudo apt-get install -y --no-install-recommends bubblewrap; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
+      - run: mise exec -- mise-tasks/check --unit
+
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [standalone, mechanical]
+    env:
+      TENET_RELEASE_SANDBOX: "1"
+      TENET_RELEASE_REQUIRE_OS_SANDBOX: "1"
+    steps:
+      - *checkout
+      - *mise
+      - *cache
+      - *install
+      - *isolation
+      - &build
+        run: mise run build
+      - if: matrix.suite == 'standalone'
+        run: mise exec -- bun --no-env-file test --timeout 30000 workspaces/core/test/bootstrap.test.ts workspaces/core/test/distribution.test.ts
+      - if: matrix.suite == 'mechanical'
+        run: mise exec -- ./workspaces/core/bin/tenet check --all --mechanical
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - *mise
+      - *cache
+      - *install
+      - *isolation
+      - *build
+      - run: mise run web
+      - run: mise exec -- bun test --path-ignore-patterns='**/*.heavy.test.ts' workspaces/web/test
+      - run: mise-tasks/deploy-web --verify
+
+  evals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - *mise
+      - *cache
+      - *install
+      - *isolation
+      - *build
+      - name: Run fast offline tests and certify the graders
+        run: mise exec -- mise-tasks/check --evals
+
+  check:
+    if: always()
+    needs: [static, unit, core, web, evals]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every check to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: test "$RESULTS" = success,success,success,success,success

@@ -1,0 +1,32 @@
+---
+id: distribution
+kind: boundary
+owner: tenet
+governs:
+  - "workspaces/core/src/**"
+  - "workspaces/web/src/**"
+  - "workspaces/web/content/**"
+  - "mise-tasks/build"
+  - "mise-tasks/release"
+  - ".github/workflows/release.yml"
+---
+
+# Distribution
+
+## Ship one standalone executable per supported target. {#standalone}
+
+Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
+
+Build from pinned inputs with Bun. Record the source revision, dependency lock, build settings and artifact digest. Rebuild from a clean checkout and compare outputs. Exercise help, status and embedded checks on each target without Bun, Node, the checkout or installed JavaScript dependencies. Identify required project-native tools separately.
+
+## Embed the shared packs. {#embedded-packs}
+
+Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
+
+Ship `universal@1`, `typescript@1`, `python@1` and `rust@1` in the executable. Resolve exact versions and implementation digests. Verify that an offline installation can explain the resolved rules and run their embedded checks.
+
+## Keep adoption local and repeatable. {#adoption}
+
+Implements [Explicit effects](../engineering/CONTRACT.md#explicit-effects).
+
+Preview pack conflicts before adoption. Compare the tree after a dry run and two successive syncs. Only the first actual adoption may change `tenet.toml` for identical inputs. Preserve authored contracts and native configuration. Never copy pack check trees, executables or helper libraries into the user’s repository.

@@ -1,40 +1,23 @@
 {
   "name": "tenet",
-  "version": "0.56.1",
   "private": true,
+  "workspaces": [
+    "workspaces/core",
+    "workspaces/web"
+  ],
   "type": "module",
-  "exports": {
-    "./agent": "./src/agent/index.mts",
-    "./cases": "./src/cases/index.mts",
-    "./cli": "./src/cli/index.mts",
-    "./contracts": "./src/contracts/index.mts",
-    "./engine": "./src/engine/index.mts",
-    "./examiner": "./src/examiner/index.mts",
-    "./gate": "./src/gate/index.mts",
-    "./jobs": "./src/jobs/index.mts",
-    "./keeper": "./src/keeper/index.mts",
-    "./lead": "./src/lead/index.mts",
-    "./pack-sync": "./src/pack-sync/index.mts",
-    "./protocol": "./src/protocol/index.mts",
-    "./report": "./src/report/index.mts",
-    "./runner": "./src/runner/index.mts",
-    "./sandbox": "./src/sandbox/index.mts"
-  },
-  "dependencies": {
-    "@earendil-works/chord": "1.2.0",
-    "@earendil-works/pi-ai": "1.0.4",
-    "@earendil-works/pi-durable": "1.0.4",
-    "@noble/hashes": "2.4.0",
-    "effect": "4.0.4"
-  },
   "devDependencies": {
-    "@types/node": "22.19.15",
+    "@softmax-universe/okf-check": "0.10.4",
+    "@types/bun": "1.4.5",
+    "@types/node": "26.6.11",
+    "ajv": "8.20.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
     "typescript": "7.0.2"
   },
-  "scripts": {
-    "build": "bun run build:packs && bun build --compile --minify --bytecode --format=esm --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/tenet.mts --outfile bin/tenet",
-    "build:packs": "bun src/pack-sync/build-embedded-packs.mts",
-    "test": "bun test ./test --timeout 30000",
-    "typecheck": "bun --bun tsc -p tsconfig.json"
+  "packageManager": "bun@1.4.5",
+  "patchedDependencies": {
+    "@earendil-works/chord@1.10.0": "patches/@earendil-works+chord@1.10.0.patch",
+    "gaxios@7.3.1": "patches/gaxios@7.3.1.patch"
   }
 }

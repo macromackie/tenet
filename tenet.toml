@@ -1,3 +1,7 @@
-[[exempt]]
-path = "packs/**"
-reason = "Pack sources and their exam case trees, which hold sample contracts. Each pack's tests examine them."
+version = 1
+
+[pack]
+use = ["universal@1", "typescript@1"]
+
+[policy]
+profile = "strict"

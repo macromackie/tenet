@@ -1,0 +1,142 @@
+name: Deploy documentation
+on:
+  workflow_dispatch:
+    inputs:
+      production:
+        description: Promote the verified preview to production
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: tenet-web
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      inventory: ${{ steps.verify.outputs.inventory }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &mise
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'bun.lock', 'patches/*') }}
+      - name: Prepare site tests
+        run: |
+          if ! command -v bwrap && ! sudo apt-get install -y --no-install-recommends bubblewrap; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
+          mise exec -- bun install --frozen-lockfile
+      - name: Build a preview candidate
+        if: ${{ !inputs.production }}
+        run: mise run build
+      - name: Restore the public release for production
+        if: inputs.production
+        run: |
+          version=$(jq -er .version workspaces/core/package.json)
+          url="https://github.com/macromackie/tenet/releases/download/v$version"
+          mkdir -p workspaces/core/bin
+          cd workspaces/core/bin
+          for file in tenet-linux-x64.tar.gz release-manifest.json SHA256SUMS; do
+            curl --fail --location --retry 3 "$url/$file" -o "$file"
+          done
+          sha256sum --check --ignore-missing SHA256SUMS
+          jq -er --arg version "$version" 'select(.version == $version) | .targets[] |
+            select(.target == "linux-x64" and .reproducible) |
+            "\(.archive.sha256)  tenet-linux-x64.tar.gz\n\(.binary.sha256)  tenet"' \
+            release-manifest.json > candidate.sha256
+          sha256sum --check --ignore-missing candidate.sha256
+          tar -xOzf tenet-linux-x64.tar.gz tenet > .candidate
+          mv .candidate tenet
+          sha256sum --check candidate.sha256
+          chmod 755 tenet
+          test "$(./tenet --version)" = "$version"
+      - run: mise run web
+      - run: mise exec -- bun test workspaces/web/test
+      - id: verify
+        run: |
+          mise-tasks/deploy-web --verify > "$RUNNER_TEMP/site.sha256"
+          echo "inventory=$(sha256sum "$RUNNER_TEMP/site.sha256" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: workspaces/web/dist/
+          if-no-files-found: error
+
+  preview:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: preview
+    steps:
+      - *checkout
+      - *mise
+      - &site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: workspaces/web/dist
+      - &integrity
+        name: Compare with the tested inventory
+        env:
+          INVENTORY: ${{ needs.build.outputs.inventory }}
+        run: |
+          mise-tasks/deploy-web --verify > "$RUNNER_TEMP/site.sha256"
+          echo "$INVENTORY  $RUNNER_TEMP/site.sha256" | sha256sum --check
+      - name: Upload preview
+        shell: bash
+        env: &cloudflare
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          # The first approved production deploy must create tenet-web before previews can run.
+          mise exec -- mise-tasks/deploy-web --preview | tee "$RUNNER_TEMP/upload.log"
+          url=$(grep -Eo 'https://[a-z0-9-]+-tenet-web\.[a-z0-9-]+\.workers\.dev' "$RUNNER_TEMP/upload.log" | head -1)
+          test -n "$url"
+          echo "SITE_URL=$url" >> "$GITHUB_ENV"
+          echo "Preview available at $url" >> "$GITHUB_STEP_SUMMARY"
+      - &smoke
+        name: Check deployed pages, assets and unknown routes
+        run: |
+          while read -r digest path; do
+            route=${path%index.html}
+            curl -fsSL --retry 5 --retry-all-errors "$SITE_URL/$route" -o "$RUNNER_TEMP/response"
+            echo "$digest  $RUNNER_TEMP/response" | sha256sum --check
+          done < "$RUNNER_TEMP/site.sha256"
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$SITE_URL/unknown-route")" = 404
+
+  production:
+    if: inputs.production && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: [build, preview]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    env:
+      SITE_URL: https://tenet-contracts.com
+    steps:
+      - *checkout
+      - *mise
+      - *site
+      - *integrity
+      - name: Preserve existing installer routes
+        run: |
+          for path in install.sh "v$(jq -r .version workspaces/core/package.json)/install.sh"; do
+            status=$(curl -sSL -o /dev/null -w '%{http_code}' "$SITE_URL/$path")
+            test "$status" = 404 || { echo "Review /$path before replacing the Worker ($status)"; exit 1; }
+          done
+      - name: Deploy the tested distribution
+        env: *cloudflare
+        run: mise exec -- mise-tasks/deploy-web --production
+      - *smoke

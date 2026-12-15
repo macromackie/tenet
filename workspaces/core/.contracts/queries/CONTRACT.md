@@ -1,0 +1,38 @@
+---
+id: core.queries
+kind: machine
+owner: core
+example: { path: src/kernel/runtime.ts, export: createRuntime, shape: function }
+governs:
+  - "src/kernel/**"
+  - "src/snapshot/**"
+  - "src/graph/**"
+  - "src/contracts/**"
+  - "src/storage/**"
+---
+
+# Incremental queries
+
+## Track every input through the query reader. {#tracked-inputs}
+
+Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#validity).
+
+Evaluate against one immutable snapshot. Key each versioned query by canonical inputs. Record result fingerprints and forward and reverse dependencies. Keep filesystem reads at the snapshot boundary. Deduplicate concurrent requests, reject cycles and bound execution. Test cancellation during computation without publishing a partial result.
+
+## Propagate only changed results. {#red-green}
+
+Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#validity).
+
+Use Salsa-style red-green validation. Revalidate dependencies before reuse. Recompute when an input changes, replace the recorded dependency set even if the output stays green and stop downstream invalidation at equal result fingerprints. Test a branch switch that returns the same value and then change the newly selected input.
+
+## Record absence and membership. {#negative-dependencies}
+
+Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#validity).
+
+Track missing files, directory and glob membership, empty searches, resolver settings and implementation sets. Distinguish incomplete resolution from an empty answer. Add the first implementation without changing any previously read file and require reassessment of every dependent claim.
+
+## Preserve warm and cold parity. {#parity}
+
+Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).
+
+Compare warm and cold runs for the same snapshot, policy and controlled external evidence. Require identical obligation identities, outcomes, findings and exit status. Ignore run IDs, timing and reuse attribution. Replay a two-file edit, deletion and rename. An identical fully verified repeat must require zero inference.

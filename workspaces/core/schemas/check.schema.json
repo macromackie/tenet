@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tenet:check:1",
+  "title": "Tenet check report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "run",
+    "snapshot",
+    "mode",
+    "scope",
+    "coverage",
+    "findings",
+    "obligations",
+    "complete",
+    "timing",
+    "cost_usd"
+  ],
+  "properties": {
+    "schema": { "const": "tenet.check/1" },
+    "run": { "$ref": "#/$defs/text" },
+    "snapshot": { "$ref": "#/$defs/text" },
+    "mode": { "enum": ["full", "mechanical", "reshape"] },
+    "scope": {
+      "oneOf": [
+        { "enum": ["all", "changed"] },
+        { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/text" } }
+      ]
+    },
+    "coverage": {
+      "type": "object",
+      "description": "Requested equals holds plus violated plus unverified. Applicable equals requested plus excluded. Reused counts completed assessments already included in the totals.",
+      "additionalProperties": false,
+      "required": [
+        "applicable",
+        "requested",
+        "holds",
+        "violated",
+        "unverified",
+        "excluded",
+        "reused"
+      ],
+      "properties": {
+        "applicable": { "$ref": "#/$defs/count" },
+        "requested": { "$ref": "#/$defs/count" },
+        "holds": { "$ref": "#/$defs/count" },
+        "violated": { "$ref": "#/$defs/count" },
+        "unverified": { "$ref": "#/$defs/count" },
+        "excluded": { "$ref": "#/$defs/count" },
+        "reused": { "$ref": "#/$defs/count" }
+      }
+    },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "obligations": { "type": "array", "items": { "$ref": "#/$defs/obligation" } },
+    "complete": { "type": "boolean" },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total_ms"],
+      "properties": {
+        "total_ms": { "type": "number", "minimum": 0 },
+        "first_diagnostic_ms": { "type": "number", "minimum": 0 }
+      }
+    },
+    "cost_usd": { "type": "number", "minimum": 0 }
+  },
+  "if": { "properties": { "complete": { "const": true } } },
+  "then": {
+    "properties": {
+      "coverage": { "type": "object", "properties": { "unverified": { "const": 0 } } },
+      "obligations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": { "outcome": { "not": { "const": "unverified" } } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "count": { "type": "integer", "minimum": 0 },
+    "evidence": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/text" } },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "fingerprint",
+        "clause",
+        "severity",
+        "path",
+        "line",
+        "column",
+        "message",
+        "observed",
+        "expected",
+        "consequence",
+        "guidance",
+        "evidence",
+        "by",
+        "ask"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/text" },
+        "fingerprint": { "$ref": "#/$defs/text" },
+        "clause": { "$ref": "#/$defs/text" },
+        "severity": { "enum": ["error", "warning", "info"] },
+        "path": { "$ref": "#/$defs/text" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "message": { "$ref": "#/$defs/text" },
+        "observed": { "$ref": "#/$defs/text" },
+        "expected": { "$ref": "#/$defs/text" },
+        "consequence": { "$ref": "#/$defs/text" },
+        "guidance": { "$ref": "#/$defs/text" },
+        "evidence": { "$ref": "#/$defs/evidence", "type": "array", "minItems": 1 },
+        "by": { "$ref": "#/$defs/text" },
+        "ask": { "type": "string", "pattern": "^[^/\\s]+/[^/\\s]+$" }
+      }
+    },
+    "obligation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "clause", "subject", "scope", "outcome", "evidence", "reused"],
+      "properties": {
+        "id": { "$ref": "#/$defs/text" },
+        "clause": { "$ref": "#/$defs/text" },
+        "subject": { "$ref": "#/$defs/text" },
+        "scope": { "$ref": "#/$defs/text" },
+        "outcome": { "enum": ["holds", "violated", "unverified", "excluded"] },
+        "evidence": { "$ref": "#/$defs/evidence" },
+        "reused": { "type": "boolean" },
+        "reason": { "$ref": "#/$defs/text" }
+      },
+      "if": { "properties": { "outcome": { "enum": ["unverified", "excluded"] } } },
+      "then": {
+        "required": ["reason"],
+        "properties": { "reason": true, "reused": { "const": false } }
+      },
+      "else": { "properties": { "evidence": { "type": "array", "minItems": 1 } } }
+    }
+  }
+}

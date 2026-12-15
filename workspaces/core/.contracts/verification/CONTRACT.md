@@ -1,0 +1,37 @@
+---
+id: core.verification
+kind: boundary
+owner: core
+example: { path: src/mechanical/execute.ts, export: execute, shape: function }
+governs:
+  - "src/mechanical/**"
+  - "src/packs/**"
+  - "src/sandbox/**"
+  - "src/evidence/**"
+---
+
+# Mechanical verification
+
+## Resolve deterministic work first. {#mechanical}
+
+Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
+
+Run `tenet check --all --mechanical --json` with provider configuration present. Assert zero provider calls, including classification. Discover nested contracts, execute or soundly reuse each selected check and identify excluded semantic work. In full mode, release proven diagnostics as soon as available while independent review continues.
+
+## Delegate native checks by target. {#native-tools}
+
+Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#validity).
+
+Group identical tool invocations by affected execution target. Delegate to oxlint, oxfmt and tsc, Ruff and ty, or Cargo, Clippy and rustfmt as applicable. Use check-only options. Bind structured diagnostics to subjects and include tool identity, inputs and configuration in reuse decisions. Test two obligations sharing one invocation.
+
+## Keep incomplete coverage visible. {#incomplete}
+
+Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).
+
+A missing tool, timeout, malformed result or partial predicate leaves the unsupported portion unverified. Preserve established violations. Test a mixed run and an unexpectedly empty inventory. Neither may report success.
+
+## Contain checks and probes. {#isolation}
+
+Implements [Check-only execution](../../../../.contracts/product/CONTRACT.md#check-only).
+
+Run external commands in an isolated snapshot with explicit inputs, bounded resources and disposable writes. Deny execution when isolation is unavailable. Verify that attempted source writes leave the original tree intact and that timeout, failure and cancellation terminate descendants and release temporary resources.

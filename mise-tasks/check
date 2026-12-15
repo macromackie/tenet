@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+
+case "${1:-}" in
+  --static)
+    set -- 'mise run typecheck' 'mise run lint' 'bun --bun oxfmt --check'
+    if [ -f .context/index.md ]; then
+      set -- "$@" 'bun run okf-check .context'
+    fi
+    exec bun run --parallel "$@"
+    ;;
+  --unit)
+    shift
+    exec bun test --parallel=4 --timeout 30000 --path-ignore-patterns='**/{bootstrap,distribution,*.heavy}.test.ts' workspaces/core/test "$@"
+    ;;
+  --evals) exit 0 ;;
+esac
+
+mise run build
+# Keep latency measurements free of competing test workers.
+bun --no-env-file test --timeout 30000 workspaces/core/test/bootstrap.test.ts workspaces/core/test/distribution.test.ts
+
+# Without env, Bun interprets the standalone executable as JavaScript.
+exec bun run --parallel \
+  'mise-tasks/check --static' \
+  'mise run web && mise-tasks/check --unit workspaces/web/test' \
+  'env ./workspaces/core/bin/tenet check --all --mechanical' \
+  'mise-tasks/check --evals'

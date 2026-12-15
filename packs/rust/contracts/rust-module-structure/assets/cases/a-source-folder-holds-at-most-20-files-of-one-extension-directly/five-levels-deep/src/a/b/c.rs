@@ -1,3 +1,0 @@
-//! Level three.
-
-mod d;

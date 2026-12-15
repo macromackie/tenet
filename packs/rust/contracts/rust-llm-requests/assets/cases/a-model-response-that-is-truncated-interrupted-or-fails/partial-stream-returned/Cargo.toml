@@ -1,7 +1,0 @@
-[package]
-name = "partial_stream_returned"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-modelkit = "0.4"

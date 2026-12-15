@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tenet:ask:1",
+  "title": "Tenet answer about a sealed finding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "original", "question", "answer", "new_checks"],
+  "properties": {
+    "schema": { "const": "tenet.ask/1" },
+    "original": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "snapshot", "finding", "clause", "evidence"],
+      "properties": {
+        "run": { "$ref": "#/$defs/text" },
+        "snapshot": { "$ref": "#/$defs/text" },
+        "finding": { "$ref": "#/$defs/text" },
+        "clause": { "$ref": "#/$defs/text" },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/text" }
+        }
+      }
+    },
+    "question": { "$ref": "#/$defs/text" },
+    "answer": { "$ref": "#/$defs/text" },
+    "recommendations": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "decisions": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "new_checks": {
+      "type": "array",
+      "description": "An empty list means the answer relies only on the original run.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["run", "snapshot", "outcome", "evidence"],
+        "properties": {
+          "run": { "$ref": "#/$defs/text" },
+          "snapshot": { "$ref": "#/$defs/text" },
+          "outcome": { "enum": ["holds", "violated", "unverified"] },
+          "evidence": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/text" } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 }
+  }
+}

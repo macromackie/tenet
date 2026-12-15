@@ -1,0 +1,11 @@
+[tools]
+bun = "1.4.5"
+
+[tasks.typecheck]
+run = "bun --bun tsc --noEmit"
+
+[tasks.lint]
+run = "bun --bun oxlint --deny-warnings"
+
+[tasks.test]
+run = "bun test"

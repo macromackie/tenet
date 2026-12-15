@@ -1,3 +1,0 @@
-//! Ledger.
-
-mod entries;

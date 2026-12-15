@@ -1,3 +1,0 @@
-//! Retries.
-
-pub mod retry;

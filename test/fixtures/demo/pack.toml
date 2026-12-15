@@ -1,4 +1,0 @@
-description = "A small pack for the sync tests."
-detect = ["**/*.demo"]
-name = "demo"
-version = "1"

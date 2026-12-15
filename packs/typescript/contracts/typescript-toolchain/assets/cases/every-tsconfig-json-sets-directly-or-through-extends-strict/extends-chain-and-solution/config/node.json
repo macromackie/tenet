@@ -1,6 +1,0 @@
-{
-  "extends": "./strict",
-  "compilerOptions": {
-    "module": "nodenext"
-  }
-}

@@ -1,48 +1,20 @@
 {
   "compilerOptions": {
+    "target": "esnext",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "types": ["bun", "node"],
     "allowImportingTsExtensions": true,
-    "allowJs": true,
-    "allowUnreachableCode": false,
-    "allowUnusedLabels": false,
-    "checkJs": true,
-    "erasableSyntaxOnly": true,
-    "exactOptionalPropertyTypes": true,
-    "forceConsistentCasingInFileNames": true,
-    "isolatedDeclarations": false,
-    "isolatedModules": true,
-    "lib": [
-      "es2024"
-    ],
-    "libReplacement": false,
-    "module": "nodenext",
-    "moduleResolution": "nodenext",
-    "noEmit": true,
-    "noFallthroughCasesInSwitch": true,
-    "noImplicitOverride": true,
-    "noImplicitReturns": true,
-    "noPropertyAccessFromIndexSignature": true,
+    "resolveJsonModule": true,
+    "verbatimModuleSyntax": true,
+    "strict": true,
     "noUncheckedIndexedAccess": true,
-    "noUncheckedSideEffectImports": true,
+    "exactOptionalPropertyTypes": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "skipLibCheck": false,
-    "strict": true,
-    "target": "es2024",
-    "types": [
-      "node"
-    ],
-    "verbatimModuleSyntax": true
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noEmit": true
   },
-  "include": [
-    "src/**/*.mts",
-    "src/**/*.d.ts",
-    "test/**/*.mts"
-  ],
-  "exclude": [
-    "node_modules",
-    "bin",
-    "packs",
-    "test/fixtures",
-    "test/worker/fixtures"
-  ]
+  "include": ["workspaces/**/*.ts", "mise-tasks/**/*.ts"]
 }

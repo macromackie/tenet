@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+
+case "$*" in
+  ""|--build-only|--qualify-only) ;;
+  *) echo "Usage: release [--build-only | --qualify-only]" >&2; exit 2 ;;
+esac
+mode=${1:-}
+commit=$(git rev-parse HEAD)
+changes=$(git status --porcelain)
+dirty=false
+if [ -n "$changes" ]; then dirty=true; fi
+stage=$(mktemp -d /tmp/tenet-release.XXXXXXXX)
+trap 'find "$stage" -depth -delete' EXIT
+bin=workspaces/core/bin
+
+if [ "$mode" != --qualify-only ]; then
+  mise run build
+  (cd "$bin" && shasum -a 256 tenet) > "$stage/tenet.sha256"
+  read -r sha _ < "$stage/tenet.sha256"
+  bun --no-env-file - "$commit" "$sha" "$dirty" > "$stage/build.json" <<'JS'
+import { metadata } from "./workspaces/core/test/distribution/artifacts.ts";
+const [commit, sha, dirty] = process.argv.slice(2);
+const { isolation, ...build } = metadata(commit, sha);
+console.log(JSON.stringify({ ...build, dirty: dirty === "true", buildOnly: true }));
+JS
+  mv "$stage/tenet.sha256" "$bin/tenet.sha256"
+  mv "$stage/build.json" "$bin/release.json"
+  if [ "$mode" = --build-only ]; then exit 0; fi
+else
+  (cd "$bin" && shasum -a 256 -c tenet.sha256)
+fi
+
+export TENET_RELEASE_RECORD="$stage/qualification.json"
+export TENET_RELEASE_COMMIT="$commit"
+bun --no-env-file test --timeout 30000 workspaces/core/test/bootstrap.test.ts workspaces/core/test/distribution.test.ts
+
+cd "$bin"
+shasum -a 256 -c tenet.sha256
+jq -e --slurpfile build release.json --argjson dirty "$dirty" '
+  .dirty = $dirty
+  | select((del(.isolation, .latencyMs) + {buildOnly: true}) == $build[0])
+  | .results = {bootstrap: "passed", distribution: "passed"}
+' "$TENET_RELEASE_RECORD" > "$stage/release.json"
+mv "$stage/release.json" release.json
+jq -r '
+  def ms: (. * 100 | round) / 100 | tostring + " ms";
+  "Standalone qualification passed",
+  "  Commit        \(.commit)\(if .dirty then " (working tree modified)" else "" end)",
+  "  Target        \(.target)",
+  "  SHA-256       \(.binary.sha256)",
+  "  Binary bytes  \(.binary.bytes)",
+  "  --help p95    \(.latencyMs.help.p95 | ms)",
+  "  status p95    \(.latencyMs.status.p95 | ms)"
+' release.json

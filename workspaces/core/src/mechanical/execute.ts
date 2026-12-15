@@ -1,0 +1,148 @@
+import { Effect, Schema, Semaphore } from "effect";
+import { Limits, type SandboxService } from "../sandbox/index.ts";
+import type * as C from "../contracts/index.ts";
+import * as E from "../evidence/index.ts";
+import * as K from "../kernel/index.ts";
+import { assess, unverified } from "./assess.ts";
+import { embedded } from "./embedded.ts";
+import { isExample, prerequisites } from "./examples.ts";
+import { containment, hazardTests, type Inspection } from "./hazards.ts";
+import { decode, type MechanicalError } from "./errors.ts";
+import type { Execution, Job } from "./index.ts";
+import { executeTarget } from "./native.ts";
+import { check } from "./tracing.ts";
+import { commandTarget, groupTargets, select, type Subject, type Target } from "./targets.ts";
+
+type Check = { name: string; result: E.ObligationAssessment };
+
+function combine(item: C.Obligation, structural: E.ObligationAssessment, checks: Check[]) {
+  if (!checks.length) return structural;
+  const failures: C.Defect[] = [];
+  const gaps: string[] = [];
+  const evidence = [];
+  const deps = new Map<K.Digest, K.Dependency>();
+  let reused = true;
+  for (const { name, result } of [{ name: item.clause, result: structural }, ...checks]) {
+    if (!("proof" in result)) {
+      gaps.push(name + " — " + result.reason);
+      reused = false;
+      continue;
+    }
+    const { root, value, deps: inputs, reused: cached } = result.proof.trace;
+    reused &&= cached;
+    evidence.push({ name, id: result.id, root, support: value.support });
+    for (const dep of [root, ...inputs]) deps.set(K.queryId(dep.key), dep);
+    if (value.gap) gaps.push(name + " — " + value.gap);
+    for (const failure of value.failures) {
+      if (result === structural) failures.push(failure);
+      else failures.push({ ...failure, message: name + " — " + failure.message });
+    }
+  }
+  const { id, subject, requirement } = item;
+  const value = { id, failures, gap: gaps.join("\n") || null, support: { subject, evidence } };
+  const input = { id, requirement, evidence: K.fingerprint(evidence) };
+  const key = { name: "mechanical.combined", version: 1, input };
+  const root = { key, hash: K.fingerprint(value) };
+  return assess(item, { value, root, deps: [...deps.values()], reused });
+}
+
+type Completed = Map<K.Digest, E.ObligationAssessment>;
+
+const inspectEmbedded = Effect.fnUntraced(function* (job: Inspection, subject: Subject) {
+  const { item } = subject;
+  const structural = yield* embedded(job, subject).pipe(
+    Effect.catch((error) => Effect.succeed(unverified(item.id, error.message))),
+  );
+  if (item.clause === containment && job.inventory.mode !== "reshape")
+    return combine(item, structural, yield* hazardTests(job, subject));
+  return structural;
+});
+
+const supplement = Effect.fnUntraced(function* (
+  job: Inspection,
+  candidate: C.Obligation,
+  completed: Completed,
+) {
+  if (job.inventory.scope !== "all" || candidate.binding.kind !== "embedded") return;
+  const work = Effect.flatMap(select(job, candidate), (subject) => inspectEmbedded(job, subject));
+  const result = yield* check(candidate, work);
+  completed.set(result.id, result);
+  return result;
+});
+
+const inspect = Effect.fnUntraced(function* (
+  job: Inspection,
+  item: C.Obligation,
+  completed: Completed,
+) {
+  const subject = yield* select(job, item);
+  const structural = yield* inspectEmbedded(job, subject);
+  if (!isExample(item)) return structural;
+  const checks = yield* prerequisites(subject, job.project, structural, completed, (candidate) =>
+    supplement(job, candidate, completed),
+  ).pipe(
+    Effect.catch((error) =>
+      Effect.succeed([{ name: item.subject, result: unverified(item.id, error.message) }]),
+    ),
+  );
+  return combine(item, structural, checks);
+});
+
+function publisher(job: Job, completed: Completed) {
+  return Effect.fnUntraced(function* (result: E.ObligationAssessment) {
+    completed.set(result.id, result);
+    if (job.onAssessment) yield* job.onAssessment(result);
+    yield* job.emit(E.assessmentProgress(result));
+  });
+}
+
+const plan = Effect.fnUntraced(function* (job: Job, item: C.Obligation) {
+  if (job.inventory.mode === "reshape") return unverified(item.id, "Preview cannot run commands");
+  const subject = yield* select(job, item);
+  return yield* commandTarget(job, subject);
+});
+
+const concurrencyLimit = Schema.Int.check(Schema.isGreaterThan(0));
+
+const run = Effect.fn("tenet.mechanical.execute")(function* (request: Job) {
+  const concurrency = yield* decode(concurrencyLimit, request.concurrency ?? 4);
+  // Concurrent containment obligations share the same sandbox capacity.
+  const job = { ...request, concurrency, focusedWorkers: yield* Semaphore.make(concurrency) };
+  yield* decode(Limits, job.limits);
+  const items = job.inventory.items.filter((item) => item.binding.kind !== "semantic");
+  yield* Effect.annotateCurrentSpan({ concurrency, obligations: items.length });
+  const completed: Completed = new Map();
+  const publish = publisher(job, completed);
+  const ordinary = items.filter((item) => !isExample(item));
+  const resolve = Effect.fnUntraced(function* (item: C.Obligation) {
+    if (item.binding.kind === "embedded") {
+      yield* publish(yield* check(item, inspect(job, item, completed)));
+      return;
+    }
+    const result = yield* plan(job, item).pipe(
+      Effect.catch((error) => Effect.succeed(unverified(item.id, error.message))),
+    );
+    if ("members" in result) return result;
+    return yield* publish(yield* check(item, Effect.succeed(result)));
+  });
+  const plans = yield* Effect.forEach(ordinary, resolve, { concurrency });
+  const targets: Target[] = plans.filter((target) => target !== undefined);
+  yield* Effect.forEach(
+    groupTargets(job, targets),
+    (target) => executeTarget(job, target, publish),
+    { concurrency, discard: true },
+  );
+  // Examples share supplementary checks and need the completed command assessments.
+  for (const item of items.filter(isExample)) {
+    yield* publish(yield* check(item, inspect(job, item, completed)));
+  }
+  const results = items.map(
+    (item) => completed.get(item.id) ?? unverified(item.id, "Missing assessment"),
+  );
+  yield* Effect.annotateCurrentSpan("status", "finished");
+  return { results, end: "finished", error: null } satisfies Execution;
+});
+
+export function execute(job: Job): Effect.Effect<Execution, MechanicalError, SandboxService> {
+  return run(job);
+}

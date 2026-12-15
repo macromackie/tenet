@@ -1,6 +1,0 @@
-from app.rates import convert
-
-
-def total(*, amount: float) -> int:
-    """Total an order in cents."""
-    return convert(amount=amount)

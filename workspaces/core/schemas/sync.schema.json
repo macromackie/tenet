@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tenet:sync:1",
+  "title": "Tenet pack adoption plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["before", "after", "selected", "conflicts"],
+  "properties": {
+    "before": {
+      "type": ["string", "null"]
+    },
+    "after": {
+      "type": "string"
+    },
+    "selected": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pack"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "domain": {
+      "enum": ["file", "symbol", "component", "package", "contract", "repository", "edge"]
+    },
+    "pack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "digest", "rules"],
+      "properties": {
+        "id": {
+          "enum": ["universal@1", "typescript@1", "rust@1", "python@1"]
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^b3:[a-f0-9]{64}$"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clause", "domain", "scope", "text", "tool"],
+      "properties": {
+        "clause": {
+          "type": "string",
+          "pattern": "^(universal|typescript|rust|python)@1#[a-z0-9-]+$"
+        },
+        "domain": {
+          "$ref": "#/$defs/domain"
+        },
+        "scope": {
+          "$ref": "#/$defs/domain"
+        },
+        "text": {
+          "$ref": "#/$defs/text"
+        },
+        "tool": {
+          "enum": [null, "oxlint", "oxfmt", "tsc", "ruff", "ty", "clippy", "rustfmt", "cargo"]
+        }
+      }
+    }
+  }
+}

@@ -1,3 +1,0 @@
-error  The sandbox could not start, so no check ran.
-  code      sandbox_unavailable
-  help      Install bubblewrap 0.7 or later, or run Tenet where Docker is available.

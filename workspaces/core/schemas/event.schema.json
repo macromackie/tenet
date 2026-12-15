@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tenet:event:1",
+  "title": "Tenet JSONL verification event",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "run", "type", "data"],
+      "properties": {
+        "schema": {
+          "const": "tenet.event/1"
+        },
+        "run": {
+          "$ref": "#/$defs/text"
+        },
+        "type": {
+          "const": "progress"
+        },
+        "data": {
+          "$ref": "#/$defs/progress"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "run", "type", "report"],
+      "properties": {
+        "schema": {
+          "const": "tenet.event/1"
+        },
+        "run": {
+          "$ref": "#/$defs/text"
+        },
+        "type": {
+          "const": "result"
+        },
+        "report": {
+          "$ref": "urn:tenet:check:1"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "outcome", "failures"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^b3:[a-f0-9]{64}$"
+        },
+        "outcome": {
+          "enum": ["holds", "violated", "excluded", "unverified"]
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/failure"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "violated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "failures": {
+            "type": "array",
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "failures": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "line",
+        "column",
+        "anchor",
+        "code",
+        "severity",
+        "message",
+        "observed",
+        "expected",
+        "consequence",
+        "guidance"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/text"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "anchor": {
+          "$ref": "#/$defs/text"
+        },
+        "code": {
+          "$ref": "#/$defs/text"
+        },
+        "severity": {
+          "enum": ["error", "warning", "info"]
+        },
+        "message": {
+          "$ref": "#/$defs/text"
+        },
+        "observed": {
+          "$ref": "#/$defs/text"
+        },
+        "expected": {
+          "$ref": "#/$defs/text"
+        },
+        "consequence": {
+          "$ref": "#/$defs/text"
+        },
+        "guidance": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    }
+  }
+}
