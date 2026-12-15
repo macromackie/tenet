@@ -1,0 +1,109 @@
+import { posix } from "node:path";
+import { Effect } from "effect";
+import type { Reader } from "../kernel/index.ts";
+import type { Snapshot } from "../snapshot/index.ts";
+import { graphError, GraphInvalidError } from "./errors.ts";
+import { contents } from "./inputs.ts";
+
+export type FileRole = "production" | "test" | "story" | "tooling" | "generated" | "config";
+
+const marker = /@generated\b|\bauto-generated\b|\bdo not edit\b/iu;
+
+function generatedHeader(text: string) {
+  let block = false;
+  for (const raw of text.split(/\r\n?|\n/u, 10)) {
+    const line = raw.trimStart();
+    if (/^(?:$|#!)/u.test(line)) continue;
+    if (line.startsWith("/*")) block = true;
+    if (block) {
+      const end = line.indexOf("*/");
+      if (marker.test(end < 0 ? line : line.slice(0, end))) return true;
+      if (end >= 0) block = false;
+    } else if (/^(?:\/\/|#|<!--|--)/u.test(line)) {
+      if (marker.test(line)) return true;
+    } else break;
+  }
+  return false;
+}
+
+function generatedPattern(line: string, root: string) {
+  const [pattern, ...attributes] = line.trim().split(/\s+/u);
+  if (!pattern || /^[#!]/u.test(pattern)) return;
+  const flag = attributes.findLast((a) =>
+    /^[-!]?(?:linguist-)?generated(?:=(?:true|false))?$/u.test(a),
+  );
+  if (!flag) return;
+  const glob = pattern.includes("/") ? pattern.replace(/^\//u, "") : "**/" + pattern;
+  const negative = /^[-!]|=false$/u.test(flag);
+  return (negative ? "!" : "") + posix.join(root, glob);
+}
+
+export const readGeneratedPatterns = Effect.fn("tenet.graph.readGeneratedPatterns")(function* (
+  view: Snapshot,
+  read: Reader,
+) {
+  const patterns: string[] = [];
+  const files = yield* read.get(view.glob, "**/.gitattributes");
+  for (const file of [...files].sort((a, b) => a.split("/").length - b.split("/").length)) {
+    const gaps: string[] = [];
+    const text = yield* contents(view, read, file, gaps);
+    if (text === null) return yield* new GraphInvalidError({ message: gaps.join(", ") });
+    for (const line of text.split(/\r?\n/u)) {
+      const pattern = generatedPattern(line, posix.dirname(file));
+      if (pattern) patterns.push(pattern);
+    }
+  }
+  return patterns;
+}, Effect.mapError(graphError));
+
+function generatedPath(path: string, patterns: readonly string[]) {
+  const last = patterns.findLast((pattern) => new Bun.Glob(pattern.replace(/^!/u, "")).match(path));
+  return last !== undefined && !last.startsWith("!");
+}
+
+const rules: readonly [RegExp, FileRole][] = [
+  [/(?:^|\/)(?:tests?|__tests__|fixtures|smoke)\/|\.(?:test|spec)\.[^/]+$/u, "test"],
+  [/(?:^|\/)\.storybook\/|\.stor(?:y|ies)\.[^/]+$/u, "story"],
+  [/(?:^|\/)(?:\.config|\.github|scripts|mise-tasks|tooling|lint)\//u, "tooling"],
+  [
+    /\.config\.[cm]?[jt]s$|\.d\.[cm]?ts$|(?:^|\/)(?:\.dependency-cruiser\.|knip\.json|sgconfig\.|tsconfig[^/]*\.json$)/u,
+    "config",
+  ],
+];
+
+export function classifyFileRole(
+  path: string,
+  text = "",
+  gitattributes: readonly string[] = [],
+): FileRole {
+  if (
+    /\.(?:gen|generated)\.[^/]+$/u.test(path) ||
+    generatedHeader(text) ||
+    generatedPath(path, gitattributes)
+  )
+    return "generated";
+  return rules.find(([pattern]) => pattern.test(path))?.[1] ?? "production";
+}
+
+export function detectLanguageManifests(files: readonly string[]) {
+  const roots = {
+    typescript: new Set<string>(),
+    python: new Set<string>(),
+    rust: new Set<string>(),
+    go: new Set<string>(),
+  };
+  for (const path of files) {
+    const name = posix.basename(path);
+    const root = posix.dirname(path);
+    if (/^(?:package|tsconfig.*)\.json$/u.test(name)) roots.typescript.add(root);
+    if (/^(?:pyproject\.toml|setup\.py|requirements.*\.txt)$/u.test(name)) roots.python.add(root);
+    if (name === "Cargo.toml") roots.rust.add(root);
+    if (name === "go.mod") roots.go.add(root);
+  }
+  return {
+    typescript: [...roots.typescript].sort(),
+    python: [...roots.python].sort(),
+    rust: [...roots.rust].sort(),
+    go: [...roots.go].sort(),
+  };
+}

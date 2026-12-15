@@ -160,10 +160,19 @@ function annotations(source: string, sealed: CheckReport, format: Format) {
   const [f] = sealed.findings;
   assert(f);
   if (format === "github") {
+    const [annotation, ...warnings] = decodeURIComponent(source).trimEnd().split("\n");
     assert.equal(
-      decodeURIComponent(source),
-      `::error file=${f.path},line=${f.line},col=${f.column},title=${f.clause} [${f.fingerprint}]::${f.message} · tenet ask ${f.ask}\n`,
+      annotation,
+      `::error file=${f.path},line=${f.line},col=${f.column},title=${f.clause} [${f.fingerprint}]::${f.message} · tenet ask ${f.ask}`,
     );
+    if (sealed.complete) assert.deepEqual(warnings, []);
+    else {
+      const gap = sealed.obligations.find((row) => row.outcome === "unverified");
+      assert(gap?.reason);
+      assert.equal(warnings.length, 1);
+      assert(warnings[0]?.startsWith("::warning "));
+      assert(warnings[0]?.includes(gap.clause) && warnings[0].includes(gap.reason));
+    }
     return;
   }
   const data: unknown = JSON.parse(source);

@@ -1,6 +1,7 @@
 import { Effect } from "effect";
-import { openProject } from "../contracts/index.ts";
-import { applySync, planSync, standards } from "../packs/index.ts";
+import { migration } from "../guide/index.ts";
+import { workingTree } from "./working-tree.ts";
+import { applySync, planSync } from "../packs/index.ts";
 import type { Action } from "./definitions.ts";
 import { CliIO } from "./io.ts";
 import { present } from "./render/text.ts";
@@ -8,11 +9,13 @@ import { present } from "./render/text.ts";
 export const sync = Effect.fnUntraced(function* (action: Extract<Action, { cmd: "sync" }>) {
   const io = yield* CliIO;
   const root = yield* io.cwd;
-  const project = yield* openProject({ root, base: null, overlay: [], cache: null }, standards);
+  const project = yield* workingTree(root);
   const plan = yield* planSync(project.head);
+  const legacy = plan.legacy ?? (yield* migration(project.head));
   let outcome = plan.before === plan.after ? "dry-run, unchanged" : "dry-run, would update";
   if (!action.dryRun) outcome = yield* applySync(root, plan);
   if (action.format === "text") yield* io.out(`tenet.toml (${outcome})\n`);
-  yield* io.out(present(plan, action.format));
+  yield* io.out(present(legacy ? { ...plan, legacy } : plan, action.format));
+  if (!action.dryRun && plan.conflicts.length) return 1 as const;
   return 0 as const;
 });

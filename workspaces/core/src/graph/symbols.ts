@@ -6,7 +6,8 @@ import { GraphParseError } from "./errors.ts";
 import { lexicalScopes } from "./scopes.ts";
 import { typescriptMatches, publicNames, reexports, type Unit, type Names } from "./bindings.ts";
 import type { FileFacts, Graph, Span, SymbolRef } from "./index.ts";
-import { Source, sources, contents } from "./source.ts";
+import { contents } from "./inputs.ts";
+import { Source, sources } from "./source.ts";
 import { pythonCode } from "./python.ts";
 import { rustCode } from "./rust.ts";
 

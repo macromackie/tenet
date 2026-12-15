@@ -76,7 +76,7 @@ const graduation: Advisory = {
 };
 
 scenario(
-  "structural fixes follow dependencies, then phase and subject, before advice",
+  "cycles lead and dependencies order structural changes within each priority",
   function* (view) {
     const findings = [
       finding(top, "ceiling", "482 lines exceed the 300-line file ceiling"),
@@ -106,19 +106,19 @@ scenario(
         advisory,
       ]),
     ).toEqual([
-      [1, "orphan", "src/shared/", 0, false],
-      [2, "hazard", leaf, 0, false],
-      [3, "cycle", a, 1, false],
-      [4, "ceiling", b, 1, false],
-      [5, "hazard", a, 1, false],
-      [6, "hazard", b, 1, false],
+      [1, "cycle", a, 1, false],
+      [2, "orphan", "src/shared/", 0, false],
+      [3, "ceiling", b, 1, false],
+      [4, "ceiling", top, 2, false],
+      [5, "hazard", leaf, 0, false],
+      [6, "hazard", a, 1, false],
       [7, "hazard", b, 1, false],
-      [8, "ceiling", top, 2, false],
+      [8, "hazard", b, 1, false],
       [9, "example", top, 2, true],
       [10, "graduation", leaf, 0, true],
     ]);
-    expect(roadmap.steps[2]?.summary).toContain(b);
-    expect(roadmap.steps[7]?.summary).toContain("482 lines");
+    expect(roadmap.steps[0]?.summary).toContain(b);
+    expect(roadmap.steps[3]?.summary).toContain("482 lines");
     expect(roadmap.steps.at(-1)).toMatchObject(graduation);
     expect(yield* buildRoadmap(view, findings.toReversed(), advice.toReversed())).toEqual(roadmap);
   },

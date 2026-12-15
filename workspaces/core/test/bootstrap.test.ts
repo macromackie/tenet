@@ -162,7 +162,7 @@ test("standalone Oxc works without installed JS dependencies and reports missing
       "export function request(url: string) { return fetch(url); }",
     );
     run(0, "--help");
-    run(0, "sync");
+    run(1, "sync");
     const guide: unknown = JSON.parse(run(0, "status", "index.ts", "--json"));
     expect(validator.validate(status, guide)).toBe(true);
     expect(guide).toMatchObject({ mode: "guide", guide: { effects: ["network"] } });

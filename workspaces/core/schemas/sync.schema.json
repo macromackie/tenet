@@ -6,32 +6,60 @@
   "additionalProperties": false,
   "required": ["before", "after", "selected", "conflicts"],
   "properties": {
-    "before": {
-      "type": ["string", "null"]
-    },
-    "after": {
-      "type": "string"
-    },
+    "before": { "type": ["string", "null"] },
+    "after": { "type": "string" },
     "selected": {
       "type": "array",
-      "items": {
-        "$ref": "#/$defs/pack"
-      },
+      "items": { "$ref": "#/$defs/pack" },
       "minItems": 1,
       "uniqueItems": true
     },
-    "conflicts": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/text"
+    "conflicts": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "legacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "locks", "packCovered", "localProduct", "obsolete", "contracts"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "locks": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "packCovered": { "type": "integer", "minimum": 0 },
+        "localProduct": { "type": "integer", "minimum": 0 },
+        "obsolete": { "type": "integer", "minimum": 0 },
+        "contracts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "scopeRoot",
+              "legacyName",
+              "disposition",
+              "proposedId",
+              "proposedKind",
+              "proposedGoverns",
+              "hasLocalAdaptations",
+              "hasChecks"
+            ],
+            "properties": {
+              "path": { "$ref": "#/$defs/text" },
+              "scopeRoot": { "$ref": "#/$defs/text" },
+              "legacyName": { "$ref": "#/$defs/text" },
+              "disposition": { "enum": ["pack-covered", "local-product", "obsolete"] },
+              "proposedId": { "$ref": "#/$defs/text" },
+              "proposedKind": { "enum": ["boundary", "package"] },
+              "proposedGoverns": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+              "hasLocalAdaptations": { "type": "boolean" },
+              "hasChecks": { "type": "boolean" }
+            }
+          }
+        }
       }
-    }
+    },
+    "unsupported": { "type": "array", "items": { "$ref": "#/$defs/text" } }
   },
   "$defs": {
-    "text": {
-      "type": "string",
-      "minLength": 1
-    },
+    "text": { "type": "string", "minLength": 1 },
     "domain": {
       "enum": ["file", "symbol", "component", "package", "contract", "repository", "edge"]
     },
@@ -40,18 +68,11 @@
       "additionalProperties": false,
       "required": ["id", "digest", "rules"],
       "properties": {
-        "id": {
-          "enum": ["universal@1", "typescript@1", "rust@1", "python@1"]
-        },
-        "digest": {
-          "type": "string",
-          "pattern": "^b3:[a-f0-9]{64}$"
-        },
+        "id": { "enum": ["universal@1", "typescript@1", "rust@1", "python@1"] },
+        "digest": { "type": "string", "pattern": "^b3:[a-f0-9]{64}$" },
         "rules": {
           "type": "array",
-          "items": {
-            "$ref": "#/$defs/rule"
-          },
+          "items": { "$ref": "#/$defs/rule" },
           "minItems": 1,
           "uniqueItems": true
         }
@@ -66,15 +87,9 @@
           "type": "string",
           "pattern": "^(universal|typescript|rust|python)@1#[a-z0-9-]+$"
         },
-        "domain": {
-          "$ref": "#/$defs/domain"
-        },
-        "scope": {
-          "$ref": "#/$defs/domain"
-        },
-        "text": {
-          "$ref": "#/$defs/text"
-        },
+        "domain": { "$ref": "#/$defs/domain" },
+        "scope": { "$ref": "#/$defs/domain" },
+        "text": { "$ref": "#/$defs/text" },
         "tool": {
           "enum": [null, "oxlint", "oxfmt", "tsc", "ruff", "ty", "clippy", "rustfmt", "cargo"]
         }

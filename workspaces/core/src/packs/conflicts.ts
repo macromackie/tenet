@@ -27,9 +27,12 @@ export const conflicts = Effect.fn("tenet.packs.conflicts")(function* (
     if (/(?:^|\/)tsconfig\.json$/u.test(path)) configs.add(path);
   }
   issues.push(...missingConfigs(packages, paths, configs));
+  const read: C.Analysis["read"] = {
+    get: (query, input) => Effect.map(view.runtime.run(query, input), (trace) => trace.value),
+  };
   for (const path of configs) {
-    for (const problem of yield* configProblems(yield* readText(view, path)))
-      issues.push(path + ": " + problem);
+    const { problems, gaps } = yield* configProblems({ snapshot: view.snapshot, read }, path);
+    issues.push(...problems, ...gaps);
   }
   return issues;
 });
@@ -41,7 +44,7 @@ function missingConfigs(
 ) {
   const issues: string[] = [];
   for (const pkg of packages) {
-    if (!pkg.manifest.endsWith("package.json")) continue;
+    if (pkg.isPrivateHost || !pkg.manifest.endsWith("package.json")) continue;
     const candidates = [...configPaths(pkg.root)];
     if (!candidates.some((path) => configs.has(path)))
       issues.push("Missing tsconfig.json for " + pkg.manifest);

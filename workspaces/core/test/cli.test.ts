@@ -95,7 +95,7 @@ async function saved(root: string) {
 
 test("ask explains a saved finding", async () => {
   const root = repository(broken);
-  await invoke(root, ["sync"]);
+  await invoke(root, ["sync"], 1);
   nativeTools();
   const { run } = report((await invoke(root, [...check, "--json"], 1)).out);
   expect((await invoke(root, ["ask", run + "/F1"])).out).toContain(run + "/F1");
@@ -153,17 +153,17 @@ test("status and previews leave no state and adoption preserves local policy", a
   expect((await invoke(root, ["status", "--run", "R404"], 3)).err).toContain("R404");
   expect((await invoke(root, ["sync", "--dry-run"])).out).toContain("tsconfig.json");
   expect(fs.readdirSync(root).sort()).toEqual([".git", "index.ts"]);
-  expect((await invoke(root, ["sync"])).out).toContain("(updated)");
+  expect((await invoke(root, ["sync"], 1)).out).toContain("(updated)");
   const authored = "# local\n" + (await Bun.file(config).text());
   fs.writeFileSync(config, authored);
-  expect((await invoke(root, ["sync"])).out).toContain("(unchanged)");
+  expect((await invoke(root, ["sync"], 1)).out).toContain("(unchanged)");
   expect(await Bun.file(config).text()).toBe(authored);
   expect(fs.existsSync(join(root, ".tenet"))).toBe(false);
 });
 
 test("all formats preserve a published violation across replay, reuse and a cold restart", async () => {
   const root = repository(broken);
-  await invoke(root, ["sync"]);
+  await invoke(root, ["sync"], 1);
   const executed = nativeTools();
   const args = [...check, "--format", "json"];
   const { out, err } = await invoke(root, args, 1);
@@ -213,7 +213,7 @@ test("all formats preserve a published violation across replay, reuse and a cold
 
 test("streaming retains confirmed violations on cancellation and honors exit precedence", async () => {
   const root = repository(broken);
-  await invoke(root, ["sync"]);
+  await invoke(root, ["sync"], 1);
   const { out } = await invoke(root, [...check, "--format", "jsonl"], 130, (s, c) => {
     if (s.includes('"outcome":"violated"')) c();
   });
@@ -237,7 +237,7 @@ test("streaming retains confirmed violations on cancellation and honors exit pre
 
 test("a violation outranks gaps and overlay edits stay virtual", async () => {
   const root = repository();
-  await invoke(root, ["sync"]);
+  await invoke(root, ["sync"], 1);
   nativeTools();
   await invoke(root, check);
   const edits = [{ path: "other.ts", text: 'import "./missing.ts";' }];
@@ -253,7 +253,7 @@ test("a violation outranks gaps and overlay edits stay virtual", async () => {
 
 test("publication failure does not emit a success", async () => {
   const root = repository();
-  await invoke(root, ["sync"]);
+  await invoke(root, ["sync"], 1);
   nativeTools();
   await Effect.runPromise(Effect.scoped(openStore(root)));
   using db = new Database(join(root, ".tenet", "index.sqlite"));
@@ -268,7 +268,7 @@ test("publication failure does not emit a success", async () => {
 test("one inventory includes mechanical checks and semantic dispositions in both modes", async () => {
   const root = repository();
   nativeTools();
-  await invoke(root, ["sync"]);
+  await invoke(root, ["sync"], 1);
   const dir = join(root, ".contracts", "sample");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(

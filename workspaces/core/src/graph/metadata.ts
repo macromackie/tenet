@@ -38,6 +38,7 @@ export function targets(value: Target | undefined): string[] {
 const NodePackage = Schema.Struct({
   ...Dependencies,
   name: Schema.optionalKey(Text),
+  private: Schema.optionalKey(Schema.Boolean),
   workspaces: Schema.optionalKey(
     Schema.Union([List, Schema.Struct({ packages: Schema.optionalKey(List) })]),
   ),
@@ -72,7 +73,39 @@ function nodePackage(data: typeof NodePackage.Type) {
     ? workspace
     : ("packages" in workspace && workspace.packages) || [];
   const entries = [data.exports, data.main, data.module, data.types].flatMap(targets);
-  return { name: data.name, members, entries, dependencies: dependencies(data) };
+  return {
+    name: data.name,
+    members,
+    entries,
+    dependencies: dependencies(data),
+    runtimeDependencies: [
+      data.dependencies,
+      data.peerDependencies,
+      data.optionalDependencies,
+    ].flatMap((table) => Object.keys(table ?? {})),
+    devDependencies: Object.keys(data.devDependencies ?? {}),
+    private: data.private === true,
+    workspaces: data.workspaces !== undefined,
+  };
+}
+
+function tomlDependencies(
+  data: typeof DependencyMap.Type,
+  workspace: typeof DependencyMap.Type = {},
+  extra: readonly string[] = [],
+) {
+  return {
+    dependencies: [...extra, ...dependencies(data), ...dependencies(workspace)],
+    runtimeDependencies: [
+      ...extra,
+      ...Object.keys(data.dependencies ?? {}),
+      ...Object.keys(workspace.dependencies ?? {}),
+    ],
+    devDependencies: [
+      ...Object.keys(data["dev-dependencies"] ?? {}),
+      ...Object.keys(workspace["dev-dependencies"] ?? {}),
+    ],
+  };
 }
 
 function cargoPackage(data: typeof CargoPackage.Type) {
@@ -80,8 +113,14 @@ function cargoPackage(data: typeof CargoPackage.Type) {
   const entries = targets(data.lib?.path);
   for (const bin of data.bin ?? []) entries.push(...targets(bin.path));
   if (name && !entries.length) entries.push("src/lib.rs", "src/main.rs");
-  const deps = [...dependencies(data), ...dependencies(data.workspace ?? {})];
-  return { name, members: data.workspace?.members ?? [], entries, dependencies: deps };
+  return {
+    name,
+    members: data.workspace?.members ?? [],
+    entries,
+    ...tomlDependencies(data, data.workspace),
+    private: false,
+    workspaces: false,
+  };
 }
 
 function pythonPackage({ project, tool }: typeof PythonPackage.Type) {
@@ -94,28 +133,25 @@ function pythonPackage({ project, tool }: typeof PythonPackage.Type) {
     name: project?.name ?? poetry?.name,
     members: [],
     entries,
-    dependencies: [...deps, ...dependencies(poetry ?? {})],
+    ...tomlDependencies(poetry ?? {}, {}, deps),
+    private: false,
+    workspaces: false,
   };
 }
 
-export const CompilerOptions = Schema.Struct({
-  extends: Schema.optionalKey(Schema.Unknown),
-  compilerOptions: Schema.optionalKey(
-    Schema.Struct({
-      moduleDetection: Schema.optionalKey(Schema.String),
-      baseUrl: Schema.optionalKey(Text),
-      paths: Schema.optionalKey(Schema.Record(Text, List)),
-    }),
-  ),
-});
 export const Exports = Schema.Struct({ exports: Schema.optionalKey(Target) });
 
-export function metadata<T>(path: string, source: string, schema: Schema.ConstraintDecoder<T>) {
+export function metadata<T>(
+  path: string,
+  source: string,
+  schema: Schema.ConstraintDecoder<T>,
+  jsonc = false,
+) {
   const decode = Schema.decodeUnknownEffect(schema);
   return Effect.try({
     try: (): unknown => {
+      if (jsonc) return Bun.JSONC.parse(source);
       if (path.endsWith(".toml")) return Bun.TOML.parse(source);
-      if (path.endsWith("tsconfig.json")) return Bun.JSONC.parse(source);
       return JSON.parse(source);
     },
     catch: (cause) => new GraphParseError({ message: path + ": invalid configuration", cause }),
@@ -136,4 +172,34 @@ export function describe(path: string, source: string) {
   if (path.endsWith("Cargo.toml"))
     return Effect.map(metadata(path, source, CargoPackage), cargoPackage);
   return Effect.map(metadata(path, source, NodePackage), nodePackage);
+}
+
+function substitute(pattern: string, name: string) {
+  const star = pattern.indexOf("*");
+  if (star === -1) return pattern === name ? "" : null;
+  const suffix = pattern.slice(star + 1);
+  if (!name.startsWith(pattern.slice(0, star)) || !name.endsWith(suffix)) return null;
+  if (name.length < pattern.length - 1) return null;
+  return name.slice(star, name.length - suffix.length);
+}
+
+export function mapping(paths: Record<string, Target>, name: string) {
+  const keys = Object.keys(paths).sort(
+    (a, b) => b.replace(/\*.*/u, "").length - a.replace(/\*.*/u, "").length,
+  );
+  if (Object.hasOwn(paths, name)) return targets(paths[name]);
+  for (const pattern of keys) {
+    const part = substitute(pattern, name);
+    if (part !== null) return targets(paths[pattern]).map((path) => path.replace("*", () => part));
+  }
+  return null;
+}
+
+function isMapping(value: Target | undefined): value is Record<string, Target> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function exportPaths(value: Target | undefined, subpath: string) {
+  if (!isMapping(value) || !Object.keys(value).some((key) => key.startsWith("."))) return null;
+  return mapping(value, subpath ? "./" + subpath : ".") ?? [];
 }

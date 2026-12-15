@@ -43,9 +43,27 @@ export const PackageNode = Schema.Struct({
   manifest: Path,
   entries: Schema.Array(Path),
   dependencies: Schema.Array(Text),
+  runtimeDependencies: Schema.Array(Text),
+  devDependencies: Schema.Array(Text),
+  isPrivateHost: Schema.Boolean,
 });
 
+const Total = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const FunctionComplexity = Schema.Struct({
+  name: Text,
+  line: Count,
+  endLine: Count,
+  lines: Count,
+  branches: Total,
+  maxDepth: Total,
+  weightedNesting: Total,
+  awaits: Total,
+  awaitsInBranches: Total,
+  broadCatches: Total,
+  messageSwitches: Total,
+});
 export const FileFacts = Schema.Struct({
+  complexity: Schema.Array(FunctionComplexity),
   path: Path,
   language: Schema.Literals(["typescript", "python", "rust"]),
   lines: Count,

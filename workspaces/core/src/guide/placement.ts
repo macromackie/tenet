@@ -2,29 +2,46 @@ import { Effect } from "effect";
 import type { Project, View } from "../contracts/index.ts";
 import { placement } from "../contracts/index.ts";
 import type { Sealed } from "../evidence/index.ts";
-import type { PackageNode } from "../graph/index.ts";
+import {
+  classifyFileRole,
+  readGeneratedPatterns,
+  type FileRole,
+  type PackageNode,
+} from "../graph/index.ts";
 import { readError } from "./errors.ts";
 import { currentProject, moduleAt, obligations, ownership, sorted } from "./dependencies.ts";
 import { example, hazardStatus } from "./examples.ts";
 import { footprint } from "./footprint.ts";
 
-function invalidName(path: string) {
+const fileRole = Effect.fnUntraced(function* ({ snapshot, runtime }: View, path: string) {
+  const patterns = yield* readGeneratedPatterns(snapshot, {
+    get: (query, input) => Effect.map(runtime.run(query, input), (trace) => trace.value),
+  });
+  const { value: entry } = yield* runtime.run(snapshot.file, path);
+  let text = "";
+  if (entry && entry.mode !== "symlink")
+    text = new TextDecoder().decode(yield* snapshot.bytes(entry.hash));
+  return classifyFileRole(path, text, ["**/generated/**", "**/__generated__/**", ...patterns]);
+});
+
+function invalidName(path: string, owner: PackageNode | null) {
+  const relative = owner && owner.root !== "." ? path.slice(owner.root.length + 1) : path;
   return (
-    /(?:^|\/)(?:utils|common|shared|types)\//.test(path) ||
+    /^src\/(?:.*\/)?(?:utils|common|shared|types)\//u.test(relative) ||
     path.split("/").some((part) => !part.trim())
   );
 }
 
-function location(view: View, path: string, owner: PackageNode | null) {
-  const { topology } = view.policy;
-  const module = moduleAt(topology, path);
-  const scope = ownership(module, owner);
+function location(view: View, path: string, owner: PackageNode | null, role: FileRole) {
+  const module = moduleAt(view.policy.topology, path);
+  const scope = ownership(module, owner, role);
   const { hazards, undeclared } = hazardStatus(view.policy, path);
-  const invalid = invalidName(path);
+  const invalid = invalidName(path, owner);
   const misplaced = invalid || module?.declared === false || undeclared;
   const known = scope.owner === null ? null : true;
   return {
     ...scope,
+    generated: role === "generated",
     name_conforms: invalid ? false : known,
     placement_conforms: misplaced ? false : known,
     hazards,
@@ -52,7 +69,7 @@ const describe = Effect.fn("tenet.guide.describe")(function* (
   const inspected = view === project.head ? current : currentProject(project, project.head);
   return {
     path,
-    ...location(view, path, owner),
+    ...location(view, path, owner, yield* fileRole(view, path)),
     example: yield* example(inspected, policy.contracts, owner, last),
     requirements: policy.requirements,
     effects: sorted(facts.value?.effects ?? []),

@@ -7,32 +7,19 @@ import { type DecisionRecord, parseDecisions } from "./decisions.ts";
 import { parseConfig } from "./config.ts";
 import { parseContract } from "./markdown.ts";
 import { resolve } from "./projection.ts";
+import { reader, source } from "./source.ts";
+import { legacyMetadata, visible } from "./legacy.ts";
 import { topology } from "./topology.ts";
 import { compare, decode } from "./validate.ts";
 import { type Clause, type Contract, Policy, type Standard, Standards } from "./policy.ts";
-import { ContractDecisionError, ContractParseError, contractsError, invalid } from "./errors.ts";
+import { ContractDecisionError, contractsError, invalid } from "./errors.ts";
 
-export function governed(contract: Contract) {
+export function governed(contract: Pick<Contract, "root" | "governs">) {
   const patterns = contract.governs.map((pattern) => new Bun.Glob(pattern));
-  const prefix = contract.root ? contract.root + "/" : "";
+  const prefix = contract.root && contract.root !== "." ? contract.root + "/" : "";
   return (path: string) =>
     path.startsWith(prefix) && patterns.some((glob) => glob.match(path.slice(prefix.length)));
 }
-
-const source = Effect.fn("tenet.contracts.source")(function* (
-  snapshot: Snapshot,
-  runtime: QueryRuntime,
-  path: string,
-) {
-  const entry = (yield* runtime.run(snapshot.file, path)).value;
-  if (!entry || entry.mode === "symlink")
-    return yield* invalid(`Expected regular policy file ${path}`);
-  const bytes = yield* snapshot.bytes(entry.hash);
-  return yield* Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-    catch: (cause) => new ContractParseError({ message: "Invalid UTF-8 in " + path, cause }),
-  });
-});
 
 const bindChecks = Effect.fn("tenet.contracts.bindChecks")(function* (
   contract: Contract,
@@ -122,6 +109,7 @@ export const discover = Effect.fn("tenet.contracts.discover")(function* (
   runtime: QueryRuntime,
   standards: readonly Standard[],
   existing?: Graph,
+  allowLegacy = false,
 ) {
   const graph = existing ?? (yield* createGraph(snapshot, runtime));
   const config = (yield* runtime.run(snapshot.exists, "tenet.toml")).value
@@ -130,7 +118,11 @@ export const discover = Effect.fn("tenet.contracts.discover")(function* (
   const paths = (yield* runtime.run(snapshot.glob, "**/.contracts/**/CONTRACT.md")).value;
   const parsed: Contract[] = [];
   for (const path of paths) {
-    const contract = yield* parseContract(path, yield* source(snapshot, runtime, path));
+    if (allowLegacy && !visible(path)) continue;
+    const text = yield* source(snapshot, runtime, path);
+    if (allowLegacy && (yield* legacyMetadata(text).pipe(Effect.orElseSucceed(() => null))))
+      continue;
+    const contract = yield* parseContract(path, text);
     parsed.push(yield* bindChecks(contract, snapshot, runtime, graph));
   }
   const contracts = yield* resolve(parsed.sort((a, b) => compare(a.id, b.id)));
@@ -144,7 +136,7 @@ export const discover = Effect.fn("tenet.contracts.discover")(function* (
     config,
     contracts,
     packs,
-    topology: yield* topology(contracts),
+    topology: yield* topology(contracts, reader(runtime), graph),
     decisions: yield* decisions(snapshot, runtime),
   };
   const result = yield* decode(Policy, { ...policy, digest: fingerprint(policy) });

@@ -1,6 +1,7 @@
 import type { SandboxLive } from "../mechanical/index.ts";
 import type { ReviewProvider } from "../review/index.ts";
 import type { Mode, Open, Scope } from "../contracts/index.ts";
+import type { PreviewReport } from "./render/preview.ts";
 import type { CheckReport, Progress } from "../evidence/index.ts";
 
 export type Format = "text" | "json" | "jsonl" | "sarif" | "github";
@@ -26,7 +27,10 @@ export type Action =
 export type Event = {
   schema: "tenet.event/1";
   run: string;
-} & ({ type: "progress"; data: Progress } | { type: "result"; report: CheckReport });
+} & (
+  | { type: "progress"; data: Progress }
+  | { type: "result"; report: CheckReport & { roadmap?: PreviewReport["roadmap"] } }
+);
 
 export type Services = { sandbox?: typeof SandboxLive; provider?: ReviewProvider };
 

@@ -1,4 +1,4 @@
-import { within } from "./source.ts";
+import { within } from "./inputs.ts";
 import type { Resolution } from "./index.ts";
 import type { Adjacency } from "./reverse.ts";
 

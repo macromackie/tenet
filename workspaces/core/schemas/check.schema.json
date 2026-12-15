@@ -63,7 +63,16 @@
         "first_diagnostic_ms": { "type": "number", "minimum": 0 }
       }
     },
-    "cost_usd": { "type": "number", "minimum": 0 }
+    "cost_usd": { "type": "number", "minimum": 0 },
+    "roadmap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["steps", "gaps"],
+      "properties": {
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/text" } }
+      }
+    }
   },
   "if": { "properties": { "complete": { "const": true } } },
   "then": {
@@ -140,6 +149,84 @@
         "properties": { "reason": true, "reused": { "const": false } }
       },
       "else": { "properties": { "evidence": { "type": "array", "minItems": 1 } } }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order",
+        "kind",
+        "owner",
+        "subject",
+        "summary",
+        "detail",
+        "advisory",
+        "dependencyRank",
+        "findingIds"
+      ],
+      "properties": {
+        "order": { "type": "integer", "minimum": 1 },
+        "kind": {
+          "enum": [
+            "cycle",
+            "boundary",
+            "complexity",
+            "ceiling",
+            "orphan",
+            "hazard",
+            "stale-scope",
+            "example",
+            "graduation"
+          ]
+        },
+        "owner": { "type": ["string", "null"], "minLength": 1 },
+        "subject": { "$ref": "#/$defs/text" },
+        "summary": { "$ref": "#/$defs/text" },
+        "detail": { "$ref": "#/$defs/text" },
+        "advisory": { "type": "boolean" },
+        "dependencyRank": { "$ref": "#/$defs/count" },
+        "findingIds": { "$ref": "#/$defs/evidence" },
+        "source": { "$ref": "#/$defs/text" },
+        "mechanism": { "$ref": "#/$defs/text" },
+        "paths": { "$ref": "#/$defs/evidence" },
+        "operations": { "type": "array", "items": { "$ref": "#/$defs/operation" } },
+        "exclusions": { "$ref": "#/$defs/evidence" },
+        "evidence": { "$ref": "#/$defs/evidence" }
+      },
+      "if": { "properties": { "advisory": { "const": true } } },
+      "then": { "properties": { "findingIds": { "type": "array", "maxItems": 0 } } },
+      "else": { "properties": { "findingIds": { "type": "array", "minItems": 1 } } }
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "path", "line", "column", "kind", "target", "callee"],
+      "properties": {
+        "id": { "$ref": "#/$defs/text" },
+        "path": { "$ref": "#/$defs/text" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "kind": {
+          "enum": [
+            "call",
+            "eval",
+            "dynamic-import",
+            "child-process",
+            "fs-write",
+            "unsafe-block",
+            "raw-sql",
+            "network"
+          ]
+        },
+        "target": { "$ref": "#/$defs/text" },
+        "callee": { "type": ["string", "null"], "minLength": 1 }
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "mode": { "const": "reshape" } } },
+      "else": { "properties": { "roadmap": false } }
+    }
+  ]
 }

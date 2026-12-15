@@ -6,12 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { version } from "../package.json";
 import schema from "../schemas/check.schema.json";
-import { main, parse, type Exit } from "../src/cli/index.ts";
+import { main, parse, type Exit, type PreviewReport } from "../src/cli/index.ts";
 import * as provider from "../src/cli/review.ts";
-import type { CheckReport } from "../src/evidence/index.ts";
 import * as sandbox from "../src/sandbox/index.ts";
 
-const validate = new Ajv2020({ strict: true }).compile<CheckReport>(schema);
+const validate = new Ajv2020({ strict: true }).compile<PreviewReport>(schema);
 const preview = ["check", "--all", "--reshape"];
 const prepare = mock(sandbox.prepare);
 const layer = Layer.succeed(sandbox.SandboxService, { prepare });
@@ -58,14 +57,16 @@ async function invoke(root: string, args: string[], expected: Exit) {
   return out;
 }
 
-test("an unadopted preview orders dependencies before their callers without touching the tree", async () => {
+test("an unadopted preview prioritizes cycles without touching the tree", async () => {
   const root = fixture();
   const before = tree(root);
   const options = spyOn(provider, "reviewOptions").mockReturnValue(Effect.succeed(undefined));
   const text = await invoke(root, preview, 1);
-  expect(text).toStartWith("Architecture preview\n8 steps, ordered by dependency\n\n");
+  expect(text).toStartWith(
+    "Architecture preview\n8 steps, ordered by dependency within each priority\n\n",
+  );
   expect(text).toMatch(
-    /1\. Split utils\/z.ts.*\n2\. Move utils\/.*\n3\. Isolate.*\n4\. Break the cycle/u,
+    /1\. Break the cycle.*\n2\. Split utils\/z.ts.*\n3\. Move utils\/.*\n4\. Isolate/u,
   );
   expect(text).toMatch(/7\. Nominate.*\n8\. Consider.*eval/u);
   expect(text).toEndWith("\n\nNo files changed. Run the preview again after each step.\n");
@@ -101,10 +102,10 @@ test("machine previews keep ordered findings and advisory steps separate", async
     coverage: { violated: 4, unverified: 0 },
   });
   expect(report.findings.map((f) => f.path)).toEqual([
+    "a.ts",
     "utils/z.ts",
     "utils/",
     "utils/z.ts",
-    "a.ts",
     "a.ts",
     "b.ts",
   ]);
@@ -144,8 +145,8 @@ test("cancelling a streaming preview leaves no history or successful terminal ev
 });
 
 test("a nomination alone passes and unresolved imports leave a visible gap", async () => {
-  const root = mkdtempSync(join(tmpdir(), "tenet-preview-"));
-  roots.push(root);
+  const root = empty();
+  writeFileSync(join(root, "app.ts"), "export {};");
   expect(await invoke(root, preview, 0)).toContain("1. Nominate");
   writeFileSync(join(root, "app.ts"), 'import "./missing";');
   const text = await invoke(root, preview, 2);
@@ -198,6 +199,7 @@ test("same-path advice cannot hide an invalid manifest nomination in any format"
   mkdirSync(join(root, ".contracts/app"), { recursive: true });
   writeFileSync(join(root, ".contracts/app/CONTRACT.md"), policy);
   writeFileSync(join(root, "package.json"), '{"name":"app"}');
+  writeFileSync(join(root, "main.ts"), "export {};");
   const report = await machine(root, 1);
   expect(report.findings).toMatchObject([
     { path: "package.json", observed: expect.stringContaining("Invalid example") },
@@ -209,7 +211,7 @@ test("same-path advice cannot hide an invalid manifest nomination in any format"
       clause: "universal@1#reshape-examples",
     }),
   );
-  const advice = report.obligations.filter((row) => row.scope === "advice");
+  const advice = report.roadmap.steps.filter((step) => step.advisory);
   expect(JSON.stringify(advice)).toContain("Nominate");
   const github = await invoke(root, [...preview, "--format", "github"], 1);
   expect(github).toMatch(/::error .*package\.json/u);
@@ -249,13 +251,11 @@ test("unrelated gaps preserve graduation evidence for two mechanisms", async () 
   expect(scans.find((row) => row.clause.endsWith("#reshape-graduation"))?.outcome).toBe(
     "unverified",
   );
-  const proposals = report.obligations.filter(
-    (row) => row.scope === "advice" && row.clause.endsWith("#reshape-graduation"),
-  );
+  const proposals = report.roadmap.steps.filter((step) => step.kind === "graduation");
   expect(proposals).toHaveLength(2);
   for (const mechanism of ["fs-write", "network"]) {
-    const row = proposals.find((p) => p.subject.includes(mechanism));
-    expect(JSON.parse(row?.subject ?? "")).toMatchObject({
+    const row = proposals.find((p) => p.mechanism === mechanism);
+    expect(row).toMatchObject({
       mechanism,
       paths: ["a.ts", "b.ts"],
       operations: expect.arrayContaining([

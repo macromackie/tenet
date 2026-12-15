@@ -228,7 +228,7 @@ scenario(
     expect((yield* C.parseConfig(plan.after)).hazard).toEqual(
       (yield* C.parseConfig(before)).hazard,
     );
-    expect(plan.selected.map((p) => p.id)).toEqual(standards.map((p) => p.id));
+    expect(plan.selected.map((p) => p.id)).toEqual(["universal@1", "typescript@1", "rust@1"]);
     const cancellation = yield* Effect.promise(() =>
       Effect.runPromiseExit(applySync(root, plan), { signal: AbortSignal.abort() }),
     );

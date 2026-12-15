@@ -34,7 +34,7 @@ const links = Effect.fnUntraced(function* (path: string, line: string) {
 
 type Section = { anchor: string; lines: string[]; parents: string[] };
 
-function* markdown(body: string) {
+export function* markdown(body: string) {
   let fence = "";
   for (const line of body.split("\n")) {
     const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
@@ -73,17 +73,24 @@ const sections = Effect.fnUntraced(function* (path: string, body: string) {
   return result;
 });
 
-const parse = Effect.fnUntraced(function* (path: string, source: string) {
-  const file = yield* decode(ContractPath, path);
+export function scopeRoot(file: string) {
   const parts = file.split("/");
-  const index = parts.lastIndexOf(".contracts");
-  const root = parts.slice(0, index).join("/");
+  return parts.slice(0, parts.lastIndexOf(".contracts")).join("/");
+}
+
+export const document = Effect.fnUntraced(function* (source: string) {
   const normalized = (yield* decode(Schema.String, source)).replaceAll("\r\n", "\n");
   const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/u.exec(normalized);
   if (!match?.[1]) return yield* invalid("Missing YAML frontmatter");
-  const { checks, replaces, ...metadata } = yield* frontmatter(match[1]);
+  return { header: match[1], body: normalized.slice(match[0].length) };
+});
+
+const parse = Effect.fnUntraced(function* (path: string, source: string) {
+  const file = yield* decode(ContractPath, path);
+  const root = scopeRoot(file);
+  const { header, body } = yield* document(source);
+  const { checks, replaces, ...metadata } = yield* frontmatter(header);
   const clauses: Clause[] = [];
-  const body = normalized.slice(match[0].length);
   for (const { anchor, lines, parents } of yield* sections(file, body)) {
     clauses.push({
       id: metadata.id + "#" + anchor,

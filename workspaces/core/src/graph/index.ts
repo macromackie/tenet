@@ -5,7 +5,7 @@ import { dataMethod } from "./json.ts";
 import * as D from "./decode.ts";
 import { graphError, type GraphError, type ReadError } from "./errors.ts";
 import { discover, ownerOf } from "./packages.ts";
-import { parseFile } from "./source.ts";
+import { parseFile } from "./parse.ts";
 import { Operations, typescriptOperations } from "./operations.ts";
 import { link } from "./link.ts";
 import { pythonOperations } from "./python.ts";
@@ -89,7 +89,7 @@ function register<T extends K.Json>(
   const run = Effect.fnUntraced(evaluate);
   const query: Lookup<T> = {
     name: "graph." + name,
-    version: 5,
+    version: 6,
     kind: "derived",
     input,
     output: output(schema),
@@ -286,3 +286,12 @@ const symbolQueries = Effect.fnUntraced(function* (
   );
   return { search, references, implementations };
 });
+
+export { resolveTsConfig, type ResolvedTsConfig } from "./tsconfig.ts";
+export {
+  classifyFileRole,
+  readGeneratedPatterns,
+  detectLanguageManifests,
+  type FileRole,
+} from "./roles.ts";
+export { analyzeComplexity, type FunctionComplexity } from "./complexity.ts";

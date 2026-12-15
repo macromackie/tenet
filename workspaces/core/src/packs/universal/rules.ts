@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import type { SymbolRef } from "../../graph/index.ts";
-import { type Inspection, source } from "../inspection.ts";
+import { productionFiles } from "./production.ts";
+import { type Inspection } from "../inspection.ts";
 
 export const components = Effect.fn("tenet.packs.components")(function* (check: Inspection) {
   const { read, graph } = check.ctx;
@@ -24,8 +25,6 @@ export function cycle(check: Inspection, path: string, group: readonly string[])
   );
 }
 
-const excluded =
-  /(?:^|\/)(?:__tests__|tests?|generated|__generated__)(?:\/|$)|\.(?:test|spec|generated|gen)\./u;
 const sizeRisk = "Oversized units make changes harder to isolate.";
 
 export const fileCeiling = Effect.fn("tenet.packs.fileCeiling")(function* (check: Inspection) {
@@ -33,7 +32,7 @@ export const fileCeiling = Effect.fn("tenet.packs.fileCeiling")(function* (check
     path,
     ctx: { read, graph },
   } = check;
-  if (!source.test(path) || excluded.test(path) || check.declared(path)) return;
+  if (check.declared(path) || !(yield* productionFiles(check, [path])).length) return;
   const result = yield* read.get(graph.facts, path);
   if (!result.value) {
     check.resolved(result);
@@ -41,24 +40,18 @@ export const fileCeiling = Effect.fn("tenet.packs.fileCeiling")(function* (check
   }
   const { lines } = result.value;
   check.support.lines = lines;
-  yield* fileSize(check, path, lines);
+  fileSize(check, path, lines);
 });
 
-export const fileSize = Effect.fn("tenet.packs.fileSize")(function* (
-  check: Inspection,
-  path: string,
-  lines: number,
-) {
-  if (lines <= 300 || excluded.test(path)) return;
-  const header = (yield* check.text(path))?.split(/\r?\n/u, 5).join("\n") ?? "";
-  if (/^\s*(?:\/\/|\/\*+|\*|#)\s*(?:@generated\b|.*generated.*do not edit)/imu.test(header)) return;
+export function fileSize(check: Inspection, path: string, lines: number) {
+  if (lines <= 300) return;
   check.fail(
     { path, line: 301, column: 1 },
     lines + " lines exceed the 300-line file ceiling",
     sizeRisk,
     path,
   );
-});
+}
 
 export const functionCeiling = Effect.fn("tenet.packs.functionCeiling")(function* (
   check: Inspection,
@@ -67,7 +60,7 @@ export const functionCeiling = Effect.fn("tenet.packs.functionCeiling")(function
     path,
     ctx: { read, graph },
   } = check;
-  if (check.declared(path)) return;
+  if (check.declared(path) || !(yield* productionFiles(check, [path])).length) return;
   const facts = check.resolved(yield* read.get(graph.facts, path));
   const symbol = facts?.symbols.find((s) => s.id === check.item.subject);
   if (!symbol) {

@@ -66,9 +66,24 @@ export const Contract = Schema.Struct({
 }).check(Schema.makeFilter(({ id, clauses }) => clauses.every((c) => c.id.startsWith(id + "#"))));
 export type Contract = typeof Contract.Type;
 
+const Names = Schema.Array(Text).check(Schema.isUnique());
+const Directory = Schema.Union([Schema.Literal("."), Relative]);
+export const TopologyNode = Schema.Struct({
+  name: Text,
+  allowed: Names,
+  root: Schema.optionalKey(Directory),
+  lane: Schema.optionalKey(Text),
+  layer: Schema.optionalKey(Text),
+  allowedConsumers: Schema.optionalKey(Names),
+});
+export type TopologyNode = typeof TopologyNode.Type;
 export const Topology = Schema.Struct({
-  root: Relative,
-  edges: Schema.Record(Text, Schema.Array(Text).check(Schema.isUnique())),
+  declared: Schema.Boolean,
+  kind: Schema.Literals(["modules", "packages"]),
+  roots: Schema.Array(Directory).check(Schema.isUnique()),
+  nodes: Schema.Array(TopologyNode),
+  root: Directory,
+  edges: Schema.Record(Text, Names),
 });
 export type Topology = typeof Topology.Type;
 

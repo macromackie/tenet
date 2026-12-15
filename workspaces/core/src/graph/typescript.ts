@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { GraphParseError } from "./errors.ts";
 import {
   parseSync,
   Visitor,
@@ -262,10 +264,17 @@ function globalScript(path: string, program: Program) {
 }
 
 export function typescript(s: Source) {
+  return Effect.try({
+    try: () => extract(s),
+    catch: (cause) => new GraphParseError({ message: s.path, cause }),
+  });
+}
+
+function extract(s: Source) {
   const { program, errors } = parseSync(s.path, s.text);
   for (const error of errors) s.gap(error.labels[0]?.start ?? 0, "Oxc: " + error.message);
   new Visitor({ ...declarations(s, program), ...imports(s), ...calls(s) }).visit(program);
-  return { program, globalScript: globalScript(s.path, program) };
+  return { program, errors, globalScript: globalScript(s.path, program) };
 }
 
 export function unwrap(node: Expression): Expression {

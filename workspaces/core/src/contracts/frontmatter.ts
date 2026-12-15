@@ -29,15 +29,19 @@ function mappingKeys(source: string) {
   return keys;
 }
 
+export function parseYaml(source: string) {
+  return Effect.try({
+    try: (): unknown => Bun.YAML.parse(source),
+    catch: (cause) => invalid(String(cause), cause),
+  });
+}
+
 // Bun overwrites duplicates. Without aliases each mapping separator must survive
 // decoding as a distinct entry, including entries in nested flow mappings.
 export const yaml = Effect.fnUntraced(function* (source: string) {
   const keys = mappingKeys(source);
   if (keys === null) return yield* invalid("Unsupported YAML scalar");
-  const raw = yield* Effect.try({
-    try: (): unknown => Bun.YAML.parse(source),
-    catch: (cause) => invalid(String(cause), cause),
-  });
+  const raw = yield* parseYaml(source);
   const data = yield* decode(Schema.Json, raw);
   if (countKeys(data) !== keys) return yield* invalid("Duplicate YAML key or unsupported mapping");
   return data;

@@ -19,9 +19,31 @@ export const LastRun = Schema.Struct({
 });
 export type LastRun = typeof LastRun.Type;
 
+const Legacy = Schema.Struct({
+  count: Schema.Natural,
+  locks: List,
+  packCovered: Schema.Natural,
+  localProduct: Schema.Natural,
+  obsolete: Schema.Natural,
+  contracts: Schema.Array(
+    Schema.Struct({
+      path: Text,
+      scopeRoot: Text,
+      legacyName: Text,
+      disposition: Schema.Literals(["pack-covered", "local-product", "obsolete"]),
+      proposedId: Text,
+      proposedKind: Schema.Literals(["boundary", "package"]),
+      proposedGoverns: Schema.Array(Text),
+      hasLocalAdaptations: Schema.Boolean,
+      hasChecks: Schema.Boolean,
+    }),
+  ),
+});
+
 export const Summary = Schema.Struct({
   packs: List,
   contracts: Schema.Natural,
+  legacy: Schema.optionalKey(Legacy),
   last_run: Schema.NullOr(LastRun),
   next_action: Text,
 });
@@ -30,6 +52,7 @@ export type Summary = typeof Summary.Type;
 export const Placement = Schema.Struct({
   path: Text,
   owner: Schema.NullOr(Text),
+  generated: Schema.Boolean,
   name_conforms: Schema.NullOr(Schema.Boolean),
   placement_conforms: Schema.NullOr(Schema.Boolean),
   example: Schema.NullOr(Text),
@@ -94,6 +117,8 @@ export type Advisory = typeof Advisory.Type;
 
 export const RoadmapStep = Schema.Struct({
   ...Advisory.fields,
+  kind: Schema.Literals([...ReshapeAction.literals, "boundary", "complexity", "stale-scope"]),
+  owner: Schema.NullOr(Text),
   order: Positive,
   findings: Schema.Array(Finding),
   dependencyRank: Schema.Natural,

@@ -38,7 +38,7 @@ export function adoption({ cwd, run, write }: Project) {
     selected: [expect.objectContaining({ id: "universal@1" })],
   });
 
-  expect(run(0, "sync", "--json").stdout).toBe(plan);
+  expect(run(1, "sync", "--json").stdout).toBe(plan);
   const config = readFileSync(join(cwd, "tenet.toml"), "utf8");
   expect(parsed).toMatchObject({ after: config });
   const adopted = manifest(cwd);
@@ -46,7 +46,7 @@ export function adoption({ cwd, run, write }: Project) {
   expect(preserved.delete("tenet.toml")).toBe(true);
   expect(preserved).toEqual(initial);
   const created = directory();
-  run(0, "sync");
+  run(1, "sync");
   expect(manifest(cwd)).toEqual(adopted);
   expect(directory()).toBe(created);
 

@@ -1,9 +1,17 @@
 import { Effect } from "effect";
-import { ReshapeAction, reshapeClause, type Rule } from "../../contracts/index.ts";
+import {
+  findStaleScopes,
+  type Contract,
+  ReshapeAction,
+  reshapeClause,
+  type Rule,
+} from "../../contracts/index.ts";
 import type { OperationRef } from "../../graph/index.ts";
-import { type Check, type Inspection, unsafe } from "../inspection.ts";
+import { type Check, type Inspection, under, unsafe } from "../inspection.ts";
 import { validateExample } from "./examples.ts";
 import { hazardPredicate, operations } from "./hazard-operations.ts";
+import { ranked, risky, type Candidate } from "./complexity.ts";
+import { productionFiles } from "./production.ts";
 import { orphans } from "./orphans.ts";
 import { hazards as structural } from "./hazards.ts";
 import { cycle, fileSize, functionSize } from "./rules.ts";
@@ -27,13 +35,17 @@ const cycles = Effect.fn("tenet.packs.reshape.cycles")(function* (check: Inspect
 
 const ceilings = Effect.fn("tenet.packs.reshape.ceilings")(function* (check: Inspection) {
   const { graph, read } = check.ctx;
-  for (const path of (yield* ordered(check)).flat()) {
+  const candidates: Candidate[] = [];
+  const paths = yield* productionFiles(check, (yield* ordered(check)).flat());
+  for (const path of paths) {
     if (check.declared(path)) continue;
     const file = check.resolved(yield* read.get(graph.facts, path));
     if (!file) continue;
-    yield* fileSize(check, path, file.lines);
+    fileSize(check, path, file.lines);
     for (const symbol of file.symbols) functionSize(check, symbol);
+    for (const fn of file.complexity) if (risky(fn)) candidates.push({ ...fn, path });
   }
+  check.support.advisories = ranked(candidates);
 });
 
 const outside = Effect.fn("tenet.packs.reshape.outside")(function* (check: Inspection) {
@@ -56,24 +68,52 @@ function nomination(subject: string, name: string) {
   };
 }
 
+function hasProduction(contract: Contract, paths: string[]) {
+  const patterns = contract.governs.map((glob) => new Bun.Glob(under(contract.root, glob)));
+  return paths.some((path) => patterns.some((pattern) => pattern.match(path)));
+}
+
+const productionOwners = Effect.fnUntraced(function* (check: Inspection, production: string[]) {
+  const { graph, read } = check.ctx;
+  const owners = new Set<string>();
+  for (const path of production) {
+    const owner = check.resolved(yield* read.get(graph.owner, path));
+    if (owner) owners.add(owner.manifest);
+  }
+  return owners;
+});
+
 const examples = Effect.fn("tenet.packs.reshape.examples")(function* (check: Inspection) {
-  const { policy, graph, read } = check.ctx;
+  const { policy, graph, read, snapshot } = check.ctx;
+  const files = yield* read.get(snapshot.glob, "**/*");
+  const production = yield* productionFiles(check, files);
   const packages = check.resolved(yield* read.get(graph.packages, "."));
-  const covered = new Set<string>();
+  const uncovered = yield* productionOwners(check, production);
   const advisories = [];
+  for (const { path, id, glob } of findStaleScopes(policy.contracts, files)) {
+    advisories.push({
+      kind: "example",
+      mechanism: "stale-scope",
+      subject: path,
+      summary: `Stale scope in ${id}. ${glob} matches no tracked files.`,
+      detail: "Check for moved files and update the governs pattern before choosing an example.",
+      evidence: [glob],
+    });
+  }
   for (const contract of policy.contracts) {
     const path = yield* validateExample(check, contract);
     if (!path) {
-      advisories.push(nomination(contract.path, contract.id));
+      if (hasProduction(contract, production))
+        advisories.push(nomination(contract.path, contract.id));
       continue;
     }
     const owner = check.resolved(yield* read.get(graph.owner, path));
-    if (owner) covered.add(owner.manifest);
+    if (owner) uncovered.delete(owner.manifest);
   }
   for (const pkg of packages) {
-    if (!covered.has(pkg.manifest)) advisories.push(nomination(pkg.manifest, pkg.id));
+    if (uncovered.has(pkg.manifest)) advisories.push(nomination(pkg.manifest, pkg.id));
   }
-  if (!packages.length && !policy.contracts.length)
+  if (production.length && packages.length + policy.contracts.length === 0)
     advisories.push(nomination(".", "this repository"));
   check.support.advisories = advisories;
 });

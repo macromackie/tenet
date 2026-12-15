@@ -1,34 +1,23 @@
-import { Effect, Schema } from "effect";
-import type { ImportEdge } from "../../graph/index.ts";
+import { Effect } from "effect";
+import { resolveTsConfig, type ImportEdge } from "../../graph/index.ts";
+import type { Analysis } from "../../contracts/index.ts";
 import { type Inspection, under } from "../inspection.ts";
 
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
-
-export const configProblems = Effect.fnUntraced(function* (text: string | null) {
-  if (text === null) return ["Missing tsconfig.json"];
-  const data = yield* Effect.try((): unknown => Bun.JSONC.parse(text)).pipe(
-    Effect.orElseSucceed(() => null),
-  );
-  if (!isObject(data)) return ["Invalid tsconfig.json"];
-  const options = "compilerOptions" in data ? data.compilerOptions : {};
-  if (!isObject(options)) return ["Invalid compilerOptions"];
-  return flags(options, "extends" in data);
-});
-
-function flags(options: object, inherited: boolean) {
+export const configProblems = Effect.fnUntraced(function* (
+  { snapshot, read }: Pick<Analysis, "snapshot" | "read">,
+  path: string,
+) {
+  const { compilerOptions, sources, gaps } = yield* resolveTsConfig(snapshot, read, path);
   const problems: string[] = [];
-  const values: Record<string, unknown> = {
-    strict: "strict" in options ? options.strict : undefined,
-    noUncheckedIndexedAccess:
-      "noUncheckedIndexedAccess" in options ? options.noUncheckedIndexedAccess : undefined,
-  };
-  for (const [key, value] of Object.entries(values)) {
-    if (inherited && !Object.hasOwn(options, key))
-      problems.push("Unverified inherited option " + key);
-    else if (value !== true) problems.push("Enable " + key);
+  for (const key of ["strict", "noUncheckedIndexedAccess"] as const) {
+    if (compilerOptions[key] === true) continue;
+    const origin = sources[key];
+    if (gaps.length && origin !== path) continue;
+    const provenance = origin && origin !== path ? " (disabled in " + origin + ")" : "";
+    problems.push("Enable " + key + " in " + path + provenance);
   }
-  return problems;
-}
+  return { problems, gaps, sources };
+});
 
 export function* configPaths(root: string) {
   const parts = root === "." ? [] : root.split("/");
@@ -39,20 +28,22 @@ export function* configPaths(root: string) {
 }
 
 export const strictConfig = Effect.fn("tenet.packs.strictConfig")(function* (check: Inspection) {
-  const { read, snapshot } = check.ctx;
+  const { read, snapshot, graph } = check.ctx;
   if (/(?:^|\/)(?:Cargo|pyproject)\.toml$/u.test(check.item.subject)) return;
-  let path = under(check.path, "tsconfig.json");
-  for (const candidate of configPaths(check.path)) {
-    if (yield* read.get(snapshot.exists, candidate)) {
-      path = candidate;
-      break;
-    }
+  const risk = "Unchecked values can bypass the type checker.";
+  for (const path of configPaths(check.path)) {
+    if (!(yield* read.get(snapshot.exists, path))) continue;
+    const result = yield* configProblems(check.ctx, path);
+    check.support.config = path;
+    check.support.sources = result.sources;
+    for (const gap of result.gaps) check.gaps.add(gap);
+    for (const problem of result.problems) check.fail(path, problem, risk);
+    return;
   }
-  check.support.config = path;
-  for (const problem of yield* configProblems(yield* check.text(path))) {
-    if (problem.startsWith("Unverified")) check.gaps.add(path + ": " + problem);
-    else check.fail(path, problem + " in " + path, "Unchecked values can bypass the type checker.");
-  }
+  const pkg = check.resolved(yield* read.get(graph.owner, check.item.subject));
+  if (pkg?.isPrivateHost) return;
+  const missing = under(check.path, "tsconfig.json");
+  check.fail(missing, "Missing " + missing, risk);
 });
 
 const risk = "Consumers could depend on implementation details.";

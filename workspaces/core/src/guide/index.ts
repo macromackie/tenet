@@ -3,11 +3,12 @@ import type { Project } from "../contracts/index.ts";
 import type { Sealed } from "../evidence/index.ts";
 import type { GuideError } from "./errors.ts";
 import { guideStatus } from "./placement.ts";
-import { summarize } from "./repository.ts";
+import { migration, summarize } from "./repository.ts";
 import { encode, Status } from "./validate.ts";
 
 export { type GuideError, GuideReadError, GuideValidationError } from "./errors.ts";
-export { buildRoadmap } from "./roadmap.ts";
+export { migration };
+export { buildRoadmap, localStep } from "./roadmap.ts";
 export {
   Advisory,
   type Placement,
@@ -35,6 +36,6 @@ export const status = Effect.fn("tenet.guide.status")(function* (
   return yield* encode(Status, {
     ...header,
     mode: "repository",
-    repository: summarize(project.head, last),
+    repository: summarize(project.head, last, yield* migration(project.head)),
   });
 });

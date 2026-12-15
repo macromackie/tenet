@@ -5,7 +5,8 @@ import type { Snapshot } from "../snapshot/index.ts";
 import { describe, metadata } from "./metadata.ts";
 import { GraphInvalidError } from "./errors.ts";
 import type { PackageNode } from "./index.ts";
-import { within, contents } from "./source.ts";
+import { classifyFileRole } from "./roles.ts";
+import { within, contents } from "./inputs.ts";
 
 const manifests = ["package.json", "pyproject.toml", "Cargo.toml"];
 
@@ -46,6 +47,39 @@ export function repoPath(path: string) {
   );
 }
 
+const hasLocalSource = Effect.fnUntraced(function* (view: Snapshot, read: Reader, root: string) {
+  const paths = yield* read.get(view.glob, "**/{package.json,*.ts,*.tsx,*.mts,*.cts}");
+  const members = new Set(
+    paths
+      .filter((path) => posix.basename(path) === "package.json")
+      .map((path) => posix.dirname(path)),
+  );
+  for (const path of paths) {
+    if (!within(root, path) || path.endsWith(".json")) continue;
+    if (classifyFileRole(posix.relative(root, path)) !== "production") continue;
+    for (const dir of ancestors(posix.dirname(path))) {
+      if (dir === root) return true;
+      if (members.has(dir)) break;
+    }
+  }
+  return false;
+});
+
+const privateHost = Effect.fnUntraced(function* (
+  view: Snapshot,
+  read: Reader,
+  root: string,
+  workspaces: boolean,
+) {
+  if (!workspaces && !(yield* read.get(view.file, posix.join(root, "pnpm-workspace.yaml"))))
+    return false;
+  return !(yield* hasLocalSource(view, read, root));
+});
+
+function unique(names: readonly string[]) {
+  return [...new Set(names)].sort();
+}
+
 const manifestNode = Effect.fnUntraced(function* (
   view: Snapshot,
   read: Reader,
@@ -81,7 +115,10 @@ const manifestNode = Effect.fnUntraced(function* (
     root,
     manifest,
     entries: [...new Set(paths)],
-    dependencies: [...new Set(dependencies)].sort(),
+    dependencies: unique(dependencies),
+    runtimeDependencies: unique(data.runtimeDependencies),
+    devDependencies: unique(data.devDependencies),
+    isPrivateHost: data.private && (yield* privateHost(view, read, root, data.workspaces)),
   };
 });
 

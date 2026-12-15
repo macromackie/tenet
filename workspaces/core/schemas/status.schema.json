@@ -34,7 +34,48 @@
             }
           ]
         },
-        "next_action": { "$ref": "#/$defs/text" }
+        "next_action": { "$ref": "#/$defs/text" },
+        "legacy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["count", "locks", "packCovered", "localProduct", "obsolete", "contracts"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 0 },
+            "locks": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+            "packCovered": { "type": "integer", "minimum": 0 },
+            "localProduct": { "type": "integer", "minimum": 0 },
+            "obsolete": { "type": "integer", "minimum": 0 },
+            "contracts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "scopeRoot",
+                  "legacyName",
+                  "disposition",
+                  "proposedId",
+                  "proposedKind",
+                  "proposedGoverns",
+                  "hasLocalAdaptations",
+                  "hasChecks"
+                ],
+                "properties": {
+                  "path": { "$ref": "#/$defs/text" },
+                  "scopeRoot": { "$ref": "#/$defs/text" },
+                  "legacyName": { "$ref": "#/$defs/text" },
+                  "disposition": { "enum": ["pack-covered", "local-product", "obsolete"] },
+                  "proposedId": { "$ref": "#/$defs/text" },
+                  "proposedKind": { "enum": ["boundary", "package"] },
+                  "proposedGoverns": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+                  "hasLocalAdaptations": { "type": "boolean" },
+                  "hasChecks": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "guide": {
@@ -51,7 +92,8 @@
         "effects",
         "hazards",
         "verification",
-        "edit_footprint"
+        "edit_footprint",
+        "generated"
       ],
       "properties": {
         "path": { "$ref": "#/$defs/text" },
@@ -64,7 +106,8 @@
         "effects": { "$ref": "#/$defs/list" },
         "hazards": { "$ref": "#/$defs/list" },
         "verification": { "$ref": "#/$defs/list" },
-        "edit_footprint": { "$ref": "#/$defs/list" }
+        "edit_footprint": { "$ref": "#/$defs/list" },
+        "generated": { "type": "boolean" }
       }
     }
   },

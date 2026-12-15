@@ -1,27 +1,38 @@
 import { Effect } from "effect";
 import type { Binding, Project, Topology, View } from "../contracts/index.ts";
 import { compile } from "../contracts/index.ts";
-import type { PackageNode } from "../graph/index.ts";
+import type { FileRole, PackageNode } from "../graph/index.ts";
 
 export function sorted(values: readonly string[]): string[] {
   return [...new Set(values.filter((value) => value.length > 0))].sort();
 }
 
 export function moduleAt(topology: Topology | null, path: string) {
-  if (!topology) return null;
-  const prefix = topology.root === "." || !topology.root ? "" : topology.root + "/";
-  if (!path.startsWith(prefix)) return null;
+  if (topology?.kind !== "modules") return null;
+  const root = topology.roots.find((dir) => dir === "." || path.startsWith(dir + "/"));
+  if (!root) return null;
+  const prefix = root === "." ? "" : root + "/";
   const relative = path.slice(prefix.length);
   if (relative === "main.ts") return null;
-  const name = relative.split("/", 1)[0] ?? "";
+  const [name = ""] = relative.split("/", 1);
   const declared = relative.includes("/") && Object.hasOwn(topology.edges, name);
-  return { name, declared, targets: declared ? (topology.edges[name] ?? []) : [] };
+  const targets = declared ? topology.edges[name] : undefined;
+  return { name, declared, targets };
 }
 
-export function ownership(module: ReturnType<typeof moduleAt>, owner: PackageNode | null) {
+export function ownership(
+  module: ReturnType<typeof moduleAt>,
+  owner: PackageNode | null,
+  role: FileRole,
+) {
+  const dependencies = [...(module?.targets ?? [])];
+  if (owner) {
+    dependencies.push(...owner.runtimeDependencies);
+    if (role === "test" || role === "tooling") dependencies.push(...owner.devDependencies);
+  }
   return {
     owner: owner?.id ?? (module?.declared ? module.name : null),
-    allowed_dependencies: sorted([...(module?.targets ?? []), ...(owner?.dependencies ?? [])]),
+    allowed_dependencies: sorted(dependencies),
   };
 }
 

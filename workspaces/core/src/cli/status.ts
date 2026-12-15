@@ -1,7 +1,6 @@
 import { Effect } from "effect";
-import { openProject } from "../contracts/index.ts";
+import { workingTree } from "./working-tree.ts";
 import { status as guide } from "../guide/index.ts";
-import { standards } from "../packs/index.ts";
 import { openHistory } from "../storage/index.ts";
 import type { Action } from "./definitions.ts";
 import { CliIO, CliIoError } from "./io.ts";
@@ -17,7 +16,7 @@ export const status = Effect.fnUntraced(function* (action: Extract<Action, { cmd
     if (!sealed) return yield* new CliIoError({ message: `No saved run found for ${action.run}.` });
     return yield* report(sealed, action.format);
   }
-  const project = yield* openProject({ root, base: null, overlay: [], cache: null }, standards);
+  const project = yield* workingTree(root);
   const result = yield* guide(project, action.path, yield* history.read(null));
   yield* io.out(present(result, action.format));
   return 0 as const;

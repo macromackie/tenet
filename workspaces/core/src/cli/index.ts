@@ -6,3 +6,4 @@ export { main } from "./program.ts";
 export { parse } from "./parse.ts";
 export type { CliError } from "./io.ts";
 export { render } from "./render/index.ts";
+export type { PreviewReport } from "./render/preview.ts";

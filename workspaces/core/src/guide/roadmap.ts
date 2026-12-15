@@ -5,10 +5,14 @@ import type { Finding } from "../evidence/index.ts";
 import { readError, type GuideError } from "./errors.ts";
 import { encode, Roadmap, type Advisory, type RoadmapStep } from "./validate.ts";
 
+type Kind = RoadmapStep["kind"];
 type Candidate = Omit<RoadmapStep, "order">;
 type Components = readonly (readonly string[])[];
 
-const kinds = new Map<string, ReshapeAction>([
+type FindingKind = ReshapeAction | "boundary";
+const kinds = new Map<string, FindingKind>([
+  ["universal@1#module-dag", "boundary"],
+  ["python@1#package-boundaries", "boundary"],
   ["universal@1#acyclic-components", "cycle"],
   ["universal@1#file-ceiling", "ceiling"],
   ["universal@1#function-ceiling", "ceiling"],
@@ -48,9 +52,11 @@ function ceilingSummary({ clause, path, line, observed }: Finding) {
   return `Split ${path}${length} by responsibility.`;
 }
 
-function summary(kind: ReshapeAction, finding: Finding, members: readonly string[]) {
+function summary(kind: FindingKind, finding: Finding, members: readonly string[]) {
   const { path } = finding;
   switch (kind) {
+    case "boundary":
+      return `Fix the boundary at ${path}:${finding.line}. ${finding.observed}.`;
     case "cycle":
       return cycleSummary(path, members);
     case "ceiling":
@@ -67,7 +73,7 @@ function summary(kind: ReshapeAction, finding: Finding, members: readonly string
   }
 }
 
-function detail(kind: ReshapeAction, finding: Finding) {
+function detail(kind: Kind, finding: Finding) {
   const lines = [finding.observed, finding.guidance];
   if (kind === "graduation") {
     lines.push(
@@ -99,13 +105,32 @@ function occurrenceOrder(a: Candidate, b: Candidate) {
   );
 }
 
+const priority: Record<Kind, number> = {
+  cycle: 0,
+  boundary: 0,
+  complexity: 1,
+  ceiling: 2,
+  orphan: 2,
+  hazard: 3,
+  "stale-scope": 4,
+  example: 5,
+  graduation: 6,
+};
+
+export function localStep(step: Pick<RoadmapStep, "subject">) {
+  return /(?:^|\/)\.local\//u.test(step.subject);
+}
+
 function compare(a: Candidate, b: Candidate) {
-  if (a.advisory !== b.advisory) return a.advisory ? 1 : -1;
-  const byKind = ReshapeAction.literals.indexOf(a.kind) - ReshapeAction.literals.indexOf(b.kind);
-  if (a.advisory && byKind) return byKind;
+  const local = Number(localStep(a)) - Number(localStep(b));
+  if (local) return local;
+  const phase = priority[a.kind] - priority[b.kind];
+  if (phase) return phase;
+  if (a.kind === "complexity") return 0;
   return (
+    Number(a.advisory) - Number(b.advisory) ||
     a.dependencyRank - b.dependencyRank ||
-    byKind ||
+    lexical(a.kind, b.kind) ||
     lexical(a.subject, b.subject) ||
     occurrenceOrder(a, b)
   );
@@ -114,7 +139,7 @@ function compare(a: Candidate, b: Candidate) {
 function identity(step: Candidate) {
   const { kind, subject, mechanism, summary, evidence, findings } = step;
   const [finding] = findings;
-  if (!finding) return JSON.stringify([kind, subject, mechanism ?? summary, evidence]);
+  if (!finding) return JSON.stringify([kind, subject, mechanism, summary, evidence]);
   return JSON.stringify([finding.fingerprint, finding.line, finding.column]);
 }
 
@@ -130,6 +155,19 @@ function ordered(candidates: Candidate[]): RoadmapStep[] {
   return [...steps.values()];
 }
 
+function advisoryKind({ kind, mechanism }: Advisory): Kind {
+  if (mechanism === "complexity" || mechanism === "stale-scope") return mechanism;
+  return kind;
+}
+
+const packageOwners = Effect.fnUntraced(function* (view: View) {
+  const { value: packages } = yield* view.runtime.run(view.graph.packages, ".");
+  const roots = packages.value
+    .map(({ id, root }) => ({ id, prefix: root === "." ? "" : root + "/" }))
+    .sort((a, b) => b.prefix.length - a.prefix.length);
+  return (path: string) => roots.find(({ prefix }) => path.startsWith(prefix))?.id ?? null;
+}, Effect.mapError(readError));
+
 export const buildRoadmap = Effect.fn("tenet.guide.buildRoadmap")(function* (
   view: View,
   findings: readonly Finding[],
@@ -138,6 +176,7 @@ export const buildRoadmap = Effect.fn("tenet.guide.buildRoadmap")(function* (
   const { value: components } = yield* view.runtime
     .run(view.graph.orderedComponents, ".")
     .pipe(Effect.mapError(readError));
+  const owner = yield* packageOwners(view);
   const rank = dependencyRanks(components.value);
   const candidates: Candidate[] = [];
   for (const finding of findings) {
@@ -148,6 +187,7 @@ export const buildRoadmap = Effect.fn("tenet.guide.buildRoadmap")(function* (
     candidates.push({
       kind,
       subject,
+      owner: owner(subject),
       summary: summary(kind, finding, components.value[dependencyRank] ?? []),
       detail: detail(kind, finding),
       dependencyRank,
@@ -158,6 +198,8 @@ export const buildRoadmap = Effect.fn("tenet.guide.buildRoadmap")(function* (
   for (const advice of advisories) {
     candidates.push({
       ...advice,
+      kind: advisoryKind(advice),
+      owner: owner(advice.subject),
       findings: [],
       dependencyRank: rank(advice.subject),
       advisory: true,

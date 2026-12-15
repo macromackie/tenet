@@ -1,0 +1,232 @@
+import { Effect } from "effect";
+import {
+  Visitor,
+  type Program,
+  type VisitorObject,
+  type CallExpression,
+  type CatchClause,
+  type Expression,
+  type Function as FunctionNode,
+  type ArrowFunctionExpression,
+} from "oxc-parser";
+import type { FunctionComplexity as Score } from "./decode.ts";
+import { GraphParseError } from "./errors.ts";
+import { Source } from "./source.ts";
+import { typescript, unwrap } from "./typescript.ts";
+import { propertyName } from "./references.ts";
+
+export type FunctionComplexity = typeof Score.Type;
+type FunctionLike = FunctionNode | ArrowFunctionExpression;
+
+function score(source: Source, node: FunctionLike, name: string) {
+  const line = source.at(node.start).line;
+  const endLine = source.at(node.end - 1).line;
+  return {
+    name,
+    line,
+    endLine,
+    lines: endLine - line + 1,
+    branches: 0,
+    maxDepth: 0,
+    weightedNesting: 0,
+    awaits: 0,
+    awaitsInBranches: 0,
+    broadCatches: 0,
+    messageSwitches: 0,
+  };
+}
+
+function message(node: Expression, name: string) {
+  const value = unwrap(node);
+  if (value.type === "Identifier")
+    return (
+      /^(?:message|errorMessage)$/u.test(value.name) ||
+      (value.name === "normalized" && /message/iu.test(name))
+    );
+  return value.type === "MemberExpression" && propertyName(value) === "message";
+}
+
+function messageCheck(node: CallExpression, name: string) {
+  const callee = unwrap(node.callee);
+  if (callee.type !== "MemberExpression") return false;
+  const method = propertyName(callee);
+  if (method === "test" || method === "exec") {
+    const arg = node.arguments[0];
+    return arg && arg.type !== "SpreadElement" && message(arg, name);
+  }
+  return /^(?:includes|match|startsWith)$/u.test(method ?? "") && message(callee.object, name);
+}
+
+type Handler = { name: string | undefined; discriminated: boolean };
+class Frame {
+  readonly handlers: Handler[] = [];
+  readonly conditions: Expression[] = [];
+  depth = 0;
+  constructor(readonly result: ReturnType<typeof score>) {}
+
+  branch() {
+    this.depth++;
+    this.result.branches++;
+    this.result.maxDepth = Math.max(this.depth, this.result.maxDepth);
+    this.result.weightedNesting += this.depth;
+  }
+
+  enterCatch(node: CatchClause) {
+    this.branch();
+    const name = node.param?.type === "Identifier" ? node.param.name : undefined;
+    this.handlers.push({ name, discriminated: false });
+  }
+
+  exitCatch() {
+    if (!this.handlers.pop()?.discriminated) this.result.broadCatches++;
+    this.depth--;
+  }
+
+  inCondition(offset: number) {
+    const test = this.conditions.at(-1);
+    return test && test.start <= offset && offset < test.end;
+  }
+}
+
+function conditions(current: () => Frame | undefined): VisitorObject {
+  function enter(test: Expression) {
+    const frame = current();
+    frame?.conditions.push(test);
+  }
+  function exit() {
+    current()?.conditions.pop();
+  }
+  function branch(node: { test: Expression }) {
+    current()?.branch();
+    enter(node.test);
+  }
+  function end() {
+    const frame = current();
+    if (frame) frame.depth--;
+    exit();
+  }
+  return {
+    IfStatement: branch,
+    "IfStatement:exit": end,
+    ConditionalExpression: branch,
+    "ConditionalExpression:exit": end,
+    WhileStatement: branch,
+    "WhileStatement:exit": end,
+    DoWhileStatement: branch,
+    "DoWhileStatement:exit": end,
+    LogicalExpression(node) {
+      current()?.branch();
+      enter(node);
+    },
+    "LogicalExpression:exit": end,
+    SwitchStatement(node) {
+      enter(node.discriminant);
+    },
+    "SwitchStatement:exit": exit,
+    ForStatement(node) {
+      current()?.branch();
+      if (node.test) enter(node.test);
+    },
+    "ForStatement:exit"(node) {
+      const frame = current();
+      if (frame) frame.depth--;
+      if (node.test) exit();
+    },
+  };
+}
+
+function hygiene(current: () => Frame | undefined): VisitorObject {
+  return {
+    CatchClause(node) {
+      current()?.enterCatch(node);
+    },
+    "CatchClause:exit"() {
+      current()?.exitCatch();
+    },
+    ThrowStatement() {
+      const handler = current()?.handlers.at(-1);
+      if (handler) handler.discriminated = true;
+    },
+    Identifier(node) {
+      const frame = current();
+      const handler = frame?.handlers.at(-1);
+      const test = frame?.conditions.at(-1);
+      if (test?.type === "LogicalExpression" && test.operator === "??") return;
+      if (handler && handler.name === node.name && frame?.inCondition(node.start))
+        handler.discriminated = true;
+    },
+    CallExpression(node) {
+      const frame = current();
+      if (frame?.inCondition(node.start) && messageCheck(node, frame.result.name))
+        frame.result.messageSwitches++;
+    },
+    AwaitExpression() {
+      const frame = current();
+      if (!frame) return;
+      frame.result.awaits++;
+      if (frame.depth) frame.result.awaitsInBranches++;
+    },
+  };
+}
+
+function flow(current: () => Frame | undefined): VisitorObject {
+  function branch() {
+    current()?.branch();
+  }
+  function exit() {
+    const frame = current();
+    if (frame) frame.depth--;
+  }
+  return {
+    ForInStatement: branch,
+    "ForInStatement:exit": exit,
+    ForOfStatement: branch,
+    "ForOfStatement:exit": exit,
+    SwitchCase: branch,
+    "SwitchCase:exit": exit,
+    ...conditions(current),
+    ...hygiene(current),
+  };
+}
+
+export function measure(source: Source, program: Program) {
+  const frames: Frame[] = [];
+  const results: FunctionComplexity[] = [];
+  const wrappers = new Map<number, string>();
+  function enter(node: FunctionLike) {
+    const name = wrappers.get(node.start) ?? source.enclosing(node.start);
+    const frame = new Frame(score(source, node, name));
+    frames.push(frame);
+    results.push(frame.result);
+  }
+  function exit() {
+    frames.pop();
+  }
+  new Visitor({
+    VariableDeclarator(node) {
+      if (node.id.type !== "Identifier" || node.init?.type !== "CallExpression") return;
+      const first = node.init.arguments[0];
+      if (first?.type === "FunctionExpression" || first?.type === "ArrowFunctionExpression")
+        wrappers.set(first.start, first.id?.name ?? node.id.name);
+    },
+    FunctionDeclaration: enter,
+    "FunctionDeclaration:exit": exit,
+    FunctionExpression: enter,
+    "FunctionExpression:exit": exit,
+    ArrowFunctionExpression: enter,
+    "ArrowFunctionExpression:exit": exit,
+    ...flow(() => frames.at(-1)),
+  }).visit(program);
+  return results;
+}
+
+export const analyzeComplexity = Effect.fn("tenet.graph.analyzeComplexity")(function* (
+  path: string,
+  source: string,
+) {
+  const file = new Source(path, source);
+  const { program, errors } = yield* typescript(file);
+  if (errors.length)
+    return yield* new GraphParseError({ message: errors.map((e) => e.message).join(", ") });
+  return measure(file, program);
+});

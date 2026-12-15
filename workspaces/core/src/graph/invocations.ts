@@ -12,52 +12,33 @@ import {
 import { unwrap } from "./typescript.ts";
 
 function effectBinding(log: Operations, binding: Binding | null | undefined) {
-  if (binding?.specifier !== "effect" || binding.typeOnly) return;
-  if (log.file.imports.some((edge) => edge.specifier === "effect" && edge.external))
-    return binding.name;
-  return undefined;
+  if (!binding?.specifier || binding.typeOnly || binding.dynamic) return;
+  const module = binding.specifier;
+  if (!/^effect(?:\/\w+)?$/u.test(module)) return;
+  if (!log.file.imports.some((edge) => edge.specifier === module && edge.external)) return;
+  return module === "effect" ? binding.name : module.slice(7) + "." + binding.name;
 }
 
-function effectFactory(call: CallExpression, name?: string) {
-  if (name === "Effect.fn") {
-    const first = call.arguments[0];
-    return (
-      first?.type === "TemplateLiteral" ||
-      (first?.type === "Literal" && typeof first.value === "string")
-    );
-  }
-  return (
-    name === "Schema.is" ||
-    name === "Schema.decodeUnknownEffect" ||
-    (name === "Context.Service" && !call.arguments.length)
-  );
+function factoryCallee(call: CallExpression) {
+  let callee = unwrap(call.callee);
+  while (callee.type === "CallExpression") callee = unwrap(callee.callee);
+  return callee;
 }
 
 function effectClass(log: Operations, scope: Scope, expr: Expression) {
-  if (expr.type !== "CallExpression") return false;
-  const callee = unwrap(expr.callee);
-  if (callee.type !== "CallExpression")
-    return effectBinding(log, reference(callee, scope)?.binding) === "Data.TaggedError";
-  const inner = reference(callee.callee, scope);
-  return !callee.arguments.length && effectBinding(log, inner?.binding) === "Context.Service";
+  const base = unwrap(expr);
+  if (base.type !== "CallExpression") return false;
+  const callee = factoryCallee(base);
+  const name = effectBinding(log, reference(callee, scope)?.binding);
+  return /^(?:Schema\.\w+|Data\.Tagged(?:Error|Class)|(?:Context|ServiceMap|Effect)\.Service)$/u.test(
+    name ?? "",
+  );
 }
 
 export function superclass(log: Operations, scope: Scope, node: Class) {
   if (!node.superClass || effectClass(log, scope, node.superClass)) return;
   const base = reference(node.superClass, scope);
   if (!base || base.binding?.dynamic) log.source.gap(node.superClass.start, "dynamic superclass");
-}
-
-function libraryFactory(
-  log: Operations,
-  call: CallExpression,
-  binding: Binding | null | undefined,
-  scope: Scope,
-) {
-  if (effectFactory(call, effectBinding(log, binding))) return true;
-  if (binding?.specifier === "bun:sqlite" && binding.name === "Database.transaction") return true;
-  if (binding?.specifier === "bun:test" && binding.name === "test.each") return true;
-  return validator(call, scope);
 }
 
 function validator(call: CallExpression, scope: Scope) {
@@ -69,15 +50,25 @@ function validator(call: CallExpression, scope: Scope) {
   return module === "ajv" || module === "ajv/dist/2020.js";
 }
 
+function ordinaryHelper(binding: Binding | null | undefined) {
+  if (!binding || binding.dynamic || binding.unknownCallable || binding.typeOnly) return false;
+  if (/(?:^|\.)(?:eval|Function|require|import)$/u.test(binding.name)) return false;
+  return binding.callable || binding.specifier;
+}
+
 function factory(log: Operations, scope: Scope, call: CallExpression) {
-  const ref = reference(call.callee, scope);
+  const callee = factoryCallee(call);
+  const ref = reference(callee, scope);
   const binding = ref?.binding;
-  if (binding?.factory || libraryFactory(log, call, binding, scope)) {
-    const name = ref?.callee ?? staticMethod(call.callee);
+  if (ordinaryHelper(binding) || validator(call, scope)) {
+    const name = ref?.callee ?? staticMethod(callee);
+    if (
+      binding?.specifier &&
+      log.file.imports.some((e) => e.specifier === binding.specifier && e.to)
+    )
+      return log.invoke(call.start, binding.name + "()", binding, undefined, true);
     return log.invoke(call.start, name + "()", null);
   }
-  if (binding?.specifier && log.file.imports.some((e) => e.specifier === binding.specifier && e.to))
-    return log.invoke(call.start, binding.name + "()", binding, undefined, true);
   log.source.gap(call.start, "unsupported dynamic callee");
 }
 
@@ -134,6 +125,8 @@ export function invoke(log: Operations, scope: Scope, expression: Expression) {
   const expr = unwrap(expression);
   const inner = expr.type === "AwaitExpression" ? unwrap(expr.argument) : expr;
   if (inner.type === "CallExpression") return factory(log, scope, inner);
+  if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
+    return log.invoke(expr.start, expr.id?.name ?? "anonymous", null);
   if (dispatch(log, scope, expr)) return;
   const ref = callee(expr, scope);
   if (ref) return invokeReference(log, expression, ref);

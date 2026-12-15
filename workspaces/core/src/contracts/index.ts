@@ -23,6 +23,10 @@ export type Project = {
 };
 
 export type Open = {
+  /** Preview the working tree as both revisions, without loading committed policy. */
+  headOnly?: boolean;
+  /** Migration previews can inventory legacy documents separately from effective policy. */
+  allowLegacy?: boolean;
   root: string;
   base: string | null;
   overlay: S.SnapshotOverlay;
@@ -100,7 +104,19 @@ export {
   isHazardRuleMechanicallySupported,
 } from "./hazards.ts";
 export { Frontmatter, ExampleSpec } from "./frontmatter.ts";
-export { Clause, Contract, Tool, Rule, Standard, Policy, Topology } from "./policy.ts";
+export {
+  Clause,
+  Contract,
+  Tool,
+  Rule,
+  Standard,
+  Policy,
+  Topology,
+  TopologyNode,
+} from "./policy.ts";
+export { parseTopology, topologyRoot } from "./topology.ts";
+export { inspectLegacy, type LegacyInventory, type LegacyContract } from "./legacy.ts";
+export { findStaleScopes, type StaleScope } from "./stale.ts";
 export { Projection } from "./projection.ts";
 export { Binding, Cell, Mode, Obligation, Scope } from "./obligation.ts";
 export { discover } from "./discover.ts";

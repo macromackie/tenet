@@ -26,7 +26,7 @@ function forwarded(row: ExportOrigin, name: string) {
   return (row.sourceName ?? row.localName) + suffix;
 }
 
-type Origin = { target: string; factory: boolean; external: boolean };
+type Origin = { target: string; external: boolean };
 
 class Origins {
   private readonly modules = new Map<string, readonly ExportOrigin[]>();
@@ -72,13 +72,8 @@ class Origins {
           targets.push(...(yield* this.resolve(row.sourcePath, symbol, seen)));
         else if (row.sourceModule && symbol) {
           const target = canonical({ specifier: row.sourceModule, name: symbol });
-          targets.push({ target, external: true, factory: false });
-        } else
-          targets.push({
-            target: id,
-            external: false,
-            factory: !!row.factory && name === row.exportedName,
-          });
+          targets.push({ target, external: true });
+        } else targets.push({ target: id, external: false });
       }
       seen.delete(id);
       return targets;
@@ -128,7 +123,7 @@ const resolveSite = Effect.fnUntraced(function* (s: Site, origins: Origins) {
   const [origin] = targets;
   const at = s.path + ":" + s.line + ":" + s.column;
   if (targets.length > 1) origins.gaps.add(at + " ambiguous export " + s.symbol);
-  if (s.factory && !origin?.factory) origins.gaps.add(at + " unsupported dynamic callee");
+  if (s.factory && !origin) origins.gaps.add(at + " unsupported dynamic callee");
   if (!origin) return s;
   const target = origin.target + (s.factory ? "()" : "");
   const kind = origin.external ? classify(target, false, "typescript") : s.kind;

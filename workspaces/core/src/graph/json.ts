@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import type { ImportEdge } from "./index.ts";
-import { contents } from "./source.ts";
+import { contents } from "./inputs.ts";
 
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 

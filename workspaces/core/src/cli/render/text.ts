@@ -1,7 +1,7 @@
-import { guidance, type RenderInput } from "./preview.ts";
+import { roadmapLines, type RenderInput } from "./preview.ts";
 import type { AskResult } from "../../review/index.ts";
 import type { Finding } from "../../evidence/index.ts";
-import type { Placement, Summary, Status, RoadmapStep } from "../../guide/index.ts";
+import type { Placement, Summary, Status } from "../../guide/index.ts";
 import type { SyncPlan } from "../../packs/index.ts";
 
 function diagnostic(f: Finding) {
@@ -13,48 +13,15 @@ function diagnostic(f: Finding) {
   return lines.join("\n");
 }
 
-function numbered(steps: readonly RoadmapStep[]) {
-  const groups: [RoadmapStep, ...RoadmapStep[]][] = [];
-  for (const step of steps) {
-    const group = groups.at(-1);
-    const first = group?.[0];
-    if (
-      group &&
-      first?.advisory &&
-      first.kind === "hazard" &&
-      first.mechanism &&
-      sameHazard(first, step)
-    )
-      group.push(step);
-    else groups.push([step]);
-  }
-  return groups.map((group) => {
-    const step = group[0];
-    if (group.length === 1) return guidance(step);
-    const sites = group.flatMap((s) => s.operations?.map((op) => op.line + ":" + op.column) ?? []);
-    const label = step.order + "–" + (step.order + group.length - 1);
-    return `${label}. Review ${step.mechanism} operations in ${step.subject} at ${sites.join(", ")}.`;
-  });
-}
-
-function sameHazard(step: RoadmapStep, next: RoadmapStep) {
-  return (
-    next.advisory &&
-    next.kind === "hazard" &&
-    next.subject === step.subject &&
-    next.mechanism === step.mechanism
-  );
-}
-
 function preview({ report, roadmap }: RenderInput) {
   const steps = roadmap
-    ? numbered(roadmap.steps)
+    ? roadmapLines(roadmap.steps)
     : report.findings.map((finding) => finding.message);
   const total = roadmap?.steps.length ?? steps.length;
   const count = total === 1 ? "1 step" : total + " steps";
   return [
     "Architecture preview",
-    count + ", ordered by dependency",
+    count + ", ordered by dependency within each priority",
     "",
     ...steps,
     ...gapSummary(report, roadmap),
@@ -113,15 +80,32 @@ export function text(sealed: RenderInput): string {
   return lines.join("\n") + "\n";
 }
 
-function summary({ packs, contracts, last_run: last, next_action }: Summary) {
-  const lines = [`Repository  ·  ${contracts} contracts`, "Packs: " + (packs.join(", ") || "none")];
+function migrationLines(legacy: SyncPlan["legacy"]) {
+  if (!legacy) return [];
+  const { count, locks, packCovered, localProduct, obsolete } = legacy;
+  return [
+    count +
+      " legacy Tenet 0.x " +
+      (count === 1 ? "contract" : "contracts") +
+      " · " +
+      locks.length +
+      (locks.length === 1 ? " lock file" : " lock files"),
+    packCovered + " pack-covered · " + localProduct + " local product · " + obsolete + " obsolete",
+  ];
+}
+
+function summary({ packs, contracts, last_run: last, next_action, legacy }: Summary) {
+  const lines = [
+    `Repository  ·  ${contracts} active contracts`,
+    "Packs: " + (packs.join(", ") || "none"),
+  ];
   if (last) {
     const state = last.complete ? "complete" : "incomplete";
     lines.push(
       `Last run ${last.run} (${state})  ${last.requested} requested, ${last.violated} violated, ${last.unverified} unverified`,
     );
   }
-  return [...lines, next_action];
+  return [...lines, ...migrationLines(legacy), next_action];
 }
 
 function conforms(value: boolean | null) {
@@ -152,6 +136,7 @@ function placement(guide: Placement, mode: string) {
     "Allowed dependencies: " + (guide.allowed_dependencies.join(", ") || "none identified"),
     "Hazards: " + (guide.hazards.join(", ") || "none identified"),
   ];
+  if (guide.generated) lines.splice(1, 0, "Generated file. Edit its source and regenerate it.");
   const edits = guide.edit_footprint;
   if (edits.length) lines.push("Expected edits", ...edits.slice(0, 8).map((path) => "  " + path));
   if (edits.length > 8) lines.push(`  … and ${edits.length - 8} more in --json`);
@@ -166,6 +151,11 @@ function describe(result: Status | SyncPlan) {
   if ("selected" in result) {
     return [
       "Packs: " + result.selected.map((s) => s.id).join(", "),
+      ...migrationLines(result.legacy),
+      ...(result.legacy
+        ? ["Review migration proposals with --json. Local contracts stay unchanged."]
+        : []),
+      ...(result.unsupported ?? []).map((language) => "Unsupported language: " + language),
       ...result.conflicts.map((issue) => "Conflict: " + issue),
     ];
   }

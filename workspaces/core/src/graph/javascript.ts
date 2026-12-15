@@ -1,7 +1,8 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
-import { CompilerOptions, Exports, targets, type Target } from "./metadata.ts";
-import { ancestors, config } from "./packages.ts";
+import { Exports, exportPaths, mapping } from "./metadata.ts";
+import { nearestConfig, type ResolvedTsConfig } from "./tsconfig.ts";
+import { config } from "./packages.ts";
 import type { PackageNode } from "./index.ts";
 import type { Resolver } from "./resolve.ts";
 
@@ -25,60 +26,27 @@ function candidates(path: string) {
   ];
 }
 
-function substitute(pattern: string, name: string) {
-  const star = pattern.indexOf("*");
-  if (star === -1) return pattern === name ? "" : null;
-  const suffix = pattern.slice(star + 1);
-  if (!name.startsWith(pattern.slice(0, star)) || !name.endsWith(suffix)) return null;
-  if (name.length < pattern.length - 1) return null;
-  return name.slice(star, name.length - suffix.length);
-}
-
-function mapping(paths: Record<string, Target>, name: string) {
-  const keys = Object.keys(paths).sort(
-    (a, b) => b.replace(/\*.*/u, "").length - a.replace(/\*.*/u, "").length,
-  );
-  if (Object.hasOwn(paths, name)) return targets(paths[name]);
-  for (const pattern of keys) {
-    const part = substitute(pattern, name);
-    if (part !== null) return targets(paths[pattern]).map((path) => path.replace("*", () => part));
-  }
-  return null;
-}
-
-function aliasPaths(data: typeof CompilerOptions.Type, dir: string, name: string) {
-  const options = data.compilerOptions ?? {};
+function aliasPaths(data: ResolvedTsConfig, name: string) {
+  const { compilerOptions: options, sources } = data;
+  const dir = posix.dirname(sources.baseUrl ?? sources.paths ?? "tsconfig.json");
   const base = options.baseUrl === undefined ? dir : posix.join(dir, options.baseUrl);
   const paths = options.paths ?? {};
   const match = mapping(paths, name);
   if (match) return { paths: match.map((p) => posix.join(base, p)), matched: true };
-  return { paths: options.baseUrl ? [posix.join(base, name)] : [], matched: false };
+  return { paths: options.baseUrl !== undefined ? [posix.join(base, name)] : [], matched: false };
 }
 
 const aliases = Effect.fnUntraced(function* (ctx: Resolver, name: string) {
-  for (const dir of ancestors(posix.dirname(ctx.file.path))) {
-    const path = posix.join(dir, "tsconfig.json");
-    if (!(yield* ctx.read.get(ctx.view.exists, path))) continue;
-    const data = yield* config(ctx.view, ctx.read, path, ctx.gaps, CompilerOptions);
-    if (!data) break;
-    if (data.extends) ctx.gaps.push(path + ": unsupported tsconfig extends");
-    return aliasPaths(data, dir, name);
-  }
+  const data = yield* nearestConfig(ctx.view, ctx.read, ctx.file.path, ctx.gaps);
+  if (data) return aliasPaths(data, name);
   return { paths: [], matched: false };
 });
-
-function isMapping(value: Target | undefined): value is Record<string, Target> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 const entryPoints = Effect.fnUntraced(function* (ctx: Resolver, pkg: PackageNode, name: string) {
   const subpath = name.slice(pkg.id.length + 1);
   const data = yield* config(ctx.view, ctx.read, pkg.manifest, ctx.gaps, Exports);
-  const exports = data?.exports;
-  if (isMapping(exports) && Object.keys(exports).some((key) => key.startsWith("."))) {
-    const paths = mapping(exports, subpath ? "./" + subpath : ".") ?? [];
-    return paths.map((path) => posix.join(pkg.root, path));
-  }
+  const paths = exportPaths(data?.exports, subpath);
+  if (paths) return paths.map((path) => posix.join(pkg.root, path));
   if (subpath) return [posix.join(pkg.root, subpath)];
   return [...pkg.entries, posix.join(pkg.root, "index"), posix.join(pkg.root, "src/index")];
 });

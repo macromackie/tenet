@@ -160,7 +160,7 @@ export function missingTools(
   tools: string[],
 ) {
   repo.write(file, source);
-  repo.run(0, "sync");
+  repo.run(file.endsWith(".ts") ? 1 : 0, "sync");
   const production = manifest(repo.cwd);
   const result = report(repo.run(2, ...mechanical).stdout);
   expect(result.complete).toBe(false);
