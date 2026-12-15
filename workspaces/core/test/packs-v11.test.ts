@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { Effect, type Scope } from "effect";
 import * as C from "../src/contracts/index.ts";
-import { analyzers, planSync, selectStandards, standards } from "../src/packs/index.ts";
+import { analyzers, planSync, selectStandards, standards, syncNotes } from "../src/packs/index.ts";
 
 function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
   test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
@@ -129,7 +129,13 @@ scenario("sync selects owned languages and projects legacy metadata", function* 
     hasLocalAdaptations: true,
     hasChecks: true,
   });
-  const go = yield* planSync((yield* open({ "go.mod": "", "index.ts": "" })).head);
+  const single = yield* open({ "go.mod": "", "index.ts": "", ".tenet.lock": "" });
+  const go = yield* planSync(single.head);
+  expect(syncNotes(go)).toEqual([
+    "1 asset provenance lock file.",
+    "Unsupported language: go · 1 root.",
+    "1 standalone file in 1 directory.",
+  ]);
   expect(go.selected.map((p) => p.id)).toEqual(["universal@1"]);
   expect(go.legacy).toBeUndefined();
 });

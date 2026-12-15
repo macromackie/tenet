@@ -35,20 +35,33 @@ export function included(pattern: string) {
   return !pattern.startsWith("!");
 }
 
-export function compileScope({ root, governs }: Declaration) {
+const compiled = new WeakMap<readonly string[], { key: string; value: ReturnType<typeof build> }>();
+
+export function compileScope(declaration: Declaration) {
+  const { root, governs } = declaration;
+  const key = JSON.stringify([root, governs]);
+  const cached = compiled.get(governs);
+  if (cached?.key === key) return cached.value;
+  const value = build(declaration);
+  compiled.set(governs, { key, value });
+  return value;
+}
+
+function build({ root, governs }: Declaration) {
   const prefix = root && root !== "." ? root + "/" : "";
   const patterns = governs.map((glob) => {
     const matcher = new Bun.Glob(body(glob));
     const matches = (path: string) =>
       path.startsWith(prefix) && matcher.match(path.slice(prefix.length));
     const kind: "include" | "exclude" = included(glob) ? "include" : "exclude";
-    return { glob, kind, matches };
+    const literal = body(glob).split(/[*?{[\\]/u, 1)[0] ?? "";
+    return Object.freeze({ glob, kind, matches, prefix: prefix + literal });
   });
   const positive = patterns.filter((p) => p.kind === "include");
   const negative = patterns.filter((p) => p.kind === "exclude");
   const matches = (path: string) =>
     positive.some((p) => p.matches(path)) && !negative.some((p) => p.matches(path));
-  return { patterns, matches };
+  return Object.freeze({ patterns: Object.freeze(patterns), matches });
 }
 
 export function governed(contract: Declaration) {

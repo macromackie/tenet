@@ -1,5 +1,6 @@
 export type { Format, Exit, Event, CommandSpec, Option } from "./definitions.ts";
-export { commands, globals, help } from "./definitions.ts";
+export { help } from "./help.ts";
+export { commands, globals } from "./definitions.ts";
 export { exitCode, exits } from "./exit.ts";
 export { quickOutput, runProcess } from "./main.ts";
 export { main } from "./program.ts";

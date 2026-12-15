@@ -5,6 +5,7 @@ import * as C from "../contracts/index.ts";
 import * as K from "../kernel/index.ts";
 import { checkerSource, declaredPlan } from "./declared.ts";
 import { checkError, invalid } from "./errors.ts";
+import { pathDigest, planPaths } from "./paths.ts";
 import type { Job } from "./index.ts";
 
 type Context = { policy: C.Policy; basePolicy: C.Policy; policyChanges: readonly C.PolicyChange[] };
@@ -32,12 +33,12 @@ export function query<I extends K.Json, O extends K.Json, E>(
   view: C.View,
   name: string,
   input: I,
-  operations: Pick<K.Query<I, O, E>, "kind" | "evaluate" | "output" | "reusable">,
+  operations: Pick<K.Query<I, O, E>, "kind" | "evaluate" | "output" | "reusable" | "incremental">,
 ) {
   const q: K.Query<I, O, E> = {
     ...operations,
     name: "mechanical." + name,
-    version: 2,
+    version: name === "manifest" ? 4 : name === "embedded" ? 2 : 3,
     input(raw) {
       if (!isDeepStrictEqual(raw, input))
         return Effect.fail(new K.QueryInvalidError({ message: "Unexpected query input" }));
@@ -69,8 +70,8 @@ const decodePlan = K.decodeSchema(planSchema);
 const decodeInvocation = Effect.fnUntraced(function* (raw: unknown, snapshot: C.View["snapshot"]) {
   const plan = yield* decodePlan(raw);
   const cwd = yield* snapshot.exists.input(plan.cwd);
-  const files = yield* Effect.forEach(plan.files, (path) => snapshot.file.input(path));
-  return { argv: plan.argv, cwd, files: [...new Set(files)].sort() };
+  const files = yield* planPaths(snapshot, plan.files);
+  return { argv: plan.argv, cwd, files };
 });
 
 function workspacePlan({ inventory }: Job) {
@@ -113,18 +114,28 @@ export const commandTarget = Effect.fn("tenet.mechanical.plan")(function* (
     invocation = selectPackage(invocation, item.target);
   }
   if (checker) {
-    const files = [...new Set([...plan.value.files, ...checker.entries.keys()])].sort();
+    const files = Object.freeze(
+      [...new Set([...plan.value.files, ...checker.entries.keys()])].sort(),
+    );
     invocation = { ...plan.value, files, checker: checker.provenance };
   }
   yield* Effect.annotateCurrentSpan("status", "planned");
   return { tool, view, invocation, members: [{ item, plan }], checker } satisfies Target;
 });
 
+export function commandKey(invocation: Target["invocation"]) {
+  return { ...invocation, files: pathDigest(invocation.files) };
+}
+
 export function groupTargets(job: Job, targets: readonly Target[]) {
   const groups = new Map<K.Digest, Target>();
   for (const target of targets) {
     const { view, tool, invocation } = target;
-    const id = K.fingerprint({ base: view === job.project.base, tool, invocation });
+    const id = K.fingerprint({
+      base: view === job.project.base,
+      tool,
+      invocation: commandKey(invocation),
+    });
     const group = groups.get(id);
     if (group) group.members.push(...target.members);
     else groups.set(id, { ...target, members: [...target.members] });

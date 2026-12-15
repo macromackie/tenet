@@ -24,6 +24,8 @@ import { exists, transaction } from "./sqlite.ts";
 const validate = Effect.fnUntraced(function* (run: E.Sealed) {
   yield* runId(run.report.run);
   if (run.report.schema !== "tenet.check/2") return yield* invalid("Legacy seals are read-only");
+  const known = E.verifiedSeal(run);
+  if (known) return known;
   for (const key of run.objects.keys())
     if (!K.isDigest(key)) return yield* invalid("Invalid object digest");
   // Restore checks the hash of every referenced proof, dependency list and policy excerpt.

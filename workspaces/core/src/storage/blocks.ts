@@ -27,11 +27,11 @@ export function inflate(text: string) {
 }
 
 const Block = Schema.Struct({
-  schema: Schema.Literals(["tenet.objects/2", "tenet.objects/3"]),
+  schema: Schema.Literals(["tenet.objects/2", "tenet.objects/3", "tenet.objects/4"]),
   data: Schema.String,
 });
 const Index = Schema.Struct({
-  schema: Schema.Literal("tenet.storage/2"),
+  schema: Schema.Literals(["tenet.storage/2", "tenet.storage/3"]),
   end: E.End,
   overlay: Schema.optionalKey(Schema.Literal(true)),
   block: K.Digest,
@@ -51,28 +51,15 @@ function intern(table: Map<string, number>, value: unknown) {
   return table.getOrInsert(JSON.stringify(value), table.size);
 }
 
-// A proof can contain a command key nested inside an observation key. Intern
-// children first so every reference points to an earlier dictionary entry.
-function references(value: unknown, keys: Map<string, number>): string {
-  return JSON.stringify(value, (name, field: unknown) => {
-    if (name !== "key") {
-      if (!field || typeof field !== "object" || Array.isArray(field)) return field;
-      return Object.fromEntries(
-        Object.entries(field).sort(([a], [b]) => (a < b ? -1 : Number(a > b))),
-      );
-    }
-    const key = references(field, keys);
-    return keys.getOrInsert(key, keys.size);
-  });
-}
-
 const block = Effect.fnUntraced(function* (run: E.Sealed) {
-  const keys = new Map<string, number>();
   const { rows, reused } = yield* canonical(run);
-  const entries = references(rows, keys);
-  const json = yield* encode(Payload, { keys: [...keys.keys()], entries });
+  const json = JSON.stringify(rows);
   const data = yield* compress(json);
-  const value = { schema: "tenet.objects/3", data } satisfies typeof Block.Type;
+  yield* Effect.annotateCurrentSpan({
+    proofBytes: Buffer.byteLength(json),
+    blockBytes: data.length,
+  });
+  const value = { schema: "tenet.objects/4", data } satisfies typeof Block.Type;
   return { value, key: K.fingerprint(json), reused };
 });
 
@@ -95,7 +82,7 @@ const resolveKeys = Effect.fnUntraced(function* (entries: string, values: K.Json
 });
 
 export const blockDigest = Effect.fnUntraced(function* (value: K.Json) {
-  if (Schema.is(Block)(value) && value.schema === "tenet.objects/3") {
+  if (Schema.is(Block)(value) && value.schema !== "tenet.objects/2") {
     const block = yield* decode(Block, value);
     return K.fingerprint(yield* inflate(block.data));
   }
@@ -107,15 +94,23 @@ const unpack = Effect.fnUntraced(function* (files: ObjectFiles, index: typeof In
   if (files.size !== 1) return yield* corrupt("Unexpected block index");
   const raw = yield* decode(Schema.fromJsonString(Block), files.get(key)?.text);
   const json = yield* inflate(raw.data);
-  const shared = raw.schema === "tenet.objects/3";
+  const shared = raw.schema !== "tenet.objects/2";
+  const direct = raw.schema === "tenet.objects/4";
+  if (direct !== (index.schema === "tenet.storage/3")) return yield* corrupt("Wrong block version");
   if (shared !== !!reused || K.fingerprint(shared ? json : raw) !== key)
     return yield* corrupt("Block checksum mismatch");
+  if (direct)
+    return yield* restoreProofs(yield* decode(Schema.fromJsonString(Entries), json), reused ?? []);
+  return yield* legacy(json, reused ?? []);
+});
+
+const legacy = Effect.fnUntraced(function* (json: string, reused: readonly number[]) {
   const { keys, entries } = yield* decode(Payload, json);
   const values: K.Json[] = [];
   for (const key of keys) values.push(yield* decode(K.Json, yield* resolveKeys(key, values)));
   const data = yield* resolveKeys(entries, values);
   const rows = yield* decode(Entries, data);
-  return yield* restoreProofs(rows, reused ?? []);
+  return yield* restoreProofs(rows, reused);
 });
 
 const Metadata = Schema.fromJsonString(
@@ -172,7 +167,7 @@ export const pack = Effect.fnUntraced(function* (run: E.Sealed) {
   const compressed = run.bytes.length > 65536;
   const bytes = compressed ? JSON.stringify(yield* compress(yield* packReport(run))) : run.bytes;
   const manifest = yield* encode(Schema.fromJsonString(Index), {
-    schema: "tenet.storage/2",
+    schema: "tenet.storage/3",
     end: run.manifest.end,
     ...(run.report.schema === "tenet.check/2" && run.report.overlay ? { overlay: true } : {}),
     block: key,

@@ -88,7 +88,7 @@ export const violate = Effect.fn("tenet.web.violate")(function* () {
   yield* project.write(orphan, retry);
   const { stdout, stderr } = yield* project.run(examples.failure);
   yield* expectThat(/Checking \d+ obligations/.test(stderr), "Missing check progress");
-  const ref = /Evidence: tenet ask ((R[\w.-]+)\/F\d+)/u.exec(stdout);
+  const ref = /tenet ask ((R[\w.-]+)\/F\d+)/u.exec(stdout);
   if (!ref?.[1] || !ref[2])
     return yield* new WebBuildError({ message: "Missing finding reference" });
   const sealed = yield* saved(ref[2], 1);
@@ -102,7 +102,11 @@ export const violate = Effect.fn("tenet.web.violate")(function* () {
     stdout.includes(finding.message) && stdout.includes(finding.expected),
     "Diagnostic differs from finding",
   );
-  return { sealed, finding, diagnostic: stdout.split("\n").slice(0, 2).join("\n") };
+  return {
+    sealed,
+    finding,
+    diagnostic: [stdout.split("\n")[0], finding.path + " · " + finding.message].join("\n"),
+  };
 });
 
 const explain = Effect.fn("tenet.web.explain")(function* ({

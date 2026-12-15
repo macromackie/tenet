@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { posix } from "node:path";
 import { PackValidationError, packError, validate } from "./errors.ts";
-import { executionTargets, explicitRoles, Tool } from "../contracts/index.ts";
+import { compilerFiles, executionTargets, explicitRoles, Tool } from "../contracts/index.ts";
 import type * as C from "../contracts/index.ts";
 import { type Adapter, Diagnostics } from "./diagnostics.ts";
 import { under } from "./inspection.ts";
@@ -20,6 +20,23 @@ function directory(target: string) {
   return /(?:^|\/)(?:package\.json|tsconfig\.json|pyproject\.toml|Cargo\.toml)$/u.test(target)
     ? posix.dirname(target)
     : target;
+}
+
+type Index = {
+  files: readonly string[];
+  targets: Map<C.Tool, ReturnType<typeof executionTargets>>;
+  projections: Map<string, readonly string[]>;
+};
+
+const indexes = new WeakMap<C.Analysis["snapshot"], Map<string, Index>>();
+
+function indexFor(snapshot: C.Analysis["snapshot"], files: readonly string[]) {
+  const byPaths = indexes.getOrInsertComputed(snapshot, () => new Map());
+  return byPaths.getOrInsertComputed(JSON.stringify(files), () => ({
+    files: Object.freeze([...files]),
+    targets: new Map(),
+    projections: new Map(),
+  }));
 }
 
 function inputsFor(tool: C.Tool, files: readonly string[], cwd: string) {
@@ -65,13 +82,18 @@ const formatterPaths = Effect.fnUntraced(function* (
 const planFiles = Effect.fnUntraced(function* (
   ctx: C.Analysis,
   tool: C.Tool,
-  files: readonly string[],
+  index: Index,
   cwd: string,
   config: string | null,
 ) {
-  if (ctx.workspace && (tool === "tsc" || tool === "oxlint")) return inputsFor("oxfmt", files, cwd);
-  const inputs = inputsFor(tool, files, cwd);
-  if (tool === "tsc" && config) return yield* projectFiles(ctx, cwd, inputs);
+  const node = tool === "tsc" || tool === "oxlint" || tool === "oxfmt";
+  const projection = node && ctx.workspace ? "oxfmt" : tool;
+  const key = node ? projection : JSON.stringify([tool, cwd]);
+  const inputs = index.projections.getOrInsertComputed(key, () =>
+    Object.freeze(inputsFor(projection, index.files, cwd)),
+  );
+  if (!ctx.workspace && tool === "tsc" && config)
+    return Object.freeze(yield* projectFiles(ctx, cwd, inputs));
   return inputs;
 });
 
@@ -81,8 +103,11 @@ export const plan = Effect.fn("tenet.packs.plan")(function* (ctx: C.Analysis, it
     return yield* new PackValidationError({ message: "Expected a native tool" });
   const { tool } = item.binding;
   const cwd = directory(yield* snapshot.list.input(item.target));
-  const files = yield* read.get(snapshot.glob, "**/*");
-  const targets = executionTargets(tool, files);
+  const pathsInView =
+    tool === "tsc" ? yield* compilerFiles(ctx) : yield* read.get(snapshot.glob, "**/*");
+  const index = indexFor(snapshot, pathsInView);
+  const { files } = index;
+  const targets = index.targets.getOrInsertComputed(tool, () => executionTargets(tool, files));
   const target = targets.get(cwd);
   if (!target)
     return yield* new PackValidationError({ message: "No " + tool + " sources for " + cwd });
@@ -102,7 +127,7 @@ export const plan = Effect.fn("tenet.packs.plan")(function* (ctx: C.Analysis, it
   }
   return {
     cwd,
-    files: yield* planFiles(ctx, tool, files, cwd, target.config),
+    files: yield* planFiles(ctx, tool, index, cwd, target.config),
     argv: adapters[tool].argv(paths, target.config),
   } satisfies C.Invocation;
 }, Effect.mapError(packError));

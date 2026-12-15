@@ -8,6 +8,7 @@ export {
 } from "./errors.ts";
 export {
   Entry,
+  GeneratedInputs,
   SnapshotOverlay,
   Change,
   type Snapshot,
@@ -24,4 +25,6 @@ export {
   changedSince,
 } from "./capture.ts";
 export { overlay } from "./overlay.ts";
-export { bind } from "./inputs.ts";
+export { captureGenerated } from "./generated.ts";
+export { GeneratedPath } from "./paths.ts";
+export { bind, sameView } from "./inputs.ts";

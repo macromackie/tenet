@@ -22,6 +22,21 @@ import { ContractConfigError, ContractDecisionError, contractsError, invalid } f
 
 import { governed, topologyScope } from "./scope.ts";
 
+const checkInputs = Effect.fnUntraced(function* (
+  files: Set<string>,
+  paths: Set<string>,
+  runtime: QueryRuntime,
+  snapshot: Snapshot,
+) {
+  const checkFiles = [...files].sort();
+  const inputs = [];
+  for (const path of checkFiles) {
+    if (!paths.has(path)) return yield* invalid("Check imports an auxiliary input: " + path);
+    inputs.push({ path, entry: (yield* runtime.run(snapshot.file, path)).value });
+  }
+  return { checkFiles, implementation: fingerprint(inputs) };
+});
+
 const bindChecks = Effect.fn("tenet.contracts.bindChecks")(function* (
   contract: Contract,
   snapshot: Snapshot,
@@ -30,6 +45,7 @@ const bindChecks = Effect.fn("tenet.contracts.bindChecks")(function* (
 ) {
   if (!contract.clauses.some((clause) => clause.command)) return contract;
   const paths = new Set((yield* runtime.run(snapshot.glob, "**/*")).value);
+  const generated = (yield* runtime.run(snapshot.generated, ".")).value;
   const clauses: Clause[] = [];
   for (const clause of contract.clauses) {
     if (!clause.command) {
@@ -41,14 +57,12 @@ const bindChecks = Effect.fn("tenet.contracts.bindChecks")(function* (
       const file = arg.replace(/^--?[^=]+=/u, "");
       if (!file || posix.isAbsolute(file)) continue;
       const path = posix.join(contract.root, file);
+      if (generated.some((input) => input.path === path))
+        return yield* invalid("A declared check cannot use an auxiliary generated input: " + path);
       if (paths.has(path)) files.add(path);
     }
     yield* includeImports(files, runtime, graph);
-    const checkFiles = [...files].sort();
-    const inputs = [];
-    for (const path of checkFiles)
-      inputs.push({ path, entry: (yield* runtime.run(snapshot.file, path)).value });
-    clauses.push({ ...clause, checkFiles, implementation: fingerprint(inputs) });
+    clauses.push({ ...clause, ...(yield* checkInputs(files, paths, runtime, snapshot)) });
   }
   return { ...contract, clauses };
 });

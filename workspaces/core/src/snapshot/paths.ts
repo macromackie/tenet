@@ -63,3 +63,48 @@ export function decode(bytes: Uint8Array) {
     catch: (cause) => new SnapshotInvalidError({ message: "Invalid UTF-8", cause }),
   });
 }
+
+const reserved =
+  /^(?:node_modules|\.git|\.hg|\.svn|\.tenet|\.contracts|\.github|\.yarn|\.pnpm|\.config|scripts|checks|mise-tasks)$/iu;
+const control =
+  /(?:^|[.-])(?:config|tsconfig|jsconfig|package|manifest|lock|lockfile|tenet|policy|check)(?:[.-]|$)/iu;
+export const GeneratedPath = Schema.String.check(
+  Schema.makeFilter((path) => {
+    const parts = path.split("/");
+    const name = parts.at(-1) ?? "";
+    return (
+      (Schema.is(FilePath)(path) &&
+        normalize(path) === path &&
+        !/[*?{[\]}\p{Cc}:]/u.test(path) &&
+        /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(name) &&
+        !parts.some((part) => reserved.test(part)) &&
+        !control.test(name)) ||
+      "Invalid generated source path " + path
+    );
+  }),
+);
+
+export function ambiguous(path: string) {
+  return new SnapshotInvalidError({ message: "Ambiguous generated input " + path });
+}
+
+export const generatedPaths = Effect.fnUntraced(function* (
+  paths: readonly string[],
+  known: Iterable<string>,
+) {
+  const validated = yield* Schema.decodeUnknownEffect(
+    Schema.Array(GeneratedPath).check(Schema.isUnique()),
+  )(paths).pipe(Effect.mapError(invalid));
+  const names = new Map<string, string>();
+  for (const path of validated) {
+    const key = path.normalize("NFC").toLowerCase();
+    const prior = names.get(key);
+    if (prior && prior !== path) return yield* ambiguous(path);
+    names.set(key, path);
+  }
+  for (const path of known) {
+    const declaration = names.get(path.normalize("NFC").toLowerCase());
+    if (declaration && declaration !== path) return yield* ambiguous(path);
+  }
+  return [...validated].sort();
+});

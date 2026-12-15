@@ -1,10 +1,12 @@
 import { Effect } from "effect";
 import type * as C from "../contracts/index.ts";
 import type * as K from "../kernel/index.ts";
+import { DependencySets } from "./dependencies.ts";
 import { assess } from "./assessment.ts";
 import { authorityResults } from "./authority.ts";
 import { advisories, causes } from "./causes.ts";
-import { nativeSummary } from "./native.ts";
+import { remember } from "./verified.ts";
+import { matchesNative, nativeSummary } from "./native.ts";
 import { completion, coverage, validComparison } from "./coverage.ts";
 import { decodeEvidence, encode } from "./decode.ts";
 import { invalid, type EvidenceError } from "./errors.ts";
@@ -12,7 +14,7 @@ import { partition, summaries, withPrior } from "./exclusions.ts";
 import { findings, rowOrder } from "./findings.ts";
 import { buildManifest, End, Inventory, type Manifest, type Policies } from "./manifest.ts";
 import type { ObligationAssessment, StoredProof } from "./proof.ts";
-import { CheckReport, type Archived, type Provenance, type Row, Timing } from "./report.ts";
+import { CheckReport, type Archived, Provenance, type Row, Timing } from "./report.ts";
 import { comparisonIds, transitions } from "./transitions.ts";
 
 export type Sealed = {
@@ -34,10 +36,11 @@ const assessInventory = Effect.fnUntraced(function* (
   const historical = yield* comparisonIds(selection, byId, plan);
   const proofs = new Map<K.Digest, StoredProof>();
   const objects = new Map<K.Digest, K.Json>();
+  const sets = new DependencySets(objects);
   const obligations: Row[] = [];
   const comparisons: Row[] = [];
   for (const item of selection.items) {
-    const row = yield* assess(selection, item, byId.get(item.id), proofs, objects);
+    const row = yield* assess(selection, item, byId.get(item.id), proofs, objects, sets);
     if (historical.has(item.id)) comparisons.push(row);
     else obligations.push(row);
   }
@@ -58,6 +61,50 @@ type Context = {
   native?: Parameters<typeof nativeSummary>[1];
 };
 
+const buildReport = Effect.fnUntraced(function* (
+  prepared: Prepared,
+  { selection, obligations, byId, comparisons }: Effect.Success<ReturnType<typeof assessInventory>>,
+  diagnostics: CheckReport["findings"],
+  run: string,
+  timing: Timing,
+  start: number | undefined,
+  end: End,
+  costUsd: number,
+  context: Context,
+) {
+  const exclusions = summaries(prepared.exclusions);
+  const count = exclusions.reduce((n, g) => n + g.count, 0);
+  const dataReport: CheckReport = {
+    schema: "tenet.check/2",
+    run,
+    snapshot: selection.snapshot,
+    mode: selection.mode,
+    scope: selection.scope,
+    ...(yield* decodeEvidence(Provenance, context.inputs ?? {})),
+    ...nativeSummary(selection, context.native),
+    ...(selection.comparison ? { comparison: selection.comparison } : {}),
+    coverage: coverage(obligations, count),
+    findings: diagnostics,
+    obligations,
+    exclusions,
+    causes: causes(obligations, byId),
+    advisories: advisories(selection, byId, context.health),
+    ...completion(end, obligations),
+    timing: phases(timing, start),
+    cost_usd: costUsd,
+  };
+  if (
+    dataReport.native &&
+    !matchesNative(
+      dataReport.native,
+      selection,
+      new Map([...obligations, ...comparisons].map((row) => [row.id, row])),
+    )
+  )
+    return yield* invalid("Native targets do not match inventory");
+  return yield* encode(CheckReport, dataReport);
+});
+
 const finish = Effect.fn("tenet.evidence.seal")(function* (
   prepared: Prepared,
   run: string,
@@ -70,32 +117,21 @@ const finish = Effect.fn("tenet.evidence.seal")(function* (
 ): Effect.fn.Return<Sealed, EvidenceError> {
   const start = timing.verify_ms === undefined ? undefined : performance.now();
   const data = yield* assessInventory(prepared, results);
-  const { selection, obligations, comparisons, proofs, objects, byId } = data;
+  const { selection, obligations, comparisons, proofs, objects } = data;
   if (!validComparison(selection, obligations))
     return yield* invalid("Missing head-only comparison gap");
   const diagnostics = yield* findings(run, obligations, proofs, selection.mode);
-  const exclusions = summaries(prepared.exclusions);
-  const count = exclusions.reduce((n, g) => n + g.count, 0);
-  const dataReport: CheckReport = {
-    schema: "tenet.check/2",
+  const report = yield* buildReport(
+    prepared,
+    data,
+    diagnostics.findings,
     run,
-    snapshot: selection.snapshot,
-    mode: selection.mode,
-    scope: selection.scope,
-    ...context.inputs,
-    ...nativeSummary(selection, context.native),
-    ...(selection.comparison ? { comparison: selection.comparison } : {}),
-    coverage: coverage(obligations, count),
-    findings: diagnostics.findings,
-    obligations,
-    exclusions,
-    causes: causes(obligations, byId),
-    advisories: advisories(selection, byId, context.health),
-    ...completion(end, obligations),
-    timing: phases(yield* decodeEvidence(Timing, timing), start),
-    cost_usd: costUsd,
-  };
-  const report = yield* encode(CheckReport, dataReport);
+    yield* decodeEvidence(Timing, timing),
+    start,
+    end,
+    costUsd,
+    context,
+  );
   const bytes = JSON.stringify(report);
   const metadata = {
     inventory: selection,
@@ -104,8 +140,14 @@ const finish = Effect.fn("tenet.evidence.seal")(function* (
     links: diagnostics.links,
     end: yield* decodeEvidence(End, end),
   };
-  const manifest = yield* buildManifest(bytes, metadata, proofs.keys(), objects, policy);
-  return { report, bytes, manifest, objects };
+  const { manifest, policies } = yield* buildManifest(
+    bytes,
+    metadata,
+    proofs.keys(),
+    objects,
+    policy,
+  );
+  return remember(bytes, { report, manifest, objects, proofs, policies });
 });
 
 export const prepareInventory = Effect.fnUntraced(function* (inv: C.Inventory) {

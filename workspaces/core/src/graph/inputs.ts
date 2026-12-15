@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { Reader } from "../kernel/index.ts";
-import type { Snapshot } from "../snapshot/index.ts";
+import type { Snapshot, Entry } from "../snapshot/index.ts";
 import { GraphDecodeError } from "./errors.ts";
 
 export function within(root: string, file: string) {
@@ -13,7 +13,15 @@ export const contents = Effect.fnUntraced(function* (
   path: string,
   gaps: string[],
 ) {
-  const entry = yield* read.get(view.file, path);
+  return yield* decodeContents(view, yield* read.get(view.file, path), path, gaps);
+});
+
+export const decodeContents = Effect.fnUntraced(function* (
+  view: Snapshot,
+  entry: Entry | null,
+  path: string,
+  gaps: string[],
+) {
   if (!entry) {
     gaps.push(path + ": file missing");
     return null;

@@ -219,63 +219,6 @@ export const commands: readonly CommandSpec[] = [
   },
 ];
 
-function synopsis({ usage, formats }: CommandSpec) {
-  const suffix = ` [${globals.output.join(" | ")} ${formats.join("|")}]`;
-  return usage
-    .split("\n")
-    .map((form) => "  tenet " + form + suffix)
-    .join("\n");
-}
-
-function commandHelp(spec: CommandSpec) {
-  const lines = [synopsis(spec), ""];
-  for (const arg of spec.arguments) lines.push("  " + arg.name.padEnd(20) + arg.description);
-  if (spec.arguments.length) lines.push("");
-  for (const option of spec.options) {
-    const name = option.value ? option.name + " <" + option.value + ">" : option.name;
-    lines.push("  " + name.padEnd(20) + option.description);
-    if (option.excludes) lines.push(" ".repeat(22) + "Omit " + option.excludes.join(" and ") + ".");
-  }
-  lines.push("  " + globals.help.slice(0, 2).join(", ").padEnd(20) + "Show this help.");
-  if (spec.restricted)
-    lines.push(
-      "",
-      "Without " +
-        spec.restricted.unless +
-        ", choose " +
-        spec.restricted.formats.join(" or ") +
-        ".",
-    );
-  if (spec.jsonRequires) lines.push("", "JSON answers require " + spec.jsonRequires + ".");
-  lines.push(
-    "",
-    "Defaults",
-    ...Object.entries(spec.defaults).map(([name, value]) => "  " + name.padEnd(20) + value),
-    "",
-  );
-  return lines.join("\n");
-}
-
-export function help(spec?: CommandSpec): string {
-  if (spec) return commandHelp(spec);
-  return [
-    "Tenet checks repository contracts. Run tenet alone for repository status.",
-    "",
-    ...commands.map(synopsis),
-    "",
-    `Status without ${statusFormats.unless} supports ${basicFormats.join(" and ")}. ${jsonFlag} means ${jsonAlias.name} ${jsonAlias.value}.`,
-    "Use --overlay with a JSON array of {path, text} edits, @path or - for stdin. Null deletes a file.",
-    "Use --mechanical to skip semantic review. Preview adoption with sync --dry-run.",
-    "Use --all --reshape to preview architectural changes without saving a run or changing files.",
-    "Ask about a saved run (R42), a finding (R42/F1), or a contract[#clause] in the latest run.",
-    `Quote multiword questions. JSON answers require ${jsonRequires}.`,
-    "",
-    "  " + globals.help.slice(0, 2).join(", ") + "       Show this help",
-    "  " + globals.version.join(", ") + "    Print the installed version",
-    "",
-  ].join("\n");
-}
-
 export function bootstrap(
   args: readonly string[],
 ): Extract<Action, { cmd: "help" | "version" }> | undefined {

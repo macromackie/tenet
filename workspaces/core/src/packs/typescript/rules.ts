@@ -64,14 +64,19 @@ export const explicitExports = Effect.fn("tenet.packs.explicitExports")(function
   if (!facts) return;
   const owner = check.resolved(yield* read.get(graph.owner, path));
   const entry = owner?.entries.includes(path) || /(?:^|\/)index\.[cm]?tsx?$/u.test(path);
-  const exports = (yield* read.get(graph.imports, path)).value.filter(
-    (edge) => edge.kind === "reexport",
-  );
+  const exports = yield* reexports(check, facts.imports);
 
   if (entry && !named(facts, exports)) check.fail(path, "Entry point has no named exports", risk);
   if (exports.length === 0) return;
   for (const edge of exports) if (edge.issue) check.issue(edge.issue);
   return yield* wildcards(check, exports, entry);
+});
+
+const reexports = Effect.fnUntraced(function* (check: Inspection, imports: readonly ImportEdge[]) {
+  const reexport = (edge: ImportEdge) => edge.kind === "reexport";
+  if (!imports.some(reexport)) return [];
+  const { graph, read } = check.ctx;
+  return (yield* read.get(graph.imports, check.path)).value.filter(reexport);
 });
 
 const wildcards = Effect.fn("tenet.packs.wildcards")(function* (

@@ -42,3 +42,9 @@ Compare warm and cold runs for the same snapshot, policy and controlled external
 Implements [Valid reuse](../../../../.contracts/evidence/CONTRACT.md#validity).
 
 Include role assignments, graph issues and the bytes of bound topology inputs in the relevant query results or dependencies. Invalidate incompatible query versions. Verify the repository status summary against the current Git inventory and pack identities. Fall back to fresh discovery on uncertainty.
+
+## Validate persisted query batches against their inputs. {#batch-reuse}
+
+Implements [Valid reuse](../../../../.contracts/evidence/CONTRACT.md#validity).
+
+Bind declared auxiliary inputs, including absences, to snapshot identity and status freshness. Reuse a persisted inventory or deterministic query batch directly only with matching revision inputs, implementation, policy, scope, mode and clause selection. Revalidate dependency edges across edits. Treat missing or damaged chunks as misses.

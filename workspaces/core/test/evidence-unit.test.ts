@@ -105,6 +105,11 @@ test("duplicate or stale assessments cannot hide an omission", () => {
 
 test("restoring a report and answering a finding preserve the sealed bytes and policy", () => {
   const run = Effect.runSync(seal([violation, assessment(b)]));
+  const copy = run.objects;
+  Map.prototype.clear.call(copy);
+  expect(Reflect.set(run.manifest.inventory, "items", [])).toBe(false);
+  expect(Reflect.set(run.report.coverage, "violated", 0)).toBe(false);
+  expect(run.objects.size).toBeGreaterThan(0);
   const restored = Effect.runSync(replay(run));
   expect(Effect.runSync(E.decodeEvidence(E.ReportBytes, run.bytes))).toEqual(run.report);
   expect(Effect.runSync(E.validateReport(run.report, run.manifest))).toEqual(run.report);

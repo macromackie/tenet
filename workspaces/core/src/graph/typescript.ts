@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { GraphParseError } from "./errors.ts";
 import { parseSync, Visitor, type Expression, type Program, type VisitorObject } from "oxc-parser";
 import type { Source } from "./source.ts";
+import { dynamicImports } from "./dynamic.ts";
 import { declarations } from "./ts-declarations.ts";
 export { bindings, exportName, directNames } from "./patterns.ts";
 
@@ -55,12 +56,7 @@ function imports(s: Source): VisitorObject {
 
 function calls(s: Source): VisitorObject {
   return {
-    ImportExpression(node) {
-      s.effects.add("dynamic-import");
-      if (node.source.type === "Literal" && typeof node.source.value === "string") {
-        s.edge(node.start, node.source.value, "dynamic");
-      } else s.issue(node.start, "non-literal import()", "dynamic_import");
-    },
+    ...dynamicImports(s),
     CallExpression(node) {
       if (node.callee.type !== "Identifier") return;
       const name = node.callee.name;

@@ -59,7 +59,11 @@ check("equal outputs stop propagation but replace the selected branch", function
   expect(memo?.deps.map((d) => d.key.name)).toEqual(["select"]);
   const switched = yield* run("right", "same");
   expect(switched.reused).toBe(true);
-  expect(switched.deps.map((d) => d.key.input).sort()).toEqual(["", "branch", "right"]);
+  expect(
+    K.expandDependencies(switched.deps)
+      .map((d) => d.key.input)
+      .sort(),
+  ).toEqual(["", "branch", "right"]);
   expect((yield* run("right", "new")).value).toBe("new");
 });
 
@@ -144,7 +148,7 @@ check("one slot serves nested parallel reads, deduplicates keys and expires read
   });
   const traces = yield* Effect.all([rt.run(root, ""), rt.run(root, "")], parallel);
   expect(traces.map((t) => t.value)).toEqual(["aab", "aab"]);
-  expect(traces.map((t) => t.deps.length)).toEqual([4, 4]);
+  expect(traces.map((t) => K.expandDependencies(t.deps).length)).toEqual([4, 4]);
   expect((yield* rt.run(leaf, "a")).reused).toBe(true);
   expect(calls.sort()).toEqual(["a", "b"]);
   const expired = yield* Deferred.await(late);

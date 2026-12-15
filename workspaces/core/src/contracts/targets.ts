@@ -1,5 +1,7 @@
 import { posix } from "node:path";
-import type { Tool } from "./index.ts";
+import { Effect } from "effect";
+import type { Snapshot } from "../snapshot/index.ts";
+import type { Analysis, Tool } from "./index.ts";
 
 const typescript = /\.(?:[cm]?ts|tsx)$/u;
 const javascript = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
@@ -71,7 +73,40 @@ function locate(tool: Tool, path: string, files: ReadonlySet<string>) {
   }
 }
 
+// Use the same projection for tsc planning and manifest reads. Other tools
+// retain the ordinary snapshot so an auxiliary path cannot become a lint target.
+const projections = new WeakMap<Snapshot, Snapshot>();
+export function compilerProjection(snapshot: Snapshot): Snapshot {
+  return projections.getOrInsertComputed(snapshot, () =>
+    Object.freeze({ ...snapshot, file: snapshot.projectedFile, glob: snapshot.projectedGlob }),
+  );
+}
+
+export const compilerFiles = Effect.fn("tenet.contracts.compilerFiles")(function* ({
+  read,
+  snapshot,
+}: Pick<Analysis, "read" | "snapshot">) {
+  yield* read.get(snapshot.generated, ".");
+  return yield* read.get(snapshot.projectedGlob, "**/*");
+});
+
+const indexes = new WeakMap<readonly string[], Map<Tool, ReadonlyMap<string, Target>>>();
+
 export function executionTargets(tool: Tool, paths: readonly string[]) {
+  if (!Object.isFrozen(paths)) return indexTargets(tool, paths);
+  const cache = indexes.getOrInsertComputed(paths, () => new Map());
+  const targets = cache.getOrInsertComputed(tool, () => {
+    const index = indexTargets(tool, paths);
+    for (const target of index.values()) {
+      Object.freeze(target.paths);
+      Object.freeze(target);
+    }
+    return index;
+  });
+  return new Map(targets);
+}
+
+function indexTargets(tool: Tool, paths: readonly string[]) {
   const files = new Set(paths);
   const targets = new Map<string, Target>();
   for (const path of paths) {

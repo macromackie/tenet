@@ -8,6 +8,7 @@ import { encode, Status } from "./validate.ts";
 
 export { type GuideError, GuideReadError, GuideValidationError } from "./errors.ts";
 export { migration };
+export { prioritizeEdits } from "./footprint.ts";
 export { buildRoadmap, localStep } from "./roadmap.ts";
 export {
   Advisory,

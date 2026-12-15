@@ -20,3 +20,12 @@ export function footprint(
   }
   return sorted(files.filter((file) => file !== path));
 }
+
+export function prioritizeEdits(files: readonly string[]) {
+  const rank = (path: string) => {
+    if (path.endsWith("/CONTRACT.md")) return 2;
+    if (/\.(?:[cm]?[jt]sx?|py|rs)$/u.test(path)) return 0;
+    return 1;
+  };
+  return files.toSorted((a, b) => rank(a) - rank(b));
+}

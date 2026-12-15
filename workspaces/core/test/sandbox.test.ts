@@ -196,6 +196,7 @@ check("only frozen scoped files and an explicit environment reach the view", fun
   for (const key of keys) expect(result.stderr).not.toContain(key);
   expect(fs.readFileSync(join(root, "source"), "utf8")).toBe("new host value");
   const partial = { ...command(""), files: files.filter(({ path }) => path === "alias") };
+  expect(yield* Effect.flip(S.prepare(head, partial))).toBeInstanceOf(S.SandboxInvalidError);
   expect(yield* Effect.flip(Effect.scoped(materialize(head, partial)))).toBeInstanceOf(
     S.SandboxMaterializeError,
   );

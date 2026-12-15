@@ -1,4 +1,5 @@
 import { Effect, Option, Schema } from "effect";
+import { GeneratedPath } from "../snapshot/index.ts";
 import { GlobPattern, governed, included } from "./scope.ts";
 import { Hazard } from "./hazards.ts";
 import { ContractConfigError } from "./errors.ts";
@@ -13,12 +14,31 @@ const Patterns = Schema.optionalKey(
     Schema.makeFilter((patterns) => patterns.every(included) || "Role globs must be positive"),
   ),
 );
+export function generatedSource(pattern: string) {
+  return !/[*?{[]/u.test(pattern) && /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(pattern);
+}
+
+const Generated = Schema.String.check(
+  Schema.makeFilter(
+    (path) =>
+      !generatedSource(path.replace(/(?:\/(?:\.)?)+$/u, "")) ||
+      Schema.is(GeneratedPath)(path) ||
+      "Invalid generated source path " + path,
+  ),
+).pipe(Schema.decodeTo(GlobPattern));
+
 const roles = Schema.Struct({
   production: Patterns,
   test: Patterns,
   story: Patterns,
   tooling: Patterns,
-  generated: Patterns,
+  generated: Schema.optionalKey(
+    Schema.Array(Generated).check(
+      Schema.isMinLength(1),
+      Schema.isUnique(),
+      Schema.makeFilter((patterns) => patterns.every(included) || "Role globs must be positive"),
+    ),
+  ),
   config: Patterns,
 });
 export type RoleOverrides = typeof roles.Type;

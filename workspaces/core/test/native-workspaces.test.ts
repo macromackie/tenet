@@ -3,13 +3,25 @@ import * as fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type * as K from "../src/kernel/index.ts";
-import { mixedSession } from "./native-session.ts";
+import {
+  mixedSession,
+  project,
+  analysis,
+  migrations,
+  workspace,
+  typescript,
+  traceCounts,
+} from "./native-session.ts";
 import { Schema, Effect } from "effect";
 import * as C from "../src/contracts/index.ts";
-import { analyzers, standards } from "../src/packs/index.ts";
-import { execute, SandboxLive, ToolIssue } from "../src/mechanical/index.ts";
-
-import { type Command, SandboxService } from "../src/sandbox/index.ts";
+import { analyzers } from "../src/packs/index.ts";
+import { execute, SandboxLive, ToolIssue, validateManifest } from "../src/mechanical/index.ts";
+import {
+  type Command,
+  SandboxService,
+  SandboxInvalidError,
+  prepare as prepareSandbox,
+} from "../src/sandbox/index.ts";
 
 let root: string;
 beforeEach(() => {
@@ -17,72 +29,11 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { force: true, recursive: true }));
 
-const migrations = "packages/postgres/migrations/";
-const build = `use std::fs;
-
-fn main() {
-    let dir = "../../packages/postgres/migrations";
-    let count = fs::read_dir(dir).unwrap().count();
-    let path = std::env::var("OUT_DIR").unwrap() + "/migrations.rs";
-    fs::write(path, format!("pub const COUNT: usize = {count};")).unwrap();
-}
-`;
-const workspace = {
-  "tenet.toml": 'version=1\n[pack]\nuse=["rust@1"]\n[policy]\nprofile="strict"',
-  "Cargo.toml":
-    '[workspace]\nmembers=["crates/*"]\nresolver="3"\n[workspace.package]\nedition="2024"',
-  "Cargo.lock":
-    'version = 4\n[[package]]\nname = "db"\nversion = "0.1.0"\ndependencies = ["migrations"]\n[[package]]\nname = "migrations"\nversion = "0.1.0"\n',
-  ".cargo/config.toml": "[build]\njobs=2",
-  "crates/db/Cargo.toml":
-    '[package]\nname="db"\nversion="0.1.0"\nedition.workspace=true\n[dependencies]\nmigrations={path="../migrations"}',
-  "crates/db/src/lib.rs": "pub use migrations::COUNT;\n",
-  "crates/migrations/Cargo.toml":
-    '[package]\nname="migrations"\nversion="0.1.0"\nedition.workspace=true',
-  "crates/migrations/src/lib.rs":
-    'include!(concat!(env!("OUT_DIR"), "/migrations.rs"));\npub const SQL: &str = include_str!("../../../packages/postgres/migrations/a.sql");\n',
-  "crates/migrations/build.rs": build,
-  [migrations + "a.sql"]: "select 1;",
-};
-const limits = {
-  ms: 30000,
-  bytes: 1024 ** 2,
-  memory: 2 * 1024 ** 3,
-  processes: 64,
-  scratch: 512 * 1024 ** 2,
-};
-
-const project = Effect.fnUntraced(function* (
-  edits: Record<string, string> = {},
-  cache: K.PersistenceAdapter | null = null,
-) {
-  const overlay = Object.entries({ ...workspace, ...edits }).map(([path, text]) => ({
-    path,
-    text,
-  }));
-  const current = yield* C.openProject({ root, base: null, cache, overlay }, standards);
-  const inventory = yield* C.compile(current, "all", "mechanical");
-  const items = inventory.items.filter((item) => item.binding.kind === "native");
-  return {
-    project: current,
-    inventory: { ...inventory, items },
-    limits,
-    analyzers,
-    emit: () => Effect.void,
-  };
-});
-
-function analysis(view: C.View): C.Analysis {
-  const get: C.Analysis["read"]["get"] = (query, input) =>
-    Effect.map(view.runtime.run(query, input), (trace) => trace.value);
-  return { ...view, read: { get } };
-}
-
 test("member obligations share frozen workspace commands and retain inherited editions", () =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const job = yield* project({ "bun.lock": "{}", [migrations + "b.sql"]: "select 2;" });
+        const job = yield* project(root, { "bun.lock": "{}", [migrations + "b.sql"]: "select 2;" });
         const plans = yield* Effect.forEach(job.inventory.items, (item) =>
           analyzers.plan(analysis(job.project.head), item),
         );
@@ -109,7 +60,7 @@ test("Cargo package IDs assign member-relative diagnostics without clearing unfi
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const job = yield* project();
+        const job = yield* project(root);
         const items = job.inventory.items.filter((item) => item.clause.endsWith("#cargo"));
         const message = {
           level: "error",
@@ -161,7 +112,7 @@ test.skipIf(!pin || !available)(
             edits: Record<string, string>,
             reused: boolean,
           ) {
-            const job = yield* project({ ...toolchain, "bun.lock": "{}", ...edits }, cache);
+            const job = yield* project(root, { ...toolchain, "bun.lock": "{}", ...edits }, cache);
             const { results, native } = yield* execute(job).pipe(Effect.provide(SandboxLive));
             const db = native.filter((row) => row.target === "crates/db");
             expect(db.map((row) => row.tool).sort()).toEqual(["cargo", "clippy", "rustfmt"]);
@@ -191,7 +142,7 @@ test.each([126, 127])("exit %i reports a bounded launch failure before parsing",
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const native = yield* typescript();
+        const native = yield* typescript(root);
         const adapter = { ...analyzers };
         const decode = spyOn(adapter, "decode");
         const stderr = "\x1b[31mexec: node: not found\x1b[0m\n" + "🙂".repeat(2048);
@@ -213,40 +164,11 @@ test.each([126, 127])("exit %i reports a bounded launch failure before parsing",
   ),
 );
 
-const typescript = Effect.fnUntraced(function* () {
-  const config = 'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"';
-  const files = {
-    "tenet.toml": config,
-    "package.json": '{"workspaces":["packages/*"]}',
-    "packages/a/package.json": '{"name":"a","dependencies":{"b":"workspace:*"}}',
-    "packages/a/tsconfig.json": '{"include":["src"]}',
-    "packages/a/src/a.ts": 'export const n: number="x";',
-    "packages/b/package.json": '{"name":"b"}',
-    "packages/b/index.ts": "export const b=1;",
-    "packages/c/package.json": '{"name":"c"}',
-    "packages/c/index.ts": "export const c=2;",
-  };
-  const overlay = Object.entries(files).map(([path, text]) => ({ path, text }));
-  const project = yield* C.openProject({ root, base: null, overlay, cache: null }, standards);
-  const inventory = yield* C.compile(project, "all", "mechanical");
-  const items = inventory.items.filter(
-    (o) => o.clause.endsWith("#tsc") && o.target === "packages/a",
-  );
-  expect(items).toHaveLength(1);
-  return {
-    project,
-    inventory: { ...inventory, items },
-    limits,
-    analyzers,
-    emit: () => Effect.void,
-  };
-});
-
 test("an effective project keeps workspace dependencies and maps exit 2 to a confirmed type error", () =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const job = yield* typescript();
+        const job = yield* typescript(root);
         const output = {
           end: "exit" as const,
           code: 2,
@@ -276,14 +198,18 @@ test("a mixed workspace releases Node inputs while Cargo is still running", () =
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const job = yield* project({
+        const job = yield* project(root, {
           "tenet.toml": workspace["tenet.toml"].replace('"rust@1"', '"rust@1","typescript@1"'),
           "package.json": '{"name":"example"}',
           "tsconfig.json": '{"include":["app.ts"]}',
           "app.ts": "export const app=1;",
         });
-        const { prepare, session, ran } = yield* mixedSession(job.project.head.snapshot);
-        const result = yield* execute(job).pipe(
+        const { prepare, session, ran, started } = yield* mixedSession(job.project.head.snapshot);
+        const plan: typeof analyzers.plan = (ctx, item) => {
+          const work = analyzers.plan(ctx, item);
+          return item.clause.endsWith("#tsc") ? Effect.andThen(started, work) : work;
+        };
+        const result = yield* execute({ ...job, analyzers: { ...analyzers, plan } }).pipe(
           Effect.provideService(SandboxService, { prepare, session }),
           Effect.timeout(4000),
         );
@@ -292,6 +218,78 @@ test("a mixed workspace releases Node inputs while Cargo is still running", () =
         expect(result.results).toHaveLength(job.inventory.items.length);
         for (const row of result.results)
           expect(row.outcome, "reason" in row ? row.reason : row.id).toBe("holds");
+      }),
+    ),
+  ));
+
+test("61 TypeScript projects share one verified manifest while retaining separate commands", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const files: Record<string, string> = {
+          "tenet.toml": 'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"',
+          "package.json": "{}",
+        };
+        for (let i = 0; i < 61; i++) {
+          files[`p${i}/tsconfig.json`] = "{}";
+          files[`p${i}/a.ts`] = "export {}";
+        }
+        const job = yield* project(root, files);
+        const commands: Command[] = [];
+        const { counts, tracer } = traceCounts();
+        const prepare = (view: C.View["snapshot"], command: Command) => {
+          commands.push(command);
+          return prepareSandbox(view, { ...command, argv: ["tenet-missing-tool-test"] });
+        };
+        yield* execute(job).pipe(
+          Effect.provideService(SandboxService, { prepare }),
+          Effect.withTracer(tracer),
+        );
+        const projects = commands.filter((cmd) => cmd.argv[0] === "tsc");
+        expect(new Set(projects.map((cmd) => cmd.cwd)).size).toBe(61);
+        expect(new Set(commands.map((cmd) => cmd.files)).size).toBe(1);
+        expect(counts.get("tenet.sandbox.manifest")).toBe(1);
+        const inputs = commands[0]?.files;
+        const file = inputs?.[0];
+        if (!inputs || !file) throw new Error("Missing workspace inputs");
+        const { head } = job.project;
+        expect(Reflect.set(file.entry, "mode", "symlink")).toBe(false);
+        const copy = structuredClone(inputs);
+        expect(yield* validateManifest(head.snapshot, copy)).toBe(inputs);
+        const distinct = validateManifest(head.snapshot, inputs.slice(1));
+        expect(yield* distinct.pipe(Effect.withTracer(tracer))).toHaveLength(inputs.length - 1);
+        expect(counts.get("tenet.sandbox.manifest")).toBe(2);
+        Reflect.set(copy[0] ?? {}, "path", "../foreign");
+        for (const bad of [
+          validateManifest(head.snapshot, copy),
+          validateManifest({ ...head.snapshot }, inputs),
+        ]) {
+          expect(yield* Effect.flip(bad)).toBeInstanceOf(SandboxInvalidError);
+        }
+      }),
+    ),
+  ));
+
+test("a size-only clause selection never plans or prepares native commands", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const job = yield* project(root, {
+          "tenet.toml": workspace["tenet.toml"].replace('"rust@1"', '"rust@1","universal@1"'),
+        });
+        expect(job.inventory.items.length).toBeGreaterThan(0);
+        const inventory = yield* C.compile(job.project, "all", "mechanical", [
+          "universal@1#file-ceiling",
+        ]);
+        const { counts, tracer } = traceCounts();
+        const result = yield* execute({ ...job, inventory }).pipe(
+          Effect.provide(SandboxLive),
+          Effect.withTracer(tracer),
+        );
+        expect(result.results.length).toBeGreaterThan(0);
+        expect(result.native).toHaveLength(0);
+        for (const span of ["mechanical.plan", "sandbox.prepare", "sandbox.fingerprint"])
+          expect(counts.has("tenet." + span)).toBe(false);
       }),
     ),
   ));

@@ -1,4 +1,4 @@
-import { contents } from "./inputs.ts";
+import { decodeContents } from "./inputs.ts";
 import { Effect } from "effect";
 import type { Program } from "oxc-parser";
 import type { Reader } from "../kernel/index.ts";
@@ -19,18 +19,27 @@ function languageOf(path: string): Language | null {
   return null;
 }
 
-export const parseFile = Effect.fnUntraced(function* (
-  view: Snapshot,
-  read: Reader,
-  path: string,
-  metrics = true,
-) {
+type Parsed = Effect.Success<ReturnType<typeof extract>>;
+const caches = new WeakMap<Snapshot, Map<string, Parsed>>();
+export const extractorVersion = 10;
+
+export function shareSyntax(view: Snapshot, previous: Snapshot) {
+  caches.set(
+    view,
+    caches.getOrInsertComputed(previous, () => new Map()),
+  );
+}
+
+export const parseFile = Effect.fnUntraced(function* (view: Snapshot, read: Reader, path: string) {
   const gaps: string[] = [];
-  if (isLockfile(path)) {
-    const entry = yield* read.get(view.file, path);
-    if (entry && entry.mode !== "symlink") return { value: null, gaps };
-  }
-  const text = yield* contents(view, read, path, gaps);
+  const entry = yield* read.get(view.projectedFile, path);
+  if (!entry) return { value: null, gaps: [path + ": file missing"] };
+  if (isLockfile(path) && entry.mode !== "symlink") return { value: null, gaps };
+  const cache = caches.getOrInsertComputed(view, () => new Map());
+  const key = JSON.stringify([extractorVersion, path, entry.mode, entry.hash]);
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const text = yield* decodeContents(view, entry, path, gaps);
   if (text === null) return { value: null, gaps };
   const language = languageOf(path);
   if (!language) return { value: null, gaps: [path + ": unsupported language"] };
@@ -40,17 +49,19 @@ export const parseFile = Effect.fnUntraced(function* (
       gaps: [path + ": structural extraction limit exceeded (2,097,152 code units)"],
     };
   }
-  return yield* extract(new Source(path, text), language, metrics);
+  const result = yield* extract(new Source(path, text), language);
+  cache.set(key, result);
+  return result;
 });
 
-const extract = Effect.fnUntraced(function* (source: Source, language: Language, metrics: boolean) {
+const extract = Effect.fnUntraced(function* (source: Source, language: Language) {
   const { path, text } = source;
   let program: Program | undefined;
   let globalScript = false;
   if (language === "typescript") ({ program, globalScript } = yield* typescript(source));
   else if (language === "python") python(source);
   const includes = language === "rust" ? rust(source) : [];
-  const complexity = program && metrics ? measure(source, program) : [];
+  const complexity = program ? measure(source, program) : [];
   const { symbols, imports, effects, starts } = source;
   const lines = Math.max(1, starts.length - Number(starts.at(-1) === text.length));
   return {

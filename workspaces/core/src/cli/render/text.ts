@@ -1,17 +1,8 @@
 import { roadmapLines, type RenderInput } from "./preview.ts";
 import type { AskResult } from "../../review/index.ts";
-import type { Finding } from "../../evidence/index.ts";
+import { checkLines } from "./findings.ts";
 import type { Placement, Summary, Status } from "../../guide/index.ts";
 import { syncNotes, type SyncPlan } from "../../packs/index.ts";
-
-function diagnostic(f: Finding) {
-  const lines = [`${f.path}:${f.line}:${f.column}: ${f.severity} [${f.clause}] ${f.message}`];
-  if (f.observed !== f.message) lines.push("  Observed: " + f.observed);
-  lines.push("  Expected: " + f.expected, "  Impact: " + f.consequence);
-  if (f.guidance !== f.expected) lines.push("  Guidance: " + f.guidance);
-  lines.push("  Evidence: tenet ask " + f.ask, "");
-  return lines.join("\n");
-}
 
 function preview({ report, roadmap }: RenderInput) {
   const steps = roadmap
@@ -23,8 +14,8 @@ function preview({ report, roadmap }: RenderInput) {
     "Architecture preview",
     count + ", ordered by dependency within each priority",
     "",
+    ...opening(report, roadmap),
     ...steps,
-    ...gapSummary(report, roadmap),
     "",
     "No files changed. Run the preview again after each step.",
     "",
@@ -46,17 +37,28 @@ function scanGaps(report: RenderInput["report"]) {
   return { scans, gaps, shared };
 }
 
-function gapSummary(report: RenderInput["report"], roadmap: RenderInput["roadmap"]) {
-  const { scans, gaps, shared } = scanGaps(report);
-  const summary = shared
-    ? [
-        `Unverified — ${scans} scans sharing ${gaps.size} underlying ${gaps.size === 1 ? "gap" : "gaps"}`,
-      ]
+function opening(report: RenderInput["report"], roadmap: RenderInput["roadmap"]) {
+  const first = roadmap?.steps[0];
+  const lines = first
+    ? ["Start with " + (first.owner ?? "the repository root") + " · " + first.summary]
     : [];
-  for (const gap of roadmap?.gaps ?? []) gaps.add(gap);
-  const lines = [...gaps].slice(0, 5).map((gap) => "Unverified — " + gap);
-  if (lines.length < gaps.size) lines.push(`See --json for ${gaps.size - lines.length} more gaps.`);
-  return [...summary, ...lines];
+  return [...lines, ...gapSummary(report, roadmap?.gaps ?? []), ""];
+}
+
+function gapSummary(report: RenderInput["report"], other: readonly string[]) {
+  const lines: string[] = [];
+  const { scans, gaps, shared } = scanGaps(report);
+  const extra = other.filter((gap) => !gaps.has(gap));
+  if (gaps.size) lines.push("Verification gaps may affect dependency order.");
+  if (shared)
+    lines.push(
+      `Unverified — ${scans} scans sharing ${gaps.size} underlying ${gaps.size === 1 ? "gap" : "gaps"}`,
+    );
+  for (const gap of [...gaps].slice(0, 5)) lines.push("  Unverified — " + gap);
+  if (extra.length) lines.push(`Exploratory analysis · ${extra.length} gaps`);
+  for (const gap of extra.slice(0, Math.max(0, 5 - gaps.size))) lines.push("  " + gap);
+  if (gaps.size + extra.length > 5) lines.push("See --json for the full list of gaps.");
+  return lines;
 }
 
 function details(report: RenderInput["report"], lines: string[]) {
@@ -70,24 +72,11 @@ function details(report: RenderInput["report"], lines: string[]) {
   }
 }
 
-function incomplete({ report, manifest }: RenderInput, lines: string[]) {
-  const reason = manifest.end === "finished" ? "" : ` (${manifest.end})`;
-  lines.push(`Warning: incomplete verification${reason}.`);
-  if (report.schema === "tenet.check/2" && report.completeness_reason)
-    lines.push(report.completeness_reason + ".");
-  for (const row of report.obligations) {
-    if (row.outcome === "excluded" || !row.reason) continue;
-    const label = row.outcome === "violated" ? "remaining gap" : "unverified";
-    lines.push(`  ${row.subject} [${row.clause}] ${label}: ${row.reason}`);
-  }
-}
-
 export function text(sealed: RenderInput): string {
   const { report, manifest } = sealed;
   if (report.mode === "reshape") return preview(sealed);
-  const { run, coverage: c, findings, complete } = report;
-  const lines = findings.map(diagnostic);
-  if (!complete) incomplete(sealed, lines);
+  const { run, coverage: c } = report;
+  const lines = checkLines(sealed);
   details(report, lines);
   if (manifest.inventory.emptyReason) lines.push(manifest.inventory.emptyReason);
   lines.push(
@@ -202,7 +191,6 @@ function describe(result: Status | SyncPlan) {
       ...(result.legacy
         ? ["Review migration proposals with --json. Local contracts stay unchanged."]
         : []),
-      ...(result.unsupported ?? []).map((language) => "Unsupported language: " + language),
       ...result.conflicts.map((issue) => "Conflict: " + issue),
     ];
   }

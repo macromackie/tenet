@@ -6,7 +6,7 @@ import * as D from "./decode.ts";
 import { graphError, type GraphError } from "./errors.ts";
 import { discover } from "./packages.ts";
 import { packageOwner } from "./package-identity.ts";
-import { parseFile } from "./parse.ts";
+import { parseFile, shareSyntax } from "./parse.ts";
 import { Operations, typescriptOperations } from "./operations.ts";
 import { link } from "./link.ts";
 import { pythonOperations } from "./python.ts";
@@ -19,6 +19,7 @@ import { adjacency, Adjacency, incoming } from "./reverse.ts";
 import { componentsOf } from "./components.ts";
 import { lookupSymbol, searchText } from "./symbols.ts";
 
+export { extractorVersion } from "./parse.ts";
 export { publicEntry } from "./javascript.ts";
 export { diagnostic } from "./issues.ts";
 export { packageOwner, packageMatches, ecosystemOf } from "./package-identity.ts";
@@ -87,7 +88,9 @@ export class GraphService extends Context.Service<GraphService, Graph>()("tenet/
 export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
   view: Snapshot,
   rt: K.QueryRuntime,
+  previous?: Snapshot,
 ): Effect.fn.Return<Graph, GraphError> {
+  if (previous) shareSyntax(view, previous);
   yield* bind(view, rt).pipe(Effect.mapError(graphError));
   const file = view.file.input;
   const { packages, owner } = yield* packageQueries(view, rt);
@@ -179,16 +182,16 @@ const extract = Effect.fnUntraced(function* (
 ) {
   const { value: file, ...coverage } = yield* read.get(linked, path);
   if (!file) return { value: null, ...coverage };
-  const parsed = yield* parseFile(view, read, path, false);
+  const parsed = yield* parseFile(view, read, path);
   if (!parsed.value) return { value: null, gaps: parsed.gaps };
-  const { source, program } = parsed;
-  const offset = source.gaps.length;
+  const { program } = parsed;
+  const source = parsed.source.forOperations();
   const log = new Operations(source, file);
   if (program) typescriptOperations(log, program);
   else if (file.language === "python") pythonOperations(log);
   else rustOperations(log);
   const { sites, exports } = log;
-  return { value: { file, sites, exports, operationGaps: source.gaps.slice(offset) }, ...coverage };
+  return { value: { file, sites, exports, operationGaps: source.gaps }, ...coverage };
 });
 
 const edgeQueries = Effect.fnUntraced(function* (

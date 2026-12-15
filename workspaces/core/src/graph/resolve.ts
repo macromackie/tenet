@@ -24,6 +24,7 @@ export class Resolver {
   readonly view: Snapshot;
   readonly read: Reader;
   readonly gaps: string[] = [];
+  readonly missing = new Set<string>();
   private packages?: readonly PackageNode[];
   private owner?: PackageNode | null;
 
@@ -40,8 +41,8 @@ export class Resolver {
     return Effect.gen({ self: this }, function* () {
       for (const path of new Set(paths)) {
         if (!repoPath(path) || path === ".") continue;
-        if (!(yield* this.read.get(this.view.exists, path))) continue;
-        if (yield* this.read.get(this.view.file, path)) return path;
+        if (yield* this.read.get(this.view.projectedFile, path)) return path;
+        this.missing.add(path);
       }
       return null;
     });
@@ -126,12 +127,9 @@ const globalScope = Effect.fnUntraced(function* (ctx: Resolver) {
     );
 });
 
-function unresolved(edge: ImportEdge, generated: string | null) {
+function unresolved(edge: ImportEdge, generated: GraphIssue | null) {
   if (edge.external || edge.to || edge.issue) return edge;
-  if (generated) {
-    const at = { path: generated, line: 1, column: 1 };
-    return { ...edge, issue: issue(at, "generated_input", "missing generated input " + generated) };
-  }
+  if (generated) return { ...edge, issue: generated };
   const detail = "Unknown effects of unresolved import " + edge.specifier;
   return { ...edge, issue: issue(edge, "resolution", detail) };
 }
@@ -149,6 +147,7 @@ export const resolveImports = Effect.fnUntraced(function* (
   yield* globalScope(ctx);
   const imports: ImportEdge[] = [];
   for (const edge of file.imports) {
+    ctx.missing.clear();
     const target = yield* resolve(ctx, edge, index);
     const generated = yield* generatedInput(ctx, edge, target, role);
     const resolved = unresolved({ ...edge, ...target, usage: usage(edge, assignment) }, generated);
@@ -168,14 +167,24 @@ const generatedInput = Effect.fnUntraced(function* (
   target: Pick<ImportEdge, "to" | "external">,
   role: Graph["role"],
 ) {
-  if (
-    target.to ||
-    target.external ||
-    ctx.file.language !== "typescript" ||
-    !edge.specifier.startsWith(".")
-  )
-    return null;
+  if (target.to || target.external || ctx.file.language !== "typescript") return null;
+  const manifest = yield* ctx.read.get(ctx.view.generated, ".");
+  const missing = manifest.find(({ path, entry }) => !entry && ctx.missing.has(path));
+  if (missing) {
+    const detail =
+      "needs " +
+      missing.path +
+      ". Run the repository's generator and rerun tenet check --all --mechanical.";
+    return issue(edge, "generated_input", detail, {
+      origin: "declared_generated",
+      input: missing.path,
+    });
+  }
+  if (!edge.specifier.startsWith(".")) return null;
   const path = posix.join(posix.dirname(edge.path), edge.specifier);
   if (!repoPath(path) || path === ".") return null;
-  return (yield* ctx.read.get(role, path)).value.role === "generated" ? path : null;
+  if ((yield* ctx.read.get(role, path)).value.role !== "generated") return null;
+  const detail =
+    "missing generated input " + path + ". Check the generator and [roles] declaration.";
+  return issue({ path, line: 1, column: 1 }, "generated_input", detail);
 });

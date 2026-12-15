@@ -1,3 +1,4 @@
+import type { Selection } from "./batch.ts";
 import type { Effect } from "effect";
 import type { KernelError } from "./errors.ts";
 import type { Digest, Json } from "./fingerprint.ts";
@@ -23,7 +24,13 @@ export {
   queriesReusedTotal,
 } from "./observability.ts";
 
+export interface Chunks {
+  read(key: Digest): Effect.Effect<string | null>;
+  write(key: Digest, text: string): Effect.Effect<void>;
+}
+
 export interface PersistenceAdapter {
+  readonly chunks?: Chunks;
   load(id: Digest, requested?: Key): Effect.Effect<unknown, KernelError>;
   replace(id: Digest, memo: Memo): Effect.Effect<void, KernelError>;
   dependents(id: Digest): Effect.Effect<readonly Digest[], KernelError>;
@@ -44,6 +51,8 @@ export interface Query<I extends Json, O extends Json, E = never, R = never> {
   output(raw: unknown): Effect.Effect<O, KernelError>;
   evaluate(read: Reader, input: I): Effect.Effect<O, E, R>;
   reusable?(value: O): boolean;
+  /** Only queries whose reader edges cover every variable input can cross snapshots. */
+  incremental?: boolean;
 }
 
 export type Trace<O> = {
@@ -54,6 +63,8 @@ export type Trace<O> = {
 };
 
 export interface QueryRuntime {
+  beginBatch(key: Digest, previous: Digest, select: Selection): Effect.Effect<void>;
+  saveBatch(): Effect.Effect<void>;
   register<I extends Json, O extends Json, E = never, R = never>(
     q: Query<I, O, E, R>,
   ): Effect.Effect<void, KernelError, R>;
@@ -64,4 +75,4 @@ export interface QueryRuntime {
   ): Effect.Effect<Trace<O>, E | KernelError, R>;
   close(): Effect.Effect<void>;
 }
-export { dependencyId } from "./dependencies.ts";
+export { dependency, dependencyId, direct, expand as expandDependencies } from "./dependencies.ts";

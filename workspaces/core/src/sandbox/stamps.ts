@@ -15,7 +15,15 @@ export function stamp(path: string) {
   return info ? signature(info) : "absent";
 }
 
-const caches = new Set([".vite", ".cache", ".turbo", ".vitest", ".parcel-cache", ".eslintcache"]);
+const caches = new Set([
+  ".vite",
+  ".vite-temp",
+  ".cache",
+  ".turbo",
+  ".vitest",
+  ".parcel-cache",
+  ".eslintcache",
+]);
 
 export function volatile(name: string) {
   return caches.has(name) || name.endsWith(".tsbuildinfo");
@@ -47,13 +55,22 @@ function sameDirectory(path: string, previous: string, current: string, members?
   );
 }
 
-export function unchanged(stamps: Stamps, members?: Stamps) {
+export function destination(path: string) {
+  return fs.statSync(path, { throwIfNoEntry: false }) ? fs.realpathSync.native(path) : null;
+}
+
+type Destinations = Map<string, string | null>;
+
+export function unchanged(stamps: Stamps, members?: Stamps, destinations?: Destinations) {
   return Effect.try({
     try: () => {
       for (const [path, value] of stamps) {
         const modules = value === "absent" && basename(path) === "node_modules";
         const current = modules ? installationStamp(path) : stamp(path);
         if (current !== value && !sameDirectory(path, value, current, members)) return path;
+      }
+      if (destinations) {
+        for (const [path, target] of destinations) if (destination(path) !== target) return path;
       }
       return;
     },
@@ -92,8 +109,9 @@ export const validation = Effect.fnUntraced(function* (
   stamps: Stamps,
   members: Stamps,
   scope?: Scope.Scope,
+  destinations?: Destinations,
 ) {
-  const full = unchanged(stamps, members);
+  const full = unchanged(stamps, members, destinations);
   if (!scope || stamps.size <= 1024) {
     yield* full;
     return { validate: full, rescan: full };

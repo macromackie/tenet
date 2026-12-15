@@ -18,18 +18,23 @@ const remaining = Effect.fnUntraced(function* (
   pending: Set<string>,
   publish: (data: Progress) => Effect.Effect<void>,
 ) {
+  if (!pending.size) return;
+  const { objects } = sealed;
   for (const row of sealed.report.obligations) {
     if (!pending.delete(row.id)) continue;
     const { id, outcome } = row;
     if (row.outcome === "violated") {
-      const proof = yield* decodeEvidence(StoredProof, sealed.objects.get(row.evidence[0]));
+      const proof = yield* decodeEvidence(StoredProof, objects.get(row.evidence[0]));
       yield* publish({ id, outcome, failures: proof.trace.value.failures });
     } else yield* publish({ id, outcome, failures: [] });
   }
 });
 
-function targetLine(data: Partial<NativeExecution>, item: Inventory["items"][number] | undefined) {
-  if (!item || !data.tool) return "";
+function targetLine(
+  data: Progress & Partial<NativeExecution>,
+  item: Inventory["items"][number] | undefined,
+) {
+  if (!item || !data.tool || data.outcome === "holds") return "";
   const cache = data.reused ? "hit" : "miss";
   const exit = data.exit_code == null ? "no exit code" : "exit " + data.exit_code;
   return `Completed target ${data.tool} ${item.target} [${item.cell}] · cache ${cache} · ${exit}\n`;
@@ -44,6 +49,14 @@ function reporter(
   inventory: Inventory,
 ) {
   const items = new Map(inventory.items.map((item) => [item.id, item]));
+  const announced = new Set<string>();
+  const announce = (data: Progress) => {
+    const f = data.failures[0];
+    const clause = items.get(data.id)?.clause;
+    if (!f || !clause || announced.has(clause)) return Effect.void;
+    announced.add(clause);
+    return io.err(`${f.path} (${f.line}, ${f.column}) ${f.message}\n`);
+  };
   let first: number | undefined;
   let failure: CliIoError | undefined;
   const publish = Effect.fnUntraced(
@@ -53,10 +66,7 @@ function reporter(
       if (!immediate) return;
       if (data.outcome === "violated") {
         first ??= performance.now() - start;
-        if (format === "text") {
-          for (const f of data.failures)
-            yield* io.err(`${f.path} (${f.line}, ${f.column}) ${f.message}\n`);
-        }
+        if (format === "text") yield* announce(data);
       }
       if (format === "jsonl") yield* io.out(progress(run, data));
     },
@@ -114,6 +124,7 @@ export const liveProgress = Effect.fnUntraced(function* (
       yield* remaining(sealed, pending, output.publish);
       if (output.failure) return yield* output.failure;
       const { requested } = sealed.report.coverage;
+      if (human) yield* nativeTotals(io, sealed);
       if (human && (expected !== requested || (format === "text" && planned !== requested))) {
         const comparisons = sealed.manifest.comparisons?.length ?? 0;
         yield* io.err(
@@ -122,4 +133,12 @@ export const liveProgress = Effect.fnUntraced(function* (
       }
     }),
   };
+});
+
+const nativeTotals = Effect.fnUntraced(function* (io: typeof CliIO.Service, sealed: Sealed) {
+  if (sealed.report.schema === "tenet.check/2" && sealed.report.native?.planned) {
+    const { targets, reused, planned } = sealed.report.native;
+    const tools = [...new Set(targets.map((t) => t.tool))].join(", ");
+    yield* io.err(`Native targets · ${tools} · ${reused}/${planned} cache hits\n`);
+  }
 });

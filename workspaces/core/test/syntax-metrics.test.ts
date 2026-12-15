@@ -289,3 +289,12 @@ scenario(
     expect(support).toMatchObject({ issues: [{ id: report.causes[0]?.id }] });
   },
 );
+
+scenario("argv-selected bundles stay unresolved", function* () {
+  const source =
+    "export const dir = process.argv[2]; const target = join(dir,'tools/release.mjs'); import(pathToFileURL(target).href);";
+  const { get, graph } = yield* inspect({ "bundle.ts": source, "tools/release.mjs": "export {}" });
+  const result = yield* get(graph.imports, "bundle.ts");
+  expect(result.issues).toMatchObject([{ kind: "dynamic_import", origin: "argv_bundle" }]);
+  expect(result.value).toEqual([]);
+});

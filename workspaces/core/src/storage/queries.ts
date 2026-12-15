@@ -1,3 +1,4 @@
+import { chunks } from "./chunks.ts";
 import { compress, inflate } from "./blocks.ts";
 import type { Database } from "bun:sqlite";
 import { Effect, Exit, Request, RequestResolver, Schedule, Schema } from "effect";
@@ -118,7 +119,7 @@ const replace = Effect.fn("tenet.storage.cache.replace")(function* (
   const inline = JSON.stringify(key).length <= 4096;
   if (!inline && K.queryId(key) !== id) return;
   const json = yield* compress(yield* encode(MemoText, inline ? memo : contents));
-  if (json.length > 512 * 1024) return;
+  if (json.length > 16 * 1024 ** 2) return;
   const deps = memo.deps.map((dep) => K.queryId(dep.key));
   yield* Effect.request(new Replace({ id, json, deps }), resolver);
 }, Effect.mapError(persistence));
@@ -134,28 +135,12 @@ const dependents = Effect.fn("tenet.storage.cache.dependents")(function* (
 }, Effect.mapError(persistence));
 
 export function cache(db: Database): K.PersistenceAdapter {
-  // Keep space for execution results. Large graphs stay in the snapshot runtime.
   const reader = reads(db);
-  let remaining = 1024 * 1024;
-  const counted = new Set<K.Digest>();
-  function charge(id: K.Digest, memo: K.Memo | null) {
-    if (!memo || counted.has(id)) return;
-    counted.add(id);
-    remaining -= 1024 + memo.deps.length * 384;
-  }
-  const transient = (name?: string) =>
-    remaining <= 0 && (name?.startsWith("graph.") || name === "mechanical.embedded");
   const writer = writes(db);
   return {
-    load: (id, key) => {
-      if (!counted.has(id) && transient(key?.name)) return Effect.succeed(null);
-      return load(reader, id, key).pipe(Effect.tap((memo) => Effect.sync(() => charge(id, memo))));
-    },
-    replace: (id, memo) => {
-      if (!counted.has(id) && transient(memo.key.name)) return Effect.void;
-      charge(id, memo);
-      return replace(writer, id, memo);
-    },
+    chunks: chunks(db),
+    load: (id, key) => load(reader, id, key),
+    replace: (id, memo) => replace(writer, id, memo),
     dependents: (id) => dependents(db, id),
   };
 }

@@ -6,7 +6,7 @@ import { within } from "./inputs.ts";
 import type { GraphIssue, ImportEdge, Span, SymbolRef } from "./index.ts";
 
 export const sources = Effect.fnUntraced(function* (view: Snapshot, read: Reader, root = ".") {
-  const files = yield* read.get(view.glob, "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,rs}");
+  const files = yield* read.get(view.projectedGlob, "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,rs}");
   return files.filter((file) => within(root, file));
 });
 
@@ -32,6 +32,12 @@ export class Source {
   ) {
     for (const match of text.matchAll(/\r\n?|\n/gu))
       this.starts.push(match.index + match[0].length);
+  }
+
+  forOperations() {
+    const copy = new Source(this.path, this.text);
+    for (const range of this.ranges) copy.ranges.push(range);
+    return copy;
   }
 
   at(offset: number): Span {
@@ -127,8 +133,13 @@ export class Source {
     }
   }
 
-  issue(start: number, detail: string, kind: GraphIssue["kind"] = "resolution") {
-    const cause = issue(this.at(start), kind, detail);
+  issue(
+    start: number,
+    detail: string,
+    kind: GraphIssue["kind"] = "resolution",
+    origin?: GraphIssue["origin"],
+  ) {
+    const cause = issue(this.at(start), kind, detail, origin ? { origin } : {});
     this.linkedIssues.push(cause);
     return cause;
   }

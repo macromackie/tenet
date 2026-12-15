@@ -12,6 +12,9 @@ export const embedded = Effect.fnUntraced(function* (job: Job, subject: Subject)
     { ...item, policy: policy.digest },
     {
       kind: "derived",
+      incremental:
+        item.clause === "universal@1#file-ceiling" ||
+        item.clause === "universal@1#function-ceiling",
       evaluate: (read) =>
         job.analyzers.inspect(analysis(subject, read), item).pipe(Effect.mapError(checkError)),
       output: (raw) => observation(raw, item, view.snapshot.id),

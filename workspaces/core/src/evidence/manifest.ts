@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import * as C from "../contracts/index.ts";
 import * as K from "../kernel/index.ts";
 import { encode, Text } from "./decode.ts";
-import { capturePolicy } from "./policy-excerpt.ts";
+import { capturePolicy, decodeExcerpt, type PolicyClause } from "./policy-excerpt.ts";
 import { Exclusions } from "./exclusions.ts";
 import { Row } from "./report.ts";
 
@@ -82,5 +82,13 @@ export const buildManifest = Effect.fn("tenet.evidence.buildManifest")(function*
 ) {
   const excerpts = yield* capture(metadata.inventory, objects, policy);
   const data = { ...metadata, ...excerpts };
-  return yield* encode(Manifest, { ...data, digest: sealDigest(bytes, data, keys) });
+  const manifest = yield* encode(Manifest, { ...data, digest: sealDigest(bytes, data, keys) });
+  const policies = new Map<K.Digest, readonly PolicyClause[]>();
+  const { policy: head, basePolicy: base } = metadata.inventory;
+  for (const key of [manifest.policyExcerpt, manifest.basePolicyExcerpt]) {
+    if (!key) continue;
+    const excerpt = yield* decodeExcerpt(objects.get(key), head, key, base);
+    policies.set(excerpt.policy, excerpt.clauses);
+  }
+  return { manifest, policies };
 });

@@ -1,5 +1,12 @@
-import { Deferred, Effect, Layer, Scope, Exit } from "effect";
-import { health, compile, openProject, type Inventory, type Project } from "../contracts/index.ts";
+import { Deferred, Effect, Layer, Scope, Exit, Schema } from "effect";
+import {
+  health,
+  ClauseFilter,
+  preparePlan,
+  openProject,
+  type Inventory,
+  type Project,
+} from "../contracts/index.ts";
 import {
   prepareInventory,
   type End,
@@ -8,10 +15,10 @@ import {
 } from "../evidence/index.ts";
 import * as mechanical from "../mechanical/index.ts";
 import * as review from "../review/index.ts";
-import { analyzers, standards } from "../packs/index.ts";
+import { analyzers, standards, implementation } from "../packs/index.ts";
 import { storageLayer, StorageService } from "../storage/index.ts";
 import type { Action, Services } from "./definitions.ts";
-import { CliIO } from "./io.ts";
+import { CliIO, usage } from "./io.ts";
 import { commandSpan, observeRun } from "./observability.ts";
 import { liveProgress } from "./progress.ts";
 import { report } from "./report.ts";
@@ -143,6 +150,17 @@ function inputs({ base, virtual, overlayFile, clauses }: Check) {
   };
 }
 
+function planning(project: Project, action: Check, store: typeof StorageService.Service) {
+  return preparePlan(
+    project,
+    action.scope,
+    action.mode,
+    action.clauses,
+    store.cache.chunks,
+    implementation,
+  );
+}
+
 const verify = Effect.fnUntraced(function* (
   action: Check,
   project: Project,
@@ -153,8 +171,8 @@ const verify = Effect.fnUntraced(function* (
   sandbox: typeof mechanical.SandboxLive,
 ) {
   const store = yield* StorageService;
-  const selected = yield* compile(project, action.scope, action.mode, action.clauses);
-  const prepared = yield* prepareInventory(selected);
+  const plan = yield* planning(project, action, store);
+  const prepared = yield* prepareInventory(plan.inventory);
   const { inventory } = prepared;
   const { head } = project;
   const paths = (yield* head.runtime.run(head.snapshot.glob, "**/*")).value;
@@ -180,6 +198,7 @@ const verify = Effect.fnUntraced(function* (
     return sealed;
   });
   const publish = Effect.fnUntraced(function* (sealed: Sealed) {
+    if (sealed.manifest.end === "finished") yield* plan.save;
     yield* store.publish(sealed, cache);
     return yield* report(sealed, action.format, action.includeExcluded);
   });
@@ -199,14 +218,29 @@ function settle<A, E, R, S, X>(
         Effect.onInterrupt(() => finish("cancelled").pipe(Effect.catch(Effect.logError))),
       );
       // All native readers have finished. Await cleanup and publication together.
-      const [exit] = yield* Effect.all([finish(end), Scope.close(scope, Exit.void)], {
-        concurrency: 2,
-      });
+      const [exit] = yield* Effect.all(
+        [finish(end), Scope.close(scope, Exit.void).pipe(Effect.withSpan("tenet.cli.cleanup"))],
+        {
+          concurrency: 2,
+        },
+      );
       return exit;
     }),
   );
 }
 export const check = Effect.fnUntraced(function* (action: Check, services: Services) {
+  const valid = (ids: readonly string[]): boolean => Schema.is(ClauseFilter)(ids);
+  if (action.clauses && !valid(action.clauses)) {
+    const seen = new Set<string>();
+    const bad = action.clauses.filter((id) => {
+      if (!Schema.is(ClauseFilter)([id]) || seen.has(id)) return true;
+      seen.add(id);
+      return false;
+    });
+    return yield* usage(
+      "Invalid or repeated --clause " + bad.join(", ") + ". Try universal@1#file-ceiling.",
+    );
+  }
   const sandbox = services.sandbox ?? mechanical.SandboxLive;
   if (action.mode === "reshape")
     return yield* reshape(action.format, DEFAULT_LIMITS).pipe(

@@ -8,7 +8,7 @@ import { declared } from "./declared.ts";
 import { checkError, decode, invalid } from "./errors.ts";
 import type { Job } from "./index.ts";
 import { prepare } from "./manifest.ts";
-import { query, type Member, type Target } from "./targets.ts";
+import { commandKey, query, type Member, type Target } from "./targets.ts";
 import { withDetails } from "./summary.ts";
 import { check } from "./tracing.ts";
 import { gap, launchFailure } from "./issues.ts";
@@ -69,15 +69,11 @@ function proofTrace(
     plan: plan.root,
     command: command.root,
   };
-  const key = { name: "mechanical.observation", version: 2, input };
-  const deps = new Map<K.Digest, K.Dependency>();
-  for (const dep of [plan.root, ...plan.deps, command.root, ...command.deps]) {
-    deps.set(K.dependencyId(dep), dep);
-  }
+  const key = { name: "mechanical.observation", version: 3, input };
   return {
     value,
     root: { key, hash: K.fingerprint(value) },
-    deps: [...deps.values(), ...inputs.filter((dep) => !deps.has(K.dependencyId(dep)))],
+    deps: [plan.root, command.root, ...inputs],
     reused: command.reused,
   };
 }
@@ -114,7 +110,7 @@ const command = Effect.fn("tenet.mechanical.command")(function* (job: Job, targe
   const input = {
     tool,
     identity: yield* decode(Identity, prepared.identity),
-    invocation,
+    invocation: commandKey(invocation),
     group: K.fingerprint({ items, digest }),
     limits: job.limits,
   };

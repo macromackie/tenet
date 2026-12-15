@@ -53,12 +53,25 @@ export function macros(
   for (const match of code.matchAll(/\b(\w+)\s*!\s*(?:\w+\s*)?[({[]/gu)) {
     const name = match[1];
     if (!name || ordinary.has(name) || name === "macro_rules") continue;
-    const detail =
-      name === "include"
-        ? "Rust include! requires captured source expansion"
-        : "Unexpanded Rust macro " + name + "!";
-    const issue = source.issue(match.index, detail, "macro_expansion");
-    if (name !== "include") continue;
+    if (name !== "include") {
+      source.issue(match.index, "Unexpanded Rust macro " + name + "!", "macro_expansion");
+      continue;
+    }
+    const expansion =
+      /^include\s*!\s*\(\s*concat\s*!\s*\(\s*env\s*!\s*\(\s*"OUT_DIR"\s*\)\s*,\s*"([^"\r\n]*)"/u.exec(
+        source.text.slice(match.index),
+      );
+    const detail = expansion
+      ? "Rust include! needs the build.rs output $OUT_DIR" +
+        expansion[1] +
+        ". The snapshot lacks its expansion and transitive inputs."
+      : "Rust include! requires captured source expansion";
+    const issue = source.issue(
+      match.index,
+      detail,
+      "macro_expansion",
+      expansion ? "cargo_out_dir" : undefined,
+    );
     const module = moduleAt(match.index);
     if (module) includes.push({ module, issue });
   }

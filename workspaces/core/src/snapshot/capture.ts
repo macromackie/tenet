@@ -1,5 +1,6 @@
 import { Effect, Metric } from "effect";
 import { SnapshotNotFoundError, type SnapshotError } from "./errors.ts";
+import { freezeGenerated } from "./generated.ts";
 import { Git } from "./git.ts";
 import type { Revision, Snapshot } from "./model.ts";
 import { content, snapshot, type File } from "./inputs.ts";
@@ -11,8 +12,8 @@ const filesCaptured = Metric.counter("tenet.snapshot.files.total");
 const current = Effect.fn("tenet.snapshot.workingTree")(function* (repo: string, git?: Git) {
   const mode = git ? "git" : "unversioned";
   yield* Effect.annotateCurrentSpan({ repo, mode });
-  const tree = yield* workingTree(repo, git);
-  const view = yield* snapshot(repo, tree);
+  const { tree, tracked } = yield* workingTree(repo, git);
+  const view = yield* snapshot(repo, tree, { tracked });
   yield* Metric.update(filesCaptured, tree.size);
   yield* Effect.logDebug("Captured working tree", { repo, mode, files: tree.size, id: view.id });
   return view;
@@ -53,7 +54,11 @@ export const changedSince = Effect.fn("tenet.snapshot.changedSince")(function* (
   yield* Effect.annotateCurrentSpan({ repo: root, mode: "compare" });
   const original = yield* content(snapshotAtCapture);
   const head = yield* captureHead(root);
-  return head.id !== original.host;
+  if (original.ordinaryId && original.ordinaryId !== head.id) return true;
+  const current = original.declarations
+    ? yield* freezeGenerated(head, original.declarations)
+    : head;
+  return current.id !== original.host;
 });
 
 export const captureSeed = Effect.fn("tenet.snapshot.captureSeed")(function* (

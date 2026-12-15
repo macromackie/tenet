@@ -7,6 +7,7 @@ import { isolated, privateBin } from "./env.ts";
 import { io, SandboxMaterializeError, type SandboxError } from "./errors.ts";
 import { hash, invocation } from "./identity.ts";
 import { install } from "./installation.ts";
+import { manifestIndex } from "./manifest.ts";
 import { monitor } from "./limits.ts";
 import { temporary } from "./links.ts";
 import { dependencies, populate, validateScope } from "./materialize.ts";
@@ -30,6 +31,7 @@ export {
   ChangedIdentityError,
   LaunchFailedError,
 } from "./errors.ts";
+export { validateManifest } from "./manifest.ts";
 export { Command, Identity, Limits, Result, ToolIssue } from "./model.ts";
 
 export type Prepared = {
@@ -51,6 +53,7 @@ const stage = Effect.fn("tenet.sandbox.materialize")(function* (
   cmd: Command,
   chain: Toolchain,
 ) {
+  yield* Effect.annotateCurrentSpan("stage", true);
   const tree = join(yield* temporary(), "repo");
   yield* io(() => mkdir(tree));
   yield* populate(view, cmd, tree);
@@ -103,7 +106,8 @@ const acquire = Effect.fn("tenet.sandbox.prepare")(function* (
 ): Effect.fn.Return<Prepared, SandboxError> {
   const cmd = yield* dependencies(view, yield* validateScope(view, raw));
   const chain = yield* toolchain(view, cmd, cache, scope);
-  const identity = yield* invocation(chain.identity, cmd);
+  const { digest } = yield* manifestIndex(view, cmd.files);
+  const identity = yield* invocation(chain.identity, cmd, digest);
   // A caller can edit a package and immediately repeat a request before
   // the filesystem delivers the corresponding watch event.
   yield* chain.validate(cache.prepared.has(identity));
@@ -114,7 +118,10 @@ const acquire = Effect.fn("tenet.sandbox.prepare")(function* (
     ran = true;
     yield* checkInputs;
     const build = stage(view, cmd, chain);
-    const key = hash([cmd.files, chain.images.map(({ image }) => image.mount)]);
+    const key = hash([
+      digest,
+      chain.images.map(({ image, fingerprint }) => [image.mount, fingerprint]),
+    ]);
     const tree = scope ? yield* cache.trees(key, Scope.provide(build, scope)) : yield* build;
     const check = Effect.gen(function* () {
       const { dirs, tool } = yield* workspace(cmd, chain, tree);

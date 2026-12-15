@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import { lstat, open, readdir, readlink, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
@@ -21,7 +21,7 @@ function missing(error: unknown): boolean {
   );
 }
 
-function io<A>(path: string, operation: () => Promise<A>) {
+export function io<A>(path: string, operation: () => Promise<A>) {
   return Effect.tryPromise({
     try: operation,
     catch: (cause) =>
@@ -90,7 +90,34 @@ const read = Effect.fn("tenet.snapshot.read")(function* (root: string, path: str
     return file(yield* io(path, () => readlink(name, "buffer")), "symlink");
   if (!info.isFile())
     return yield* new SnapshotInvalidError({ message: `Unsupported file: ${path}` });
-  return yield* Effect.scoped(
+  return yield* regularFile(path, name, info);
+});
+
+function same(a: Stats, b: Stats) {
+  return (
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.mode === b.mode &&
+    a.size === b.size &&
+    a.ctimeMs === b.ctimeMs &&
+    a.mtimeMs === b.mtimeMs
+  );
+}
+
+function exceedsLimit(stat: Stats, limit: number) {
+  return stat.size > limit || stat.nlink !== 1;
+}
+
+const validateGenerated = Effect.fnUntraced(function* (path: string, name: string, stat: Stats) {
+  if (
+    !same(stat, yield* io(path, () => lstat(name))) ||
+    name !== (yield* io(path, () => realpath(name)))
+  )
+    return yield* new SnapshotInvalidError({ message: "Changed generated input: " + path });
+});
+
+export function regularFile(path: string, name: string, info: Stats, limit?: number) {
+  return Effect.scoped(
     Effect.gen(function* () {
       const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
       const handle = yield* Effect.acquireRelease(
@@ -99,26 +126,43 @@ const read = Effect.fn("tenet.snapshot.read")(function* (root: string, path: str
           io(path, () => handle.close()).pipe(Effect.catch((error) => Effect.logError(error))),
       );
       const stat = yield* io(path, () => handle.stat());
-      if (!stat.isFile())
-        return yield* new SnapshotInvalidError({ message: `Invalid file: ${path}` });
-      const data = yield* io(path, () => handle.readFile());
+      if (!stat.isFile() || !same(info, stat))
+        return yield* new SnapshotInvalidError({ message: "Invalid or changed file: " + path });
+      if (limit && exceedsLimit(stat, limit))
+        return yield* new SnapshotInvalidError({
+          message: "Oversized or linked generated input: " + path,
+        });
+      const data = limit
+        ? yield* io(path, async () => {
+            const buffer = Buffer.alloc(stat.size + 1);
+            const { bytesRead } = await handle.read(buffer);
+            return buffer.subarray(0, bytesRead);
+          })
+        : yield* io(path, () => handle.readFile());
+      if (data.length !== stat.size || !same(stat, yield* io(path, () => handle.stat())))
+        return yield* new SnapshotInvalidError({ message: "Changed during capture: " + path });
+      if (limit) yield* validateGenerated(path, name, stat);
       return file(data, stat.mode & 0o111 ? "executable" : "file");
     }),
   );
-});
+}
 
 export function workingTree(root: string, git?: Git) {
   return Effect.gen(function* () {
-    const paths = yield* git ? git.paths() : unversioned(root);
-    const tree = new Map<string, File>();
+    const listing = git ? yield* git.paths() : { paths: yield* unversioned(root), tracked: null };
     const seen = new Set<string>();
-    for (const raw of paths) {
-      const path = yield* uniquePath(raw, seen);
-      const item = yield* read(root, path).pipe(
-        Effect.catchTag("SnapshotNotFoundError", () => Effect.succeed(undefined)),
-      );
-      if (item) tree.set(path, item);
-    }
-    return tree;
+    const paths = yield* Effect.forEach(listing.paths, (raw) => uniquePath(raw, seen));
+    const rows = yield* Effect.forEach(
+      paths.sort(),
+      (path) =>
+        read(root, path).pipe(
+          Effect.catchTag("SnapshotNotFoundError", () => Effect.succeed(undefined)),
+          Effect.map((item) => ({ path, item })),
+        ),
+      { concurrency: 12 },
+    );
+    const tree = new Map<string, File>();
+    for (const { path, item } of rows) if (item) tree.set(path, item);
+    return { tree, tracked: listing.tracked };
   });
 }

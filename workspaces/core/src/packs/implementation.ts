@@ -4,7 +4,9 @@ import { resolve } from "node:path";
 // Bun evaluates this macro at build time. The standalone binary needs no source tree.
 export function implementationDigest() {
   const root = resolve(import.meta.dir, "../../../..");
-  const sources = new Bun.Glob("workspaces/core/src/{contracts,graph,packs}/**/*.ts");
+  const sources = new Bun.Glob(
+    "workspaces/core/src/{contracts,graph,packs,snapshot,mechanical,sandbox,kernel,evidence}/**/*.ts",
+  );
   const paths = [...sources.scanSync({ cwd: root }), "bun.lock", "mise.toml"].sort();
   const hash = new Bun.CryptoHasher("sha256");
   const encoder = new TextEncoder();

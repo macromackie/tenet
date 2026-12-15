@@ -44,8 +44,9 @@ export function register<T extends K.Json>(
   const run = Effect.fnUntraced(evaluate);
   const query: Lookup<T> = {
     name: "graph." + name,
-    version: 9,
+    version: 10,
     kind: "derived",
+    incremental: true,
     input,
     output: output(schema),
     evaluate: Effect.fn(`tenet.graph.${name}`)(function* (read: K.Reader, key: string) {

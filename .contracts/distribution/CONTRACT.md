@@ -42,3 +42,9 @@ Keep TOML version 1 and the embedded `@1` pack identities for Tenet 1.2.0. Regen
 Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
 
 Check an unchanged version 1 project with the 1.3.0 binary. Resolve its existing `@1` pack IDs to the new implementation digests. A no-change sync preview must retain the debt count and any active authority digest without listing every oversized subject.
+
+## Preserve 1.3 project settings and history on upgrade to 1.3.1. {#upgrade-1-3-1}
+
+Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
+
+Run the 1.3.1 binary on an unchanged version 1 project. Keep its `@1` selections. Require an unchanged sync preview and replay a retained 1.3.0 run with its original verdict and report bytes.

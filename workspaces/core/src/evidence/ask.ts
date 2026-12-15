@@ -87,7 +87,7 @@ export const resolveAskTarget = Effect.fn("tenet.evidence.resolveAskTarget")(fun
   const { inventory, links, end } = manifest;
   const { run } = report;
   const findings = yield* selectFindings(target, run, report.findings);
-  const finding = findings[0] ?? null;
+  const finding = findings[0] ? structuredClone(findings[0]) : null;
   const anchor = finding && links[finding.id];
   const obligations = report.obligations.filter((row) =>
     target.kind === "finding" ? row.id === anchor : matches(target, row.clause),
@@ -145,21 +145,23 @@ function summary(context: ResolvedAskContext) {
 }
 
 const explanation = Effect.fnUntraced(function* (context: ResolvedAskContext) {
-  const lines = summary(context);
+  const lines: string[] = [];
   const { finding, row, policy } = context;
   if (finding) {
     const proof = context.proofs.find((p) => p.obligation.id === row?.id);
     if (!proof) return yield* invalid("Missing finding proof");
     const [policySide, codeSide] = proof.obligation.cell.split("/");
     lines.push(
-      `${finding.ask} — ${finding.path}:${finding.line}:${finding.column} violates ${finding.clause}.`,
-      `Tenet checked the ${codeSide} code against the ${policySide} policy.`,
+      `${finding.path}:${finding.line}:${finding.column} violates ${finding.clause}. ${finding.ask}`,
       "Observed — " + finding.observed,
+      "Advisory guidance — " + finding.guidance,
+      `Tenet checked the ${codeSide} code against the ${policySide} policy.`,
       "Expected — " + finding.expected,
       "Consequence — " + finding.consequence,
       "Recorded evidence — " + finding.evidence.join(", "),
     );
   } else lines.push("No finding was recorded for this target. A JSON answer requires a finding.");
+  lines.push(...summary(context));
   for (const clause of policy) {
     lines.push(
       `Authoritative requirement ${clause.id} (${clause.side} policy, ${clause.path})\n${clause.text}`,
@@ -169,7 +171,6 @@ const explanation = Effect.fnUntraced(function* (context: ResolvedAskContext) {
     lines.push("Authoritative policy text is unavailable in this seal for this target.");
   else if (finding?.clause === authority && !policy.some((c) => c.side === "base"))
     lines.push("The base requirement text is unavailable in this seal.");
-  if (finding) lines.push("Advisory guidance — " + finding.guidance);
   lines.push(
     "Hypothetical alternatives and later edits remain unverified. Run tenet check after editing.",
   );

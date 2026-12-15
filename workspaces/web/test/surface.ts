@@ -62,6 +62,7 @@ export function* globalInterface() {
   );
   yield* commandHelp();
   const usage = help()
+    .replace(/\n {8}/gu, " ")
     .split("\n")
     .filter((line) => line.startsWith("  tenet "));
   const names = usage.map((line) => line.trim().split(" ")[1]);

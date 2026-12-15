@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
 import { resolveTsConfig, type ResolvedTsConfig, type PackageNode } from "../../graph/index.ts";
-import type { Analysis } from "../../contracts/index.ts";
+import { compilerProjection, type Analysis } from "../../contracts/index.ts";
 import { contents } from "../inspection.ts";
 import type { Adapter } from "../diagnostics.ts";
 
@@ -83,7 +83,7 @@ const dependencies = Effect.fnUntraced(function* (
   { read, snapshot, graph }: Analysis,
   path: string,
 ) {
-  const entry = yield* read.get(snapshot.file, path);
+  const entry = yield* read.get(compilerProjection(snapshot).file, path);
   if (entry?.mode === "symlink") return;
   const text = yield* contents(snapshot, entry);
   if (text === null || /<reference\s|\breferences\b/u.test(text)) return;

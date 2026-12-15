@@ -144,8 +144,10 @@ function ratchetNotes(plan: SyncPlan) {
   const active = plan.active_ratchet;
   if (active) {
     lines.push("Active ceiling ratchet " + active.authority + " at seed " + active.seed);
-    lines.push(active.covered + " oversized subjects in scope out of " + active.count + " total.");
-    if (active.gaps.length) lines.push(active.gaps.length + " unmeasured files.");
+    lines.push(
+      count(active.covered, "oversized subject") + " in scope out of " + active.count + " total.",
+    );
+    if (active.gaps.length) lines.push(count(active.gaps.length, "unmeasured file") + ".");
   }
   const proposal = plan.adoption;
   if (proposal?.from) lines.push(proposal.authority + " requires from " + proposal.from);
@@ -154,17 +156,36 @@ function ratchetNotes(plan: SyncPlan) {
   return lines;
 }
 
+function count(n: number, noun: string, plural = noun + "s") {
+  return n + " " + (n === 1 ? noun : plural);
+}
+
 export function syncNotes(plan: SyncPlan) {
   const lines = ratchetNotes(plan);
   if (plan.asset_locks?.length)
-    lines.push(plan.asset_locks.length + " asset provenance lock files.");
+    lines.push(count(plan.asset_locks.length, "asset provenance lock file") + ".");
+  const unmatched = plan.health.unmatched_includes;
+  if (unmatched.length)
+    lines.push(count(unmatched.length, "unmatched include pattern") + " · advisory");
+  if (plan.adoption?.candidates.length)
+    lines.push(count(plan.adoption.candidates.length, "authority candidate") + ".");
+  return [...lines, ...languageNotes(plan)];
+}
+
+function languageNotes(plan: SyncPlan) {
+  const lines: string[] = [];
   const counts = plan.language_counts ?? languageCounts(plan.health.languages);
-  if (counts.unsupported_roots)
-    lines.push(counts.unsupported_roots + " unsupported language roots.");
-  if (counts.standalone_files)
+  if (counts.unsupported_roots) {
+    const names = (plan.unsupported ?? []).join(", ");
     lines.push(
-      counts.standalone_files + " standalone files in " + counts.standalone_roots + " directories.",
+      "Unsupported language: " + names + " · " + count(counts.unsupported_roots, "root") + ".",
     );
+  }
+  if (counts.standalone_files) {
+    const files = count(counts.standalone_files, "standalone file");
+    const roots = count(counts.standalone_roots, "directory", "directories");
+    lines.push(files + " in " + roots + ".");
+  }
   return lines;
 }
 
@@ -269,12 +290,8 @@ export const applySync = Effect.fn("tenet.packs.applySync")(function* (
   if (plan.before === plan.after || plan.blocking_conflicts.length || plan.conflicts.length)
     return yield* encodeResult("unchanged").pipe(Effect.mapError(validationError));
   const config = yield* C.parseConfig(plan.after);
-  if (
-    !isDeepStrictEqual(
-      config.pack.use,
-      plan.selected.map((s) => s.id),
-    )
-  )
+  const selected = plan.selected.map((s) => s.id);
+  if (!isDeepStrictEqual(config.pack.use, selected))
     return yield* new PackSyncError({ message: "Sync plan does not match selected packs" });
   yield* replaceConfig(path, plan);
   input.written = true;

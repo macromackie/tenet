@@ -2,7 +2,7 @@ import { implementationDigest } from "./implementation.ts" with { type: "macro" 
 import { packDigest } from "./digest.ts";
 import type * as C from "../contracts/index.ts";
 
-const implementation = implementationDigest();
+export const implementation = implementationDigest();
 
 type Specification = [string, C.Rule["domain"], string];
 

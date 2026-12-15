@@ -46,5 +46,5 @@ export function sql<A>(operation: () => A) {
   return Effect.try({
     try: operation,
     catch: (cause) => new StorageSqliteError({ message: String(cause), cause }),
-  });
+  }).pipe(Effect.withSpan("tenet.storage.sql"));
 }

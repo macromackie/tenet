@@ -1,7 +1,7 @@
 import { Context, type Effect, Option, Schema } from "effect";
 import * as K from "../kernel/index.ts";
 import type { SnapshotError } from "./errors.ts";
-import { FilePath, normalize } from "./paths.ts";
+import { FilePath, GeneratedPath, normalize } from "./paths.ts";
 
 function exact<const F extends Record<string, Schema.Codec<unknown>>>(fields: F) {
   const shape = Schema.Struct(fields);
@@ -35,7 +35,34 @@ export const Change = Schema.Union([
 ]);
 export type Change = typeof Change.Type;
 
+export const GeneratedInputs = Schema.Array(
+  Schema.Struct({
+    path: GeneratedPath,
+    entry: Schema.NullOr(
+      Entry.check(
+        Schema.makeFilter((entry) => entry.mode !== "symlink" || "Unexpected generated symlink"),
+      ),
+    ),
+  }),
+).check(
+  Schema.makeFilter(
+    (items) =>
+      items.every(({ path }, i) => !i || (items[i - 1]?.path ?? "") < path) ||
+      "Unordered generated inputs",
+  ),
+);
+export type GeneratedInputs = typeof GeneratedInputs.Type;
+
+export const SnapshotIdentity = Schema.Struct({
+  id: K.Digest,
+  host: K.Digest,
+  virtual: Schema.Boolean,
+});
 export interface Snapshot {
+  readonly identity: K.Query<string, typeof SnapshotIdentity.Type, SnapshotError>;
+  readonly generated: K.Query<string, GeneratedInputs, SnapshotError>;
+  readonly projectedFile: K.Query<string, Entry | null, SnapshotError>;
+  readonly projectedGlob: K.Query<string, readonly string[], SnapshotError>;
   readonly id: K.Digest;
   readonly file: K.Query<string, Entry | null, SnapshotError>;
   readonly exists: K.Query<string, boolean, SnapshotError>;

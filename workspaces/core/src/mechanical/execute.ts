@@ -29,10 +29,10 @@ function combine(item: C.Obligation, structural: E.ObligationAssessment, checks:
       reused = false;
       continue;
     }
-    const { root, value, deps: inputs, reused: cached } = result.proof.trace;
+    const { root, value, reused: cached } = result.proof.trace;
     reused &&= cached;
     evidence.push({ name, id: result.id, root, support: value.support });
-    for (const dep of [root, ...inputs]) deps.set(K.queryId(dep.key), dep);
+    deps.set(K.dependencyId(root), K.dependency(root, result.proof.trace.deps));
     if (value.gap) gaps.push(name + " — " + value.gap);
     for (const failure of value.failures) {
       if (result === structural) failures.push(failure);
@@ -107,29 +107,58 @@ const plan = Effect.fnUntraced(function* (job: Job, item: C.Obligation) {
   return yield* commandTarget(job, subject);
 });
 
-// Release large package installations as soon as their last consumer finishes.
-// Rust tools share their own source tree and can keep compiling during cleanup.
+type Publish = ReturnType<typeof publisher>;
+
+// Once a tool's selected plans are known, no other tool can join its groups.
 const commands = Effect.fnUntraced(function* (
   job: Inspection,
-  targets: Target[],
-  publish: ReturnType<typeof publisher>,
+  items: C.Obligation[],
+  publish: Publish,
 ) {
-  const groups = [...groupTargets(job, targets)];
-  const service = yield* SandboxService;
-  const rust = ({ tool }: Target) => tool === "cargo" || tool === "clippy" || tool === "rustfmt";
-  const compilers = groups.filter(rust);
-  const rest = groups.filter((t) => !rust(t));
-  const runGroup = (batch: Target[]) =>
-    Effect.forEach(
-      batch,
-      (target) => executeTarget(job, target, publish).pipe(job.focusedWorkers.withPermits(1)),
-      { concurrency: job.concurrency, discard: true },
+  const resolve = Effect.fnUntraced(function* (item: C.Obligation) {
+    const result = yield* plan(job, item).pipe(
+      Effect.catch((error) => Effect.succeed(unverified(item.id, error.message))),
     );
-  if (!service.session || !compilers.length || !rest.length) return yield* runGroup(groups);
-  const scoped = Effect.flatMap(service.session, (local) =>
-    Effect.provideService(runGroup(rest), SandboxService, local),
+    if ("members" in result) return result;
+    return yield* publish(yield* check(item, Effect.succeed(result)));
+  });
+  const plans = yield* Effect.forEach(items, resolve, { concurrency: job.concurrency });
+  const targets: Target[] = plans.filter((target) => target !== undefined);
+  yield* Effect.forEach(
+    groupTargets(job, targets),
+    (target) => job.focusedWorkers.withPermit(executeTarget(job, target, publish)),
+    { concurrency: job.concurrency, discard: true },
   );
-  yield* Effect.all([runGroup(compilers), Effect.scoped(scoped)], { concurrency: 2 });
+});
+
+const selected = Effect.fnUntraced(function* (
+  job: Inspection,
+  items: C.Obligation[],
+  publish: Publish,
+) {
+  if (!items.length) return;
+  const tools = Map.groupBy(items, ({ binding }) =>
+    binding.kind === "native" ? binding.tool : "declared",
+  );
+  const rust = [];
+  for (const tool of ["cargo", "clippy", "rustfmt"] as const) {
+    const batch = tools.get(tool);
+    if (batch) rust.push(commands(job, batch, publish));
+    tools.delete(tool);
+  }
+  const others = Effect.forEach(tools.values(), (batch) => commands(job, batch, publish), {
+    concurrency: job.concurrency,
+    discard: true,
+  });
+  const { session } = yield* SandboxService;
+  // Reclaim the Node installation while Cargo is still compiling.
+  const rest =
+    session && rust.length && tools.size
+      ? Effect.scoped(
+          Effect.flatMap(session, (local) => Effect.provideService(others, SandboxService, local)),
+        )
+      : others;
+  yield* Effect.all([...rust, rest], { concurrency: job.concurrency, discard: true });
 });
 
 const concurrencyLimit = Schema.Int.check(Schema.isGreaterThan(0));
@@ -145,20 +174,14 @@ const run = Effect.fn("tenet.mechanical.execute")(function* (request: Job) {
   const summaries = new Map<K.Digest, NativeExecution>();
   const publish = publisher(job, completed, summaries);
   const ordinary = items.filter((item) => !isExample(item));
-  const resolve = Effect.fnUntraced(function* (item: C.Obligation) {
-    if (item.binding.kind === "embedded") {
-      yield* publish(yield* check(item, inspect(job, item, completed)));
-      return;
-    }
-    const result = yield* plan(job, item).pipe(
-      Effect.catch((error) => Effect.succeed(unverified(item.id, error.message))),
-    );
-    if ("members" in result) return result;
-    return yield* publish(yield* check(item, Effect.succeed(result)));
-  });
-  const plans = yield* Effect.forEach(ordinary, resolve, { concurrency });
-  const targets: Target[] = plans.filter((target) => target !== undefined);
-  yield* commands(job, targets, publish);
+  const checks = ordinary.filter((item) => item.binding.kind === "embedded");
+  const targets = ordinary.filter((item) => item.binding.kind !== "embedded");
+  const evaluate = Effect.forEach(
+    checks,
+    (item) => Effect.flatMap(check(item, inspect(job, item, completed)), publish),
+    { concurrency, discard: true },
+  );
+  yield* Effect.all([evaluate, selected(job, targets, publish)], { concurrency });
   // Examples share supplementary checks and need the completed command assessments.
   for (const item of items.filter(isExample)) {
     yield* publish(yield* check(item, inspect(job, item, completed)));

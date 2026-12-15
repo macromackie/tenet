@@ -1,5 +1,6 @@
 import { Schema } from "effect";
-import type { SymbolRef } from "../graph/index.ts";
+import type { Entry } from "../snapshot/index.ts";
+import { extractorVersion, type SymbolRef, type RoleAssignment } from "../graph/index.ts";
 import { fingerprint } from "../kernel/index.ts";
 import { Text } from "./validate.ts";
 
@@ -94,6 +95,16 @@ function identity(symbol: SymbolRef, owners: (string | null)[][], lines: readonl
       ? fingerprint([owner, body[0]?.replace(symbol.name, "") ?? "", ...body.slice(1)])
       : null;
   return { key, signature };
+}
+
+export function sizeKey(
+  root: string,
+  path: string,
+  entry: Entry,
+  reason: string,
+  role: RoleAssignment | null,
+) {
+  return JSON.stringify([1, extractorVersion, root, path, entry.mode, entry.hash, reason, role]);
 }
 
 export function sizeSubjects(

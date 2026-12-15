@@ -1,13 +1,5 @@
 import { Database } from "bun:sqlite";
-import {
-  readdirSync,
-  statSync,
-  mkdtempSync,
-  rmSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli/index.ts";
@@ -16,7 +8,7 @@ import { Effect, Schema } from "effect";
 import { expect, test } from "bun:test";
 import type { Inventory, Obligation } from "../src/contracts/index.ts";
 import * as E from "../src/evidence/index.ts";
-import { fingerprint } from "../src/kernel/index.ts";
+import { dependency, fingerprint } from "../src/kernel/index.ts";
 
 const requirement = fingerprint("No implicit transitions");
 function claim(index: number): Obligation {
@@ -134,6 +126,35 @@ test("tool failures and graph gaps retain one cause per shared issue", async () 
   });
 });
 
+test("ordered child groups survive sealing, sharing and verified replay", () => {
+  const items = [1, 2].map((i): Obligation => ({
+    ...claim(i),
+    binding: { kind: "embedded", rule: "imports" },
+  }));
+  const edge = (name: string) => ({
+    key: { name, version: 1, input: "." },
+    hash: fingerprint(name),
+  });
+  const leaves = [edge("source"), edge("imports")];
+  const results = items.map((obligation, i): E.ObligationAssessment => {
+    const { id } = obligation;
+    const value = { id, support: "inspected", failures: [], gap: null };
+    const root = { ...edge("inspect" + i), hash: fingerprint(value) };
+    const deps = [dependency(edge("graph"), structuredClone(leaves))];
+    const trace = { root, value, deps, reused: false };
+    return { id, outcome: "holds", proof: { obligation, verifier: "embedded:imports", trace } };
+  });
+  const run = Effect.runSync(E.seal("R", inventory(items), results, { total_ms: 1 }, "finished"));
+  const objects = new Map(run.objects);
+  expect(objects.get(fingerprint(leaves))).toEqual(leaves);
+  expect([...objects.values()].filter(Array.isArray)).toHaveLength(2);
+  const restore = () =>
+    E.restore(run.bytes, run.manifest, (key) => Effect.succeed(objects.get(key)));
+  expect(Effect.runSync(restore()).bytes).toBe(run.bytes);
+  objects.set(fingerprint(leaves), leaves.toReversed());
+  expect(Effect.runSync(Effect.isFailure(restore()))).toBeTrue();
+});
+
 function legacyReport(sealed: E.Sealed): E.CheckReport {
   const { run, scope, snapshot, mode, coverage, complete, findings, cost_usd, obligations } =
     E.expand(sealed);
@@ -153,7 +174,7 @@ function legacyReport(sealed: E.Sealed): E.CheckReport {
 }
 
 test("v1 loose history remains readable and cannot be republished as a new seal", async () => {
-  const root = mkdtempSync(join(tmpdir(), "tenet-legacy-"));
+  const root = fs.mkdtempSync(join(tmpdir(), "tenet-legacy-"));
   try {
     await Effect.runPromise(
       Effect.scoped(
@@ -170,46 +191,76 @@ test("v1 loose history remains readable and cannot be republished as a new seal"
             digest: fingerprint({ bytes, ...metadata, objects: [] }),
           });
           const dir = join(root, ".tenet/runs/old");
-          mkdirSync(dir);
-          writeFileSync(join(dir, "report.json"), bytes);
-          writeFileSync(join(dir, "manifest.json"), manifest);
+          fs.mkdirSync(dir);
+          fs.writeFileSync(join(dir, "report.json"), bytes);
+          fs.writeFileSync(join(dir, "manifest.json"), manifest);
           using db = new Database(join(root, ".tenet/index.sqlite"));
           db.query("INSERT INTO runs(id,manifest) VALUES (?,?)").run(run, fingerprint(manifest));
           const restored = yield* store.read(run);
           if (!restored) throw Error("Missing v1 run");
           expect(restored.report).toEqual(report);
           expect((yield* Effect.flip(store.publish(restored))).message).toContain("read-only");
-          expect(readFileSync(join(dir, "report.json"), "utf8")).toBe(bytes);
+          expect(fs.readFileSync(join(dir, "report.json"), "utf8")).toBe(bytes);
         }),
       ),
     );
   } finally {
-    rmSync(root, { recursive: true });
+    fs.rmSync(root, { recursive: true });
   }
 });
 
 function stateBytes(dir: string) {
-  return readdirSync(dir, { recursive: true, encoding: "utf8" }).reduce((total, path) => {
-    const info = statSync(join(dir, path));
+  return fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).reduce((total, path) => {
+    const info = fs.statSync(join(dir, path));
     return total + (info.isFile() ? info.size : 0);
   }, 0);
 }
 
-test("a warm mechanical check shares its block and replays after the cold run expires", async () => {
-  const root = mkdtempSync(join(tmpdir(), "tenet-shared-"));
+function fixture(root: string) {
   const state = join(root, ".tenet");
-  const objects = join(state, "objects");
-  const check = async () => {
+  const check = async (expected: 0 | 1 = 0) => {
     let bytes = "";
     const io = { cwd: () => root, out: (s: string) => (bytes += s), err: () => {} };
     const exit = await Effect.runPromise(
       main(["check", "--all", "--mechanical", "--json"], "test", io),
     );
-    expect(exit, bytes.slice(0, 200)).toBe(0);
+    expect(exit, bytes.slice(0, 200)).toBe(expected);
     return Schema.decodeSync(E.ReportBytes)(bytes);
   };
+  const persisted = (run: string) =>
+    fs
+      .readFileSync(join(state, "runs", run, "traces.jsonl"), "utf8")
+      .match(/"persistedEmbedded":(\d+)/u)?.[1];
+  return { check, persisted };
+}
+
+async function invalidate(root: string, source: string[], holds: number) {
+  const state = join(root, ".tenet");
+  const { check, persisted } = fixture(root);
+  {
+    using db = new Database(join(state, "index.sqlite"));
+    db.run("UPDATE query_chunks SET data='damaged'");
+  }
+  const repaired = await check();
+  expect(persisted(repaired.run)).toBe("0");
+  expect(repaired.coverage.holds).toBe(holds);
+  expect(Number(persisted((await check()).run))).toBeGreaterThan(0);
+  fs.writeFileSync(
+    join(root, "index.ts"),
+    source.concat(source.map((s) => s.replace(" f", " g"))).join("\n"),
+  );
+  const changed = await check(1);
+  expect(persisted(changed.run)).toBe("0");
+  expect(changed.findings.some((f) => f.clause === "universal@1#file-ceiling")).toBe(true);
+}
+
+test("a warm mechanical check shares its block and replays after the cold run expires", async () => {
+  const root = fs.mkdtempSync(join(tmpdir(), "tenet-shared-"));
+  const state = join(root, ".tenet");
+  const objects = join(state, "objects");
+  const { check, persisted } = fixture(root);
   try {
-    writeFileSync(
+    fs.writeFileSync(
       join(root, "tenet.toml"),
       'version=1\n[pack]\nuse=["universal@1"]\n[policy]\nprofile="strict"',
     );
@@ -217,15 +268,17 @@ test("a warm mechanical check shares its block and replays after the cold run ex
       { length: 250 },
       (...[, i]) => `export function f${i}(){return ${i};}`,
     );
-    writeFileSync(join(root, "index.ts"), source.join("\n"));
+    fs.writeFileSync(join(root, "index.ts"), source.join("\n"));
     const first = await check();
     const before = stateBytes(state);
-    const blocks = readdirSync(objects);
+    const blocks = fs.readdirSync(objects);
     expect(blocks).toHaveLength(1);
     const warm = await check();
+    expect(persisted(first.run)).toBe("0");
+    expect(Number(persisted(warm.run))).toBeGreaterThan(0);
     expect(warm.run).not.toBe(first.run);
     expect(warm.coverage.reused).toBeGreaterThan(0);
-    expect(readdirSync(objects)).toEqual(blocks);
+    expect(fs.readdirSync(objects)).toEqual(blocks);
     expect(stateBytes(state) - before).toBeLessThan(64 * 1024);
     await Effect.runPromise(
       Effect.scoped(
@@ -237,7 +290,8 @@ test("a warm mechanical check shares its block and replays after the cold run ex
         }),
       ),
     );
+    await invalidate(root, source, first.coverage.holds);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
   }
 }, 30000);

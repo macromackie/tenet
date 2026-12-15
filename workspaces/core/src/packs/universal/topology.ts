@@ -131,7 +131,7 @@ export const topology = Effect.fn("tenet.packs.topology")(function* (check: Insp
     graph,
     policy: { topology: policy },
   } = check.ctx;
-  const files = new Set(yield* read.get(snapshot.glob, "**/*"));
+  const files = new Set(yield* read.get(snapshot.projectedGlob, "**/*"));
   const boundaries = new Boundaries(check);
   const discovery = yield* read.get(graph.packages, ".");
   if (discovery.warnings && check.item.cell === "head/head")

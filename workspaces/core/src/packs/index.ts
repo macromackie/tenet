@@ -22,6 +22,7 @@ import { plan, decode } from "./native.ts";
 import { packError, type ReadError, type PacksError } from "./errors.ts";
 
 export { type PacksError, PackValidationError, PackReadError, PackSyncError } from "./errors.ts";
+export { implementation } from "./catalog.ts";
 export { standards };
 export { planSync, syncNotes, selectStandards, applySync, SyncPlan, SyncResult } from "./sync.ts";
 

@@ -18,7 +18,7 @@ export const identity = Effect.fnUntraced(
     const { head, tracked, paths, changed } = yield* inventory(root);
     if (!head || !changed || changed.length) return null;
     return Bun.SHA256.hash(
-      JSON.stringify([head, tracked, paths, standards.map((p) => p.digest)]),
+      JSON.stringify([2, head, tracked, paths, standards.map((p) => p.digest)]),
       "hex",
     );
   },
@@ -31,6 +31,8 @@ export const projection = Effect.fnUntraced(function* (
   before: string | null,
 ) {
   if (!before || !view.root || before !== (yield* identity(view.root))) return;
+  // Clean Git status says nothing about ignored generator outputs.
+  if ((yield* view.runtime.run(view.snapshot.generated, ".")).value.length) return;
   const { contracts, config } = view.policy;
   const legacy = yield* migration(view);
   return {
@@ -76,6 +78,7 @@ function next(current: Current, last: RunSummary | null, changed: boolean) {
   if (changed) return "The snapshot has changed. Run " + rerun(last);
   if (last.coverage.violated) return "Inspect findings with tenet status --run " + last.run + ".";
   if (!last.complete) return "Resolve unverified obligations and rerun " + rerun(last);
+  if (!last.coverage.requested) return "No checks requested. Run tenet check --all --mechanical.";
   return "All requested checks passed.";
 }
 
@@ -121,4 +124,24 @@ export function summary(
     next_action:
       !last && last_overlay_run ? last_overlay_run.next_action : next(current, last, changed),
   } as const;
+}
+
+function describeScope(run: RunSummary) {
+  const scope = typeof run.scope === "string" ? run.scope : run.scope.join(", ");
+  const clauses = run.clauses?.length ? " · " + run.clauses.join(", ") : "";
+  return scope + " · " + run.mode + clauses;
+}
+
+export function statusNotes(health: Health, last: RunSummary | null, overlay: RunSummary | null) {
+  const lines = [];
+  const misses = health.unmatched_includes;
+  if (misses.length) {
+    const count = new Set(misses.map((miss) => miss.contract)).size;
+    const includes = misses.length === 1 ? "include" : "includes";
+    const contracts = count === 1 ? "contract" : "contracts";
+    lines.push(`${misses.length} unmatched ${includes} in ${count} active ${contracts} · advisory`);
+  }
+  if (last) lines.push("Last disk scope · " + describeScope(last));
+  if (overlay) lines.push("Last overlay scope · " + describeScope(overlay));
+  return lines;
 }

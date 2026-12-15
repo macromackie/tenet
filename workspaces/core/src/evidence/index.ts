@@ -35,6 +35,7 @@ export { findingFingerprint } from "./fingerprint.ts";
 export { seal, type Sealed } from "./seal.ts";
 export { reconcileAuthority } from "./authority.ts";
 export { validateReport } from "./validate.ts";
+export { verifiedProof, verifiedSeal } from "./verified.ts";
 export { restore } from "./restore.ts";
 export {
   AskReport,

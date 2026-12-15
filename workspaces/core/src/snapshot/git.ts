@@ -152,12 +152,36 @@ export class Git {
       const data = yield* run(this.root, [
         "ls-files",
         "-z",
+        "-t",
         "--cached",
         "--others",
         "--exclude-standard",
       ]);
-      const paths = (yield* decode(data)).split("\0").filter((path) => path && !excluded(path));
-      return [...new Set(paths)];
+      const tracked = new Set<string>();
+      const paths = new Set<string>();
+      for (const row of (yield* decode(data)).split("\0")) {
+        if (!row) continue;
+        if (row[1] !== " " || row.length < 3) return yield* gitError("Invalid Git path");
+        const path = row.slice(2);
+        if (excluded(path)) continue;
+        paths.add(path);
+        if (row[0] !== "?") tracked.add(path);
+      }
+      return { paths: [...paths], tracked };
+    });
+  }
+
+  stagedDeletions() {
+    return Effect.gen({ self: this }, function* () {
+      const data = yield* run(this.root, [
+        "diff",
+        "--cached",
+        "--name-only",
+        "--diff-filter=D",
+        "--no-renames",
+        "-z",
+      ]);
+      return new Set((yield* decode(data)).split("\0"));
     });
   }
 

@@ -1,7 +1,9 @@
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Scope, Schema } from "effect";
 import { createGraph } from "../graph/index.ts";
 import { createRuntime, type PersistenceAdapter } from "../kernel/index.ts";
 import * as S from "../snapshot/index.ts";
+import { generatedSource, inspectConfig } from "./config.ts";
+import { source } from "./source.ts";
 import { indexPolicy } from "./changes.ts";
 import { decisionsPath, validateAuthority, validateTransition } from "./decisions.ts";
 import { discover } from "./discover.ts";
@@ -13,12 +15,43 @@ const openView = Effect.fn("tenet.contracts.openView")(function* (
   cache: PersistenceAdapter | null,
   standards: readonly Standard[],
   allowLegacy: boolean,
+  previous?: S.Snapshot,
 ) {
   const runtime = yield* createRuntime(cache, 8);
-  const graph = yield* createGraph(snapshot, runtime);
+  const graph = yield* createGraph(snapshot, runtime, previous);
   const policy = yield* discover(snapshot, runtime, standards, graph, allowLegacy);
   return { snapshot, runtime, graph, policy };
 }, Effect.mapError(contractsError));
+
+const declarations = Effect.fnUntraced(function* (text: string | null) {
+  const inspection = yield* inspectConfig(text);
+  if (inspection.kind !== "current") return [];
+  return inspection.config.roles?.generated?.filter(generatedSource) ?? [];
+});
+
+const diskDeclarations = Effect.fnUntraced(function* (head: S.Snapshot) {
+  const runtime = yield* createRuntime(null, 1);
+  const path = "tenet.toml";
+  if (!(yield* runtime.run(head.exists, path)).value) return [];
+  return yield* declarations(yield* source(head, runtime, path));
+}, Effect.scoped);
+
+const workingRevision = Effect.fnUntraced(
+  function* (captured: S.Revision, edits: S.SnapshotOverlay) {
+    const validated = yield* Schema.decodeUnknownEffect(S.SnapshotOverlay)(edits).pipe(
+      Effect.mapError((cause) => invalid(cause.message, cause)),
+    );
+    const policy = validated.find(({ path }) => path === "tenet.toml");
+    const host = diskDeclarations(captured.head);
+    const paths = yield* policy ? host.pipe(Effect.orElseSucceed(() => [])) : host;
+    const disk = paths.length ? yield* S.captureGenerated(captured, paths) : captured;
+    if (!validated.length) return disk;
+    const active = policy ? yield* declarations(policy.text) : undefined;
+    return yield* S.overlay(disk, validated, active);
+  },
+  Effect.mapError(contractsError),
+  Effect.mapError(provenance("head")),
+);
 
 export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
   options: Open,
@@ -30,7 +63,7 @@ export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
     return yield* current(options, standards, options.allowLegacy ?? false);
   }
   const captured = yield* S.capture(options.root, options.base);
-  const revision = options.overlay.length ? yield* S.overlay(captured, options.overlay) : captured;
+  const revision = yield* workingRevision(captured, options.overlay);
   return yield* openViews(options, standards, revision);
 }, Effect.mapError(contractsError));
 
@@ -48,9 +81,7 @@ const current = Effect.fnUntraced(function* (
 ) {
   const snapshot = yield* S.captureHead(options.root);
   const captured = { base: snapshot, head: snapshot, changes: [] };
-  const head = options.overlay.length
-    ? (yield* S.overlay(captured, options.overlay)).head
-    : snapshot;
+  const { head } = yield* workingRevision(captured, options.overlay);
   return yield* openViews(options, standards, { base: head, head, changes: [] }, preview);
 });
 
@@ -75,7 +106,7 @@ const seedView = Effect.fn("tenet.contracts.seedView")(function* (
 ) {
   const prior = base.policy.ceiling_ratchet;
   const next = head.policy.ceiling_ratchet;
-  if (options.headOnly || !sha) return null;
+  if (!sha) return null;
   if (next) {
     yield* validateTransition(prior, next);
     yield* validateAuthority(yield* indexPolicy(base.policy), next);
@@ -87,8 +118,10 @@ const seedView = Effect.fn("tenet.contracts.seedView")(function* (
     Effect.mapError((error) => Object.assign(contractsError(error), { path: decisionsPath })),
   );
   if (!snapshot) return null;
+  const shared = [base, head].find((view) => S.sameView(snapshot, view.snapshot));
+  if (shared) return shared;
   const runtime = yield* createRuntime(options.cache, 8);
-  const graph = yield* createGraph(snapshot, runtime);
+  const graph = yield* createGraph(snapshot, runtime, base.snapshot);
   return { snapshot, runtime, graph } satisfies MeasurementView;
 }, Effect.mapError(contractsError));
 
@@ -107,17 +140,20 @@ const openViews = Effect.fn("tenet.contracts.openViews")(function* (
     cache: PersistenceAdapter | null,
     side: "base" | "head" = "head",
   ) =>
-    Scope.provide(openView(snapshot, cache, standards, options.allowLegacy ?? false), scope).pipe(
+    Scope.provide(
+      openView(snapshot, cache, standards, options.allowLegacy ?? false, revision.base),
+      scope,
+    ).pipe(
       Effect.map((view) => ({ ...view, root: options.root })),
       Effect.mapError(provenance(side, revision.baseSha)),
     );
   const base = yield* open(revision.base, options.cache, options.headOnly ? "head" : "base").pipe(
     Effect.onError(close),
   );
-  const head =
-    revision.head === revision.base
-      ? base
-      : yield* open(revision.head, options.cache).pipe(Effect.onError(close));
+  let head = base;
+  if (!S.sameView(revision.head, revision.base))
+    head = yield* open(revision.head, options.cache).pipe(Effect.onError(close));
+  else if (revision.head !== revision.base) head = { ...base, snapshot: revision.head };
   const seed = yield* Scope.provide(
     seedView(options, base, head, revision.baseSha ?? null),
     scope,

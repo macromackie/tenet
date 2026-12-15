@@ -39,6 +39,10 @@ export const GraphIssue = Schema.Struct({
   ...Span.fields,
   id: Digest,
   detail: Text,
+  origin: Schema.optionalKey(
+    Schema.Literals(["declared_generated", "cargo_out_dir", "argv_bundle", "file_url"]),
+  ),
+  input: Schema.optionalKey(Path),
   memberRoot: Schema.optionalKey(Path),
   kind: Schema.Literals([
     "parse",

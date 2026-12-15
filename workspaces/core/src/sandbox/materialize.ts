@@ -1,41 +1,18 @@
 import { realpathSync, statSync } from "node:fs";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, posix } from "node:path";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { invalid, io, materializeError, type SandboxInvalidError } from "./errors.ts";
 import { inside, temporary } from "./links.ts";
 import { freeze, install } from "./installation.ts";
-import { ancestors } from "./metadata.ts";
-import { Command } from "./model.ts";
+import { manifestIndex, mountPaths } from "./manifest.ts";
+import type { Command } from "./model.ts";
 import { observe } from "./tracing.ts";
 
 export type View = { root: string; cwd: string; scratch: string };
 
-const decode = Schema.decodeUnknownEffect(Command, { onExcessProperty: "error" });
-
-export const validateScope = Effect.fnUntraced(function* (view: Snapshot, raw: Command) {
-  const cmd = yield* decode(raw).pipe(Effect.mapError(invalid));
-  const cwd = yield* view.exists.input(cmd.cwd).pipe(Effect.mapError(invalid));
-  const paths = new Set<string>();
-  const files = [];
-  for (const item of cmd.files) {
-    const path = yield* view.file.input(item.path).pipe(Effect.mapError(invalid));
-    if (paths.has(path)) return yield* invalid(`Duplicate input: ${path}`);
-    paths.add(path);
-    const entry = yield* view.file
-      .evaluate({ get: () => Effect.die("Expected a snapshot input") }, path)
-      .pipe(
-        Effect.mapError(invalid),
-        Effect.catchDefect((cause) => Effect.fail(invalid(cause))),
-      );
-    if (!entry || entry.hash !== item.entry.hash || entry.mode !== item.entry.mode) {
-      return yield* invalid(`Input does not match snapshot: ${path}`);
-    }
-    files.push({ path, entry });
-  }
-  return { ...cmd, cwd, files };
-});
+export { validateScope } from "./manifest.ts";
 
 const directory = Effect.fnUntraced(function* (path: string) {
   if (!isAbsolute(path)) return yield* invalid("Expected an absolute dependency path");
@@ -50,25 +27,6 @@ const directory = Effect.fnUntraced(function* (path: string) {
   if (!target) return yield* invalid("Expected a dependency directory");
   return target;
 });
-
-function mountPaths(cmd: Command) {
-  const occupied = new Set<string>();
-  const directories = new Set(ancestors(cmd.cwd));
-  function add(path: string) {
-    occupied.add(path);
-    for (const parent of ancestors(dirname(path))) {
-      if (directories.has(parent)) break;
-      directories.add(parent);
-    }
-  }
-  for (const file of cmd.files) add(file.path);
-  return (path: string) => {
-    if (directories.has(path)) return false;
-    for (const parent of ancestors(path)) if (occupied.has(parent)) return false;
-    add(path);
-    return true;
-  };
-}
 
 export const dependencies = Effect.fnUntraced(function* (
   view: Snapshot,
@@ -93,35 +51,21 @@ export const dependencies = Effect.fnUntraced(function* (
 });
 
 export const populate = Effect.fnUntraced(function* (view: Snapshot, cmd: Command, tree: string) {
-  const files = new Set<string>();
-  const links = new Map<string, string>();
+  const { links } = yield* manifestIndex(view, cmd.files).pipe(Effect.mapError(materializeError));
   const parents = new Set(cmd.files.map(({ path }) => dirname(join(tree, path))));
   const parallel = { concurrency: 16, discard: true } as const;
   yield* Effect.forEach(parents, (dir) => io(() => mkdir(dir, { recursive: true })), parallel);
   yield* Effect.forEach(
     cmd.files,
     Effect.fnUntraced(function* ({ path, entry }: Command["files"][number]) {
-      const name = join(tree, path);
+      if (entry.mode === "symlink") return;
       const bytes = yield* view.bytes(entry.hash).pipe(Effect.mapError(materializeError));
-      if (entry.mode === "symlink") {
-        const target = yield* Effect.try({
-          try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-          catch: materializeError,
-        });
-        links.set(path, target);
-      } else {
-        const mode = entry.mode === "executable" ? 0o700 : 0o600;
-        yield* io(() => writeFile(name, bytes, { flag: "wx", mode }));
-        files.add(path);
-      }
+      const mode = entry.mode === "executable" ? 0o700 : 0o600;
+      yield* io(() => writeFile(join(tree, path), bytes, { flag: "wx", mode }));
     }),
     parallel,
   );
-  for (const [path, target] of links) {
-    const dest = posix.join(dirname(path), target);
-    if (posix.isAbsolute(target) || !files.has(dest)) {
-      return yield* materializeError(`Unscoped symlink: ${path}`);
-    }
+  for (const [path, dest] of links) {
     yield* io(() => symlink(posix.relative(dirname(path), dest), join(tree, path)));
   }
 });

@@ -1,5 +1,6 @@
 import { Clock, Context, Deferred, Effect, Exit, Metric, type Scope, Semaphore } from "effect";
-import { Dependencies, WaitGraph } from "./dependencies.ts";
+import { loadBatch, type QueryBatch, type Selection } from "./batch.ts";
+import { Dependencies, direct, node, WaitGraph } from "./dependencies.ts";
 import { type KernelError, QueryConcurrencyError, QueryInvalidError } from "./errors.ts";
 import { type Digest, fingerprint, Json, queryId } from "./fingerprint.ts";
 import type { PersistenceAdapter, Query, QueryRuntime, Trace } from "./index.ts";
@@ -62,6 +63,18 @@ class Runtime implements QueryRuntime {
   private readonly verified = new Map<Digest, Trace<Json>>();
   private readonly running = new Map<Digest, Flight>();
   private readonly waits = new WaitGraph();
+  private batch?: QueryBatch;
+
+  beginBatch(key: Digest, previous: Digest, select: Selection) {
+    if (!this.cache?.chunks) return Effect.void;
+    return Effect.map(loadBatch(this.cache.chunks, key, previous, select), (batch) => {
+      this.batch = batch;
+    });
+  }
+
+  saveBatch() {
+    return this.batch?.save(this.verified) ?? Effect.void;
+  }
 
   constructor(
     private readonly cache: PersistenceAdapter | null,
@@ -186,11 +199,18 @@ class Runtime implements QueryRuntime {
     );
   }
 
+  private persistence(name: string, kind: string) {
+    const mode = this.batch?.select(name) ?? "regular";
+    const cache = mode === "regular" && kind === "derived" ? this.cache : null;
+    return { mode, cache, batch: mode === "retain" ? this.batch : undefined };
+  }
+
   private compute<O extends Json, E, R>(task: Task<O, E, R>, fresh: boolean) {
     return Effect.gen({ self: this }, function* () {
       const { query, key, id } = task;
-      if (!fresh && query.kind === "derived" && this.cache) {
-        const hit = yield* this.reuse(task, this.cache);
+      const { mode, cache, batch } = this.persistence(query.name, query.kind);
+      if (!fresh) {
+        const hit = yield* this.lookup(task, cache, mode);
         if (hit) return { trace: hit, reusable: true };
       }
       const dependencies = new Dependencies();
@@ -202,33 +222,59 @@ class Runtime implements QueryRuntime {
       });
       const value = yield* query.output(result);
       yield* decodeJson(value);
-      const root = { key, hash: fingerprint(value) };
+      const root = node({ key, hash: fingerprint(value) }, dependencies.deps, id);
       const reusable = !dependencies.failedRead && query.reusable?.(value) !== false;
-      if (reusable && query.kind === "derived" && this.cache) {
+      if (reusable) batch?.changed();
+      if (reusable && cache) {
         // Equal results can still have different forward and reverse edges.
-        yield* this.cache.replace(id, { ...root, value, deps: dependencies.deps });
+        yield* cache.replace(id, { ...root, value, deps: dependencies.deps });
       }
-      return { trace: { value, root, deps: dependencies.transitive, reused: false }, reusable };
+      return { trace: { value, root, deps: direct(root), reused: false }, reusable };
     });
   }
 
-  private reuse<O extends Json, E, R>(
+  private lookup<O extends Json, E, R>(
     task: Task<O, E, R>,
-    cache: PersistenceAdapter,
-  ): Effect.Effect<Trace<O> | undefined> {
+    cache: PersistenceAdapter | null,
+    mode: ReturnType<Selection>,
+  ) {
+    if (cache)
+      return loadMemo(cache, task.id, task.key, task.query).pipe(
+        Effect.flatMap((m) =>
+          m ? this.revalidate(task.id, m, m.value, m.deps) : Effect.succeed(undefined),
+        ),
+      );
+    if (mode !== "retain" || !this.batch) return Effect.succeed(undefined);
+    const batch = this.batch;
+    return batch.lookup(task.id, task.query).pipe(
+      Effect.flatMap((hit) => {
+        if (!hit || batch.exact) return Effect.succeed(hit);
+        if (!hit.deps.length) return Effect.succeed(undefined);
+        return this.revalidate(task.id, hit.root, hit.value, hit.deps);
+      }),
+      Effect.tap((hit) =>
+        hit ? Effect.annotateCurrentSpan("query.persisted", true) : Effect.void,
+      ),
+    );
+  }
+
+  private revalidate<O extends Json>(
+    id: Digest,
+    memo: Trace<O>["root"],
+    value: O,
+    deps: Trace<O>["deps"],
+  ) {
     return Effect.gen({ self: this }, function* () {
-      const memo = yield* loadMemo(cache, task.id, task.key, task.query);
-      if (!memo) return;
       const dependencies = new Dependencies();
-      for (const dep of memo.deps) {
+      for (const dep of deps) {
         const lookup = this.registry.get(dep.key.name);
         if (!lookup) return;
-        const trace = yield* lookup(dep.key, task.id);
+        const trace = yield* lookup(dep.key, id);
         if (!trace || trace.root.hash !== dep.hash) return;
         dependencies.record(trace);
       }
-      const root = { key: memo.key, hash: memo.hash };
-      return { value: memo.value, root, deps: dependencies.transitive, reused: true };
+      const root = node(memo, dependencies.deps, id);
+      return { value, root, deps: direct(root), reused: true };
     });
   }
 }

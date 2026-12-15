@@ -10,7 +10,10 @@ export const placement = Effect.fn("tenet.contracts.placement")(function* (
 ) {
   const { head, base, changes } = project;
   const file = yield* head.snapshot.file.input(path);
-  if ((yield* head.runtime.run(head.snapshot.exists, file)).value)
+  if (
+    (yield* head.runtime.run(head.snapshot.exists, file)).value ||
+    (yield* head.runtime.run(head.snapshot.projectedFile, file)).value
+  )
     return { view: head, hypothetical: false };
   const open = owners.get(project);
   if (!open) return yield* invalid("Expected a project from openProject");

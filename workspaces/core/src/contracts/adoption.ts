@@ -10,6 +10,7 @@ import type { MeasurementView, Obligation, Policy, Project, View } from "./index
 import {
   calculateRatchet,
   history,
+  sizeKey,
   sizeSubjects,
   type Sizes,
   type SizeSubject,
@@ -28,7 +29,7 @@ const fileText = Effect.fnUntraced(function* (
 ) {
   const { value } = yield* runtime.run(snapshot.file, path);
   if (!value || value.mode === "symlink") return null;
-  return new TextDecoder().decode(yield* snapshot.bytes(value.hash));
+  return { entry: value, text: new TextDecoder().decode(yield* snapshot.bytes(value.hash)) };
 });
 
 const productionSource = Effect.fnUntraced(function* (
@@ -38,9 +39,9 @@ const productionSource = Effect.fnUntraced(function* (
   generated: readonly string[],
 ) {
   if (roleAssignment(path, "", generated, override).role !== "production") return;
-  const text = yield* fileText(view, path);
-  if (text === null) return;
-  const assignment = roleAssignment(path, text, generated, override);
+  const file = yield* fileText(view, path);
+  if (!file) return;
+  const assignment = roleAssignment(path, file.text, generated, override);
   if (assignment.role !== "production") return;
   if (!override && path.endsWith(".rs")) {
     const {
@@ -48,7 +49,7 @@ const productionSource = Effect.fnUntraced(function* (
     } = yield* view.runtime.run(view.graph.role, path);
     if (value.source === "attribute" && value.role === "test") return;
   }
-  return { text, reason: assignment.reason };
+  return { ...file, reason: assignment.reason };
 });
 
 export const production = Effect.fnUntraced(function* (
@@ -66,7 +67,7 @@ export const production = Effect.fnUntraced(function* (
     ...(yield* readGeneratedPatterns(snapshot, reader(runtime))),
   ];
   patterns.set(view, generated);
-  const files = new Map<string, { text: string; reason: string }>();
+  const files = new Map<string, NonNullable<Effect.Success<ReturnType<typeof productionSource>>>>();
   for (const path of paths) {
     if (!source.test(path) || hazards.has(path)) continue;
     const [override] = roles(path);
@@ -76,6 +77,7 @@ export const production = Effect.fnUntraced(function* (
   return files;
 });
 
+const perFile = new WeakMap<Policy, Map<string, SizeSubject[]>>();
 const measured = new WeakMap<MeasurementView, Map<string, Sizes>>();
 
 function measurementKey(policy: Policy, root: string) {
@@ -98,13 +100,25 @@ const measure = Effect.fn("tenet.contracts.measure")(function* (
   const paths = (yield* view.runtime.run(view.snapshot.glob, "**/*")).value;
   const scoped = root ? paths.filter((path) => path.startsWith(root + "/")) : paths;
   const result: Sizes = { files: new Map(), gaps: new Set() };
-  for (const [path, { text, reason }] of yield* production(view, policy, scoped)) {
+  const rows = perFile.getOrInsertComputed(policy, () => new Map<string, SizeSubject[]>());
+  for (const [path, { entry, text, reason }] of yield* production(view, policy, scoped)) {
+    const role = path.endsWith(".rs")
+      ? (yield* view.runtime.run(view.graph.role, path)).value.value
+      : null;
+    const identity = sizeKey(root, path, entry, reason, role);
+    const prior = rows.get(identity);
+    if (prior) {
+      result.files.set(path, prior);
+      continue;
+    }
     const { value: facts } = yield* view.runtime.run(view.graph.facts, path);
     if (!facts.value || facts.issues?.some((issue) => issue.kind === "parse")) {
       result.gaps.add(path);
       continue;
     }
-    result.files.set(path, sizeSubjects(path, text, facts.value, reason));
+    const sizes = sizeSubjects(path, text, facts.value, reason);
+    rows.set(identity, sizes);
+    result.files.set(path, sizes);
   }
   cache.set(key, result);
   return result;

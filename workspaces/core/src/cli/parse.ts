@@ -127,7 +127,8 @@ const validateCheck = Effect.fnUntraced(function* (parsed: Decoded) {
 const clausesFor = Effect.fnUntraced(function* (raw: string | undefined) {
   if (!raw) return {};
   const [first, ...rest] = raw.split(",").map((id) => id.trim());
-  if (!first || rest.includes("")) return yield* usage("Expected a clause ID after --clause.");
+  if (!first || rest.includes(""))
+    return yield* usage("Expected a clause ID after --clause. Try universal@1#file-ceiling.");
   return { clauses: [first, ...rest] as const };
 });
 

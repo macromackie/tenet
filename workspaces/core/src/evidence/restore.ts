@@ -8,7 +8,9 @@ import { type EvidenceError, EvidenceIntegrityError, integrity } from "./errors.
 import { findings } from "./findings.ts";
 import { Manifest, sealDigest } from "./manifest.ts";
 import { decodeExcerpt, type PolicyClause } from "./policy-excerpt.ts";
-import { Dependencies, StoredProof } from "./proof.ts";
+import { verified, remember } from "./verified.ts";
+import { loadDependencies } from "./dependencies.ts";
+import { StoredProof } from "./proof.ts";
 import { withPrior } from "./exclusions.ts";
 import { Archived } from "./report.ts";
 import type { Sealed } from "./seal.ts";
@@ -64,13 +66,7 @@ const verify = Effect.fnUntraced(function* <E, R>(bytes: string, meta: unknown, 
   const { report, manifest } = data;
   const proofs = yield* verifiedProofs(data, load);
   const objects = new Map<K.Digest, K.Json>(proofs);
-  for (const { trace } of proofs.values()) {
-    const key = trace.deps;
-    if (objects.has(key)) continue;
-    const deps = yield* decodeEvidence(Dependencies, yield* load(key));
-    yield* integrity(K.fingerprint(deps) === key, "Dependency manifest hash mismatch");
-    objects.set(key, deps);
-  }
+  yield* loadDependencies(proofs.values(), objects, load);
   const { policyExcerpt: head, basePolicyExcerpt: base, inventory } = manifest;
   const policies = new Map<K.Digest, readonly PolicyClause[]>();
   if (head) {
@@ -89,6 +85,8 @@ const verify = Effect.fnUntraced(function* <E, R>(bytes: string, meta: unknown, 
 });
 
 export const verifiedEvidence = Effect.fnUntraced(function* (sealed: Sealed) {
+  const known = verified(sealed);
+  if (known) return known;
   const data = yield* verify(sealed.bytes, sealed.manifest, (key) =>
     Effect.succeed(sealed.objects.get(key)),
   );
@@ -104,6 +102,6 @@ export const restore = Effect.fn("tenet.evidence.restore")(function* <E, R>(
   meta: unknown,
   load: Load<E, R>,
 ): Effect.fn.Return<Sealed, EvidenceError | E, R> {
-  const { report, manifest, objects } = yield* verify(bytes, meta, load);
-  return { report, bytes, manifest, objects };
+  const data = yield* verify(bytes, meta, load);
+  return remember(bytes, data);
 });

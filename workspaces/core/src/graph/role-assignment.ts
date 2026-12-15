@@ -19,17 +19,24 @@ const Roles = Schema.Record(Text, Schema.Array(Text));
 const Settings = Schema.Struct({ roles: Schema.optionalKey(Roles) });
 const Patterns = Schema.Struct({ explicit: Roles, generated: Schema.Array(Text) });
 
-function explicit(path: string, settings: typeof Patterns.Type) {
-  return Role.literals.find((role) =>
-    settings.explicit[role]?.some((pattern) =>
-      new Bun.Glob(
-        pattern
-          .split("/")
-          .filter((part) => part && part !== ".")
-          .join("/"),
-      ).match(path),
-    ),
+type Settings = typeof Patterns.Type;
+const matchers = new WeakMap<Settings, ReturnType<typeof compile>>();
+
+function compile({ explicit }: Settings) {
+  return Role.literals.flatMap((role) =>
+    (explicit[role] ?? []).map((pattern) => {
+      const path = pattern
+        .split("/")
+        .filter((part) => part && part !== ".")
+        .join("/");
+      return { role, glob: new Bun.Glob(path) };
+    }),
   );
+}
+
+function explicit(path: string, settings: Settings) {
+  const rules = matchers.getOrInsertComputed(settings, compile);
+  return rules.find(({ glob }) => glob.match(path))?.role;
 }
 
 export const roleQuery = Effect.fnUntraced(function* (

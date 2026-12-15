@@ -9,6 +9,12 @@ const schema = `
   CREATE TABLE IF NOT EXISTS session_writers (
     id TEXT PRIMARY KEY COLLATE NOCASE, token TEXT NOT NULL, pid INTEGER NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS query_chunks (
+    address TEXT PRIMARY KEY, data TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS query_batches (
+    id TEXT PRIMARY KEY, address TEXT REFERENCES query_chunks(address), checksum TEXT NOT NULL
+  ) STRICT;
   CREATE TABLE IF NOT EXISTS memos (
     id TEXT PRIMARY KEY, json TEXT NOT NULL, checksum TEXT NOT NULL
   ) STRICT;

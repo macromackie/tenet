@@ -165,8 +165,10 @@ export { CeilingEvidence, RatchetContext, calculateRatchet } from "./ratchet.ts"
 export { AdoptionPreview, adoptionPreview } from "./adoption.ts";
 export { LanguageCoverage, languageCoverage } from "./languages.ts";
 export { Health, health } from "./health.ts";
+export { preparePlan } from "./plan.ts";
+export { inventoryKey, inventoryVersion } from "./key.ts";
 export { Inventory, compile } from "./inventory.ts";
-export { executionTargets } from "./targets.ts";
+export { executionTargets, compilerProjection, compilerFiles } from "./targets.ts";
 export { examplePrerequisites } from "./subjects.ts";
 export { evaluateExampleShape } from "./examples.ts";
 export { ReshapeAction, reshapeClause, reshapePolicy, nominationScopes } from "./reshape.ts";

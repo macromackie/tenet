@@ -49,9 +49,9 @@ export const binaries = Effect.fnUntraced(function* (
   return { identity, stamps };
 });
 
-export function invocation(toolchain: string, cmd: Command) {
-  const { argv, cwd, files, limits } = cmd;
+export function invocation(toolchain: string, cmd: Command, manifest: string) {
+  const { argv, cwd, limits } = cmd;
   return Schema.encodeEffect(Identity)(
-    hash({ policy: 3, toolchain, argv, cwd, files, limits }),
+    hash({ policy: 4, toolchain, argv, cwd, manifest, limits }),
   ).pipe(Effect.mapError(invalid));
 }

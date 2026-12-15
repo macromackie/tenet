@@ -119,7 +119,7 @@ const describe = Effect.fnUntraced(function* (
 });
 
 export const project = Effect.fnUntraced(function* (sealed: E.Sealed) {
-  const { report, manifest } = sealed;
+  const { report, manifest, objects } = sealed;
   const { snapshot, baseSnapshot, policy, items } = manifest.inventory;
   const byId = new Map(items.map((item) => [item.id, item]));
   const paths = new Map<K.Digest, string[]>();
@@ -140,7 +140,12 @@ export const project = Effect.fnUntraced(function* (sealed: E.Sealed) {
       assessments.push(basic);
       continue;
     }
-    const detail = yield* describe(item, row, paths.get(id) ?? [], sealed);
+    const detail = yield* describe(item, row, paths.get(id) ?? [], {
+      report,
+      manifest,
+      objects,
+      bytes: sealed.bytes,
+    });
     assessments.push({ ...basic, detail });
   }
   return {

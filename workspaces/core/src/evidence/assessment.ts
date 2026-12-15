@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Effect, Schema } from "effect";
 import * as C from "../contracts/index.ts";
 import * as K from "../kernel/index.ts";
+import { DependencySets } from "./dependencies.ts";
 import { checkExclusion } from "./coverage.ts";
 import { decodeEvidence, encode } from "./decode.ts";
 import { type EvidenceError, EvidenceSealError, integrity, invalid } from "./errors.ts";
@@ -108,6 +109,7 @@ export const assess = Effect.fnUntraced(function* (
   result: ObligationAssessment | undefined,
   proofs: Map<K.Digest, StoredProof>,
   objects: Map<K.Digest, K.Json>,
+  sets = new DependencySets(objects),
 ): Effect.fn.Return<Row, EvidenceError> {
   const { id, clause, subject, scope } = item;
   const identity = { id, clause, subject, scope, side: C.comparisonSide(item) };
@@ -131,7 +133,7 @@ export const assess = Effect.fnUntraced(function* (
     };
   }
   const { trace } = result.proof;
-  const deps = K.fingerprint(trace.deps);
+  const deps = yield* sets.store(trace, item);
   const proof = yield* encode(StoredProof, {
     ...assessmentContext(inv, item),
     ...result.proof,
@@ -140,7 +142,6 @@ export const assess = Effect.fnUntraced(function* (
   yield* checkProof(proof, inv, item, result.outcome);
   const key = K.fingerprint(proof);
   proofs.set(key, proof);
-  objects.set(deps, trace.deps);
   objects.set(key, proof);
   const row: Row = { ...identity, outcome: result.outcome, reused: trace.reused, evidence: [key] };
   return trace.value.gap === null ? row : { ...row, reason: trace.value.gap };

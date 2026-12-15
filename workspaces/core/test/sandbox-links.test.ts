@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Effect, Schema, Tracer } from "effect";
 import * as C from "../src/contracts/index.ts";
 import type * as K from "../src/kernel/index.ts";
-import { execute } from "../src/mechanical/index.ts";
+import { checkReuse } from "./native-session.ts";
 import { analyzers, standards } from "../src/packs/index.ts";
 import {
   type Command,
@@ -181,7 +181,7 @@ test("Vitest writes during execution leave the staged installation and reuse key
         entry,
         'console.log(require("fs").readdirSync("node_modules").sort().join(","))',
       );
-      for (const dir of [".cache", ".turbo", ".vitest", ".parcel-cache"])
+      for (const dir of [".cache", ".turbo", ".vitest", ".parcel-cache", ".vite-temp"])
         fs.mkdirSync(join(modules, dir));
       const packageDir = join(modules, "checker");
       for (let i = 0; i < 1024; i++) fs.writeFileSync(join(packageDir, "f" + i), "");
@@ -200,6 +200,7 @@ test("Vitest writes during execution leave the staged installation and reuse key
       const result = yield* ready.run().pipe(Effect.withTracer(tracer));
       expect(result.stdout.trim()).toBe(".bin,checker");
       expect(fs.existsSync(join(cache, "results.json"))).toBe(true);
+      fs.rmdirSync(join(modules, ".vite-temp"));
       expect(yield* key()).toBe(ready.identity);
       fs.writeFileSync(join(cache, "results.json"), '{"success":true}');
       expect((yield* ready.run()).code).toBe(0);
@@ -212,43 +213,13 @@ test("persisted native hits skip staging, preflight and execution across sandbox
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const memos = new Map<K.Digest, K.Memo>();
-        const cache: K.PersistenceAdapter = {
-          load: (key) => Effect.succeed(memos.get(key)),
-          replace: (key, memo) => Effect.sync(() => void memos.set(key, memo)),
-          dependents: () => Effect.succeed([]),
-        };
         fs.symlinkSync(entry, join(root, "node_modules/.bin/tsc"));
         fs.writeFileSync(entry, 'if (process.argv[2] === "--version") console.log("1.0.0")');
         fs.writeFileSync(
           join(root, "tenet.toml"),
           'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"',
         );
-        const check = Effect.fnUntraced(function* (text: string, reused: boolean) {
-          const overlay = [{ path: "main.ts", text }];
-          const project = yield* C.openProject({ root, base: null, cache, overlay }, standards);
-          const inventory = yield* C.compile(project, "all", "mechanical");
-          const items = inventory.items.filter((item) => item.clause.endsWith("#tsc"));
-          const spans = new Set<string>();
-          const tracer = Tracer.make({
-            span(options) {
-              spans.add(options.name);
-              return Tracer.nativeTracer.span(options);
-            },
-          });
-          const job = { project, limits, analyzers, emit: () => Effect.void };
-          const { results, native } = yield* execute({
-            ...job,
-            inventory: { ...inventory, items },
-          }).pipe(Effect.provide(SandboxLive), Effect.withTracer(tracer));
-          expect(results).toMatchObject([{ outcome: "holds", proof: { trace: { reused } } }]);
-          const executable = "node_modules/checker/cli.js";
-          expect(native).toMatchObject([
-            { tool: "tsc", workspace_root: ".", executable, exit_code: 0, reused },
-          ]);
-          for (const step of ["materialize", "probe", "execute"])
-            expect(spans.has("tenet.sandbox." + step), step).toBe(!reused);
-        });
+        const check = checkReuse(root, limits);
         yield* check("export {}", false);
         yield* check("export {}", true);
         yield* check("export const x = 1", false);
@@ -296,3 +267,32 @@ test("generated inputs reach tsc while oxfmt checks only authored files", () =>
       }),
     ),
   ));
+
+test("ordered shards bind bytes, modes, link destinations and membership at every concurrency", async () => {
+  const path = "node_modules";
+  const target = join(root, path);
+  const digest = async (lanes = 4) =>
+    (await Effect.runPromise(freeze(root, { path, target }, undefined, lanes))).fingerprint;
+  for (let i = 0; i < 150; i++) fs.writeFileSync(join(target, "file" + i), String(i));
+  const original = await digest(1);
+  expect(await digest(4)).toBe(original);
+  expect(await digest(6)).toBe(original);
+  const { atime, mtime } = fs.statSync(entry);
+  fs.writeFileSync(entry, "console.log(2)");
+  fs.utimesSync(entry, atime, mtime);
+  const edited = await digest();
+  expect(edited).not.toBe(original);
+  fs.chmodSync(entry, 0o755);
+  const executable = await digest();
+  expect(executable).not.toBe(edited);
+  const link = join(target, ".bin/checker");
+  fs.unlinkSync(link);
+  fs.symlinkSync(metadata, link);
+  const retargeted = await digest();
+  expect(retargeted).not.toBe(executable);
+  const added = join(target, "new");
+  fs.writeFileSync(added, "");
+  expect(await digest()).not.toBe(retargeted);
+  fs.unlinkSync(added);
+  expect(await digest()).toBe(retargeted);
+});

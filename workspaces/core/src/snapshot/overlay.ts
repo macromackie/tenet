@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { invalid, type SnapshotError } from "./errors.ts";
 import { Change, type Revision, type Snapshot, SnapshotOverlay } from "./model.ts";
-import { content, file, snapshot, type Tree } from "./inputs.ts";
-import { normalize } from "./paths.ts";
+import { content, file, snapshot, type File, type Tree } from "./inputs.ts";
+import { generatedPaths, normalize } from "./paths.ts";
 
 function hintedMoves(base: Tree, head: Tree, hints: ReadonlyMap<string, string>) {
   const moves = new Map<string, string>();
@@ -72,27 +72,67 @@ export function revision(
   });
 }
 
+type Captured = Effect.Success<ReturnType<typeof content>>;
+
+function activeInputs(original: Captured, tree: Map<string, File>, active: Set<string>) {
+  const auxiliary = new Map(original.auxiliary);
+  for (const [path, item] of auxiliary) {
+    if (active.has(path)) continue;
+    if (item && original.visible?.has(path)) tree.set(path, item);
+    auxiliary.delete(path);
+  }
+  // A virtual policy may name an input, but it cannot authorize a host read.
+  for (const path of active)
+    if (!tree.has(path) && !original.tracked?.has(path)) auxiliary.getOrInsert(path, null);
+  return auxiliary;
+}
+
+const virtualInputs = Effect.fnUntraced(function* (
+  original: Captured,
+  tree: Map<string, File>,
+  edits: SnapshotOverlay,
+  declared?: readonly string[],
+) {
+  const current = original.auxiliary ?? new Map<string, File | null>();
+  if (!declared?.length && !current.size) return new Map<string, File | null>();
+  const paths = yield* generatedPaths(declared ?? [...current.keys()], [
+    ...tree.keys(),
+    ...edits.map((edit) => edit.path),
+  ]);
+  return activeInputs(original, tree, new Set(paths));
+});
+
 export const overlay = Effect.fn("tenet.snapshot.overlay")(function* (
   rev: Revision,
   edits: SnapshotOverlay,
+  declarations?: readonly string[],
 ): Effect.fn.Return<Revision, SnapshotError> {
   const original = yield* content(rev.head);
   yield* Effect.annotateCurrentSpan({ repo: original.repo, mode: "overlay" });
   const validated = yield* decodeOverlay(edits).pipe(Effect.mapError(invalid));
   const tree = new Map(original.tree);
+  const auxiliary = yield* virtualInputs(original, tree, validated, declarations);
   for (const edit of validated) {
     const path = normalize(edit.path);
     if (edit.text === null) {
-      tree.delete(path);
+      if (auxiliary.has(path)) auxiliary.set(path, null);
+      else tree.delete(path);
       continue;
     }
-    const mode = tree.get(path)?.entry.mode === "executable" ? "executable" : "file";
-    tree.set(path, file(new TextEncoder().encode(edit.text), mode));
+    const mode =
+      (tree.get(path) ?? auxiliary.get(path))?.entry.mode === "executable" ? "executable" : "file";
+    const item = file(new TextEncoder().encode(edit.text), mode);
+    if (auxiliary.has(path)) auxiliary.set(path, item);
+    else tree.set(path, item);
   }
+  const head = yield* snapshot(original.repo, tree, { ...original, auxiliary, virtual: true });
+  return yield* revise(rev, head);
+});
+
+export function revise(rev: Revision, head: Snapshot) {
   const moves = new Map<string, string>();
   for (const change of rev.changes) {
     if (change.kind === "rename") moves.set(change.path, change.from);
   }
-  const head = yield* snapshot(original.repo, tree, original.host);
-  return yield* revision(rev.base, head, moves, rev.baseSha);
-});
+  return revision(rev.base, head, moves, rev.baseSha);
+}

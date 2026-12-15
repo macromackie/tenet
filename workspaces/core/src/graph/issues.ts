@@ -5,9 +5,10 @@ export function issue(
   { path, line, column }: Span,
   kind: GraphIssue["kind"],
   detail: string,
+  provenance: Pick<GraphIssue, "origin" | "input"> = {},
 ): GraphIssue {
   const id = fingerprint([kind, path, line, column, detail]);
-  return { id, kind, path, line, column, detail };
+  return { id, kind, path, line, column, detail, ...provenance };
 }
 
 export function diagnostic(item: GraphIssue) {

@@ -1,5 +1,6 @@
+import { help } from "./help.ts";
 import { Cause, Effect, Exit, Fiber } from "effect";
-import { help, type Exit as ExitCode, type Services, type IO } from "./definitions.ts";
+import { type Exit as ExitCode, type Services, type IO } from "./definitions.ts";
 import { ioError, ioLayer, write } from "./io.ts";
 import { failure, wantsJson } from "./failure.ts";
 import { parse } from "./parse.ts";

@@ -1,4 +1,4 @@
-# Tenet 1.3.0
+# Tenet 1.3.1
 
 Tenet is a check-only semantic linter and PR reviewer. It shows where a change
 belongs, checks it against repository contracts and explains findings with
@@ -58,6 +58,26 @@ Review the [authority and history requirements](.contracts/product/CONTRACT.md)
 before adoption. New code keeps the strict limits. A committed reduction
 lowers the allowance.
 
+## Generated TypeScript inputs
+
+If a router imports an ignored file, add its exact repository-relative path
+to the existing `[roles]` table in `tenet.toml`. Create the table if needed.
+
+```toml
+[roles]
+generated = ["apps/web/src/routeTree.gen.ts"]
+```
+
+Run the project's generator, then run `tenet check --all --mechanical --json`.
+Tenet reads the file from disk without `--overlay`. It checks imports through
+the generated source and includes it in TypeScript projects. These auxiliary
+files stay outside ordinary discovery, oxfmt and oxlint.
+
+Only literal JavaScript and TypeScript source paths can bring ignored files
+into the snapshot. Role globs still classify discovered files. A missing input
+can leave verification incomplete. Tenet records presence and content on each
+check. It neither runs the generator nor verifies that its output is current.
+
 ## Focused checks
 
 To check only production size without launching compilers, run
@@ -69,8 +89,8 @@ tenet check --all --mechanical --clause universal@1#file-ceiling,universal@1#fun
 Repeat `--clause` or separate IDs with commas. For a virtual edit, provide
 a JSON array such as `[{"path":"draft.ts","text":"export const ready = true;"}]`
 inline, via `--overlay @../edits.json` or via `--overlay -` on stdin.
-Use `null` for deletion. Generated files stay available to the compiler
-and skip oxfmt. Status tracks `last_overlay_run` separately from disk freshness.
+Use `null` for deletion. An explicit edit or deletion overrides the captured
+file for that check. Status tracks `last_overlay_run` separately from disk freshness.
 
 ## Automation
 
@@ -103,7 +123,9 @@ A blocked sync or failed strict status validation also returns 1.
 Keep the disposable `.tenet/` directory out of Git. Tenet indexes runs in
 `.tenet/index.sqlite` and stores evidence in `objects/`, sealed reports in
 `runs/<id>/` and generated advice in `playbook.md` under the same directory.
-Repeated checks share identical evidence blocks. Each run keeps its own
+Repeated checks share identical evidence blocks. Read `persistedEmbedded`,
+`persistedGraph` and `nativeHits` in the check span to see which results came
+from earlier runs. Each run keeps its own
 verdict, timings and reuse flags. Deleting local state clears caches and
 history, including evidence for follow-up questions. A fresh check can rebuild
 state from the repository.

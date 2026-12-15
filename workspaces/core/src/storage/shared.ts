@@ -70,7 +70,8 @@ export const canonical = Effect.fnUntraced(function* (run: E.Sealed) {
     for (const row of rows) {
       if (!row.reused) continue;
       const key = row.evidence[0];
-      const proof = yield* decode(E.StoredProof, objects.get(key));
+      const proof = E.verifiedProof(run, key);
+      if (!proof) return yield* corrupt("Missing verified proof");
       rekey(objects, links, key, proof, false);
     }
   }

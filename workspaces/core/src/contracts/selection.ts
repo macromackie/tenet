@@ -131,18 +131,43 @@ export const selection = Effect.fn("tenet.contracts.selection")(function* (
   plan: AuthorityPlan,
 ): Effect.fn.Return<Selection, ReadError> {
   if (scope === "all") return { scope, paths: null };
-  if (scope === "changed") return { scope, paths: yield* affected(project, plan) };
+
+  const { runtime, snapshot } = project.head;
+  const generated = (yield* runtime.run(snapshot.generated, ".")).value;
+  // Git cannot establish a previous state for ignored inputs, including absent ones.
+  if (scope === "changed")
+    return { scope, paths: generated.length ? null : yield* affected(project, plan) };
+  return yield* selectPaths(
+    project,
+    plan,
+    scope,
+    generated.map((item) => item.path),
+  );
+});
+
+const selectPaths = Effect.fnUntraced(function* (
+  project: Project,
+  plan: AuthorityPlan,
+  scope: readonly string[],
+  generated: string[],
+): Effect.fn.Return<Selection, ReadError> {
   const all = plan.candidates;
   const paths = new Set<string>();
   const roots = new Set<string>();
   for (const raw of scope) {
     const root = yield* project.head.snapshot.list.input(raw);
     const matches = all.filter((path) => within(path, root));
+    if (generated.includes(root)) matches.push(root);
     if (!matches.length) return yield* invalid(`Unknown scope path ${root}`);
     roots.add(root);
     for (const path of matches) paths.add(path);
   }
   const [first, ...rest] = [...roots].sort();
   if (!first) return yield* invalid("Empty scope");
-  return { scope: [first, ...rest], paths: yield* projected(project, paths, plan) };
+  const auxiliary = generated.some((path) => roots.has(path));
+  const selected = auxiliary ? yield* callersOf(paths, [project.head]) : paths;
+  return {
+    scope: [first, ...rest],
+    paths: selected ? yield* projected(project, selected, plan) : null,
+  };
 });

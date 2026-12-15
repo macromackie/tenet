@@ -69,7 +69,10 @@ scenario(
     });
     const one = yield* get(graph.imports, "src/one.rs");
     const two = yield* get(graph.imports, "src/two.rs");
-    expect(one.issues).toMatchObject([{ path: file, kind: "macro_expansion" }]);
+    expect(one.issues).toMatchObject([
+      { path: file, kind: "macro_expansion", origin: "cargo_out_dir" },
+    ]);
+    expect(one.gaps.join()).toContain("$OUT_DIR/generated.rs");
     expect(two.issues).toEqual(one.issues);
     expect(one.value[0]?.to).toBe(file);
     const item = items.find((i) => i.clause.endsWith("module-dag"));

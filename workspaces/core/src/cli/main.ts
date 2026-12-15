@@ -1,4 +1,5 @@
-import { bootstrap, help, type Exit, type IO } from "./definitions.ts";
+import { help } from "./help.ts";
+import { bootstrap, type Exit, type IO } from "./definitions.ts";
 
 export function quickOutput(args: readonly string[], version: string) {
   const action = bootstrap(args);

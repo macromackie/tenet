@@ -1,8 +1,8 @@
 import { Effect } from "effect";
-import { parseSync, Visitor } from "oxc-parser";
+import { Visitor } from "oxc-parser";
 import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
-import { GraphParseError } from "./errors.ts";
+import { parseFile } from "./parse.ts";
 import { lexicalScopes } from "./scopes.ts";
 import { typescriptMatches, publicNames, reexports, type Unit, type Names } from "./bindings.ts";
 import type { FileFacts, Graph, Span, SymbolRef } from "./index.ts";
@@ -75,16 +75,12 @@ const loadUnit = Effect.fnUntraced(function* (
   file: FileFacts,
   gaps: string[],
 ) {
-  const text = yield* contents(view, read, file.path, gaps);
-  if (text === null) return null;
-  const program =
-    file.language === "typescript"
-      ? yield* Effect.try({
-          try: () => parseSync(file.path, text).program,
-          catch: (cause) => new GraphParseError({ message: file.path, cause }),
-        })
-      : null;
-  return { file, source: new Source(file.path, text), program };
+  const parsed = yield* parseFile(view, read, file.path);
+  if (!parsed.value) {
+    gaps.push(...parsed.gaps);
+    return null;
+  }
+  return { file, source: parsed.source, program: parsed.program ?? null };
 });
 
 const propagate = Effect.fnUntraced(function* (

@@ -20,36 +20,67 @@ export const ScopeHealth = Schema.Struct({
 });
 export type ScopeHealth = typeof ScopeHealth.Type;
 
-export function scopeHealth(
-  contracts: readonly Scope[],
-  trackedFiles: Iterable<string>,
-): ScopeHealth[] {
-  const files = [...new Set(trackedFiles)];
-  return contracts.map((contract) => {
-    const { patterns } = compileScope(contract);
-    const included = new Set<string>();
-    const excluded = new Set<string>();
-    const counts = new Map<string, number>();
-    for (const kind of ["include", "exclude"]) {
-      const paths = kind === "include" ? files : included;
-      const union = kind === "include" ? included : excluded;
-      for (const pattern of patterns) {
-        if (pattern.kind !== kind) continue;
-        let count = 0;
-        for (const path of paths) {
-          if (!pattern.matches(path)) continue;
-          union.add(path);
-          count++;
-        }
-        counts.set(pattern.glob, count);
+function* candidates(files: readonly string[], prefix: string) {
+  let lo = 0;
+  let hi = files.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if ((files[mid] ?? "") < prefix) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let index = lo; index < files.length; index++) {
+    const path = files[index];
+    if (path === undefined || !path.startsWith(prefix)) break;
+    yield path;
+  }
+}
+
+function counts(contract: Scope, files: readonly string[]): ScopeHealth {
+  const { patterns } = compileScope(contract);
+  const included = new Set<string>();
+  const excluded = new Set<string>();
+  const results = new Map<string, number>();
+  for (const kind of ["include", "exclude"]) {
+    const union = kind === "include" ? included : excluded;
+    for (const pattern of patterns) {
+      if (pattern.kind !== kind) continue;
+      let count = 0;
+      for (const path of candidates(files, pattern.prefix)) {
+        if (kind === "exclude" && !included.has(path)) continue;
+        if (!pattern.matches(path)) continue;
+        union.add(path);
+        count++;
       }
+      results.set(pattern.glob, count);
     }
-    return {
-      contract: contract.id,
-      path: contract.path,
-      matched: included.size - excluded.size,
-      patterns: patterns.map(({ glob, kind }) => ({ glob, kind, matches: counts.get(glob) ?? 0 })),
-    };
+  }
+  return Object.freeze({
+    contract: contract.id,
+    path: contract.path,
+    matched: included.size - excluded.size,
+    patterns: Object.freeze(
+      patterns.map(({ glob, kind }) =>
+        Object.freeze({ glob, kind, matches: results.get(glob) ?? 0 }),
+      ),
+    ),
+  });
+}
+
+const snapshots = new WeakMap<readonly string[], Map<string, ScopeHealth>>();
+
+export function scopeHealth(contracts: readonly Scope[], trackedFiles: Iterable<string>) {
+  const cache =
+    Array.isArray(trackedFiles) && Object.isFrozen(trackedFiles)
+      ? snapshots.getOrInsertComputed(trackedFiles, () => new Map<string, ScopeHealth>())
+      : new Map<string, ScopeHealth>();
+  let files: string[] | undefined;
+  return contracts.map((contract) => {
+    const { id, path, root, governs } = contract;
+    const key = JSON.stringify([id, path, root, governs]);
+    return cache.getOrInsertComputed(key, () => {
+      files ??= [...new Set(trackedFiles)].sort();
+      return counts(contract, files);
+    });
   });
 }
 

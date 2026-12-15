@@ -1,96 +1,13 @@
 import * as fs from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { Effect, Fiber, Scope } from "effect";
-import { changed, invalid, io, materializeError } from "./errors.ts";
+import { dirname, join, relative } from "node:path";
+import { Effect, Scope } from "effect";
+import { changed, io, materializeError } from "./errors.ts";
 import { singleFlight } from "./cache.ts";
 import { inside, temporary } from "./links.ts";
-import { dependencyNames, signature, unchanged, validation, volatile } from "./stamps.ts";
-import type { Command } from "./model.ts";
+import { unchanged, validation, volatile } from "./stamps.ts";
+import { fingerprint, type Image, type Mount } from "./fingerprint.ts";
 
-type Mount = NonNullable<Command["readOnlyLinks"]>[number];
-type File = { path: string; source: string; mode: number };
-type Redirect = { path: string; target: string };
-type Image = {
-  shared?: string;
-  root: string;
-  mount: Mount;
-  members: Map<string, string>;
-  directories: string[];
-  redirects: Redirect[];
-  files: File[];
-  stamps: Map<string, string>;
-  hash: Bun.CryptoHasher;
-};
-
-function redirect(image: Image, path: string, source: string) {
-  const raw = fs.readlinkSync(source);
-  const dest = resolve(dirname(source), raw);
-  if (!inside(image.root, dest)) return invalid("Dependency link outside project: " + source);
-  const resolved = fs.existsSync(source) ? fs.realpathSync(source) : dest;
-  if (!inside(image.root, resolved)) return invalid("Dependency link outside project: " + source);
-  let target = relative(image.root, dest);
-  if (inside(image.mount.target, dest))
-    target = join(image.mount.path, relative(image.mount.target, dest));
-  image.redirects.push({ path, target });
-  image.hash.update(JSON.stringify(["link", path, raw, target]));
-  return;
-}
-
-function collect(image: Image, path: string, source: string) {
-  const info = fs.lstatSync(source, { bigint: true });
-  image.stamps.set(source, signature(info));
-  if (info.isSymbolicLink()) return redirect(image, path, source);
-  if (info.isDirectory()) {
-    image.directories.push(path);
-    image.hash.update(JSON.stringify(["dir", path]));
-    return;
-  }
-  if (!info.isFile()) return invalid("Unsupported dependency: " + source);
-  const mode = info.mode & 0o111n ? 0o700 : 0o600;
-  image.files.push({ path, mode, source });
-  return;
-}
-
-function* scan(
-  image: Image,
-  path = image.mount.path,
-  source = image.mount.target,
-): Generator<void | ReturnType<typeof invalid>> {
-  const count = image.directories.length;
-  yield collect(image, path, source);
-  if (image.directories.length === count) return;
-  const modules = path.split("/").includes("node_modules");
-  const names = modules ? dependencyNames(source) : fs.readdirSync(source).sort();
-  if (modules) image.members.set(source, JSON.stringify(names));
-  for (const name of names) yield* scan(image, join(path, name), join(source, name));
-}
-
-const fingerprintFiles = Effect.fnUntraced(function* (image: Image) {
-  if (!image.files.length) return;
-  const batch = 128;
-  const read = (start: number) => {
-    const files = image.files.slice(start, start + batch);
-    const flag = fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW;
-    const work = Effect.tryPromise({
-      try: () => Promise.all(files.map(({ source }) => fs.promises.readFile(source, { flag }))),
-      catch: materializeError,
-    });
-    return Effect.forkChild(work, { startImmediately: true });
-  };
-  // Read one batch ahead while hashing in deterministic manifest order.
-  let next = yield* read(0);
-  for (let i = 0; i < image.files.length; i += batch) {
-    const buffers = yield* Fiber.join(next);
-    if (i + batch < image.files.length) next = yield* read(i + batch);
-    for (const [index, bytes] of buffers.entries()) {
-      const file = image.files[i + index];
-      if (!file) return yield* invalid("Missing dependency metadata");
-      image.hash.update(JSON.stringify(["file", file.path, file.mode, bytes.length])).update(bytes);
-    }
-  }
-});
-
-function batches(items: Generator<void | ReturnType<typeof invalid | typeof changed>>) {
+function batches(items: Generator<void | ReturnType<typeof changed>>) {
   return Effect.gen(function* () {
     while (true) {
       const result = yield* Effect.try({
@@ -115,6 +32,7 @@ export const freeze = Effect.fn("tenet.sandbox.fingerprint")(function* (
   root: string,
   mount: Mount,
   scope?: Scope.Scope,
+  concurrency = 4,
 ) {
   const image: Image = {
     root,
@@ -124,13 +42,17 @@ export const freeze = Effect.fn("tenet.sandbox.fingerprint")(function* (
     directories: [],
     redirects: [],
     stamps: new Map(),
-    hash: new Bun.CryptoHasher("sha256"),
+    destinations: new Map(),
   };
-  yield* batches(scan(image));
-  yield* fingerprintFiles(image);
-  const fingerprint = image.hash.digest("hex");
-  const checks = yield* validation(mount.target, image.stamps, image.members, scope);
-  return { image, fingerprint, ...checks, project: projection(image, scope) };
+  const digest = yield* fingerprint(image, concurrency);
+  const checks = yield* validation(
+    mount.target,
+    image.stamps,
+    image.members,
+    scope,
+    image.destinations,
+  );
+  return { image, fingerprint: digest, ...checks, project: projection(image, scope) };
 });
 
 export type Installation = Effect.Success<ReturnType<typeof freeze>>;
@@ -205,7 +127,7 @@ const stage = Effect.fnUntraced(function* (tree: string, image: Image, scope?: S
   if (!cloned) yield* batches(projectFiles(tree, image));
   // The bytes copied on a miss must still match the original fingerprint,
   // even when a watch notification hasn't reached the event loop yet.
-  yield* unchanged(image.stamps, image.members);
+  yield* unchanged(image.stamps, image.members, image.destinations);
   if (cloned && share) image.shared = join(store, image.mount.path);
   return tree;
 });

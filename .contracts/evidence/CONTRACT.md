@@ -52,3 +52,9 @@ For `tenet.check/2`, bind the exact membership of grouped exclusions and the dig
 Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
 
 Store identical proofs and dependencies in one content-addressed block across runs. Restore each run’s reuse flags, citations and exact report bytes. Verify warm replay after the cold run expires. Retain the block until the last referencing run expires.
+
+## Preserve verifiable dependency paths across shared proofs. {#dependency-groups}
+
+Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
+
+Record ordered direct dependencies and share identical dependency sets by canonical query identity, result digest and child group. Reuse verified evidence only while the seal remains immutable. Verify external records and all referenced groups before answering a question or republishing a restored run. Keep earlier run formats readable.

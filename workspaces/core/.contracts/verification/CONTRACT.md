@@ -53,3 +53,9 @@ Bind the selected runtime, launcher and frozen installation to each command. Sha
 Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
 
 Measure production ceilings from local syntax independently of unresolved imports. Keep test-only imports subject to package boundaries and outside production cycles. Check structured package topology against the bound manifest. Require a nominated example before awarding example credit.
+
+## Check generated compiler inputs without expanding lint scope. {#compiler-inputs}
+
+Implements [Generated sources](../../../../.contracts/product/CONTRACT.md#generated-sources).
+
+Check an ignored, explicitly declared generated source with tsc on disk. Exclude auxiliary sources from both oxfmt and oxlint. Exercise absence, presence and a content change on a warm check.

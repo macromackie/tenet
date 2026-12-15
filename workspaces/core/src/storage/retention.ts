@@ -7,6 +7,7 @@ import { decode, invalid, io, sql } from "./errors.ts";
 import { directory, remove, RunId } from "./files.ts";
 import { type ObjectFiles, Digests, objectPath, references } from "./objects.ts";
 import { latestSummary } from "./summary.ts";
+import { pruneChunks } from "./chunks.ts";
 import { pruneMemos } from "./queries.ts";
 import { invalidateSummary, withRecovery } from "./recovery.ts";
 import { exists } from "./sqlite.ts";
@@ -68,7 +69,8 @@ const prune = Effect.fnUntraced(function* (
   const raw = yield* sql(() => db.query("SELECT id FROM runs ORDER BY seq DESC").all());
   const rows = yield* decode(Runs, raw);
   const counted = new Set<string>();
-  yield* pruneMemos(db, Math.min(4 * 1024 ** 2, Math.floor(keep.bytes / 4)));
+  yield* pruneChunks(db, Math.min(48 * 1024 ** 2, Math.floor((keep.bytes * 3) / 16)));
+  yield* pruneMemos(db, Math.min(4 * 1024 ** 2, Math.floor(keep.bytes / 16)));
   let bytes = yield* io(() =>
     [
       "index.sqlite",
