@@ -16,6 +16,10 @@ scenario("adoption rejects competing versions and requires the inherited standar
     const text = config(family + "@1", family + "@2");
     expect(yield* Effect.flip(C.parseConfig(text))).toBeInstanceOf(C.ContractConfigError);
   }
+  for (const previous of ["universal@1", "universal@2", "universal@3"]) {
+    const duplicate = config(previous, "universal@3");
+    expect(yield* Effect.flip(C.parseConfig(duplicate))).toBeInstanceOf(C.ContractConfigError);
+  }
   const root = yield* fixture({ "tenet.toml": config("universal@1", "typescript@2") });
   expect(
     yield* Effect.flip(
@@ -101,5 +105,62 @@ scenario(
     expect(
       C.hazardousOperation({ hazards: [{ rule: "driver.run" }], operation, file: local }),
     ).toBe(true);
+  },
+);
+
+scenario("planned paths do not inflate an empty production population", function* () {
+  const root = yield* fixture({
+    ".contracts/app/CONTRACT.md": doc.replace(/entries:.*\n/u, ""),
+    "test/only.ts": "export {}",
+  });
+  const view = yield* C.openPreview(root, []);
+  const guide = yield* C.placement(view, "src/handlers/new.ts", []);
+  expect(guide.architecturalRole).toEqual({ role: "handler", basis: "path" });
+  expect(guide.recommendations).toEqual([]);
+  const { pressure } = yield* C.health(view);
+  const empty = { files: 0, median: null, p95: null, max: null };
+  expect(pressure.contractsPerFile).toEqual(empty);
+  expect(pressure.wordsPerFile).toEqual(empty);
+});
+
+scenario(
+  "only effective TypeScript rules supply advice, even below the observation threshold",
+  function* () {
+    const root = yield* fixture({
+      "tenet.toml": config("typescript@2"),
+      "src/Old.ts": "export const run = (id, dryRun: boolean) => send(id, dryRun)",
+    });
+    const catalog = packs.map((pack) => ({
+      ...pack,
+      rules: pack.rules.filter((rule) => rule.clause !== "typescript@2#named-arguments"),
+    }));
+    const view = yield* C.openPreview(root, catalog);
+    const guide = yield* C.placement(view, "src/new.ts", []);
+    expect(guide.conventions).toEqual([]);
+    expect(guide.recommendations.map((r) => [r.topic, r.conflicting])).toEqual([
+      ["options", 1],
+      ["function", 1],
+      ["filename", 1],
+    ]);
+    expect((yield* C.placement(view, "src/new.py", [])).recommendations).toEqual([]);
+  },
+);
+
+scenario(
+  "export evidence outranks path hints and a structural fallback stays labeled",
+  function* () {
+    const root = yield* fixture({
+      "src/store.tsx": "export function Button() { return <button/> }",
+      "src/configuration.ts": "export const defaults = {limit:1}",
+      ".contracts/app/CONTRACT.md": doc.replace(/entries:.*\n/u, "example: src/configuration.ts\n"),
+    });
+    const view = yield* C.openPreview(root, []);
+    const guide = yield* C.placement(view, "src/store.tsx", [
+      { contract: "app", path: "src/configuration.ts", reasons: [] },
+    ]);
+    expect(guide.architecturalRole).toEqual({ role: "component", basis: "export" });
+    expect(guide.example).toBe("src/configuration.ts");
+    expect(guide.exampleMatch).toBe("structural");
+    expect(guide.exampleRole).toEqual({ role: null, basis: "unknown" });
   },
 );

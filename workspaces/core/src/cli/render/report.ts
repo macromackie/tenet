@@ -1,16 +1,25 @@
-import { reasons } from "./render/reasons.ts";
-import type { CheckReport, ChecklistDoc } from "../check/index.ts";
-import { elapsed, counts, clean } from "./renderer.ts";
-import { finding } from "./render/findings.ts";
-export function report(r: CheckReport, doc?: ChecklistDoc) {
+import { maintenance } from "./maintenance.ts";
+import { reasons } from "./reasons.ts";
+import type { CheckReport, ChecklistDoc } from "../../check/index.ts";
+import { elapsed, counts, clean } from "../renderer.ts";
+import { finding } from "./findings.ts";
+export function report({
+  result: r,
+  doc,
+}: {
+  result: CheckReport;
+  doc?: ChecklistDoc | undefined;
+}) {
+  const sealed = doc?.run === r.run && doc.phase === "closed" ? doc : undefined;
   const lines = [
     r.scope + " · " + (r.baseSha ?? r.base) + " → " + r.head,
     ...r.advisories.map(clean),
   ];
   if (r.replayedFrom) lines.push("Verified replay of " + r.replayedFrom);
-  for (const f of r.findings) lines.push("", finding(r.run, f, sealed(r, doc)));
+  for (const f of r.findings) lines.push("", finding(r.run, f, sealed));
   lines.push(...gapLines(r));
   reasons(r, lines);
+  if (r.maintenance) lines.push(...maintenance(r.maintenance).map(clean));
   lines.push("", r.counts.total + " rows   " + counts(r.rows));
   const cost =
     "$" + r.spend.usd.toFixed(2) + (r.spend.uncertainTokens ? " (includes uncertain usage)" : "");
@@ -45,8 +54,4 @@ function gapLines(r: CheckReport) {
     lines.push(clean("GAP   " + label + "   " + first.reason + retry));
   }
   return lines;
-}
-
-function sealed(r: CheckReport, doc?: ChecklistDoc) {
-  return doc?.run === r.run && doc.phase === "closed" ? doc : undefined;
 }

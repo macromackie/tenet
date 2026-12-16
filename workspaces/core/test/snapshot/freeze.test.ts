@@ -200,3 +200,37 @@ scenario(
     expect(S.diff(revision.base.manifest, revision.head.manifest)).toEqual(next.changes);
   },
 );
+
+scenario(
+  "history follows the captured first parent and omits synthetic shallow churn",
+  function* () {
+    const empty = yield* S.captureHistory(yield* S.capture(root, null));
+    expect(empty.partial).toBeTrue();
+    git("init", "-q", "-b", "main");
+    expect((yield* S.captureHistory(yield* S.capture(root, null))).commits).toEqual([]);
+    write("old\tname", "data\n");
+    const seed = commit();
+    git("switch", "-qc", "topic");
+    git("mv", "old\tname", "new\nname");
+    write("binary", new Uint8Array([0, 1]));
+    commit();
+    git("switch", "-q", "main");
+    git("merge", "--no-gpg-sign", "--no-ff", "-qm", "merge", "topic");
+    const revision = yield* S.capture(root, null);
+    if (!revision.headSha) return yield* Effect.die("Missing merge commit");
+    write("later", "excluded");
+    commit();
+    const history = yield* S.captureHistory(revision);
+    expect(history.partial).toBeFalse();
+    expect(history.commits.map((c) => c.oid)).toEqual([revision.headSha, seed]);
+    expect(history.commits[0]?.changes).toEqual([
+      { path: "binary", added: null, deleted: null },
+      { path: "new\nname", from: "old\tname", added: 0, deleted: 0 },
+    ]);
+    git("clone", "-q", "--depth=2", "--no-local", ".", "shallow");
+    const shallow = yield* S.captureHistory(yield* S.capture(join(root, "shallow"), null));
+    expect(shallow.partial).toBeTrue();
+    expect(shallow.commits.map((c) => c.parent)).toEqual([revision.headSha]);
+    expect((yield* S.captureHistory(revision)).digest).toBe(history.digest);
+  },
+);

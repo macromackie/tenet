@@ -11,7 +11,8 @@ import { packageOwner } from "../graph/index.ts";
 import type { Digest } from "../snapshot/index.ts";
 import type { ProbeReceipt, Outcome, Diagnostic } from "./receipt.ts";
 import { containment } from "./hazards.ts";
-import { missingEntry, type ExampleScope } from "./embedded.ts";
+import { missingEntry, type ExampleScope } from "./example-scope.ts";
+import { checks } from "./builtins.ts";
 import { invalid, type ToolsError } from "./errors.ts";
 
 export type Use = {
@@ -80,7 +81,7 @@ function touchesHazard(scope: ExampleScope, { path, target }: Subject) {
 function related(scope: ExampleScope, use: Use, member: Subject) {
   if (member.role === "hazard") return touchesHazard(scope, member);
   if (use.sources) return use.sources.includes(scope.path);
-  if (member.role === "repository") return true;
+  if (member.role === "repository") return checks.get(use.claim.clause)?.example !== false;
   if (member.role === "component") return scope.files.has(member.target);
   if (member.role === "package") return scope.packages.get(use.claim.clause) === member.target;
   return member.path === scope.path || member.target === scope.path;
@@ -135,7 +136,7 @@ const graphRules = new Set([
 ]);
 
 function unrelatedGap(scope: ExampleScope, rule: string, gap: string) {
-  if (rule.includes("@2#") && gap.startsWith("Base: ")) return true;
+  if (checks.get(rule)?.regression && gap.startsWith("Base: ")) return true;
   if (!graphRules.has(rule)) return false;
   if (rule === "universal@2#zero-junk") {
     const owner = missingEntry(gap);

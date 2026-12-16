@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun --no-env-file src/build.ts",
+    "build": "bun --no-env-file build.ts",
     "test": "bun --no-env-file test --parallel=2 --timeout 30000 ./test"
   },
   "dependencies": {

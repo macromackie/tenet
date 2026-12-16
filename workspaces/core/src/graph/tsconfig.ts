@@ -207,3 +207,33 @@ export const nearestConfig = Effect.fnUntraced(function* (
   }
   return undefined;
 });
+
+function listed(
+  path: string,
+  config: ResolvedTsConfig,
+  key: "include" | "exclude" | "files",
+  project: string,
+) {
+  const dir = posix.dirname(config.sources[key] ?? project);
+  const values = config[key];
+  if (!values) return key === "include" && !config.files && withinProject(path, dir);
+  return values.some((pattern) => {
+    const target = posix.join(dir, pattern);
+    if (key === "files") return path === target;
+    return withinProject(path, target) || new Bun.Glob(target).match(path);
+  });
+}
+
+function withinProject(path: string, dir: string) {
+  return dir === "." || path === dir || path.startsWith(dir.replace(/\/$/u, "") + "/");
+}
+
+export function compilerIncludes(path: string, project: string, config: ResolvedTsConfig) {
+  if (listed(path, config, "files", project)) return true;
+  if (!listed(path, config, "include", project)) return false;
+  if (config.exclude) return !listed(path, config, "exclude", project);
+  const out = config.compilerOptions.outDir;
+  if (typeof out !== "string") return true;
+  const owner = config.sources.outDir ?? project;
+  return !withinProject(path, posix.join(posix.dirname(owner), out));
+}

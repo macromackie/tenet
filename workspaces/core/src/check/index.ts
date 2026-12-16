@@ -1,4 +1,5 @@
 export { driver } from "./driver.ts";
+export { CriterionId, RubricTask, Answer, Judgment } from "./assessment.ts";
 export { initial, reduce } from "./reducer.ts";
 export { part, emptySpend } from "./plan.ts";
 export { CheckError, problem, decode, parse } from "./errors.ts";
@@ -39,6 +40,7 @@ export {
   type RunStoreShape,
   type HistoryReader,
   type Session,
+  type Assess,
   type ReviewJob,
 } from "./ports.ts";
 export { brief } from "./briefing.ts";
@@ -57,3 +59,9 @@ export {
   type Match,
 } from "./search.ts";
 export { CheckDiagnostics } from "./diagnostics.ts";
+export { standardEvidence } from "./curation.ts";
+export { MaintenanceReceipt, compareMaintenance } from "./maintenance.ts";
+export { MaintenanceReport } from "./maintenance-report.ts";
+export { Packet as RubricPacket } from "./rubric-evidence.ts";
+export { settle } from "./score.ts";
+export { auditDigest } from "./identity.ts";

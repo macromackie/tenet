@@ -2,23 +2,25 @@ import { block, sample } from "../src/render.ts";
 import { command, examples, type Walkthrough } from "../src/walkthrough/index.ts";
 
 export function check({ scenes: { failure, fix, replay }, gap }: Walkthrough) {
-  return `<p>By default, Tenet compares staged, unstaged and untracked source with HEAD. Each contract and each adopted rule gets one checklist row.</p>
+  return `<p>Each contract and adopted rule gets one row. Tenet compares staged, unstaged and untracked source with HEAD.</p>
     ${sample(failure.command, failure.output)}
-    <p>The helper failure appears before the checklist settles. A separate row stays inconclusive because the two source directories have no declared dependency table.</p>
+    <p>The helper fails early. Missing dependency declarations leave another row open.</p>
     ${block(gap)}
-    <p>The confirmed finding takes precedence and the check exits with 1. A gap alone returns 2. <a href="/ask">Inspect the finding</a> before editing.</p>
-    <h2>Recheck your edit</h2>
-    <p>Moving the helper next to the provider resolves both issues in the <a href="/quickstart">example</a>. The Git comparison still covers the entire change.</p>
+    <p>A <a href="/ask">confirmed finding</a> returns 1 even with gaps. Gaps alone return 2.</p>
+    <h2>Recheck</h2>
+    <p><a href="/quickstart">Moving the helper</a> resolves both issues.</p>
     ${sample(fix.command, fix.output)}
-    <p>Repeat the check without editing.</p>
+    <p>Repeat without editing.</p>
     ${sample(replay.command, replay.output)}
-    <p>An unaffected row was outside the impact of the change. An unchanged row is a prior pass whose evidence still holds. An exact replay preserves failures too.</p>
-    <h2>Choose the comparison</h2>
-    <p>For a pull request, compare with the merge base of your branch and the target ref.</p>
+    <p>Unaffected rows fall outside the change. Unchanged rows reuse verified passes. Exact replay preserves failures too.</p>
+    <h2>Comparisons</h2>
+    <p>Compare a PR against its merge base.</p>
     ${block(command(examples.pullRequest))}
-    <p>A clean working tree has no changes to review. Audit the whole repository with the first command below. The second forces a new evaluation of the change.</p>
+    <p>Audit the repository or force a fresh change check.</p>
     ${block([command(examples.audit), command(examples.fresh)].join("\n"))}
-    <h2>Read the report</h2>
-    <p>Use <code>--json</code> for one document on stdout. Check <code>scope</code>, <code>baseSha</code> and <code>stale</code> before acting on findings. Compare <code>rows</code> with <code>claims</code> and read <code>gaps</code> even after a failure.</p>
-    <p>Use <code>--github</code> for escaped annotations and an Actions summary. Tenet never posts a comment.</p>`;
+    <h2>Maintenance</h2>
+    <p>Check <code>testTrends</code> in status or <code>maintenance.testTrends</code> in audits. Compare test and production growth over this edit and up to 20 and 100 commits. Check for shallow history. If tests keep growing faster with few removals, look for overlap. When consolidating, show which assertion still catches lost work after a restart.</p>
+    <p>Whole-tree audits rank <a href="/architecture">architectural campaigns</a>. Only audits run the maintainability rubric. With model access, two judges independently score each sample 1 (met) or 0 (missed). Missing or disputed judgments leave a range. For example, six met, one missed and one disputed gives 75–87.5%. Without a provider the rubric stays unassessed. Scores never affect checklist rows or exits.</p>
+    <h2>Reports</h2>
+    <p>Check <code>scope</code>, <code>baseSha</code>, <code>stale</code> and <code>gaps</code> in <code>--json</code>. Use <code>--github</code> for annotations and an Actions summary.</p>`;
 }

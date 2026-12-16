@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { commands, exits, globals, parse } from "@tenet/core/cli";
 import { Candidate, invocation, walkthrough } from "../src/walkthrough/index.ts";
 import { escape, render } from "../src/render.ts";
-import { routes } from "../src/routes.ts";
+import { routes } from "../content/routes.ts";
 import { renderTerminal } from "../src/terminal.ts";
 
 const dist = resolve(import.meta.dir, "../dist");

@@ -10,7 +10,10 @@ export const Cell = Schema.Literals(["base/base", "base/head", "head/base", "hea
 export type Cell = typeof Cell.Type;
 
 export const Binding = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("semantic") }),
+  Schema.Struct({
+    kind: Schema.Literal("semantic"),
+    standard: Schema.optionalKey(Schema.Struct({ removed: Schema.Array(Relative) })),
+  }),
   Schema.Struct({ kind: Schema.Literal("embedded"), rule: Text }),
   Schema.Struct({
     kind: Schema.Literal("declared"),
@@ -74,3 +77,7 @@ export const PlanRow = Schema.Struct({
   claims: Schema.Array(Digest).check(Schema.isUnique(), Schema.isMinLength(1)),
 });
 export type PlanRow = typeof PlanRow.Type;
+
+export function semanticStandard(claim: PlanClaim) {
+  return claim.binding.kind === "semantic" ? claim.binding.standard : undefined;
+}

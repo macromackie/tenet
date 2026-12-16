@@ -15,11 +15,13 @@ type Checks = ReturnType<typeof failureChecks>;
 export type FunctionComplexity = typeof Score.Type;
 type FunctionLike = FunctionNode | ArrowFunctionExpression;
 
-function score(source: Source, node: FunctionLike, name: string) {
-  const line = source.at(node.start).line;
+function score(source: Source, node: FunctionLike, parent: number | null) {
+  const { line, column } = source.at(node.start);
   const endLine = source.at(node.end - 1).line;
   return {
-    name,
+    name: source.enclosing(node.start),
+    column,
+    parent,
     line,
     endLine,
     lines: endLine - line + 1,
@@ -29,6 +31,11 @@ function score(source: Source, node: FunctionLike, name: string) {
     weightedNesting: 0,
     awaits: 0,
     awaitsInBranches: 0,
+    delegatedYields: 0,
+    delegatedYieldsInBranches: 0,
+    decisionDepth: 0,
+    switchCases: 0,
+    logicalBranches: 0,
     broadCatches: 0,
     messageSwitches: 0,
   };
@@ -41,13 +48,22 @@ class Frame {
   retry = false;
   depth = 0;
   readonly markup = new Set<number>();
-  constructor(readonly result: ReturnType<typeof score>) {}
+  logicalDepth = 0;
+  constructor(
+    readonly result: ReturnType<typeof score>,
+    readonly index: number,
+  ) {}
 
-  branch() {
+  branch(logical = false) {
+    if (logical) {
+      this.logicalDepth++;
+      this.result.logicalBranches++;
+    }
     this.depth++;
     this.result.branches++;
     this.result.maxDepth = Math.max(this.depth, this.result.maxDepth);
     this.result.weightedNesting += this.depth;
+    this.result.decisionDepth = Math.max(this.result.decisionDepth, this.depth - this.logicalDepth);
   }
 
   enterCatch(node: CatchClause) {
@@ -70,12 +86,9 @@ class Frame {
 function conditions(current: () => Frame | undefined, checks: Checks): VisitorObject {
   function enter(test: Expression, discriminant = false) {
     checks.test(test, current()?.result, discriminant);
-    const frame = current();
-    frame?.conditions.push(test);
+    current()?.conditions.push(test);
   }
-  function exit() {
-    current()?.conditions.pop();
-  }
+  const exit = () => current()?.conditions.pop();
   function branch(node: { test: Expression }) {
     current()?.branch();
     enter(node.test);
@@ -95,11 +108,15 @@ function conditions(current: () => Frame | undefined, checks: Checks): VisitorOb
     DoWhileStatement: branch,
     "DoWhileStatement:exit": end,
     LogicalExpression(node) {
-      current()?.branch();
+      current()?.branch(true);
       current()?.conditions.push(node);
       if (node.operator !== "??") checks.test(node.left, current()?.result);
     },
-    "LogicalExpression:exit": end,
+    "LogicalExpression:exit"() {
+      end();
+      const frame = current();
+      if (frame) frame.logicalDepth--;
+    },
     SwitchStatement(node) {
       enter(node.discriminant, true);
     },
@@ -148,6 +165,12 @@ function hygiene(current: () => Frame | undefined, checks: Checks): VisitorObjec
       frame.result.awaits++;
       if (frame.depth) frame.result.awaitsInBranches++;
     },
+    YieldExpression(node) {
+      const frame = current();
+      if (!frame || !node.delegate) return;
+      frame.result.delegatedYields++;
+      if (frame.depth) frame.result.delegatedYieldsInBranches++;
+    },
   };
 }
 
@@ -164,7 +187,11 @@ function flow(current: () => Frame | undefined, checks: Checks): VisitorObject {
     "ForInStatement:exit": exit,
     ForOfStatement: branch,
     "ForOfStatement:exit": exit,
-    SwitchCase: branch,
+    SwitchCase() {
+      const frame = current();
+      if (frame) frame.result.switchCases++;
+      branch();
+    },
     "SwitchCase:exit": exit,
     ...conditions(current, checks),
     ...hygiene(current, checks),
@@ -176,8 +203,7 @@ export function measure(source: Source, program: Program) {
   const frames: Frame[] = [];
   const results: FunctionComplexity[] = [];
   function enter(node: FunctionLike) {
-    const name = source.enclosing(node.start);
-    const frame = new Frame(score(source, node, name));
+    const frame = new Frame(score(source, node, frames.at(-1)?.index ?? null), results.length);
     frame.retry = checks.enter(node, frame.result);
     frames.push(frame);
     results.push(frame.result);

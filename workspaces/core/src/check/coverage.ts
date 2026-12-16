@@ -1,5 +1,5 @@
 import { completeRanges } from "./observations.ts";
-import type { ChecklistPlan, PlanClaim } from "../contracts/index.ts";
+import { semanticStandard, type ChecklistPlan, type PlanClaim } from "../contracts/index.ts";
 import type { Menu } from "../tools/index.ts";
 import { fingerprint, hashBytes, type Digest } from "../snapshot/index.ts";
 import type { ChecklistDoc, Claim, Batch } from "./types.ts";
@@ -168,7 +168,7 @@ function argument(tx: Tx, c: Claim, d: Decision, refs: Evidence[]) {
   const rule = tx.rules.get(c.id);
   if (!rule || !d.reason.trim() || !policy(rule, refs)) return "Missing policy or argument";
   const sources = refs.filter(
-    (e) => e.kind !== "policy" && e.kind !== "probe" && c.cell.endsWith("/" + e.side),
+    (e) => e.kind !== "policy" && e.kind !== "probe" && behaviorSide(rule, e),
   );
   if (d.outcome === "pass" || d.outcome === "refuted") {
     if (!positive(tx.plan, rule, d, refs))
@@ -177,10 +177,20 @@ function argument(tx: Tx, c: Claim, d: Decision, refs: Evidence[]) {
   if (!sources.length) return "Missing behavior evidence";
   return occurrences(tx, d, sources);
 }
+function behaviorSide(rule: PlanClaim, e: Evidence) {
+  if (rule.cell.endsWith("/" + e.side)) return true;
+  return (
+    e.side === "base" && e.location && semanticStandard(rule)?.removed.includes(e.location.path)
+  );
+}
+function adoption(e: Evidence) {
+  return e.location?.path === "tenet.toml" && e.consultation && !e.parent;
+}
 function policy(rule: PlanClaim, refs: readonly Evidence[]) {
   return completeRanges(refs).some(
     (e) =>
       e.kind === "policy" &&
+      (!semanticStandard(rule) || adoption(e)) &&
       !e.truncated &&
       e.location &&
       rule.policyPaths.includes(e.location.path) &&
@@ -193,7 +203,7 @@ function implementation(rule: PlanClaim, path: string) {
 function seenPaths(rule: PlanClaim, refs: readonly Evidence[]) {
   const seen = new Set<string>();
   for (const e of completeRanges(refs)) {
-    if (e.truncated || !rule.cell.endsWith("/" + e.side)) continue;
+    if (e.truncated || !behaviorSide(rule, e)) continue;
     if (e.kind === "file" && e.location) seen.add(e.location.path);
     if (e.kind === "search" && e.search?.term.trim())
       for (const path of e.search.matches) seen.add(path);
@@ -202,10 +212,16 @@ function seenPaths(rule: PlanClaim, refs: readonly Evidence[]) {
 }
 function positive(plan: ChecklistPlan, rule: PlanClaim, d: Decision, refs: readonly Evidence[]) {
   if (!d.reason.trim() || !d.counterexample?.trim() || !policy(rule, refs)) return false;
-  const seen = seenPaths(rule, refs);
+  return coveredSource(plan, rule, d, seenPaths(rule, refs));
+}
+function coveredSource(plan: ChecklistPlan, rule: PlanClaim, d: Decision, seen: Set<string>) {
   const observed = (path: string | null) =>
     path !== null && seen.has(path) && implementation(rule, path);
   const set = plan.sets.find((s) => s.id === d.part.subjects);
+  if (semanticStandard(rule)) {
+    const impacted = plan.paths.find((s) => s.id === rule.impact);
+    return impacted?.paths.some(observed) ?? false;
+  }
   if (rule.quantifier === "each")
     return (
       set !== undefined && set.members.length > 0 && set.members.every((m) => observed(m.path))

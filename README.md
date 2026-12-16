@@ -1,4 +1,4 @@
-# Tenet 1.5.0
+# Tenet 1.6.0
 
 Tenet reviews a change against your repository’s contracts and adopted standards. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
 
@@ -10,6 +10,8 @@ tenet check
 ```
 
 Ask about a path before you create it. `status` explains who owns it, which imports are allowed and where to find a working example. Bare `tenet` shows repository health and the last check’s freshness. Both work without a model.
+
+Read adopted rules before copying a nearby example. For instance, the placement guide can recommend named inputs for a new TypeScript operation even when most neighboring functions use positional arguments. Keep callback signatures required by an external API.
 
 By default, `tenet check` compares your working tree with `HEAD`, including staged, unstaged and untracked source. Use `tenet check --base origin/main` for a PR or `tenet check --all` for a whole-repository audit. A clean working tree means there are no changes to review.
 
@@ -78,7 +80,21 @@ tenet sync
 
 Review the preview for conflicts, missing coverage and size debt before applying it. Only `sync` updates `tenet.toml`. It preserves authored contracts and native configuration. New projects start with the applicable `@1` packs for universal checks, TypeScript, Python and Rust.
 
-To adopt the extra checks, choose `universal@2`, `typescript@2` or both in `[pack].use` in place of the corresponding `@1` selections. Each adds six rules. Their first check compares the working tree with the Git base and blocks new or worsened violations. Use `tenet check --all` to see inherited violations too.
+Upgrading the binary preserves your selections. To adopt the rules used here, replace the existing pack selection in `tenet.toml`. Keep any other language packs you use.
+
+```toml
+[pack]
+use = ["universal@3", "typescript@2"]
+```
+
+Select one version per family. This pair includes 33 rules. Each `@2` pack adds six rules to its `@1` ancestor. `universal@3` adds eight more.
+
+- Five deterministic checks cover test integrity, automation reachability, static checks for automation, verification parity and failure dispatch by stable identifier.
+- Three rules require semantic evidence for durable tests, configuration lifecycle and behavior ownership. When consolidating tests, show which surviving assertion still catches the original failure.
+
+The added checks compare against the Git base on adoption. New or worsened violations block the change. Use `tenet check --all` to see inherited violations too.
+
+Check `status` for overlapping scopes, stale bindings and the number of clauses per file. After a policy edit, inspect `scopePreview` in `tenet sync --dry-run --json` for files gaining or losing coverage. A UI rule reaching database code merits a closer look. An integrity rule can legitimately span both.
 
 The universal limits are 300 lines per production file and 50 per function. An approved workspace ratchet can preserve existing debt. A committed reduction lowers the allowance. New code keeps the strict limits. See [authority and adoption](.contracts/product/CONTRACT.md).
 
@@ -92,6 +108,14 @@ generated = ["apps/web/src/routeTree.gen.ts"]
 ```
 
 The compiler and resolver see this input. Ordinary lint and format checks omit it. Tenet records its contents or absence and leaves generation to you.
+
+## Review maintenance trends
+
+`tenet status` and `tenet check --all` compare test and production growth for the proposed change and up to 20 and 100 recent commits. If test code keeps growing faster and few tests retire, look for overlapping coverage. Check for partial history before drawing conclusions. Growth alone never requires deleting a test.
+
+A whole-tree audit ranks architectural campaigns. For example, frequent edits to a shared dispatcher may suggest moving business decisions into each feature. Check the counterevidence first. A shared registration table can be the right design.
+
+With model access, two judges independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Disagreements and missing evidence leave a range. Without access, campaigns still run and the rubric stays unassessed. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls.
 
 ## Commands
 

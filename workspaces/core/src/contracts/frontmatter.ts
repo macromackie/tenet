@@ -1,5 +1,6 @@
 import { Effect, Schema, SchemaGetter } from "effect";
 import { invalid } from "./errors.ts";
+import { ArchitecturalRole } from "./example-role.ts";
 import { Governs } from "./scope.ts";
 import { Argv, ContractId, decode, Predecessors, Relative, Text } from "./validate.ts";
 
@@ -106,7 +107,12 @@ const Check = Schema.Union([Command, Schema.Struct({ command: Command })]).pipe(
 );
 export const Kind = Schema.Literals(["function", "machine", "boundary", "package"]);
 const Shape = Schema.Literals([...Kind.literals, "class", "interface", "type", "const"]);
-const NamedExample = Schema.Struct({ path: Relative, export: Text, shape: Shape });
+const NamedExample = Schema.Struct({
+  path: Relative,
+  export: Text,
+  shape: Shape,
+  role: Schema.optionalKey(ArchitecturalRole),
+});
 export const ExampleSpec = Schema.Union([
   NamedExample,
   Schema.Struct({ path: Relative, export: Schema.Null, shape: Schema.Null }),

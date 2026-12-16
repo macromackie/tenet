@@ -1,4 +1,5 @@
 import type { CheckDiagnostics } from "./diagnostics.ts";
+import type { RubricTask, Judgment } from "./assessment.ts";
 import { Effect, Context, Layer, type Scope } from "effect";
 import type { Project, ChecklistPlan } from "../contracts/index.ts";
 import { Digest, hashBytes } from "../snapshot/index.ts";
@@ -26,6 +27,7 @@ export type RunStoreShape = {
   resolve(target: string): Fx<{ run: string; finding: string | null; claims: readonly Digest[] }>;
   copy(archive: Archive): Fx<string | null, Scope.Scope>;
   latest(): Fx<string | null>;
+  priorAudit?(match: { request: Digest } | { cohort: Digest }): Fx<Archive | null, Scope.Scope>;
   priors(plan: ChecklistPlan, previous?: Archive | null): Fx<readonly PriorClaim[]>;
   acquire(
     identity: Digest,
@@ -50,12 +52,14 @@ export type ReviewJob = {
   previous: Archive | null;
   commitProbe: (target: Digest, settled: Settled) => Fx<Op>;
 };
+export type Assess = (tasks: readonly RubricTask[]) => Fx<readonly Judgment[]>;
 export type Session = {
   diagnostics?: () => CheckDiagnostics | null;
   snapshot(): Fx<ChecklistDoc>;
   commit(op: Op): Fx<Reply>;
   opening?(doc: ChecklistDoc): readonly string[];
   coordinate(content: string): Fx<void>;
+  assess?: Assess;
   stop(): Fx<Spend>;
   close(): Fx<readonly EntryLink[]>;
 };

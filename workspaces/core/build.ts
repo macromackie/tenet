@@ -27,7 +27,7 @@ const oxcBindingsPlugin: Bun.BunPlugin = {
   },
 };
 
-for (const role of ["coordinate", "review", "challenge", "ask"]) {
+for (const role of ["coordinate", "review", "challenge", "ask", "rubric"]) {
   const skill = Bun.file(join(CORE_DIR, "src", "review", "skills", role + ".md"));
   if (!skill.size || skill.size > 2048) throw new Error("Invalid embedded review skill " + role);
 }

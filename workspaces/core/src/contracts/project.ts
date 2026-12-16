@@ -23,7 +23,12 @@ import { previewSeeds } from "./adoption.ts";
 import type { Policy, Standard } from "./policy.ts";
 
 export type MeasurementView = { readonly snapshot: Snapshot; readonly graph: Graph };
-export type View = MeasurementView & { readonly policy: Policy };
+export type View = MeasurementView & {
+  readonly policy: Policy;
+  readonly base?: View | null;
+  readonly revision?: Revision;
+  readonly comparisonGaps?: readonly string[];
+};
 export type Project = {
   readonly revision: Revision;
   readonly base: View;
@@ -97,7 +102,7 @@ export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
 ): Effect.fn.Return<Project, ReadError, Scope.Scope> {
   const cache = yield* makeParseCache();
   const revision = yield* working(input.root, input.base, input.missingBase);
-  const head = yield* open(revision.head, cache, standards);
+  const workingView = yield* open(revision.head, cache, standards);
   const comparisonGaps: string[] = [];
   if (input.base !== null && !revision.baseSha)
     comparisonGaps.push("Unavailable merge base for " + input.base);
@@ -118,6 +123,12 @@ export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
       }));
     }),
   );
+  const head = {
+    ...workingView,
+    revision,
+    base: revision.baseSha && !comparisonGaps.length ? base : null,
+    comparisonGaps,
+  };
   const seed = yield* history(revision, base, head, cache, comparisonGaps);
   return { revision, head, base, seed, comparisonGaps };
 }, Effect.mapError(projectError));
@@ -127,7 +138,19 @@ export const openPreview = Effect.fn("tenet.contracts.openPreview")(function* (
   standards: readonly Standard[],
 ) {
   const revision = yield* working(root, null);
-  const view = yield* open(revision.head, yield* makeParseCache(), standards, true);
+  const cache = yield* makeParseCache();
+  const head = yield* open(revision.head, cache, standards, true);
+  const comparisonGaps: string[] = [];
+  const base = revision.baseSha
+    ? yield* open(revision.base, cache, standards, true).pipe(
+        Effect.catch((error) => {
+          comparisonGaps.push("Unreadable base policy: " + error.message);
+          return Effect.succeed(null);
+        }),
+      )
+    : null;
+  if (!revision.baseSha) comparisonGaps.push("Missing Git base for scope comparison");
+  const view = { ...head, revision, base, comparisonGaps };
   previewSeeds.set(view, revision.headSha);
   return view;
 }, Effect.mapError(contractsError));

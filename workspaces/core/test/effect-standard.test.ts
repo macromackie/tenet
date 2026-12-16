@@ -165,7 +165,9 @@ test("strict Effect 4.2.1, nine public barrels and the directed dependency graph
   expect(files).toContain(SRC + "main.ts");
   for (const workspace of ["web"])
     expect(files.some((f) => f.startsWith("workspaces/" + workspace + "/src/"))).toBeTrue();
-  expect([...files, CORE + "build.ts"].flatMap((f) => scan(f))).toEqual([]);
+  const web = [...new Bun.Glob("workspaces/web/content/**/*.ts").scanSync(ROOT)];
+  const builds = [CORE + "build.ts", "workspaces/web/build.ts"];
+  expect([...files, ...builds, ...web].flatMap((f) => scan(f))).toEqual([]);
 });
 test("type imports, reexports, dynamic cycles and retired paths obey the same boundaries", () => {
   const violations = (src: string) => scan(SRC + "review/x.ts", src).join("\n");

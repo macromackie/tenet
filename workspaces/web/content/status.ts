@@ -2,13 +2,13 @@ import { sample } from "../src/render.ts";
 import type { Walkthrough } from "../src/walkthrough/index.ts";
 
 export function status({ scenes: { plan }, existing }: Walkthrough) {
-  return `<p>Run <code>tenet</code> alone to see repository health, adopted standards and whether the latest check still describes your checkout.</p>
-    <p>An out-of-date ceiling approval blocks both <code>status</code> and <code>check</code> with exit 3. Run <code>tenet sync --dry-run</code> to review the changed digest with the contract owner.</p>
-    <h2>Plan a file</h2>
-    <p>Ask about a path before creating it. Tenet resolves ownership without calling a model.</p>
+  return `<p>Bare <code>tenet</code> reports health, standards and check freshness. Stale ceiling approvals block status and check with exit 3. Review the sync preview with the owner.</p>
+    <h2>Plan a file offline</h2>
     ${sample(plan.command, plan.output)}
-    <p>Look for allowed imports, hazards, applicable clauses and expected edits. If Tenet can’t verify a current example, it says so.</p>
+    <p>Check ownership, imports, hazards and verified examples. Follow adopted policy over local habits. Under <code>typescript@2</code>, prefer named inputs for a new operation even if nearby helpers take positional arguments. Preserve callback signatures required by an SDK.</p>
+    <h2>Review scope</h2>
+    <p>Inspect <code>health.pressure</code> for identical scopes, stale bindings and median, p95 and maximum clauses per file. After policy edits, check <code>scopePreview</code> in <code>tenet sync --dry-run --json</code> for coverage changes across workspaces.</p>
     <h2>After the edit</h2>
     ${sample(plan.command, existing)}
-    <p>The path now exists. Use <code>--json</code> to inspect placement under <code>guide</code> and unmatched globs under <code>health</code>. A stale check still describes its original snapshot. <a href="/check">Run a new check</a> to review the edit.</p>`;
+    <p>Inspect placement in the JSON guide and unmatched globs in health. <a href="/check">Recheck</a> stale results.</p>`;
 }

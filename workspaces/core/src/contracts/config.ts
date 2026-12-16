@@ -8,6 +8,7 @@ import { decode, distinctIds, unique } from "./validate.ts";
 export const PackId = Schema.Literals([
   "universal@1",
   "universal@2",
+  "universal@3",
   "typescript@1",
   "typescript@2",
   "python@1",
@@ -17,14 +18,17 @@ export type PackId = typeof PackId.Type;
 
 const parents = new Map<PackId, PackId>([
   ["universal@2", "universal@1"],
+  ["universal@3", "universal@2"],
   ["typescript@2", "typescript@1"],
 ]);
 
+export function ancestors(id: PackId): PackId[] {
+  const parent = parents.get(id);
+  return parent ? [...ancestors(parent), parent] : [];
+}
+
 export function effectivePacks(use: readonly PackId[]) {
-  return use.flatMap((id) => {
-    const parent = parents.get(id);
-    return parent ? [parent, id] : [id];
-  });
+  return use.flatMap((id) => [...ancestors(id), id]);
 }
 
 const Selection = Schema.Array(PackId).check(

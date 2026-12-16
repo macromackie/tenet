@@ -24,9 +24,11 @@ import { declaredInvocation } from "./declared.ts";
 import { nativeInvocation } from "./native.ts";
 import type { Invocation } from "./diagnostics.ts";
 import { failureReason, gap, launch, prepare } from "./manifest.ts";
-import { comparison } from "./regressions.ts";
+import { comparison, comparisonKey } from "./regressions.ts";
 import { standards } from "./catalog.ts";
-import { embedded, exampleScope } from "./embedded.ts";
+import { checks } from "./builtins.ts";
+import { embedded } from "./embedded.ts";
+import { exampleScope } from "./example-scope.ts";
 
 type Context = {
   sandbox: SandboxService["Service"];
@@ -74,23 +76,20 @@ const internal = Effect.fnUntraced(function* (
   const { cell } = claim;
   const rule = standards.flatMap((p) => p.rules).find((r) => r.clause === name);
   if (!rule) return yield* invalid("No embedded rule " + name);
-  const prior = name.includes("@2#")
-    ? yield* comparison({ project, scope: plan.scope, cell, subjects, rule }).pipe(
-        Effect.mapError(toolsError),
-      )
+  const builtin = checks.get(name);
+  const prior = builtin?.regression
+    ? yield* comparison({
+        project,
+        scope: plan.scope,
+        cell,
+        subjects,
+        rule,
+        paired: !!builtin.paired,
+      }).pipe(Effect.mapError(toolsError))
     : null;
   const inputs = fingerprint([
     "embedded/2",
-    prior && [
-      cell,
-      plan.scope,
-      project.base.snapshot.id,
-      project.head.snapshot.id,
-      project.base.policy.digest,
-      project.head.policy.digest,
-      prior.members,
-      prior.gaps,
-    ],
+    prior && comparisonKey(project, prior),
     use.example ? [cell, [...use.example.files], [...use.example.gaps]] : null,
     problem,
     name,

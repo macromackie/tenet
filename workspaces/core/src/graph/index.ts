@@ -29,6 +29,40 @@ export { diagnostic } from "./issues.ts";
 export { packageOwner, packageMatches } from "./package-identity.ts";
 export { type GraphError } from "./errors.ts";
 
+import { lifecycleQuery } from "./lifecycle.ts";
+import { cohesion } from "./cohesion.ts";
+import { automationQueries } from "./automation-facts.ts";
+export { OperationProfile, type LifecycleSite } from "./lifecycle.ts";
+export type { CapabilityCluster } from "./cohesion.ts";
+export type { Assertion, TestFact } from "./test-facts.ts";
+export {
+  Execution,
+  executable,
+  js,
+  manifest,
+  register,
+  traverse,
+  verificationRoots,
+  workflowPath,
+  resolveCommand,
+} from "./automation.ts";
+export { entry, matches, task, type Command } from "./commands.ts";
+export type { Action, WorkflowFacts } from "./embedded-programs.ts";
+export {
+  configured,
+  discovered,
+  includes,
+  runnerConfig,
+  testRun,
+  type Selection,
+} from "./test-selection.ts";
+export {
+  environmentFacts,
+  introducedConfiguration,
+  type ConfigurationFact,
+} from "./configuration.ts";
+export { ownershipCandidates, type OwnershipFact } from "./ownership.ts";
+export { compilerIncludes } from "./tsconfig.ts";
 import { closure } from "./closure.ts";
 import type { Graph } from "./model.ts";
 export {
@@ -78,6 +112,9 @@ export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
   const typescriptFacts = typescriptQuery(parse, queries.imports);
   const graph = {
     ...queries,
+    ...automationQueries(parse),
+    lifecycle: lifecycleQuery(parse),
+    cohesion: cohesion(view, queries.linked),
     typescriptFacts,
     source,
     operations,

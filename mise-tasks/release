@@ -33,7 +33,7 @@ fi
 
 export TENET_RELEASE_RECORD="$stage/qualification.json"
 export TENET_RELEASE_COMMIT="$commit"
-bun --no-env-file test --timeout 30000 workspaces/core/test/bootstrap.test.ts workspaces/core/test/distribution.test.ts
+mise-tasks/check --native
 
 cd "$bin"
 shasum -a 256 -c tenet.sha256

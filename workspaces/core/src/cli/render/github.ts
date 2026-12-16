@@ -2,7 +2,7 @@ import { appendFileSync, openSync, closeSync, constants, fstatSync } from "node:
 import { isAbsolute } from "node:path";
 import { Effect } from "effect";
 import { type CheckReport, type ChecklistDoc } from "../../check/index.ts";
-import { report } from "../report.ts";
+import { report } from "./report.ts";
 import { clean } from "../renderer.ts";
 import { write, ioError, usage } from "../io.ts";
 import type { IO } from "../definitions.ts";
@@ -20,6 +20,10 @@ export function github(r: CheckReport, doc?: ChecklistDoc) {
   for (const f of r.findings) {
     const l = f.location;
     if (!l || r.stale || !f.cell.endsWith("/head") || !f.blocking) continue;
+    const evidence = doc?.evidence.filter(
+      (e) => f.evidence.includes(e.id) && e.location?.path === l.path,
+    );
+    if (evidence?.length && evidence.every((e) => e.side === "base")) continue;
     const title = property(r.run + "/" + f.id + " " + f.clauses.join(", "));
     const message = escape(
       [f.observed, f.expected, f.guidance, "Evidence " + f.evidence.join(", ")].join("\n"),
@@ -37,7 +41,7 @@ export function github(r: CheckReport, doc?: ChecklistDoc) {
         message,
     );
   }
-  const safe = report(r, doc)
+  const safe = report({ result: r, doc })
     .split("\n")
     .map((s) => clean(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"))
     .join("\n");

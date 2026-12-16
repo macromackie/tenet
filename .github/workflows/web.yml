@@ -32,12 +32,7 @@ jobs:
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'bun.lock', 'patches/*') }}
       - name: Prepare site tests
         run: |
-          if ! command -v bwrap && ! sudo apt-get install -y --no-install-recommends bubblewrap; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends bubblewrap
-          fi
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
+          sh scripts/verify-bubblewrap.sh
           mise exec -- bun install --frozen-lockfile
       - name: Build a preview candidate
         if: ${{ !inputs.production }}

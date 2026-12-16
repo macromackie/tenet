@@ -7,6 +7,7 @@ Start with [Engineering](engineering/CONTRACT.md) for the nine-module DAG, publi
 - [Product](product/CONTRACT.md) defines the four commands, change scope, rechecks and authority.
 - [Evidence](evidence/CONTRACT.md) defines rows, delivery proof, supported verdicts, invalidation and durable history.
 - [Distribution](distribution/CONTRACT.md) defines standalone qualification of the embedded worker and WASM, embedded standards and explicit adoption.
+- [Verification](verification/CONTRACT.md) binds local and CI suites to completed work, reproducible inputs and comparable timings.
 
 ## Workspace guarantees
 

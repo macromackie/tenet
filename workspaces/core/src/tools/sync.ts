@@ -17,7 +17,8 @@ export const SyncPlan = Schema.Struct({
   conflicts: Schema.Array(Schema.String),
   unsupported: Schema.optionalKey(Schema.Array(Schema.String)),
   legacy: Schema.optionalKey(C.Migration),
-  health: C.Health,
+  health: Schema.Struct({ ...C.Health.fields, pressure: C.Pressure }),
+  scopePreview: C.ScopePreview,
   adoption: Schema.optionalKey(C.AdoptionPreview),
   active_ratchet: Schema.optionalKey(C.AdoptionPreview),
   asset_locks: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -160,7 +161,7 @@ export const planSync = Effect.fn("tenet.tools.planSync")(function* (
   const inspection = yield* C.inspectConfig(before);
   const config = inspection.kind === "current" ? inspection.config : null;
   const paths = view.snapshot.glob("**/*");
-  const health = C.health(view.policy, paths);
+  const health = yield* C.health(view);
   const inventory = yield* C.inspectLegacy(view);
   const packages = yield* view.graph.packages(".");
   const issues = [...packages.gaps, ...(yield* conflicts(view, paths, packages.value))];
@@ -187,6 +188,7 @@ export const planSync = Effect.fn("tenet.tools.planSync")(function* (
     after,
     selected,
     health,
+    scopePreview: yield* C.scopeDelta(view.base ?? null, view),
     conflicts: issues,
     blocking_conflicts: issues,
     changed: before !== after,

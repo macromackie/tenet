@@ -1,5 +1,6 @@
 import { type Effect, Schema } from "effect";
 import { Digest } from "./digest.ts";
+import type { Manifest } from "./manifest.ts";
 import type { SnapshotError } from "./errors.ts";
 import { FilePath, GeneratedPath, normalize } from "./paths.ts";
 
@@ -33,7 +34,7 @@ export type Change = typeof Change.Type;
 export type SideBytes = (hash: Digest) => Effect.Effect<Uint8Array, SnapshotError>;
 export type Snapshot = {
   readonly id: Digest;
-  readonly manifest: import("./manifest.ts").Manifest;
+  readonly manifest: Manifest;
   readonly bytes: SideBytes;
   readonly file: (path: string) => Entry | null;
   readonly list: (dir: string) => readonly string[];

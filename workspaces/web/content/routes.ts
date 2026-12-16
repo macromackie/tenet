@@ -1,14 +1,14 @@
 import { Effect } from "effect";
-import { architecture } from "../content/architecture.ts";
-import { ask } from "../content/ask.ts";
-import { check } from "../content/check.ts";
-import { contracts } from "../content/contracts.ts";
-import { quickstart } from "../content/quickstart.ts";
-import { status } from "../content/status.ts";
-import type { Walkthrough } from "./walkthrough/index.ts";
-import { reference } from "./reference.ts";
-import type { Page } from "./render.ts";
-import { renderTerminal } from "./terminal.ts";
+import { architecture } from "./architecture.ts";
+import { ask } from "./ask.ts";
+import { check } from "./check.ts";
+import { contracts } from "./contracts.ts";
+import { quickstart } from "./quickstart.ts";
+import { status } from "./status.ts";
+import type { Walkthrough } from "../src/walkthrough/index.ts";
+import { reference } from "../src/reference.ts";
+import type { Page } from "../src/render.ts";
+import { renderTerminal } from "../src/terminal.ts";
 
 const home = Effect.fn("tenet.web.home")(function* (walk: Walkthrough) {
   return `<h1>Check the change. <em>Keep the intent.</em></h1>

@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
-import { Digest, fingerprint } from "../snapshot/index.ts";
-import { changeKind, comparisons, type Comparison } from "./changes.ts";
+import { Digest } from "../snapshot/index.ts";
+import { changeKind, comparisons, removedPacks, type Comparison } from "./changes.ts";
 import { contractsError } from "./errors.ts";
 
 import type { Policy } from "./policy.ts";
@@ -142,16 +142,9 @@ function change(ctx: Context, match: Comparison): PolicyChange {
   };
 }
 
-function adopted(policy: Policy) {
-  return new Set(policy.packs.map((pack) => pack.id));
-}
-
 function removals(base: Policy, head: Policy): PolicyChange[] {
   const changes: PolicyChange[] = [];
-  const active = adopted(head);
-  for (const id of adopted(base)) {
-    if (active.has(id)) continue;
-    const pack = base.packs.find((p) => p.id === id);
+  for (const { id, rules, digest } of removedPacks(base, head)) {
     changes.push({
       clause: id,
       kind: "deleted",
@@ -159,9 +152,12 @@ function removals(base: Policy, head: Policy): PolicyChange[] {
       affectedOwners: [id],
       successors: [],
       missingProjections: [],
-      obsoleteChecks: pack?.rules.map((r) => r.clause).sort() ?? [],
+      obsoleteChecks: rules
+        .filter((r) => r.binding !== "semantic")
+        .map((r) => r.clause)
+        .sort(),
       lostSubjects: [],
-      baseRequirement: pack?.digest ?? fingerprint(id),
+      baseRequirement: digest,
       headRequirement: null,
       decision: null,
     });
@@ -206,7 +202,7 @@ export const authorityPlan = Effect.fn("tenet.contracts.authorityPlan")(function
 const roleChange = Effect.fnUntraced(function* (project: Project, paths: readonly string[]) {
   const { base, head } = project;
   const { from, to, decision, owners } = roleAuthority(base.policy, head.policy);
-  if (from === to || !adopted(base.policy).has("universal@1")) return;
+  if (from === to || !base.policy.packs.some((pack) => pack.id === "universal@1")) return;
   const after = head.policy.config?.roles ?? {};
   const old = yield* production(head, base.policy, paths);
   const current = yield* production(head, base.policy, paths, after);

@@ -3,6 +3,7 @@ import { strict as assert } from "node:assert";
 import { Effect, Schema } from "effect";
 import {
   type Archive,
+  MaintenanceReceipt,
   type HistoryReader,
   type RunStoreShape,
   type PriorClaim,
@@ -10,7 +11,7 @@ import {
 } from "../check/index.ts";
 import { type Store, all, one, atomic, open } from "./sqlite.ts";
 import { io } from "./errors.ts";
-import { published } from "./report.ts";
+import { decode, published } from "./report.ts";
 import { verify } from "./manifest.ts";
 import { get } from "./objects.ts";
 import { copy } from "./sessions.ts";
@@ -143,4 +144,29 @@ export const rebuildHistory = Effect.fn("tenet.storage.rebuildHistory")(function
 ) {
   const s = yield* open(root);
   yield* read(s, run, scanner, true);
+});
+
+type AuditMatch = Parameters<NonNullable<RunStoreShape["priorAudit"]>>[0];
+
+function candidate(s: Store, run: string, match: AuditMatch) {
+  const { report, seal } = published(s, run);
+  if (!report.maintenance || report.stale || report.end !== "finished") return false;
+  if ("request" in match) return report.complete && seal.requestDigest === match.request;
+  return decode(MaintenanceReceipt, get(s, report.maintenance.receipt)).cohort === match.cohort;
+}
+
+export const priorAudit = Effect.fn("tenet.storage.priorAudit")(function* (
+  s: Store,
+  match: AuditMatch,
+  scanner?: Scanner,
+) {
+  for (const run of yield* io(() => history(s))) {
+    const eligible = yield* io(() => candidate(s, run, match)).pipe(
+      Effect.catch(() => Effect.succeed(false)),
+    );
+    if (!eligible) continue;
+    const a = yield* read(s, run, scanner).pipe(Effect.catch(() => Effect.succeed(null)));
+    if (a) return a;
+  }
+  return null;
 });

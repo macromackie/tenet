@@ -56,6 +56,10 @@ export type Resolution<T> = {
 export type Lookup<T> = (input: string) => Effect.Effect<Resolution<T>, GraphError>;
 /** File queries take snapshot paths. Package and component roots accept ".". */
 export type Graph = {
+  lifecycle: Lookup<readonly import("./lifecycle.ts").OperationProfile[]>;
+  cohesion: Lookup<readonly import("./cohesion.ts").CapabilityCluster[]>;
+  testFacts: Lookup<readonly import("./test-facts.ts").TestFact[]>;
+  automationFacts: Lookup<import("./automation-facts.ts").AutomationFacts | null>;
   closure: (
     roots: readonly string[],
     mode?: "impact" | "evidence",

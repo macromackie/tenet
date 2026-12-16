@@ -3,6 +3,7 @@ import { Effect, Schema } from "effect";
 import { Digest, Path, hashBytes } from "../snapshot/index.ts";
 import { invalid, validationError } from "./errors.ts";
 import type { ToolsError } from "./errors.ts";
+import { checks } from "./builtins.ts";
 const sensitive =
   /(?:\b(?:authorization|cookie|[\w-]*(?:token|password|secret|api[_-]?key))["']?\s*[:=]\s*[^\n]+|\b(?:Bearer\s+|sk-|gh[pousr]_|github_pat_|xox[baprs]-)[^\s"']+|-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*)/giu;
 const scratch = /\/(?:[^\s/]+\/)*tenet-view-[\w-]+\//gu;
@@ -67,7 +68,7 @@ const body = Schema.Struct({
 function validDebt(r: typeof body.Type, targets: Set<string>) {
   if (
     r.inheritedDiagnostics &&
-    (!/^(?:typescript|universal)@2#/u.test(r.adapter) ||
+    (!checks.get(r.adapter)?.regression ||
       r.exit !== null ||
       r.inheritedDiagnostics.some((d) => !targets.has(d.subject) || d.code !== r.adapter))
   )

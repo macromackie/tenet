@@ -43,6 +43,7 @@ export function identity(installed: string, { cwd, run, write }: Project) {
     "typescript@2",
     "universal@1",
     "universal@2",
+    "universal@3",
   ]);
   expect(plan).toHaveProperty(
     "selected",

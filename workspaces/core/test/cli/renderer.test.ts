@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { Effect, Fiber } from "effect";
-import { report } from "../../src/cli/report.ts";
+import { report } from "../../src/cli/render/report.ts";
 import { delta, type ChecklistDoc } from "../../src/check/index.ts";
 import { renderer, discover } from "../../src/cli/progress.ts";
 import { clean, fit, frame, elapsed } from "../../src/cli/renderer.ts";
@@ -104,7 +104,9 @@ test("reopen summaries retain the probe reason without printing internal keys", 
   const r = await check(repo.root, script(direct).stream);
   const key = r.plan + "/predicate";
   const why = delta([{ kind: "probe", key, value: r.head }], []);
-  const output = report({ ...r, previous: "R1", rows: r.rows.map((row) => ({ ...row, why })) });
+  const output = report({
+    result: { ...r, previous: "R1", rows: r.rows.map((row) => ({ ...row, why })) },
+  });
   expect(output).toContain("probe removed");
   expect(output).not.toMatch(/b3:[a-f0-9]{64}/u);
   expect(why[0]?.key).toBe(key);
@@ -123,7 +125,9 @@ test("reopening explains paired snapshot and probe changes and prefers a specifi
     ],
   );
   function render() {
-    return report({ ...r, previous: "R1", rows: r.rows.map((row) => ({ ...row, why })) });
+    return report({
+      result: { ...r, previous: "R1", rows: r.rows.map((row) => ({ ...row, why })) },
+    });
   }
   expect(render()).toContain("Reopened because the checked snapshot and probe inputs changed.");
   expect(render()).not.toContain("/predicate");

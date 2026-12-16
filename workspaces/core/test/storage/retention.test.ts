@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { check, fixture } from "../check/driver.ts";
 import { open } from "../../src/storage/sqlite.ts";
 import { collect } from "../../src/storage/retention.ts";
@@ -40,3 +42,33 @@ test("tiny retention preserves latest trajectory, pins, and evidence after repla
     ),
   );
 });
+
+test("an audit retains its comparison without pinning every ancestor", async () => {
+  using repo = fixture((root) =>
+    writeFileSync(
+      join(root, "src/price.ts"),
+      "export function price(ok:boolean){if(ok)return 1;return 0}",
+    ),
+  );
+  const audit = () => Effect.runPromise(check(repo.root, { calls: 0, fresh: true }));
+  const first = await audit();
+  const second = await audit();
+  const third = await audit();
+  expect(second.maintenance?.trend?.run).toBe(first.run);
+  expect(third.maintenance?.trend?.run).toBe(second.run);
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const state = yield* open(repo.root);
+        const store = service(state);
+        yield* store.acquire(fingerprint("gc"), false, 500);
+        collect(state, 1, 1);
+        expect((yield* Effect.result(store.read(first.run)))._tag).toBe("Failure");
+        for (const report of [second, third]) {
+          const archive = yield* store.read(report.run);
+          expect(archive.report.maintenance?.trend).toEqual(report.maintenance?.trend);
+        }
+      }),
+    ),
+  );
+}, 30000);

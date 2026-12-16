@@ -17,6 +17,14 @@ import { unwrap } from "./typescript.ts";
 
 type Shape = TypeScriptFacts["functions"][number];
 type Implementation = Fn | ArrowFunctionExpression;
+export function callable(expr: Expression): expr is Implementation {
+  return (
+    expr.type === "FunctionDeclaration" ||
+    expr.type === "FunctionExpression" ||
+    expr.type === "ArrowFunctionExpression"
+  );
+}
+
 type Site = {
   name: string;
   form: Shape["form"];
@@ -46,7 +54,7 @@ function binary(expr: Expression | undefined, params: Shape["parameters"]) {
   return params.every((p) => p.name === left.name || p.name === right.name);
 }
 
-function effectName(expr: Expression, scope: Scope) {
+export function effectName(expr: Expression, scope: Scope) {
   const binding = reference(expr, scope)?.binding;
   if (!binding || binding.typeOnly) return;
   if (binding.specifier === "effect/Effect") return binding.name;
@@ -119,16 +127,15 @@ function shape(syntax: Syntax, node: Implementation, site: Site): Shape {
   };
 }
 
-function wrapped(call: CallExpression, scope: Scope) {
+export function effectBody(call: CallExpression, scope: Scope) {
   const callee = unwrap(call.callee);
   const name = effectName(callee.type === "CallExpression" ? callee.callee : callee, scope);
-  if (name !== "fn" && name !== "fnUntraced") return;
-  const arg = call.arguments[0];
+  if (name !== "fn" && name !== "fnUntraced" && name !== "gen") return;
+  const arg = name === "gen" ? call.arguments.at(-1) : call.arguments[0];
   if (!arg || arg.type === "SpreadElement") return;
   const body = unwrap(arg);
   if (body.type !== "FunctionExpression" && body.type !== "ArrowFunctionExpression") return;
-  const form: Shape["form"] = name === "fn" ? "Effect.fn" : "Effect.fnUntraced";
-  return { body, form };
+  return { body, name };
 }
 
 type Sites = Map<Implementation, Site>;
@@ -137,8 +144,10 @@ function assign(sites: Sites, expr: Expression, scope: Scope, site: Omit<Site, "
   if (value.type === "FunctionExpression" || value.type === "ArrowFunctionExpression") {
     sites.set(value, { ...site, form: value.type === "FunctionExpression" ? "function" : "arrow" });
   } else if (value.type === "CallExpression") {
-    const effect = wrapped(value, scope);
-    if (effect) sites.set(effect.body, { ...site, form: effect.form });
+    const effect = effectBody(value, scope);
+    if (!effect || effect.name === "gen") return;
+    const form = effect.name === "fn" ? "Effect.fn" : "Effect.fnUntraced";
+    sites.set(effect.body, { ...site, form });
   }
 }
 

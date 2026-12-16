@@ -22,3 +22,9 @@ export { project } from "./inputs.ts";
 export { hashBytes, fingerprint, Digest, isDigest, Json } from "./digest.ts";
 export { diff, type RenameHint } from "./diff.ts";
 export { hunks, DiffPage } from "./hunks.ts";
+export {
+  captureHistory,
+  type ChangeWindow,
+  type HistoryCommit,
+  type HistoryChange,
+} from "./history.ts";

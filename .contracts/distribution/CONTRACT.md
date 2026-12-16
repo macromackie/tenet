@@ -5,11 +5,13 @@ owner: tenet
 governs:
   - "workspaces/core/src/**"
   - "workspaces/core/build.ts"
+  - "workspaces/web/build.ts"
   - "workspaces/web/src/**"
   - "workspaces/web/content/**"
   - "mise-tasks/build"
   - "mise-tasks/release"
   - "mise-tasks/package-release"
+  - "scripts/package-release.py"
   - ".github/workflows/release.yml"
 ---
 

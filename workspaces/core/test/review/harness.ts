@@ -63,6 +63,7 @@ export function check(
   settings = options,
   events: ChecklistDoc[] = [],
   fresh = false,
+  scope: "all" | "changed" = "all",
 ) {
   const env = Layer.mergeAll(
     ProbeLive.pipe(Layer.provide(SandboxLive)),
@@ -76,7 +77,7 @@ export function check(
     }),
   );
   return Effect.runPromise(
-    driver({ root, scope: "all", base: null, fresh, limits: defaults }).pipe(Effect.provide(env)),
+    driver({ root, scope, base: null, fresh, limits: defaults }).pipe(Effect.provide(env)),
   );
 }
 export function script(step: FauxResponseFactory) {

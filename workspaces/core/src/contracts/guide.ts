@@ -1,5 +1,6 @@
 import { Schema } from "effect";
-import { Convention } from "./conventions.ts";
+import { RoleMatch } from "./example-role.ts";
+import { Convention, Recommendation } from "./conventions.ts";
 import { Text, Relative } from "./validate.ts";
 import type { Topology } from "./policy.ts";
 import type { PackageNode, FileRole } from "../graph/index.ts";
@@ -14,6 +15,10 @@ export const Guide = Schema.Struct({
   suggestedName: Schema.NullOr(Relative),
   localContracts: Schema.Array(Text).check(Schema.isMaxLength(5)),
   defaultContracts: Schema.Array(Text),
+  architecturalRole: RoleMatch,
+  exampleRole: Schema.NullOr(RoleMatch),
+  exampleMatch: Schema.NullOr(Schema.Literals(["role", "structural"])),
+  recommendations: Schema.Array(Recommendation),
   conventions: Schema.Array(Convention),
   example: Schema.NullOr(Relative),
   exampleWithheld: Schema.Array(

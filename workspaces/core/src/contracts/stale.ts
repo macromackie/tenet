@@ -1,3 +1,4 @@
+import type { Snapshot } from "../snapshot/index.ts";
 import { Schema } from "effect";
 import { compileScope } from "./scope.ts";
 import type { Contract } from "./policy.ts";
@@ -34,7 +35,7 @@ function* candidates(files: readonly string[], prefix: string) {
   }
 }
 
-function counts(contract: Scope, files: readonly string[]): ScopeHealth {
+function evaluate({ contract, files }: { contract: Scope; files: readonly string[] }) {
   const { patterns } = compileScope(contract);
   const included = new Set<string>();
   const excluded = new Set<string>();
@@ -53,32 +54,47 @@ function counts(contract: Scope, files: readonly string[]): ScopeHealth {
       results.set(pattern.glob, count);
     }
   }
-  return Object.freeze({
+  for (const path of excluded) included.delete(path);
+  const health: ScopeHealth = Object.freeze({
     contract: contract.id,
     path: contract.path,
-    matched: included.size - excluded.size,
+    matched: included.size,
     patterns: Object.freeze(
       patterns.map(({ glob, kind }) =>
         Object.freeze({ glob, kind, matches: results.get(glob) ?? 0 }),
       ),
     ),
   });
+  return { health, members: included };
 }
 
-const snapshots = new WeakMap<readonly string[], Map<string, ScopeHealth>>();
+type Matches = { readonly health: ScopeHealth; readonly members: ReadonlySet<string> };
+export type Membership = Matches & { readonly doc: Contract };
+const universes = new WeakMap<Snapshot, readonly string[]>();
+const snapshots = new WeakMap<readonly string[], Map<string, Matches>>();
 
-export function scopeHealth(contracts: readonly Scope[], trackedFiles: Iterable<string>) {
-  const cache =
-    Array.isArray(trackedFiles) && Object.isFrozen(trackedFiles)
-      ? snapshots.getOrInsertComputed(trackedFiles, () => new Map<string, ScopeHealth>())
-      : new Map<string, ScopeHealth>();
+export function pathsOf(snapshot: Snapshot) {
+  return universes.getOrInsertComputed(snapshot, () => Object.freeze(snapshot.glob("**/*")));
+}
+
+export function memberships({
+  contracts,
+  paths,
+}: {
+  contracts: readonly Contract[];
+  paths: readonly string[];
+}): readonly Membership[] {
+  const cache = Object.isFrozen(paths)
+    ? snapshots.getOrInsertComputed(paths, () => new Map<string, Matches>())
+    : new Map<string, Matches>();
   let files: string[] | undefined;
   return contracts.map((contract) => {
     const { id, path, root, governs } = contract;
     const key = JSON.stringify([id, path, root, governs]);
-    return cache.getOrInsertComputed(key, () => {
-      files ??= [...new Set(trackedFiles)].sort();
-      return counts(contract, files);
+    const matches = cache.getOrInsertComputed(key, () => {
+      files ??= [...new Set(paths)].sort();
+      return evaluate({ contract, files });
     });
+    return { doc: contract, ...matches };
   });
 }

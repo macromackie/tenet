@@ -9,17 +9,22 @@ import {
   type PolicyChange,
   type Cell,
 } from "../contracts/index.ts";
-import { Inspection, type Check } from "./inspection.ts";
+import { Inspection, type Check, type Pair, type RegressionCheck } from "./inspection.ts";
 import type { Diagnostic, Evidence } from "./receipt.ts";
+import { fingerprint } from "../snapshot/index.ts";
 import { coverage } from "./coverage.ts";
 
-export type Comparison = {
-  base: View;
+export type Comparison = Pair & {
   scope: ChecklistPlan["scope"];
   cell: Cell;
-  members: readonly Subject[];
   gaps: readonly string[];
 };
+
+function baselineFor(project: Project, cell: Cell): { cell: Cell; view: View } {
+  if (cell === "head/head")
+    return { cell: "head/base", view: { ...project.base, policy: project.head.policy } };
+  return { cell: "base/base", view: project.base };
+}
 
 export const comparison = Effect.fnUntraced(function* (input: {
   project: Project;
@@ -27,18 +32,37 @@ export const comparison = Effect.fnUntraced(function* (input: {
   cell: Cell;
   subjects: readonly Subject[];
   rule: Rule;
+  paired: boolean;
 }) {
-  const { project, scope, cell, subjects, rule } = input;
-  const { base, comparisonGaps } = project;
-  const gaps = [...comparisonGaps];
-  const common = { base, scope, cell, gaps };
-  if (scope === "all" || !cell.endsWith("/head") || !project.revision.baseSha)
+  const { project, scope, cell, subjects, rule, paired } = input;
+  const baseline = baselineFor(project, cell);
+  const gaps = [...project.comparisonGaps];
+  const changes = paired ? project.revision.changes : [];
+  const common = { base: baseline.view, scope, cell, gaps, changes };
+  if (!cell.endsWith("/head") || (scope === "all" && !paired)) return { ...common, members: [] };
+  if (!project.revision.baseSha) {
+    if (paired) gaps.push("Unavailable comparison for " + rule.clause);
     return { ...common, members: [] };
-  const paths = new Set(subjects.map((s) => s.target));
-  const selected = yield* selectSubjects(project, "base/base", rule, paths);
+  }
+  const paths = paired ? undefined : new Set(subjects.map((s) => s.target));
+  const selected = yield* selectSubjects(project, baseline.cell, rule, paths);
   if ("gap" in selected && selected.gap) gaps.push(selected.gap);
   return { ...common, members: selected.members };
 });
+
+export function comparisonKey(project: Project, prior: Comparison) {
+  return fingerprint([
+    prior.cell,
+    prior.scope,
+    project.base.snapshot.id,
+    project.head.snapshot.id,
+    project.base.policy.digest,
+    project.head.policy.digest,
+    prior.members,
+    prior.changes,
+    prior.gaps,
+  ]);
+}
 
 type Evaluation = {
   changes: readonly PolicyChange[];
@@ -105,15 +129,12 @@ function compare(head: Observations, base: Observations, gaps: readonly string[]
   };
 }
 
-export const regressions = Effect.fnUntraced(function* (
+const absolute = Effect.fnUntraced(function* (
   input: Evaluation,
-  prior: Comparison | null,
+  head: Observations,
+  prior: Comparison,
 ) {
-  const head = yield* evaluate(input);
   const { evidence } = head;
-  if (!prior) return evidence;
-  if (!prior.cell.endsWith("/head"))
-    return { ...evidence, diagnostics: [], inheritedDiagnostics: evidence.diagnostics };
   if (prior.scope === "all") return evidence;
   if (
     !prior.gaps.length &&
@@ -124,4 +145,31 @@ export const regressions = Effect.fnUntraced(function* (
     return evidence;
   const base = yield* evaluate({ ...input, view: prior.base, subjects: prior.members });
   return compare(head, base, prior.gaps);
+});
+
+export const regressions = Effect.fnUntraced(function* (
+  input: Evaluation,
+  prior: Comparison | null,
+  paired?: RegressionCheck["paired"],
+) {
+  const head = yield* evaluate(input);
+  const { evidence } = head;
+  if (!prior) return evidence;
+  if (!prior.cell.endsWith("/head"))
+    return { ...evidence, diagnostics: [], inheritedDiagnostics: evidence.diagnostics };
+  if (!paired) return yield* absolute(input, head, prior);
+  if (prior.gaps.length) {
+    const result = yield* absolute(input, head, prior);
+    return { ...result, covered: [], gaps: [...new Set([...result.gaps, ...prior.gaps])] };
+  }
+
+  // A deleted check may have no head diagnostic. A paired finding is already a delta.
+  const pair = yield* evaluate({ ...input, inspect: (check) => paired(check, prior) });
+  const result = yield* absolute(input, head, prior);
+  return {
+    ...result,
+    covered: result.covered.filter((id) => !pair.incomplete.has(id)),
+    diagnostics: [...result.diagnostics, ...pair.evidence.diagnostics],
+    gaps: [...new Set([...result.gaps, ...pair.evidence.gaps])],
+  };
 });

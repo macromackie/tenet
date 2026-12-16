@@ -1,0 +1,146 @@
+import type { FileFacts } from "../graph/index.ts";
+import type { ChangeWindow, HistoryCommit } from "../snapshot/index.ts";
+
+type Touch = { paths: Set<string>; weight: number };
+type Node = {
+  path: string;
+  commits: Set<number>;
+  callers: Set<string>;
+  dependencies: Set<string>;
+  exports: number;
+  branches: number;
+  exposure: number;
+};
+
+function topology(files: readonly FileFacts[]) {
+  const nodes = new Map<string, Node>();
+  for (const file of files) {
+    if (file.role?.role !== "production") continue;
+    nodes.set(file.path, {
+      path: file.path,
+      callers: new Set(),
+      dependencies: new Set(),
+      commits: new Set(),
+      exports: file.symbols.filter((s) => s.exported && !s.erased).length,
+      branches: file.complexity.reduce((sum, fn) => sum + fn.branches, 0),
+      exposure: 0,
+    });
+  }
+  for (const file of files) connect(nodes, file);
+  return nodes;
+}
+
+function connect(nodes: Map<string, Node>, { path, imports }: FileFacts) {
+  const node = nodes.get(path);
+  if (!node) return;
+  for (const edge of imports) {
+    if (edge.erased || edge.typeOnly || edge.usage !== "runtime" || edge.issue) continue;
+    if (!edge.to || edge.to === path) continue;
+    const target = nodes.get(edge.to);
+    if (target) {
+      node.dependencies.add(edge.to);
+      target.callers.add(path);
+    }
+  }
+}
+
+function touches(history: readonly HistoryCommit[], sources: Set<string>) {
+  const commits: Touch[] = [];
+  const names = new Map<string, string>();
+  for (const commit of history.slice(0, 100)) {
+    const paths = new Set<string>();
+    for (const { path, from, added, deleted } of commit.changes) {
+      const current = names.get(path) ?? path;
+      if (from) names.set(from, current);
+      if (added === null || deleted === null || added + deleted === 0) continue;
+      if (sources.has(current)) paths.add(current);
+    }
+    if (!paths.size) continue;
+    commits.push({ paths, weight: Math.min(1, 4 / commit.changes.length) });
+  }
+  return commits;
+}
+
+function exclusive(a: Set<string>, b: Set<string>, path: string) {
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  for (const other of small) if (other !== path && large.has(other)) return false;
+  return true;
+}
+
+function collisions(node: Node, commits: Touch[]) {
+  let pairs = 0,
+    weighted = 0;
+  for (const i of node.commits) {
+    const a = commits[i];
+    if (!a) continue;
+    for (const j of node.commits) {
+      if (j >= i) break;
+      const b = commits[j];
+      if (!b || !exclusive(a.paths, b.paths, node.path)) continue;
+      pairs++;
+      weighted += a.weight * b.weight;
+    }
+  }
+  return { collisionPairs: pairs, weightedPairs: weighted };
+}
+
+function adjacent(node: Node, commits: Touch[]) {
+  const neighbors = node.callers.union(node.dependencies);
+  for (const i of node.commits) {
+    const change = commits[i];
+    if (change && change.weight === 1) for (const path of change.paths) neighbors.add(path);
+  }
+  return neighbors;
+}
+
+function coupling(node: Node, nodes: Map<string, Node>, commits: Touch[]) {
+  const neighbors = adjacent(node, commits);
+  const result = [];
+  for (const path of [...neighbors].sort()) {
+    const other = nodes.get(path);
+    if (!other || other === node || !other.commits.size) continue;
+    const overlap = node.commits.intersection(other.commits);
+    let support = 0;
+    for (const i of overlap) support += commits[i]?.weight ?? 0;
+    const total = other.commits.size;
+    result.push({ path, total, shared: overlap.size, coupling: overlap.size / total, support });
+  }
+  return result;
+}
+
+export function cochange(window: ChangeWindow, files: readonly FileFacts[]) {
+  const nodes = topology(files);
+  const sources = new Set(files.filter((f) => f.role?.role !== "generated").map((f) => f.path));
+  const commits = touches(window.commits, sources);
+  for (const [i, { paths, weight }] of commits.entries()) {
+    for (const path of paths) {
+      const node = nodes.get(path);
+      if (node) {
+        node.commits.add(i);
+        node.exposure += weight;
+      }
+    }
+  }
+  const candidates = [...nodes.values()].filter((x) => x.commits.size);
+  candidates.sort((a, b) => b.exposure - a.exposure || (a.path < b.path ? -1 : 1));
+  const risks = candidates.slice(0, 64).map((node) => ({
+    path: node.path,
+    touches: node.commits.size,
+    touchRate: node.commits.size / commits.length,
+    exposure: node.exposure,
+    fanIn: node.callers.size,
+    fanOut: node.dependencies.size,
+    exports: node.exports,
+    branches: node.branches,
+    coupling: coupling(node, nodes, commits),
+    ...collisions(node, commits),
+  }));
+  return {
+    eligibleCommits: commits.length,
+    broadCommits: commits.filter((c) => c.weight < 1).length,
+    partial: window.partial,
+    gaps: window.gaps,
+    risks,
+  };
+}
+export type Cochange = ReturnType<typeof cochange>;

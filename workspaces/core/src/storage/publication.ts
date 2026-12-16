@@ -52,6 +52,7 @@ function pointers(
   const head = s.db.query("INSERT OR REPLACE INTO heads VALUES(?,?)");
   head.run("latest", m.id);
   if (!p.stale && p.end === "finished") head.run("fresh", m.id);
+  maintenancePointer(s, m, p);
   if (p.spend.requests > 0 && m.pi.length) head.run("latestTrajectory", m.id);
   for (const c of item.doc.claims)
     if (c.origin) {
@@ -109,4 +110,13 @@ export function publish(s: Store, lease: Lease, value: Publication) {
   install(s, lease, item);
   const id = fence(s, lease);
   return visible(s, id, lease.epoch, load(locations(s, id).final, item.manifest, item.m.report));
+}
+
+function maintenancePointer(s: Store, m: RunManifest, p: Publication["report"]) {
+  const head = s.db.query("INSERT OR REPLACE INTO heads VALUES(?,?)");
+  if (!p.maintenance || p.stale || p.end !== "finished") return;
+  head.run("maintenance", m.id);
+  const trend = p.maintenance.trend;
+  if (trend) head.run("maintenanceBaseline", published(s, trend.run).seal.id);
+  else s.db.query("DELETE FROM heads WHERE name='maintenanceBaseline'").run();
 }

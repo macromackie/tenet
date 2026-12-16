@@ -113,7 +113,17 @@ export const PackageNode = Schema.Struct({
 });
 
 const Total = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+export const OperationFacts = Schema.Struct({
+  column: Count,
+  parent: Schema.NullOr(Total),
+  delegatedYields: Total,
+  delegatedYieldsInBranches: Total,
+  decisionDepth: Total,
+  switchCases: Total,
+  logicalBranches: Total,
+});
 export const FunctionComplexity = Schema.Struct({
+  ...OperationFacts.fields,
   name: Text,
   line: Count,
   endLine: Count,
@@ -236,3 +246,42 @@ export const Local = Schema.Struct({
     [...sites, ...exports].every((item) => item.path === file.path),
   ),
 );
+
+export const FailureTest = Schema.Struct({
+  ...Span.fields,
+  predicate: Text,
+  identity: Text,
+});
+export const FailureDispatch = Schema.Struct({
+  ...FailureTest.fields,
+  provenance: Schema.Array(Schema.Struct({ ...Span.fields, label: Text })),
+});
+
+export const LifecycleSite = Schema.Struct({
+  kind: Schema.Literals([
+    "acquire-release",
+    "scope",
+    "fork",
+    "retry",
+    "catch",
+    "finalizer",
+    "timeout",
+  ]),
+  location: Span,
+});
+export const OperationProfile = Schema.Struct({
+  owner: Schema.String,
+  generatorBody: Schema.Boolean,
+  location: Span,
+  direct: FunctionComplexity,
+  nestedCallables: Schema.Natural,
+  inclusiveBranches: Schema.Natural,
+  inclusiveAwaits: Schema.Natural,
+  inclusiveYields: Schema.Natural,
+  conditionalSteps: Schema.Natural,
+  maxDecisionDepth: Schema.Natural,
+  sharedMutableBindings: Schema.Natural,
+  lifecycle: Schema.Array(LifecycleSite),
+  privateHelpers: Schema.Array(Span),
+  transitions: Schema.Array(Schema.String),
+});

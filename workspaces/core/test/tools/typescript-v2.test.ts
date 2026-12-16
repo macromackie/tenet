@@ -20,6 +20,7 @@ import {
 } from "./probe.ts";
 
 const prefix = "typescript@2#";
+const stable = "universal@3#stable-failure-dispatch";
 const packs = config("typescript@2");
 const sandbox = fake(({ argv }) =>
   Effect.succeed(output(argv[0] === "oxlint" ? '{"diagnostics":[],"number_of_files":1}' : "")),
@@ -27,10 +28,11 @@ const sandbox = fake(({ argv }) =>
 const settings = '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}';
 
 const inspect = Effect.fnUntraced(function* (text: string, name = "google-token.ts") {
-  const root = yield* fixture({ "tenet.toml": packs, [name]: text });
+  const policy = config("typescript@2", "universal@3");
+  const root = yield* fixture({ "tenet.toml": policy, [name]: text });
   const probes = yield* open(yield* inventory(root), sandbox);
   return Effect.fnUntraced(function* (rule: string) {
-    const { receipt } = yield* probes.await(target(probes, prefix + rule));
+    const { receipt } = yield* probes.await(target(probes, rule === stable ? rule : prefix + rule));
     expect(receipt.gaps).toEqual([]);
     return receipt.diagnostics;
   });
@@ -61,12 +63,8 @@ scenario(
       "compare",
     ]);
     const flags = yield* bad("named-options");
-    expect(flags.map((d) => d.observed.split(" ")[0])).toEqual([
-      "load",
-      "onInput",
-      "allowed",
-      "choose",
-    ]);
+    const names = flags.map((d) => d.observed.split(" ")[0]);
+    expect(names).toEqual(["load", "onInput", "allowed", "choose"]);
     const clean = yield* inspect(`
  import type {Handler} from "sdk";
  const listen:Handler=(event,ctx)=>run(event,ctx);
@@ -113,32 +111,40 @@ scenario("ordinary components, Effect operations and route-independent names", f
 });
 
 scenario("Mechane failure prose and unchecked decoder output require typed evidence", function* () {
-  const bad = yield* inspect(
-    `
+  const bad = yield* inspect(`
  function decode(response:Response){return response.json() as User}
  const y=<User>raw; foo!.bar(); const z=<const>[1];
  function status(failure:UploadFailure){
+   const normalized = failure.message.toLowerCase();
+   classifyByMessage(normalized);
    if(failure.reason.includes("exceeds the allowed size"))return 413;
    const {message:text}=failure;
-   if(/bad/.test(text))return 400;
+   if(true === /bad/.test(text))return 400;
    switch(failure.message){case "gone":return 404}
  }
- `,
-    "decode.ts",
-  );
+ function classifyByMessage(s){return classifyResourceMessage(s)}
+ function classifyResourceMessage(s){if(s.includes("archived")) return "agent_archived_error"}
+ `);
   expect(yield* bad("assertion-containment")).toHaveLength(4);
   expect(yield* bad("typed-failures")).toHaveLength(3);
+  const findings = yield* bad(stable);
+  expect(findings).toHaveLength(1);
+  expect(findings[0]?.observed).toMatch(
+    /message.*toLowerCase.*classifyByMessage.*classifyResourceMessage.*includes/u,
+  );
   const clean = yield* inspect(`
  import {Schema as S} from "effect";
  const x=S.decodeUnknownSync(User)(raw) as User;
  const value={ok:true} as const satisfies Result; const b=!x?.name;
  function status(failure:UploadFailure,mail:Chat){
    log(failure.reason); if(mail.message.includes("hi"))return 202;
+   render(failure.message.trim().replace(/secret/g,"").slice(0,20));
    return failure._tag==="PayloadTooLarge"?413:400;
  }
  `);
   expect(yield* clean("assertion-containment")).toEqual([]);
   expect(yield* clean("typed-failures")).toEqual([]);
+  expect(yield* clean(stable)).toEqual([]);
 });
 
 const changed = Effect.fnUntraced(function* (root: string, base: string | null = null) {

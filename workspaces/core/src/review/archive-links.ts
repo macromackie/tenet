@@ -18,6 +18,12 @@ export function calls(entry: EntryRecord) {
   }
   return ids;
 }
+export const Binding = Schema.Struct({
+  rubric: Digest,
+  conversation: Schema.Natural,
+  submission: Schema.Natural,
+  task: Schema.Natural,
+});
 const Saved = Schema.Union([
   Schema.Struct({ op: Op, reply: Reply, call: Schema.String }),
   Schema.Struct({
@@ -28,6 +34,19 @@ const Saved = Schema.Union([
   }),
 ]);
 type Commands = Map<number, typeof Saved.Type>;
+function toolTasks(records: EntryRecord[], tasks: Map<string, number>) {
+  for (const e of records)
+    if (ToolResultEntry.is(e) && e.byTaskId)
+      for (const call of calls(e)) tasks.set(e.conversationId + "/" + call, e.byTaskId);
+}
+function bindings(saved: Record<string, unknown>) {
+  const judges = new Map<number, typeof Binding.Type>();
+  for (const [key, value] of Object.entries(saved)) {
+    if (Schema.is(Binding)(value) && Number(key) === value.task)
+      judges.set(value.conversation, value);
+  }
+  return judges;
+}
 export function links(
   doc: ChecklistDoc,
   records: EntryRecord[],
@@ -35,6 +54,7 @@ export function links(
   legacy = false,
 ) {
   const result: EntryLink[] = [];
+  const judges = bindings(saved);
   const tasks = new Map<string, number>();
   const commands: Commands = new Map();
   for (const [task, value] of Object.entries(saved)) {
@@ -45,10 +65,24 @@ export function links(
       Number(task),
     );
   }
-  for (const e of records)
-    if (ToolResultEntry.is(e) && e.byTaskId)
-      for (const call of calls(e)) tasks.set(e.conversationId + "/" + call, e.byTaskId);
-  for (const e of records) index(doc, e, tasks, result, commands, legacy);
+  toolTasks(records, tasks);
+  for (const e of records) {
+    const judge = judges.get(e.conversationId);
+    if (!judge) index(doc, e, tasks, result, commands, legacy);
+    else
+      result.push({
+        conversation: judge.conversation,
+        task: judge.task,
+        entry: e.id,
+        kind: e.kind,
+        worker: "rubric/" + judge.rubric,
+        run: doc.run,
+        call: null,
+        claims: [],
+        rows: [],
+        artifact: null,
+      });
+  }
   return result;
 }
 function taskId(e: EntryRecord, call: string | null, tasks: Map<string, number>, direct: boolean) {

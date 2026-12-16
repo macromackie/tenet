@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { Digest, fingerprint, type Manifest } from "../snapshot/index.ts";
-import type { PlanClaim, PlanRow, SubjectSet, PathSet, Cell } from "./bindings.ts";
+import type { Binding, PlanClaim, PlanRow, SubjectSet, PathSet, Cell } from "./bindings.ts";
+import { ancestors, type PackId } from "./config.ts";
 import { type ChecklistPlan, internPaths, isAuthority } from "./checklist.ts";
 import { authorityPlan } from "./authority.ts";
 import {
@@ -17,7 +18,7 @@ import type { Project } from "./project.ts";
 import type { Rule, Policy } from "./policy.ts";
 import { compare, unique } from "./validate.ts";
 
-type StandardEntry = { rule: Rule; digest: Digest; owner: string };
+type StandardEntry = { rule: Rule; digest: Digest; owner: PackId };
 const inventory = Effect.fnUntraced(function* (policy: Policy) {
   const rows = new Map<string, StandardEntry>();
   const ids = new Set(policy.contracts.map((c) => c.id));
@@ -40,11 +41,26 @@ function rulePolicy(entry: StandardEntry, policy: Policy) {
   const { rule, digest } = entry;
   const allowance = applicableRatchet(policy, rule);
   const policyPaths = ["tenet.toml"];
-  if (entry.owner === "universal@2") policyPaths.push(...policy.contracts.map((c) => c.path));
+  const fullPolicy = ancestors(entry.owner).includes("universal@1");
+  if (fullPolicy) policyPaths.push(...policy.contracts.map((c) => c.path));
   if (allowance) policyPaths.push(".contracts/decisions.yaml");
-  const inputs = entry.owner === "universal@2" ? policy.digest : (policy.config?.roles ?? {});
+  const inputs = fullPolicy ? policy.digest : (policy.config?.roles ?? {});
   const requirement = fingerprint(["rule/2", digest, rule, allowance, inputs]);
   return { requirement, policyPaths };
+}
+
+function binding(rule: Rule, cell: Cell, ctx: Context): Binding {
+  if (rule.binding === "semantic") {
+    const removed = cell.endsWith("/head") ? sorted(ctx.impact.removed) : [];
+    return { kind: "semantic", standard: { removed } };
+  }
+  if (rule.tool) return { kind: "native", tool: rule.tool };
+  return { kind: "embedded", rule: rule.clause };
+}
+
+function quantifier(rule: Rule) {
+  if (rule.binding === "semantic") return "behavior";
+  return ["repository", "component"].includes(rule.domain) ? "set" : "each";
 }
 
 const standard = Effect.fnUntraced(function* (
@@ -66,17 +82,14 @@ const standard = Effect.fnUntraced(function* (
     force,
     rule.tool === "tsc",
   );
-  const aggregate = ["repository", "component"].includes(rule.domain);
   return {
     row: rule.clause,
     clause: rule.clause,
     cell,
     scope: rule.scope,
     requirement,
-    binding: rule.tool
-      ? { kind: "native", tool: rule.tool }
-      : { kind: "embedded", rule: rule.clause },
-    quantifier: aggregate ? "set" : "each",
+    binding: binding(rule, cell, ctx),
+    quantifier: quantifier(rule),
     policyPaths: sorted(policyPaths),
     governed: paths,
     members: selected.members,
@@ -88,7 +101,9 @@ const standard = Effect.fnUntraced(function* (
 });
 
 const lostTargets = Effect.fnUntraced(function* (ctx: Context, cell: Cell, rule: Rule) {
-  if (!cell.endsWith("/head") || !ctx.impact.removed.length || ctx.impact.full) return [];
+  if (!cell.endsWith("/head") || !ctx.impact.removed.length) return [];
+  if (rule.binding === "semantic") return ctx.impact.removed;
+  if (ctx.impact.full) return [];
   const baseline = cell === "head/head" ? "head/base" : "base/base";
   const before = yield* select(ctx.project, baseline, rule);
   const eligible = new Set(before.paths);
@@ -98,7 +113,12 @@ const lostTargets = Effect.fnUntraced(function* (ctx: Context, cell: Cell, rule:
 function policyChanged(ctx: Context, prior?: StandardEntry, current?: StandardEntry) {
   const { base, head } = ctx.project;
   const roleChange = ctx.authority.changes.some((c) => c.clause === "roles");
-  if (current?.owner === "universal@2" && base.policy.digest !== head.policy.digest) return true;
+  if (
+    current &&
+    ancestors(current.owner).includes("universal@1") &&
+    base.policy.digest !== head.policy.digest
+  )
+    return true;
   return (
     prior?.digest !== current?.digest ||
     roleChange ||
@@ -117,7 +137,7 @@ const standards = Effect.fnUntraced(function* (
     results.push(yield* standard(ctx, prior, "base/head", true));
     results.push(yield* standard(ctx, prior, "base/base", true));
   }
-  const adopting = current?.owner.endsWith("@2") && ctx.project.revision.baseSha;
+  const adopting = current && ancestors(current.owner).length && ctx.project.revision.baseSha;
   if (current && changed && (prior || adopting))
     results.push(yield* standard(ctx, current, "head/base", true));
   return results;

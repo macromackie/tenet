@@ -1,15 +1,18 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Visitor, type Expression, type Program, type TSType } from "oxc-parser";
 import { lookup } from "./cache.ts";
-import { Span, Path } from "./decode.ts";
+import { Span, Path, FailureTest, FailureDispatch } from "./decode.ts";
 import { grouped, parseIssues } from "./issues.ts";
 import type { Graph } from "./model.ts";
 import type { ParseFile } from "./parse.ts";
 import type { Source } from "./source.ts";
 import { syntaxScopes } from "./scopes.ts";
 import { functionShapes } from "./function-shapes.ts";
-import { reference } from "./references.ts";
+import { propertyName, reference } from "./references.ts";
 import { moduleUsage } from "./module-usage.ts";
+import { FailureFlow, FailureModule } from "./failure-flow.ts";
+import { decisions, failureType, predicates } from "./failure-tests.ts";
+import type { ReadError } from "./errors.ts";
 
 const Parameter = Schema.Struct({
   ...Span.fields,
@@ -57,11 +60,6 @@ const Assertion = Schema.Struct({
   validated: Schema.Boolean,
   kind: Schema.Literals(["as", "angle", "non-null"]),
 });
-const FailureTest = Schema.Struct({
-  ...Span.fields,
-  predicate: Schema.String,
-  identity: Schema.String,
-});
 const ImportUsage = Schema.Struct({
   ...Span.fields,
   specifier: Schema.String,
@@ -95,6 +93,9 @@ export const TypeScriptFacts = Schema.Struct({
   functions: Schema.Array(FunctionShape),
   assertions: Schema.Array(Assertion),
   failureTests: Schema.Array(FailureTest),
+  failureDispatches: Schema.Array(FailureDispatch),
+  failureGaps: Schema.Array(Schema.String),
+  failureInputs: Schema.Array(Path),
   moduleUsage: ModuleUsage,
 });
 export type TypeScriptFacts = typeof TypeScriptFacts.Type;
@@ -159,8 +160,117 @@ export function typescriptQuery(parse: ParseFile, imports: Graph["imports"]) {
       functions: functionShapes(syntax),
       assertions: assertions(syntax),
       failureTests,
+      ...(yield* dispatches(syntax, usage, parse, imports)),
       moduleUsage: usage,
     };
     return { value, ...coverage };
   });
 }
+
+function scan(module: FailureModule) {
+  const exit = () => module.stack.pop();
+  new Visitor({
+    ...module.retry,
+    ...decisions((expr, switchTest) => module.test(expr, switchTest)),
+    ...predicates((expr, node, kind) => module.compare(expr, node, kind)),
+    FunctionDeclaration: (fn) => module.enter(fn),
+    FunctionExpression: (fn) => module.enter(fn),
+    ArrowFunctionExpression: (fn) => module.enter(fn),
+    "FunctionDeclaration:exit": exit,
+    "FunctionExpression:exit": exit,
+    "ArrowFunctionExpression:exit": exit,
+    ReturnStatement: (node) => {
+      if (node.argument) module.returned(node.argument);
+    },
+    CallExpression: (node) => module.call(node),
+    CatchClause: (node) => {
+      if (node.param) module.bind(node.param, node, true);
+    },
+    MemberExpression: (node) => {
+      const name = propertyName(node);
+      if (name === "message" || name === "reason")
+        module.field(module.slot(node.object), node, module.step(node, name));
+    },
+    VariableDeclaration: (node) => {
+      for (const decl of node.declarations) {
+        const type = decl.id.typeAnnotation?.typeAnnotation;
+        if (type && failureType(type)) module.bind(decl.id, decl, true);
+        else if (node.kind === "const" && decl.init)
+          module.bind(decl.id, module.slot(decl.init), false);
+      }
+    },
+  }).visit(module.syntax.program);
+}
+
+type Usage = TypeScriptFacts["moduleUsage"];
+type Module = { body: FailureModule; exports: Usage["exports"] };
+
+const dispatches = Effect.fnUntraced(function* (
+  syntax: Syntax,
+  usage: Usage,
+  parse: ParseFile,
+  imports: Graph["imports"],
+) {
+  const flow = new FailureFlow();
+  const modules = new Map<string, Module>();
+  const inputs = new Set([syntax.source.path]);
+  function add(syntax: Syntax, usage: Usage, seed: boolean) {
+    const body = new FailureModule(flow, syntax, seed);
+    const entry = { body, exports: usage.exports };
+    modules.set(syntax.source.path, entry);
+    scan(body);
+    return entry;
+  }
+  add(syntax, usage, true);
+  const load = Effect.fnUntraced(function* (path: string) {
+    inputs.add(path);
+    const known = modules.get(path);
+    if (known) return known;
+    const parsed = yield* parse(path);
+    if (!parsed.value || !parsed.program || parsed.gaps.length) return;
+    const { source, program } = parsed;
+    const remote = { source, program, scopes: syntaxScopes(program) };
+    return add(remote, yield* moduleUsage(remote, parse, imports), false);
+  });
+  flow.drain();
+  for (const request of flow.imports) {
+    const target = yield* resolveHelper(request, imports, load);
+    request.link(target);
+    flow.drain();
+  }
+  return {
+    failureDispatches: [...flow.dispatches.values()],
+    failureGaps: [...flow.gaps],
+    failureInputs: [...inputs].sort(),
+  };
+});
+
+const resolveHelper = Effect.fnUntraced(function* (
+  request: FailureFlow["imports"][number],
+  imports: Graph["imports"],
+  load: (path: string) => Effect.Effect<Module | undefined, ReadError>,
+) {
+  let {
+    specifier,
+    name,
+    at: { path },
+  } = request;
+  const seen = new Set<string>();
+  while (true) {
+    const edge = (yield* imports(path)).value.find((e) => e.specifier === specifier && !e.typeOnly);
+    if (!edge?.to) return;
+    path = edge.to;
+    const id = JSON.stringify([path, name]);
+    if (seen.has(id)) return;
+    seen.add(id);
+    const module = yield* load(path);
+    if (!module) return;
+    const entries = module.exports.filter((e) => !e.typeOnly && e.name === name);
+    const entry = entries[0];
+    if (!entry || entries.length !== 1) return;
+    if (!entry.specifier) return module.body.exported(entry.local);
+    if (!entry.imported) return;
+    name = entry.imported;
+    specifier = entry.specifier;
+  }
+});

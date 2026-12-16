@@ -1,11 +1,15 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { LanguageCoverage, languageCoverage } from "./languages.ts";
 import type { Policy } from "./policy.ts";
-import { ScopeHealth, scopeHealth } from "./stale.ts";
+import { contractsError } from "./errors.ts";
+import type { View } from "./project.ts";
+import { Pressure, pressure } from "./pressure.ts";
+import { ScopeHealth, memberships, pathsOf } from "./stale.ts";
 import { Text } from "./validate.ts";
 
 const Miss = Schema.Struct({ contract: Text, path: Text, glob: Text });
 export const Health = Schema.Struct({
+  pressure: Schema.optionalKey(Pressure),
   languages: Schema.Array(LanguageCoverage),
   scopes: Schema.Array(ScopeHealth),
   unmatched_includes: Schema.Array(Miss),
@@ -15,8 +19,33 @@ export const Health = Schema.Struct({
 });
 export type Health = typeof Health.Type;
 
-export function health(policy: Policy, paths: readonly string[]): Health {
-  const scopes = scopeHealth(policy.contracts, paths);
+const inspectHealth = Effect.fn("tenet.contracts.health")(function* (view: View) {
+  const paths = pathsOf(view.snapshot);
+  const scopes = memberships({ contracts: view.policy.contracts, paths });
+  return {
+    ...summary({ policy: view.policy, paths, scopes }),
+    pressure: yield* pressure({ view, scopes }),
+  };
+}, Effect.mapError(contractsError));
+
+export function health(view: View): ReturnType<typeof inspectHealth>;
+export function health(policy: Policy, paths: readonly string[]): Health;
+export function health(...args: [View] | [Policy, readonly string[]]) {
+  if (args.length === 1) return inspectHealth(args[0]);
+  const [policy, paths] = args;
+  return summary({ policy, paths, scopes: memberships({ contracts: policy.contracts, paths }) });
+}
+
+function summary({
+  policy,
+  paths,
+  scopes: members,
+}: {
+  policy: Policy;
+  paths: readonly string[];
+  scopes: ReturnType<typeof memberships>;
+}): Health {
+  const scopes = members.map((match) => match.health);
   const unmatched_includes: (typeof Miss.Type)[] = [];
   const ineffective_exclusions: (typeof Miss.Type)[] = [];
   const empty_scopes: string[] = [];

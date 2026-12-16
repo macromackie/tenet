@@ -40,13 +40,7 @@ jobs:
       - *install
       - &isolation
         name: Verify Linux isolation
-        run: |
-          if ! command -v bwrap && ! sudo apt-get install -y --no-install-recommends bubblewrap; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends bubblewrap
-          fi
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
+        run: sh scripts/verify-bubblewrap.sh
       - &build
         run: mise run build
       - name: Run native and scripted Pi tests
@@ -110,13 +104,7 @@ jobs:
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('candidate/mise.toml', 'candidate/bun.lock', 'candidate/patches/*') }}
       - name: Verify Linux isolation
         if: runner.os == 'Linux'
-        run: |
-          if ! command -v bwrap && ! sudo apt-get install -y --no-install-recommends bubblewrap; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends bubblewrap
-          fi
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
+        run: sh candidate/scripts/verify-bubblewrap.sh
       - name: Build twice from independent checkouts
         run: |
           for tree in candidate rebuild; do
@@ -183,6 +171,7 @@ jobs:
             '.commit == $commit and .version == $version and .inputs["bun.lock"] == $lock and
              (.targets | length) == 4' assets/release-manifest.json
           (cd assets && sha256sum -c SHA256SUMS)
+      - *install
       - name: Bind the public export to the qualified source
         run: |
           git diff --exit-code HEAD

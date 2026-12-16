@@ -1,15 +1,15 @@
 import { type Cause, type Context, Effect, Exit, Queue, Schema, Stream } from "effect";
 import { problem } from "../check/index.ts";
 import { policy } from "./compaction.ts";
-import { modelError } from "./errors.ts";
-import { MeterUsage, tokens, digest } from "./ledger.ts";
+import { modelError, durable } from "./errors.ts";
+import { ledger, MeterUsage, tokens, digest } from "./ledger.ts";
 import { estimate, generationLimit } from "./estimate.ts";
 import { type Budget } from "./budget.ts";
-import { type Assignments, type Role, response, traceCall } from "./tracing.ts";
+import { type Assignments, type Assignment, response, traceCall } from "./tracing.ts";
 import { lazyStream, type AssistantMessageEvent } from "@earendil-works/pi-ai";
 import type { CheckError as ReviewError } from "../check/index.ts";
 import type { StreamFn } from "./provider.ts";
-
+import { ctx } from "./harness.ts";
 type Events = Queue.Queue<AssistantMessageEvent, ReviewError | Cause.Done>;
 type Ticket = Effect.Success<ReturnType<Budget["reserve"]>>;
 const forward = Effect.fnUntraced(function* (
@@ -47,25 +47,33 @@ const forward = Effect.fnUntraced(function* (
   }
 });
 
+function available(role: Assignment["role"], model: Parameters<StreamFn>[0], output: number) {
+  const small = role === "ask" || role === "rubric";
+  const settings = small ? undefined : policy(role, model);
+  return small
+    ? model.contextWindow - output
+    : model.contextWindow - (settings?.reserveTokens ?? model.contextWindow);
+}
 const admission = Effect.fnUntraced(function* (
   model: Parameters<StreamFn>[0],
   context: Parameters<StreamFn>[1],
   limit: number | undefined,
   bucket: string,
-  role: Role | "ask",
+  role: Assignment["role"],
   budget: Budget,
 ) {
-  const output = Math.min(model.maxTokens, generationLimit, limit ?? generationLimit);
+  const output = Math.min(
+    model.maxTokens,
+    role === "rubric" ? 512 : generationLimit,
+    limit ?? generationLimit,
+  );
   const input = yield* Effect.try({
     try: () => estimate(context, model.cost, output, bucket),
     catch: modelError,
   });
-  const settings = role === "ask" ? undefined : policy(role, model);
-  const target =
-    role === "ask"
-      ? model.contextWindow - output
-      : model.contextWindow - (settings?.reserveTokens ?? model.contextWindow);
-  if (input.measured + input.trailing > target || target <= 0) {
+  const target = available(role, model, output);
+  const required = role === "rubric" ? input.input : input.measured + input.trailing;
+  if (required > target || target <= 0) {
     const issue = problem("Request exceeds the available review context", "budget");
     if (role === "coordinator" || role === "ask") budget.failure = issue;
     return yield* issue;
@@ -73,14 +81,22 @@ const admission = Effect.fnUntraced(function* (
   return input;
 });
 
+// Pi can resume an interrupted generation. A one-turn judge must never buy that turn twice.
+const firstAttempt = Effect.fnUntraced(function* (budget: Budget, session?: string) {
+  const book = yield* durable(() => budget.h.snapshot(ledger, ctx));
+  if (!session || Object.values(book?.requests ?? {}).some((r) => r.session === session))
+    return yield* modelError();
+});
+
 function request(
   stream: StreamFn,
   budget: Budget,
   events: Events,
   [model, context, options]: Parameters<StreamFn>,
-  role: Role | "ask",
+  role: Assignment["role"],
 ) {
   return Effect.gen(function* () {
+    if (role === "rubric") yield* firstAttempt(budget, options?.sessionId);
     const bucket = `models/${model.provider}/${model.id}`;
     const estimateInput = yield* admission(
       model,

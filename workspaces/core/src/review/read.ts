@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
-import { problem, decode, type Claim, SearchSpec } from "../check/index.ts";
+import { problem, decode, standardEvidence, type Claim, SearchSpec } from "../check/index.ts";
 import { readProbe, allowed } from "./probe.ts";
-import type { Side } from "../contracts/index.ts";
+import { semanticStandard, type PlanClaim, type Side, type View } from "../contracts/index.ts";
 import type { Call } from "./document.ts";
 import { changes, query } from "./graph.ts";
 import { contents, search } from "./search-index.ts";
@@ -15,32 +15,35 @@ type Lines = Extract<typeof Read.Type, { kind: "file" | "policy" }>;
 type Input =
   | Exclude<typeof Read.Type, { kind: "probe" | "subjects" }>
   | ({ kind: "search" } & typeof Search.Type);
-function pathFor(
-  view: import("../contracts/index.ts").View,
-  rule: import("../contracts/index.ts").PlanClaim | undefined,
-  claim: Claim,
-  input: Lines,
-) {
+function pathFor(view: View, rule: PlanClaim | undefined, claim: Claim, input: Lines) {
+  if (!rule) return null;
   const policy = view.policy.contracts.find(
     (x) => x.id === claim.row || x.clauses.some((q) => q.id === claim.clause),
   );
-  const path = input.path ?? policy?.path ?? rule?.policyPaths[0];
-  if (!path || (input.kind === "policy" && !rule?.policyPaths.includes(path))) return null;
+  const fallback = semanticStandard(rule) ? "tenet.toml" : rule.policyPaths[0];
+  const path = input.path ?? policy?.path ?? fallback;
+  if (!path || (input.kind === "policy" && !rule.policyPaths.includes(path))) return null;
   return path;
 }
-function policyDetails(c: Call, claim: Claim, side: Side, path: string) {
+const policyDetails = Effect.fnUntraced(function* (
+  c: Call,
+  claim: Claim,
+  side: Side,
+  path: string,
+) {
   const rule = c.job.plan.claims.find((x) => x.id === claim.id);
   const view = c.job.project[side];
   const selected = view.policy.contracts.find((x) => x.path === path);
   const clause = selected?.clauses.find((x) => x.id === claim.clause);
   return {
     required: required(c.job, claim),
+    ...(rule && path === "tenet.toml" ? yield* standardEvidence(c.job.project, rule, side) : {}),
     parents: clause?.parents,
     range: clause?.range,
     shared: selected?.shared,
-    policyPaths: rule?.policyPaths,
+    policyPaths: rule && !semanticStandard(rule) ? rule.policyPaths : undefined,
   };
-}
+});
 const readSubjects = Effect.fnUntraced(function* (c: Call, claim: Claim, cursor = 0) {
   const assigned = c.batch?.parts.filter((p) => p.claim === claim.id);
   const sets = assigned?.map((p) => p.subjects) ?? [claim.subjects];
@@ -106,7 +109,7 @@ const file = Effect.fnUntraced(function* (c: Call, claim: Claim, side: Side, inp
   const data = {
     path,
     claim: handle(c.job.plan.claims, claim.id),
-    ...(input.kind === "policy" ? policyDetails(c, claim, side, path) : {}),
+    ...(input.kind === "policy" ? yield* policyDetails(c, claim, side, path) : {}),
   };
   return { query, result: yield* logical(data, gaps, ranges) };
 });

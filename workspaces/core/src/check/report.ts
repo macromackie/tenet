@@ -50,6 +50,7 @@ type ReportInput = {
   stale: boolean;
   replayedFrom: string | null;
   elapsedMs: number;
+  maintenance?: CheckReport["maintenance"];
   joins: number;
   diagnostics: CheckDiagnostics | null | undefined;
 };
@@ -133,6 +134,7 @@ export const report = Effect.fn("tenet.check.report")(function* (input: ReportIn
     claims: doc.claims,
     findings: doc.findings,
     ...summary,
+    ...(input.maintenance ? { maintenance: input.maintenance } : {}),
     ...collected(lease.resumed, diagnostics),
     spend: doc.activity.spend,
     elapsedMs,

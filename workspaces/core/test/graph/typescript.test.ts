@@ -269,3 +269,31 @@ scenario(
     ]);
   },
 );
+
+scenario("local measurements separate structural decisions and delegated suspension", function* () {
+  const { graph } = yield* project({
+    "app.ts": `function* run(x){ yield 1; yield* start(); if (x && a && b) yield* next() }
+const list = [() => 1, () => 2];
+async function route(x){switch(x){case 1: await a(); break; default: await b()}}`,
+  });
+  const scores = (yield* graph.metrics("app.ts")).value?.complexity;
+  expect(scores?.[0]).toMatchObject({
+    branches: 3,
+    maxDepth: 3,
+    weightedNesting: 6,
+    logicalBranches: 2,
+    decisionDepth: 1,
+    delegatedYields: 2,
+    delegatedYieldsInBranches: 1,
+    awaits: 0,
+    parent: null,
+  });
+  expect(scores?.slice(1, 3).map((s) => s.column)).toEqual([15, 24]);
+  expect(scores?.[3]).toMatchObject({
+    switchCases: 2,
+    branches: 2,
+    awaitsInBranches: 2,
+    decisionDepth: 1,
+    delegatedYields: 0,
+  });
+});

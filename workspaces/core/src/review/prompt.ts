@@ -22,7 +22,9 @@ import coordinator from "./skills/coordinate.md" with { type: "text" };
 import reviewer from "./skills/review.md" with { type: "text" };
 import challenger from "./skills/challenge.md" with { type: "text" };
 import ask from "./skills/ask.md" with { type: "text" };
-const skills = { coordinator, reviewer, challenger, ask };
+import rubric from "./skills/rubric.md" with { type: "text" };
+import { rubricTask } from "./rubric-task.ts";
+const skills = { coordinator, reviewer, challenger, ask, rubric };
 const roles = ["coordinator", "reviewer", "challenger"] as const;
 export const skillDigest = fingerprint(skills);
 export const toolDigest = fingerprint(["protocol/2", JSON.stringify(roles.map(declarations))]);
@@ -48,6 +50,22 @@ function register(
     maxTurns,
   };
 }
+function judges(assignments: Catalog["assignments"], options: ReviewOptions, deadline: number) {
+  return rubricTask(
+    assignments,
+    (tier) => ({
+      ...model(tier === "fast" ? options.fast : options.coordinator),
+      instructions: rubric,
+      tools: [],
+      modelTools: [],
+      extensions: [],
+      cwd: null,
+      maxTurns: 1,
+      compaction: { enabled: false },
+    }),
+    deadline,
+  );
+}
 export const agents = Effect.fnUntraced(function* (
   job: ReviewJob,
   options: ReviewOptions,
@@ -58,6 +76,8 @@ export const agents = Effect.fnUntraced(function* (
   const code = yield* reviewCodemode(frozenReviewer(job));
   const registry = createRegistry();
   registry.install(code.extension);
+  const task = judges(assignments, options, job.lease.deadlineMs);
+  registry.install(defineExtension({ name: "rubric", tasks: [task] }));
   const configs = new Map<Role, AgentChange>();
   const agent: Agents = (role, tier = "fast") => {
     const choice = options[role === "reviewer" ? tier : role];
@@ -84,7 +104,7 @@ export const agents = Effect.fnUntraced(function* (
       ),
     );
   }
-  return { agent, registry };
+  return { agent, registry, task };
 });
 export function answerAgent(choice: Choice, list: ToolRegistration[]) {
   const registry = createRegistry();

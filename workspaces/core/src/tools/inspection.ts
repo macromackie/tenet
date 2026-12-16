@@ -2,7 +2,7 @@ import { Path } from "../snapshot/index.ts";
 import type { Diagnostic } from "./receipt.ts";
 import { Effect, Schema } from "effect";
 import { ToolReadError, type ReadError } from "./errors.ts";
-import type { Entry, Snapshot } from "../snapshot/index.ts";
+import type { Change, Entry, Snapshot } from "../snapshot/index.ts";
 import type * as C from "../contracts/index.ts";
 import { diagnostic, type GraphIssue, type Resolution, type Span } from "../graph/index.ts";
 
@@ -25,6 +25,15 @@ export const contents = Effect.fnUntraced(function* (snapshot: Snapshot, entry: 
 });
 
 export type Check = (check: Inspection) => Effect.Effect<void, ReadError>;
+export type Pair = {
+  base: C.View;
+  members: readonly C.Subject[];
+  changes: readonly Change[];
+};
+export type RegressionCheck = {
+  inspect: Check;
+  paired?: (head: Inspection, prior: Pair) => Effect.Effect<void, ReadError>;
+};
 
 export class Inspection {
   readonly identities = new Map<Diagnostic, readonly string[]>();

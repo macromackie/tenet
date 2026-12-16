@@ -1,6 +1,8 @@
 import * as C from "../../src/contracts/index.ts";
+import { standards } from "../../src/tools/index.ts";
+import { config } from "../tools/probe.ts";
 import { test, expect, afterEach, beforeEach } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { Effect, type Scope } from "effect";
@@ -19,7 +21,6 @@ function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope
   test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
 }
 
-import { existsSync } from "node:fs";
 const policy =
   '---\nid: api\nkind: machine\nowner: team\ngoverns: ["src/**"]\nexample: {path: src/example.ts, export: example, shape: function}\n---\n## Implement {#api}\nUse the boundary.';
 scenario(
@@ -205,7 +206,7 @@ scenario(
   },
 );
 
-scenario("verified examples prefer folder then declared capability over distance", function* () {
+scenario("verified examples prefer a declared capability and then nearby files", function* () {
   const paths = ["src/near.ts", "src/mail/sub/deep/example.ts", "src/mail/a.ts", "src/mail/b.ts"];
   for (const [index, path] of paths.entries()) {
     write(path, "export function example(){}");
@@ -242,4 +243,58 @@ scenario("a shared path cannot transfer an endorsement between contract scopes",
   expect(guide.example).toBeNull();
   expect(guide.exampleWithheld).toEqual([blocked]);
   expect((yield* C.placement(view, "other.ts", [])).exampleWithheld).toEqual([]);
+});
+
+scenario("207 positional signatures cannot overrule adopted named inputs", function* () {
+  write("tenet.toml", config("typescript@2"));
+  const path = "src/planning-handler.ts";
+  const positional = Array.from({ length: 164 }, (...[, i]) => `function f${i}(a,b) {}`);
+  const contextual = Array.from(
+    { length: 43 },
+    (...[, i]) => `function read${i}(ctx: Context, id) {}`,
+  );
+  write("src/domain.ts", positional.join("\n"));
+  write("src/context.ts", contextual.join("\n"));
+  write("src/Old.ts", "export const run = ({ id, job }) => job(id)");
+  const view = yield* C.openPreview(root, standards);
+  const guide = yield* C.placement(view, path, []);
+  expect(guide.conventions.find((c) => c.topic === "inputs")).toMatchObject({
+    dominant: "positional inputs",
+    samples: 208,
+    styles: [
+      { style: "positional inputs", count: 207 },
+      { style: "object inputs", count: 1 },
+    ],
+  });
+  expect(guide.recommendations.find((r) => r.topic === "inputs")).toMatchObject({
+    rule: "typescript@2#named-arguments",
+    conflicting: 164,
+    eligible: 165,
+  });
+  expect((yield* C.placement(view, "test/example.ts", [])).recommendations).toEqual([]);
+  const empty = yield* C.placement(view, "empty/new.ts", []);
+  expect(empty.recommendations.map((r) => r.eligible)).toEqual([0, 0, 0, 0]);
+});
+
+scenario("a verified handler beats a nearer store without bypassing proof", function* () {
+  const proofs = [];
+  for (const [role, path] of Object.entries({ store: "src/near.ts", handler: "src/work/ops.ts" })) {
+    write(path, "export function example() {}");
+    write(
+      ".contracts/" + role + "/CONTRACT.md",
+      policy
+        .replace("id: api", "id: " + role)
+        .replace("src/example.ts", path)
+        .replace("shape: function", "shape: function, role: " + role),
+    );
+    proofs.push({ contract: role, path, reasons: [] });
+  }
+  const view = yield* C.openPreview(root, []);
+  const target = "src/new-handler.ts";
+  const guide = yield* C.placement(view, target, proofs);
+  expect(guide.architecturalRole).toEqual({ role: "handler", basis: "path" });
+  expect(guide.example).toBe("src/work/ops.ts");
+  expect(guide.exampleRole).toEqual({ role: "handler", basis: "declared" });
+  expect(guide.exampleWithheld.map((e) => e.path)).toEqual(["src/near.ts"]);
+  expect((yield* C.placement(view, target, proofs.slice(0, 1))).example).toBeNull();
 });

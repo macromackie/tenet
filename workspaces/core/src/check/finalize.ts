@@ -159,6 +159,7 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   end: End,
   replayedFrom: string | null,
   packet: Digest | null,
+  assessment?: import("./audit.ts").Assessment,
 ) {
   yield* finish(r, end);
   const { doc, dependencyRoots } = yield* records(r, yield* r.session.snapshot());
@@ -175,10 +176,11 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
     replayedFrom,
     elapsedMs: elapsed,
     joins: r.joins(),
+    maintenance: assessment?.report,
     diagnostics: r.session.diagnostics?.(),
   });
   const origins = [...new Set(doc.claims.flatMap((c) => c.origin?.run ?? []))].sort();
-  const objects = doc.evidence.map((e) => e.excerpt);
+  const objects = [...doc.evidence.map((e) => e.excerpt), ...(assessment?.objects ?? [])];
   for (const p of doc.settledProbes) yield* r.store.rememberProbe(p.target, p.object);
   yield* r.store.stage(r.lease, objects);
   yield* Effect.annotateCurrentSpan({

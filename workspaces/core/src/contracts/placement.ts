@@ -13,6 +13,7 @@ import { decode, compare } from "./validate.ts";
 import type { Contract } from "./policy.ts";
 import type { View } from "./project.ts";
 import { footprint } from "./footprint.ts";
+import { matchRole } from "./example-role.ts";
 import { example, hazardStatus, type ExampleEvidence } from "./examples.ts";
 import { rankContracts } from "./ranking.ts";
 import { evaluateName } from "./naming.ts";
@@ -81,14 +82,13 @@ const describe = Effect.fnUntraced(function* (
     path,
   });
   const contracts = matches.map((match) => match.contract);
-  const candidate = yield* example({ view, matches, path, owner, evidence });
+  const architecturalRole = yield* matchRole({ view, path, owner, hypothetical });
+  const candidate = yield* example({ view, matches, path, owner, evidence, architecturalRole });
   const reverse = yield* graph.reverse(path);
   const facts = yield* graph.facts(path);
-  const gaps = warnings(path, candidate.example, module, [
-    ...pkg.gaps,
-    ...reverse.gaps,
-    ...facts.gaps,
-  ]);
+  const gaps = [...pkg.gaps, ...reverse.gaps, ...facts.gaps];
+  gaps.push(...exampleGaps({ path, architecturalRole, ...candidate }));
+  if (module && !module.declared) gaps.push("Undeclared module " + module.name);
   return {
     path,
     hypothetical,
@@ -100,7 +100,8 @@ const describe = Effect.fnUntraced(function* (
     suggestedName: name.suggestion,
     localContracts,
     defaultContracts,
-    conventions: yield* conventions({ view, path, owner }),
+    architecturalRole,
+    ...(yield* conventions({ view, path, owner, role })),
     ...candidate,
     allowed: location.allowed_dependencies,
     hazards: hazardStatus(policy, path).hazards,
@@ -111,14 +112,15 @@ const describe = Effect.fnUntraced(function* (
   } satisfies Guide;
 });
 
-function warnings(
-  path: string,
-  candidate: string | null,
-  module: ReturnType<typeof moduleAt>,
-  gaps: string[],
-) {
-  if (!candidate) gaps.push(missingExample(path));
-  if (module && !module.declared) gaps.push("Undeclared module " + module.name);
+function exampleGaps({
+  path,
+  architecturalRole: { role },
+  example,
+  exampleMatch,
+}: Pick<Guide, "path" | "architecturalRole" | "example" | "exampleMatch">) {
+  const gaps = [];
+  if (!example) gaps.push(missingExample(path));
+  if (role && exampleMatch !== "role") gaps.push("No verified " + role + " example for " + path);
   return gaps;
 }
 

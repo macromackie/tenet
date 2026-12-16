@@ -4,6 +4,7 @@ kind: boundary
 owner: web
 example: { path: src/terminal.ts, export: renderTerminal, shape: function }
 governs:
+  - "build.ts"
   - "src/**"
   - "content/**"
   - "public/**"

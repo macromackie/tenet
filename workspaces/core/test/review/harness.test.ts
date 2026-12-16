@@ -1,7 +1,15 @@
 import { test, expect } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fauxToolCall as call, type TranscriptContext } from "@earendil-works/pi-ai";
+import { commit } from "../tools/declared.ts";
+import { config } from "../tools/probe.ts";
+import { standards } from "../../src/tools/index.ts";
+import { assignment, tools } from "./challenge.ts";
+import {
+  fauxAssistantMessage,
+  fauxToolCall as call,
+  type TranscriptContext,
+} from "@earendil-works/pi-ai";
 import type { ChecklistDoc } from "../../src/check/index.ts";
 import {
   check,
@@ -121,3 +129,92 @@ test("verified history tools enter only linked coordinator prompts", async () =>
     );
   }
 }, 15000);
+
+test("whole-tree disputes survive zero-call replay and never change the checklist", async () => {
+  using repo = fixture();
+  writeFileSync(
+    join(repo.root, "mail.ts"),
+    "export function send(ok:boolean){if(ok)return 1;return 0}",
+  );
+  commit(repo.root);
+  const settings = { ...options, fast: { ...options.fast, modelId: "quick" } };
+  const provider = script((...[ctx, , , model]) => {
+    if (tools(ctx).includes("delegate")) return direct(ctx);
+    const packet = assignment(ctx);
+    return fauxAssistantMessage(
+      JSON.stringify({
+        kind: "judgment",
+        value: Number(model.id === "quick"),
+        refs: [packet.excerpts[0].ref],
+        reason: "The branch selects the sender",
+        counterexample: "No fallback path",
+      }),
+    );
+  });
+  const audit = (fresh = false) => check(repo.root, provider.stream, settings, [], fresh);
+  const first = await audit();
+  expect(first.exit).toBe(0);
+  expect(first.maintenance?.score.disputed).toBeGreaterThan(0);
+  const calls = provider.state.callCount;
+  const pr = await check(repo.root, provider.stream, settings, [], false, "changed");
+  expect(pr.maintenance).toBeUndefined();
+  expect(provider.state.callCount).toBe(calls);
+  const replay = await audit();
+  expect(replay.maintenance?.trend?.run).toBe(first.run);
+  expect(replay.maintenance?.receipt).toEqual(first.maintenance?.receipt);
+  expect(replay.replayedFrom).toBe(first.run);
+  expect(provider.state.callCount).toBe(calls);
+  const cold = await audit(true);
+  expect(provider.state.callCount).toBeGreaterThan(calls);
+  expect(cold.maintenance?.score).toEqual(first.maintenance?.score);
+  expect(cold.exit).toBe(replay.exit);
+}, 30000);
+
+test("a deletion needs the frozen standard and original source on each semantic claim", async () => {
+  using repo = fixture();
+  const path = "mail.test.ts";
+  writeFileSync(join(repo.root, "tenet.toml"), config("universal@3"));
+  writeFileSync(join(repo.root, "package.json"), JSON.stringify({ main: "mail.ts" }));
+  writeFileSync(
+    join(repo.root, path),
+    'import {test,expect} from "bun:test";import {send} from "./mail";test("delivery",()=>expect(send).toBe(1));',
+  );
+  commit(repo.root);
+  rmSync(join(repo.root, path));
+  const policies = new Map<string, { standard: string; deleted: string[]; context: string }>();
+  const errors: string[] = [];
+  const provider = script((ctx) => {
+    const [list, ...reads] = results(ctx).map((t) => JSON.parse(t));
+    if (!list) return reply(call("checklist", {}));
+    const items: { id: string; row: string }[] = list.items;
+    if (!reads.length)
+      return reply(
+        ...items.flatMap(({ id: claim, row }) => {
+          const file = row === "mail" ? { path: "mail.ts", side: "head" } : { path, side: "base" };
+          return [
+            call("read", { claim, kind: "policy" }),
+            call("read", { claim, kind: "file", ...file }),
+          ];
+        }),
+      );
+    const rejected = reads[items.length * 2];
+    if (rejected) errors.push(...rejected.errors);
+    const decide = items.map(({ id, row }, i) => {
+      const policy = reads[i * 2];
+      policies.set(row, policy);
+      const source = reads[i * 2 + 1];
+      return pass(id, rejected ? [...policy.refs, ...source.refs] : source.refs);
+    });
+    return reply(call("finish", { accept: [], decide }));
+  });
+  const report = await check(repo.root, provider.stream, options, [], false, "changed");
+  expect(report.exit, JSON.stringify(report.gaps)).toBe(0);
+  expect(report.maintenance).toBeUndefined();
+  expect(errors).toContain("Missing policy or argument");
+  for (const name of ["durable-tests", "configuration-lifecycle", "behavior-ownership"]) {
+    const clause = "universal@3#" + name;
+    const rule = standards.flatMap((s) => s.rules).find((r) => r.clause === clause);
+    expect(policies.get(clause)).toMatchObject({ standard: rule?.text, deleted: [path] });
+  }
+  expect(policies.get("universal@3#durable-tests")?.context).toContain("mail.test.ts:1");
+}, 20000);

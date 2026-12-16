@@ -1,16 +1,10 @@
+import { assessArguments } from "../../contracts/index.ts";
 import { Effect } from "effect";
 import { fingerprint } from "../../snapshot/index.ts";
 import type { TypeScriptFacts } from "../../graph/index.ts";
 import type { Inspection } from "../inspection.ts";
 
 type Signature = TypeScriptFacts["functions"][number];
-
-function owned(fn: Signature) {
-  return fn.owned && !fn.override && !fn.comparator;
-}
-function independent(fn: Signature) {
-  return fn.parameterCount >= 2 && !fn.contextFirst && !fn.binaryPrimitive;
-}
 
 function signature(fn: Signature, options: boolean) {
   const key = (p: Signature["parameters"][number]) =>
@@ -32,9 +26,9 @@ function signature(fn: Signature, options: boolean) {
 const argumentsCheck = Effect.fnUntraced(function* (check: Inspection, mode: "options" | "inputs") {
   const facts = check.resolved(yield* check.ctx.graph.typescriptFacts(check.path));
   for (const fn of facts?.functions ?? []) {
-    if (!owned(fn)) continue;
-    const flags = fn.parameters.filter((p) => p.optionLike && !p.destructured && !p.rest);
-    if (mode === "options" ? !flags.length : !independent(fn)) continue;
+    const assessment = assessArguments(fn);
+    if (!assessment?.[mode]) continue;
+    const { flags } = assessment;
     const observed = flags.length
       ? fn.name + " takes positional options " + flags.map((p) => p.name).join(", ") + "."
       : fn.name + " takes " + fn.parameterCount + " positional inputs.";

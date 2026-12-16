@@ -4,12 +4,13 @@ import type * as C from "../contracts/index.ts";
 
 export const implementation = fingerprint(["implementation/2", implementationDigest()]);
 
-type Specification = [string, C.Rule["domain"], string];
+type Specification = [string, C.Rule["domain"], string, "semantic"?];
 
 function standard(id: C.PackId, embedded: Specification[], tools: C.Tool[]): C.Standard {
   const rules: C.Rule[] = [];
-  for (const [name, domain, text] of embedded) {
-    rules.push({ clause: id + "#" + name, domain, scope: domain, text, tool: null });
+  for (const [name, domain, text, binding] of embedded) {
+    const rule = { clause: id + "#" + name, domain, scope: domain, text, tool: null };
+    rules.push(binding ? { ...rule, binding } : rule);
   }
   for (const tool of tools) {
     rules.push({
@@ -95,6 +96,55 @@ export const standards: readonly C.Standard[] = Object.freeze([
         "canonical-example-coverage",
         "contract",
         "Nominate a canonical example for each nontrivial production scope.",
+      ],
+    ],
+    [],
+  ),
+  standard(
+    "universal@3",
+    [
+      [
+        "test-integrity",
+        "repository",
+        "Preserve active verification. Do not silently disable, focus, bypass or vacate an existing check.",
+      ],
+      [
+        "durable-tests",
+        "repository",
+        "Retain tests that protect consequential, distinct behavior. Preserve existing guarantees when replacing, weakening or removing checks.",
+        "semantic",
+      ],
+      [
+        "automation-reachability",
+        "repository",
+        "Keep executable automation reachable from a maintained entry point, discovery mechanism or documented operational command.",
+      ],
+      [
+        "automation-checks",
+        "repository",
+        "Include executable automation and substantial embedded programs in the applicable static verification path.",
+      ],
+      [
+        "verification-parity",
+        "repository",
+        "Derive verification from one authoritative task graph. Preserve its selected guarantees and pin reproducibility-critical inputs.",
+      ],
+      [
+        "configuration-lifecycle",
+        "repository",
+        "Give each configuration switch and compatibility path a concrete consumer and owner. Give temporary alternatives an observable removal condition.",
+        "semantic",
+      ],
+      [
+        "behavior-ownership",
+        "repository",
+        "Keep each behavior with one responsible owner. Additional layers must preserve a distinct boundary, guarantee or lifecycle responsibility.",
+        "semantic",
+      ],
+      [
+        "stable-failure-dispatch",
+        "repository",
+        "Select consequential failure behavior using typed failures or stable identifiers, including through normalization and helper calls.",
       ],
     ],
     [],

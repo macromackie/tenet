@@ -1,7 +1,9 @@
 import { posix } from "node:path";
 import { Effect, Schema } from "effect";
-import type { PackageNode, TypeScriptFacts } from "../graph/index.ts";
-import { ordinaryName } from "./naming.ts";
+import type { FileRole, PackageNode, TypeScriptFacts } from "../graph/index.ts";
+import { assessArguments, assessForm } from "./dialect.ts";
+import { applies } from "./targets.ts";
+import { evaluateName, ordinaryName } from "./naming.ts";
 import type { View } from "./project.ts";
 import { compare, Text } from "./validate.ts";
 
@@ -11,7 +13,7 @@ export const Convention = Schema.Struct({
   dominant: Schema.NullOr(Text),
   styles: Schema.Array(Schema.Struct({ style: Text, count: Schema.Natural })),
 });
-type Convention = typeof Convention.Type;
+export type Convention = typeof Convention.Type;
 
 function summarize(topic: Convention["topic"], values: string[]): Convention[] {
   const samples = values.length;
@@ -34,13 +36,74 @@ const formsByKind = new Map([
   ["Effect.fnUntraced", "Effect wrappers"],
 ]);
 
-function observe(facts: TypeScriptFacts, forms: string[], inputs: string[]) {
-  for (const fn of facts.functions) {
-    if (!fn.topLevel || !fn.owned || fn.callback) continue;
-    const form = formsByKind.get(fn.form);
-    if (form) forms.push(form);
-    if (fn.parameterCount > 1) inputs.push("positional inputs");
-    else if (fn.parameters[0]?.destructured) inputs.push("object inputs");
+export const Recommendation = Schema.Struct({
+  topic: Schema.Literals(["filename", "function", "inputs", "options"]),
+  rule: Text,
+  guidance: Text,
+  eligible: Schema.Natural,
+  conflicting: Schema.Natural,
+});
+export type Recommendation = typeof Recommendation.Type;
+
+const topics = new Map<string, Recommendation["topic"]>([
+  ["typescript@2#filename-grammar", "filename"],
+  ["typescript@2#function-form", "function"],
+  ["typescript@2#named-arguments", "inputs"],
+  ["typescript@2#named-options", "options"],
+]);
+
+type Target = { view: View; path: string; owner: PackageNode | null; role: FileRole };
+
+function recommendations({ view, path, role, samples }: Target & { samples: Samples }) {
+  if (role !== "production") return [];
+  const result: Recommendation[] = [];
+  for (const { clause, text } of view.policy.packs.flatMap((pack) => pack.rules)) {
+    const topic = topics.get(clause);
+    if (topic && applies(clause, path))
+      result.push({ topic, rule: clause, guidance: text, ...samples.counts[topic] });
+  }
+  return result;
+}
+
+class Samples {
+  readonly names: string[] = [];
+  readonly forms: string[] = [];
+  readonly inputs: string[] = [];
+  readonly counts = {
+    filename: { eligible: 0, conflicting: 0 },
+    function: { eligible: 0, conflicting: 0 },
+    inputs: { eligible: 0, conflicting: 0 },
+    options: { eligible: 0, conflicting: 0 },
+  };
+
+  count({ topic, conflict }: { topic: Recommendation["topic"]; conflict: boolean | null }) {
+    if (conflict === null) return;
+    this.counts[topic].eligible++;
+    if (conflict) this.counts[topic].conflicting++;
+  }
+
+  observe(facts: TypeScriptFacts) {
+    for (const fn of facts.functions) {
+      if (!fn.topLevel || !fn.owned) continue;
+      const form = formsByKind.get(fn.form);
+      if (form) this.forms.push(form);
+      if (fn.parameterCount > 1) this.inputs.push("positional inputs");
+      else if (fn.parameters[0]?.destructured) this.inputs.push("object inputs");
+      const guidance = assessForm(fn);
+      if (guidance !== undefined) this.count({ topic: "function", conflict: guidance !== null });
+      const args = assessArguments(fn);
+      if (!args) continue;
+      this.count({ topic: "inputs", conflict: args.inputs });
+      this.count({ topic: "options", conflict: args.options });
+    }
+  }
+
+  describe() {
+    return [
+      ...summarize("filename", this.names),
+      ...summarize("function", this.forms),
+      ...summarize("inputs", this.inputs),
+    ];
   }
 }
 
@@ -49,33 +112,24 @@ function eligible(view: View, sibling: string) {
   return entry && entry.mode !== "symlink" && /\.(?:[cm]?ts|tsx)$/u.test(sibling);
 }
 
-export const conventions = Effect.fn("tenet.contracts.conventions")(function* ({
-  view,
-  path,
-  owner,
-}: {
-  view: View;
-  path: string;
-  owner: PackageNode | null;
-}) {
-  const names: string[] = [],
-    forms: string[] = [],
-    inputs: string[] = [];
+export const conventions = Effect.fn("tenet.contracts.conventions")(function* (target: Target) {
+  const { view, path, owner } = target;
+  const samples = new Samples();
   for (const sibling of view.snapshot.list(posix.dirname(path))) {
     if (sibling === path || !eligible(view, sibling)) continue;
     const role = yield* view.graph.role(sibling);
     if (role.gaps.length || role.value.role !== "production") continue;
-    const name = ordinaryName({ path: sibling, owner, role: role.value.role });
+    const input = { path: sibling, owner, role: role.value.role };
+    const name = ordinaryName(input);
     if (!name) continue;
     const facts = yield* view.graph.typescriptFacts(sibling);
     if (facts.gaps.length || !facts.value) continue;
-    names.push(name);
-    observe(facts.value, forms, inputs);
+    samples.names.push(name);
+    samples.count({ topic: "filename", conflict: evaluateName(input).conforms === false });
+    samples.observe(facts.value);
   }
-  if (names.length < 3) return [];
-  return [
-    ...summarize("filename", names),
-    ...summarize("function", forms),
-    ...summarize("inputs", inputs),
-  ];
+  return {
+    conventions: samples.describe(),
+    recommendations: recommendations({ ...target, samples }),
+  };
 });

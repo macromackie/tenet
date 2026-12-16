@@ -26,7 +26,7 @@ export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (root: s
   const archive = latest && store ? yield* store.read(latest) : null;
   const fresh = current(project, archive?.report);
   const evidence = yield* nominations(head, archive, fresh);
-  return { head, latest, fresh, evidence };
+  return { project, head, latest, fresh, evidence };
 });
 
 const archivedPlan = Effect.fnUntraced(function* (archive: Archive) {

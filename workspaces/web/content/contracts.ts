@@ -12,17 +12,17 @@ governs: ["src/providers/**"]
 The mail provider owns its retry logic.`;
 
 export function contracts() {
-  return `<p>A contract records what the next edit must preserve. For example, add this local rule in <code>.contracts/delivery/CONTRACT.md</code> after the walkthrough.</p>
+  return `<p>Add a semantic rule in <code>.contracts/delivery/CONTRACT.md</code>.</p>
     ${block(contract)}
-    <h2>Where authority comes from</h2>
-    <p>Globs start beside <code>.contracts/</code>. A clause projects a parent guarantee with an <code>Implements</code> link. This prose clause needs semantic review.</p>
-    <h2>Set scope and roles</h2>
-    <p>Combine positive globs, then subtract exclusions like <code>!**/*.test.ts</code>. Bind a package map with <code>topology: dependencies.json</code>. Lockfiles default to generated. Narrowing production coverage via <code>[roles]</code> needs a root owner’s approval bound to both role digests.</p>
-    <p>To include an ignored TypeScript input, add its literal path to the existing roles table in <code>tenet.toml</code>.</p>
+    <p>Link parent guarantees with <code>Implements</code>. Globs start beside <code>.contracts/</code>. Exclusions like <code>!**/*.test.ts</code> subtract from all includes. Bind package maps with <code>topology: dependencies.json</code>.</p>
+    <h2>Generated inputs</h2>
+    <p>Lockfiles default to generated. List ignored compiler inputs in tenet.toml and generate them before checking. Lint and format skip them. Narrowing production coverage requires root approval of both role digests.</p>
     ${block('[roles]\ngenerated = ["apps/web/src/routeTree.gen.ts"]')}
-    <p>Generate it before checking. The compiler and resolver see the file. Ordinary lint and format checks skip it.</p>
-    <h2>Reduce size debt</h2>
-    <p>Use the sync preview’s <code>from</code> digest for a <code>ceiling_ratchet</code> in the root <code>.contracts/decisions.yaml</code>. Only the authority clause’s workspace inherits debt. A function reduced from 72 to 60 lines in Git cannot grow to 61. New files and functions keep the 300 and 50 line limits.</p>
-    <h2>Contain hazards</h2>
-    <p>Keep exceptional operations in <code>unsafe/</code> behind one safe entry. Declare the path, rule, owner, reason and removal condition with a unique ID in <code>[[hazard]]</code>. Nominate a safe example for the <a href="/status">placement guide</a>.</p>`;
+    <h2>Adopt 1.6.0 rules</h2>
+    <p>Upgrades preserve selections. Choose one version per family in tenet.toml.</p>
+    ${block('[pack]\nuse = ["universal@3", "typescript@2"]')}
+    <p>This pair includes 33 rules through inheritance. Five new checks cover disabled tests, unchecked or unreachable automation, verification mismatches and failure handling tied to diagnostic wording. Reviewers assess test value, configuration lifetimes and behavior ownership. Audit inherited debt with <a href="/check">check --all</a>.</p>
+    <h2>Limits and hazards</h2>
+    <p>Bind the sync preview’s <code>from</code> digest to <code>ceiling_ratchet</code> in the root <code>.contracts/decisions.yaml</code>. Only the owning workspace inherits debt. Shrinking a function to 60 lines caps it there. Limit new files to 300 lines and functions to 50.</p>
+    <p>Isolate hazards behind one safe entry in <code>unsafe/</code>. Give each <code>[[hazard]]</code> a unique ID, path, rule, owner, reason and removal condition. Nominate a safe <a href="/status">example</a>.</p>`;
 }

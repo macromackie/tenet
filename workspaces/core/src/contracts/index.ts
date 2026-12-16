@@ -1,6 +1,18 @@
 export type { Project, View } from "./project.ts";
-export { Cell, Side, Binding, PlanClaim, PlanRow, Subject, SubjectSet } from "./bindings.ts";
+export {
+  semanticStandard,
+  Cell,
+  Side,
+  Binding,
+  PlanClaim,
+  PlanRow,
+  Subject,
+  SubjectSet,
+} from "./bindings.ts";
 export { ChecklistPlan, ArchivedPlan } from "./checklist.ts";
+export { assessArguments, assessForm } from "./dialect.ts";
+export { Recommendation, Convention } from "./conventions.ts";
+export { ArchitecturalRole, RoleMatch } from "./example-role.ts";
 export { Guide, missingExample } from "./guide.ts";
 export { Range } from "./policy.ts";
 export {
@@ -25,13 +37,16 @@ export { governed } from "./scope.ts";
 export { roleAuthority } from "./decisions.ts";
 export { parseContract } from "./markdown.ts";
 export { openProject, openPreview } from "./project.ts";
+export { checkerIssues } from "./checker-lookup.ts";
 export { enforcementClaims } from "./enforcement.ts";
 export { evaluateName } from "./naming.ts";
 export { placement } from "./placement.ts";
 export { calculateRatchet } from "./ratchet.ts";
 export { AdoptionPreview, adoptionPreview } from "./adoption.ts";
 export { LanguageCoverage } from "./languages.ts";
+export { BindingIssue, Distribution, EqualScope, Pressure } from "./pressure.ts";
 export { Health, health } from "./health.ts";
+export { ScopeDelta, ScopePreview, scopeDelta } from "./scope-delta.ts";
 export { applies, executionTargets, compilerProjection } from "./targets.ts";
 export {
   plan,
@@ -43,3 +58,8 @@ export {
 export { PolicyChange } from "./authority.ts";
 export { effectiveRequirement } from "./changes.ts";
 export { select as selectSubjects, pathsFor } from "./members.ts";
+export { automation, semanticChanges, type Automation } from "./automation.ts";
+export { testImpact, type TestDelta } from "./test-impact.ts";
+export { testTrends, measureTrend, maintenanceWarning } from "./trends.ts";
+export { trendReport, TestTrends } from "./trend-report.ts";
+export { source } from "./targets.ts";

@@ -19,7 +19,7 @@ import { problem } from "../check/index.ts";
 import { ctx, scopedHarness } from "./harness.ts";
 export type Role = "coordinator" | "reviewer" | "challenger";
 
-type Assignment = { role: Role | "ask"; id: string };
+export type Assignment = { role: Role | "ask" | "rubric"; id: string };
 export class Assignments {
   private readonly sessions = new Map<string, Assignment>();
   constructor(readonly fallback: Assignment) {}
@@ -56,6 +56,7 @@ export const response = Effect.fnUntraced(function* (message: {
 });
 
 const spans = {
+  rubric: Effect.fn("tenet.review.rubric"),
   coordinator: Effect.fn("tenet.review.coordinator"),
   reviewer: Effect.fn("tenet.review.review"),
   challenger: Effect.fn("tenet.review.challenge"),

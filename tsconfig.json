@@ -16,5 +16,5 @@
     "noFallthroughCasesInSwitch": true,
     "noEmit": true
   },
-  "include": ["workspaces/**/*.ts", "mise-tasks/**/*.ts"]
+  "include": ["workspaces/**/*.ts", "mise-tasks/**/*.ts", "scripts/**/*.ts"]
 }

@@ -7,7 +7,7 @@ import { pack } from "./pack.ts";
 import { get, put, pin } from "./objects.ts";
 import { lookup, remember } from "./probes.ts";
 import { publish } from "./publication.ts";
-import { reader, priors } from "./history.ts";
+import { priorAudit, reader, priors } from "./history.ts";
 import { acquire } from "./lease.ts";
 import { collect } from "./retention.ts";
 import { io } from "./errors.ts";
@@ -31,6 +31,7 @@ export function service(s: Store, scanner?: Scanner): RunStoreShape {
         return digest;
       }),
     put: (data) => io(() => put(s, data)),
+    priorAudit: (match) => priorAudit(s, match, scanner),
     priors: (plan) => priors(s, plan),
     stage: (lease, objects) =>
       io(() =>

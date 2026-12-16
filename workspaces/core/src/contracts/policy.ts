@@ -31,7 +31,8 @@ export const Rule = Schema.Struct({
   ]),
   scope: Text,
   tool: Schema.NullOr(Tool),
-});
+  binding: Schema.optionalKey(Schema.Literal("semantic")),
+}).check(Schema.makeFilter((rule) => !rule.binding || rule.tool === null));
 export type Rule = typeof Rule.Type;
 export const Standard = Schema.Struct({
   id: PackId,

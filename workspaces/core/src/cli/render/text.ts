@@ -1,9 +1,11 @@
 import type { StatusReport, AskReport, SyncReport } from "../../check/index.ts";
 import { missingExample } from "../../contracts/index.ts";
 import { rebindWarnings } from "../sync.ts";
+import { pressure, scopeChange, trends } from "./maintenance.ts";
 import { clean } from "../renderer.ts";
 function status(r: StatusReport, generated: ReadonlySet<string>) {
-  if (r.guide) return guide(r.guide, r.standards, generated);
+  const advice = [...pressure(r.health.pressure), ...trends(r.testTrends)];
+  if (r.guide) return [...guide(r.guide, generated), ...advice];
   const lines = [
     "Tenet · " + (r.latest ? r.latest + (r.fresh ? " current" : " stale") : "no recorded check"),
     "Standards  " + (r.standards.join(", ") || "none"),
@@ -12,13 +14,13 @@ function status(r: StatusReport, generated: ReadonlySet<string>) {
   for (const path of r.health.empty_scopes) lines.push("Empty scope  " + path);
   for (const miss of r.health.unmatched_includes) lines.push("Unmatched  " + miss.glob);
   for (const language of r.health.languages) lines.push(language.language + "  " + language.status);
-  return [...lines, ...r.next];
+  return [...lines, ...advice, "", ...r.next];
 }
 type Guide = NonNullable<StatusReport["guide"]>;
 
-function name(g: Guide, standards: readonly string[]) {
+function name(g: Guide) {
   if (g.nameConforms === null) return ["Name  Not applicable"];
-  const policy = standards.includes("typescript@2") ? "typescript@2#filename-grammar" : "guidance";
+  const policy = g.recommendations.find((r) => r.topic === "filename")?.rule ?? "guidance";
   const result = g.nameConforms ? "Valid" : "Invalid";
   const suggestion = g.suggestedName ? " · use " + g.suggestedName : "";
   const lines = ["Name  " + result + suggestion + " · " + policy];
@@ -32,17 +34,38 @@ function nearby({ styles, dominant, samples }: Guide["conventions"][number]) {
 }
 
 function example(g: Guide) {
-  if (g.example) return g.example;
+  if (g.example) {
+    const role = g.exampleMatch === "role" ? g.exampleRole?.role : "structural match";
+    return g.example + " · verified " + (role ?? "example");
+  }
   const first = g.exampleWithheld[0];
   if (!first) return "No verified canonical example";
   return "Withheld · " + first.path + " (" + first.reasons[0] + ")";
 }
 
-function guide(g: Guide, standards: readonly string[], generated: ReadonlySet<string>) {
+function guidance(g: Guide) {
+  const lines = [];
+  if (g.recommendations.length) lines.push("", "Adopted");
+  for (const r of g.recommendations) lines.push("  " + r.guidance + " · " + r.rule);
+  if (g.conventions.length || g.recommendations.some((r) => r.eligible))
+    lines.push("", "Observed nearby");
+  for (const c of g.conventions) lines.push("  " + c.topic + " · " + nearby(c));
+  for (const r of g.recommendations)
+    if (r.eligible)
+      lines.push("  " + r.conflicting + "/" + r.eligible + " conflict with " + r.rule);
+  return lines;
+}
+
+function guide(g: Guide, generated: ReadonlySet<string>) {
   const lines = [
     g.path + (g.hypothetical ? " (planned)" : ""),
-    "Owner  " + (g.owner ?? "unassigned") + " · " + g.role,
-    ...name(g, standards),
+    "Owner  " +
+      (g.owner ?? "unassigned") +
+      " · " +
+      g.role +
+      (g.architecturalRole.role ? " · " + g.architecturalRole.role : ""),
+    ...name(g),
+    ...guidance(g),
     "",
     "Local contracts",
   ];
@@ -55,8 +78,7 @@ function guide(g: Guide, standards: readonly string[], generated: ReadonlySet<st
     `Defaults  ${count} broader ${noun} · details in --json`,
     "Example  " + example(g),
   );
-  for (const [i, convention] of g.conventions.entries())
-    lines.push((i === 0 ? "Nearby  " : "        ") + nearby(convention));
+  group(lines, "Clauses", g.clauses);
   group(lines, "Imports", g.allowed);
   group(lines, "Hazards", g.hazards);
   group(lines, "Effects", g.effects);
@@ -98,7 +120,12 @@ function sync(r: SyncReport) {
   ];
   debt(lines, r, rebind);
   if (r.legacy) lines.push(JSON.stringify(r.legacy));
-  if (r.dryRun) lines.push(...r.after.split("\n"));
+  if (r.dryRun)
+    lines.push(
+      ...pressure(r.health.pressure),
+      ...scopeChange(r.scopePreview),
+      ...r.after.split("\n"),
+    );
   return lines;
 }
 function debt(lines: string[], r: SyncReport, rebind: string[]) {

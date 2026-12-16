@@ -7,7 +7,7 @@ import { GraphParseError, GraphInvalidError, graphError, type ReadError } from "
 import type { Language, Resolution, Lookup } from "./model.ts";
 import { Path, Text, SymbolId } from "./decode.ts";
 
-export const extractorVersion = 16;
+export const extractorVersion = 17;
 type Syntax = { text: string; lexical: string; parsed: ReturnType<typeof parseSync> | null };
 export type ParseCache = {
   readonly size: number;

@@ -1,8 +1,9 @@
 import { Effect } from "effect";
+import { matchRole, type RoleMatch } from "./example-role.ts";
 import { invalid } from "./errors.ts";
 import { compare } from "./validate.ts";
 import { specificity, type rankContracts } from "./ranking.ts";
-import { moduleAt, sorted } from "./guide.ts";
+import { moduleAt, sorted, type Guide } from "./guide.ts";
 import { hazardousOperation } from "./hazards.ts";
 import { fingerprint, type Digest } from "../snapshot/index.ts";
 import { plan as inventory } from "./plan.ts";
@@ -155,6 +156,7 @@ type Search = {
   view: View;
   path: string;
   owner: PackageNode | null;
+  architecturalRole: RoleMatch;
   matches: ReturnType<typeof rankContracts>["matches"];
   evidence: readonly ExampleEvidence[];
 };
@@ -179,38 +181,62 @@ function candidates({ view, path, matches }: Search) {
     const same = !!scope && scope === capability(view.policy, target);
     choices.push({ target, rank, same, distance: relative ? relative.split("/").length : 0 });
   }
-  return choices.sort(
+  return choices;
+}
+
+type Choice = ReturnType<typeof candidates>[number] & { role: RoleMatch; matched: boolean };
+
+function preferred(choices: Choice[]): Pick<Guide, "example" | "exampleRole" | "exampleMatch"> {
+  const selected = choices.sort(
     (a, b) =>
-      Number(!b.distance) - Number(!a.distance) ||
+      Number(b.matched) - Number(a.matched) ||
       Number(b.same) - Number(a.same) ||
+      Number(!b.distance) - Number(!a.distance) ||
       a.distance - b.distance ||
       specificity(a.rank, b.rank) ||
       compare(a.target, b.target),
-  );
+  )[0];
+  if (!selected) return { example: null, exampleRole: null, exampleMatch: null };
+  return {
+    example: selected.target,
+    exampleRole: selected.role,
+    exampleMatch: selected.matched ? "role" : "structural",
+  };
 }
 
 export const example = Effect.fnUntraced(function* (search: Search) {
-  const { view, owner, evidence } = search;
-  let example: string | null = null;
+  const { view, owner } = search;
+  const wanted = search.architecturalRole.role;
+  const choices: Choice[] = [];
   const exampleWithheld = [];
-  for (const { target, rank } of candidates(search)) {
+  for (const choice of candidates(search)) {
+    const { target, rank } = choice;
     const contract = rank.contract.id;
-    const proof = evidence.find((e) => e.contract === contract && e.path === target);
-    const reasons = proof?.reasons ?? ["No current check covers this nomination"];
-    const blockers = reasons.length
-      ? reasons
-      : yield* suitability(view, rank.contract, target, owner);
-    if (blockers.length) exampleWithheld.push({ contract, path: target, reasons: blockers });
-    else example ??= target;
+    const blockers = yield* suitability({ ...search, contract: rank.contract, path: target });
+    if (blockers.length) {
+      exampleWithheld.push({ contract, path: target, reasons: blockers });
+      continue;
+    }
+    const role = yield* matchRole({ view, owner, path: target, nomination: rank.contract });
+    if (wanted && role.role && wanted !== role.role) {
+      const reasons = ["Expected " + wanted + " example, found " + role.role];
+      exampleWithheld.push({ contract, path: target, reasons });
+      continue;
+    }
+    choices.push({ ...choice, role, matched: Boolean(wanted && role.role) });
   }
-  return { example, exampleWithheld };
+  return { ...preferred(choices), exampleWithheld };
 });
-const suitability = Effect.fnUntraced(function* (
-  view: View,
-  contract: Contract,
-  path: string,
-  owner: PackageNode | null,
-) {
+const suitability = Effect.fnUntraced(function* ({
+  view,
+  owner,
+  evidence,
+  contract,
+  path,
+}: Search & { contract: Contract }) {
+  const proof = evidence.find((e) => e.contract === contract.id && e.path === path);
+  if (!proof) return ["No current check covers this nomination"];
+  if (proof.reasons.length) return proof.reasons;
   const candidate = yield* view.graph.owner(path);
   if (candidate.gaps.length) return candidate.gaps;
   if (candidate.value?.manifest !== owner?.manifest)

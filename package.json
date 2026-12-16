@@ -1,6 +1,6 @@
 {
   "name": "tenet",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "private": true,
   "workspaces": [
     "workspaces/*"
@@ -10,10 +10,12 @@
     "lint": "mise run lint"
   },
   "devDependencies": {
+    "@effect/platform-bun": "4.2.1",
     "@softmax-universe/okf-check": "0.10.4",
     "@types/bun": "1.4.5",
     "@types/node": "26.6.11",
     "ajv": "8.20.0",
+    "effect": "4.2.1",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "typescript": "7.0.2"

@@ -26,6 +26,7 @@ import { unpack } from "./pack.ts";
 import { get, pin, put, references } from "./objects.ts";
 import { locations, tree } from "./sessions.ts";
 import { decode, line, load, published } from "./report.ts";
+import { storeComparison, verifyAudit } from "./maintenance.ts";
 import { Links, verifyPage } from "./entries.ts";
 export function build(s: Store, lease: Lease, p: Publication) {
   const id = fence(s, lease);
@@ -39,6 +40,7 @@ export function build(s: Store, lease: Lease, p: Publication) {
       p.report.previous === previous,
     "Invalid publication",
   );
+  storeComparison(s, p.report);
   const document = put(s, bytes(p.doc));
   const entries = put(s, bytes(p.entries));
   const pi = tree(locations(s, id).active, true);
@@ -47,7 +49,6 @@ export function build(s: Store, lease: Lease, p: Publication) {
     fence(s, lease);
     for (const d of p.objects) pin(s, id, d);
   });
-  const objects = references(s, id);
   const value: RunManifest = {
     schema: "tenet.run/2",
     id,
@@ -73,7 +74,7 @@ export function build(s: Store, lease: Lease, p: Publication) {
     entries,
     pi,
     report,
-    objects,
+    objects: references(s, id),
   };
   return Schema.encodeSync(RunManifest)(value);
 }
@@ -88,7 +89,8 @@ function reader(s: Store, m: RunManifest) {
   };
 }
 type Read = ReturnType<typeof reader>;
-function inputs(read: Read, { seal: m, report: r }: RecordData, sources: Map<Digest, Uint8Array>) {
+function inputs(read: Read, data: RecordData, sources: Map<Digest, Uint8Array>) {
+  const { seal: m, report: r } = data;
   const proofs = decode(Proofs, read(m.proofs));
   assert.deepEqual(proofs.policy, m.policy);
   assert(
@@ -99,7 +101,9 @@ function inputs(read: Read, { seal: m, report: r }: RecordData, sources: Map<Dig
   );
   const verifier = decode(Verifier, read(proofs.verifier));
   assert.equal(verifier.trust, m.trust);
-  const request = frozenDigest(r, decode(records.menu, read(m.menu)), verifier, proofs.limits);
+  const audit = verifyAudit(read, r, proofs.verifier);
+  const menu = decode(records.menu, read(m.menu));
+  const request = frozenDigest(r, menu, verifier, proofs.limits, audit);
   assert.equal(request, m.requestDigest);
   assert(
     [identity(request, true), identity(request, false)].includes(m.identity),

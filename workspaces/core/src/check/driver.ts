@@ -1,4 +1,5 @@
 import { Cause, Effect, Exit } from "effect";
+import { assessAudit, prepareAudit, replaySource } from "./audit.ts";
 import { Manifest } from "../snapshot/index.ts";
 import { openProject, plan } from "../contracts/index.ts";
 import { ProbeDeadline, ProbeService, standards } from "../tools/index.ts";
@@ -33,7 +34,10 @@ function activityOf(
     maxTokens: coordinator.maxTokens ?? 0,
   };
 }
-type Prepared = Inputs & { archive: ReviewJob["previous"] };
+type Prepared = Inputs & {
+  archive: ReviewJob["previous"];
+  audit: Effect.Success<ReturnType<typeof prepareAudit>> | null;
+};
 const open = Effect.fn("tenet.check.open")(function* (
   ctx: Prepared,
   req: Request,
@@ -88,8 +92,10 @@ const execute = Effect.fn("tenet.check.execute")(function* (
   lease: Lease,
   digest: Lease["identity"],
 ) {
-  const { run: r, staged } = yield* open(ctx, req, lease, digest);
-  const replayed = yield* seed(r);
+  const { run, staged } = yield* open(ctx, req, lease, digest);
+  const candidate = { ...run, previous: yield* replaySource(run) };
+  const replayed = yield* seed(candidate);
+  const r = replayed ? candidate : run;
   const doc = yield* r.session.snapshot();
   yield* r.job.progress.emit(doc);
   const semantic = r.plan.claims.some(
@@ -98,16 +104,23 @@ const execute = Effect.fn("tenet.check.execute")(function* (
   const input = semantic && r.coordinator.authorized ? yield* packet(r) : null;
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const result = yield* Effect.exit(restore(dispatch(r, input?.content ?? null)));
+      const work = Effect.gen(function* () {
+        const end = yield* dispatch(r, input?.content ?? null);
+        const assessment = ctx.audit ? yield* assessAudit(r, ctx.audit, end, replayed) : undefined;
+        return { end, assessment };
+      });
+      const result = yield* Effect.exit(restore(work));
       if (Exit.isFailure(result) && !Cause.hasInterrupts(result.cause))
         return yield* Effect.failCause(result.cause);
-      return yield* finalize(
-        r,
-        staged,
-        Exit.isFailure(result) ? "cancelled" : result.value,
-        replayed,
-        input?.digest ?? null,
-      );
+      const { end, assessment } = Exit.isSuccess(result)
+        ? result.value
+        : {
+            end: "cancelled" as const,
+            assessment: ctx.audit
+              ? yield* assessAudit(r, ctx.audit, "cancelled", replayed)
+              : undefined,
+          };
+      return yield* finalize(r, staged, end, replayed, input?.digest ?? null, assessment);
     }),
   );
 });
@@ -130,42 +143,57 @@ const baseline = Effect.fnUntraced(function* (
   );
 });
 
+const prepare = Effect.fnUntraced(function* (req: Request) {
+  const store = yield* RunStore,
+    coordinator = yield* Coordinator;
+  const verifier = yield* decode(Verifier, coordinator.verifier);
+  const project = yield* openProject(
+    { root: req.root, base: req.base, missingBase: "gap" },
+    standards,
+  );
+  const previous = req.scope === "changed" ? yield* baseline(store, project) : undefined;
+  const checklist = yield* plan(project, req.scope, previous?.head);
+  const probes = yield* (yield* ProbeService).open(
+    project,
+    checklist,
+    probeStore(store),
+    req.fresh,
+    req.limits,
+  );
+  const audit = req.scope === "all" ? yield* prepareAudit(project) : null;
+  const digest = requestDigest(
+    project,
+    checklist,
+    probes.menu,
+    verifier,
+    req.limits,
+    audit?.digest,
+  );
+  const ctx: Prepared = {
+    audit,
+    archive: previous?.archive ?? null,
+    project,
+    plan: checklist,
+    probes,
+    menu: probes.menu,
+    verifier,
+    cache: new Map(),
+  };
+
+  return { ctx, digest, store, coordinator };
+});
+
 export const driver = Effect.fn("tenet.check.driver")(function* (
   request: Request,
 ): Effect.fn.Return<CheckReport, CheckError, RunStore | Coordinator | Progress | ProbeService> {
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const req = yield* decode(Request, request);
-      const store = yield* RunStore,
-        coordinator = yield* Coordinator;
-      const verifier = yield* decode(Verifier, coordinator.verifier);
-      const project = yield* openProject(
-        { root: req.root, base: req.base, missingBase: "gap" },
-        standards,
-      );
-      const previous = req.scope === "changed" ? yield* baseline(store, project) : undefined;
-      const checklist = yield* plan(project, req.scope, previous?.head);
-      const probes = yield* (yield* ProbeService).open(
-        project,
-        checklist,
-        probeStore(store),
-        req.fresh,
-        req.limits,
-      );
-      const digest = requestDigest(project, checklist, probes.menu, verifier, req.limits);
+      const { ctx, digest, store, coordinator } = yield* prepare(req);
       const id = identity(digest, req.fresh);
       const lease = yield* store.acquire(id, req.fresh, coordinator.maxWallMs);
       if ("joined" in lease) return lease.joined;
       if (lease.identity !== id) return yield* problem("Wrong lease identity");
-      const ctx: Prepared = {
-        archive: previous?.archive ?? null,
-        project,
-        plan: checklist,
-        probes,
-        menu: probes.menu,
-        verifier,
-        cache: new Map(),
-      };
       return yield* execute(ctx, req, lease, digest).pipe(
         Effect.provideService(ProbeDeadline, lease.deadlineMs),
       );

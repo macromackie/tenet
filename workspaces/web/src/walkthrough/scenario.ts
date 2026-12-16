@@ -216,9 +216,15 @@ const scopes = Effect.fn("tenet.web.scopes")(function* () {
   yield* project.git("update-ref", "refs/remotes/origin/main", "HEAD");
   const base = yield* project.git("rev-parse", "HEAD");
   const pr = yield* report((yield* project.run(examples.pullRequest)).stdout);
-  yield* expectThat(pr.scope === "changed" && pr.baseSha === base, "Unexpected PR comparison");
+  yield* expectThat(
+    pr.scope === "changed" && !pr.maintenance && pr.baseSha === base,
+    "Unexpected PR comparison",
+  );
   const audit = yield* report((yield* project.run(examples.audit)).stdout);
-  yield* expectThat(audit.scope === "all" && audit.complete, "Incomplete repository audit");
+  yield* expectThat(
+    audit.scope === "all" && audit.complete && audit.maintenance?.score.decided === 0,
+    "Incomplete repository audit",
+  );
   const fresh = yield* report((yield* project.run(examples.fresh)).stdout);
   yield* expectThat(
     fresh.complete && !fresh.replayedFrom && fresh.probes.hits === 0,

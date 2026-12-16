@@ -59,13 +59,18 @@ test("all five wire documents match Effect and reject extra fields", async () =>
     exit: 3,
   });
   await ask(snapshot);
-  await placementReports(repo.root, snapshot);
+  for (const pack of ["universal@2", "universal@3"])
+    await placementReports(repo.root, snapshot, pack);
 });
 
-async function placementReports(root: string, snapshot: ReturnType<typeof fingerprint>) {
+async function placementReports(
+  root: string,
+  snapshot: ReturnType<typeof fingerprint>,
+  pack: string,
+) {
   await Bun.write(
     join(root, "tenet.toml"),
-    'version=1\n[pack]\nuse=["universal@2"]\n[policy]\nprofile="strict"',
+    `version=1\n[pack]\nuse=["${pack}"]\n[policy]\nprofile="strict"`,
   );
   await Bun.write(
     join(root, policyPath),
@@ -90,7 +95,7 @@ async function placementReports(root: string, snapshot: ReturnType<typeof finger
     fresh: false,
     health: plan.health,
     guide,
-    standards: ["universal@2"],
+    standards: [pack],
     next: [],
     exit: 0,
   });

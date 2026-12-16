@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Digest, fingerprint, type Json } from "../snapshot/index.ts";
 import {
   Cell,
+  semanticStandard,
   type ChecklistPlan,
   type PlanClaim,
   type Project,
@@ -237,6 +238,9 @@ function review(add: Add, verifier: Verifier) {
     add("effort", name, choice.effort);
   }
 }
+function wholeSnapshot(c: PlanClaim) {
+  return c.binding.kind === "embedded" || semanticStandard(c);
+}
 export const dependencies = Effect.fn("tenet.check.dependencies")(function* (
   ctx: Inputs,
   c: PlanClaim,
@@ -257,8 +261,8 @@ export const dependencies = Effect.fn("tenet.check.dependencies")(function* (
   const sides: ("head" | "base")[] = ["head", "base"];
   for (const side of sides) {
     policy(add, side, project[side], c);
-    // Embedded probes bind the entire frozen view. Its digest covers every graph input.
-    if (c.binding.kind === "embedded") {
+    // Built-in evidence can depend on any file, including the absence of a surviving check.
+    if (wholeSnapshot(c)) {
       embedded(add, side, project[side]);
       continue;
     }

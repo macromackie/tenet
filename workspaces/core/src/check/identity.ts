@@ -38,6 +38,7 @@ export function requestDigest(
   menu: Menu,
   verifier: Verifier,
   limits: Limits,
+  audit?: Digest,
 ) {
   const { baseSha, headSha, base, head } = project.revision;
   return frozenDigest(
@@ -54,6 +55,7 @@ export function requestDigest(
     menu,
     verifier,
     limits,
+    audit,
   );
 }
 export function identity(request: Digest, fresh: boolean) {
@@ -78,6 +80,7 @@ export function frozenDigest(
   menu: Menu,
   verifier: Verifier,
   limits: Limits,
+  audit?: Digest,
 ) {
   const { baseSha, headSha, base, head, seed, policy, plan, scope } = record;
   return fingerprint([
@@ -94,5 +97,14 @@ export function frozenDigest(
     verifier,
     limits,
     scope,
+    ...(audit ? [audit] : []),
   ]);
+}
+
+export function auditDigest(
+  receipt: { history: Digest | null; rubric: Digest; sampler: Digest; tasks: readonly Digest[] },
+  samples: Digest,
+) {
+  const { history, rubric, sampler, tasks } = receipt;
+  return fingerprint(["audit/1", history, rubric, sampler, samples, tasks]);
 }

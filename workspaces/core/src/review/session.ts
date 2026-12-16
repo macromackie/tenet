@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { ROOT_CONVERSATION_ID, type Harness, type Cursor } from "@earendil-works/pi-durable";
 import {
   Coordinator,
@@ -26,9 +26,13 @@ import { Budget } from "./budget.ts";
 import { readdirSync } from "node:fs";
 import { durable, unavailable } from "./errors.ts";
 import type { Assignments } from "./tracing.ts";
+import { Binding } from "./archive-links.ts";
+import { assess } from "./rubric.ts";
 
 const restore = Effect.fnUntraced(function* (h: Harness, assignments: Assignments) {
   const doc = yield* snapshot(h);
+  const saved = yield* durable(() => h.snapshot(document, ctx));
+  const judges = Object.values(saved?.calls ?? {}).filter(Schema.is(Binding));
   let cursor: Cursor | undefined;
   do {
     const page = yield* durable(() =>
@@ -36,10 +40,13 @@ const restore = Effect.fnUntraced(function* (h: Harness, assignments: Assignment
     );
     for (const record of page.items) {
       const b = doc.batches.find((x) => x.conversation === record.id);
-      if (!b && record.id !== ROOT_CONVERSATION_ID) continue;
-      const assignment = b
-        ? { role: b.role, id: String(b.task) }
-        : { role: "coordinator" as const, id: "root" };
+      const judge = judges.find((j) => j.conversation === record.id);
+      if (!b && !judge && record.id !== ROOT_CONVERSATION_ID) continue;
+      const assignment = judge
+        ? { role: "rubric" as const, id: judge.rubric }
+        : b
+          ? { role: b.role, id: String(b.task) }
+          : { role: "coordinator" as const, id: "root" };
       yield* durable(() =>
         h.commit((tx) => Effect.runPromise(assignments.bind(tx, record.id, assignment)), ctx),
       );
@@ -80,7 +87,7 @@ const session = Effect.fn("tenet.review.session")(function* (
 ) {
   const options = yield* decode(ReviewOptions, raw);
   const models = catalog();
-  const { agent, registry } = yield* agents(job, options, models);
+  const { agent, registry, task } = yield* agents(job, options, models);
   const run = yield* reviewTelemetry(job.lease.resumed);
   const { directory, resumed, deadlineMs } = job.lease;
   if (resumed) yield* preflight(job);
@@ -96,7 +103,7 @@ const session = Effect.fn("tenet.review.session")(function* (
     yield* budget.restore();
     if (resumed) yield* restore(h, models.assignments);
     const unwatch = yield* watchChecklist(h, job);
-    const runtime = { ...models, h, agent, options, source, budget };
+    const runtime = { ...models, h, agent, task, options, source, budget };
     const drain = yield* Effect.cached(stop(h, budget));
     const finish = yield* Effect.cached(
       unwatch.pipe(
@@ -111,6 +118,7 @@ const session = Effect.fn("tenet.review.session")(function* (
       commit: (op) => commit(h, job, op),
       opening: (doc) => opening(job, doc),
       coordinate: (content) => execute(runtime, job, content),
+      assess: (tasks) => assess(runtime, job, tasks),
       stop: () => drain,
       close: () => finish,
     } satisfies Session;

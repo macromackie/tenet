@@ -1,11 +1,17 @@
 import { Effect, Schema } from "effect";
 import { fingerprint, hashBytes } from "../snapshot/index.ts";
-import type { Project, PlanClaim, ChecklistPlan } from "../contracts/index.ts";
+import {
+  semanticStandard,
+  type Project,
+  type PlanClaim,
+  type ChecklistPlan,
+} from "../contracts/index.ts";
 import { Location } from "../tools/index.ts";
 import { matcher, searchDomain } from "./search.ts";
 import { problem, failure } from "./errors.ts";
 import type { Evidence } from "./evidence.ts";
 import type { ChecklistDoc } from "./types.ts";
+import { standardEvidence } from "./curation.ts";
 import { validateOp } from "./commands.ts";
 function position(text: string, line: number, column: number) {
   let start = 0;
@@ -96,35 +102,31 @@ export const validate = Effect.fn("tenet.check.validate")(function* (
   const op = yield* validateOp(raw);
   const cmd = op.command;
   if (cmd.kind === "observe") {
-    if (cmd.delivery)
-      yield* verifyDelivery(cmd.delivery, yield* get(cmd.delivery.text), cmd.evidence);
+    const displayed = cmd.delivery
+      ? yield* verifyDelivery(cmd.delivery, yield* get(cmd.delivery.text), cmd.evidence)
+      : null;
     for (const e of cmd.evidence) {
       const rule = plan.claims.find((c) => c.id === e.claim);
       if (!rule) return yield* problem("Unknown claim");
+      if (e.kind === "policy" && semanticStandard(rule))
+        yield* verifyStandard(project, rule, e, displayed);
       yield* validateObservation(project, rule, e, yield* get(e.excerpt));
     }
   }
-  const decisions = proposed(cmd);
-  for (const d of decisions)
-    for (const defect of d.defects) {
-      const cited = doc.evidence.find(
-        (e) =>
-          d.refs.includes(e.id) &&
-          (e.claim === d.part.claim ||
-            (op.actor === "reviewer" &&
-              e.conversation === op.conversation &&
-              e.task === op.task &&
-              !e.origin)) &&
-          e.excerpt === hashBytes(new TextEncoder().encode(defect.anchor)),
-      );
-      if (
-        !cited ||
-        !defect.location ||
-        !validateSpan(yield* get(cited.source), defect.location, defect.anchor)
-      )
-        return yield* problem("Invalid anchor");
-    }
+  yield* validateAnchors(doc, op, get);
   return op;
+});
+
+const verifyStandard = Effect.fnUntraced(function* (
+  project: Project,
+  rule: PlanClaim,
+  e: Evidence,
+  displayed: typeof envelope.Type | null,
+) {
+  if (e.location?.path !== "tenet.toml") return;
+  const expected = yield* standardEvidence(project, rule, e.side).pipe(Effect.mapError(failure));
+  if (!expected || !displayed || !e.consultation || !matchesStandard(displayed, expected))
+    return yield* problem("Missing frozen standard or trigger evidence");
 });
 
 function unlocated(e: Evidence, id: Evidence["source"]) {
@@ -193,6 +195,12 @@ function context(loc: Location, match: Location, count: number) {
 const displayed = Schema.Struct({ text: Schema.String, location: Location });
 const envelope = Schema.fromJsonString(
   Schema.Struct({
+    standard: Schema.optionalKey(Schema.String),
+    adoption: Schema.optionalKey(Schema.Array(Schema.String)),
+    requirement: Schema.optionalKey(Schema.String),
+    triggers: Schema.optionalKey(Schema.String),
+    deleted: Schema.optionalKey(Schema.Array(Schema.String)),
+    context: Schema.optionalKey(Schema.String),
     refs: Schema.Array(Schema.NonEmptyString),
     text: Schema.optionalKey(Schema.String),
     location: Schema.optionalKey(Location),
@@ -234,4 +242,46 @@ const verifyDelivery = Effect.fnUntraced(function* (
   if (!evidence.every((e) => shown(value, e))) return yield* problem("Missing displayed excerpt");
   if (fingerprint(value.refs) !== fingerprint(delivery.refs))
     return yield* problem("Undelivered references");
+  return value;
+});
+function matchesStandard(
+  value: typeof envelope.Type,
+  expected: NonNullable<Effect.Success<ReturnType<typeof standardEvidence>>>,
+) {
+  const { standard, adoption, requirement, triggers, deleted, context } = value;
+  return (
+    standard === expected.standard &&
+    requirement === expected.requirement &&
+    triggers === expected.triggers &&
+    context === expected.context &&
+    fingerprint(adoption ?? []) === fingerprint(expected.adoption) &&
+    fingerprint(deleted ?? []) === fingerprint(expected.deleted)
+  );
+}
+
+const validateAnchors = Effect.fnUntraced(function* (
+  doc: ChecklistDoc,
+  op: import("./commands.ts").Op,
+  get: (digest: Evidence["excerpt"]) => Effect.Effect<Uint8Array, import("./errors.ts").CheckError>,
+) {
+  const decisions = proposed(op.command);
+  for (const d of decisions)
+    for (const defect of d.defects) {
+      const cited = doc.evidence.find(
+        (e) =>
+          d.refs.includes(e.id) &&
+          (e.claim === d.part.claim ||
+            (op.actor === "reviewer" &&
+              e.conversation === op.conversation &&
+              e.task === op.task &&
+              !e.origin)) &&
+          e.excerpt === hashBytes(new TextEncoder().encode(defect.anchor)),
+      );
+      if (
+        !cited ||
+        !defect.location ||
+        !validateSpan(yield* get(cited.source), defect.location, defect.anchor)
+      )
+        return yield* problem("Invalid anchor");
+    }
 });

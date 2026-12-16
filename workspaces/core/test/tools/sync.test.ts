@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
 import { Effect } from "effect";
-import { existsSync, readFileSync } from "node:fs";
+import { commit } from "./declared.ts";
+import { existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { openPreview } from "../../src/contracts/index.ts";
 import { planSync, applySync, standards, ToolSyncError } from "../../src/tools/index.ts";
@@ -14,6 +15,9 @@ scenario(
     const file = join(root, "tenet.toml");
     const plan = yield* preview(root);
     expect(Object.isFrozen(plan)).toBe(true);
+    expect(plan.scopePreview.base).toBeNull();
+    expect(plan.scopePreview.changes).toEqual([]);
+    expect(plan.scopePreview.gaps.join()).toContain("base");
     expect(plan.selected.map((s) => s.id)).toEqual(["universal@1", "typescript@1"]);
     expect(existsSync(file)).toBe(false);
     expect(yield* applySync(root, plan)).toBe("updated");
@@ -54,3 +58,83 @@ scenario("conflicts and concurrent edits prevent adoption", function* () {
   expect(yield* Effect.flip(applySync(root, clear))).toBeInstanceOf(ToolSyncError);
   expect(readFileSync(join(root, "tenet.toml"), "utf8")).toBe(config("universal@1"));
 });
+
+const policyPath = ".contracts/mail/CONTRACT.md";
+function mailPolicy(...patterns: string[]) {
+  return [
+    "---",
+    "id: mail",
+    "kind: machine",
+    "owner: team",
+    "governs: " + JSON.stringify(patterns),
+    "---",
+    "## Verify {#checks}",
+    "Enforced by `mise run check-mail`.",
+  ].join("\n");
+}
+
+scenario(
+  "preview isolates widening and narrowing from additions, deletions and moves",
+  function* () {
+    const original = config("universal@1");
+    const root = yield* fixture({
+      "tenet.toml": original,
+      [policyPath]: mailPolicy("app/src/**"),
+      "app/tsconfig.json": settings,
+      "lib/tsconfig.json": settings,
+      "app/package.json": '{"name":"app"}',
+      "lib/package.json": '{"name":"lib"}',
+      "lib/src/storage.ts": "export const version=1",
+      "app/src/removed.ts": "export const flag=true",
+      "app/src/old.ts": "export const keep=true",
+      "app/src/private.ts": "export const secret=1",
+    });
+    const base = commit(root);
+    renameSync(join(root, "app/src/old.ts"), join(root, "app/src/new.ts"));
+    unlinkSync(join(root, "app/src/removed.ts"));
+    write(root, "lib/src/added.ts", "export const added=1");
+    write(root, "app/src/extra.ts", "export const extra=1");
+    const policy = mailPolicy("*/src/**", "!app/src/private.ts");
+    write(root, policyPath, policy);
+    const plan = yield* preview(root);
+    expect(plan.scopePreview).toEqual({
+      base,
+      gaps: [],
+      changes: [
+        {
+          contract: "mail",
+          before: 3,
+          after: 4,
+          widened: 1,
+          narrowed: 1,
+          addedFiles: 2,
+          removedFiles: 1,
+          examples: ["lib/src/storage.ts"],
+          crossedWorkspaces: ["lib"],
+        },
+      ],
+    });
+    expect(plan.health.pressure.bindings).toMatchObject([
+      { reason: "missing", target: "mise run check-mail" },
+    ]);
+    expect(plan.blocking_conflicts).toEqual([]);
+    expect(readFileSync(join(root, policyPath), "utf8")).toBe(policy);
+    expect(readFileSync(join(root, "tenet.toml"), "utf8")).toBe(original);
+  },
+);
+
+scenario(
+  "an unreadable Git policy leaves a comparison gap without blocking a repaired preview",
+  function* () {
+    const root = yield* fixture({
+      [policyPath]: mailPolicy("!src/**"),
+      "src/current.ts": "export {}",
+    });
+    commit(root);
+    write(root, policyPath, mailPolicy("src/**"));
+    const plan = yield* preview(root);
+    expect(plan.scopePreview.changes).toEqual([]);
+    expect(plan.scopePreview.gaps.join()).toContain("Unreadable base policy");
+    expect(plan.health.pressure.contractsPerFile.max).toBe(1);
+  },
+);

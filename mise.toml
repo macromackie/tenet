@@ -1,9 +1,13 @@
 [tools]
 actionlint = "1.7.12"
 bun = "1.4.5"
+python = "3.12.11"
 
 [tasks.typecheck]
-run = "bun --bun tsc --noEmit"
+run = [
+  "bun --bun tsc --project tsconfig.json --noEmit",
+  "python -I scripts/package-release.py --help > /dev/null",
+]
 
 [tasks.lint]
 run = "bun --bun oxlint --deny-warnings"

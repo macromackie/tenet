@@ -23,6 +23,11 @@ export type Comparison = {
 
 export type PolicyIndex = Effect.Success<ReturnType<typeof indexPolicy>>;
 
+export function removedPacks(base: Policy, head: Policy) {
+  const retained = new Set(head.packs.map((pack) => pack.id));
+  return base.packs.filter((pack) => !retained.has(pack.id));
+}
+
 function contractMetadataDigest({
   id,
   root,

@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { health, placement } from "../contracts/index.ts";
+import { health, placement, trendReport } from "../contracts/index.ts";
 import { StatusReport, decode } from "../check/index.ts";
 import { workingTree } from "./working-tree.ts";
 export const status = Effect.fn("tenet.cli.status")(function* (
@@ -7,7 +7,7 @@ export const status = Effect.fn("tenet.cli.status")(function* (
   path: string | null,
   human: boolean,
 ) {
-  const { head, latest, fresh, evidence } = yield* workingTree(root);
+  const { project, head, latest, fresh, evidence } = yield* workingTree(root);
   const guide = path ? yield* placement(head, path, evidence) : null;
   const standards = head.policy.config?.pack.use ?? [];
   const next = [];
@@ -20,7 +20,8 @@ export const status = Effect.fn("tenet.cli.status")(function* (
     latest,
     fresh,
     guide,
-    health: health(head.policy, head.snapshot.glob("**/*")),
+    health: yield* health(head),
+    testTrends: yield* trendReport(project),
     standards,
     next,
     exit: 0,

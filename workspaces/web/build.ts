@@ -1,19 +1,19 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Effect, Metric } from "effect";
-import { attempt, expectThat, failure, WebBuildError } from "./errors.ts";
-import { render } from "./render.ts";
-import { routes } from "./routes.ts";
-import { isolated, walkthrough } from "./walkthrough/index.ts";
+import { attempt, expectThat, failure, WebBuildError } from "./src/errors.ts";
+import { render } from "./src/render.ts";
+import { routes } from "./content/routes.ts";
+import { isolated, walkthrough } from "./src/walkthrough/index.ts";
 
-const dist = resolve(import.meta.dir, "../dist");
+const dist = resolve(import.meta.dir, "dist");
 const siteBytes = Metric.gauge("tenet.web.site.bytes");
 
 const playback = Effect.fn("tenet.web.playback")(function* () {
   const bundle = yield* Effect.tryPromise({
     try: () =>
       Bun.build({
-        entrypoints: [join(import.meta.dir, "playback.ts")],
+        entrypoints: [join(import.meta.dir, "src/playback.ts")],
         target: "browser",
         minify: true,
         throw: false,
@@ -36,12 +36,12 @@ const playback = Effect.fn("tenet.web.playback")(function* () {
 
 type Asset = { path: string; content: Blob };
 
-function write({ path, content }: Asset) {
-  return Effect.tryPromise({
+const write = Effect.fn("tenet.web.write")(function* ({ path, content }: Asset) {
+  return yield* Effect.tryPromise({
     try: () => Bun.write(join(dist, path), content),
     catch: failure(`Write ${path}`),
   });
-}
+});
 
 const build = Effect.fn("tenet.web.build")(function* () {
   const walk = yield* isolated(walkthrough());
@@ -55,7 +55,7 @@ const build = Effect.fn("tenet.web.build")(function* () {
   for (const path of ["style.css", "favicon.svg"]) {
     const content = yield* attempt(
       `Read ${path}`,
-      () => new Blob([readFileSync(resolve(import.meta.dir, "../public", path))]),
+      () => new Blob([readFileSync(resolve(import.meta.dir, "public", path))]),
     );
     files.push({ path, content });
   }

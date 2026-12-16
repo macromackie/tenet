@@ -1,77 +1,11 @@
 import { Effect, Schema } from "effect";
-import { SnapshotGitError, SnapshotNotFoundError } from "./errors.ts";
+import { gitError, run } from "./git-process.ts";
+import { SnapshotNotFoundError } from "./errors.ts";
 import { file, type File } from "./inputs.ts";
 import type { Entry } from "./model.ts";
 import { decode, excluded, uniquePath } from "./paths.ts";
 
 type BlobRef = { path: string; oid: string; mode: Entry["mode"] };
-
-function gitError(message: string, cause?: unknown) {
-  return new SnapshotGitError({ message, cause });
-}
-
-function spawn(repo: string, args: string[], input?: Blob) {
-  return Effect.try({
-    try: () =>
-      Bun.spawn(["git", ...args], {
-        cwd: repo,
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          GIT_OPTIONAL_LOCKS: "0",
-          GIT_NO_REPLACE_OBJECTS: "1",
-        },
-        stdin: input ?? "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-      }),
-    catch: (cause) => gitError(`Cannot launch git ${args[0]}`, cause),
-  });
-}
-
-function release(child: Bun.Subprocess) {
-  return Effect.gen(function* () {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    yield* Effect.try({
-      try: () => child.kill("SIGKILL"),
-      catch: (cause) => gitError("Cannot stop Git", cause),
-    }).pipe(Effect.catch((error) => Effect.logError(error)));
-    yield* Effect.tryPromise({
-      try: () => child.exited,
-      catch: (cause) => gitError("Cannot reap Git", cause),
-    }).pipe(Effect.catch((error) => Effect.logError(error)));
-  });
-}
-
-const run = Effect.fn("tenet.snapshot.git")(function* (
-  repo: string,
-  args: string[],
-  input?: Blob,
-  allowMissing = false,
-) {
-  yield* Effect.annotateCurrentSpan({ repo, mode: args[0] });
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const child = yield* Effect.acquireRelease(spawn(repo, args, input), release);
-      const failed = (cause: unknown) => gitError(`git ${args[0]} failed`, cause);
-      const [code, bytes, error] = yield* Effect.all(
-        [
-          Effect.tryPromise({ try: () => child.exited, catch: failed }),
-          Effect.tryPromise({
-            try: async () => Bun.readableStreamToBytes(child.stdout),
-            catch: failed,
-          }),
-          Effect.tryPromise({ try: () => Bun.readableStreamToText(child.stderr), catch: failed }),
-        ],
-        { concurrency: 3 },
-      );
-      if (code !== 0 && !(allowMissing && code === 1)) {
-        return yield* gitError(`git ${args[0]} failed: ${error.trim()}`);
-      }
-      return bytes;
-    }),
-  );
-});
 
 export const GitOid = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u));
 const validOid = Schema.is(GitOid);
@@ -131,7 +65,7 @@ function unpack(refs: BlobRef[], data: Uint8Array) {
 function resolve(repo: string, ref: string) {
   return Effect.gen(function* () {
     const args = ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`];
-    const text = yield* decode(yield* run(repo, args, undefined, true));
+    const text = yield* decode(yield* run(repo, args, { allowMissing: true }));
     const oid = text.trim();
     if (oid && !validOid(oid)) return yield* gitError("Invalid Git revision");
     return oid;
@@ -149,7 +83,7 @@ export class Git {
       if (!ref || !commit || !head)
         return yield* new SnapshotNotFoundError({ message: `Cannot resolve Git base: ${ref}` });
       const text = yield* decode(
-        yield* run(this.root, ["merge-base", commit, head], undefined, true),
+        yield* run(this.root, ["merge-base", commit, head], { allowMissing: true }),
       );
       const base = text.trim();
       if (base && !validOid(base)) return yield* gitError("Invalid Git merge base");
@@ -203,7 +137,7 @@ export class Git {
       if (!commit) return null;
       if (commit !== oid) return yield* gitError("Expected a commit, not a tag");
       const common = yield* decode(
-        yield* run(this.root, ["merge-base", oid, base], undefined, true),
+        yield* run(this.root, ["merge-base", oid, base], { allowMissing: true }),
       );
       if (common.trim() !== oid) {
         const shallow = yield* decode(
@@ -222,7 +156,7 @@ export class Git {
       const refs = yield* inventory(output);
       if (!refs.length) return new Map<string, File>();
       const input = new Blob([refs.map(({ oid }) => oid).join("\n"), "\n"]);
-      return yield* unpack(refs, yield* run(this.root, ["cat-file", "--batch"], input));
+      return yield* unpack(refs, yield* run(this.root, ["cat-file", "--batch"], { input }));
     });
   }
 

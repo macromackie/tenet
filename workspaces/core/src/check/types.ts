@@ -1,9 +1,10 @@
 import { Schema as S } from "effect";
+import { MaintenanceReport } from "./maintenance-report.ts";
 import { CheckDiagnostics } from "./diagnostics.ts";
 import { Consultation, Delivery } from "./consultations.ts";
 import { Digest } from "../snapshot/index.ts";
 import { Path } from "../snapshot/index.ts";
-import { Cell, Side, PlanRow, Health, Guide } from "../contracts/index.ts";
+import { Cell, Side, PlanRow, Health, Guide, TestTrends } from "../contracts/index.ts";
 import { Location, SyncPlan } from "../tools/index.ts";
 import {
   RunHandle,
@@ -147,6 +148,7 @@ export type Counts = typeof Counts.Type;
 export const CheckReport = S.Struct({
   schema: S.Literal("tenet.check/3"),
   diagnostics: S.optionalKey(CheckDiagnostics),
+  maintenance: S.optionalKey(MaintenanceReport),
   run: RunHandle,
   id: S.String.check(S.isUUID()),
   previous: S.NullOr(RunHandle),
@@ -214,6 +216,7 @@ export const StatusReport = S.Struct({
   latest: S.NullOr(RunHandle),
   fresh: S.Boolean,
   health: Health,
+  testTrends: S.optionalKey(TestTrends),
   guide: S.NullOr(Guide),
   standards: S.Array(S.NonEmptyString),
   next: S.Array(S.NonEmptyString),

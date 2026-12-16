@@ -1,0 +1,230 @@
+import { test, expect } from "bun:test";
+import { Effect, Exit, Schema as S } from "effect";
+import { join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { fixture, verifier } from "./driver.ts";
+import { capture, fingerprint } from "../../src/snapshot/index.ts";
+import {
+  CriterionId,
+  decodeAnswer,
+  decodeJudgment,
+  decodeResult,
+  decodeTask,
+  type Judgment,
+} from "../../src/check/rubric.ts";
+import { rubricPlan, type RubricPlan } from "../../src/check/rubric-plan.ts";
+import { evidencePacket, type Subject } from "../../src/check/rubric-evidence.ts";
+import { maintenance, compareMaintenance, decodeReceipt } from "../../src/check/maintenance.ts";
+import { score, settle } from "../../src/check/score.ts";
+import { validateSpan } from "../../src/check/index.ts";
+import { Campaign } from "../../src/check/campaigns.ts";
+
+const digest = fingerprint("fixture");
+const evidence = {
+  kind: "judgment",
+  value: 1,
+  refs: ["a"],
+  reason: "Single owner",
+  counterexample: "No bypass",
+} as const;
+const judgment = { task: digest, entry: 1, conversation: 1, submission: 1, answer: evidence };
+const subject = "src/mail.ts";
+const criterion = "decision-owner";
+const task = { id: digest, subject, criterion, packet: digest, tier: "fast" };
+const resolved = {
+  criterion,
+  subject,
+  value: 1,
+  reason: "Met",
+  judgments: [digest, fingerprint(2)],
+};
+
+test("strict binary decoders reject ambiguous votes, extra authority and repeated support", () => {
+  const invalid: Effect.Effect<unknown, unknown>[] = [
+    ...[-1, 0.5, 2, "1", true].map((value) => decodeAnswer({ ...evidence, value })),
+    decodeAnswer({ ...evidence, refs: ["a", "a"] }),
+    decodeAnswer({ ...evidence, refs: [] }),
+    decodeAnswer({ ...evidence, value: 0, counterexample: " " }),
+    decodeAnswer({ ...evidence, reason: "a".repeat(2049) }),
+    decodeAnswer({ kind: "gap", reason: "No data", value: 1 }),
+    decodeJudgment({ ...judgment, answer: { ...evidence, criterion } }),
+    decodeJudgment({ ...judgment, submission: 1.1 }),
+    decodeTask({ ...task, tier: "standard" }),
+    decodeTask({ ...task, model: "chosen" }),
+    decodeResult({ ...resolved, judgments: [digest, digest] }),
+    decodeResult({ ...resolved, value: "0" }),
+  ];
+  for (const check of invalid)
+    expect(Exit.isFailure(Effect.runSyncExit(Effect.asVoid(check)))).toBeTrue();
+  expect(Effect.runSync(decodeAnswer(evidence))).toEqual(evidence);
+  expect(Effect.runSync(decodeJudgment(judgment))).toEqual(judgment);
+});
+
+test("an unresolved vote never raises the lower bound or publishes a point estimate", () => {
+  const zero = { kind: "judgment", value: 0 } as const;
+  const met = settle(evidence, evidence);
+  const missed = settle(zero, zero);
+  const disputed = settle(evidence, zero);
+  expect(settle(zero, evidence)).toEqual(disputed);
+  const gap = settle({ kind: "gap" }, evidence);
+  expect(settle(zero)).toEqual(gap);
+  const votes = [...Array.from({ length: 6 }, () => met), missed];
+  expect(score([...votes, disputed])).toEqual({
+    planned: 8,
+    decided: 7,
+    met: 6,
+    missed: 1,
+    disputed: 1,
+    gaps: 0,
+    basisPoints: null,
+    lowerBasisPoints: 7500,
+    upperBasisPoints: 8750,
+  });
+  expect(score([...votes, gap])).toMatchObject({
+    basisPoints: null,
+    lowerBasisPoints: 7500,
+    gaps: 1,
+  });
+  expect(score([missed, met, met]).basisPoints).toBe(6667);
+  expect(score([])).toMatchObject({
+    basisPoints: null,
+    lowerBasisPoints: null,
+    upperBasisPoints: null,
+  });
+});
+
+function inventory(criterion: CriterionId, name = subject): Subject {
+  return {
+    criterion,
+    subject: name,
+    facts: ["one sender"],
+    counterevidence: ["other callers may exist"],
+    locations: [{ path: subject, line: 1, column: 1, endLine: 1, endColumn: 10 }],
+  };
+}
+
+test("UTF-16 excerpts stop before a split surrogate and withhold credentials and invalid spans", async () => {
+  const first = "x".repeat(1535) + "🚲";
+  const contents = first + '\nconst apiKey = "private-key"\n🚲ok';
+  using repo = fixture((root) => writeFileSync(join(root, subject), contents));
+  const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
+  const locations = [
+    [1, 1, 1538],
+    [2, 1, 20],
+    [3, 2, 5],
+    [3, 1, 5],
+    [4, 1, 4],
+  ].map(([line = 1, column = 1, endColumn = 1]) => ({
+    path: subject,
+    line,
+    column,
+    endLine: line,
+    endColumn,
+  }));
+  const packet = await Effect.runPromise(
+    evidencePacket(snapshot, {
+      ...inventory(criterion),
+      locations,
+      facts: ["Bearer abcde123456", "two consumers"],
+    }),
+  );
+  expect(packet.withheld).toBe(4);
+  expect(packet.excerpts.map((e) => e.quote)).toEqual([first.slice(0, 1535), "🚲ok"]);
+  expect(packet.facts).toEqual(["two consumers"]);
+  expect(JSON.stringify(packet)).not.toContain("private-key");
+  for (const e of packet.excerpts)
+    expect(validateSpan(Buffer.from(contents), e.location, e.quote)).toBeTrue();
+});
+
+test("sampling is deterministic with controls, recorded exclusions and identical paired packets", async () => {
+  using repo = fixture();
+  const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
+  const population = CriterionId.literals.flatMap((id) => [inventory(id, "a"), inventory(id, "b")]);
+  const risk = S.decodeUnknownSync(Campaign)({
+    id: digest,
+    kind: "lifecycle",
+    subject: "a",
+    signals: [],
+    counterevidence: [],
+    locations: [],
+    invariant: "Close resources",
+    recommendation: "Use scopes",
+    completion: "No leaks",
+  });
+  const plan = await Effect.runPromise(rubricPlan(snapshot, population, [risk]));
+  expect(plan).toEqual(await Effect.runPromise(rubricPlan(snapshot, population.reverse(), [risk])));
+  expect(plan.samples.find((s) => s.criterion === "lifecycle-owner")).toMatchObject({
+    control: true,
+    population: ["a", "b"],
+    subject: "b",
+    exclusions: ["a"],
+  });
+  expect(new Set(plan.tasks.map((t) => t.id)).size).toBe(16);
+  expect(new Set(plan.tasks.map((t) => t.packet)).size).toBe(8);
+});
+
+function votes(plan: RubricPlan): Judgment[] {
+  return plan.tasks.flatMap((t, i) => {
+    const ref = plan.packets.find((p) => p.criterion === t.criterion)?.excerpts[0]?.ref;
+    if (!ref) return [];
+    return [
+      {
+        task: t.id,
+        conversation: i + 1,
+        entry: i + 1,
+        submission: i + 1,
+        answer: { ...evidence, refs: [ref], value: t.criterion === criterion ? 0 : 1 },
+      },
+    ];
+  });
+}
+
+const origin = { scope: "all" as const, verified: true, seal: digest, run: "R1" };
+test("only compatible verified whole-tree samples contribute matched pairs to a trend", async () => {
+  using repo = fixture();
+  const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
+  const inputs = { snapshot: snapshot.id, policy: digest, history: null, verifier };
+  const stable = [inventory(criterion), inventory("durable-test")];
+  const old = await Effect.runPromise(
+    rubricPlan(snapshot, [...stable, inventory("policy-relevance", "old")]),
+  );
+  const next = await Effect.runPromise(
+    rubricPlan(snapshot, [...stable, inventory("policy-relevance", "new")]),
+  );
+  const previous = Effect.runSync(maintenance(inputs, old, votes(old))).receipt;
+  const judgments = votes(next);
+  const current = Effect.runSync(
+    maintenance(
+      inputs,
+      next,
+      judgments.filter((j) => j.entry !== 3),
+    ),
+  ).receipt;
+  const prior = { ...origin, receipt: previous };
+  const other = Effect.runSync(
+    maintenance(
+      { ...inputs, verifier: { ...verifier, skills: fingerprint("edit") } },
+      old,
+      votes(old),
+    ),
+  );
+  const ignored = [
+    { ...prior, verified: false },
+    { ...prior, scope: "changed" as const },
+    { ...prior, receipt: other.receipt },
+  ];
+  expect(compareMaintenance(current, ignored)).toBeNull();
+  const trend = compareMaintenance(current, [...ignored, prior]);
+  expect(trend?.matched).toEqual([{ criterion, subject, before: 0, after: 0 }]);
+  expect(trend?.entrants).toEqual([{ criterion: "policy-relevance", subject: "new" }]);
+  expect(trend?.departures).toEqual([{ criterion: "policy-relevance", subject: "old" }]);
+  expect(trend?.unresolved).toEqual([
+    { criterion: "durable-test", subject, before: 1, after: null },
+  ]);
+  expect(
+    Exit.isFailure(Effect.runSyncExit(decodeReceipt({ ...current, score: previous.score }))),
+  ).toBeTrue();
+  expect(
+    Exit.isFailure(Effect.runSyncExit(maintenance(inputs, next, [...judgments, ...judgments]))),
+  ).toBeTrue();
+});

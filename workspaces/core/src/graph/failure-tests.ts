@@ -18,11 +18,11 @@ import type { Span } from "./model.ts";
 
 type Origin = "failure" | "text" | "regex";
 type Owner = { messageSwitches: number };
-type Test = Span & { predicate: string; identity: string };
-type Implementation = Fn | ArrowFunctionExpression;
+export type Test = Span & { predicate: string; identity: string };
+export type Implementation = Fn | ArrowFunctionExpression;
 const conventional = /^(?:err|error|failure|exception)$/iu;
 
-function failureType(type: TSType): boolean {
+export function failureType(type: TSType): boolean {
   if (type.type === "TSUnionType") return type.types.some(failureType);
   if (type.type !== "TSTypeReference") return false;
   const name = type.typeName;
@@ -30,7 +30,7 @@ function failureType(type: TSType): boolean {
   return id.type === "Identifier" && /(?:Error|Failure|Exception)$/u.test(id.name);
 }
 
-function parameter(param: ParamPattern): boolean {
+export function parameter(param: ParamPattern): boolean {
   if (param.type === "AssignmentPattern") return parameter(param.left);
   if (param.type === "TSParameterProperty") return parameter(param.parameter);
   const type = param.typeAnnotation?.typeAnnotation;
@@ -52,6 +52,9 @@ function regex(expr: Expression) {
     return true;
   return false;
 }
+
+const textPredicate = /^(?:includes|match|startsWith|endsWith)$/u;
+const regexPredicate = /^(?:test|exec)$/u;
 
 class Provenance {
   private origins = new WeakMap<Binding, Origin>();
@@ -103,9 +106,8 @@ class Provenance {
     if (callee.type !== "MemberExpression") return;
     const method = propertyName(callee) ?? "";
     const origin = this.origin(callee.object, scope);
-    if (origin === "text" && /^(?:includes|match|startsWith|endsWith)$/u.test(method))
-      return method;
-    if (origin !== "regex" || !/^(?:test|exec)$/u.test(method)) return;
+    if (origin === "text" && textPredicate.test(method)) return method;
+    if (origin !== "regex" || !regexPredicate.test(method)) return;
     const arg = node.arguments[0];
     if (arg && arg.type !== "SpreadElement" && this.origin(arg, scope) === "text") return method;
     return;
@@ -137,7 +139,7 @@ function comparison(
   return;
 }
 
-function retryContexts(retries: WeakSet<Implementation>): VisitorObject {
+export function retryContexts(retries: WeakSet<Implementation>): VisitorObject {
   function mark(name: string, expr: Expression) {
     if (!/^(?:retry|retryIf|retryWhile|retryUntil|shouldRetry|while|until)$/iu.test(name)) return;
     if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
@@ -227,4 +229,61 @@ function bindings(
       if (node.param) origins.bind(scope(), node.param, "failure");
     },
   } satisfies VisitorObject;
+}
+
+export function decisions(test: (node: Expression, discriminant?: boolean) => void): VisitorObject {
+  function condition(node: { test: Expression | null }) {
+    if (node.test) test(node.test);
+  }
+  return {
+    IfStatement: condition,
+    ConditionalExpression: condition,
+    DoWhileStatement: condition,
+    WhileStatement: condition,
+    ForStatement: condition,
+    SwitchStatement: (node) => test(node.discriminant, true),
+    LogicalExpression(node) {
+      if (node.operator !== "??") test(node.left);
+    },
+  };
+}
+
+const transforms =
+  /^(?:to(?:Locale)?(?:Lower|Upper)Case|trim(?:End|Start|Left|Right)?|slice|substr|substring|replace(?:All)?|normalize|padStart|padEnd|toString)$/u;
+
+export function textMethod(node: CallExpression, resolve: (value: Expression) => Expression) {
+  const callee = unwrap(node.callee);
+  if (callee.type !== "MemberExpression") return;
+  const name = propertyName(callee) ?? "";
+  const input = callee.object;
+  if (transforms.test(name)) return { name, input, predicate: false };
+  if (textPredicate.test(name)) return { name, input, predicate: true };
+  const arg = node.arguments[0];
+  if (arg && arg.type !== "SpreadElement" && regexPredicate.test(name) && regex(resolve(input)))
+    return { name, input: arg, predicate: true };
+  return;
+}
+
+export function predicates(
+  compare: (value: Expression, node: Expression, kind?: string) => void,
+): VisitorObject {
+  return {
+    UnaryExpression(node) {
+      if (node.operator === "!") compare(node.argument, node);
+    },
+    LogicalExpression(node) {
+      compare(node.left, node);
+      compare(node.right, node);
+    },
+    ConditionalExpression(node) {
+      compare(node.consequent, node);
+      compare(node.alternate, node);
+    },
+    AwaitExpression: (node) => compare(node.argument, node),
+    BinaryExpression(node) {
+      if (!/^[!=]==?$/u.test(node.operator)) return;
+      compare(node.left, node, string(node.right) ? node.operator : undefined);
+      compare(node.right, node, string(node.left) ? node.operator : undefined);
+    },
+  };
 }
