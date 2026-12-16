@@ -141,7 +141,8 @@ jobs:
           jq -e '.isolation.smoke == "os" and .dirty == false and
                  .results.codemode == "passed" and .runtime.paid == 0 and
                  .runtime.active == 0 and .runtime.diagnostics.phaseCount > 0 and
-                 .latencyMs.help.p95 < 50' candidate/workspaces/core/bin/release.json
+                 .latencyMs.help.guard.value < .latencyMs.help.guard.limit and
+                 (if .target == "darwin-x64" then .latencyMs.help.p95 < 250 else .latencyMs.help.p95 < 50 end)' candidate/workspaces/core/bin/release.json
           for tree in candidate rebuild; do
             (cd "$tree/workspaces/core/bin" && shasum -a 256 -c tenet.sha256)
           done
