@@ -1,12 +1,24 @@
 import { Effect, type Scope } from "effect";
-import { ChecklistPlan, type Project, type Subject, type View } from "../contracts/index.ts";
+import {
+  exampleRule,
+  ChecklistPlan,
+  type Project,
+  type Subject,
+  type View,
+} from "../contracts/index.ts";
 import { type SandboxService, type Limits } from "../sandbox/index.ts";
 import { fingerprint, type Digest } from "../snapshot/index.ts";
 import { invalid, validate, toolsError, type ToolsError } from "./errors.ts";
 import { type Header, type Outcome, immutable } from "./receipt.ts";
 import { dependent, header } from "./key.ts";
 import { type Consumer, type ProbeTarget, type ProbeStore, Menu } from "./types.ts";
-import { dependencies, type Use, type Requirements, exampleRule } from "./examples.ts";
+import {
+  dependencies,
+  type Use,
+  type Requirements,
+  withRequirements,
+  predicates,
+} from "./examples.ts";
 import { containment, focused, hazardInvocation } from "./hazards.ts";
 import { declaredInvocation } from "./declared.ts";
 import { nativeInvocation } from "./native.ts";
@@ -14,7 +26,7 @@ import type { Invocation } from "./diagnostics.ts";
 import { failureReason, gap, launch, prepare } from "./manifest.ts";
 import { comparison } from "./regressions.ts";
 import { standards } from "./catalog.ts";
-import { embedded } from "./embedded.ts";
+import { embedded, exampleScope } from "./embedded.ts";
 
 type Context = {
   sandbox: SandboxService["Service"];
@@ -57,7 +69,7 @@ const internal = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Work, ToolsError> {
   const { claim, subjects } = use;
   const changes = name === "universal@1#policy-authority" ? ctx.plan.changes : [];
-  const problem = claim.disposition === "gap" ? (claim.reason ?? "Incomplete discovery") : null;
+  const problem = use.problem ?? null;
   const { project, plan } = ctx;
   const { cell } = claim;
   const rule = standards.flatMap((p) => p.rules).find((r) => r.clause === name);
@@ -79,6 +91,7 @@ const internal = Effect.fnUntraced(function* (
       prior.members,
       prior.gaps,
     ],
+    use.example ? [cell, [...use.example.files], [...use.example.gaps]] : null,
     problem,
     name,
     view.snapshot.id,
@@ -138,13 +151,18 @@ const external = Effect.fnUntraced(function* (
   );
 });
 
+function views(project: Project, cell: Use["claim"]["cell"]) {
+  const policy = cell.startsWith("base/") ? project.base : project.head;
+  const code = cell.endsWith("/head") ? project.head : project.base;
+  const view = { ...code, policy: policy.policy };
+  return { policy, view };
+}
+
 const collect = Effect.fnUntraced(function* (ctx: Context, groups: Map<Digest, Group>, use: Use) {
   const { project } = ctx;
   const { claim, subjects } = use;
   const { cell, binding } = claim;
-  const policy = cell.startsWith("base/") ? project.base : project.head;
-  const code = cell.endsWith("/head") ? project.head : project.base;
-  const view = { ...code, policy: policy.policy };
+  const { policy, view } = views(project, cell);
   switch (binding.kind) {
     case "semantic":
       return;
@@ -160,6 +178,10 @@ const collect = Effect.fnUntraced(function* (ctx: Context, groups: Map<Digest, G
     case "declared":
       return yield* external(ctx, groups, use, declaredInvocation(project, claim, subjects));
     case "embedded":
+      if (binding.rule === exampleRule) {
+        const example = yield* exampleScope(view, subjects, project.comparisonGaps);
+        use = { ...use, example };
+      }
       add(groups, yield* internal(ctx, view, use, binding.rule), use);
       if (binding.rule === containment)
         for (const { subject, command } of focused(policy)) {
@@ -216,13 +238,8 @@ function assemble(
     for (const key of remaining) {
       const group = groups.get(key);
       if (!group) continue;
-      const deps = dependencies(group, groups);
-      const needs = new Map<Digest, Set<string>>();
-      for (const [d, members] of deps) {
-        const id = resolved.get(d);
-        if (id) needs.set(id, members);
-      }
-      if (needs.size !== deps.size) continue;
+      const needs = dependencies(group, groups, resolved);
+      if (!needs) continue;
       const dependsOn = [...needs.keys()].sort();
       const targets = [...group.subjects.keys()].sort();
       const body = dependent({ ...group.header, targets }, needs);
@@ -230,7 +247,14 @@ function assemble(
       const required = group.uses.some((u) => u.claim.disposition !== "unaffected");
       const target = { id, key: id, tool: group.adapter, targets, required, dependsOn };
       const subjects = [...group.subjects.values()];
-      jobs.set(id, { ...group, needs, target, header: body, subjects });
+      jobs.set(id, {
+        ...group,
+        run: withRequirements(group.run, needs),
+        needs,
+        target,
+        header: body,
+        subjects,
+      });
       consumers.push(...consumersFor(group, id, reviews));
       resolved.set(key, id);
       remaining.delete(key);
@@ -245,20 +269,8 @@ export const inventory = Effect.fn("tenet.tools.inventory")(function* (
   ctx: Context,
 ): Effect.fn.Return<{ menu: Menu; jobs: Map<Digest, Job> }, ToolsError, Scope.Scope> {
   const plan = yield* validate(ChecklistPlan, ctx.plan);
-  const sets = new Map(plan.sets.map((s) => [s.id, s.members]));
   const groups = new Map<Digest, Group>();
-  const examples = plan.claims.some(
-    (c) => c.clause === exampleRule && c.disposition !== "unaffected",
-  );
-  for (const claim of plan.claims) {
-    if (claim.disposition === "unaffected" && !examples) continue;
-    const subjects = sets.get(claim.subjects);
-    if (!subjects) return yield* invalid("Missing subjects");
-    if (!subjects.length && claim.quantifier === "each") continue;
-    const setsForClaim = claim.clause === exampleRule ? subjects.map((s) => [s]) : [subjects];
-    for (const members of setsForClaim)
-      yield* collect({ ...ctx, plan }, groups, { claim, subjects: members, use: "predicate" });
-  }
+  for (const use of yield* predicates(plan)) yield* collect({ ...ctx, plan }, groups, use);
   const jobs = new Map<Digest, Job>(),
     consumers: Consumer[] = [];
   if (!assemble(groups, jobs, consumers, reviewIndex(plan)))

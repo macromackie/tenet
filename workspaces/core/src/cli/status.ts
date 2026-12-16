@@ -7,8 +7,8 @@ export const status = Effect.fn("tenet.cli.status")(function* (
   path: string | null,
   human: boolean,
 ) {
-  const { head, latest, fresh, examples } = yield* workingTree(root);
-  const guide = path ? yield* placement(head, path, examples) : null;
+  const { head, latest, fresh, evidence } = yield* workingTree(root);
+  const guide = path ? yield* placement(head, path, evidence) : null;
   const standards = head.policy.config?.pack.use ?? [];
   const next = [];
   if (!standards.length) next.push("Preview standards with tenet sync --dry-run.");

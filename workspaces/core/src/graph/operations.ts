@@ -1,24 +1,24 @@
 import {
   Visitor,
   type AssignmentExpression,
+  type ArrayPattern,
   type MemberExpression,
   type Expression,
+  type ParamPattern,
   type Program,
   type ClassBody,
+  type CallExpression,
+  type NewExpression,
+  type TaggedTemplateExpression,
   type VariableDeclarator,
+  type VisitorObject,
 } from "oxc-parser";
 import { lexicalScopes, type Binding, type Scope } from "./bindings.ts";
-import {
-  bindProperties,
-  dynamicLookup,
-  member,
-  propertyName,
-  reference,
-  valueBinding,
-} from "./references.ts";
-import { invoke, superclass, transaction } from "./invocations.ts";
+import { bindProperties, member, propertyName, reference, valueBinding } from "./references.ts";
+import { invocation, passed, superclass, transaction } from "./invocations.ts";
 import { classify } from "./primitives.ts";
 import { exportsOf } from "./exports.ts";
+import { DataBindings } from "./data.ts";
 import type { ExportOrigin, FileFacts, OperationRef, Span } from "./model.ts";
 import type { Site as SiteSchema } from "./decode.ts";
 import type { Source } from "./source.ts";
@@ -56,15 +56,17 @@ function invocationOrigin(binding?: Binding | null) {
 
 export class Operations {
   readonly sites: Site[] = [];
-  readonly resolvedIndexes = new WeakSet<MemberExpression>();
   readonly exports: ExportOrigin[] = [];
   private readonly paths = new Map<string, string | null>();
+  readonly data: DataBindings;
+  readonly callbacks = new WeakSet<ParamPattern>();
 
   constructor(
     readonly source: Source,
     readonly file: FileFacts,
   ) {
     for (const edge of file.imports) this.paths.set(edge.specifier, edge.to);
+    this.data = new DataBindings(source, this.paths);
   }
 
   markWorkspaceImports(scope: Scope) {
@@ -73,7 +75,7 @@ export class Operations {
     }
   }
 
-  isData(binding?: Binding | null) {
+  isImportedJson(binding?: Binding | null) {
     return this.origin(binding)?.endsWith(".json") === true;
   }
 
@@ -159,19 +161,22 @@ function alias(log: Operations, node: VariableDeclarator, scope: Scope) {
   if (!binding) return;
   if (node.id.type === "Identifier") {
     scope.names.set(node.id.name, binding);
+    const callable = scope.usedBeforeBinding.get(node.id.name);
+    if (callable !== undefined) log.data.passed(binding, callable);
     return;
   }
-  if (node.id.type === "ArrayPattern") {
-    for (const [i, element] of node.id.elements.entries()) {
-      if (element?.type === "Identifier") scope.names.set(element.name, member(binding, String(i)));
-    }
-    return;
-  }
+  if (node.id.type === "ArrayPattern") return bindElements(scope, node.id, binding);
   if (node.id.type !== "ObjectPattern")
     return log.source.gap(node.start, "unsupported import binding");
   bindProperties(scope, node.id, binding, (start) =>
     log.source.gap(start, "unsupported import binding"),
   );
+}
+
+function bindElements(scope: Scope, pattern: ArrayPattern, binding: Binding) {
+  for (const [i, element] of pattern.elements.entries()) {
+    if (element?.type === "Identifier") scope.names.set(element.name, member(binding, String(i)));
+  }
 }
 
 function assignment(log: Operations, scope: Scope, node: AssignmentExpression) {
@@ -189,7 +194,7 @@ function updateMember(log: Operations, scope: Scope, left: MemberExpression, rig
   if (/^(?:module\.exports|exports)(?:\.|$)/u.test(path ?? ""))
     log.source.gap(left.start, "unsupported CommonJS export");
   const object = reference(left.object, scope)?.binding;
-  if (log.isData(object)) log.source.gap(left.start, "mutation of imported JSON");
+  if (log.isImportedJson(object)) log.source.gap(left.start, "mutation of imported JSON");
   if (object) assignProperty(object, left, right, scope);
 }
 
@@ -212,27 +217,46 @@ function privateFields(body: ClassBody, scope: Scope) {
   }
 }
 
-function inspectMember(log: Operations, current: Scope, node: MemberExpression) {
-  const key = node.property;
-  if (key.type === "PrivateIdentifier" && !current.privateMember("#" + key.name))
-    return log.source.gap(node.start, "undeclared private member #" + key.name);
-  if (propertyName(node) !== null || log.resolvedIndexes.has(node)) return;
-  const receiver = reference(node.object, current);
-  if (!log.isData(receiver?.binding) && dynamicLookup(node, receiver, current))
-    log.source.gap(node.start, "dynamic member binding");
+function callSites(
+  log: Operations,
+  scopes: ReturnType<typeof lexicalScopes>,
+  calls: (() => void)[],
+): VisitorObject {
+  function returned(expression: Expression) {
+    const current = scopes.scope();
+    calls.push(() => passed(log, current, expression));
+  }
+  function collect(node: CallExpression | NewExpression | TaggedTemplateExpression) {
+    const current = scopes.scope();
+    const target = node.type === "TaggedTemplateExpression" ? node.tag : node.callee;
+    current.noteCallback(target, log.callbacks);
+    calls.push(() => invocation(log, current, node));
+    if (node.type === "CallExpression")
+      calls.push(() => transaction(node, current, scopes.functions));
+  }
+  return {
+    CallExpression: collect,
+    NewExpression: collect,
+    TaggedTemplateExpression: collect,
+    ArrowFunctionExpression(node) {
+      scopes.fn(node);
+      if (node.body.type !== "BlockStatement") returned(node.body);
+    },
+    ReturnStatement(node) {
+      if (node.argument) returned(node.argument);
+    },
+  };
 }
 
 export function typescriptOperations(log: Operations, program: Program) {
   const calls: (() => void)[] = [];
-  const { visitor, scope, functions } = lexicalScopes((node, current) => {
+  const scopes = lexicalScopes((node, current) => {
     calls.push(() => superclass(log, current, node));
   });
-  function collect(node: { callee: Expression }) {
-    const current = scope();
-    calls.push(() => invoke(log, current, node.callee));
-  }
+  const { visitor, scope } = scopes;
   new Visitor({
     ...visitor,
+    ...callSites(log, scopes, calls),
     ClassBody(node) {
       visitor.ClassBody?.(node);
       const current = scope();
@@ -243,22 +267,15 @@ export function typescriptOperations(log: Operations, program: Program) {
       current.shadow(node.id);
       calls.push(() => alias(log, node, current));
     },
-    CallExpression(node) {
-      const current = scope();
-      collect(node);
-      calls.push(() => transaction(node, current, functions));
-    },
-    NewExpression: collect,
-    TaggedTemplateExpression: (node) => collect({ callee: node.tag }),
     AssignmentExpression(node) {
       const current = scope();
       current.markWritten(node.left);
       calls.push(() => assignment(log, current, node));
     },
     MemberExpression(node) {
-      if (node.property.type !== "PrivateIdentifier" && propertyName(node) !== null) return;
-      const current = scope();
-      calls.push(() => inspectMember(log, current, node));
+      const key = node.property;
+      if (key.type === "PrivateIdentifier" && !scope().privateMember("#" + key.name))
+        log.source.gap(node.start, "undeclared private member #" + key.name);
     },
     ImportExpression(node) {
       calls.push(() => log.invoke(node.start, "import"));

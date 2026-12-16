@@ -1,7 +1,9 @@
 import { test, expect } from "bun:test";
 import { join } from "node:path";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Effect, Schema } from "effect";
+import { config, write } from "../tools/probe.ts";
+import { commit } from "../tools/declared.ts";
 import { reviewOptions } from "../../src/cli/review.ts";
 import { main } from "../../src/cli/program.ts";
 import { github } from "../../src/cli/render/github.ts";
@@ -15,23 +17,16 @@ function command(root: string, services: Services = {}) {
     const out: string[] = [],
       err: string[] = [],
       order: string[] = [];
+    function cwd() {
+      order.push("cwd");
+      return root;
+    }
+    function error(s: string) {
+      order.push(s);
+      err.push(s);
+    }
     const exit = await Effect.runPromise(
-      main(
-        args,
-        "2",
-        {
-          cwd: () => {
-            order.push("cwd");
-            return root;
-          },
-          out: (s) => out.push(s),
-          err: (s) => {
-            order.push(s);
-            err.push(s);
-          },
-        },
-        services,
-      ),
+      main(args, "2", { cwd, out: (s) => out.push(s), err: error }, services),
     );
     expect(out.length, err.join("")).toBe(1);
     const stdout = out.join("");
@@ -134,13 +129,10 @@ test("confirmed red seals exact JSON, replays without generation, and stays addr
 const cancel = "\n## Cancellation {#cancel}\nStop on cancellation.";
 function edit(root: string, revision: number) {
   const main = "export const send=" + Number(revision > 0) + ",cancel=" + Number(revision > 1);
-  writeFileSync(join(root, "mail.ts"), main);
+  write(root, "mail.ts", main);
   if (revision >= 3) writeFileSync(join(root, "unrelated.ts"), "export const unrelated=1");
   if (revision >= 4)
-    writeFileSync(
-      join(root, "caller.ts"),
-      'import { send } from "./mail"; export const wrapped=send',
-    );
+    write(root, "caller.ts", 'import { send } from "./mail"; export const wrapped=send');
   if (revision >= 5)
     writeFileSync(
       join(root, "adapter.ts"),
@@ -207,19 +199,15 @@ test("placement groups related paths by role and preserves every path in JSON", 
   const run = command(repo.root);
   const mail = readFileSync(join(repo.root, ".contracts/mail/CONTRACT.md"), "utf8");
   for (const id of ["a", "b", "c", "d"]) {
-    const dir = join(repo.root, ".contracts", id);
-    mkdirSync(dir);
-    writeFileSync(join(dir, "CONTRACT.md"), mail.replace("id: mail", "id: " + id));
+    write(repo.root, ".contracts/" + id + "/CONTRACT.md", mail.replace("id: mail", "id: " + id));
   }
-  writeFileSync(
-    join(repo.root, "tenet.toml"),
-    'version=1\n[pack]\nuse=[]\n[policy]\nprofile="strict"\n[roles]\ngenerated=["routes.ts"]',
-  );
+  write(repo.root, "tenet.toml", config() + '[roles]\ngenerated=["routes.ts"]');
   for (const path of ["client.ts", "routes.ts"])
     writeFileSync(join(repo.root, path), 'import {send} from "./mail"; export const n=send');
   const human = await run("status", "mail.ts");
   expect(human.stdout).toContain("Local contracts\n  a\n  b\n  c\n  d\n  mail");
   expect(human.stdout).toContain("Valid · guidance");
+  expect(human.stdout).toContain("No verified canonical example");
   expect(human.stdout).toContain("Consumers and manifests (1)  client.ts");
   expect(human.stdout).toContain("Generated files (1)  routes.ts");
   const json = await run("status", "mail.ts", "--json");
@@ -253,47 +241,60 @@ test("Pi receives Terra medium for coordination and challenges, low for fast rev
   });
 });
 
-test("status endorses only current canonical subjects in nested workspaces", async () => {
+function nominate(root: string, id: string, path: string, glob: string) {
+  const front = "---\nid: " + id + "\nkind: function\nowner: app\ngoverns: [" + glob + "]";
+  const example = "example: {path: " + path + ", export: run, shape: function}";
+  const policy = [front, example, "---", "## Run {#run}", "Run once."].join("\n");
+  write(root, "pkg/.contracts/" + id + "/CONTRACT.md", policy);
+}
+
+test("status endorses a current nomination despite another's inherited transitive hazard", async () => {
   using repo = fixture();
-  const run = command(repo.root, { options: { ...options, authorized: false } });
-  const project = join(repo.root, "pkg");
-  mkdirSync(join(project, ".contracts", "local"), { recursive: true });
-  writeFileSync(
-    join(project, ".contracts/local/CONTRACT.md"),
-    [
-      "---",
-      "id: local",
-      "kind: function",
-      "owner: app",
-      'governs: ["*.ts"]',
-      "example: {path: index.ts, export: run, shape: function}",
-      "---",
-      "## Run {#run}",
-      "Run once.",
-    ].join("\n"),
-  );
-  writeFileSync(join(project, "index.ts"), "export function run() {}");
-  writeFileSync(
-    join(repo.root, "main.ts"),
-    'import {run} from "./pkg"; import {send} from "./mail"; if(send)run();',
-  );
-  writeFileSync(
-    join(repo.root, "tenet.toml"),
-    'version=1\n[pack]\nuse=["universal@2"]\n[policy]\nprofile="strict"',
-  );
+  const root = repo.root;
+  const run = command(root, { options: { ...options, authorized: false } });
+  nominate(root, "local", "index.ts", '"*.ts"');
+  nominate(root, "unsafe-call", "bad.ts", '"**/*.ts"');
+  write(root, "pkg/index.ts", "export function run() {}");
+  write(root, "pkg/bad.ts", 'import {read} from "./session"; export function run() {read()}');
+  write(root, "pkg/session.ts", 'export {read} from "./db";');
+  write(root, "pkg/db.ts", "export function read() {sql.unsafe(text); obj[key]()}");
+  const calls = 'import {run} from "./pkg"; import {run as bad} from "./pkg/bad";';
+  write(root, "main.ts", calls + 'import {send} from "./mail"; if(send){run();bad()}');
+  write(root, "tenet.toml", config("universal@2"));
+  write(root, "other.rs", "pub fn other() {}");
+  write(root, "other.ts", "export function load(name:string) {return import(name)}");
+  commit(root);
+  write(root, "pkg/index.ts", "export function run() {return 1}");
   const status = async () => JSON.parse((await run("status", "pkg/NewThing.ts", "--json")).stdout);
   expect((await status()).guide.example).toBeNull();
-  const result = await run("check", "--all", "--json");
-  const report = Schema.decodeUnknownSync(CheckReport)(JSON.parse(result.stdout));
-  expect(report.rows.find((r) => r.id === "universal@1#canonical-examples")?.state).toBe("pass");
-  expect((await status()).guide.example).toBe("pkg/index.ts");
-  writeFileSync(join(project, "index.ts"), "export function run() {return 1}");
-  expect((await status()).guide.example).toBeNull();
-  writeFileSync(
-    join(repo.root, "tenet.toml"),
-    'version=1\n[pack]\nuse=["typescript@2"]\n[policy]\nprofile="strict"',
-  );
+  async function check(...flags: string[]) {
+    const result = await run("check", "--json", ...flags);
+    const report = Schema.decodeUnknownSync(CheckReport)(JSON.parse(result.stdout));
+    return report.rows.find((r) => r.id === "universal@1#canonical-examples");
+  }
+  const row = await check();
+  expect(row?.state).toBe("inconclusive");
+  expect(row?.claims).toHaveLength(2);
+  const { guide } = await status();
+  expect(guide.example).toBe("pkg/index.ts");
+  expect(guide.exampleWithheld).toMatchObject([{ path: "pkg/bad.ts" }]);
+  const reasons = guide.exampleWithheld[0].reasons.join();
+  expect(reasons).toMatch(/hazard-discovery.*pkg\/db.ts/);
+  expect(reasons.match(/dynamic callee/gu)).toHaveLength(1);
+  expect((await run("status", "pkg/deeper/new.ts")).stdout).toMatch(/Withheld · pkg\/bad.ts .*db/);
+  for (const flags of [[], ["--fresh"]]) {
+    expect((await check(...flags))?.claims).toEqual(row?.claims);
+    expect((await status()).guide).toEqual(guide);
+  }
+  write(root, "pkg/index.ts", "export function run() {return 2}");
+  const stale = (await status()).guide;
+  expect(stale.example).toBeNull();
+  expect(stale.exampleWithheld[0].reasons.join()).toMatch(/stale/i);
+  write(root, "pkg/db.ts", "export function read() {return 1}");
+  expect(await check("--all")).toMatchObject({ state: "pass", claims: row?.claims });
+  expect((await status()).guide.exampleWithheld).toEqual([]);
+  write(root, "tenet.toml", config("typescript@2"));
   const human = await run("status", "pkg/NewThing.ts");
   expect(human.exit).toBe(0);
   expect(human.stdout).toContain("Invalid · use new-thing.ts · typescript@2#filename-grammar");
-});
+}, 20000);

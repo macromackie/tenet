@@ -1,4 +1,5 @@
 import { fingerprint, hashBytes, type Digest } from "../snapshot/index.ts";
+import { exampleRule } from "../contracts/index.ts";
 import type { Diagnostic, ProbeReceipt } from "../tools/index.ts";
 import type { Proposal } from "./evidence.ts";
 import type { Finding } from "./types.ts";
@@ -119,12 +120,17 @@ function link(
   c.receipts.push(object);
   c.receipts.sort();
   for (const d of receipt.diagnostics) if (ids.has(d.subject)) latch(tx, c, d, [id], [object]);
-  const covered = new Set(receipt.covered);
-  if ([...ids].some((m) => !covered.has(m)) || receipt.gaps.length) {
-    c.gaps.push(gap(c.id, receipt.gaps.join(", ") || "Missing probe coverage", "probe"));
-  }
+  recordGaps(c, receipt, ids);
   if (predicate && receipts(tx, c)) {
     predicateCoverage(tx, c);
+  }
+}
+function recordGaps(c: Work, receipt: ProbeReceipt, ids: Set<string>) {
+  const covered = new Set(receipt.covered);
+  if (receipt.adapter === exampleRule && receipt.gaps.length) {
+    for (const reason of receipt.gaps) c.gaps.push(gap(c.id, reason, "probe"));
+  } else if ([...ids].some((m) => !covered.has(m)) || receipt.gaps.length) {
+    c.gaps.push(gap(c.id, receipt.gaps.join(", ") || "Missing probe coverage", "probe"));
   }
 }
 function predicateCoverage(tx: Tx, c: Work) {

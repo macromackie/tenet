@@ -31,6 +31,13 @@ function nearby({ styles, dominant, samples }: Guide["conventions"][number]) {
   return "Mixed · " + styles.map(({ style, count }) => count + " " + style).join(", ");
 }
 
+function example(g: Guide) {
+  if (g.example) return g.example;
+  const first = g.exampleWithheld[0];
+  if (!first) return "No verified canonical example";
+  return "Withheld · " + first.path + " (" + first.reasons[0] + ")";
+}
+
 function guide(g: Guide, standards: readonly string[], generated: ReadonlySet<string>) {
   const lines = [
     g.path + (g.hypothetical ? " (planned)" : ""),
@@ -46,7 +53,7 @@ function guide(g: Guide, standards: readonly string[], generated: ReadonlySet<st
   lines.push(
     "",
     `Defaults  ${count} broader ${noun} · details in --json`,
-    "Example  " + (g.example ?? "No verified canonical example"),
+    "Example  " + example(g),
   );
   for (const [i, convention] of g.conventions.entries())
     lines.push((i === 0 ? "Nearby  " : "        ") + nearby(convention));

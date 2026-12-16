@@ -16,6 +16,13 @@ export const Guide = Schema.Struct({
   defaultContracts: Schema.Array(Text),
   conventions: Schema.Array(Convention),
   example: Schema.NullOr(Relative),
+  exampleWithheld: Schema.Array(
+    Schema.Struct({
+      contract: Text,
+      path: Relative,
+      reasons: Schema.Array(Text).check(Schema.isMinLength(1)),
+    }),
+  ),
   allowed: Schema.Array(Text),
   hazards: Schema.Array(Text),
   clauses: Schema.Array(Text),

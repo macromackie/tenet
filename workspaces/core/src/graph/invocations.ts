@@ -1,4 +1,10 @@
-import type { Class, Expression, CallExpression } from "oxc-parser";
+import type {
+  Class,
+  Expression,
+  CallExpression,
+  NewExpression,
+  TaggedTemplateExpression,
+} from "oxc-parser";
 import type { Operations } from "./operations.ts";
 import type { Scope, Binding } from "./bindings.ts";
 import {
@@ -89,15 +95,23 @@ function dispatchEntry(
   log.invoke(start, [name, ...suffix].join("."), binding);
 }
 
+function dispatchTable(scope: Scope, expr: Expression) {
+  const binding = reference(expr, scope)?.binding;
+  const table = binding?.index?.receiver;
+  if (binding && table?.members?.size && !table.open) return { binding, members: table.members };
+  return;
+}
+
 function dispatch(log: Operations, scope: Scope, expr: Expression) {
   const suffix: string[] = [];
   let current = expr;
   while (current.type === "MemberExpression") {
     const key = propertyName(current);
     if (key === null) {
-      const table = reference(current.object, scope)?.binding;
-      if (!table?.members?.size || table.open) return false;
-      log.resolvedIndexes.add(current);
+      const table = dispatchTable(scope, current);
+      if (!table) return false;
+      if (suffix.length) log.data.checkIndex(table.binding, current.start);
+      else log.source.gap(current.start, "dynamic member binding");
       for (const [name, entry] of table.members)
         dispatchEntry(log, expr.start, name, entry, suffix);
       return true;
@@ -117,36 +131,117 @@ function callee(expr: Expression, scope: Scope) {
   return ref;
 }
 
-function resolvedDataAccess(log: Operations, expr: Expression) {
-  let current = expr;
-  while (current.type === "MemberExpression") {
-    if (propertyName(current) === null) log.resolvedIndexes.add(current);
-    current = unwrap(current.object);
-  }
-}
-
-export function invoke(log: Operations, scope: Scope, expression: Expression) {
+function invoke(log: Operations, scope: Scope, expression: Expression) {
   const expr = unwrap(expression);
   const inner = expr.type === "AwaitExpression" ? unwrap(expr.argument) : expr;
   if (inner.type === "CallExpression") return factory(log, scope, inner);
   if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
     return log.invoke(expr.start, expr.id?.name ?? "anonymous", null);
   if (dispatch(log, scope, expr)) return;
+  scope.noteUse(expr, true);
   const ref = callee(expr, scope);
-  if (ref) return invokeReference(log, expression, ref);
+  if (ref) {
+    invokeReference(log, expression, ref);
+    return ref;
+  }
   const method = staticMethod(expr);
   if (method) return log.invoke(expression.start, "." + method, null);
-  log.source.gap(expression.start, "unsupported dynamic callee");
+  return log.source.gap(expression.start, "unsupported dynamic callee");
 }
 
 function invokeReference(log: Operations, expr: Expression, ref: Reference) {
   const binding = ref.binding;
-  if (binding && unresolved(binding)) {
+  if (binding?.index?.projected) {
+    if (!log.data.checkIndex(binding, binding.index.start, expr.start)) return;
+  } else if (binding && unresolved(binding)) {
+    if (binding.index) log.source.gap(binding.index.start, "dynamic member binding");
     const reason = binding.unknownCallable ? "private field" : "dynamic member";
     return log.source.gap(expr.start, "unsupported dynamic callee (" + reason + ")");
   }
-  if (binding?.dynamic) resolvedDataAccess(log, unwrap(expr));
   log.invoke(expr.start, ref.callee, binding);
+}
+
+export function passed(log: Operations, scope: Scope, expression: Expression, callback = false) {
+  const expr = unwrap(expression);
+  if (expr.type === "ConditionalExpression") {
+    passed(log, scope, expr.consequent, callback);
+    passed(log, scope, expr.alternate, callback);
+    return;
+  }
+  if (expr.type === "LogicalExpression") {
+    passed(log, scope, expr.left, callback);
+    passed(log, scope, expr.right, callback);
+    return;
+  }
+  scope.noteUse(expr, callback);
+  const binding = reference(expr, scope)?.binding;
+  if (binding) log.data.passed(binding, callback);
+}
+
+function callbackArgument(log: Operations, ref: Reference | void, index: number) {
+  if (!ref) return false;
+  const fn = ref.binding?.callable;
+  if (!fn) return callbackPosition(ref.binding?.name ?? ref.callee, index);
+  const param = fn.params[index];
+  if (param?.type !== "Identifier") return false;
+  return log.callbacks.has(param) || param.typeAnnotation?.typeAnnotation.type === "TSFunctionType";
+}
+
+function callbackPosition(name: string, index: number) {
+  if (/(?:^|\.)(?:on|once|addEventListener)$/u.test(name)) return index === 1;
+  if (/(?:^|\.)(?:register|subscribe|then)$/u.test(name)) return true;
+  return (
+    index === 0 &&
+    /(?:^|\.)(?:map|flatMap|forEach|filter|find|some|every|reduce|sort|catch|finally|setTimeout|setInterval|queueMicrotask)$/u.test(
+      name,
+    )
+  );
+}
+
+function mutation(scope: Scope, call: CallExpression) {
+  const callee = unwrap(call.callee);
+  if (callee.type !== "MemberExpression") return;
+  const method = propertyName(callee);
+  if (!method) return;
+  if (/^(?:push|unshift|splice|fill)$/u.test(method))
+    return reference(callee.object, scope)?.binding;
+  if (!mutatesArgument(callee.object, scope, method)) return;
+  const first = call.arguments[0];
+  if (first && first.type !== "SpreadElement") return reference(first, scope)?.binding;
+  return;
+}
+
+function mutatesArgument(object: Expression, scope: Scope, method: string) {
+  if (object.type !== "Identifier" || scope.lookup(object.name) !== undefined) return false;
+  if (object.name === "Reflect") return /^(?:defineProperty|set|setPrototypeOf)$/u.test(method);
+  return (
+    object.name === "Object" &&
+    /^(?:assign|defineProperties|defineProperty|setPrototypeOf)$/u.test(method)
+  );
+}
+
+export function invocation(
+  log: Operations,
+  scope: Scope,
+  node: CallExpression | NewExpression | TaggedTemplateExpression,
+) {
+  if (node.type === "TaggedTemplateExpression") {
+    invoke(log, scope, node.tag);
+    for (const part of node.quasi.expressions) passed(log, scope, part);
+    return;
+  }
+  const ref = invoke(log, scope, node.callee);
+  if (node.type === "CallExpression") {
+    const target = mutation(scope, node);
+    if (target?.members) target.open = true;
+  }
+  for (const [index, arg] of node.arguments.entries())
+    passed(
+      log,
+      scope,
+      arg.type === "SpreadElement" ? arg.argument : arg,
+      callbackArgument(log, ref, index),
+    );
 }
 
 export function transaction(

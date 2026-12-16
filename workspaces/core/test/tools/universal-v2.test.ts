@@ -4,45 +4,28 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { openProject, plan } from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
+import { check as runCheck } from "../check/driver.ts";
 import { commit } from "./declared.ts";
-import {
-  config,
-  fake,
-  fixture,
-  inventory,
-  open,
-  output,
-  scenario,
-  target,
-  write,
-} from "./probe.ts";
+import { config, fake, fixture, inventory, open, output, scenario, write } from "./probe.ts";
 
 const pack = config("universal@2");
 const sandbox = fake(() => Effect.succeed(output()));
-const check = Effect.fnUntraced(function* (
-  root: string,
-  rule: string,
-  scope: "all" | "changed" = "all",
-) {
+type Scope = "all" | "changed";
+const check = Effect.fnUntraced(function* (root: string, rule: string, scope: Scope = "all") {
   const project = yield* openProject({ root, base: null }, standards);
   const checklist = yield* plan(project, scope);
   const probes = yield* open({ project, plan: checklist }, sandbox);
-  const name = rule.includes("@") ? rule : "universal@2#" + rule;
+  const name = "universal@2#" + rule;
   const claim = checklist.claims.find((c) => c.clause === name && c.cell === "head/head");
-  const id =
-    probes.menu.consumers.find((c) => c.claim === claim?.id)?.target ?? target(probes, name);
+  const id = probes.menu.consumers.find((c) => c.claim === claim?.id)?.target;
+  if (!id) return yield* Effect.die("Missing head/head probe for " + name);
   return (yield* probes.await(id)).receipt;
 });
 
 const contractPath = ".contracts/app/CONTRACT.md";
 function contract(text = "", meta = "") {
-  return (
-    '---\nid: app\nkind: package\nowner: team\ngoverns: ["src/**"]\n' +
-    meta +
-    "\n---\n# App\n" +
-    text +
-    "\n## Check {#check}\nStay small."
-  );
+  const header = '---\nid: app\nkind: package\nowner: team\ngoverns: ["src/**"]';
+  return `${header}\n${meta}\n---\n# App\n${text}\n## Check {#check}\nStay small.`;
 }
 
 scenario(
@@ -192,29 +175,46 @@ scenario("Exo raw SQL, subprocesses and eval are discovered without declarations
 });
 
 scenario(
-  "Mechane Contract 019 cannot claim an absent rule, dynamic registry stays open",
+  "Mechane Contract 019 passes over a dynamic base only when HEAD proves enforcement",
   function* () {
     const rule = "verifiable-enforcement";
+    const registry = "checks/registry.ts";
+    const empty = "export const registry={rules:[]} as const;";
     const claim =
       "## Rules\n- ast-grep `object-arguments` (TD-01): enforced\nReview decides exceptions.";
     const root = yield* fixture({
       "tenet.toml": pack,
-      ".contracts/019/CONTRACT.md": contract(claim),
-      "src/run.ts": "export {}",
-      "checks/registry.ts": "export const registry={rules:[]} as const;",
+      ".contracts/019/CONTRACT.md": contract(claim, `entries: {external: [${registry}]}`),
+      "src/main.ts": "export {}",
+      [registry]: empty,
+    });
+    const row = Effect.fnUntraced(function* () {
+      const report = yield* runCheck(root, { calls: 0, scope: "changed", sandbox });
+      return report.rows.find((r) => r.id === "universal@2#" + rule);
     });
     const bad = yield* check(root, rule);
     expect(bad.diagnostics[0]?.observed).toContain("object-arguments");
     expect(bad.diagnostics[0]?.observed).toContain("empty");
-    write(root, "checks/registry.ts", "export const registry={rules:discover()}");
+    write(root, registry, "export const registry={rules:discover()}");
     expect((yield* check(root, rule)).result).toBe("gap");
+    commit(root);
+
+    write(root, registry, empty);
+    const uncertain = yield* check(root, rule, "changed");
+    expect(uncertain.result).toBe("gap");
+    expect(uncertain.gaps).toEqual([expect.stringContaining("Base: ")]);
+    expect((yield* row())?.state).toBe("inconclusive");
+
     write(
       root,
-      "checks/registry.ts",
+      registry,
       'import {rule} from "./rule";export const registry={rules:[rule]} as const satisfies Registry',
     );
     write(root, "checks/rule.ts", 'export const rule={name:"object-arguments"};');
     expect((yield* check(root, rule)).result).toBe("pass");
+    const fixed = yield* check(root, rule, "changed");
+    expect(fixed).toMatchObject({ result: "pass", covered: ["app"], gaps: [] });
+    expect(yield* row()).toMatchObject({ state: "pass", complete: true, gaps: [] });
   },
 );
 

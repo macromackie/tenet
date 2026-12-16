@@ -1,7 +1,6 @@
 export type { Project, View } from "./project.ts";
 export { Cell, Side, Binding, PlanClaim, PlanRow, Subject, SubjectSet } from "./bindings.ts";
 export { ChecklistPlan, ArchivedPlan } from "./checklist.ts";
-export { plan } from "./plan.ts";
 export { Guide, missingExample } from "./guide.ts";
 export { Range } from "./policy.ts";
 export {
@@ -33,8 +32,14 @@ export { calculateRatchet } from "./ratchet.ts";
 export { AdoptionPreview, adoptionPreview } from "./adoption.ts";
 export { LanguageCoverage } from "./languages.ts";
 export { Health, health } from "./health.ts";
-export { executionTargets, compilerProjection } from "./targets.ts";
-export { evaluateExampleShape } from "./examples.ts";
+export { applies, executionTargets, compilerProjection } from "./targets.ts";
+export {
+  plan,
+  exampleClaimId,
+  exampleRule,
+  evaluateExampleShape,
+  type ExampleEvidence,
+} from "./examples.ts";
 export { PolicyChange } from "./authority.ts";
 export { effectiveRequirement } from "./changes.ts";
 export { select as selectSubjects, pathsFor } from "./members.ts";

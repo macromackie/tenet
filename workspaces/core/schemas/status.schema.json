@@ -293,6 +293,29 @@
                 }
               ]
             },
+            "exampleWithheld": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contract": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "reasons": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": ["contract", "path", "reasons"],
+                "additionalProperties": false
+              }
+            },
             "allowed": {
               "type": "array",
               "items": {
@@ -343,6 +366,7 @@
             "defaultContracts",
             "conventions",
             "example",
+            "exampleWithheld",
             "allowed",
             "hazards",
             "clauses",

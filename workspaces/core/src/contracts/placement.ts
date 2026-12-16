@@ -13,7 +13,7 @@ import { decode, compare } from "./validate.ts";
 import type { Contract } from "./policy.ts";
 import type { View } from "./project.ts";
 import { footprint } from "./footprint.ts";
-import { example, hazardStatus } from "./examples.ts";
+import { example, hazardStatus, type ExampleEvidence } from "./examples.ts";
 import { rankContracts } from "./ranking.ts";
 import { evaluateName } from "./naming.ts";
 import { conventions } from "./conventions.ts";
@@ -48,7 +48,7 @@ function proposed(snapshot: Snapshot, path: string): Snapshot {
 }
 
 export const placement = Effect.fn("tenet.contracts.placement")(
-  function* (view: View, raw: string, verifiedExamples: readonly string[]) {
+  function* (view: View, raw: string, evidence: readonly ExampleEvidence[]) {
     const path = yield* decode(Path, raw);
     const hypothetical = !view.snapshot.projectedFile(path);
     const snapshot = hypothetical ? proposed(view.snapshot, path) : view.snapshot;
@@ -57,7 +57,7 @@ export const placement = Effect.fn("tenet.contracts.placement")(
       { policy: view.policy, graph, snapshot },
       path,
       hypothetical,
-      hypothetical ? verifiedExamples.filter((p) => p !== path) : verifiedExamples,
+      hypothetical ? evidence.filter((p) => p.path !== path) : evidence,
     );
   },
   Effect.scoped,
@@ -67,7 +67,7 @@ const describe = Effect.fnUntraced(function* (
   view: View,
   path: string,
   hypothetical: boolean,
-  verifiedExamples: readonly string[],
+  evidence: readonly ExampleEvidence[],
 ) {
   const { policy, graph } = view;
   const pkg = yield* graph.owner(path);
@@ -81,10 +81,14 @@ const describe = Effect.fnUntraced(function* (
     path,
   });
   const contracts = matches.map((match) => match.contract);
-  const candidate = yield* example({ view, matches, path, owner, verifiedExamples });
+  const candidate = yield* example({ view, matches, path, owner, evidence });
   const reverse = yield* graph.reverse(path);
   const facts = yield* graph.facts(path);
-  const gaps = warnings(path, candidate, module, [...pkg.gaps, ...reverse.gaps, ...facts.gaps]);
+  const gaps = warnings(path, candidate.example, module, [
+    ...pkg.gaps,
+    ...reverse.gaps,
+    ...facts.gaps,
+  ]);
   return {
     path,
     hypothetical,
@@ -97,7 +101,7 @@ const describe = Effect.fnUntraced(function* (
     localContracts,
     defaultContracts,
     conventions: yield* conventions({ view, path, owner }),
-    example: candidate,
+    ...candidate,
     allowed: location.allowed_dependencies,
     hazards: hazardStatus(policy, path).hazards,
     clauses: sorted(contracts.flatMap((c) => c.clauses.map((a) => a.id))),

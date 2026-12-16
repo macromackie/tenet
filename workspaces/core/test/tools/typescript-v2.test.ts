@@ -160,6 +160,7 @@ scenario(
     const assertions = "assertion-containment";
     write(root, "src/device.ts", "\n\n" + old.replace("return", "a as User; return"));
     const added = yield* probe(assertions);
+    expect(added.result).toBe("fail");
     expect(added.diagnostics).toHaveLength(1);
     expect(added.inheritedDiagnostics).toHaveLength(1);
     expect(
@@ -168,7 +169,9 @@ scenario(
         inheritedDiagnostics: added.diagnostics.map((d) => ({ ...d, subject: "elsewhere" })),
       }),
     ).toBeFalse();
-    expect((yield* probe("named-arguments")).result).toBe("pass");
+    const inherited = yield* probe("named-arguments");
+    expect(inherited).toMatchObject({ result: "pass", diagnostics: [], gaps: [] });
+    expect(inherited.inheritedDiagnostics).toHaveLength(1);
     write(root, "src/device.ts", old.replace("a,b", "a,b,c").replace("a as User", "b as User"));
     expect((yield* probe("named-arguments")).result).toBe("fail");
     expect((yield* probe(assertions)).result).toBe("fail");
@@ -184,6 +187,22 @@ scenario(
   },
 );
 
+scenario("partial HEAD coverage keeps both inspection gaps visible", function* () {
+  const root = yield* fixture({
+    "tenet.toml": packs,
+    "src/main.ts": "export function main(){}",
+    "src/device.ts": "export function old(",
+  });
+  commit(root);
+  write(root, "src/main.ts", "export function start(){}");
+  write(root, "src/device.ts", "export function current(");
+  const probes = yield* open(yield* changed(root), sandbox);
+  const { receipt } = yield* probes.await(target(probes, prefix + "named-arguments"));
+  expect(receipt).toMatchObject({ result: "gap", covered: ["src/main.ts"], diagnostics: [] });
+  expect(receipt.gaps.some((g) => g.startsWith("Base: "))).toBeTrue();
+  expect(receipt.gaps.some((g) => !g.startsWith("Base: "))).toBeTrue();
+});
+
 scenario("first adoption seals inherited debt and only blocks the new violation", function* () {
   const old = Array.from(Array(200).keys(), (i) => "function old" + i + "(a,b){}").join("\n");
   const root = yield* fixture({
@@ -198,6 +217,10 @@ scenario("first adoption seals inherited debt and only blocks the new violation"
   const run = (scope: "changed" | "all" = "changed", fresh = false) =>
     check(root, { calls: 0, sandbox, scope, fresh });
   const first = yield* run();
+  const rule = prefix + "named-arguments";
+  expect(first.rows.find((r) => r.id === rule)?.state).toBe("fail");
+  const baseline = first.claims.find((c) => c.row === rule && c.cell === "head/base");
+  expect(baseline).toMatchObject({ state: "pass", complete: true });
   expect(first.exit, JSON.stringify(first.gaps)).toBe(1);
   expect(first.findings.map((f) => f.observed.split(" ")[0])).toEqual(["approveDevice"]);
   expect(first.advisories.join()).toContain("200 inherited");
@@ -216,6 +239,8 @@ scenario("first adoption seals inherited debt and only blocks the new violation"
   const fixed = yield* run();
   expect(fixed.exit, JSON.stringify(fixed.gaps)).toBe(0);
   expect(fixed.findings).toEqual([]);
+  expect(fixed.rows.find((r) => r.id === rule)).toMatchObject({ state: "pass", complete: true });
+  expect(fixed.advisories.join()).toContain("200 inherited");
   const all = yield* run("all");
   expect(all.findings).toHaveLength(200);
   expect(all.exit).toBe(1);
@@ -239,6 +264,9 @@ scenario("one flag produces one actionable finding supported by both rule receip
   const missing = yield* check(root, { calls: 0, sandbox, scope: "changed", base: "unavailable" });
   expect(missing.exit, JSON.stringify(missing.findings)).toBe(2);
   expect(missing.gaps.map((g) => g.reason).join()).toContain("merge base");
+  const clean = missing.rows.find((r) => r.id === prefix + "typed-failures");
+  expect(clean?.state).toBe("inconclusive");
+  expect(clean?.gaps.map((g) => g.reason).join()).toContain("merge base");
 });
 
 scenario("canonical examples must clear inherited signatures before certification", function* () {

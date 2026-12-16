@@ -115,6 +115,13 @@ export const regressions = Effect.fnUntraced(function* (
   if (!prior.cell.endsWith("/head"))
     return { ...evidence, diagnostics: [], inheritedDiagnostics: evidence.diagnostics };
   if (prior.scope === "all") return evidence;
+  if (
+    !prior.gaps.length &&
+    !evidence.diagnostics.length &&
+    !evidence.gaps.length &&
+    evidence.covered.length === input.subjects.length
+  )
+    return evidence;
   const base = yield* evaluate({ ...input, view: prior.base, subjects: prior.members });
   return compare(head, base, prior.gaps);
 });

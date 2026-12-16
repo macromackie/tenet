@@ -19,7 +19,9 @@ function expose(
         (s) => s.exported && s.name === localName && s.shape !== "method" && s.erased,
       ));
   log.expose(log.source.at(start), localName, exportedName, binding, erased);
-  if (!erased && binding) exposeMembers(log, start, exportedName, binding, new Set());
+  if (erased || !binding) return;
+  log.data.checkExport(start, exportedName, binding);
+  exposeMembers(log, start, exportedName, binding, new Set());
 }
 
 function exposeMembers(
@@ -29,9 +31,8 @@ function exposeMembers(
   binding: Binding,
   seen: Set<Binding>,
 ) {
-  if (binding.open || binding.dynamic || seen.has(binding))
-    log.source.gap(start, "unresolved aggregate export " + prefix);
   if (seen.has(binding)) return;
+  if (!seen.values().some((parent) => parent.open)) log.data.exported(prefix, binding);
   if (!binding.members) return;
   seen.add(binding);
   for (const [key, child] of binding.members) {

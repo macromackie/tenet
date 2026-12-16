@@ -36,7 +36,13 @@ export const binaries = Effect.fnUntraced(function* (
   tool: Tool,
   read: (path: string) => Effect.Effect<Binary, SandboxError>,
 ) {
-  if (!launcher || !existsSync(launcher)) return yield* unavailable("missing " + launcher);
+  if (!launcher || !existsSync(launcher)) {
+    const hint =
+      process.platform === "linux"
+        ? ". Install bubblewrap and allow unprivileged user namespaces on Linux CI runners."
+        : "";
+    return yield* unavailable("missing " + launcher + hint);
+  }
   const paths = new Set([launcher, tool.entry, ...Object.values(tool.binaries)]);
   const files = yield* Effect.forEach(paths, read, { concurrency: 4 });
   const stamps = new Map(files.map((file) => [file.path, file.stamp]));

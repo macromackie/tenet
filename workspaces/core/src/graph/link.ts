@@ -14,7 +14,7 @@ import type { ReadError } from "./errors.ts";
 
 type Local = typeof Syntax.Type;
 type CheckData = (path: string, name: string) => Effect.Effect<boolean, ReadError>;
-type Load = (path: string) => Effect.Effect<Resolution<readonly ExportOrigin[]>, ReadError>;
+type Load = (path: string) => Effect.Effect<Resolution<Local | null>, ReadError>;
 
 function candidates(rows: readonly ExportOrigin[], name: string) {
   const exact = rows.filter((e) => e.exportedName === name);
@@ -34,10 +34,11 @@ function forwarded(row: ExportOrigin, name: string) {
   return (row.sourceName ?? row.localName) + suffix;
 }
 
-type Origin = { target: string; external: boolean };
+type Origin = { target: string; external: boolean; data?: boolean };
 
 class Origins {
   private readonly modules = new Map<string, readonly ExportOrigin[]>();
+  private readonly data = new Set<string>();
   constructor(
     private load: Load,
     private checkData: CheckData,
@@ -51,7 +52,8 @@ class Origins {
       const { value, gaps, issues } = yield* this.load(file);
       if (issues) this.issues.push(...issues);
       for (const gap of gaps) this.gaps.add(gap);
-      const rows = value.filter((e) => !e.typeOnly);
+      for (const name of value?.dataExports ?? []) this.data.add(file + "#" + name);
+      const rows = value?.exports.filter((e) => !e.typeOnly) ?? [];
       this.modules.set(file, rows);
       return rows;
     });
@@ -83,7 +85,7 @@ class Origins {
         else if (row.sourceModule && symbol) {
           const target = canonical({ specifier: row.sourceModule, name: symbol });
           targets.push({ target, external: true });
-        } else targets.push({ target: id, external: false });
+        } else targets.push({ target: id, external: false, data: this.data.has(id) });
       }
       seen.delete(id);
       return targets;
@@ -114,6 +116,13 @@ class Origins {
     });
   }
 }
+
+const checkImports = Effect.fnUntraced(function* (checks: Local["dataChecks"], origins: Origins) {
+  for (const check of checks) {
+    const targets = yield* origins.resolve(check.path, check.name);
+    if (targets.length !== 1 || !targets[0]?.data) origins.gaps.add(check.gap);
+  }
+});
 
 const expand = Effect.fnUntraced(function* (local: Local, origins: Origins) {
   const exports = [...local.exports];
@@ -151,6 +160,7 @@ export const link = Effect.fnUntraced(function* (
   const { path, language } = local.file;
   const gaps = new Set([...coverage.gaps, ...local.operationGaps]);
   const origins = new Origins(load, checkData, gaps, [...(coverage.issues ?? [])]);
+  yield* checkImports(local.dataChecks, origins);
   const calls: FileOperations["calls"][number][] = [];
   const operations: OperationRef[] = [];
   const counts = new Map<string, number>();

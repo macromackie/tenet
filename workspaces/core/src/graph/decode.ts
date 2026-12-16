@@ -229,6 +229,8 @@ export const Local = Schema.Struct({
   sites: Schema.Array(Site),
   exports: Schema.Array(ExportOrigin),
   operationGaps: Schema.Array(Text),
+  dataExports: Schema.Array(Text),
+  dataChecks: Schema.Array(Schema.Struct({ path: Path, name: Text, gap: Text })),
 }).check(
   Schema.makeFilter(({ file, sites, exports }) =>
     [...sites, ...exports].every((item) => item.path === file.path),

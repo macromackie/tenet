@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { Effect, Schema } from "effect";
 import Ajv from "ajv/dist/2020.js";
 import { join } from "node:path";
-import { fixture, check } from "./driver.ts";
+import { fixture, check, policy, policyPath } from "./driver.ts";
 import * as C from "../../src/check/index.ts";
 import { openPreview, placement } from "../../src/contracts/index.ts";
 import { planSync, standards } from "../../src/tools/index.ts";
@@ -59,14 +59,22 @@ test("all five wire documents match Effect and reject extra fields", async () =>
     exit: 3,
   });
   await ask(snapshot);
+  await placementReports(repo.root, snapshot);
+});
+
+async function placementReports(root: string, snapshot: ReturnType<typeof fingerprint>) {
   await Bun.write(
-    join(repo.root, "tenet.toml"),
+    join(root, "tenet.toml"),
     'version=1\n[pack]\nuse=["universal@2"]\n[policy]\nprofile="strict"',
+  );
+  await Bun.write(
+    join(root, policyPath),
+    policy.replace('governs: ["src/mail.ts"]', 'governs: ["src/**"]\nexample: src/mail.ts'),
   );
   const { guide, plan } = await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const view = yield* openPreview(repo.root, standards);
+        const view = yield* openPreview(root, standards);
         return {
           guide: yield* placement(view, "src/NewThing.ts", []),
           plan: yield* planSync(view),
@@ -74,6 +82,7 @@ test("all five wire documents match Effect and reject extra fields", async () =>
       }),
     ),
   );
+  expect(guide.exampleWithheld).toMatchObject([{ contract: "mail", path: "src/mail.ts" }]);
   await roundtrip("status", C.StatusReport, {
     schema: "tenet.status/3",
     snapshot,
@@ -92,7 +101,7 @@ test("all five wire documents match Effect and reject extra fields", async () =>
     outcome: "preview",
     exit: 0,
   });
-});
+}
 test("cancellation, operational failure, violation and gap precedence", () => {
   expect([
     C.exitCode("cancelled", true, false),

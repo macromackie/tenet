@@ -54,7 +54,10 @@ export const hazardInvocation = Effect.fnUntraced(function* (
   const code = claim.cell.endsWith("/head") ? project.head : project.base;
   const prior = [...focused(project.base)].find((t) => t.subject.id === subject.id);
   if (!prior || JSON.stringify(prior.command) !== JSON.stringify(command))
-    return yield* invalid("Unapproved hazard command " + subject.id);
+    return yield* invalid(
+      `Unapproved hazard command ${subject.id}. A branch cannot approve its own executable tests. ` +
+        "Have the exact [hazard.tests] command reviewed and merged into the comparison base first.",
+    );
   const inputs = yield* dependencies(policy, command);
   if ((yield* dependencies(project.base, command)).implementation !== inputs.implementation)
     return yield* invalid("Unapproved hazard helper");

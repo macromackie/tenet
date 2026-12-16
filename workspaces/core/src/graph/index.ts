@@ -101,16 +101,16 @@ function operationQueries(view: Snapshot, parse: ParseFile, linked: Graph["linke
     else if (file.language === "python") pythonOperations(log);
     else rustOperations(log);
     const { sites, exports } = log;
-    return { value: { file, sites, exports, operationGaps: source.gaps }, ...coverage };
-  });
-  const origins = lookup("origins", Schema.Array(D.ExportOrigin), function* (path) {
-    const { value, ...coverage } = yield* syntax(path);
-    return { value: value?.exports ?? [], ...coverage };
+    const { dataExports, dataChecks } = log.data;
+    return {
+      value: { file, sites, exports, dataExports, dataChecks, operationGaps: source.gaps },
+      ...coverage,
+    };
   });
   return lookup("operations", Schema.NullOr(D.FileOperations), function* (path) {
     const { value, ...coverage } = yield* syntax(path);
     if (!value) return { value: null, ...coverage };
-    return yield* link(value, coverage, origins, (file, name) => dataMethod(view, file, name));
+    return yield* link(value, coverage, syntax, (file, name) => dataMethod(view, file, name));
   });
 }
 

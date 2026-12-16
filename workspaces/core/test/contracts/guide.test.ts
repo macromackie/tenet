@@ -37,7 +37,9 @@ scenario(
     const bare = yield* C.placement(view, path, []);
     expect(bare.example).toBeNull();
     expect(bare.gaps.some((g) => g.includes("verified"))).toBe(true);
-    const result = yield* C.placement(view, path, ["src/example.ts"]);
+    const result = yield* C.placement(view, path, [
+      { contract: "api", path: "src/example.ts", reasons: [] },
+    ]);
     expect(result).toMatchObject({
       hypothetical: true,
       owner: "app",
@@ -96,8 +98,11 @@ scenario("a mismatched export cannot become an endorsed example", function* () {
   write(".contracts/api/CONTRACT.md", policy);
   write("src/example.ts", "export function unrelated(){}");
   const view = yield* C.openPreview(root, []);
-  const result = yield* C.placement(view, "src/new.ts", ["src/example.ts"]);
+  const result = yield* C.placement(view, "src/new.ts", [
+    { contract: "api", path: "src/example.ts", reasons: [] },
+  ]);
   expect(result.example).toBeNull();
+  expect(result.exampleWithheld[0]?.reasons.join()).toContain("public export");
   expect(result.gaps.some((g) => g.includes("verified"))).toBe(true);
 });
 
@@ -213,8 +218,28 @@ scenario("verified examples prefer folder then declared capability over distance
     );
   }
   const view = yield* C.openPreview(root, []);
-  const guide = yield* C.placement(view, "src/mail/new.ts", paths);
+  const proofs = paths.map((path, i) => ({ path, contract: "c" + (i === 2 ? 4 : i), reasons: [] }));
+  const guide = yield* C.placement(view, "src/mail/new.ts", proofs);
   expect(guide.example).toBe("src/mail/a.ts");
-  const other = yield* C.placement(view, "src/mail/new.ts", paths.slice(0, 2));
+  const other = yield* C.placement(view, "src/mail/new.ts", proofs.slice(0, 2));
   expect(other.example).toBe("src/mail/sub/deep/example.ts");
+});
+
+scenario("a shared path cannot transfer an endorsement between contract scopes", function* () {
+  write(".contracts/api/CONTRACT.md", policy);
+  write("src/example.ts", "export function example(){}");
+  const view = yield* C.openPreview(root, []);
+  const path = "src/example.ts";
+  const blocked = {
+    contract: "api",
+    path,
+    reasons: ["Missing tsc coverage", "Missing Oxlint coverage"],
+  };
+  const guide = yield* C.placement(view, "src/new.ts", [
+    { contract: "other", path, reasons: [] },
+    blocked,
+  ]);
+  expect(guide.example).toBeNull();
+  expect(guide.exampleWithheld).toEqual([blocked]);
+  expect((yield* C.placement(view, "other.ts", [])).exampleWithheld).toEqual([]);
 });

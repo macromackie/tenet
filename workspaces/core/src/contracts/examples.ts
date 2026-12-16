@@ -1,8 +1,14 @@
 import { Effect } from "effect";
+import { invalid } from "./errors.ts";
 import { compare } from "./validate.ts";
 import { specificity, type rankContracts } from "./ranking.ts";
 import { moduleAt, sorted } from "./guide.ts";
 import { hazardousOperation } from "./hazards.ts";
+import { fingerprint, type Digest } from "../snapshot/index.ts";
+import { plan as inventory } from "./plan.ts";
+import { intern } from "./members.ts";
+import { internPaths, type ChecklistPlan } from "./checklist.ts";
+import type { Cell, PlanClaim, Subject } from "./bindings.ts";
 import type { View } from "./project.ts";
 import { governed } from "./scope.ts";
 import { posix } from "node:path";
@@ -70,12 +76,87 @@ export function hazardStatus(policy: Policy, path: string) {
   if (undeclared) hazards.push(`Undeclared hazard in ${boundary}/`);
   return { hazards, undeclared };
 }
+export const exampleRule = "universal@1#canonical-examples";
+
+// Use the planner's claim/2 identity. Edits change the requirement and receipt,
+// while the same contract and path keep their claim across runs.
+export function exampleClaimId(cell: Cell, contract: string, path: string) {
+  const targetKey = JSON.stringify([contract, path]);
+  return fingerprint(["claim/2", exampleRule, exampleRule, cell, "contract", targetKey]);
+}
+
+function nomination(claim: PlanClaim, subject: Subject, doc: Contract) {
+  return {
+    ...claim,
+    id: exampleClaimId(claim.cell, doc.id, subject.target),
+    requirement: fingerprint([claim.requirement, doc.sourceHash, subject]),
+    policyPaths: sorted([...claim.policyPaths, doc.path]),
+  };
+}
+
+export const plan = Effect.fn("tenet.contracts.nominations")(function* (
+  ...[project, scope, previous]: Parameters<typeof inventory>
+) {
+  const body = yield* inventory(project, scope, previous);
+  const canonical = body.claims.filter((c) => c.clause === exampleRule);
+  if (!canonical.length) return body;
+  const sets = new Map(body.sets.map((s) => [s.id, s]));
+  const paths = new Map(body.paths.map((s) => [s.id, s]));
+  const subjects = intern(sets);
+  const governed = internPaths(paths);
+  const replacements = new Map<Digest, PlanClaim[]>();
+  for (const claim of canonical) {
+    const members = sets.get(claim.subjects)?.members;
+    if (!members?.length) continue;
+    const view = claim.cell.startsWith("head/") ? project.head : project.base;
+    const claims: PlanClaim[] = [];
+    for (const member of members) {
+      const doc = view.policy.contracts.find((c) => c.id === member.id);
+      if (!doc) return yield* invalid("Unknown nomination " + member.id);
+      claims.push({
+        ...nomination(claim, member, doc),
+        subjects: yield* subjects([member]),
+        governed: governed([member.target]),
+      });
+    }
+    replacements.set(claim.id, claims);
+  }
+  if (!replacements.size) return body;
+  const claims = body.claims.flatMap((c) => replacements.get(c.id) ?? c).sort(byId);
+  const rows = body.rows.map((r) => ({
+    ...r,
+    claims: r.claims.flatMap((key) => replacements.get(key)?.map((c) => c.id) ?? key).sort(),
+  }));
+  const used = new Set(claims.map((c) => c.subjects));
+  const referenced = new Set(claims.flatMap((c) => [c.governed, c.impact]));
+  const payload: Omit<ChecklistPlan, "id"> = {
+    schema: body.schema,
+    scope: body.scope,
+    gaps: body.gaps,
+    changes: body.changes,
+    rows,
+    claims,
+    paths: [...paths.values()].filter((set) => referenced.has(set.id)),
+    sets: [...sets.values()].filter((s) => used.has(s.id)).sort(byId),
+  };
+  return { ...payload, id: fingerprint(["tenet.plan/3", payload]) };
+});
+function byId(a: { id: string }, b: { id: string }) {
+  return compare(a.id, b.id);
+}
+
+export type ExampleEvidence = {
+  contract: string;
+  path: string;
+  reasons: readonly string[];
+};
+
 type Search = {
   view: View;
   path: string;
   owner: PackageNode | null;
   matches: ReturnType<typeof rankContracts>["matches"];
-  verifiedExamples: readonly string[];
+  evidence: readonly ExampleEvidence[];
 };
 
 function capability(policy: Policy, path: string) {
@@ -86,16 +167,14 @@ function capability(policy: Policy, path: string) {
   return declared[0] ?? moduleAt(policy.topology, path)?.name;
 }
 
-function candidates({ view, path, matches, verifiedExamples }: Search) {
+function candidates({ view, path, matches }: Search) {
   const dir = posix.dirname(path);
   const scope = capability(view.policy, path);
-  const verified = new Set(verifiedExamples);
   const choices = [];
   for (const rank of matches) {
     const { contract } = rank;
     if (!contract.example) continue;
     const target = posix.join(contract.root, contract.example);
-    if (!verified.has(target) || hazardStatus(view.policy, target).hazards.length) continue;
     const relative = posix.relative(dir, posix.dirname(target));
     const same = !!scope && scope === capability(view.policy, target);
     choices.push({ target, rank, same, distance: relative ? relative.split("/").length : 0 });
@@ -111,22 +190,44 @@ function candidates({ view, path, matches, verifiedExamples }: Search) {
 }
 
 export const example = Effect.fnUntraced(function* (search: Search) {
-  const { view, owner } = search;
+  const { view, owner, evidence } = search;
+  let example: string | null = null;
+  const exampleWithheld = [];
   for (const { target, rank } of candidates(search)) {
-    const candidate = yield* view.graph.owner(target);
-    if (candidate.gaps.length || candidate.value?.manifest !== owner?.manifest) continue;
-    if (yield* suitable(view, rank.contract, target)) return target;
+    const contract = rank.contract.id;
+    const proof = evidence.find((e) => e.contract === contract && e.path === target);
+    const reasons = proof?.reasons ?? ["No current check covers this nomination"];
+    const blockers = reasons.length
+      ? reasons
+      : yield* suitability(view, rank.contract, target, owner);
+    if (blockers.length) exampleWithheld.push({ contract, path: target, reasons: blockers });
+    else example ??= target;
   }
-  return null;
+  return { example, exampleWithheld };
 });
-const suitable = Effect.fnUntraced(function* (view: View, contract: Contract, path: string) {
+const suitability = Effect.fnUntraced(function* (
+  view: View,
+  contract: Contract,
+  path: string,
+  owner: PackageNode | null,
+) {
+  const candidate = yield* view.graph.owner(path);
+  if (candidate.gaps.length) return candidate.gaps;
+  if (candidate.value?.manifest !== owner?.manifest)
+    return ["Example belongs to a different package"];
+  if (hazardStatus(view.policy, path).hazards.length) return ["Hazardous example"];
+  return yield* inspectExport(view, contract, path);
+});
+
+const inspectExport = Effect.fnUntraced(function* (view: View, contract: Contract, path: string) {
   const facts = yield* view.graph.facts(path);
   const operations = yield* view.graph.operations(path);
-  if (facts.gaps.length || operations.gaps.length || !operations.value) return false;
+  if (facts.gaps.length || operations.gaps.length) return [...facts.gaps, ...operations.gaps];
   const file = operations.value;
+  if (!file || !evaluateExampleShape(contract, facts.value, file))
+    return ["Example lacks the required public export"];
   const hazards = view.policy.config?.hazard ?? [];
-  return (
-    evaluateExampleShape(contract, facts.value, file) &&
-    !file.operations.some((operation) => hazardousOperation({ hazards, operation, file }))
-  );
+  return file.operations.some((operation) => hazardousOperation({ hazards, operation, file }))
+    ? ["Example contains a hazardous operation"]
+    : [];
 });

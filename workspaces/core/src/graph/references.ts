@@ -28,10 +28,15 @@ export function member(binding: Binding, property: string): Binding {
   if (binding.driver && /^(?:raw|exec|unsafe|begin|savepoint)$/u.test(property))
     return member(binding.driver, property);
   const known = binding.members?.get(property);
-  if (known) return known;
+  if (known && !binding.open) return known;
   const name = binding.name === "*" ? property : binding.name + "." + property;
-  const result = { ...binding, name, factory: false, callable: false };
+  const result = { ...binding, name, factory: false };
+  delete result.callable;
   delete result.members;
+  delete result.scalarElements;
+  delete result.scalar;
+  if (binding.index)
+    result.index = { start: binding.index.start, receiver: binding, projected: true };
   delete result.driver;
   delete result.unknownCallable;
   return result;
@@ -46,10 +51,27 @@ export function propertyName(expr: MemberExpression) {
   return null;
 }
 
-export function dynamicLookup(expr: MemberExpression, base: Reference | null, scope: Scope) {
-  if (externalReceiver(base)) return true;
-  const object = unwrap(expr.object);
-  return object.type === "Identifier" && scope.unknownReceiver(object.name);
+function constantKey(key: ObjectProperty["key"], scope: Scope) {
+  if (key.type === "Identifier") return scope.lookup(key.name)?.scalar?.key;
+  if (key.type === "MemberExpression") return reference(key, scope)?.binding?.scalar?.key;
+  return;
+}
+
+function indexKey(expr: MemberExpression, scope: Scope, base: Reference | null) {
+  const key = propertyName(expr);
+  if (key !== null) return key;
+  const value = constantKey(expr.property, scope);
+  if (value === undefined) return null;
+  if (typeof value === "number" || base?.binding?.members?.has(value)) return String(value);
+  return null;
+}
+
+function unboundIndex(expr: MemberExpression, base: Reference | null, property: string) {
+  if (base?.binding?.members?.has(property)) return false;
+  if (propertyName(expr) === null) return true;
+  return (
+    expr.computed && expr.property.type === "Literal" && typeof expr.property.value === "number"
+  );
 }
 
 function externalReceiver(base: Reference | null) {
@@ -60,17 +82,17 @@ function externalReceiver(base: Reference | null) {
   return receiver !== "process.env" && rootGlobals.test(receiver);
 }
 
-function indexed(expr: MemberExpression, base: Reference | null): Reference {
-  const name = (base?.callee ?? "<value>") + "." + (propertyName(expr) ?? "[key]");
+function indexed(
+  expr: MemberExpression,
+  base: Reference | null,
+  property: string | null,
+): Reference {
+  const name = (base?.callee ?? "<value>") + "." + (property ?? "[key]");
   const external = externalReceiver(base);
-  return { callee: name, binding: { specifier: null, name, local: !external, dynamic: true } };
-}
-
-function unboundIndex(expr: MemberExpression, base: Reference | null, property: string) {
-  if (base?.binding?.members?.has(property)) return false;
-  return (
-    expr.computed && expr.property.type === "Literal" && typeof expr.property.value === "number"
-  );
+  const binding: Binding = { specifier: null, name, local: !external, dynamic: true };
+  if (base?.callee === "process.env" && base.binding === undefined) binding.scalar = {};
+  if (property === null) binding.index = { start: expr.start, receiver: base?.binding };
+  return { callee: name, binding };
 }
 
 function privateReference(
@@ -80,7 +102,7 @@ function privateReference(
   property: string,
 ) {
   const entry = scope.privateMember(property);
-  if (!entry) return indexed(expr, base);
+  if (!entry) return indexed(expr, base, property);
   const callee = (base?.callee ?? "<value>") + "." + property;
   const binding = entry.written ? { ...local(property), unknownCallable: true } : entry.binding;
   return { callee, binding };
@@ -88,11 +110,11 @@ function privateReference(
 
 function lookup(expr: MemberExpression, scope: Scope) {
   const base = reference(expr.object, scope);
-  const property = propertyName(expr);
-  if (property === null) return indexed(expr, base);
+  const property = indexKey(expr, scope, base);
+  if (property === null) return indexed(expr, base, null);
   if (expr.property.type === "PrivateIdentifier")
     return privateReference(scope, expr, base, property);
-  if (unboundIndex(expr, base, property)) return indexed(expr, base);
+  if (unboundIndex(expr, base, property)) return indexed(expr, base, property);
   if (!base || !property) return null;
   const binding = base.binding && member(base.binding, property);
   return { callee: base.callee + "." + property, binding };
@@ -106,7 +128,20 @@ export function reference(node: Expression, scope: Scope): Reference | null {
   if (expr.type === "MemberExpression") return lookup(expr, scope);
   if (expr.type === "ObjectExpression" || expr.type === "ArrayExpression")
     return { callee: "<literal>", binding: aggregate(expr, scope) };
+  if (expr.type === "LogicalExpression") return choice(scope, expr.left, expr.right);
+  if (expr.type === "ConditionalExpression") return choice(scope, expr.consequent, expr.alternate);
   return produced(expr, scope);
+}
+
+function choice(scope: Scope, left: Expression, right: Expression): Reference | null {
+  const index = reference(left, scope)?.binding?.index ?? reference(right, scope)?.binding?.index;
+  if (!index) return null;
+  const binding = {
+    ...local("<choice>"),
+    dynamic: true,
+    index: { start: index.start, receiver: null },
+  };
+  return { callee: binding.name, binding };
 }
 
 function produced(expr: Expression, scope: Scope): Reference | null {
@@ -145,7 +180,37 @@ export function valueBinding(value: Expression, scope: Scope, name: string): Bin
   const expr = unwrap(value);
   if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
     return functionBinding(name, expr);
+  const scalar = scalarValue(expr, scope);
+  if (scalar) return { ...local(name), scalar };
   return alias(reference(expr, scope));
+}
+
+function signedNumber(expr: Expression): Binding["scalar"] {
+  if (expr.type !== "UnaryExpression" || !/^[+-]$/u.test(expr.operator)) return;
+  const value = unwrap(expr.argument);
+  if (value.type === "Literal" && typeof value.value === "number")
+    return { key: expr.operator === "-" ? -value.value : value.value };
+  return;
+}
+
+function scalarValue(expr: Expression, scope: Scope): Binding["scalar"] {
+  if (expr.type === "Literal") {
+    const value = expr.value;
+    if (typeof value === "string" || typeof value === "number") return { key: value };
+    return "regex" in expr ? undefined : {};
+  }
+  if (
+    expr.type === "Identifier" &&
+    expr.name === "undefined" &&
+    scope.lookup(expr.name) === undefined
+  )
+    return {};
+  if (
+    expr.type === "TemplateLiteral" &&
+    expr.expressions.every((part) => valueBinding(part, scope, "")?.scalar)
+  )
+    return {};
+  return signedNumber(expr);
 }
 
 function arrayBinding(expr: ArrayExpression, scope: Scope): Binding {
@@ -153,7 +218,7 @@ function arrayBinding(expr: ArrayExpression, scope: Scope): Binding {
   const binding = { ...local("<array>"), members, open: false };
   for (const item of expr.elements) {
     const key = String(members.size);
-    if (!item) members.set(key, local(key));
+    if (!item) members.set(key, { ...local(key), scalar: {} });
     else if (item.type === "SpreadElement") {
       const source = reference(item.argument, scope)?.binding;
       if (!source?.members || source.open) binding.open = true;
@@ -169,12 +234,7 @@ function spread(members: Map<string, Binding>, source?: Binding | null) {
 }
 
 function entry(value: Expression, scope: Scope, name: string): Binding {
-  const binding = valueBinding(value, scope, name);
-  if (binding) return binding;
-  const expr = unwrap(value);
-  if (expr.type === "Identifier" && scope.lookup(expr.name) === undefined)
-    return { ...local(expr.name), dynamic: true };
-  return local(name);
+  return valueBinding(value, scope, name) ?? { ...local(name), dynamic: true };
 }
 
 function aggregate(expr: ObjectExpression | ArrayExpression, scope: Scope): Binding {
@@ -187,7 +247,11 @@ function aggregate(expr: ObjectExpression | ArrayExpression, scope: Scope): Bind
       if (!spread(members, source)) binding.open = true;
       continue;
     }
-    const name = objectKey(prop);
+    let name = objectKey(prop);
+    if (name === null && prop.computed) {
+      const key = constantKey(prop.key, scope);
+      if (key !== undefined) name = String(key);
+    }
     if (!name) binding.open = true;
     else members.set(name, entry(prop.value, scope, name));
   }

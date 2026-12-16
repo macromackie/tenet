@@ -21,8 +21,11 @@ export type Binding = {
   driver?: Binding;
   workspace?: boolean;
   local?: boolean;
-  callable?: boolean;
+  callable?: FunctionNode | ArrowFunctionExpression;
   dynamic?: boolean;
+  scalar?: { key?: string | number };
+  scalarElements?: boolean;
+  index?: { start: number; receiver: Binding | null | undefined; projected?: boolean };
   members?: Map<string, Binding>;
   open?: boolean;
   unknownCallable?: boolean;
@@ -34,7 +37,7 @@ export function local(name: string): Binding {
 
 export function functionBinding(name: string, fn: FunctionNode | ArrowFunctionExpression): Binding {
   const body = fn.body;
-  const binding: Binding = { ...local(name), callable: true };
+  const binding: Binding = { ...local(name), callable: fn };
   if (!body || fn.generator) return binding;
   let result: Expression | null = body.type === "BlockStatement" ? null : body;
   if (body.type === "BlockStatement") {
@@ -83,14 +86,17 @@ function databaseType(current: Scope, type?: TSType) {
   return namespace && { ...namespace, name: name.right.name };
 }
 
-function parameter(current: Scope, param: ParamPattern) {
-  current.shadow(param);
-  if (param.type !== "Identifier") return;
-  const type = param.typeAnnotation?.typeAnnotation;
-  if (!type || type.type === "TSAnyKeyword" || type.type === "TSUnknownKeyword")
-    current.unknownParameters.add(param.name);
-  const binding = databaseType(current, type);
-  if (binding && database(binding)) current.names.set(param.name, { ...binding, typeOnly: false });
+function readonlyScalars(type?: TSType) {
+  if (type?.type !== "TSTypeOperator" || type.operator !== "readonly") return false;
+  const array = type.typeAnnotation;
+  if (array.type !== "TSArrayType") return false;
+  const element = array.elementType.type;
+  return (
+    element === "TSStringKeyword" ||
+    element === "TSNumberKeyword" ||
+    element === "TSBooleanKeyword" ||
+    element === "TSBigIntKeyword"
+  );
 }
 
 type PrivateMember = { keys: number[]; starts: number[]; binding: Binding; written: boolean };
@@ -131,13 +137,37 @@ export class Scope {
     return this.aliases.get(name) ?? this.parent?.typeAlias(name);
   }
   readonly names = new Map<string, Binding | null>();
-  readonly unknownParameters = new Set<string>();
-
-  unknownReceiver(name: string): boolean {
-    if (this.names.has(name)) return this.unknownParameters.has(name);
-    return this.parent?.unknownReceiver(name) ?? true;
-  }
+  private parameters?: readonly ParamPattern[];
+  readonly usedBeforeBinding = new Map<string, boolean>();
   constructor(readonly parent?: Scope) {}
+
+  bindParameters(params: readonly ParamPattern[]) {
+    this.parameters = params;
+    for (const param of params) {
+      this.shadow(param);
+      if (param.type !== "Identifier") continue;
+      const type = param.typeAnnotation?.typeAnnotation;
+      const binding = databaseType(this, type);
+      if (binding && database(binding)) this.names.set(param.name, { ...binding, typeOnly: false });
+      else if (readonlyScalars(type))
+        this.names.set(param.name, { ...local(param.name), scalarElements: true });
+    }
+  }
+
+  noteCallback(expression: Expression, callbacks: WeakSet<ParamPattern>) {
+    const target = unwrap(expression);
+    if (target.type !== "Identifier") return;
+    const parameters = this.declaringScope(target.name)?.parameters;
+    const param = parameters?.find((p) => p.type === "Identifier" && p.name === target.name);
+    if (param) callbacks.add(param);
+  }
+
+  noteUse(expr: Expression, callable: boolean) {
+    if (expr.type !== "Identifier") return;
+    const owner = this.declaringScope(expr.name);
+    if (owner?.names.get(expr.name) === null && !owner.usedBeforeBinding.get(expr.name))
+      owner.usedBeforeBinding.set(expr.name, callable);
+  }
 
   lookup(name: string): Binding | null | undefined {
     if (this.names.has(name)) return this.names.get(name);
@@ -197,7 +227,7 @@ export function lexicalScopes(onClass?: (node: Class, scope: Scope) => void) {
     enter();
     if (node.id) current.names.set(node.id.name, functionBinding(node.id.name, node));
     functions.set(node, current);
-    for (const param of node.params) parameter(current, param);
+    current.bindParameters(node.params);
   }
   function klass(node: Class) {
     if (node.type === "ClassDeclaration" && node.id) current.shadow(node.id);
