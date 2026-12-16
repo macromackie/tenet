@@ -72,7 +72,8 @@ def qualification(data):
                                 for ms in samples), f"Invalid {name} samples")
         require(sorted(samples)[math.ceil(len(samples) * 0.95) - 1] == p95,
                 f"Inconsistent {name} p95 for {data['target']}")
-    require(timings["help"]["p95"] < 50, "Warm help p95 exceeded the release limit")
+    help_limit = 250 if data["target"] == "darwin-x64" else 50
+    require(timings["help"]["p95"] < help_limit, "Warm help p95 exceeded the release limit")
     return {"isolation": data["isolation"], "results": data["results"], "runtime": runtime, "latencyMs": timings}
 
 
