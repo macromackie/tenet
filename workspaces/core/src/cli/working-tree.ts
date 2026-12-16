@@ -1,13 +1,12 @@
 import { Effect } from "effect";
-import { inspectProject } from "../contracts/index.ts";
+import { openProject } from "../contracts/index.ts";
 import { standards } from "../tools/index.ts";
 import { history } from "./repository.ts";
 export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (root: string) {
-  const project = yield* inspectProject({ root, base: null }, standards);
+  const project = yield* openProject({ root, base: null }, standards);
   const store = yield* history(root);
   const latest = store ? yield* store.latest() : null;
-  const { head, issue } = project;
-  if (issue) return { head, latest, fresh: false, examples: [], issue: issue.message };
+  const { head } = project;
   const archive = latest && store ? yield* store.read(latest) : null;
   const r = archive?.report;
   const fresh = current(project, r);
@@ -20,7 +19,7 @@ export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (root: s
         ["pass", "unchanged"].includes(row.state),
     );
   const examples = verified ? head.policy.contracts.flatMap((c) => c.example ?? []) : [];
-  return { head, latest, fresh, examples, issue: null };
+  return { head, latest, fresh, examples };
 });
 
 function current(
@@ -28,12 +27,12 @@ function current(
   r?: import("../check/index.ts").CheckReport,
 ) {
   const { seed, head } = project;
-  const fresh =
+  return (
     !!r &&
     !r.stale &&
     r.head === head.snapshot.id &&
     r.headSha === project.revision.headSha &&
     r.seed === (seed?.snapshot.id ?? null) &&
-    r.policy.head === head.policy.digest;
-  return fresh;
+    r.policy.head === head.policy.digest
+  );
 }

@@ -11,9 +11,14 @@ import {
 import { generatedSource, inspectConfig } from "./config.ts";
 import { source } from "./source.ts";
 import { indexPolicy } from "./changes.ts";
-import { authorityDigest, staleApproval, validateTransition } from "./decisions.ts";
-import { discover, inspectPolicy } from "./discover.ts";
-import { contractsError, type ContractsError } from "./errors.ts";
+import { validateApproval, validateTransition } from "./decisions.ts";
+import { discover } from "./discover.ts";
+import {
+  ContractDecisionError,
+  contractsError,
+  type ContractsError,
+  type ReadError,
+} from "./errors.ts";
 import { previewSeeds } from "./adoption.ts";
 import type { Policy, Standard } from "./policy.ts";
 
@@ -49,8 +54,7 @@ const history = Effect.fnUntraced(function* (
   if (gaps.length) return null;
   if (next) {
     yield* validateTransition(prior, next);
-    const digest = yield* authorityDigest(yield* indexPolicy(base.policy), next);
-    if (digest !== next.from) return yield* staleApproval(next);
+    yield* validateApproval(yield* indexPolicy(base.policy), next);
   }
   const seed = next?.seed ?? prior?.seed;
   if (!seed) return null;
@@ -74,50 +78,45 @@ const open = Effect.fnUntraced(function* (
   return { snapshot, graph, policy };
 });
 
-export const inspectProject = Effect.fn("tenet.contracts.inspectProject")(function* (
-  input: { root: string; base: string | null },
-  standards: readonly Standard[],
-) {
-  return yield* Effect.gen(function* () {
-    const cache = yield* makeParseCache();
-    const revision = yield* working(input.root, input.base);
-    const graph = yield* createGraph(revision.head, cache);
-    const { policy, issue } = yield* inspectPolicy(revision.head, standards, graph);
-    const head = { snapshot: revision.head, graph, policy };
-    if (issue) return { head, issue };
-    const comparisonGaps: string[] = [];
-    if (input.base !== null && !revision.baseSha)
-      comparisonGaps.push("Unavailable merge base for " + input.base);
-    const base = yield* open(revision.base, cache, standards).pipe(
-      Effect.catch((error) => {
-        comparisonGaps.push("Unreadable base policy: " + error.message);
-        const policy: Policy = {
-          contracts: [],
-          packs: [],
-          config: null,
-          topology: null,
-          digest: fingerprint(["unavailable/2", revision.base.id]),
-        };
-        return Effect.map(createGraph(revision.base, cache), (graph) => ({
-          snapshot: revision.base,
-          policy,
-          graph,
-        }));
-      }),
-    );
-    const seed = yield* history(revision, base, head, cache, comparisonGaps);
-    return { revision, head, base, seed, comparisonGaps, issue: null };
-  }).pipe(Effect.mapError(contractsError));
-});
+function projectError(error: ReadError): ContractsError {
+  if (error._tag !== "ContractDecisionError") return contractsError(error);
+  // Keep the recovery command visible within the CLI's 500-character error limit.
+  return new ContractDecisionError({
+    ...error,
+    message: error.message.slice(0, 400) + " Run tenet sync --dry-run to review the approval.",
+  });
+}
 
 export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
   input: { root: string; base: string | null },
   standards: readonly Standard[],
-): Effect.fn.Return<Project, ContractsError, Scope.Scope> {
-  const project = yield* inspectProject(input, standards);
-  if (project.issue) return yield* project.issue;
-  return project;
-});
+): Effect.fn.Return<Project, ReadError, Scope.Scope> {
+  const cache = yield* makeParseCache();
+  const revision = yield* working(input.root, input.base);
+  const head = yield* open(revision.head, cache, standards);
+  const comparisonGaps: string[] = [];
+  if (input.base !== null && !revision.baseSha)
+    comparisonGaps.push("Unavailable merge base for " + input.base);
+  const base = yield* open(revision.base, cache, standards).pipe(
+    Effect.catch((error) => {
+      comparisonGaps.push("Unreadable base policy: " + error.message);
+      const policy: Policy = {
+        contracts: [],
+        packs: [],
+        config: null,
+        topology: null,
+        digest: fingerprint(["unavailable/2", revision.base.id]),
+      };
+      return Effect.map(createGraph(revision.base, cache), (graph) => ({
+        snapshot: revision.base,
+        policy,
+        graph,
+      }));
+    }),
+  );
+  const seed = yield* history(revision, base, head, cache, comparisonGaps);
+  return { revision, head, base, seed, comparisonGaps };
+}, Effect.mapError(projectError));
 
 export const openPreview = Effect.fn("tenet.contracts.openPreview")(function* (
   root: string,

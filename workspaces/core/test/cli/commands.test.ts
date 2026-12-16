@@ -1,7 +1,10 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect } from "bun:test";
 import { Effect } from "effect";
 import { parse, quickOutput, commands, runProcess } from "../../src/cli/index.ts";
 import { reviewOptions } from "../../src/cli/review.ts";
+import { fixture } from "../review/harness.ts";
 
 test("only four commands, bare status and offline bootstrap without cwd", async () => {
   expect(commands.map((c) => c.name).sort()).toEqual(["ask", "check", "status", "sync"]);
@@ -71,6 +74,7 @@ test("retired options, duplicate flags, partial and ambiguous requests fail befo
     ["ask", "R0"],
     ["ask", "R1", "x", "y"],
     ["status", "x", "y"],
+    ["status", "--strict"],
     ["sync", "x"],
     ["review"],
   ]) {
@@ -89,6 +93,47 @@ test("retired options, duplicate flags, partial and ambiguous requests fail befo
     expect(JSON.parse(out.join(""))).toMatchObject({ schema: "tenet.error/1", exit: 3 });
   }
 });
+test("status and check reject a stale ceiling approval and point to sync --dry-run", async () => {
+  using repo = fixture();
+  writeFileSync(
+    join(repo.root, ".contracts/decisions.yaml"),
+    `decisions: []
+ceiling_ratchet:
+  id: debt
+  owner: team
+  authority: mail#send
+  from: b3:${"0".repeat(64)}
+  seed: "${"1".repeat(40)}"
+  rules: ["universal@1#file-ceiling"]
+  reason: Preserve existing debt
+`,
+  );
+  async function run(...args: string[]) {
+    const out: string[] = [];
+    const exit = await runProcess(args, "9", {
+      cwd: () => repo.root,
+      out: (s) => out.push(s),
+      err: () => {},
+    });
+    expect(out).toHaveLength(1);
+    return { exit, stdout: out.join("") };
+  }
+
+  for (const cmd of ["status", "check"]) {
+    const result = await run(cmd, "--json");
+    expect(result.exit).toBe(3);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      schema: "tenet.error/1",
+      exit: 3,
+      message: expect.stringMatching(/mail#send.*Run tenet sync --dry-run/u),
+    });
+    if (cmd === "status") expect(existsSync(join(repo.root, ".tenet"))).toBeFalse();
+  }
+  const preview = await run("sync", "--dry-run");
+  expect(preview.stdout.split("\n")[0]).toContain("Explicit owner rebind required");
+  expect(preview.stdout).toContain(".contracts/decisions.yaml");
+});
+
 test("provider defaults detect configured keys and enforce numeric caps", () => {
   expect(Effect.runSync(reviewOptions({})).authorized).toBeFalse();
   expect(Effect.runSync(reviewOptions({ OPENROUTER_API_KEY: "present" }))).toMatchObject({

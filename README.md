@@ -1,4 +1,4 @@
-# Tenet 1.4.0
+# Tenet 1.4.1
 
 Tenet reviews a change against your repository’s contracts and adopted standards. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
 
@@ -79,6 +79,8 @@ tenet sync
 Review the preview for conflicts, missing coverage and size debt before applying it. Only `sync` updates `tenet.toml`. It preserves authored contracts and native configuration. Select standards explicitly from `universal@1`, `typescript@1`, `python@1` and `rust@1`.
 
 The universal limits are 300 lines per production file and 50 per function. An approved workspace ratchet can preserve existing debt. A committed reduction lowers the allowance. New code keeps the strict limits. See [authority and adoption](.contracts/product/CONTRACT.md).
+
+If a ceiling approval is out of date, `tenet status` and `tenet check` both exit 3. Run `tenet sync --dry-run` to compare the digests. Review the change with the owner before updating `.contracts/decisions.yaml`.
 
 Provide the project’s native tools and generate any required inputs before checking. To include an ignored TypeScript route tree, add its literal path to the existing `[roles]` table in `tenet.toml`.
 

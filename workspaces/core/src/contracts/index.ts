@@ -20,7 +20,7 @@ export { Migration, migrationSummary, inspectLegacy, type LegacyInventory } from
 export { governed } from "./scope.ts";
 export { roleAuthority } from "./decisions.ts";
 export { parseContract } from "./markdown.ts";
-export { openProject, openPreview, inspectProject } from "./project.ts";
+export { openProject, openPreview } from "./project.ts";
 export { placement } from "./placement.ts";
 export { calculateRatchet } from "./ratchet.ts";
 export { AdoptionPreview, adoptionPreview } from "./adoption.ts";

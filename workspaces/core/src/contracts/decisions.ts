@@ -140,27 +140,21 @@ function ratchetError(message: string) {
   return new ContractDecisionError({ path: decisionsPath, message });
 }
 
-export function authorityDigest(index: PolicyIndex, record: CeilingRatchet) {
+export function validateApproval(index: PolicyIndex, record: CeilingRatchet) {
   const entry = index.entries.get(record.authority);
   if (!entry || entry.contract.owner !== record.owner)
     return ratchetError("Ceiling adoption requires the owner of " + record.authority + ".");
-  return Effect.succeed(entry.effective);
-}
-
-export function staleApproval(record: CeilingRatchet) {
-  return ratchetError(
-    "The ceiling approval for " +
-      record.authority +
-      " is out of date. Run tenet sync --dry-run to view the updated digest.",
-  );
+  if (entry.effective !== record.from)
+    return ratchetError("The ceiling approval for " + record.authority + " is out of date.");
+  return Effect.void;
 }
 
 export function validateTransition(prior: CeilingRatchet | undefined, next: CeilingRatchet) {
   if (!prior) return Effect.void;
   if (prior.owner !== next.owner || prior.authority !== next.authority || prior.id !== next.id)
-    return ratchetError("Cannot replace the controlling ceiling authority");
+    return ratchetError("Cannot replace the controlling ceiling authority.");
   if (prior.seed !== next.seed || next.rules.some((rule) => !prior.rules.includes(rule)))
-    return ratchetError("Cannot advance the ceiling seed or expand an active ratchet");
+    return ratchetError("Cannot advance the ceiling seed or expand an active ratchet.");
   return Effect.void;
 }
 

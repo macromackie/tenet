@@ -3,6 +3,7 @@ import type { Walkthrough } from "../src/walkthrough/index.ts";
 
 export function status({ scenes: { plan }, existing }: Walkthrough) {
   return `<p>Run <code>tenet</code> alone to see repository health, adopted standards and whether the latest check still describes your checkout.</p>
+    <p>An out-of-date ceiling approval blocks both <code>status</code> and <code>check</code> with exit 3. Run <code>tenet sync --dry-run</code> to review the changed digest with the contract owner.</p>
     <h2>Plan a file</h2>
     <p>Ask about a path before creating it. Tenet resolves ownership without calling a model.</p>
     ${sample(plan.command, plan.output)}

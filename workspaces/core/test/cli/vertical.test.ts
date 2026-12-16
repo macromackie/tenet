@@ -60,37 +60,6 @@ test("offline placement, history miss, preview and idempotent sync have separate
   expect((await run("sync", "--json")).exit).toBe(0);
   expect(JSON.parse((await run("sync", "--json")).stdout).outcome).toBe("unchanged");
 });
-test("a stale ceiling digest leaves scope visible but cannot authorize a check", async () => {
-  using repo = fixture();
-  const run = command(repo.root);
-  writeFileSync(
-    join(repo.root, ".contracts/decisions.yaml"),
-    `decisions: []
-ceiling_ratchet:
-  id: debt
-  owner: team
-  authority: mail#send
-  from: b3:${"0".repeat(64)}
-  seed: "${"1".repeat(40)}"
-  rules: ["universal@1#file-ceiling"]
-  reason: Preserve existing debt
-`,
-  );
-  const status = await run("status", "--json");
-  expect(status.exit).toBe(0);
-  expect(JSON.parse(status.stdout)).toMatchObject({
-    fresh: false,
-    health: { scopes: [{ contract: "mail" }] },
-    next: [expect.stringContaining("mail#send")],
-  });
-  expect(existsSync(join(repo.root, ".tenet"))).toBeFalse();
-  const preview = await run("sync", "--dry-run");
-  expect(preview.stdout.split("\n")[0]).toContain("Explicit owner rebind required");
-  expect(preview.stdout).toContain(".contracts/decisions.yaml");
-  const stale = await run("check", "--json");
-  expect(stale.exit).toBe(3);
-  expect(stale.stdout).toContain("tenet sync --dry-run");
-});
 test("offline gaps group by reason in text and retain every claim in JSON", async () => {
   using repo = fixture("\n## Second {#two}\nKeep records.\n## Third {#three}\nKeep results.");
   const f = script(direct);

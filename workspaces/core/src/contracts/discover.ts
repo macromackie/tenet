@@ -8,8 +8,7 @@ import {
   type CeilingRatchet,
   type DecisionRecord,
   parseDecisionDocument,
-  authorityDigest,
-  staleApproval,
+  validateApproval,
 } from "./decisions.ts";
 import { explicitRoles, inspectConfig } from "./config.ts";
 import { parseContract } from "./markdown.ts";
@@ -118,9 +117,6 @@ const decisions = Effect.fn("tenet.contracts.decisions")(function* (snapshot: Sn
   return ceiling_ratchet ? { decisions, ceiling_ratchet } : { decisions };
 });
 
-// Unadopted standards must stay outside the digest used for ordinary checks.
-const previewStandards = new WeakMap<Policy, readonly Standard[]>();
-
 const configuration = Effect.fnUntraced(function* (snapshot: Snapshot, allowLegacy: boolean) {
   const exists = snapshot.file("tenet.toml");
   const inspection = yield* inspectConfig(exists ? yield* source(snapshot, "tenet.toml") : null);
@@ -176,15 +172,16 @@ const documents = Effect.fnUntraced(function* (
   return contracts;
 });
 
-export const inspectPolicy = Effect.fn("tenet.contracts.inspectPolicy")(function* (
+export const discover = Effect.fn("tenet.contracts.discover")(function* (
   snapshot: Snapshot,
   standards: readonly Standard[],
   graph: Graph,
-  allowLegacy = false,
+  preview = false,
 ) {
-  const settings = yield* configuration(snapshot, allowLegacy);
-  const contracts = yield* documents(snapshot, graph, allowLegacy);
+  const settings = yield* configuration(snapshot, preview);
+  const contracts = yield* documents(snapshot, graph, preview);
   const available = yield* decode(Standards, standards);
+  // Unadopted standards must stay outside the policy digest.
   const packs = available
     .filter((s) => settings.config?.pack.use.includes(s.id))
     .sort((a, b) => compare(a.id, b.id));
@@ -198,25 +195,10 @@ export const inspectPolicy = Effect.fn("tenet.contracts.inspectPolicy")(function
     ...(yield* decisions(snapshot)),
   };
   const result = yield* decode(Policy, { ...policy, digest: fingerprint(["policy/2", policy]) });
-  previewStandards.set(result, available);
   const record = result.ceiling_ratchet;
-  if (!allowLegacy && record) {
-    const digest = yield* authorityDigest(yield* indexPolicy(result), record);
-    if (digest !== record.from) return { policy: result, issue: staleApproval(record) };
-  }
-  return { policy: result, issue: null };
+  if (!preview && record) yield* validateApproval(yield* indexPolicy(result), record);
+  return result;
 }, Effect.mapError(contractsError));
-
-export const discover = Effect.fn("tenet.contracts.discover")(function* (
-  snapshot: Snapshot,
-  standards: readonly Standard[],
-  graph: Graph,
-  allowLegacy = false,
-) {
-  const { policy, issue } = yield* inspectPolicy(snapshot, standards, graph, allowLegacy);
-  if (issue) return yield* issue;
-  return policy;
-});
 
 const checkerFiles = Effect.fnUntraced(function* (
   contract: Contract,

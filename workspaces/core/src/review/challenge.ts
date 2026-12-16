@@ -3,7 +3,7 @@ import type { Delegate } from "./protocol.ts";
 import { select, current } from "./parts.ts";
 import { handle, probes, required, subjects } from "./handles.ts";
 import { redact } from "./errors.ts";
-export function challengeParts(doc: ChecklistDoc, id: string) {
+function challengeParts(doc: ChecklistDoc, id: string) {
   const proposal = doc.proposals.find((p) => p.id === id && p.status === "open");
   const claim = doc.claims.find((c) => c.id === proposal?.claim);
   const decision = doc.decisions.find((d) => d.id === proposal?.decision);

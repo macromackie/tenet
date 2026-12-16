@@ -27,7 +27,7 @@ export function matchesProposal(v: Proposal, claim: Digest, d: Diagnostic) {
     next?.path === prior.path && next.line <= prior.endLine + 2 && prior.line <= next.endLine + 2
   );
 }
-export function findingId(d: Diagnostic, ordinal: number) {
+function findingId(d: Diagnostic, ordinal: number) {
   return fingerprint([
     "finding/2",
     d.location?.path ?? null,

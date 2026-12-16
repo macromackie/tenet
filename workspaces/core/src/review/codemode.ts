@@ -40,7 +40,7 @@ const gap: ToolExecutionResult = {
 };
 
 type Fx<A> = Effect.Effect<A, CheckError>;
-export type FrozenQuery =
+type FrozenQuery =
   | ({ kind: "file" } & typeof File.Type)
   | ({ kind: "search" } & typeof Search.Type)
   | ({ kind: "graph" } & typeof Graph.Type);
