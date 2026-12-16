@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { mapping } from "./metadata.ts";
 import { nearestConfig, type ResolvedTsConfig } from "./tsconfig.ts";
 import { issue } from "./issues.ts";
-import type { ImportEdge, PackageNode } from "./index.ts";
+import type { ImportEdge, PackageNode } from "./model.ts";
 import type { Resolver } from "./resolve.ts";
 
 const replacements = new Map([
@@ -37,7 +37,7 @@ function aliasPaths(data: ResolvedTsConfig, name: string) {
 }
 
 const aliases = Effect.fnUntraced(function* (ctx: Resolver, name: string) {
-  const data = yield* nearestConfig(ctx.view, ctx.read, ctx.file.path, ctx.gaps);
+  const data = yield* nearestConfig(ctx.view, ctx.file.path, ctx.gaps);
   if (data) return aliasPaths(data, name);
   return { paths: [], matched: false };
 });
@@ -65,10 +65,10 @@ export const javascript = Effect.fnUntraced(function* (ctx: Resolver, edge: Impo
   if (/^(?:node:|bun:)/u.test(name)) return { to: null, external: true };
   if (/^\.{1,2}(?:\/|$)/u.test(name)) {
     const path = posix.join(posix.dirname(ctx.file.path), name);
-    return { to: yield* ctx.find(candidates(path)), external: false };
+    return { to: ctx.find(candidates(path)), external: false };
   }
   const alias = yield* aliases(ctx, name);
-  const to = yield* ctx.find(alias.paths.flatMap(candidates));
+  const to = ctx.find(alias.paths.flatMap(candidates));
   if (to || alias.matched) return { to, external: false };
   const packages = yield* ctx.workspace();
   const matches = packages.filter(
@@ -85,5 +85,5 @@ export const javascript = Effect.fnUntraced(function* (ctx: Resolver, edge: Impo
   const pkg = matches[0];
   if (!pkg) return { to: null, external: !name.startsWith("/") && !name.startsWith("#") };
   const paths = entryPoints(pkg, name);
-  return { to: yield* ctx.find(paths.flatMap(candidates)), external: false };
+  return { to: ctx.find(paths.flatMap(candidates)), external: false };
 });

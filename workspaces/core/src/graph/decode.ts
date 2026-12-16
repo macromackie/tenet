@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Digest } from "../kernel/index.ts";
+import { Digest } from "../snapshot/index.ts";
 
 export const Text = Schema.NonEmptyString.check(Schema.makeFilter((s) => s.isWellFormed()));
 export const Path = Text.check(
@@ -78,6 +78,7 @@ export const SymbolRef = Schema.Struct({
 export const ImportEdge = Schema.Struct({
   ...Span.fields,
   id: Text,
+  candidates: Schema.optionalKey(Schema.Array(Path)),
   specifier: Text,
   usage: EdgeUsage,
   module: Schema.optionalKey(Schema.Array(Text)),

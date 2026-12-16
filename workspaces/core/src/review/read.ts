@@ -1,74 +1,168 @@
-import { Effect } from "effect";
-import { invalid, reviewError } from "./errors.ts";
-import * as E from "../evidence/index.ts";
-import type { Investigation, Side } from "./boundary.ts";
-
-type FileRequest = { side: Side; path: string; startLine?: number; endLine?: number };
-type SearchRequest = { side: Side; term: string };
-
-export const source = Effect.fnUntraced(function* (
-  side: Side,
-  path: string,
-  investigation: Investigation,
+import { Effect, Schema } from "effect";
+import { problem, decode, type Claim, SearchSpec } from "../check/index.ts";
+import { readProbe, allowed } from "./probe.ts";
+import type { Side } from "../contracts/index.ts";
+import type { Call } from "./document.ts";
+import { changes, query } from "./graph.ts";
+import { contents, search } from "./search-index.ts";
+import { consult, publish } from "./delivery.ts";
+import { logical, type Parent, type Query } from "./results.ts";
+import { lines, selectLines } from "./ranges.ts";
+import { handle, required, resolve, subjects } from "./handles.ts";
+import { Read, Search } from "./protocol.ts";
+import { redact } from "./errors.ts";
+type Lines = Extract<typeof Read.Type, { kind: "file" | "policy" }>;
+type Input =
+  | Exclude<typeof Read.Type, { kind: "probe" | "subjects" }>
+  | ({ kind: "search" } & typeof Search.Type);
+function pathFor(
+  view: import("../contracts/index.ts").View,
+  rule: import("../contracts/index.ts").PlanClaim | undefined,
+  claim: Claim,
+  input: Lines,
 ) {
-  const { get, snapshot } = investigation.reader(side);
-  if (path === ".") return null;
-  if ((yield* snapshot.file.input(path)) !== path) return yield* invalid("Noncanonical path");
-  const entry = yield* get(snapshot.file, path);
-  if (!entry) return null;
-  if (entry.mode === "symlink") return yield* invalid("Cannot read a symlink");
-  const bytes = yield* snapshot.bytes(entry.hash);
-  const text = yield* Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-    catch: reviewError,
+  const policy = view.policy.contracts.find(
+    (x) => x.id === claim.row || x.clauses.some((q) => q.id === claim.clause),
+  );
+  const path = input.path ?? policy?.path ?? rule?.policyPaths[0];
+  if (!path || (input.kind === "policy" && !rule?.policyPaths.includes(path))) return null;
+  return path;
+}
+function policyDetails(c: Call, claim: Claim, side: Side, path: string) {
+  const rule = c.job.plan.claims.find((x) => x.id === claim.id);
+  const view = c.job.project[side];
+  const selected = view.policy.contracts.find((x) => x.path === path);
+  const clause = selected?.clauses.find((x) => x.id === claim.clause);
+  return {
+    required: required(c.job, claim),
+    parents: clause?.parents,
+    range: clause?.range,
+    shared: selected?.shared,
+    policyPaths: rule?.policyPaths,
+  };
+}
+const readSubjects = Effect.fnUntraced(function* (c: Call, claim: Claim, cursor = 0) {
+  const assigned = c.batch?.parts.filter((p) => p.claim === claim.id);
+  const sets = assigned?.map((p) => p.subjects) ?? [claim.subjects];
+  const members = sets.flatMap((id) => subjects(c.job, id));
+  const rule = c.job.plan.claims.find((r) => r.id === claim.id);
+  const value = yield* logical({
+    items: members,
+    claim: handle(c.job.plan.claims, claim.id),
+    quantifier: rule?.quantifier,
+    total: members.length,
   });
-  return { text, digest: E.semanticDigest(text) };
-}, Effect.mapError(reviewError));
-
-export const readFile = Effect.fnUntraced(function* (
-  request: FileRequest,
-  investigation: Investigation,
-) {
-  const { side, path, startLine = 1 } = request;
-  const file = yield* source(side, path, investigation);
-  if (!file) return yield* invalid("Missing file");
-  const lines = file.text.split(/\r\n?|\n/u);
-  if (lines.length > 1 && lines.at(-1) === "") lines.pop();
-  const { endLine = Math.min(lines.length, startLine + 199) } = request;
-  const numbered = yield* numberedLines(lines, startLine, endLine);
-  return { side, path, digest: file.digest, lines: numbered, totalLines: lines.length };
+  const request = { claim: claim.id, cursor };
+  return yield* publish(
+    c,
+    {
+      kind: "subjects",
+      side: defaultSide(claim, "subjects"),
+      source: claim.subjects,
+      claims: [claim],
+      request,
+    },
+    value,
+    cursor,
+  );
 });
+function defaultSide(claim: Claim, kind: string) {
+  const base = kind === "policy" ? claim.cell.startsWith("base/") : claim.cell.endsWith("/base");
+  return base ? "base" : "head";
+}
 
-const numberedLines = Effect.fnUntraced(function* (
-  lines: string[],
-  startLine: number,
-  endLine: number,
-) {
-  if (
-    !Number.isSafeInteger(startLine) ||
-    !Number.isSafeInteger(endLine) ||
-    startLine < 1 ||
-    startLine > lines.length ||
-    endLine < startLine ||
-    endLine - startLine >= 200
-  )
-    return yield* invalid("Invalid line range");
-  const clamped = Math.min(endLine, lines.length);
-  const numbered = lines
-    .slice(startLine - 1, clamped)
-    .map((text, i) => ({ line: startLine + i, text }));
-  if (JSON.stringify(numbered).length > 65536) return yield* invalid("Read exceeds size limit");
-  return numbered;
+function selectedClaim(c: Call, ref: string) {
+  const rule = resolve(c.job.plan.claims, ref);
+  return rule && allowed(c, rule.id);
+}
+const file = Effect.fnUntraced(function* (c: Call, claim: Claim, side: Side, input: Lines) {
+  const view = c.job.project[side];
+  const path = pathFor(
+    view,
+    c.job.plan.claims.find((x) => x.id === claim.id),
+    claim,
+    input,
+  );
+  if (!path) return yield* problem("Select a bound policy path");
+  const source = view.snapshot.projectedFile(path)?.hash;
+  const raw = yield* contents(view.snapshot, path);
+  const query: Query = {
+    kind: input.kind,
+    side,
+    path,
+    claims: [claim],
+    source: source ?? view.snapshot.id,
+    request: input,
+  };
+  if (!source || raw === null)
+    return { query, result: yield* logical({ path }, ["Frozen text unavailable"]) };
+  const { ranges, gaps } = selectLines(
+    lines(raw),
+    path,
+    source,
+    input.startLine ?? 1,
+    input.endLine ?? Infinity,
+  );
+  const data = {
+    path,
+    claim: handle(c.job.plan.claims, claim.id),
+    ...(input.kind === "policy" ? policyDetails(c, claim, side, path) : {}),
+  };
+  return { query, result: yield* logical(data, gaps, ranges) };
 });
-
-export const search = Effect.fnUntraced(function* (
-  { side, term }: SearchRequest,
-  investigation: Investigation,
-) {
-  if (!term.trim()) return yield* invalid("Empty search term");
-  const { get, graph } = investigation.reader(side);
-  const result = yield* get(graph.search, term);
-  yield* investigation.trackSearch(side);
-  for (const gap of result.gaps) investigation.gaps.add(gap);
-  return result;
-}, Effect.mapError(reviewError));
+function prior(c: Call, input: Input) {
+  return input.kind === "diff" && input.from === "previous" ? c.job.previous : null;
+}
+const inspect = Effect.fnUntraced(function* (c: Call, input: Input) {
+  const claim = selectedClaim(c, input.claim);
+  if (!claim) return yield* problem("Outside active assignment");
+  const side = input.side ?? defaultSide(claim, input.kind);
+  if (input.kind === "file" || input.kind === "policy") return yield* file(c, claim, side, input);
+  const view = c.job.project[side];
+  const common: Query = {
+    kind: input.kind,
+    side,
+    claims: [claim],
+    source: view.snapshot.id,
+    request: input,
+  };
+  const data = { claim: handle(c.job.plan.claims, claim.id) };
+  if (input.kind === "search") {
+    const spec = yield* Schema.decodeUnknownEffect(SearchSpec)(input).pipe(
+      Effect.mapError(() => problem("Invalid search")),
+    );
+    if (redact(spec.term) !== spec.term) return yield* problem("Sensitive pattern");
+    const { ranges, gaps, items } = yield* search(c.job, spec);
+    const result = yield* logical({ ...data, items }, gaps, ranges);
+    return { query: { ...common, search: spec }, result };
+  }
+  const info =
+    input.kind === "graph"
+      ? yield* query(view, input.op, input.input)
+      : yield* changes(c.job, input.from === "previous", input.path);
+  const previous = prior(c, input);
+  const details = previous
+    ? { ...common, history: { run: previous.report.run, manifest: previous.manifest } }
+    : common;
+  return { query: details, result: yield* logical({ ...data, items: info.items }, info.gaps) };
+});
+export const consultFrozen = Effect.fnUntraced(function* (c: Call, input: Input, parent: Parent) {
+  if (input.kind !== "file" && input.kind !== "graph" && input.kind !== "search")
+    return yield* problem("Not available in scripts");
+  const { query, result } = yield* inspect(c, input);
+  return yield* consult(c, query, result, parent);
+});
+export const read = Effect.fn("tenet.review.read")(function* (c: Call, name: string, raw: unknown) {
+  const input =
+    name === "search"
+      ? { kind: "search" as const, ...(yield* decode(Search, raw)) }
+      : yield* decode(Read, raw);
+  if (input.kind === "subjects" || input.kind === "probe") {
+    const claim = selectedClaim(c, input.claim);
+    if (!claim) return yield* problem("Outside active assignment");
+    if (input.kind === "subjects") return yield* readSubjects(c, claim, input.cursor);
+    return yield* readProbe(c, claim, input.input, input.cursor);
+  }
+  const { query, result } = yield* inspect(c, input);
+  return yield* publish(c, query, result, input.cursor);
+});

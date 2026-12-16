@@ -1,14 +1,12 @@
-import { Effect } from "effect";
-import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { issue } from "./issues.ts";
 import { within } from "./inputs.ts";
-import type { GraphIssue, ImportEdge, Span, SymbolRef } from "./index.ts";
+import type { GraphIssue, ImportEdge, Span, SymbolRef } from "./model.ts";
 
-export const sources = Effect.fnUntraced(function* (view: Snapshot, read: Reader, root = ".") {
-  const files = yield* read.get(view.projectedGlob, "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,rs}");
+export function sources(view: Snapshot, root = ".") {
+  const files = view.projectedGlob("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,rs}");
   return files.filter((file) => within(root, file));
-});
+}
 
 export class Source {
   readonly starts = [0];

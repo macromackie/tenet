@@ -120,7 +120,7 @@ li {
   padding: 1.35rem 1.5rem;
 }
 #screen {
-  min-height: clamp(12rem, calc(28rem - 40vw), 18rem);
+  min-height: clamp(13.5rem, calc(28rem - 40vw), 16rem);
 }
 .terminal p {
   font: 0.92rem/1.5 system-ui;

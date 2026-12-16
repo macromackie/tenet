@@ -1,6 +1,5 @@
 import { Data } from "effect";
 import type { GraphError } from "../graph/index.ts";
-import type { KernelError } from "../kernel/index.ts";
 import type { SnapshotError } from "../snapshot/index.ts";
 
 type Failure = {
@@ -17,7 +16,7 @@ export class ContractValidationError extends Data.TaggedError("ContractValidatio
 export class ContractProjectionError extends Data.TaggedError("ContractProjectionError")<Failure> {}
 export class ContractDecisionError extends Data.TaggedError("ContractDecisionError")<Failure> {}
 export class ContractSnapshotError extends Data.TaggedError("ContractSnapshotError")<Failure> {}
-export class ContractGraphError extends Data.TaggedError("ContractGraphError")<Failure> {}
+class ContractGraphError extends Data.TaggedError("ContractGraphError")<Failure> {}
 
 export type ContractsError =
   | ContractConfigError
@@ -28,11 +27,10 @@ export type ContractsError =
   | ContractSnapshotError
   | ContractGraphError;
 
-export type ReadError = ContractsError | KernelError | SnapshotError | GraphError;
+export type ReadError = ContractsError | SnapshotError | GraphError;
 
 export function contractsError(cause: ReadError): ContractsError {
   const message = cause.message;
-  if (cause._tag === "QueryInvalidError") return invalid(message, cause);
   switch (cause._tag) {
     case "ContractConfigError":
     case "ContractParseError":

@@ -1,50 +1,259 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:tenet:ask:1",
-  "title": "Tenet answer about a sealed finding",
   "type": "object",
-  "additionalProperties": false,
-  "required": ["schema", "original", "question", "answer", "new_checks"],
   "properties": {
-    "schema": { "const": "tenet.ask/1" },
-    "original": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["run", "snapshot", "finding", "clause", "evidence"],
-      "properties": {
-        "run": { "$ref": "#/$defs/text" },
-        "snapshot": { "$ref": "#/$defs/text" },
-        "finding": { "$ref": "#/$defs/text" },
-        "clause": { "$ref": "#/$defs/text" },
-        "evidence": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": { "$ref": "#/$defs/text" }
-        }
-      }
+    "schema": {
+      "type": "string",
+      "enum": ["tenet.ask/2"]
     },
-    "question": { "$ref": "#/$defs/text" },
-    "answer": { "$ref": "#/$defs/text" },
-    "recommendations": { "type": "array", "items": { "$ref": "#/$defs/text" } },
-    "decisions": { "type": "array", "items": { "$ref": "#/$defs/text" } },
-    "new_checks": {
+    "run": {
+      "type": "string",
+      "pattern": "^R[1-9][0-9]*$"
+    },
+    "snapshot": {
+      "type": "string",
+      "pattern": "^b3:[0-9a-f]{64}$"
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "question": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "verdict": {
+      "type": "number",
+      "enum": [0, 1, 2, 3, 130]
+    },
+    "record": {
+      "type": "string",
+      "minLength": 1
+    },
+    "answer": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "citations": {
       "type": "array",
-      "description": "An empty list means the answer relies only on the original run.",
       "items": {
         "type": "object",
-        "additionalProperties": false,
-        "required": ["run", "snapshot", "outcome", "evidence"],
         "properties": {
-          "run": { "$ref": "#/$defs/text" },
-          "snapshot": { "$ref": "#/$defs/text" },
-          "outcome": { "enum": ["holds", "violated", "unverified"] },
-          "evidence": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/text" } }
-        }
+          "run": {
+            "type": "string",
+            "pattern": "^R[1-9][0-9]*$"
+          },
+          "finding": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^F[1-9][0-9]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "worker": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversation": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "call": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  },
+                  "column": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  },
+                  "endLine": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  },
+                  "endColumn": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": ["path", "line", "column", "endLine", "endColumn"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "artifact": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run",
+          "finding",
+          "worker",
+          "conversation",
+          "entry",
+          "call",
+          "location",
+          "artifact"
+        ],
+        "additionalProperties": false
       }
+    },
+    "missing": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "usedModel": {
+      "type": "boolean"
+    },
+    "spend": {
+      "type": "object",
+      "properties": {
+        "requests": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "compactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainUsd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "requests",
+        "retries",
+        "compactions",
+        "tokens",
+        "usd",
+        "uncertainUsd",
+        "uncertainTokens"
+      ],
+      "additionalProperties": false
+    },
+    "exit": {
+      "type": "number",
+      "enum": [0, 2]
     }
   },
-  "$defs": {
-    "text": { "type": "string", "minLength": 1 }
-  }
+  "required": [
+    "schema",
+    "run",
+    "snapshot",
+    "target",
+    "question",
+    "verdict",
+    "record",
+    "answer",
+    "citations",
+    "missing",
+    "usedModel",
+    "spend",
+    "exit"
+  ],
+  "additionalProperties": false,
+  "$defs": {}
 }

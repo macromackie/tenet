@@ -6,15 +6,13 @@ import { invalid } from "./errors.ts";
 const rustMetadata = /(?:^|\/)(?:Cargo\.(?:toml|lock)|rust-toolchain(?:\.toml)?)$/u;
 const metadata =
   /(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml|bun\.lock|\.?mise\.toml|\.node-version|\.nvmrc|\.tool-versions)$/u;
-const reader = { get: () => Effect.die("Expected a snapshot input") };
-
 export const inventory = Effect.fnUntraced(function* (view: Snapshot, rust: boolean) {
   const pattern = rust ? rustMetadata : metadata;
-  const paths = yield* view.glob.evaluate(reader, "**/*");
+  const paths = view.glob("**/*");
   const manifests = new Map<string, string>();
   const hashes: [string, string][] = [];
   for (const path of paths.filter((file) => pattern.test(file))) {
-    const entry = yield* view.file.evaluate(reader, path);
+    const entry = view.file(path);
     if (!entry || entry.mode === "symlink") return yield* invalid("Invalid metadata: " + path);
     hashes.push([path, entry.hash]);
     if (!/(?:pnpm-lock\.yaml|bun\.lock)$/u.test(path)) {

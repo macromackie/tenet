@@ -1,234 +1,146 @@
-import { openBlock, compress, inflate } from "./blocks.ts";
-import { lstatSync } from "node:fs";
-import type { Database } from "bun:sqlite";
-import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { randomUUID } from "node:crypto";
+import { strict as assert } from "node:assert";
 import { Effect, Schema } from "effect";
-import * as E from "../evidence/index.ts";
-import * as K from "../kernel/index.ts";
 import {
-  AdvisoryIndex,
-  combine,
-  project,
-  split,
-  SummaryText,
-  type VerifiedRun,
-} from "./advisory.ts";
-import { corrupt, decode, encode, io, sql, type StorageError } from "./errors.ts";
-import { checkDirectories, directory, readText, RunId, runId } from "./files.ts";
-import type { Publication } from "./runs.ts";
-import { objectPath, references, objectFile, type ObjectFiles } from "./objects.ts";
-import { exists, readIndex, transaction } from "./sqlite.ts";
-
-const Row = Schema.Struct({ id: RunId, manifest: K.Digest });
-const Cached = Schema.Struct({ json: Schema.String, checksum: Schema.String });
-
-const snapshot = Effect.fnUntraced(function* (
-  db: Database,
-  base: string,
-  raw: unknown,
-  shared: ObjectFiles = new Map(),
+  type Archive,
+  type HistoryReader,
+  type RunStoreShape,
+  type PriorClaim,
+  problem,
+} from "../check/index.ts";
+import { type Store, all, one, atomic, open } from "./sqlite.ts";
+import { io } from "./errors.ts";
+import { published } from "./report.ts";
+import { verify } from "./manifest.ts";
+import { get } from "./objects.ts";
+import { copy } from "./sessions.ts";
+import { latest, recovery } from "./lease.ts";
+import { rebuild, type Scanner } from "./entries.ts";
+const Sequence = Schema.Struct({ seq: Schema.Natural });
+function history(s: Store) {
+  return all(s, Sequence, "SELECT seq FROM runs WHERE state='published' ORDER BY seq DESC").map(
+    (r) => "R" + r.seq,
+  );
+}
+function archive(s: Store, run: string): Archive {
+  const data = published(s, run);
+  const { links, pi, sources, doc } = verify(s, data.dir, data);
+  const { manifest, report, seal } = data;
+  s.verified.set(manifest, new Map(doc.settledProbes.map((p) => [p.target, p.object])));
+  return {
+    manifest,
+    report,
+    seal,
+    links,
+    pi: seal.pi.length ? pi : null,
+    origins: seal.origins,
+    missing: [],
+    get: (d) =>
+      io(() => {
+        const file = sources.get(d);
+        if (file) return new Uint8Array(file);
+        assert(seal.objects.includes(d), "Object outside archive");
+        return get(s, d);
+      }),
+  };
+}
+function pin(s: Store, run: string) {
+  return atomic(s, () => {
+    const { report } = published(s, run);
+    const token = randomUUID();
+    s.db.query("INSERT INTO pins VALUES(?,?,?,'read')").run(token, report.id, String(process.pid));
+    return token;
+  });
+}
+const read = Effect.fn("tenet.storage.read")(function* (
+  s: Store,
+  run: string,
+  scanner?: Scanner,
+  force = false,
 ) {
-  const { id, manifest } = yield* decode(Row, raw);
-  yield* checkDirectories(base);
-  const path = join(base, "runs", id);
-  if (!(yield* directory(path))) return yield* corrupt("Missing run directory");
-  const bytes = yield* readText(join(path, "report.json"));
-  const text = yield* readText(join(path, "manifest.json"));
-  const files: ObjectFiles = new Map();
-  for (const { digest } of yield* references(db, id)) {
-    let file = shared.get(digest);
-    if (!file) {
-      const data = yield* readText(objectPath(base, digest));
-      file = objectFile(data);
-      shared.set(digest, file);
+  yield* Effect.acquireRelease(
+    io(() => pin(s, run)),
+    (token) => io(() => s.db.query("DELETE FROM pins WHERE token=?").run(token)).pipe(Effect.orDie),
+  );
+  const a = yield* io(() => archive(s, run));
+  const missing = yield* io(
+    () =>
+      one(
+        s,
+        Schema.Struct({ n: Schema.Natural }),
+        "SELECT count(*) n FROM entries WHERE run=?",
+        a.report.id,
+      )?.n !== new Set(a.links.map((l) => l.conversation + "/" + l.entry)).size,
+  );
+  if (force || missing) yield* rebuild(s, a, scanner);
+  return a;
+});
+function selected(s: Store, match: RegExpExecArray | null) {
+  return match?.[1] ? [match[1]] : history(s);
+}
+function resolve(s: Store, target: string) {
+  const match = /^(R[1-9][0-9]*)(?:\/(F[1-9][0-9]*))?$/u.exec(target);
+  const finding = match ? (match[2] ?? null) : null;
+  const runs = selected(s, match);
+  for (const run of runs) {
+    const { report } = archive(s, run);
+    if (finding) {
+      const f = report.findings.find((f) => f.id === finding);
+      assert(f, "Unknown finding");
+      return { run, finding, claims: f.claims };
     }
-    files.set(digest, file);
+    const row = report.rows.find((r) => r.id === target);
+    const claims =
+      row?.claims ?? report.claims.filter((c) => match || c.clause === target).map((c) => c.id);
+    if (match || claims.length) return { run, finding, claims };
   }
-  return { id, bytes, text, manifest, files };
-});
-
-type Snapshot = Effect.Success<ReturnType<typeof snapshot>>;
-
-const restore = Effect.fnUntraced(function* ({ id, bytes, text, manifest, files }: Snapshot) {
-  if (K.fingerprint(text) !== manifest) return yield* corrupt("Manifest checksum mismatch");
-  const data = yield* openBlock(text, bytes, files);
-  const sealed = yield* E.restore(data.bytes, data.meta, (key) =>
-    Effect.succeed(data.objects.get(key)),
-  ).pipe(Effect.mapError((cause) => corrupt(cause.message, cause)));
-  if (sealed.report.run !== id || sealed.objects.size !== data.objects.size)
-    return yield* corrupt("Run index mismatch");
-  return sealed;
-});
-
-export const read = Effect.fn("tenet.storage.read")(
-  function* (connection: Database | null, base: string, run: string | null) {
-    if (run !== null) yield* runId(run);
-    const load = (db: Database) =>
-      transaction(
-        db,
-        Effect.gen(function* () {
-          const row = yield* sql(() =>
-            run === null
-              ? db.query("SELECT id, manifest FROM runs ORDER BY seq DESC LIMIT 1").get()
-              : db.query("SELECT id, manifest FROM runs WHERE id = ?").get(run),
-          );
-          return row ? yield* snapshot(db, base, row) : null;
-        }),
-        true,
-      );
-    const data = yield* connection ? load(connection) : readIndex(base, load);
-    return data ? yield* restore(data) : null;
-  },
-  (effect, ...[, , run]) =>
-    effect.pipe(
-      Effect.mapError((cause) =>
-        cause._tag === "StorageCorruptError"
-          ? corrupt("Run integrity error for " + (run ?? "latest"), cause)
-          : cause,
+  return null;
+}
+export function reader(s: Store, scanner?: Scanner): HistoryReader {
+  return {
+    read: (run) => read(s, run, scanner),
+    copy,
+    latest: () => io(() => latest(s)),
+    resolve: (target) =>
+      io(() => resolve(s, target)).pipe(
+        Effect.flatMap((r) =>
+          r ? Effect.succeed(r) : Effect.fail(problem("History target unavailable")),
+        ),
       ),
-    ),
-);
-
-function windowRows(db: Database) {
-  return sql(() => db.query("SELECT id, manifest FROM runs ORDER BY seq DESC LIMIT 20").all());
+  };
 }
-
-// Immutable files can skip decoding while their publication and file identities match.
-const signature = Effect.fnUntraced(function* (
-  db: Database,
-  base: string,
-  id: string,
-  manifest: K.Digest,
+export const priors = Effect.fn("tenet.storage.priors")(function* (
+  s: Store,
+  plan: Parameters<RunStoreShape["priors"]>[0],
+  previous?: Archive | null,
 ) {
-  const refs = yield* references(db, id);
-  const dir = join(base, "runs", id);
-  yield* checkDirectories(base);
-  if (!(yield* directory(dir))) return yield* corrupt("Missing run");
-  const paths = [
-    join(dir, "report.json"),
-    join(dir, "manifest.json"),
-    ...refs.map(({ digest }) => objectPath(base, digest)),
-  ];
   return yield* io(() => {
-    const hash = new Bun.CryptoHasher("sha256").update("advisory-v2").update(id).update(manifest);
-    for (const path of paths) {
-      const stat = lstatSync(path, { bigint: true });
-      hash.update(
-        JSON.stringify([path, String(stat.ino), String(stat.ctimeNs), String(stat.size)]),
-      );
+    const ids = new Set(plan.claims.filter((c) => c.disposition !== "unaffected").map((c) => c.id));
+    const result: PriorClaim[] = [];
+    for (const run of history(s)) {
+      if (!ids.size) break;
+      const { report, manifest, seal } = previous?.report.run === run ? previous : archive(s, run);
+      for (const claim of report.claims) {
+        if (claim.state === "unaffected" || !ids.delete(claim.id)) continue;
+        result.push({ run, manifest, proof: seal.proofs, claim });
+      }
     }
-    return hash.digest("hex");
+    return result;
   });
 });
-
-const captureRecent = Effect.fnUntraced(function* (
-  db: Database,
-  base: string,
-  published?: Publication,
+export const openHistory = Effect.fn("tenet.storage.history")(function* (
+  root: string,
+  scanner?: Scanner,
 ) {
-  const rows = yield* windowRows(db);
-  const cached = yield* exists(db, "SELECT 1 FROM sqlite_schema WHERE name = 'advisories'");
-  const shared: ObjectFiles = new Map();
-  const capture = Effect.fnUntraced(function* (row: unknown) {
-    const { id, manifest } = yield* decode(Row, row);
-    const source = yield* signature(db, base, id, manifest);
-    const entry = cached
-      ? yield* sql(() => db.query("SELECT json, checksum FROM advisories WHERE run = ?").get(id))
-      : null;
-    const run = yield* cachedRun(db, source, entry);
-    if (run?.run === id) return { source, run };
-    if (published?.sealed.report.run === id && published.digest === manifest)
-      return { source, sealed: published.sealed };
-    return { source, data: yield* snapshot(db, base, row, shared) };
-  });
-  const data = yield* Effect.forEach(rows, (row) =>
-    capture(row).pipe(Effect.catch(() => Effect.succeed(null))),
-  );
-  return { rows, data };
+  const s = yield* open(root);
+  yield* recovery(s);
+  return reader(s, scanner);
 });
-
-function checksum(source: string, json: string) {
-  return new Bun.CryptoHasher("sha256").update(source).update(json).digest("hex");
-}
-
-const cachedRun = Effect.fnUntraced(
-  function* (db: Database, source: string, entry: unknown) {
-    if (!entry) return null;
-    const { json, checksum: expected } = yield* decode(Cached, entry);
-    if (checksum(source, json) !== expected) return null;
-    const index = yield* decode(AdvisoryIndex, json);
-    const raw = yield* sql(() =>
-      db.query("SELECT data FROM advisory_blocks WHERE digest=?").get(index.block),
-    );
-    const { data } = yield* decode(Schema.Struct({ data: Schema.String }), raw);
-    if (K.fingerprint(data) !== index.block) return null;
-    return combine(index, yield* decode(SummaryText, yield* inflate(data)));
-  },
-  Effect.catch(() => Effect.succeed(null)),
-);
-
-type Update = { run: string; json: string; checksum: string; block: K.Digest; data: string };
-
-type Candidate = NonNullable<Effect.Success<ReturnType<typeof captureRecent>>["data"][number]>;
-const advisory = Effect.fnUntraced(function* (candidate: Candidate, updates: Update[]) {
-  if (candidate.run) return candidate.run;
-  const sealed = candidate.sealed ?? (yield* restore(candidate.data));
-  const run = yield* project(sealed);
-  const { index, body } = split(run);
-  const data = yield* compress(yield* encode(SummaryText, body));
-  const block = K.fingerprint(data);
-  const json = yield* encode(AdvisoryIndex, { ...index, block });
-  updates.push({ run: run.run, json, checksum: checksum(candidate.source, json), block, data });
-  return run;
-});
-
-export const recent = Effect.fn("tenet.storage.recent")(function* (
-  connection: Database | null,
-  base: string,
-  published?: Publication,
+export const rebuildHistory = Effect.fn("tenet.storage.rebuildHistory")(function* (
+  root: string,
+  run: string,
+  scanner?: Scanner,
 ) {
-  const load = (db: Database) => transaction(db, captureRecent(db, base, published), true);
-  const captured = yield* connection ? load(connection) : readIndex(base, load);
-  const runs: VerifiedRun[] = [];
-  const updates: Update[] = [];
-  if (!captured) return { runs, rows: [], updates };
-  // A damaged run cannot support advice, but other runs can still qualify.
-  for (const candidate of captured.data) {
-    if (!candidate) continue;
-    const verified = yield* advisory(candidate, updates).pipe(
-      Effect.catch(() => Effect.succeed(null)),
-    );
-    if (verified) runs.push(verified);
-  }
-  return { runs, rows: captured.rows, updates };
+  const s = yield* open(root);
+  yield* read(s, run, scanner, true);
 });
-
-export function ifCurrent(
-  db: Database,
-  rows: readonly unknown[],
-  updates: Update[],
-  write: Effect.Effect<void, StorageError>,
-) {
-  return transaction(
-    db,
-    Effect.gen(function* () {
-      if (!isDeepStrictEqual(rows, yield* windowRows(db))) return;
-      yield* sql(() => {
-        const save = db.query(
-          "INSERT OR REPLACE INTO advisories(run,json,checksum) VALUES (?,?,?)",
-        );
-        const insert = db.query(`INSERT INTO advisory_blocks VALUES (?, ?)
-          ON CONFLICT(digest) DO UPDATE SET data=excluded.data WHERE data<>excluded.data`);
-        for (const u of updates) {
-          insert.run(u.block, u.data);
-          save.run(u.run, u.json, u.checksum);
-        }
-        db.run(`DELETE FROM advisory_blocks WHERE digest NOT IN (
-          SELECT json_extract(json, '$.block') FROM advisories WHERE json_valid(json)
-        )`);
-      });
-      yield* write;
-    }),
-  );
-}

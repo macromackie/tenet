@@ -71,8 +71,7 @@ function nesting(line: string) {
   return delta;
 }
 
-export function python(s: Source) {
-  const code = pythonCode(s.text);
+export function python(s: Source, code: string) {
   effects(s, code);
   const blocks: Block[] = [];
   let depth = 0,

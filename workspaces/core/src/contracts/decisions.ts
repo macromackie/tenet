@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { GitOid } from "../snapshot/index.ts";
-import { fingerprint, Digest } from "../kernel/index.ts";
+import { fingerprint, Digest } from "../snapshot/index.ts";
 import { yaml } from "./frontmatter.ts";
 import { ContractDecisionError, invalid } from "./errors.ts";
 import type { Policy } from "./policy.ts";
@@ -82,7 +82,7 @@ export const CeilingRatchet = Schema.Struct({
   reason: Text,
 });
 export type CeilingRatchet = typeof CeilingRatchet.Type;
-export const decisionsPath = ".contracts/decisions.yaml";
+const decisionsPath = ".contracts/decisions.yaml";
 
 const Document = Schema.Struct({
   ceiling_ratchet: Schema.optionalKey(CeilingRatchet),
@@ -136,22 +136,23 @@ export const parseDecisionDocument = Effect.fn("tenet.contracts.parseDecisionDoc
   );
 });
 
-export const parseDecisions = Effect.fn("tenet.contracts.parseDecisions")(function* (
-  path: string,
-  source: string,
-) {
-  return (yield* parseDecisionDocument(path, source)).decisions;
-});
-
-export function ratchetError(message: string) {
+function ratchetError(message: string) {
   return new ContractDecisionError({ path: decisionsPath, message });
 }
 
-export function validateAuthority(index: PolicyIndex, record: CeilingRatchet) {
+export function authorityDigest(index: PolicyIndex, record: CeilingRatchet) {
   const entry = index.entries.get(record.authority);
-  if (!entry || entry.contract.owner !== record.owner || entry.effective !== record.from)
-    return ratchetError("Ceiling adoption requires the clause owner's effective authority digest");
-  return Effect.void;
+  if (!entry || entry.contract.owner !== record.owner)
+    return ratchetError("Ceiling adoption requires the owner of " + record.authority + ".");
+  return Effect.succeed(entry.effective);
+}
+
+export function staleApproval(record: CeilingRatchet) {
+  return ratchetError(
+    "The ceiling approval for " +
+      record.authority +
+      " is out of date. Run tenet sync --dry-run to view the updated digest.",
+  );
 }
 
 export function validateTransition(prior: CeilingRatchet | undefined, next: CeilingRatchet) {
@@ -184,12 +185,16 @@ function approvedSource(ctx: Context, d: DecisionRecord, id: string) {
   );
 }
 
-export function decisionDisposition(successors: Readonly<Record<string, Digest>>) {
+function decisionDisposition(successors: Readonly<Record<string, Digest>>) {
   return fingerprint({ successors });
 }
 
 function approved(ctx: Context, d: DecisionRecord) {
+  if (d.successor.length && !d.to && !d.disposition) return false;
   if (!d.replaces.every((id) => approvedSource(ctx, d, id))) return false;
+  return approvedDestination(ctx, d);
+}
+function approvedDestination(ctx: Context, d: DecisionRecord) {
   const revisions: Record<string, Digest> = {};
   for (const next of d.successor) {
     const revision = ctx.head.entries.get(next)?.effective;

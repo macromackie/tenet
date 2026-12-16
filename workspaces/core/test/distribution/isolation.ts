@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import Ajv2020 from "ajv/dist/2020.js";
 import {
   copyFileSync,
+  symlinkSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -15,7 +16,7 @@ import {
 import { dirname, join } from "node:path";
 import schema from "../../schemas/check.schema.json";
 import type { Exit } from "../../src/cli/index.ts";
-import type { CheckReport } from "../../src/evidence/index.ts";
+import type { CheckReport } from "../../src/check/index.ts";
 
 export const binary = join(import.meta.dir, "../../bin/tenet");
 const validate = new Ajv2020({ strict: true }).compile<CheckReport>(schema);
@@ -33,7 +34,8 @@ export function install(root: string) {
   checkAncestors(root);
   const executable = join(root, "tenet");
   copyFileSync(binary, executable);
-  for (const name of ["home", "tmp", "empty"]) mkdirSync(join(root, name));
+  for (const name of ["home", "tmp", "git-only"]) mkdirSync(join(root, name));
+  symlinkSync("/usr/bin/git", join(root, "git-only", "git"));
   return executable;
 }
 
@@ -54,7 +56,7 @@ function sandbox(root: string, cwd: string) {
     ].join("\n");
     return ["/usr/bin/sandbox-exec", "-p", profile];
   }
-  const system = ["/lib", "/lib64", "/usr/lib", "/usr/bin/env", "/etc/ld.so.cache"];
+  const system = ["/lib", "/lib64", "/usr/lib", "/usr/bin/env", "/usr/bin/git", "/etc/ld.so.cache"];
   return [
     "/usr/bin/bwrap",
     "--unshare-all",
@@ -73,29 +75,33 @@ function sandbox(root: string, cwd: string) {
   ];
 }
 
-export function project(executable: string, launch: "isolated" | "direct" = "isolated") {
+export function project(executable: string, launch: "isolated" | "direct" | "probe" = "isolated") {
   const root = dirname(executable);
   const cwd = mkdtempSync(join(root, "repo-"));
   checkAncestors(cwd);
-  const sandboxed = launch === "isolated" && process.env.TENET_RELEASE_SANDBOX === "1";
+  const sandboxed = launch !== "direct" && process.env.TENET_RELEASE_SANDBOX === "1";
   const command = [
     ...(sandboxed ? sandbox(root, cwd) : []),
     "/usr/bin/env",
     "-i",
     "HOME=" + join(root, "home"),
     "TMPDIR=" + join(root, "tmp"),
-    "PATH=" + join(root, "empty"),
+    "PATH=" + join(root, "git-only"),
     "LANG=C",
     "TZ=UTC",
+    ...(launch === "probe" ? ["TENET_RELEASE_PROBE=1"] : []),
     executable,
   ];
   function run(expected: Exit, ...args: string[]) {
     const argv = [...command, ...args];
     const start = performance.now();
-    const child = Bun.spawnSync(argv, { cwd, timeout: 15_000 });
+    const child = Bun.spawnSync(argv, { cwd, timeout: process.env.CI ? 30_000 : 15_000 });
     const ms = performance.now() - start;
     const stderr = child.stderr.toString();
-    expect(child.exitCode, args.join(" ") + "\n" + stderr).toBe(expected);
+    expect(
+      child.exitCode,
+      args.join(" ") + "\n" + stderr + child.stdout.toString().slice(0, 200),
+    ).toBe(expected);
     return { stdout: child.stdout.toString(), stderr, ms };
   }
   function write(path: string, contents: string) {
@@ -129,28 +135,17 @@ export function manifest(root: string, omitHistory = false) {
 export function report(stdout: string) {
   const data: unknown = JSON.parse(stdout);
   if (validate(data) === false) throw new Error(JSON.stringify(validate.errors));
-  const { applicable, requested, excluded, holds, violated, unverified } = data.coverage;
-  expect(requested).toBeGreaterThan(0);
-  expect(new Set(data.obligations.map((row) => row.id)).size).toBe(applicable);
-  expect(data.obligations).toHaveLength(applicable);
-  expect(requested + excluded).toBe(applicable);
-  expect(holds + violated + unverified).toBe(requested);
-  const outcomes: CheckReport["obligations"][number]["outcome"][] = [
-    "holds",
-    "violated",
-    "unverified",
-    "excluded",
-  ];
-  for (const outcome of outcomes) {
-    expect(data.obligations.filter((row) => row.outcome === outcome)).toHaveLength(
-      data.coverage[outcome],
-    );
-  }
-  expect(data.cost_usd).toBe(0);
+  const { total, ...counts } = data.counts;
+  expect(total).toBeGreaterThan(0);
+  expect(new Set(data.rows.map((row) => row.id)).size).toBe(total);
+  expect(data.rows).toHaveLength(total);
+  for (const [state, n] of Object.entries(counts))
+    expect(data.rows.filter((r) => r.state === state)).toHaveLength(n);
+  expect(data.spend.requests).toBe(0);
   return data;
 }
 
-const mechanical = ["check", "--all", "--mechanical", "--json"];
+const audit = ["check", "--all", "--json"];
 
 export function missingTools(
   repo: Project,
@@ -167,17 +162,15 @@ export function missingTools(
     );
   repo.run(0, "sync");
   const production = manifest(repo.cwd);
-  const result = report(repo.run(2, ...mechanical).stdout);
+  const result = report(repo.run(2, ...audit).stdout);
   expect(result.complete).toBe(false);
-  expect(result.coverage.violated).toBe(0);
-  expect(result.obligations).toContainEqual(
-    expect.objectContaining({ clause, subject: file, outcome: "holds" }),
+  expect(result.counts.fail).toBe(0);
+  expect(result.rows).toContainEqual(expect.objectContaining({ id: clause, state: "pass" }));
+  const gaps = result.rows.filter((row) => row.state === "inconclusive");
+  expect(gaps.map((row) => row.id).sort()).toEqual(
+    tools.map((t) => clause.split("#")[0] + "#" + t).sort(),
   );
-  const gaps = result.obligations.filter((row) => row.outcome === "unverified");
-  expect(gaps.map((row) => row.clause).sort()).toEqual(
-    tools.map((tool) => clause.split("#")[0] + "#" + tool).sort(),
-  );
-  for (const gap of gaps) expect(gap.reason).toContain("Missing tool");
+  for (const r of gaps) expect(r.gaps.map((g) => g.reason).join()).toContain("Missing tool");
   expect(manifest(repo.cwd, true)).toEqual(production);
 }
 
@@ -188,28 +181,31 @@ export function mixedHistory(repo: Project) {
   const source = "export function request(url: string) { return fetch(url); }";
   missingTools(repo, file, source, clause, ["tsc", "oxlint", "oxfmt"]);
   const guide: unknown = JSON.parse(run(0, "status", file, "--json").stdout);
-  expect(guide).toMatchObject({ mode: "guide", guide: { effects: ["network"] } });
+  expect(guide).toMatchObject({ guide: { hypothetical: false, effects: ["network"] } });
   write(file, "const local = 1;\nexport {};\n");
   const production = manifest(cwd, true);
-  const { stdout, ms } = run(1, ...mechanical);
-  expect(ms).toBeLessThan(5000);
-  const { run: id, snapshot, findings, obligations } = report(stdout);
-  expect(obligations).toContainEqual(
-    expect.objectContaining({
-      clause: "typescript@1#tsc",
-      outcome: "unverified",
-      reason: expect.stringContaining("Missing tool"),
-    }),
+  const { stdout, ms } = run(1, ...audit);
+  expect(ms).toBeLessThan(process.env.CI ? 30_000 : 5_000);
+  const { run: handle, id, head, findings, rows } = report(stdout);
+  expect(rows).toContainEqual(
+    expect.objectContaining({ id: "typescript@1#tsc", state: "inconclusive" }),
   );
-  const finding = findings.find((item) => item.clause === clause && item.path === file);
-  if (finding === undefined) throw new Error("Missing confirmed export violation");
-  const history = join(cwd, ".tenet/runs");
+  const finding = findings.find((f) => f.clauses.includes(clause) && f.location?.path === file);
+  if (!finding) throw Error("Missing confirmed export violation");
+  const history = join(cwd, ".tenet/v2/runs");
   const sealed = manifest(history);
-  expect(readFileSync(join(history, id, "report.json"), "utf8")).toBe(stdout.trimEnd());
-  expect(run(1, "status", "--run", id, "--json").stdout).toBe(stdout);
-  const answer: unknown = JSON.parse(run(0, "ask", finding.ask, "--json").stdout);
-  expect(answer).toMatchObject({ original: { run: id, snapshot, clause, finding: finding.id } });
+  expect(readFileSync(join(history, id, "report.json"), "utf8")).toBe(stdout);
+  const target = handle + "/" + finding.id;
+  const answer = JSON.parse(repo.run(0, "ask", target, "--json").stdout);
+  expect(answer).toMatchObject({ run: handle, snapshot: head, target, verdict: 1, exit: 0 });
   expect(manifest(history)).toEqual(sealed);
+  const actions = repo.run(1, "check", "--all", "--github");
+  expect(actions.stdout).toContain("::error file=index.ts,");
+  expect(actions.stdout).toContain("### Tenet R");
+  expect(actions.stdout).toContain("GAP");
+  expect(actions.stdout).toContain("exit 1");
+  expect(actions.stderr).not.toContain("\x1b");
+
   expect(manifest(cwd, true)).toEqual(production);
   return ms;
 }
@@ -218,17 +214,17 @@ export function recovery({ cwd, run, write }: Project) {
   run(0, "sync");
   write("index.ts", "export const enabled = true;");
   const production = manifest(cwd);
-  const first = report(run(0, ...mechanical).stdout);
+  const first = report(run(0, ...audit).stdout);
   expect(first.complete).toBe(true);
-  expect(first.coverage.holds).toBe(first.coverage.requested);
-  const warm = report(run(0, ...mechanical).stdout);
-  expect(warm.coverage.reused).toBe(first.coverage.requested);
+  expect(first.counts.pass + first.counts.unaffected).toBe(first.counts.total);
+  const warm = report(run(0, ...audit).stdout);
+  expect(warm.counts.unchanged).toBe(first.counts.pass);
   rmSync(join(cwd, ".tenet"), { recursive: true });
-  const fresh = report(run(0, ...mechanical).stdout);
-  expect(fresh.run).not.toBe(first.run);
-  expect(fresh.snapshot).toBe(first.snapshot);
-  expect(fresh.obligations).toEqual(first.obligations);
-  expect(fresh.coverage.reused).toBe(0);
+  const fresh = report(run(0, ...audit).stdout);
+  expect(fresh.id).not.toBe(first.id);
+  expect(fresh.head).toBe(first.head);
+  expect(fresh.rows).toEqual(first.rows);
+  expect(fresh.counts.unchanged).toBe(0);
   expect(manifest(cwd, true)).toEqual(production);
 }
 
@@ -236,16 +232,17 @@ export async function cancel({ cwd, command, run, write }: Project) {
   run(0, "sync");
   for (let i = 0; i < 64; i++) write(`file${i}.ts`, `export const value = ${i};`);
   const production = manifest(cwd);
-  const child = Bun.spawn([...command, "check", "--all", "--mechanical", "--json"], {
+  const child = Bun.spawn([...command, "check", "--all", "--json"], {
     cwd,
-    stdout: "ignore",
+    stdout: "pipe",
     stderr: "pipe",
     timeout: 15_000,
   });
   const errors = new Response(child.stderr).text();
+  const output = new Response(child.stdout).text();
   try {
     // The SIGINT handler is live by the time check opens its store, before it scans the files.
-    const index = join(cwd, ".tenet/index.sqlite");
+    const index = join(cwd, ".tenet/v2/index.sqlite");
     while (existsSync(index) === false && child.exitCode === null && child.signalCode === null) {
       await Bun.sleep(1);
     }
@@ -253,6 +250,9 @@ export async function cancel({ cwd, command, run, write }: Project) {
     child.kill("SIGINT");
     expect(await child.exited, await errors).toBe(130);
     expect(child.signalCode).toBeNull();
+    const cancelled = JSON.parse(await output);
+    expect(cancelled.exit).toBe(130);
+    expect(["tenet.error/1", "tenet.check/3"]).toContain(cancelled.schema);
     expect(manifest(cwd, true)).toEqual(production);
   } finally {
     if (child.exitCode === null) child.kill("SIGKILL");

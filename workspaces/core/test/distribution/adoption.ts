@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
 import { unlinkSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { manifest, report, type Project } from "./isolation.ts";
+import { manifest, type Project } from "./isolation.ts";
 
 function policy(write: Project["write"]) {
   write(".prettierrc", "{}\n");
@@ -25,7 +25,7 @@ export function adoption({ cwd, run, write }: Project) {
   const initial = manifest(cwd);
   const directory = () => lstatSync(cwd, { bigint: true }).ctimeNs;
   const before = directory();
-  const preview = () => run(0, "sync", "--dry-run", "--json").stdout;
+  const preview = () => run(1, "sync", "--dry-run", "--json").stdout;
   const plan = preview();
   expect(manifest(cwd)).toEqual(initial);
   expect(preview()).toBe(plan);
@@ -38,7 +38,10 @@ export function adoption({ cwd, run, write }: Project) {
     selected: [expect.objectContaining({ id: "universal@1" })],
   });
 
-  expect(run(1, "sync", "--json").stdout).toBe(plan);
+  expect(JSON.parse(run(1, "sync", "--json").stdout)).toEqual({
+    ...JSON.parse(plan),
+    dryRun: false,
+  });
   expect(manifest(cwd)).toEqual(initial);
   unlinkSync(join(cwd, ".prettierrc"));
   initial.delete(".prettierrc");
@@ -57,8 +60,8 @@ export function adoption({ cwd, run, write }: Project) {
   write("src/providers/mail.ts", "export const retries = 2;\n");
   const ready = manifest(cwd);
   const start = directory();
-  const result = report(run(0, "check", "--all", "--reshape", "--json").stdout);
-  expect(result.mode).toBe("reshape");
+  const result = JSON.parse(run(0, "status", "src/providers/mail.ts", "--json").stdout);
+  expect(result.guide.hypothetical).toBe(false);
   expect(manifest(cwd)).toEqual(ready);
   expect(directory()).toBe(start);
   expect(ready.has(".tenet")).toBe(false);

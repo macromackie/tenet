@@ -1,51 +1,53 @@
+import { realpathSync } from "node:fs";
 import { Effect } from "effect";
-import type { Action, Services } from "./definitions.ts";
-import { ioError } from "./io.ts";
+import { relative, resolve } from "node:path";
+import type { IO, Services, Command } from "./definitions.ts";
+import { check } from "./check.ts";
+import { sync } from "./sync.ts";
+import { explain } from "./ask.ts";
+import { status } from "./status.ts";
+import { repository } from "./repository.ts";
+import { ioError, usage } from "./io.ts";
 import { commandSpan, observability } from "./observability.ts";
+import { render } from "./render/index.ts";
+import type { Renderer } from "./progress.ts";
 
-type Command = Exclude<Action, { cmd: "help" | "version" }>;
-
-function load<A>(module: () => Promise<A>) {
-  return Effect.tryPromise({ try: module, catch: ioError });
-}
-
-const run = Effect.fnUntraced(function* (action: Command, services: Services) {
+const run = Effect.fnUntraced(function* (
+  action: Command,
+  io: IO,
+  services: Services,
+  progress?: Renderer,
+) {
+  const cwd = yield* Effect.try({ try: () => realpathSync(io.cwd()), catch: ioError });
+  const root = yield* repository(cwd);
   switch (action.cmd) {
-    case "check": {
-      const { check } = yield* load(() => import("./check.ts"));
-      return yield* check(action, services);
-    }
-    case "status": {
-      const { status } = yield* load(() => import("./status.ts"));
-      return yield* status(action).pipe(commandSpan("status"));
-    }
-    case "sync": {
-      const { sync } = yield* load(() => import("./sync.ts"));
-      return yield* sync(action).pipe(commandSpan("sync"));
-    }
-    case "ask": {
-      const { ask } = yield* load(() => import("./ask.ts"));
-      return yield* ask(action, services).pipe(commandSpan("ask"));
-    }
+    case "status":
+      return yield* status(
+        root,
+        action.path ? relative(root, resolve(cwd, action.path)) : null,
+        action.format !== "json",
+      );
+    case "sync":
+      return { report: yield* sync(root, action.dryRun) };
+    case "ask":
+      return { report: yield* explain(root, action, services) };
+    case "check":
+      if (!progress) return yield* usage("No progress channel.");
+      return { report: yield* check(root, action, services, progress) };
   }
 });
-
-export function dispatch(action: Command, version: string, services: Services) {
-  if (
-    action.cmd === "status" &&
-    "path" in action &&
-    action.path === null &&
-    !process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim()
-  ) {
-    return load(() => import("./status.ts")).pipe(
-      Effect.flatMap(({ status }) => status(action)),
-      Effect.scoped,
-      Effect.mapError(ioError),
-    );
-  }
-  return run(action, services).pipe(
-    Effect.scoped,
-    Effect.provide(observability(version)),
-    Effect.mapError(ioError),
-  );
+export function dispatch(
+  action: Command,
+  version: string,
+  io: IO,
+  services: Services,
+  progress?: Renderer,
+) {
+  return Effect.gen(function* () {
+    const result = yield* run(action, io, services, progress);
+    if (progress) yield* Effect.sync(progress.close);
+    const generated = "generated" in result ? result.generated : undefined;
+    yield* render(result.report, action.format, io, progress?.snapshot(), generated);
+    return result.report.exit;
+  }).pipe(Effect.scoped, commandSpan(action.cmd), Effect.provide(observability(version)));
 }

@@ -1,6 +1,5 @@
 import { Effect } from "effect";
 import type { Graph, PackageNode } from "../graph/index.ts";
-import type { Reader } from "../kernel/index.ts";
 import { structured } from "./topology-source.ts";
 import { markdown } from "./markdown.ts";
 import { type Contract, Topology, type TopologyNode } from "./policy.ts";
@@ -27,15 +26,15 @@ function cells(line: string) {
     .map((value) => value.trim());
 }
 
-function header(line: string) {
+function header(line: string): Pick<Table, "kind" | "fields"> | undefined {
   const fields = cells(line).map((cell) =>
     cell
       .toLowerCase()
       .replace(/^(?:allowed (?:direct )?dependencies|may depend on)$/u, "dependencies"),
   );
   if (!fields.includes("dependencies")) return;
-  if (fields.includes("package")) return { kind: "packages" as const, fields };
-  if (fields.includes("module")) return { kind: "modules" as const, fields };
+  if (fields.includes("package")) return { kind: "packages", fields };
+  if (fields.includes("module")) return { kind: "modules", fields };
   return;
 }
 
@@ -226,21 +225,8 @@ const assemble = Effect.fnUntraced(function* (
   });
 });
 
-export const parseTopology = Effect.fn("tenet.contracts.parseTopology")(function* (
-  contracts: readonly Document[],
-  packages: readonly Package[] = [],
-) {
-  return yield* assemble([...tables(contracts)], packages);
-});
-
-/** Legacy consumers see the first root. Use this query when a single root is required. */
-export function topologyRoot(topology: Topology | null) {
-  return topology?.roots.length === 1 ? topology.root : null;
-}
-
 export const topology = Effect.fn("tenet.contracts.topology")(function* (
   contracts: readonly Document[],
-  read: Reader,
   graph?: Graph,
 ) {
   const declarations = [...tables(contracts)];
@@ -249,12 +235,10 @@ export const topology = Effect.fn("tenet.contracts.topology")(function* (
     if (declarations.length)
       return yield* projectionError("Conflicting Markdown and structured topology declarations");
     if (!graph) return yield* projectionError("Missing graph for structured topology");
-    return yield* structured(sources, read, graph, (yield* read.get(graph.packages, ".")).value);
+    return yield* structured(sources, graph, (yield* graph.packages(".")).value);
   }
   if (!declarations.length) return null;
   const packages =
-    graph && declarations[0]?.kind === "packages"
-      ? (yield* read.get(graph.packages, ".")).value
-      : [];
+    graph && declarations[0]?.kind === "packages" ? (yield* graph.packages(".")).value : [];
   return yield* assemble(declarations, packages);
 });

@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { Context, Effect, Layer, Schema } from "effect";
 import { attempt, expectThat, failure, WebBuildError } from "../errors.ts";
-import { errorDocument } from "./schemas.ts";
+import { errorDocument, report } from "./schemas.ts";
 import { command, examples, type Invocation } from "./examples.ts";
 
 const core = resolve(import.meta.dir, "../../../core");
@@ -25,7 +25,9 @@ function tree(cwd: string, effect: Invocation["effect"]) {
     const files = new Map<string, string>();
     for (const path of readdirSync(cwd, { recursive: true, encoding: "utf8" })) {
       const [root] = path.split("/", 1);
-      if (root === ".git" || (root === ".tenet" && effect === "history")) continue;
+      if (root === ".tenet" && effect === "history") continue;
+      // History lookups may refresh the index. Compare the original archives byte for byte.
+      if (path.startsWith(".tenet/v2/index.sqlite")) continue;
       if (effect === "adoption" && path === "tenet.toml") continue;
       const file = join(cwd, path);
       const stat = lstatSync(file);
@@ -65,33 +67,29 @@ const interrupt = Effect.fn("tenet.web.interrupt")(function* (
   );
   const read = Effect.tryPromise({ try: () => reader.read(), catch: failure("Read progress") });
   let progress = "";
+  let interrupted = false;
   const decoder = new TextDecoder();
-  while (!/Checking \d+ obligations/.test(progress)) {
+  while (true) {
     const part = yield* read;
     if (part.done) break;
     progress += decoder.decode(part.value, { stream: true });
+    if (!interrupted && /^R\d+  .* · \d+ rows$/mu.test(progress)) {
+      yield* attempt("Interrupt tenet", () => child.kill("SIGINT"));
+      interrupted = true;
+    }
   }
-  yield* expectThat(/Checking \d+ obligations/.test(progress), "Expected active verification");
-  yield* attempt("Interrupt tenet", () => child.kill("SIGINT"));
-  while (!(yield* read).done) continue;
-  return progress;
+  yield* expectThat(interrupted, "Expected active verification");
+  return progress + decoder.decode();
 });
 
 type Environment = { cwd: string; env: Record<string, string> };
 
-const execute = Effect.fn("tenet.web.execute")(function* (
-  project: Environment,
-  call: Invocation,
-  reference?: string,
-) {
-  const args = call.argv.map((arg) =>
-    (arg === "$finding" || arg === "$run") && reference ? reference : arg,
-  );
+const execute = Effect.fn("tenet.web.execute")(function* (project: Environment, call: Invocation) {
   const child = yield* Effect.acquireRelease(
     attempt("Start tenet (run mise run build first)", () =>
-      Bun.spawn([binary, ...args], {
+      Bun.spawn([binary, ...call.argv], {
         ...project,
-        stdin: call.stdin === undefined ? "ignore" : new Blob([call.stdin]),
+        stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
         timeout: 15000,
@@ -115,36 +113,52 @@ const checkStreams = Effect.fnUntraced(function* (
   stdout: string,
   stderr: string,
 ) {
-  const { argv } = call;
-  const format = argv.includes("--json") ? "json" : argv[argv.indexOf("--format") + 1];
+  const json = call.argv.includes("--json");
   if (code === 3) {
-    if (format === "json") yield* errorDocument(stdout);
-    else yield* expectThat(stderr.trim().length > 0, command(call) + " omitted the error");
+    if (json) {
+      const error = yield* errorDocument(stdout);
+      yield* expectThat(error.exit === code, "Error report disagrees with exit");
+    } else
+      yield* expectThat(!stdout && stderr.trim().length > 0, command(call) + " omitted the error");
     return;
   }
-  if (format === "json" && argv[0] === "check" && !argv.includes("--reshape")) {
-    const progress =
-      /^Preparing repository…\nChecking \d+ obligations…\n(?:Completed target .+\n)*Sealing verification results…\n$/u;
-    yield* expectThat(
-      progress.test(stderr),
-      command(call) + " emitted unexpected progress: " + stderr,
+  if (call.effect === "history") {
+    yield* expectThat(Bun.stripANSI(stderr) === stderr, "Terminal controls in piped progress");
+    if (!json) yield* expectThat(stderr.startsWith("Tenet · discovering"), "Missing discovery");
+  } else yield* expectThat(!stderr, command(call) + " wrote to stderr");
+});
+
+const git = Effect.fnUntraced(function* (project: Environment, ...args: string[]) {
+  const child = yield* attempt("Run git " + args[0], () =>
+    Bun.spawnSync(["git", ...args], project),
+  );
+  if (child.exitCode !== 0)
+    return yield* new WebBuildError({ message: child.stderr.toString() || "git failed" });
+  return child.stdout.toString().trimEnd();
+});
+
+const saved = Effect.fn("tenet.web.saved")(function* (cwd: string, run: string) {
+  const dir = join(cwd, ".tenet/v2/runs");
+  const ids = yield* attempt("List saved runs", () => readdirSync(dir));
+  for (const id of ids) {
+    const bytes = yield* attempt("Read report", () =>
+      readFileSync(join(dir, id, "report.json"), "utf8"),
     );
-  } else if (format === "json" || format === "jsonl")
-    yield* expectThat(stderr === "", command(call) + " wrote to stderr");
+    const result = yield* report(bytes);
+    if (result.run === run && result.id === id) return result;
+  }
+  return yield* new WebBuildError({ message: "No saved report for " + run });
 });
 
 function candidate(project: Environment) {
   const { cwd } = project;
   const executed = new Set<string>();
-  const capture = Effect.fn("tenet.web.capture")(function* (call: Invocation, reference?: string) {
+  const run = Effect.fn("tenet.web.run")(function* (call: Invocation) {
     const before = yield* tree(cwd, call.effect);
-    const result = yield* execute(project, call, reference);
+    const result = yield* execute(project, call);
     const after = yield* tree(cwd, call.effect);
     yield* expectThat(isDeepStrictEqual(before, after), command(call) + " changed files");
-    return result;
-  });
-  const run = Effect.fn("tenet.web.run")(function* (call: Invocation, reference?: string) {
-    const { code, stdout, stderr } = yield* capture(call, reference);
+    const { code, stdout, stderr } = result;
     const name = command(call);
     yield* expectThat(
       code === call.expectedExit,
@@ -155,10 +169,10 @@ function candidate(project: Environment) {
     return { stdout, stderr };
   });
   return {
-    ...project,
     executed,
     run,
-    capture,
+    git: (...args: string[]) => git(project, ...args),
+    saved: (run: string) => saved(cwd, run),
     read: (path: string) => attempt("Read " + path, () => readFileSync(join(cwd, path), "utf8")),
     write: (path: string, source: string) =>
       attempt("Write " + path, () => {
@@ -189,11 +203,17 @@ const setup = Effect.fn("tenet.web.setup")(function* () {
     TMPDIR: join(root, "tmp"),
     PATH: "/usr/bin:/bin",
     GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CEILING_DIRECTORIES: root,
+    GIT_AUTHOR_NAME: "Mailer",
+    GIT_AUTHOR_EMAIL: "mail@example.invalid",
+    GIT_COMMITTER_NAME: "Mailer",
+    GIT_COMMITTER_EMAIL: "mail@example.invalid",
   };
   yield* attempt("Initialize example", () => {
     for (const path of [cwd, env.HOME, env.TMPDIR]) mkdirSync(path);
   });
   const project = candidate({ cwd, env });
+  yield* project.git("init", "--quiet", "--template=", "-b", "main");
   const source = yield* attempt("Read core package", () =>
     readFileSync(join(core, "package.json"), "utf8"),
   );

@@ -1,6 +1,5 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
-import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { validateImport } from "./json.ts";
 import { nearestConfig } from "./tsconfig.ts";
@@ -14,15 +13,15 @@ import type {
   Graph,
   ImportEdge,
   PackageNode,
-} from "./index.ts";
+} from "./model.ts";
 import { javascript } from "./javascript.ts";
 import { repoPath } from "./packages.ts";
 
-type Context = Pick<Graph, "packages" | "owner"> & { view: Snapshot; read: Reader };
+type Context = Pick<Graph, "packages" | "owner"> & { view: Snapshot };
 
 export class Resolver {
   readonly view: Snapshot;
-  readonly read: Reader;
+
   readonly gaps: string[] = [];
   readonly missing = new Set<string>();
   private packages?: readonly PackageNode[];
@@ -34,24 +33,21 @@ export class Resolver {
     readonly issues: GraphIssue[],
   ) {
     this.view = ctx.view;
-    this.read = ctx.read;
   }
 
   find(paths: readonly string[]) {
-    return Effect.gen({ self: this }, function* () {
-      for (const path of new Set(paths)) {
-        if (!repoPath(path) || path === ".") continue;
-        if (yield* this.read.get(this.view.projectedFile, path)) return path;
-        this.missing.add(path);
-      }
-      return null;
-    });
+    for (const path of new Set(paths)) {
+      if (!repoPath(path) || path === ".") continue;
+      if (this.view.projectedFile(path)) return path;
+      this.missing.add(path);
+    }
+    return null;
   }
 
   workspace() {
     return Effect.gen({ self: this }, function* () {
       if (!this.packages) {
-        const result = yield* this.read.get(this.ctx.packages, ".");
+        const result = yield* this.ctx.packages(".");
         this.issues.push(...(result.issues ?? []));
         this.packages = result.value;
       }
@@ -62,7 +58,7 @@ export class Resolver {
   root() {
     return Effect.gen({ self: this }, function* () {
       if (this.owner === undefined) {
-        const result = yield* this.read.get(this.ctx.owner, this.file.path);
+        const result = yield* this.ctx.owner(this.file.path);
         this.issues.push(...(result.issues ?? []));
         this.owner = result.value;
       }
@@ -81,7 +77,7 @@ const python = Effect.fnUntraced(function* (ctx: Resolver, name: string) {
   const module = name.slice(dots).replaceAll(".", "/");
   if (dots) {
     const path = posix.join(dir, "../".repeat(dots - 1), module);
-    return { to: yield* ctx.find(pyCandidates(path)), external: false };
+    return { to: ctx.find(pyCandidates(path)), external: false };
   }
   return yield* pythonPackage(ctx, module, dir);
 });
@@ -98,9 +94,13 @@ const pythonPackage = Effect.fnUntraced(function* (ctx: Resolver, module: string
     local = true;
   }
   for (const base of roots) {
-    const to = yield* ctx.find(pyCandidates(posix.join(base, module)));
+    const to = ctx.find(pyCandidates(posix.join(base, module)));
     if (to) return { to, external: false };
-    if (first && (yield* ctx.read.get(ctx.view.exists, posix.join(base, first)))) local = true;
+    if (
+      first &&
+      (ctx.view.file(posix.join(base, first)) || ctx.view.list(posix.join(base, first)).length)
+    )
+      local = true;
   }
   return { to: null, external: !local };
 });
@@ -120,7 +120,7 @@ function resolve(ctx: Resolver, edge: ImportEdge, index: RustIndex) {
 
 const globalScope = Effect.fnUntraced(function* (ctx: Resolver) {
   if (!ctx.file.globalScript) return;
-  const data = yield* nearestConfig(ctx.view, ctx.read, ctx.file.path, ctx.gaps);
+  const data = yield* nearestConfig(ctx.view, ctx.file.path, ctx.gaps);
   if (data?.compilerOptions.moduleDetection !== "force")
     ctx.gaps.push(
       "Global script scope in " + ctx.file.path + " may participate without explicit imports",
@@ -150,10 +150,12 @@ export const resolveImports = Effect.fnUntraced(function* (
     ctx.missing.clear();
     const target = yield* resolve(ctx, edge, index);
     const generated = yield* generatedInput(ctx, edge, target, role);
-    const resolved = unresolved({ ...edge, ...target, usage: usage(edge, assignment) }, generated);
+    const resolved = unresolved(
+      { ...edge, ...target, usage: usage(edge, assignment), candidates: [...ctx.missing].sort() },
+      generated,
+    );
     if (resolved.issue) issues.push(resolved.issue);
-    if (file.language === "typescript")
-      yield* validateImport(ctx.view, ctx.read, resolved, ctx.gaps);
+    if (file.language === "typescript") yield* validateImport(ctx.view, resolved, ctx.gaps);
     imports.push(resolved);
   }
   for (const gap of ctx.gaps)
@@ -168,13 +170,11 @@ const generatedInput = Effect.fnUntraced(function* (
   role: Graph["role"],
 ) {
   if (target.to || target.external || ctx.file.language !== "typescript") return null;
-  const manifest = yield* ctx.read.get(ctx.view.generated, ".");
+  const manifest = ctx.view.manifest.members.filter((m) => m.lane === "generated");
   const missing = manifest.find(({ path, entry }) => !entry && ctx.missing.has(path));
   if (missing) {
     const detail =
-      "needs " +
-      missing.path +
-      ". Run the repository's generator and rerun tenet check --all --mechanical.";
+      "needs " + missing.path + ". Run the repository's generator and rerun tenet check --all.";
     return issue(edge, "generated_input", detail, {
       origin: "declared_generated",
       input: missing.path,
@@ -183,7 +183,7 @@ const generatedInput = Effect.fnUntraced(function* (
   if (!edge.specifier.startsWith(".")) return null;
   const path = posix.join(posix.dirname(edge.path), edge.specifier);
   if (!repoPath(path) || path === ".") return null;
-  if ((yield* ctx.read.get(role, path)).value.role !== "generated") return null;
+  if ((yield* role(path)).value.role !== "generated") return null;
   const detail =
     "missing generated input " + path + ". Check the generator and [roles] declaration.";
   return issue({ path, line: 1, column: 1 }, "generated_input", detail);

@@ -1,5 +1,6 @@
+import * as fs from "node:fs";
 import { constants, type Stats } from "node:fs";
-import { lstat, open, readdir, readlink, realpath } from "node:fs/promises";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import {
@@ -10,7 +11,7 @@ import {
 } from "./errors.ts";
 import { extendRules, ignored, type Rule } from "./ignore.ts";
 import type { Git } from "./git.ts";
-import { file, type File } from "./inputs.ts";
+import { file, type File, type Tree } from "./inputs.ts";
 import { decode, excluded, uniquePath } from "./paths.ts";
 
 function missing(error: unknown): boolean {
@@ -55,7 +56,7 @@ function localRules(root: string, parent: string, inherited: Rule[]) {
   });
 }
 
-export function unversioned(root: string) {
+function unversioned(root: string) {
   return Effect.gen(function* () {
     const paths: string[] = [];
     function* walk(parent: string, inherited: Rule[]): Effect.fn.Return<void, SnapshotError> {
@@ -78,20 +79,49 @@ export function unversioned(root: string) {
   });
 }
 
-const read = Effect.fn("tenet.snapshot.read")(function* (root: string, path: string) {
-  yield* Effect.annotateCurrentSpan({ repo: root, path, mode: "read" });
-  const name = join(root, path);
-  const parent = yield* io(path, () => realpath(dirname(name)));
-  if (parent !== dirname(name))
-    return yield* new SnapshotInvalidError({ message: `Symlink parent: ${path}` });
-  const info = yield* io(path, () => lstat(name));
+function ordinary(name: string, path: string, prior?: File) {
+  const parent = dirname(name);
+  if (fs.realpathSync.native(parent) !== parent)
+    return new SnapshotInvalidError({ message: "Symlink parent: " + path });
+  const info = fs.lstatSync(name);
   if (info.isDirectory()) return;
-  if (info.isSymbolicLink())
-    return file(yield* io(path, () => readlink(name, "buffer")), "symlink");
-  if (!info.isFile())
-    return yield* new SnapshotInvalidError({ message: `Unsupported file: ${path}` });
-  return yield* regularFile(path, name, info);
-});
+  if (info.isSymbolicLink()) return file(fs.readlinkSync(name, "buffer"), "symlink");
+  if (!info.isFile()) return new SnapshotInvalidError({ message: "Unsupported file: " + path });
+  return captureRegular(name, path, info, prior);
+}
+
+function captureRegular(name: string, path: string, info: Stats, prior?: File) {
+  const fd = fs.openSync(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  using handle = {
+    [Symbol.dispose]() {
+      fs.closeSync(fd);
+    },
+  };
+  void handle;
+  const stat = fs.fstatSync(fd);
+  if (!stat.isFile() || !same(info, stat))
+    return new SnapshotInvalidError({ message: "Invalid or changed file: " + path });
+  const data = fs.readFileSync(fd);
+  if (data.length !== stat.size || !same(stat, fs.fstatSync(fd)))
+    return new SnapshotInvalidError({ message: "Changed during capture: " + path });
+  const mode = stat.mode & 0o111 ? "executable" : "file";
+  if (prior?.entry.mode === mode && data.equals(prior.data)) return prior;
+  return file(data, mode);
+}
+
+function read(root: string, path: string, prior?: File) {
+  return Effect.try({
+    try: () => ordinary(join(root, path), path, prior),
+    catch: (cause) =>
+      missing(cause)
+        ? new SnapshotNotFoundError({ message: "Path not found: " + path, cause })
+        : new SnapshotIoError({ message: "Cannot read " + path, cause }),
+  }).pipe(
+    Effect.flatMap((item) =>
+      item instanceof SnapshotInvalidError ? Effect.fail(item) : Effect.succeed(item),
+    ),
+  );
+}
 
 function same(a: Stats, b: Stats) {
   return (
@@ -117,13 +147,20 @@ const validateGenerated = Effect.fnUntraced(function* (path: string, name: strin
 });
 
 export function regularFile(path: string, name: string, info: Stats, limit?: number) {
+  let closeFailure: SnapshotError | undefined;
   return Effect.scoped(
     Effect.gen(function* () {
       const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
       const handle = yield* Effect.acquireRelease(
         io(path, () => open(name, flags)),
         (handle) =>
-          io(path, () => handle.close()).pipe(Effect.catch((error) => Effect.logError(error))),
+          io(path, () => handle.close()).pipe(
+            Effect.catch((error) =>
+              Effect.sync(() => {
+                closeFailure = error;
+              }),
+            ),
+          ),
       );
       const stat = yield* io(path, () => handle.stat());
       if (!stat.isFile() || !same(info, stat))
@@ -144,22 +181,21 @@ export function regularFile(path: string, name: string, info: Stats, limit?: num
       if (limit) yield* validateGenerated(path, name, stat);
       return file(data, stat.mode & 0o111 ? "executable" : "file");
     }),
+  ).pipe(
+    Effect.flatMap((item) => (closeFailure ? Effect.fail(closeFailure) : Effect.succeed(item))),
   );
 }
 
-export function workingTree(root: string, git?: Git) {
+export function workingTree(root: string, git?: Git, prior?: Tree) {
   return Effect.gen(function* () {
     const listing = git ? yield* git.paths() : { paths: yield* unversioned(root), tracked: null };
     const seen = new Set<string>();
     const paths = yield* Effect.forEach(listing.paths, (raw) => uniquePath(raw, seen));
-    const rows = yield* Effect.forEach(
-      paths.sort(),
-      (path) =>
-        read(root, path).pipe(
-          Effect.catchTag("SnapshotNotFoundError", () => Effect.succeed(undefined)),
-          Effect.map((item) => ({ path, item })),
-        ),
-      { concurrency: 12 },
+    const rows = yield* Effect.forEach(paths.sort(), (path) =>
+      read(root, path, prior?.get(path)).pipe(
+        Effect.catchTag("SnapshotNotFoundError", () => Effect.succeed(undefined)),
+        Effect.map((item) => ({ path, item })),
+      ),
     );
     const tree = new Map<string, File>();
     for (const { path, item } of rows) if (item) tree.set(path, item);

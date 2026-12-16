@@ -1,32 +1,31 @@
 import { Effect } from "effect";
 import { Visitor } from "oxc-parser";
-import type { Reader } from "../kernel/index.ts";
+import { Schema } from "effect";
+import { lookup, memo } from "./cache.ts";
+import * as D from "./decode.ts";
 import type { Snapshot } from "../snapshot/index.ts";
-import { parseFile } from "./parse.ts";
+import type { ParseFile } from "./parse.ts";
 import { lexicalScopes } from "./scopes.ts";
 import { typescriptMatches, publicNames, reexports, type Unit, type Names } from "./bindings.ts";
-import type { FileFacts, Graph, Span, SymbolRef } from "./index.ts";
+import type { Graph, Span, SymbolRef } from "./model.ts";
 import { contents } from "./inputs.ts";
 import { Source, sources } from "./source.ts";
 import { pythonCode } from "./python.ts";
 import { rustCode } from "./rust.ts";
 
-const searchLimit = 1000;
-
-export const searchText = Effect.fnUntraced(function* (view: Snapshot, read: Reader, term: string) {
+const searchText = Effect.fnUntraced(function* (view: Snapshot, term: string) {
   const gaps: string[] = [];
   const value: Span[] = [];
-  for (const path of yield* read.get(view.glob, "**/*")) {
-    const text = yield* contents(view, read, path, gaps);
+  for (const path of view.projectedGlob("**/*")) {
+    const text = yield* contents(view, path, gaps);
     if (text === null) continue;
     let index = text.indexOf(term);
     if (index === -1) continue;
     const source = new Source(path, text);
-    while (index !== -1 && value.length < searchLimit) {
+    while (index !== -1) {
       value.push(source.at(index));
       index = text.indexOf(term, index + term.length);
     }
-    if (index !== -1) gaps.push(path + ": search results truncated at " + searchLimit + " matches");
   }
   return { value, gaps };
 });
@@ -69,63 +68,6 @@ function structuralImplementations(
   }
 }
 
-const loadUnit = Effect.fnUntraced(function* (
-  view: Snapshot,
-  read: Reader,
-  file: FileFacts,
-  gaps: string[],
-) {
-  const parsed = yield* parseFile(view, read, file.path);
-  if (!parsed.value) {
-    gaps.push(...parsed.gaps);
-    return null;
-  }
-  return { file, source: parsed.source, program: parsed.program ?? null };
-});
-
-const propagate = Effect.fnUntraced(function* (
-  files: FileFacts[],
-  names: Names,
-  gaps: string[],
-  load: (f: FileFacts) => ReturnType<typeof loadUnit>,
-) {
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const file of files) {
-      if (!file.imports.some((e) => e.to && names.has(e.to))) continue;
-      const unit = yield* load(file);
-      if (!unit) continue;
-      const exported = names.get(file.path) ?? new Set<string>();
-      const size = exported.size;
-      for (const name of reexports(unit, names, gaps)) exported.add(name);
-      if (size !== exported.size) {
-        names.set(file.path, exported);
-        changed = true;
-      }
-    }
-  }
-});
-
-const inventory = Effect.fnUntraced(function* (
-  view: Snapshot,
-  read: Reader,
-  facts: Graph["facts"],
-  result: Result,
-) {
-  const files: FileFacts[] = [];
-  for (const file of yield* sources(view, read)) {
-    const { value, gaps } = yield* read.get(facts, file);
-    if (value) files.push(value);
-    result.gaps.push(...gaps);
-  }
-  return files;
-});
-
-function related(file: FileFacts, path: string, names: Names) {
-  return file.path === path || file.imports.some((e) => e.to && names.has(e.to));
-}
-
 function privateReferences(unit: Unit, symbol: SymbolRef, result: Result) {
   const { visitor, scope } = lexicalScopes();
   const { source, program } = unit;
@@ -149,45 +91,91 @@ function privateReferences(unit: Unit, symbol: SymbolRef, result: Result) {
   return declared;
 }
 
-export const lookupSymbol = Effect.fnUntraced(function* (
-  view: Snapshot,
-  read: Reader,
-  facts: Graph["facts"],
-  id: string,
-) {
-  const path = id.slice(0, id.lastIndexOf("#"));
-  const target = yield* read.get(facts, path);
-  const symbol = target.value?.symbols.find((s) => s.id === id);
-  const result: Result = { matches: [], refs: [], gaps: [...target.gaps] };
-  if (!symbol || !target.value) {
-    result.gaps.push("unknown symbol " + id);
-    return result;
-  }
-  const units = new Map<string, Unit>();
-  const load = Effect.fnUntraced(function* (file: FileFacts) {
-    const unit = units.get(file.path) ?? (yield* loadUnit(view, read, file, result.gaps));
-    if (unit) units.set(file.path, unit);
-    return unit;
-  });
-  const definition = yield* load(target.value);
-  if (!definition) return result;
-  if (privateReferences(definition, symbol, result)) return result;
-  if (symbol.shape === "method")
-    result.gaps.push(id + ": method receivers require type information");
-  const files = yield* inventory(view, read, facts, result);
-  const names: Names = new Map([[path, publicNames(definition, symbol.name)]]);
-  yield* propagate(files, names, result.gaps, load);
-  for (const file of files) {
-    if (!related(file, path, names)) continue;
-    const unit = yield* load(file);
-    if (!unit) continue;
-    collectMatches(unit, names, symbol, result);
-  }
-  result.gaps = [...new Set(result.gaps)];
-  return result;
-});
-
 function collectMatches(unit: Unit, names: Names, symbol: SymbolRef, result: Result) {
   if (unit.program) typescriptMatches(unit, names, symbol, result);
   else structuralMatches(unit, symbol, result);
+}
+
+const index = Effect.fnUntraced(function* (
+  view: Snapshot,
+  parse: ParseFile,
+  facts: Graph["linked"],
+) {
+  const units = new Map<string, Unit>();
+  const incoming = new Map<string, Set<Unit>>();
+  const definitions = new Map<string, SymbolRef>();
+  const gaps = new Map<string, readonly string[]>();
+  for (const path of sources(view)) {
+    const result = yield* facts(path);
+    gaps.set(path, result.gaps);
+    const file = result.value;
+    if (!file) continue;
+    const parsed = yield* parse(path);
+    if (!parsed.value) continue;
+    const unit = { file, source: parsed.source, program: parsed.program ?? null };
+    units.set(path, unit);
+    for (const symbol of file.symbols) definitions.set(symbol.id, symbol);
+    for (const edge of file.imports) {
+      if (edge.to) incoming.getOrInsertComputed(edge.to, () => new Set()).add(unit);
+    }
+  }
+  return { units, incoming, definitions, gaps };
+});
+
+function related(
+  unit: Unit,
+  symbol: SymbolRef,
+  inventory: Effect.Success<ReturnType<typeof index>>,
+  result: Result,
+) {
+  const names: Names = new Map([[symbol.path, publicNames(unit, symbol.name)]]);
+  const consumers = new Set<Unit>([unit]);
+  const queue = [symbol.path];
+  for (const path of queue) {
+    for (const caller of inventory.incoming.get(path) ?? []) {
+      consumers.add(caller);
+      const exported = names.getOrInsertComputed(caller.file.path, () => new Set());
+      const count = exported.size;
+      for (const name of reexports(caller, names, result.gaps)) exported.add(name);
+      if (exported.size !== count) queue.push(caller.file.path);
+    }
+  }
+  for (const file of consumers) {
+    result.gaps.push(...(inventory.gaps.get(file.file.path) ?? []));
+    collectMatches(file, names, symbol, result);
+  }
+}
+
+export function symbolQueries(view: Snapshot, parse: ParseFile, linked: Graph["linked"]) {
+  const inventory = memo(() => index(view, parse, linked));
+  const resolve = memo(
+    Effect.fnUntraced(function* (id: string) {
+      const data = yield* inventory(".");
+      const symbol = data.definitions.get(id);
+      const unit = symbol && data.units.get(symbol.path);
+      const result: Result = { matches: [], refs: [], gaps: [] };
+      if (!unit || !symbol) {
+        result.gaps.push("unknown symbol " + id);
+        return result;
+      }
+      if (privateReferences(unit, symbol, result)) return result;
+      if (symbol.shape === "method")
+        result.gaps.push(id + ": method receivers require type information");
+      related(unit, symbol, data, result);
+      result.gaps = [...new Set(result.gaps)];
+      return result;
+    }),
+  );
+  const references = lookup("references", Schema.Array(D.Span), function* (id) {
+    const { refs, gaps } = yield* resolve(id);
+    return { value: refs, gaps };
+  });
+  const implementations = lookup("implementations", Schema.Array(D.SymbolRef), function* (id) {
+    const { matches, gaps } = yield* resolve(id);
+    return { value: matches, gaps };
+  });
+  const search = lookup("search", Schema.Array(D.Span), function* (term) {
+    return yield* searchText(view, term);
+  });
+  return { references, implementations, search };
 }

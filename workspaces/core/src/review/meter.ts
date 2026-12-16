@@ -1,22 +1,14 @@
 import { type Cause, type Context, Effect, Exit, Queue, Schema, Stream } from "effect";
-import { modelError, type ReviewError } from "./errors.ts";
-import { MeterUsage, type Budget } from "./budget.ts";
-import { type Assignments, response, traceCall } from "./tracing.ts";
-import { lazyStream, type AssistantMessageEvent, type ModelCost } from "@earendil-works/pi-ai";
-import type { Harness, UsageState } from "@earendil-works/pi-durable";
-import type { StreamFn } from "./index.ts";
-
-export function estimate(context: object, cost: ModelCost, output: number) {
-  const rates = [cost, ...(cost.tiers ?? [])];
-  const inputRate = Math.max(...rates.map((r) => Math.max(r.input, r.cacheWrite, r.cacheRead)));
-  const outputRate = Math.max(...rates.map((r) => r.output));
-  return {
-    input: Math.ceil(Buffer.byteLength(JSON.stringify(context)) / 4),
-    output,
-    inputRate,
-    outputRate,
-  };
-}
+import { problem } from "../check/index.ts";
+import { policy } from "./compaction.ts";
+import { modelError } from "./errors.ts";
+import { MeterUsage, tokens, digest } from "./ledger.ts";
+import { estimate, generationLimit } from "./estimate.ts";
+import { type Budget } from "./budget.ts";
+import { type Assignments, type Role, response, traceCall } from "./tracing.ts";
+import { lazyStream, type AssistantMessageEvent } from "@earendil-works/pi-ai";
+import type { CheckError as ReviewError } from "../check/index.ts";
+import type { StreamFn } from "./provider.ts";
 
 type Events = Queue.Queue<AssistantMessageEvent, ReviewError | Cause.Done>;
 type Ticket = Effect.Success<ReturnType<Budget["reserve"]>>;
@@ -31,7 +23,7 @@ const forward = Effect.fnUntraced(function* (
   });
   for (;;) {
     const next = yield* Effect.tryPromise({ try: () => iterator.next(), catch: modelError });
-    if (next.done) return yield* modelError("Model stream ended without a response");
+    if (next.done) return yield* modelError();
     const event = next.value;
     if (event.type === "done" || event.type === "error") {
       const message = event.type === "done" ? event.message : event.error;
@@ -42,12 +34,43 @@ const forward = Effect.fnUntraced(function* (
       const tagged = { ...message, tenetRequestId: ticket.id };
       const terminal =
         event.type === "done" ? { ...event, message: tagged } : { ...event, error: tagged };
-      const { usage, provider, model } = message;
-      const known = event.type === "done" || usage.totalTokens || usage.cost.total;
-      return { terminal, usage: known ? usage : undefined, bucket: `models/${provider}/${model}` };
+      const { usage } = message;
+      const known = tokens(usage) > 0 || usage.cost.total > 0;
+      return {
+        terminal,
+        usage: known ? usage : undefined,
+        output: yield* Effect.try({ try: () => digest(message), catch: modelError }),
+        turn: event.type === "done",
+      };
     }
     yield* Queue.offer(events, event);
   }
+});
+
+const admission = Effect.fnUntraced(function* (
+  model: Parameters<StreamFn>[0],
+  context: Parameters<StreamFn>[1],
+  limit: number | undefined,
+  bucket: string,
+  role: Role | "ask",
+  budget: Budget,
+) {
+  const output = Math.min(model.maxTokens, generationLimit, limit ?? generationLimit);
+  const input = yield* Effect.try({
+    try: () => estimate(context, model.cost, output, bucket),
+    catch: modelError,
+  });
+  const settings = role === "ask" ? undefined : policy(role, model);
+  const target =
+    role === "ask"
+      ? model.contextWindow - output
+      : model.contextWindow - (settings?.reserveTokens ?? model.contextWindow);
+  if (input.measured + input.trailing > target || target <= 0) {
+    const issue = problem("Request exceeds the available review context", "budget");
+    if (role === "coordinator" || role === "ask") budget.failure = issue;
+    return yield* issue;
+  }
+  return input;
 });
 
 function request(
@@ -55,28 +78,37 @@ function request(
   budget: Budget,
   events: Events,
   [model, context, options]: Parameters<StreamFn>,
+  role: Role | "ask",
 ) {
   return Effect.gen(function* () {
-    const output = Math.min(model.maxTokens, options?.maxTokens ?? 4096);
-    const estimateInput = yield* Effect.try({
-      try: () => estimate(context, model.cost, output),
-      catch: modelError,
-    });
     const bucket = `models/${model.provider}/${model.id}`;
+    const estimateInput = yield* admission(
+      model,
+      context,
+      options?.maxTokens,
+      bucket,
+      role,
+      budget,
+    );
     const result = yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const ticket = yield* budget.reserve(estimateInput, bucket);
+        const ticket = yield* budget.reserve(estimateInput, {
+          bucket,
+          session: options?.sessionId ?? "",
+          role,
+          request: yield* Effect.try({ try: () => digest(context), catch: modelError }),
+        });
         const source = () => stream(model, context, { ...options, maxTokens: ticket.maxTokens });
         return yield* restore(forward(source, ticket, events)).pipe(
           Effect.onExit((exit) =>
             Exit.isSuccess(exit)
-              ? ticket.settle(exit.value.usage, exit.value.bucket)
+              ? ticket.settle(exit.value.usage, exit.value.output, exit.value.turn)
               : ticket.settle(),
           ),
         );
       }),
     );
-    if (budget.failure) return yield* budget.failure;
+    if (budget.failure?.code === "journal") return yield* budget.failure;
     yield* Queue.offer(events, result.terminal);
   });
 }
@@ -101,10 +133,12 @@ export function metered(
           assignment,
           name,
           options?.reasoning ?? "off",
-          request(stream, budget, events, args),
+          request(stream, budget, events, args, assignment.role),
         );
         const fiber = Effect.runForkWith(services)(work, { signal: options?.signal });
+        budget.pending.add(fiber);
         fiber.addObserver((exit) => {
+          budget.pending.delete(fiber);
           if (Exit.isSuccess(exit)) Queue.endUnsafe(events);
           else Queue.failCauseUnsafe(events, exit.cause);
         });
@@ -115,63 +149,3 @@ export function metered(
     );
   };
 }
-
-const Receipt = Schema.Struct({
-  bucket: Schema.NonEmptyString,
-  usd: MeterUsage.fields.cost.fields.total,
-});
-type Receipt = typeof Receipt.Type;
-const Usage = Schema.Record(Schema.String, MeterUsage);
-const Totals = Schema.Struct({ models: Usage, tools: Usage });
-
-// Pi aggregates usage by model. Capture the request identity while the entry still has it.
-export function receipts(harness: Harness) {
-  const committed = new Map<string, Receipt>();
-  harness.observeCommits({
-    advance({ changes }) {
-      for (const change of changes) {
-        if (change.type !== "entry") continue;
-        for (const message of change.value.model ?? []) {
-          if (message.role !== "assistant" || !("tenetRequestId" in message)) continue;
-          const id = message.tenetRequestId;
-          if (typeof id !== "string") continue;
-          const bucket = `models/${message.provider}/${message.model}`;
-          const usd = Math.max(committed.get(id)?.usd ?? 0, message.usage.cost.total);
-          committed.set(id, { bucket, usd });
-        }
-      }
-    },
-    end() {},
-  });
-  return committed;
-}
-
-export const costUsd = Effect.fnUntraced(function* (
-  settled: Readonly<Record<string, Receipt>>,
-  committed: ReadonlyMap<string, Receipt>,
-  raw: UsageState,
-) {
-  const usage = yield* Schema.decodeUnknownEffect(Totals)(raw);
-  const requests = new Map(
-    yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Tuple([Schema.String, Receipt])))(
-      Array.from(committed),
-    ),
-  );
-  for (const [id, { bucket, usd }] of Object.entries(settled)) {
-    requests.set(id, { bucket, usd: Math.max(usd, committed.get(id)?.usd ?? 0) });
-  }
-  const totals = new Map<string, number>();
-  for (const { bucket, usd } of requests.values()) {
-    totals.set(bucket, (totals.get(bucket) ?? 0) + usd);
-  }
-  // Classifier results, compaction and earlier sessions can lack a tagged assistant entry.
-  for (const kind of ["models", "tools"] as const) {
-    for (const [name, entry] of Object.entries(usage[kind])) {
-      const bucket = kind + "/" + name;
-      totals.set(bucket, Math.max(totals.get(bucket) ?? 0, entry.cost.total));
-    }
-  }
-  let total = 0;
-  for (const amount of totals.values()) total += amount;
-  return yield* Schema.decodeUnknownEffect(Receipt.fields.usd)(Number(total.toPrecision(15)));
-}, Effect.mapError(modelError));

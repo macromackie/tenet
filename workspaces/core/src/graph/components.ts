@@ -1,6 +1,6 @@
 import { grouped } from "./issues.ts";
 import { within } from "./inputs.ts";
-import type { Resolution } from "./index.ts";
+import type { Resolution } from "./model.ts";
 import type { Adjacency } from "./reverse.ts";
 
 type Vertex = { path: string; index: number; low: number; next: Iterator<string> };

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { io, unavailable } from "./errors.ts";
 import type { Invocation } from "./model.ts";
-import type { View } from "./materialize.ts";
+import type { View } from "./model.ts";
 import type { Tool } from "./tools.ts";
 
 export const launcher = new Map([
@@ -47,7 +47,7 @@ function macos(root: string, directories: string[], files: string[]) {
     "(allow mach-lookup)",
     "(allow file-read*)",
     "(allow file-map-executable)",
-    '(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders"))',
+    '(deny file-read-data (subpath "/Users") (subpath "/home") (subpath "/private/var/root") (subpath "/private/etc/ssh") (subpath "/private/var/tmp") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders"))',
     `(allow file-read-data (subpath ${JSON.stringify(root)}) ${reads.join(" ")})`,
     `(allow file-write* (subpath ${JSON.stringify(root)}) (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty"))`,
     "(deny network*)",

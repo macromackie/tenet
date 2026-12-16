@@ -1,7 +1,9 @@
 import { Effect } from "effect";
-import { fingerprint, type Digest } from "../kernel/index.ts";
+import { fingerprint, type Digest } from "../snapshot/index.ts";
 import { governed } from "./scope.ts";
-import type { Clause, Contract, Decision, Policy, PolicyChange } from "./index.ts";
+import type { Clause, Contract, Policy } from "./policy.ts";
+import type { Decision } from "./decisions.ts";
+import type { PolicyChange } from "./authority.ts";
 import { matchDecisions } from "./decisions.ts";
 import { ordered, projectionError, reverse } from "./projection.ts";
 
@@ -21,7 +23,7 @@ export type Comparison = {
 
 export type PolicyIndex = Effect.Success<ReturnType<typeof indexPolicy>>;
 
-export function contractMetadataDigest({
+function contractMetadataDigest({
   id,
   root,
   owner,
@@ -29,8 +31,18 @@ export function contractMetadataDigest({
   governs,
   topology,
   topologyDigest,
+  path,
+  sourceHash,
 }: Contract) {
-  const metadata = { id, root, owner, kind, governs: [...new Set(governs)].sort() };
+  const metadata = {
+    path,
+    sourceHash,
+    id,
+    root,
+    owner,
+    kind,
+    governs: [...new Set(governs)].sort(),
+  };
   return fingerprint(
     topology ? { ...metadata, topology, topologyDigest: topologyDigest ?? null } : metadata,
   );
@@ -43,15 +55,8 @@ export const indexPolicy = Effect.fn("tenet.contracts.indexPolicy")(function* (p
     const metadata = contractMetadataDigest(contract);
     const applies = governed(contract);
     for (const clause of contract.clauses) {
-      const { id, text, command, implementation = null } = clause;
-      const revision = fingerprint({
-        metadata,
-        id,
-        text,
-        command,
-        implementation,
-        parents: [...clause.parents].sort(),
-      });
+      const { id } = clause;
+      const revision = localRevision(metadata, clause);
       if (entries.has(id)) return yield* projectionError("Duplicate clause " + id);
       edges.set(id, clause.parents);
       entries.set(id, { contract, clause, applies, revision, effective: revision });
@@ -63,13 +68,13 @@ export const indexPolicy = Effect.fn("tenet.contracts.indexPolicy")(function* (p
     const entry = entries.get(id);
     if (!entry) return yield* projectionError("Missing clause " + id);
     if (!entry.clause.parents.length) continue;
-    const parents: Digest[] = [];
+    const parents: [string, Digest][] = [];
     for (const parent of [...entry.clause.parents].sort()) {
       const inherited = entries.get(parent);
       if (!inherited) return yield* projectionError("Missing clause " + parent);
-      parents.push(inherited.effective);
+      parents.push([parent, inherited.effective]);
     }
-    entry.effective = fingerprint({ revision: entry.revision, parents });
+    entry.effective = fingerprint(["projection/2", entry.revision, parents]);
   }
   return { policy, entries };
 });
@@ -83,19 +88,22 @@ export const effectiveRequirement = Effect.fn("tenet.contracts.effectiveRequirem
   return entry.effective;
 });
 
-const lineage = Effect.fnUntraced(function* (base: PolicyIndex, head: PolicyIndex) {
+const lineage = Effect.fnUntraced(function* (
+  base: PolicyIndex,
+  head: PolicyIndex,
+  unavailable: boolean,
+) {
   const links = new Map<string, Set<string>>();
   for (const [id, { clause }] of head.entries) {
     const previous = base.entries.get(id)?.clause.replaces ?? [];
     const fresh = clause.replaces?.filter((prior) => !previous.includes(prior)) ?? [];
     for (const prior of fresh) {
-      if (!base.entries.has(prior))
+      if (!unavailable && !base.entries.has(prior))
         return yield* projectionError(`Unknown replaces target ${prior} in ${id}`);
     }
     for (const prior of [id, ...fresh]) {
-      const ids = links.get(prior) ?? new Set<string>();
+      const ids = links.getOrInsertComputed(prior, () => new Set<string>());
       ids.add(id);
-      links.set(prior, ids);
     }
   }
   return links;
@@ -104,10 +112,11 @@ const lineage = Effect.fnUntraced(function* (base: PolicyIndex, head: PolicyInde
 export const comparisons = Effect.fn("tenet.contracts.comparisons")(function* (
   basePolicy: Policy,
   headPolicy: Policy,
+  unavailable = false,
 ) {
   const base = yield* indexPolicy(basePolicy);
   const head = yield* indexPolicy(headPolicy);
-  const links = yield* lineage(base, head);
+  const links = yield* lineage(base, head, unavailable);
   const decisions = matchDecisions({ base, head, links });
   const matches = new Map<string, Comparison>();
   for (const [id, entry] of base.entries) {
@@ -138,4 +147,21 @@ export function changeKind(
   if (next.contract.path !== base.contract.path || next.contract.owner !== base.contract.owner)
     return "moved";
   return "modified";
+}
+
+function localRevision(metadata: Digest, clause: Clause) {
+  const { id, text, command, implementation = null } = clause;
+  return fingerprint([
+    "requirement/2",
+    {
+      replaces: [...(clause.replaces ?? [])].sort(),
+      checkFiles: [...(clause.checkFiles ?? [])].sort(),
+      metadata,
+      id,
+      text,
+      command,
+      implementation,
+      parents: [...clause.parents].sort(),
+    },
+  ]);
 }

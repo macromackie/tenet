@@ -1,13 +1,12 @@
 import { posix } from "node:path";
 import { Effect, Schema, Struct } from "effect";
-import type { QueryRuntime, Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { contractsError, invalid, type ContractValidationError } from "./errors.ts";
 import { Kind, parseYaml } from "./frontmatter.ts";
-import type { View } from "./index.ts";
+import type { View } from "./project.ts";
 import { document, markdown, scopeRoot } from "./markdown.ts";
 import type { Topology } from "./policy.ts";
-import { reader, source } from "./source.ts";
+import { source } from "./source.ts";
 import { topology } from "./topology.ts";
 import { Governs, topologyScope } from "./scope.ts";
 import { decode, Text } from "./validate.ts";
@@ -47,7 +46,7 @@ const PriorProposal = Schema.Struct({
   disposition: Schema.Literals(["local-product", "obsolete", "pack-covered"]),
   candidate_overlaps: Schema.optionalKey(Schema.Never),
 });
-export type LegacyContract = typeof LegacyProposal.Type & {
+type LegacyContract = typeof LegacyProposal.Type & {
   paths: readonly string[];
   topology?: Topology;
 };
@@ -208,12 +207,11 @@ type Inspection = Pick<View, "snapshot"> & Partial<Pick<View, "graph">>;
 
 const inspectFile = Effect.fnUntraced(function* (
   view: Inspection,
-  read: Reader,
   path: string,
   hasChecks: boolean,
   issues: Issue[],
 ) {
-  const metadata = yield* legacyMetadata(yield* source(view.snapshot, read, path));
+  const metadata = yield* legacyMetadata(yield* source(view.snapshot, path));
   if (!metadata) return null;
   const contract = yield* proposal(path, metadata, hasChecks, issues);
   const doc = {
@@ -221,7 +219,7 @@ const inspectFile = Effect.fnUntraced(function* (
     governs: contract.proposedGoverns,
     clauses: [{ text: metadata.body }],
   };
-  const declaration = yield* topology([topologyScope(doc)], read, view.graph).pipe(
+  const declaration = yield* topology([topologyScope(doc)], view.graph).pipe(
     Effect.catchTag(["ContractProjectionError", "ContractValidationError"], (error) => {
       issues.push({ path, message: error.message });
       return Effect.succeed(null);
@@ -233,11 +231,10 @@ const inspectFile = Effect.fnUntraced(function* (
 
 export const inspectLegacy = Effect.fn("tenet.contracts.inspectLegacy")(function* (
   input: Snapshot | Inspection,
-  access: Reader | QueryRuntime,
 ) {
   const view = "snapshot" in input ? input : { snapshot: input };
-  const read = reader(access);
-  const files = (yield* read.get(view.snapshot.glob, "**/*")).filter(visible);
+
+  const files = view.snapshot.glob("**/*").filter(visible);
   const locks = files.filter((path) => posix.basename(path) === ".tenet.lock");
   const directories = checks(files);
   const contracts: LegacyContract[] = [];
@@ -246,7 +243,6 @@ export const inspectLegacy = Effect.fn("tenet.contracts.inspectLegacy")(function
     if (!/(?:^|\/)\.contracts\/(?:.*\/)?CONTRACT\.md$/u.test(path)) continue;
     const contract = yield* inspectFile(
       view,
-      read,
       path,
       directories.has(posix.dirname(path)),
       issues,

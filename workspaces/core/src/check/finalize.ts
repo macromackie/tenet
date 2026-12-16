@@ -1,0 +1,201 @@
+import { Clock, Effect, Schema } from "effect";
+import { changedSince, Digest, type Json, type Snapshot } from "../snapshot/index.ts";
+import { Limits } from "../tools/index.ts";
+import { bytes } from "./identity.ts";
+import { claimRoot, dependencies, rowRoots, Roots, type Inputs } from "./dependencies.ts";
+import { commit, receive, type Run } from "./dispatch.ts";
+import { problem, failure, parse } from "./errors.ts";
+import type { RunStoreShape } from "./ports.ts";
+import type { Claim, ChecklistDoc } from "./types.ts";
+import { observations } from "./seen.ts";
+import { report, type End } from "./report.ts";
+import { gap } from "./plan.ts";
+export const Proofs = Schema.Struct({
+  sources: Schema.optionalKey(Schema.Array(Digest)),
+  trust: Digest,
+  limits: Limits,
+  base: Digest,
+  head: Digest,
+  seed: Schema.NullOr(Digest),
+  policy: Schema.Struct({ base: Digest, head: Digest }),
+  verifier: Digest,
+});
+export type Proofs = typeof Proofs.Type;
+type Sink = Pick<RunStoreShape, "put" | "putSources">;
+function put(store: Sink, value: Json) {
+  return store.put(bytes(value));
+}
+function privateInput(path: string, data: Uint8Array) {
+  if (/(^|\/)\.env(?:\.(?:local|production|development|test))*$/u.test(path)) return true;
+  const text = new TextDecoder().decode(data);
+  return /^(?:authorization:\s*(?:Bearer|Basic)\s+\S+|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/imu.test(
+    text,
+  );
+}
+const snapshot = Effect.fnUntraced(function* (
+  store: Sink,
+  view: Snapshot,
+  seen: Set<Digest>,
+  sources: Digest[],
+) {
+  const files = new Map<Digest, Uint8Array>();
+  let size = 0;
+  for (const { entry, path } of view.manifest.members) {
+    if (!entry || seen.has(entry.hash)) continue;
+    const data = yield* view.bytes(entry.hash).pipe(Effect.mapError(failure));
+    if (privateInput(path, data))
+      return yield* problem("Refusing to retain sensitive source: " + path, "disclosure");
+    files.set(entry.hash, data);
+    seen.add(entry.hash);
+    size += data.byteLength;
+    if (size >= 8 * 1024 * 1024) {
+      sources.push(yield* store.putSources(files));
+      files.clear();
+      size = 0;
+    }
+  }
+  if (files.size) sources.push(yield* store.putSources(files));
+  return yield* put(store, view.manifest);
+});
+export const stage = Effect.fn("tenet.check.stage")(function* (
+  r: Inputs,
+  store: RunStoreShape,
+  limits: Limits,
+) {
+  const { project, verifier } = r;
+  const seen = new Set<Digest>();
+  const sources: Digest[] = [];
+  const proofs: Proofs = {
+    sources,
+    trust: verifier.trust,
+    limits,
+    base: yield* snapshot(store, project.base.snapshot, seen, sources),
+    seed: project.seed ? yield* snapshot(store, project.seed.snapshot, seen, sources) : null,
+    head: yield* snapshot(store, project.head.snapshot, seen, sources),
+    policy: {
+      base: yield* put(store, project.base.policy),
+      head: yield* put(store, project.head.policy),
+    },
+    verifier: yield* put(store, verifier),
+  };
+  return {
+    plan: yield* put(store, r.plan),
+    menu: yield* put(store, r.menu),
+    proofs: yield* put(store, proofs),
+  };
+});
+type Staged = Effect.Success<ReturnType<typeof stage>>;
+function reusable(c: Claim) {
+  return (
+    c.complete &&
+    c.settled &&
+    ["pass", "unchanged"].includes(c.state) &&
+    !c.gaps.length &&
+    (!c.origin || !!c.dependencies)
+  );
+}
+const originRoots = Effect.fnUntraced(function* (r: Run, run: string) {
+  const a = r.previous?.report.run === run ? r.previous : yield* r.store.read(run);
+  return yield* parse(Roots, yield* a.get(a.seal.dependencyRoots));
+});
+const records = Effect.fnUntraced(function* (r: Run, doc: ChecklistDoc) {
+  const originals = new Map<string, Roots>();
+  const claims = [];
+  const entries = [];
+  for (const c of doc.claims) {
+    const rule = r.plan.claims.find((x) => x.id === c.id);
+    if (!rule) return yield* problem("Unknown claim");
+    if (!reusable(c)) {
+      claims.push(c);
+      continue;
+    }
+    if (c.origin) {
+      const run = c.origin.run;
+      let archived = originals.get(run);
+      if (!archived) {
+        archived = yield* originRoots(r, run);
+        originals.set(run, archived);
+      }
+      const entry = archived.claims.find((x) => x.id === c.id);
+      if (!entry || entry.root !== c.dependencies) return yield* problem("Invalid origin proof");
+      yield* r.store.stage(r.lease, [entry.observations, entry.record]);
+      entries.push(entry);
+      claims.push(c);
+      continue;
+    }
+    const refs = observations(doc, c);
+    const manifest = yield* dependencies(r, rule, refs);
+    if (!manifest.closed) {
+      claims.push(c);
+      continue;
+    }
+    const root = claimRoot(manifest);
+    entries.push({
+      id: c.id,
+      root,
+      record: yield* put(r.store, manifest),
+      observations: yield* put(r.store, refs),
+    });
+    claims.push({ ...c, dependencies: root });
+  }
+  const roots: Roots = { claims: entries, rows: rowRoots(r.plan, entries) };
+  return { doc: { ...doc, claims }, dependencyRoots: yield* put(r.store, roots) };
+});
+const finish = Effect.fnUntraced(function* (r: Run, end: End) {
+  const { session } = r;
+  const spend = yield* session.stop();
+  yield* r.probes.drain().pipe(Effect.mapError(failure));
+  const doc = yield* session.snapshot();
+  if (doc.phase === "closed") return;
+  for (const t of doc.activity.targets)
+    if (!doc.settledProbes.some((p) => p.target === t)) yield* receive(r, t, false);
+  yield* commit(r, { kind: "meter", spend });
+  const gaps = end === "finished" ? [] : [gap(null, "Run ended early (" + end + ")", end)];
+  yield* commit(r, { kind: "close", end, gaps });
+});
+export const finalize = Effect.fn("tenet.check.publish")(function* (
+  r: Run,
+  staged: Staged,
+  end: End,
+  replayedFrom: string | null,
+  packet: Digest | null,
+) {
+  yield* finish(r, end);
+  const { doc, dependencyRoots } = yield* records(r, yield* r.session.snapshot());
+  const entries = yield* r.session.close();
+  const stale = yield* changedSince(r.project.revision).pipe(Effect.mapError(failure));
+  const elapsed = Math.max(0, (yield* Clock.currentTimeMillis) - r.lease.startedMs);
+  const result = yield* report(
+    r.project,
+    r.plan,
+    r.lease,
+    doc,
+    end,
+    stale,
+    replayedFrom,
+    elapsed,
+    r.joins(),
+    r.session.diagnostics?.(),
+  );
+  const origins = [...new Set(doc.claims.flatMap((c) => c.origin?.run ?? []))].sort();
+  const objects = doc.evidence.map((e) => e.excerpt);
+  for (const p of doc.settledProbes) yield* r.store.rememberProbe(p.target, p.object);
+  yield* r.store.stage(r.lease, objects);
+  yield* Effect.annotateCurrentSpan({
+    run: doc.run,
+    exit: result.exit,
+    elapsedMs: elapsed,
+    tokens: result.spend.tokens,
+  });
+  return yield* r.store.publish(r.lease, {
+    ...staged,
+    requestDigest: r.requestDigest,
+    doc,
+    report: result,
+    entries,
+    packet,
+    dependencyRoots,
+    origins,
+    objects,
+  });
+});

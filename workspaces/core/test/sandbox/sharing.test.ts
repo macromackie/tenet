@@ -1,0 +1,79 @@
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Effect } from "effect";
+import { capture, type Snapshot } from "../../src/snapshot/index.ts";
+import {
+  ChangedIdentityError,
+  defaults,
+  SandboxLive,
+  SandboxService,
+  type Command,
+} from "../../src/sandbox/index.ts";
+import { temporary } from "../../src/sandbox/links.ts";
+
+function command(root: string, view: Snapshot, name: string): Command {
+  const path = "src/" + name;
+  const entry = view.file(path);
+  if (!entry) throw new Error(path);
+  const script = `
+    echo "$HOME"
+    pwd
+    ls node_modules/alias/group/workspace/
+    cd node_modules/pkg && pwd -P && cat data
+    echo edit > data
+  `;
+  return {
+    projectRoot: root,
+    readOnlyLinks: [{ path: "node_modules", target: join(root, "node_modules") }],
+    limits: defaults,
+    argv: ["/bin/sh", "-c", script],
+    files: [{ path, entry }],
+    cwd: ".",
+  };
+}
+
+const exercise = Effect.fnUntraced(function* (root: string) {
+  const service = yield* SandboxService;
+  const view = (yield* capture(root, null)).head;
+  const first = yield* service.prepare(view, command(root, view, "a"));
+  const second = yield* service.prepare(view, command(root, view, "b"));
+  expect(first.identity).not.toBe(second.identity);
+  const [a, b] = yield* Effect.all([first.run(), second.run()], { concurrency: 2 });
+  const read = (bytes: Uint8Array) => new TextDecoder().decode(bytes).trim().split("\n");
+  const [scratch, repo, source, pkg, value] = read(a.stdout.bytes);
+  if (!pkg || !scratch || !repo) throw new Error("Missing sandbox paths");
+  const other = read(b.stdout.bytes);
+  expect(a.code).not.toBe(0);
+  expect(b.code).not.toBe(0);
+  expect([source, value]).toEqual(["a", "original"]);
+  expect(other.slice(2)).toEqual(["b", pkg, "original"]);
+  expect(scratch).not.toBe(other[0]);
+  expect(repo).not.toBe(other[1]);
+  expect(pkg.startsWith(root)).toBe(false);
+  expect(existsSync(pkg)).toBe(true);
+  expect(existsSync(repo) || existsSync(scratch)).toBe(false);
+  writeFileSync(join(root, "node_modules/pkg/data"), "mutated");
+  expect(yield* Effect.flip(first.validate())).toBeInstanceOf(ChangedIdentityError);
+  expect(yield* Effect.flip(second.run())).toBeInstanceOf(ChangedIdentityError);
+  return pkg;
+});
+
+test("uncached commands share frozen packages and isolate workspace links and scratch until cleanup", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* temporary();
+        mkdirSync(join(root, "src"));
+        for (const name of ["a", "b"]) writeFileSync(join(root, "src", name), name);
+        mkdirSync(join(root, "node_modules/pkg"), { recursive: true });
+        writeFileSync(join(root, "node_modules/pkg/data"), "original");
+        mkdirSync(join(root, "node_modules/group"));
+        mkdirSync(join(root, "node_modules/alias"));
+        symlinkSync("../group", join(root, "node_modules/alias/group"));
+        symlinkSync("../../src", join(root, "node_modules/group/workspace"));
+        const pkg = yield* exercise(root).pipe(Effect.provide(SandboxLive));
+        expect(existsSync(pkg)).toBe(false);
+      }),
+    ),
+  ));

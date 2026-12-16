@@ -2,10 +2,12 @@
   "name": "tenet",
   "private": true,
   "workspaces": [
-    "workspaces/core",
-    "workspaces/web"
+    "workspaces/*"
   ],
   "type": "module",
+  "scripts": {
+    "lint": "mise run lint"
+  },
   "devDependencies": {
     "@softmax-universe/okf-check": "0.10.4",
     "@types/bun": "1.4.5",

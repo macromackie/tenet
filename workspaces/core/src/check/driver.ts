@@ -1,0 +1,205 @@
+import { Cause, Effect, Exit } from "effect";
+import { Manifest } from "../snapshot/index.ts";
+import { openProject, plan } from "../contracts/index.ts";
+import { ProbeDeadline, ProbeService, standards } from "../tools/index.ts";
+import { host } from "./commands.ts";
+import { Request, Verifier, identity, requestDigest } from "./identity.ts";
+import {
+  Coordinator,
+  Progress,
+  RunStore,
+  probeStore,
+  type ReviewJob,
+  verifyReceipt,
+} from "./ports.ts";
+import { decode, parse, failure, problem, type CheckError } from "./errors.ts";
+import { initial } from "./plan.ts";
+import { dispatch, seed, packet, type Run } from "./dispatch.ts";
+import { stage, finalize } from "./finalize.ts";
+import type { Lease } from "./history.ts";
+import type { Inputs } from "./dependencies.ts";
+import type { CheckReport } from "./types.ts";
+function activityOf(
+  activity: ReviewJob["initial"]["activity"],
+  req: Request,
+  lease: Lease,
+  coordinator: Run["coordinator"],
+) {
+  return {
+    ...activity,
+    comparison: req.base ?? "HEAD",
+    deadlineMs: lease.deadlineMs,
+    maxUsd: coordinator.maxUsd ?? 0,
+    maxTokens: coordinator.maxTokens ?? 0,
+  };
+}
+type Prepared = Inputs & { archive: ReviewJob["previous"] };
+const open = Effect.fn("tenet.check.open")(function* (
+  ctx: Prepared,
+  req: Request,
+  lease: Lease,
+  digest: Lease["identity"],
+) {
+  const store = yield* RunStore,
+    coordinator = yield* Coordinator,
+    progress = yield* Progress;
+  const { project, plan, menu } = ctx;
+  const { probes, joins } = countJoins(ctx.probes);
+  const staged = yield* stage(ctx, store, req.limits);
+  const previous =
+    !req.fresh && lease.previous
+      ? ctx.archive?.report.run === lease.previous
+        ? ctx.archive
+        : yield* store.read(lease.previous).pipe(Effect.catch(() => Effect.succeed(null)))
+      : null;
+  const doc = initial(lease.run, lease.identity, plan, menu);
+  const activity = activityOf(doc.activity, req, lease, coordinator);
+  const job: ReviewJob = {
+    lease,
+    project,
+    plan,
+    initial: { ...doc, activity },
+    probes,
+    store,
+    progress,
+    previous,
+    commitProbe: commitProbe(lease, store),
+  };
+  const session = yield* Effect.acquireRelease(coordinator.open(job), (s) =>
+    s.stop().pipe(Effect.ensuring(s.close().pipe(Effect.orDie)), Effect.orDie),
+  );
+  const run: Run = {
+    ...ctx,
+    job,
+    ...job,
+    proofs: new Map(),
+    joins,
+    session,
+    coordinator,
+    fresh: req.fresh,
+    requestDigest: digest,
+  };
+  yield* progress.emit(yield* session.snapshot());
+  return { run, staged };
+});
+const execute = Effect.fn("tenet.check.execute")(function* (
+  ctx: Prepared,
+  req: Request,
+  lease: Lease,
+  digest: Lease["identity"],
+) {
+  const { run: r, staged } = yield* open(ctx, req, lease, digest);
+  const replayed = yield* seed(r);
+  const doc = yield* r.session.snapshot();
+  yield* r.job.progress.emit(doc);
+  const semantic = r.plan.claims.some(
+    (c) => c.binding.kind === "semantic" && doc.claims.some((x) => x.id === c.id && !x.settled),
+  );
+  const input = semantic && r.coordinator.authorized ? yield* packet(r) : null;
+  return yield* Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const result = yield* Effect.exit(restore(dispatch(r, input?.content ?? null)));
+      if (Exit.isFailure(result) && !Cause.hasInterrupts(result.cause))
+        return yield* Effect.failCause(result.cause);
+      return yield* finalize(
+        r,
+        staged,
+        Exit.isFailure(result) ? "cancelled" : result.value,
+        replayed,
+        input?.digest ?? null,
+      );
+    }),
+  );
+});
+const baseline = Effect.fnUntraced(function* (
+  store: ReviewJob["store"],
+  project: Inputs["project"],
+) {
+  if (!project.head.snapshot.manifest.members.some((m) => m.lane === "generated")) return;
+  const last = yield* store.latest();
+  if (!last) return;
+  return yield* store.read(last).pipe(
+    Effect.flatMap((archive) =>
+      Effect.gen(function* () {
+        const head = yield* parse(Manifest, yield* archive.get(archive.seal.head));
+        return { archive, head };
+      }),
+    ),
+    // Missing proof is different from the first observation. Recheck every declared input.
+    Effect.catch(() => Effect.succeed({ archive: null, head: project.base.snapshot.manifest })),
+  );
+});
+
+export const driver = Effect.fn("tenet.check.driver")(function* (
+  request: Request,
+): Effect.fn.Return<CheckReport, CheckError, RunStore | Coordinator | Progress | ProbeService> {
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const req = yield* decode(Request, request);
+      const store = yield* RunStore,
+        coordinator = yield* Coordinator;
+      const verifier = yield* decode(Verifier, coordinator.verifier);
+      const project = yield* openProject({ root: req.root, base: req.base }, standards);
+      const previous = req.scope === "changed" ? yield* baseline(store, project) : undefined;
+      const checklist = yield* plan(project, req.scope, previous?.head);
+      const probes = yield* (yield* ProbeService).open(
+        project,
+        checklist,
+        probeStore(store),
+        req.fresh,
+        req.limits,
+      );
+      const digest = requestDigest(project, checklist, probes.menu, verifier, req.limits);
+      const id = identity(digest, req.fresh);
+      const lease = yield* store.acquire(id, req.fresh, coordinator.maxWallMs);
+      if ("joined" in lease) return lease.joined;
+      if (lease.identity !== id) return yield* problem("Wrong lease identity");
+      const ctx: Prepared = {
+        archive: previous?.archive ?? null,
+        project,
+        plan: checklist,
+        probes,
+        menu: probes.menu,
+        verifier,
+        cache: new Map(),
+      };
+      return yield* execute(ctx, req, lease, digest).pipe(
+        Effect.provideService(ProbeDeadline, lease.deadlineMs),
+      );
+    }).pipe(Effect.mapError(failure)),
+  );
+});
+
+function countJoins(source: Inputs["probes"]) {
+  const requested = new Set<string>();
+  let joins = 0;
+  function track(id: string) {
+    if (requested.has(id)) joins++;
+    requested.add(id);
+  }
+  const probes: Inputs["probes"] = {
+    menu: source.menu,
+    peek: (id) => source.peek(id),
+    drain: () => source.drain(),
+    start: (id) =>
+      Effect.suspend(() => {
+        track(id);
+        return source.start(id);
+      }),
+    await: (id) =>
+      Effect.suspend(() => {
+        track(id);
+        return source.await(id);
+      }),
+  };
+  return { probes, joins: () => joins };
+}
+
+function commitProbe(lease: Lease, store: ReviewJob["store"]): ReviewJob["commitProbe"] {
+  return Effect.fn("tenet.check.commitProbe")(function* (target, settled) {
+    const { object, hit } = settled;
+    const receipt = yield* verifyReceipt(store, target, object);
+    yield* store.rememberProbe(target, object);
+    return host(lease.run, { kind: "probe", target, receipt, hit, object }, ["probe", target]);
+  });
+}

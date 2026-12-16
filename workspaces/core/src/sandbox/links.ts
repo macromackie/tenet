@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { Effect } from "effect";
 import { io, type SandboxMaterializeError } from "./errors.ts";
+import { remainingProbeTime } from "./process.ts";
 
 export function inside(root: string, target: string) {
   const path = relative(root, target);
@@ -30,6 +31,7 @@ function dispose(dir: string) {
 
 export const temporary = Effect.fnUntraced(function* () {
   const parent = yield* io(() => realpath(tmpdir()));
+  yield* remainingProbeTime;
   return yield* Effect.acquireRelease(
     io(() => mkdtemp(join(parent, "tenet-view-"))),
     dispose,

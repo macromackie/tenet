@@ -39,8 +39,10 @@ cd "$bin"
 shasum -a 256 -c tenet.sha256
 jq -e --slurpfile build release.json --argjson dirty "$dirty" '
   .dirty = $dirty
-  | select((del(.isolation, .latencyMs) + {buildOnly: true}) == $build[0])
-  | .results = {bootstrap: "passed", distribution: "passed"}
+  | select((del(.isolation, .latencyMs, .runtime) + {buildOnly: true}) == $build[0])
+  | select(.runtime.delivered == "host:embedded" and .runtime.active == 0 and
+           .runtime.paid == 0 and .runtime.diagnostics.phaseCount > 0)
+  | .results = {bootstrap: "passed", distribution: "passed", codemode: "passed"}
 ' "$TENET_RELEASE_RECORD" > "$stage/release.json"
 mv "$stage/release.json" release.json
 jq -r '
@@ -50,6 +52,7 @@ jq -r '
   "  Target        \(.target)",
   "  SHA-256       \(.binary.sha256)",
   "  Binary bytes  \(.binary.bytes)",
+  "  Offline Pi    \(.runtime.diagnostics.phaseCount) phases, \(.runtime.active) active, \(.runtime.paid) paid",
   "  --help p95    \(.latencyMs.help.p95 | ms)",
   "  status p95    \(.latencyMs.status.p95 | ms)"
 ' release.json

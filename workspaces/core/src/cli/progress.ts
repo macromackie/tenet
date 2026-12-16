@@ -1,144 +1,128 @@
 import { Effect } from "effect";
-import type { NativeExecution } from "../mechanical/index.ts";
-import type { Inventory } from "../contracts/index.ts";
-import {
-  decodeEvidence,
-  isComparison,
-  StoredProof,
-  type Progress,
-  type Sealed,
-  type Timing,
-} from "../evidence/index.ts";
-import type { Format } from "./definitions.ts";
-import { CliIO, type CliIoError } from "./io.ts";
-import { progress } from "./render/jsonl.ts";
-
-const remaining = Effect.fnUntraced(function* (
-  sealed: Sealed,
-  pending: Set<string>,
-  publish: (data: Progress) => Effect.Effect<void>,
-) {
-  if (!pending.size) return;
-  const { objects } = sealed;
-  for (const row of sealed.report.obligations) {
-    if (!pending.delete(row.id)) continue;
-    const { id, outcome } = row;
-    if (row.outcome === "violated") {
-      const proof = yield* decodeEvidence(StoredProof, objects.get(row.evidence[0]));
-      yield* publish({ id, outcome, failures: proof.trace.value.failures });
-    } else yield* publish({ id, outcome, failures: [] });
+import type { ChecklistDoc } from "../check/index.ts";
+import type { IO } from "./definitions.ts";
+import { frame, diagnostic, clean } from "./renderer.ts";
+import { ioError } from "./io.ts";
+export function renderer(io: IO, env: Readonly<Record<string, string | undefined>> = process.env) {
+  const now = io.now ?? (() => performance.now());
+  const start = now();
+  const animate = io.tty && env.NO_COLOR === undefined && env.TERM !== "dumb";
+  let painted = start,
+    lines = 0,
+    closed = false;
+  let latest: ChecklistDoc | undefined;
+  const seen = new Set<string>();
+  function paint(content: string) {
+    const up = lines > 1 ? "\x1b[" + (lines - 1) + "A" : "";
+    io.err("\r" + up + "\x1b[J" + content);
+    lines = content.split("\n").length;
   }
-});
-
-function targetLine(
-  data: Progress & Partial<NativeExecution>,
-  item: Inventory["items"][number] | undefined,
-) {
-  if (!item || !data.tool || data.outcome === "holds") return "";
-  const cache = data.reused ? "hit" : "miss";
-  const exit = data.exit_code == null ? "no exit code" : "exit " + data.exit_code;
-  return `Completed target ${data.tool} ${item.target} [${item.cell}] · cache ${cache} · ${exit}\n`;
-}
-
-function reporter(
-  io: typeof CliIO.Service,
-  run: string,
-  format: Format,
-  start: number,
-  human: boolean,
-  inventory: Inventory,
-) {
-  const items = new Map(inventory.items.map((item) => [item.id, item]));
-  const announced = new Set<string>();
-  const announce = (data: Progress) => {
-    const f = data.failures[0];
-    const clause = items.get(data.id)?.clause;
-    if (!f || !clause || announced.has(clause)) return Effect.void;
-    announced.add(clause);
-    return io.err(`${f.path} (${f.line}, ${f.column}) ${f.message}\n`);
-  };
-  let first: number | undefined;
-  let failure: CliIoError | undefined;
-  const publish = Effect.fnUntraced(
-    function* (data: Progress & Partial<NativeExecution>, immediate = true) {
-      const line = targetLine(data, items.get(data.id));
-      if (human && line) yield* io.err(line);
-      if (!immediate) return;
-      if (data.outcome === "violated") {
-        first ??= performance.now() - start;
-        if (format === "text") yield* announce(data);
+  function begin() {
+    if (animate) {
+      io.err("\x1b[?25l\x1b[?7l");
+      paint("Tenet · discovering…");
+    } else io.err("Tenet · discovering…\n");
+  }
+  function tick(final = false) {
+    if (!latest || closed || (!final && now() - painted < 100)) return;
+    if (!animate) {
+      if (!final && now() - painted >= 15000 && latest.phase === "open") {
+        painted = now();
+        io.err(summary(latest));
       }
-      if (format === "jsonl") yield* io.out(progress(run, data));
-    },
-    Effect.catch((error) =>
-      Effect.sync(() => {
-        failure ??= error;
-      }),
+      return;
+    }
+    painted = now();
+    paint(frame(latest, painted - start, ...dimensions(io)));
+  }
+  function emit(doc: ChecklistDoc) {
+    if (closed || (latest && latest.run === doc.run && doc.version <= latest.version)) return;
+    if (!animate && milestone(io, doc, seen, latest)) painted = now();
+    latest = doc;
+    tick();
+  }
+  function close() {
+    if (closed) return;
+    tick(true);
+    closed = true;
+    if (animate) io.err("\x1b[?7h\x1b[?25h\n");
+  }
+  return { begin, emit, close, tick, animate, snapshot: () => latest };
+}
+export type Renderer = ReturnType<typeof renderer>;
+export const discover = Effect.fn("tenet.cli.discover")(function* (
+  io: IO,
+  env?: Readonly<Record<string, string | undefined>>,
+) {
+  const r = renderer(io, env);
+  yield* Effect.acquireRelease(Effect.try({ try: r.begin, catch: ioError }), () =>
+    Effect.sync(r.close),
+  );
+  yield* Effect.forkScoped(
+    Effect.forever(
+      Effect.sleep(r.animate ? 100 : 1000).pipe(Effect.andThen(Effect.sync(() => r.tick()))),
     ),
   );
-  return {
-    publish,
-    get first() {
-      return first;
-    },
-    get failure() {
-      return failure;
-    },
-  };
+  return r;
+});
+
+function summary(doc: ChecklistDoc) {
+  const active = doc.batches.filter(
+    (b) => b.status === "assigned" || b.status === "reported",
+  ).length;
+  const settled = doc.rows.filter((r) => r.settled).length;
+  const probes = doc.activity.targets.filter(
+    (t) => !doc.settledProbes.some((p) => p.target === t),
+  ).length;
+  return `${doc.run}  ${settled}/${doc.rows.length} settled · ${active} active workers · ${probes} pending probes\n`;
 }
-
-export const liveProgress = Effect.fnUntraced(function* (
-  inventory: Inventory,
-  run: string,
-  format: Format,
-  start: number,
-) {
-  const io = yield* CliIO;
-  const human = format === "text" || format === "json";
-  const ready = performance.now();
-  const planned = inventory.items.length;
-  const expected = planned - inventory.items.filter(isComparison).length;
-  if (human) yield* io.err(`Checking ${expected} obligations…\n`);
-  const pending = new Set<string>(inventory.items.map((item) => item.id));
-  // Historical and policy assessments can change during reconciliation.
-  const immediate = new Set(
-    inventory.items
-      .filter((item) => item.cell === "head/head" && item.scope !== "policy")
-      .map((item) => item.id),
-  );
-  const output = reporter(io, run, format, start, human, inventory);
-  return {
-    sealing: human ? io.err("Sealing verification results…\n") : Effect.void,
-    timing(): Timing {
-      const total_ms = performance.now() - start;
-      const timing = { total_ms, prepare_ms: ready - start, verify_ms: total_ms - (ready - start) };
-      const { first } = output;
-      return first === undefined ? timing : { ...timing, first_diagnostic_ms: first };
-    },
-    emit(data: Progress & Partial<NativeExecution>) {
-      if (!immediate.has(data.id)) return output.publish(data, false);
-      if (!pending.delete(data.id)) return Effect.void;
-      return output.publish(data);
-    },
-    finish: Effect.fnUntraced(function* (sealed: Sealed) {
-      yield* remaining(sealed, pending, output.publish);
-      if (output.failure) return yield* output.failure;
-      const { requested } = sealed.report.coverage;
-      if (human) yield* nativeTotals(io, sealed);
-      if (human && (expected !== requested || (format === "text" && planned !== requested))) {
-        const comparisons = sealed.manifest.comparisons?.length ?? 0;
-        yield* io.err(
-          `${planned} planned, ${requested} requested after reconciliation, ${comparisons} comparison records.\n`,
-        );
-      }
-    }),
-  };
-});
-
-const nativeTotals = Effect.fnUntraced(function* (io: typeof CliIO.Service, sealed: Sealed) {
-  if (sealed.report.schema === "tenet.check/2" && sealed.report.native?.planned) {
-    const { targets, reused, planned } = sealed.report.native;
-    const tools = [...new Set(targets.map((t) => t.tool))].join(", ");
-    yield* io.err(`Native targets · ${tools} · ${reused}/${planned} cache hits\n`);
+function milestone(io: IO, doc: ChecklistDoc, seen: Set<string>, prior?: ChecklistDoc) {
+  if (!prior)
+    io.err(
+      clean(
+        doc.run +
+          "  " +
+          doc.activity.scope +
+          " against " +
+          doc.activity.comparison +
+          " · " +
+          doc.rows.length +
+          " rows",
+      ) + "\n",
+    );
+  for (const { id, line } of diagnostic(doc))
+    if (!seen.has(id)) {
+      seen.add(id);
+      io.err(line + "\n");
+    }
+  const events = workers(doc, prior);
+  if (events.length) io.err(clean(doc.run + "  " + events.join(" · ")) + "\n");
+  if (countsChanged(doc, prior)) {
+    io.err(summary(doc));
+    return true;
   }
-});
+  return events.length > 0;
+}
+function countsChanged(doc: ChecklistDoc, prior?: ChecklistDoc) {
+  const settled = doc.rows.filter((r) => r.settled).length;
+  const previous = prior?.rows.filter((r) => r.settled).length ?? 0;
+  return (
+    doc.phase === "closed" ||
+    settled !== previous ||
+    doc.settledProbes.length !== (prior?.settledProbes.length ?? 0)
+  );
+}
+function workers(doc: ChecklistDoc, prior?: ChecklistDoc) {
+  const events = [];
+  for (const b of doc.batches) {
+    const before = prior?.batches.find((p) => p.id === b.id);
+    if (!before) events.push(`${b.worker} started ${b.role} ${b.id} (${b.parts.length} claims)`);
+    if (before?.status === b.status || (b.status !== "done" && b.status !== "expired")) continue;
+    const status = b.status === "done" ? "completed" : "expired";
+    events.push(`${b.worker} ${b.id} ${status} (${b.reports.length} reports)`);
+  }
+  return events;
+}
+function dimensions(io: IO): [number, number] {
+  return [io.columns?.() || 80, io.rows?.() || 24];
+}

@@ -112,7 +112,7 @@ export const ExampleSpec = Schema.Union([
   Schema.Struct({ path: Relative, export: Schema.Null, shape: Schema.Null }),
 ]);
 export type ExampleSpec = typeof ExampleSpec.Type;
-export const Frontmatter = Schema.Struct({
+const Frontmatter = Schema.Struct({
   id: ContractId,
   owner: Text,
   kind: Kind,
@@ -122,7 +122,7 @@ export const Frontmatter = Schema.Struct({
   replaces: Schema.optionalKey(Schema.Record(Text, Predecessors)),
   example: Schema.optionalKey(Schema.Union([Relative, NamedExample])),
 });
-export type Frontmatter = typeof Frontmatter.Type;
+type Frontmatter = typeof Frontmatter.Type;
 
 export const frontmatter = Effect.fn("tenet.contracts.frontmatter")(function* (source: string) {
   const { checks, replaces, example, ...metadata } = yield* decode(

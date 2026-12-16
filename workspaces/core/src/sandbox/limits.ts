@@ -1,17 +1,26 @@
 import { Effect, Schedule } from "effect";
-import { execError } from "./errors.ts";
+import { execError, SandboxDeadlineError } from "./errors.ts";
 import type { Limits } from "./model.ts";
 import { type Monitor, runProcess } from "./process.ts";
 
 const inspect = Effect.fnUntraced(function* (argv: [string, ...string[]]) {
   const env = { PATH: "/usr/bin:/bin", LC_ALL: "C" };
   const result = yield* runProcess({ argv, env, cwd: "/" }, { ms: 1000, bytes: 1024 ** 2 }).pipe(
-    Effect.mapError(execError),
+    Effect.mapError((error) =>
+      error instanceof SandboxDeadlineError ? new SandboxDeadlineError({}) : execError(error),
+    ),
   );
-  if (result.code || result.truncated || !result.stdout.trim()) {
-    return yield* execError(`Accounting unavailable: ${result.stderr}`);
+  if (
+    result.code ||
+    result.stdout.truncated ||
+    result.stderr.truncated ||
+    !new TextDecoder().decode(result.stdout.bytes).trim()
+  ) {
+    return yield* execError(
+      `Accounting unavailable: ${new TextDecoder().decode(result.stderr.bytes)}`,
+    );
   }
-  return result.stdout.trim();
+  return new TextDecoder().decode(result.stdout.bytes).trim();
 });
 
 const usage = Effect.fnUntraced(function* (pid: number) {
@@ -30,7 +39,9 @@ const usage = Effect.fnUntraced(function* (pid: number) {
 
 // A compiler can remove a temporary file between du's directory read and stat.
 // Require a complete sample on retry. Never treat a partial total as a pass.
-export function sampleScratch(read: Effect.Effect<string, ReturnType<typeof execError>>) {
+export function sampleScratch(
+  read: Effect.Effect<string, ReturnType<typeof execError> | SandboxDeadlineError>,
+) {
   return read.pipe(
     Effect.retry({
       while: (error) => error.message.includes("No such file or directory"),

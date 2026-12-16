@@ -1,5 +1,10 @@
 import { Cause, Clock, Effect, Exit, Metric } from "effect";
-import { SandboxTimeoutError, SandboxUnavailableError, type SandboxError } from "./errors.ts";
+import {
+  SandboxDeadlineError,
+  SandboxTimeoutError,
+  SandboxUnavailableError,
+  type SandboxError,
+} from "./errors.ts";
 
 const backends = new Map([
   ["linux", "bubblewrap"],
@@ -19,18 +24,24 @@ function exitCode(value: unknown) {
   return null;
 }
 
+function timeout(error: unknown) {
+  return (
+    error instanceof SandboxDeadlineError ||
+    error instanceof SandboxTimeoutError ||
+    (error instanceof SandboxUnavailableError && error.cause instanceof SandboxTimeoutError)
+  );
+}
+
 function attributes(operation: Operation, exit: Exit.Exit<unknown, SandboxError>) {
   const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
   const value = Exit.isSuccess(exit) ? exit.value : error;
   const unavailable = error instanceof SandboxUnavailableError;
-  const timedOut =
-    error instanceof SandboxTimeoutError ||
-    (unavailable && error.cause instanceof SandboxTimeoutError);
   let isolation = "isolated";
-  if (operation === "materialize") isolation = "staging";
+  if (error instanceof SandboxDeadlineError) isolation = "expired";
+  else if (operation === "materialize") isolation = "staging";
   else if (unavailable || (operation === "probe" && Exit.isFailure(exit)))
     isolation = "unavailable";
-  return { backend, exit_code: exitCode(value), timed_out: timedOut, isolation };
+  return { backend, exit_code: exitCode(value), timed_out: timeout(error), isolation };
 }
 
 export function observe(operation: Operation) {

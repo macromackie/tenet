@@ -1,69 +1,119 @@
 import { Effect } from "effect";
-import { ReviewProviderService, type Dispatch } from "./provider.ts";
+import {
+  createModels,
+  fauxProvider,
+  getSupportedThinkingLevels,
+  type Provider,
+  type ModelThinkingLevel,
+} from "@earendil-works/pi-ai";
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
+import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { problem, type Choice } from "../check/index.ts";
+import type { ReviewOptions, ReviewProvider } from "./provider.ts";
 import { modelError } from "./errors.ts";
-import type { Assignments } from "./tracing.ts";
-import { createModels, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import * as E from "../evidence/index.ts";
-import type { ModelChoice, ReviewOptions } from "./index.ts";
-import type { Budget } from "./budget.ts";
 import { metered } from "./meter.ts";
-
-export function modelName({ model }: ModelChoice) {
-  return model.provider + "/" + model.modelId;
+import { estimate, generationLimit } from "./estimate.ts";
+import type { Budget } from "./budget.ts";
+import { Assignments } from "./tracing.ts";
+export function thinking(choice: Choice): ModelThinkingLevel {
+  switch (choice.effort) {
+    case "max":
+    case "minimal":
+    case "low":
+    case "medium":
+    case "high":
+    case "xhigh":
+      return choice.effort;
+    default:
+      return "off";
+  }
 }
-
-export type Config = ReviewOptions & { provider: Dispatch };
-export function settingsDigest(options: Config) {
-  const { coordinator, tiers, classify } = options;
-  return E.semanticDigest({
-    coordinator,
-    tiers,
-    classify,
-    injected: options.provider.injected,
-    classifier: options.provider.classifier,
+function resolve(id: string, choices: Choice[], source: ReviewProvider): Provider | undefined {
+  if (source.stream) {
+    const names = choices.filter((c) => c.provider === id).map((c) => c.modelId);
+    const models = Array.from(new Set(names), (id) => ({ id, reasoning: true }));
+    return {
+      ...fauxProvider({ provider: id, api: "faux", models }).provider,
+      streamSimple: source.stream,
+    };
+  }
+  if (id === "openrouter") return routed(choices);
+  if (id === "openai") return openaiProvider();
+  if (id === "anthropic") return anthropicProvider();
+  return;
+}
+function routed(choices: Choice[]): Provider {
+  const router = openrouterProvider();
+  const models = router.getModels();
+  const routes = new Set(choices.filter((c) => c.provider === router.id).map((c) => c.modelId));
+  const extra = [...routes].flatMap((id) => {
+    const base = id.replace(/:(batch|nitro)$/u, "");
+    const model = models.find((m) => m.id === base);
+    return model && base !== id && !models.some((m) => m.id === id) ? [{ ...model, id }] : [];
   });
-}
-
-export function verifier(options: Config, reviewer: ModelChoice, challenger: ModelChoice) {
   return {
-    model: modelName(reviewer),
-    effort: reviewer.thinkingLevel,
-    challengerModel: modelName(challenger),
-    settingsDigest: E.semanticDigest([settingsDigest(options), challenger.thinkingLevel]),
+    ...router,
+    getModels: () => [...models, ...extra],
+    getAllModels: () => [...(router.getAllModels?.() ?? models), ...extra],
   };
 }
-
-export const prepareModels = Effect.fnUntraced(function* (
+export function catalog(ask = false) {
+  return {
+    models: createModels(),
+    assignments: new Assignments({ role: ask ? "ask" : "coordinator", id: "root" }),
+  };
+}
+export type Catalog = { models: ReturnType<typeof createModels>; assignments: Assignments };
+export const prepare = Effect.fn("tenet.review.prepare")(function* (
+  { models, assignments }: Catalog,
   options: ReviewOptions,
+  source: ReviewProvider,
   budget: Budget,
-  assignments: Assignments,
+  ask = false,
 ) {
-  const dispatch = yield* ReviewProviderService;
+  if (!options.authorized) return yield* modelError();
+  const choices = ask
+    ? [options.coordinator]
+    : [options.coordinator, options.fast, options.standard, options.challenger];
   const services = yield* Effect.context<never>();
-  const models = createModels();
-  const choices = [options.coordinator, ...Object.values(options.tiers)];
-  for (const id of new Set(choices.map((c) => c.model.provider))) {
-    const provider = yield* dispatch.resolve(id, choices);
-    if (!provider) return null;
+  for (const id of new Set(choices.map((c) => c.provider))) {
+    const provider = yield* Effect.try({
+      try: () => resolve(id, choices, source),
+      catch: modelError,
+    });
+    if (!provider) continue;
     const stream = provider.streamSimple.bind(provider);
     models.setProvider({
       ...provider,
       streamSimple: metered(stream, budget, assignments, services),
     });
-    if (
-      !(yield* Effect.tryPromise({ try: () => models.getAuth(id), catch: modelError }).pipe(
-        Effect.catch(() => Effect.succeed(undefined)),
-      ))
-    )
-      return null;
   }
-  for (const { model, thinkingLevel } of choices) {
-    const selected = models.getModel(model.provider, model.modelId);
-    if (!selected || !getSupportedThinkingLevels(selected).includes(thinkingLevel)) return null;
-  }
-  if (options.classify && !models.getProvider("openrouter")) {
-    const provider = yield* dispatch.resolve("openrouter", choices);
-    if (provider) models.setProvider(provider);
-  }
-  return models;
+  yield* activate(models, options.coordinator, ask ? "answer" : "coordinator");
+  const { provider, modelId } = options.challenger;
+  const challenge = models.getModel(provider, modelId);
+  if (!ask && challenge)
+    budget.challenge = estimate(
+      { messages: [] },
+      challenge.cost,
+      Math.min(generationLimit, challenge.maxTokens),
+    );
+});
+export const activate = Effect.fnUntraced(function* (
+  models: Catalog["models"],
+  choice: Choice,
+  role: string,
+) {
+  const model = models.getModel(choice.provider, choice.modelId);
+  if (!model) return yield* problem("Unknown " + role + " model", "provider");
+  const supported = getSupportedThinkingLevels(model);
+  if (thinking(choice) !== choice.effort || !supported.includes(thinking(choice)))
+    return yield* problem(
+      "Unsupported " + role + " effort. Choose " + supported.join(", "),
+      "provider",
+    );
+  if (
+    !(yield* Effect.tryPromise({ try: () => models.getAuth(choice.provider), catch: modelError }))
+  )
+    return yield* problem("No provider access for " + role, "provider");
 });

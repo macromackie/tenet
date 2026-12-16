@@ -16,7 +16,7 @@ export function renderTerminal(scenes: readonly Scene[]): Effect.Effect<string> 
     return `<section class="demo" aria-label="Mail provider walkthrough">
     <div id="player" hidden>
       <div class="terminal">
-        <div class="bar"><span>~/mailer</span><span id="position"></span></div>
+        <div class="bar"><span>~/mailer · illustrative timing</span><span id="position"></span></div>
         <div id="screen" aria-hidden="true"><p></p><code></code><pre></pre></div>
       </div>
       <div class="controls">

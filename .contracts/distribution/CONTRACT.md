@@ -4,10 +4,12 @@ kind: boundary
 owner: tenet
 governs:
   - "workspaces/core/src/**"
+  - "workspaces/core/build.ts"
   - "workspaces/web/src/**"
   - "workspaces/web/content/**"
   - "mise-tasks/build"
   - "mise-tasks/release"
+  - "mise-tasks/package-release"
   - ".github/workflows/release.yml"
 ---
 
@@ -17,34 +19,22 @@ governs:
 
 Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
 
-Build from pinned inputs with Bun. Record the source revision, dependency lock, build settings and artifact digest. Rebuild from a clean checkout and compare outputs. Exercise help, status and embedded checks on each target without Bun, Node, the checkout or installed JavaScript dependencies. Identify required project-native tools separately.
+Build with pinned Bun inputs. Record revision, dependency lock, build settings, target and artifact digest. Rebuild from a clean checkout and compare outputs. Test help, status, Oxc parsing and embedded rules outside the checkout without Bun, Node or installed JavaScript dependencies. On every supported native target, copy only the candidate to a foreign directory. Execute the embedded sandbox worker and WASM on frozen input, verify the selection and require offline diagnostics without credentials or network access. Record Pi, worker and WASM identities with the build. Identify required project-native tools and model access separately. Exclude private inputs and run history from exports.
 
-## Embed the shared packs. {#embedded-packs}
+## Embed the shared standards. {#embedded-packs}
 
 Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
 
-Ship `universal@1`, `typescript@1`, `python@1` and `rust@1` in the executable. Resolve exact versions and implementation digests. Verify that an offline installation can explain the resolved rules and run their embedded checks.
+Ship `universal@1`, `typescript@1`, `python@1` and `rust@1` with their exact rule identities and implementation digests. Resolve the catalog offline. Schedule only explicitly adopted rules. Test an unselected language alongside an adopted one.
 
 ## Keep adoption local and repeatable. {#adoption}
 
 Implements [Explicit effects](../engineering/CONTRACT.md#explicit-effects).
 
-Preview pack conflicts before adoption. Compare the tree after a dry run and two successive syncs. Only the first actual adoption may change `tenet.toml` for identical inputs. Preserve authored contracts and native configuration. Never copy pack check trees, executables or helper libraries into the user’s repository.
+Preview conflicts, unsupported coverage, existing size debt and eligible authorities with `tenet sync --dry-run --json`. A blocking conflict returns 1 and leaves configuration intact. Compare a dry run and two successive syncs. For identical inputs only the first adoption may change `tenet.toml`. Preserve contracts, decisions and native configuration. Install no check trees, executables or helper libraries in the project.
 
-## Preserve the project format across pack upgrades. {#pack-upgrades}
+## Preserve project authority across upgrades. {#pack-upgrades}
 
-Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
+Implements [Policy integrity](../engineering/CONTRACT.md#policy-integrity).
 
-Keep TOML version 1 and the embedded `@1` pack identities for Tenet 1.2.0. Regenerate implementation digests at build time. Show migration conflicts, scope gaps and proposed size debt before adoption. A blocking sync conflict returns 1 and leaves the configuration unchanged.
-
-## Upgrade a 1.2.0 project to 1.3.0 without rewriting its configuration. {#upgrade-1-3}
-
-Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
-
-Check an unchanged version 1 project with the 1.3.0 binary. Resolve its existing `@1` pack IDs to the new implementation digests. A no-change sync preview must retain the debt count and any active authority digest without listing every oversized subject.
-
-## Preserve 1.3 project settings and history on upgrade to 1.3.1. {#upgrade-1-3-1}
-
-Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
-
-Run the 1.3.1 binary on an unchanged version 1 project. Keep its `@1` selections. Require an unchanged sync preview and replay a retained 1.3.0 run with its original verdict and report bytes.
+Keep TOML `version = 1` and existing `@1` selections. Recompute implementation and full-text policy digests. Surface changed bindings for owner review before carrying forward exceptions or debt. Verify a compatible project needs no rewrite. Isolate new history in `.tenet/v2/`. Leave other archives untouched and reject incompatible prior clearances.

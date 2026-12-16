@@ -1,0 +1,206 @@
+import { test, expect } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fauxToolCall as call, type TranscriptContext } from "@earendil-works/pi-ai";
+import { fixture, check, script, options, results, reply, pass, source } from "./harness.ts";
+import { fingerprint } from "../../src/snapshot/index.ts";
+import { locus, matchesProposal, occurrence } from "../../src/check/findings.ts";
+import type { ChecklistDoc, Proposal } from "../../src/check/index.ts";
+import { assignment, coordinator, parallel, partial, tools, worker } from "./challenge.ts";
+
+function independent(ctx: TranscriptContext) {
+  const { batch, work } = assignment(ctx);
+  const [{ claim, subjects }] = work;
+  const [policy, file] = results(ctx)
+    .map((s) => JSON.parse(s))
+    .filter((r) => r.location);
+  if (!file) return worker(ctx, true);
+  const anchor = source.slice(0, -2);
+  const location = { ...file.location, endColumn: anchor.length + 1 };
+  const span = {
+    ref: file.refs[0],
+    startLine: 1,
+    startColumn: 1,
+    endLine: 1,
+    endColumn: location.endColumn,
+    quote: anchor,
+  };
+  const defect = {
+    subject: subjects[0].id,
+    location,
+    anchor,
+    code: "duplicate-send",
+    observed: "sends twice",
+    expected: "send once",
+    consequence: "duplicate",
+    guidance: "remove retry",
+  };
+  const decision = {
+    ...pass(claim, []),
+    refs: [...policy.refs, span],
+    outcome: "confirmed",
+    defects: [defect],
+  };
+  return reply(call("report", { batch, decisions: [decision], final: true }));
+}
+
+test("parallel reviewers share one compiler target and a fresh challenger confirms the same occurrence", async () => {
+  using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
+  compiler(repo.root);
+  const seen: TranscriptContext[] = [];
+  const f = script((ctx) => {
+    seen.push(ctx);
+    return JSON.stringify(ctx).includes("Independently investigate")
+      ? independent(ctx)
+      : parallel(ctx);
+  });
+  const events: ChecklistDoc[] = [];
+  const r = await check(repo.root, f.stream, options, events);
+  const doc = events.at(-1);
+  expect(
+    doc?.evidence
+      .filter((e) => e.kind === "probe" && e.conversation !== null)
+      .map((e) => e.receipt),
+  ).toHaveLength(3);
+  const receipts = seen
+    .flatMap((ctx) => results(ctx).map((t) => JSON.parse(t)))
+    .filter((r) => r.receipt)
+    .map((r) => r.receipt);
+  expect(new Set(receipts).size).toBe(1);
+  expect(receipts.length).toBeGreaterThanOrEqual(3);
+  expect(doc?.batches.map((b) => b.status)).toEqual(["done", "done", "done"]);
+  expect(doc?.proposals[0]?.status).toBe("confirmed");
+  expect(r.findings.some((f) => f.code === "duplicate-send")).toBe(true);
+  expect(r.exit).toBe(1);
+  const blind = seen.filter((c) => JSON.stringify(c).includes("Independently investigate"));
+  expect(blind.length).toBeGreaterThan(0);
+  for (const ctx of blind) {
+    expect(tools(ctx)).toEqual(["read", "search", "probe", "read_tool_result", "report"]);
+    expect(JSON.stringify(ctx)).not.toContain("PRIVATE_REVIEWER_NARRATIVE");
+  }
+  expect(events.some((d) => d.batches.filter((b) => b.status === "assigned").length === 2)).toBe(
+    true,
+  );
+}, 25000);
+
+test("blind confirmation stays within the claim and two lines of the proposed range", () => {
+  const claim = fingerprint("reverse imports");
+  const path = "apps/platform/test/mechane-connection.test.ts";
+  const location = { path, line: 5, endLine: 8, column: 1, endColumn: 40 };
+  const original = {
+    location,
+    subject: path,
+    anchor: "import { connect }",
+    code: "reverse-import",
+    observed: "imports upstream",
+    expected: "one direction",
+    consequence: "cycle",
+    guidance: "remove import",
+  };
+  const proposal: Proposal = {
+    id: "V1",
+    decision: "D1",
+    claim,
+    primary: ["E1"],
+    challenge: null,
+    status: "open",
+    occurrence: occurrence(original),
+    locus: locus(original),
+  };
+  const other = { ...original, anchor: "import", code: "layer-cycle", subject: "test" };
+  function match(line: number, endLine: number, file = path) {
+    return matchesProposal(proposal, claim, {
+      ...other,
+      location: { ...location, path: file, line, endLine, endColumn: 7 },
+    });
+  }
+  expect(match(5, 5)).toBeTrue();
+  expect(match(1, 3)).toBeTrue();
+  expect(match(10, 13)).toBeTrue();
+  expect(match(1, 2)).toBeFalse();
+  expect(match(11, 15)).toBeFalse();
+  expect(match(5, 5, "other.ts")).toBeFalse();
+  expect(matchesProposal(proposal, fingerprint("another claim"), original)).toBeFalse();
+  const unlocated = { ...other, location: null, subject: "Platform Test" };
+  const missing = { ...proposal, locus: locus(unlocated), occurrence: occurrence(unlocated) };
+  expect(matchesProposal(proposal, claim, unlocated)).toBeFalse();
+  expect(matchesProposal(missing, claim, other)).toBeFalse();
+  expect(matchesProposal(missing, claim, { ...unlocated, subject: " platform  TEST " })).toBeTrue();
+  expect(matchesProposal(missing, claim, { ...unlocated, subject: "other" })).toBeFalse();
+});
+
+test("one worker submits partial reports without closing a row and only the coordinator accepts them", async () => {
+  using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
+  const events: ChecklistDoc[] = [];
+  const seen: TranscriptContext[] = [];
+  const f = script((ctx) => {
+    seen.push(ctx);
+    return partial(ctx);
+  });
+  const r = await check(repo.root, f.stream, options, events);
+  expect(r.exit).toBe(0);
+  const half = events.find((d) => d.batches[0]?.reports.length === 1);
+  expect(half?.batches[0]?.status).toBe("reported");
+  expect(half?.rows[0]?.settled).toBeFalse();
+  expect(half?.activity.spend.requests).toBeGreaterThan(0);
+  expect(events.at(-1)?.batches[0]?.reports).toHaveLength(2);
+  const root = seen.filter((c) => tools(c).includes("delegate"));
+  const first = root[0];
+  if (!first) throw Error("No coordinator");
+  expect(tools(first)).toEqual([
+    "checklist",
+    "read",
+    "search",
+    "probe",
+    "read_tool_result",
+    "delegate",
+    "update",
+    "finish",
+  ]);
+  for (const ctx of root) expect(ctx.messages[0]).toEqual(first.messages[0]);
+});
+
+function compiler(root: string) {
+  writeFileSync(
+    join(root, "tenet.toml"),
+    'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"',
+  );
+  writeFileSync(join(root, "tsconfig.json"), "{}");
+  mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
+  writeFileSync(
+    join(root, "node_modules/.bin/tsc"),
+    '#!/bin/sh\nif [ "$1" = --version ]; then echo 1; exit 0; fi\n[ "$1" = --noEmit ]\n',
+    { mode: 0o755 },
+  );
+}
+test("compiler proofs survive receiver uncertainty and reopen consulted claims on input changes", async () => {
+  using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
+  compiler(repo.root);
+  const edit = (n: number) =>
+    writeFileSync(
+      join(repo.root, "loose.ts"),
+      "export function run(client: Client){ client.deliver(" + n + ") }",
+    );
+  edit(1);
+  const provider = script((ctx) =>
+    tools(ctx).includes("delegate")
+      ? coordinator(ctx)
+      : worker(ctx, false, assignment(ctx).work[0].clause === "mail#send"),
+  );
+  const run = () => check(repo.root, provider.stream);
+  const first = await run();
+  const tsc = (r: typeof first) => r.claims.find((c) => c.row === "typescript@1#tsc");
+  const mail = (r: typeof first) => r.claims.find((c) => c.clause === "mail#send");
+  expect(tsc(first)?.dependencies).toBeString();
+  expect(mail(first)?.dependencies).toBeString();
+  writeFileSync(join(repo.root, "notes.txt"), "unrelated");
+  const warm = await run();
+  expect(tsc(warm)?.state).toBe("unchanged");
+  expect(mail(warm)?.state).toBe("unchanged");
+  edit(2);
+  const changed = await run();
+  expect(tsc(changed)?.state).toBe("pass");
+  expect(mail(changed)?.state).toBe("pass");
+  expect(changed.claims.find((c) => c.clause === "mail#cancel")?.state).toBe("unchanged");
+  expect(mail(changed)?.why.some((w) => w.kind === "probe")).toBeTrue();
+}, 20000);

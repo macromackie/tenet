@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit } from "effect";
+import { Deferred, Effect, Exit, type Scope } from "effect";
 import type { SandboxError } from "./errors.ts";
 
 type Completion<A> = Exit.Exit<A, SandboxError>;
@@ -28,4 +28,22 @@ export function singleFlight<A>(retain: "snapshot" | "pending" = "snapshot") {
       }),
     );
   };
+}
+
+// Installation content belongs to the check. A cancelled prepare only drops its own wait.
+export function scopedFlight<A>(scope: Scope.Scope) {
+  const flights = new Map<string, Deferred.Deferred<A, SandboxError>>();
+  return (key: string, acquire: Effect.Effect<A, SandboxError>) =>
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const candidate = yield* Deferred.make<A, SandboxError>();
+        const prior = flights.get(key);
+        if (prior) return yield* restore(Deferred.await(prior));
+        flights.set(key, candidate);
+        const task = restore(acquire).pipe(Effect.onExit((exit) => Deferred.done(candidate, exit)));
+        const start = yield* Effect.exit(Effect.forkIn(task, scope, { startImmediately: true }));
+        if (Exit.isFailure(start)) yield* Deferred.done(candidate, Exit.failCause(start.cause));
+        return yield* restore(Deferred.await(candidate));
+      }),
+    );
 }

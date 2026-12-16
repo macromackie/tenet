@@ -3,7 +3,7 @@ import { Effect, Schema, SchemaGetter } from "effect";
 import { invalid, SnapshotInvalidError } from "./errors.ts";
 
 export function excluded(path: string): boolean {
-  return path.split("/").some((part) => part === ".git" || part === ".tenet");
+  return path.split("/").some((part) => /^\.(?:git|tenet)$/iu.test(part));
 }
 
 export function normalize(raw: string) {
@@ -40,9 +40,10 @@ const filePath = Schema.decodeUnknownEffect(FilePath);
 export function uniquePath(raw: string, seen: Set<string>) {
   return Effect.gen(function* () {
     const path = yield* filePath(raw).pipe(Effect.mapError(invalid));
-    if (seen.has(path))
+    const key = path.normalize("NFC");
+    if (raw !== path || seen.has(key))
       return yield* new SnapshotInvalidError({ message: `Duplicate file: ${path}` });
-    seen.add(path);
+    seen.add(key);
     return path;
   });
 }

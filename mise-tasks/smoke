@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+tenet="$PWD/workspaces/core/bin/tenet"
+version=$(jq -er .version workspaces/core/package.json)
+actual=$("$tenet" --version)
+echo "Tenet $actual"
+test "$actual" = "$version"
+"$tenet" --help
+
+stage=$(mktemp -d /tmp/tenet-smoke.XXXXXXXX)
+trap 'find "$stage" -depth -delete' EXIT
+
+# A valid JSON document can still describe a failed command.
+verify() {
+  filter=$1
+  shift
+  if ! "$@" > "$stage/report.json" || ! jq -ce "$filter" "$stage/report.json"; then
+    cat "$stage/report.json" >&2
+    exit 1
+  fi
+}
+
+verify '
+  select(.schema == "tenet.status/3" and .exit == 0 and
+    (.health.scopes | length > 0) and
+    .health.empty_scopes == [] and .health.unmatched_includes == []) |
+  {schema, contracts: (.health.scopes | length), standards}
+' "$tenet" status --json
+
+verify '
+  select(.schema == "tenet.sync/3" and .exit == 0 and .dryRun and
+    .written == false and .changed == false and
+    .conflicts == [] and .blocking_conflicts == []) |
+  {schema, changed, written, conflicts}
+' "$tenet" sync --dry-run --json
+
+# Adopting in an empty directory selects only the embedded universal rules.
+mkdir "$stage/project" "$stage/home"
+cd "$stage/project"
+env -i HOME="$stage/home" PATH=/usr/bin:/bin "$tenet" sync
+printf 'export const ready = true;\n' > index.ts
+verify '
+  select(.schema == "tenet.check/3" and .exit == 0 and .complete and
+    .counts.pass > 0 and .spend.requests == 0 and
+    (.rows | length) == .counts.total and all(.rows[]; .id | startswith("universal@1#"))) |
+  {schema, counts, requests: .spend.requests}
+' env -i HOME="$stage/home" PATH=/usr/bin:/bin "$tenet" check --json

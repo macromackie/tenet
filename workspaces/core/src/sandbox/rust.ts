@@ -5,7 +5,9 @@ import { basename, dirname, join } from "node:path";
 import { Effect, Schema } from "effect";
 import { invalid, io, missing } from "./errors.ts";
 import { nearest, type Metadata } from "./metadata.ts";
-import type { search } from "./tools.ts";
+type Search = (
+  name: string,
+) => Effect.Effect<{ path: string; entry: string } | undefined, ReturnType<typeof invalid>>;
 
 const channel = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u));
 const config = Schema.Struct({ toolchain: Schema.Struct({ channel }) });
@@ -41,11 +43,7 @@ const installed = Effect.fnUntraced(function* (home: string, pin: string) {
   return join(dir, selected, "bin");
 });
 
-const rustBin = Effect.fnUntraced(function* (
-  name: string,
-  pin: string | undefined,
-  find: typeof search,
-) {
+const rustBin = Effect.fnUntraced(function* (name: string, pin: string | undefined, find: Search) {
   const home = process.env.RUSTUP_HOME ?? join(homedir(), ".rustup");
   if (pin) return yield* installed(home, pin);
   const binary = yield* find(name);
@@ -80,7 +78,7 @@ export const rustBinaries = Effect.fnUntraced(function* (
   action: string | undefined,
   data: Metadata,
   cwd: string,
-  find: typeof search,
+  find: Search,
 ) {
   const bin = yield* rustBin(name, yield* selection(data, cwd), find);
   const names = [name];

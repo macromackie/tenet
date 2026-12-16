@@ -12,7 +12,7 @@ import { lexicalScopes, type Binding, type Scope } from "./bindings.ts";
 import { dynamicLookup, member, propertyName, reference, valueBinding } from "./references.ts";
 import { invoke, superclass } from "./invocations.ts";
 import { exportsOf } from "./exports.ts";
-import type { ExportOrigin, FileFacts, OperationRef, Span } from "./index.ts";
+import type { ExportOrigin, FileFacts, OperationRef, Span } from "./model.ts";
 import type { Site as SiteSchema } from "./decode.ts";
 import type { Source } from "./source.ts";
 

@@ -18,6 +18,9 @@ export function contracts() {
     <p>Globs start beside <code>.contracts/</code>. A clause projects a parent guarantee with an <code>Implements</code> link. This prose clause needs semantic review.</p>
     <h2>Set scope and roles</h2>
     <p>Combine positive globs, then subtract exclusions like <code>!**/*.test.ts</code>. Bind a package map with <code>topology: dependencies.json</code>. Lockfiles default to generated. Narrowing production coverage via <code>[roles]</code> needs a root owner’s approval bound to both role digests.</p>
+    <p>To include an ignored TypeScript input, add its literal path to the existing roles table in <code>tenet.toml</code>.</p>
+    ${block('[roles]\ngenerated = ["apps/web/src/routeTree.gen.ts"]')}
+    <p>Generate it before checking. The compiler and resolver see the file. Ordinary lint and format checks skip it.</p>
     <h2>Reduce size debt</h2>
     <p>Use the sync preview’s <code>from</code> digest for a <code>ceiling_ratchet</code> in the root <code>.contracts/decisions.yaml</code>. Only the authority clause’s workspace inherits debt. A function reduced from 72 to 60 lines in Git cannot grow to 61. New files and functions keep the 300 and 50 line limits.</p>
     <h2>Contain hazards</h2>

@@ -1,8 +1,7 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
-import type { RoleAssignment } from "./index.ts";
+import type { RoleAssignment } from "./model.ts";
 import { testOnly } from "./rust-declarations.ts";
-import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { graphError, GraphInvalidError } from "./errors.ts";
 import { contents } from "./inputs.ts";
@@ -56,13 +55,12 @@ function generatedPattern(line: string, root: string) {
 
 export const readGeneratedPatterns = Effect.fn("tenet.graph.readGeneratedPatterns")(function* (
   view: Snapshot,
-  read: Reader,
 ) {
   const patterns: string[] = [];
-  const files = yield* read.get(view.glob, "**/.gitattributes");
+  const files = view.glob("**/.gitattributes");
   for (const file of [...files].sort((a, b) => a.split("/").length - b.split("/").length)) {
     const gaps: string[] = [];
-    const text = yield* contents(view, read, file, gaps);
+    const text = yield* contents(view, file, gaps);
     if (text === null) return yield* new GraphInvalidError({ message: gaps.join(", ") });
     for (const line of text.split(/\r?\n/u)) {
       const pattern = generatedPattern(line, posix.dirname(file));

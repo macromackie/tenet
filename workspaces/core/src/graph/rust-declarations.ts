@@ -129,8 +129,8 @@ function declarations(s: Source, code: string) {
     const parent = scope(blocks, start);
     const test = whole || parent.test || isTest(code, item.index);
     const module = parent.module;
-    const attrs = test
-      ? { role: "test" as const, role_reason: "Rust test attribute or enclosing test module" }
+    const attrs: { role?: "test"; role_reason?: string } = test
+      ? { role: "test", role_reason: "Rust test attribute or enclosing test module" }
       : {};
     const inline = delimiter === "{";
     s.symbol(name, shape, visibility === "pub", start, end, false, { module, inline, ...attrs });
@@ -145,8 +145,7 @@ function declarations(s: Source, code: string) {
   return blocks;
 }
 
-export function rust(s: Source) {
-  const code = rustCode(s.text);
+export function rust(s: Source, code: string) {
   const blocks = declarations(s, code);
   for (const item of code.matchAll(/\b(use|extern\s+crate)\s+([^;]+);/gu)) {
     const { module, test } = scope(blocks, item.index);

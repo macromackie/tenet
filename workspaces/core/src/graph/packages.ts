@@ -1,10 +1,10 @@
 import { posix } from "node:path";
 import { Effect, type Schema } from "effect";
-import { fingerprint, type Reader } from "../kernel/index.ts";
+import { fingerprint } from "../snapshot/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { describe, metadata } from "./metadata.ts";
 import { GraphInvalidError } from "./errors.ts";
-import type { GraphIssue, GraphWarning, PackageNode } from "./index.ts";
+import type { GraphIssue, GraphWarning, PackageNode } from "./model.ts";
 import { grouped, issue } from "./issues.ts";
 import { classifyFileRole } from "./roles.ts";
 import { within, contents } from "./inputs.ts";
@@ -21,13 +21,12 @@ export function* ancestors(path: string) {
 
 export function config<T>(
   view: Snapshot,
-  read: Reader,
   path: string,
   gaps: string[],
   schema: Schema.ConstraintDecoder<T>,
 ) {
   return Effect.gen(function* () {
-    const source = yield* contents(view, read, path, gaps);
+    const source = yield* contents(view, path, gaps);
     if (source === null) return null;
     return yield* metadata(path, source, schema).pipe(
       Effect.catch((error) => {
@@ -47,8 +46,8 @@ export function repoPath(path: string) {
   );
 }
 
-const hasLocalSource = Effect.fnUntraced(function* (view: Snapshot, read: Reader, root: string) {
-  const paths = yield* read.get(view.glob, "**/{package.json,*.ts,*.tsx,*.mts,*.cts}");
+function hasLocalSource(view: Snapshot, root: string) {
+  const paths = view.glob("**/{package.json,*.ts,*.tsx,*.mts,*.cts}");
   const members = new Set(
     paths
       .filter((path) => posix.basename(path) === "package.json")
@@ -63,18 +62,12 @@ const hasLocalSource = Effect.fnUntraced(function* (view: Snapshot, read: Reader
     }
   }
   return false;
-});
+}
 
-const privateHost = Effect.fnUntraced(function* (
-  view: Snapshot,
-  read: Reader,
-  root: string,
-  workspaces: boolean,
-) {
-  if (!workspaces && !(yield* read.get(view.file, posix.join(root, "pnpm-workspace.yaml"))))
-    return false;
-  return !(yield* hasLocalSource(view, read, root));
-});
+function privateHost(view: Snapshot, root: string, workspaces: boolean) {
+  if (!workspaces && !view.file(posix.join(root, "pnpm-workspace.yaml"))) return false;
+  return !hasLocalSource(view, root);
+}
 
 function unique(names: readonly string[]) {
   return [...new Set(names)].sort();
@@ -82,11 +75,10 @@ function unique(names: readonly string[]) {
 
 const manifestNode = Effect.fnUntraced(function* (
   view: Snapshot,
-  read: Reader,
   manifest: string,
   gaps: string[],
 ) {
-  const source = yield* contents(view, read, manifest, gaps);
+  const source = yield* contents(view, manifest, gaps);
   if (source === null) return null;
   const data = yield* describe(manifest, source).pipe(
     Effect.catch((error) => {
@@ -114,7 +106,7 @@ const manifestNode = Effect.fnUntraced(function* (
     dependencies: unique(dependencies),
     runtimeDependencies: unique(data.runtimeDependencies),
     devDependencies: unique(data.devDependencies),
-    isPrivateHost: data.private && (yield* privateHost(view, read, root, data.workspaces)),
+    isPrivateHost: data.private && privateHost(view, root, data.workspaces),
   };
   return { node, members };
 });
@@ -144,15 +136,15 @@ function checkMembers(
   }
 }
 
-export const discover = Effect.fnUntraced(function* (view: Snapshot, read: Reader, root: string) {
-  const all = yield* read.get(view.glob, "**/{package.json,Cargo.toml,pyproject.toml}");
+export const discover = Effect.fnUntraced(function* (view: Snapshot, root: string) {
+  const all = view.glob("**/{package.json,Cargo.toml,pyproject.toml}");
   const value: PackageNode[] = [];
   const issues: GraphIssue[] = [];
   const warnings: GraphWarning[] = [];
   for (const path of all) {
     if (!within(root, path)) continue;
     const gaps: string[] = [];
-    const result = yield* manifestNode(view, read, path, gaps);
+    const result = yield* manifestNode(view, path, gaps);
     if (result) {
       value.push(result.node);
       yield* Effect.try({

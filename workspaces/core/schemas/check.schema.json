@@ -1,170 +1,802 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:tenet:check:2",
-  "title": "Tenet check report",
   "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "schema",
-    "run",
-    "snapshot",
-    "mode",
-    "scope",
-    "coverage",
-    "findings",
-    "obligations",
-    "complete",
-    "timing",
-    "cost_usd",
-    "exclusions",
-    "causes",
-    "advisories"
-  ],
   "properties": {
     "schema": {
-      "const": "tenet.check/2"
+      "type": "string",
+      "enum": ["tenet.check/3"]
+    },
+    "diagnostics": {
+      "type": "object",
+      "properties": {
+        "phaseCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "phaseDurationMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "peakTasks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reports": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "compactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "spills": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "retrievals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cacheReadTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cacheWriteTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "partial": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "phaseCount",
+        "phaseDurationMs",
+        "peakTasks",
+        "reports",
+        "compactions",
+        "spills",
+        "retrievals",
+        "cacheReadTokens",
+        "cacheWriteTokens",
+        "partial"
+      ],
+      "additionalProperties": false
     },
     "run": {
-      "$ref": "#/$defs/text"
+      "type": "string",
+      "pattern": "^R[1-9][0-9]*$"
     },
-    "snapshot": {
-      "$ref": "#/$defs/text"
+    "id": {
+      "type": "string",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
     },
-    "mode": {
-      "enum": ["full", "mechanical", "reshape"]
-    },
-    "scope": {
-      "oneOf": [
+    "previous": {
+      "anyOf": [
         {
-          "enum": ["all", "changed"]
+          "type": "string",
+          "pattern": "^R[1-9][0-9]*$"
         },
         {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/text"
-          }
+          "type": "null"
         }
       ]
     },
-    "coverage": {
-      "type": "object",
-      "description": "Requested equals holds plus violated plus unverified. Applicable equals requested plus excluded. Reused counts completed assessments already included in the totals.",
-      "additionalProperties": false,
-      "required": [
-        "applicable",
-        "requested",
-        "holds",
-        "violated",
-        "unverified",
-        "excluded",
-        "reused"
-      ],
-      "properties": {
-        "applicable": {
-          "$ref": "#/$defs/count"
+    "replayedFrom": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^R[1-9][0-9]*$"
         },
-        "requested": {
-          "$ref": "#/$defs/count"
-        },
-        "holds": {
-          "$ref": "#/$defs/count"
-        },
-        "violated": {
-          "$ref": "#/$defs/count"
-        },
-        "unverified": {
-          "$ref": "#/$defs/count"
-        },
-        "excluded": {
-          "$ref": "#/$defs/count"
-        },
-        "reused": {
-          "$ref": "#/$defs/count"
+        {
+          "type": "null"
         }
-      }
+      ]
     },
-    "findings": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/finding"
-      }
+    "scope": {
+      "type": "string",
+      "enum": ["changed", "all"]
     },
-    "obligations": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/obligation"
-      }
+    "baseSha": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "headSha": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "base": {
+      "type": "string",
+      "pattern": "^b3:[0-9a-f]{64}$"
+    },
+    "head": {
+      "type": "string",
+      "pattern": "^b3:[0-9a-f]{64}$"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^b3:[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "plan": {
+      "type": "string",
+      "pattern": "^b3:[0-9a-f]{64}$"
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "base": {
+          "type": "string",
+          "pattern": "^b3:[0-9a-f]{64}$"
+        },
+        "head": {
+          "type": "string",
+          "pattern": "^b3:[0-9a-f]{64}$"
+        }
+      },
+      "required": ["base", "head"],
+      "additionalProperties": false
+    },
+    "stale": {
+      "type": "boolean"
     },
     "complete": {
       "type": "boolean"
     },
-    "timing": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["total_ms", "prepare_ms", "verify_ms", "seal_ms"],
-      "properties": {
-        "total_ms": {
-          "type": "number",
-          "minimum": 0
-        },
-        "first_diagnostic_ms": {
-          "type": "number",
-          "minimum": 0
-        },
-        "prepare_ms": {
-          "type": "number",
-          "minimum": 0
-        },
-        "verify_ms": {
-          "type": "number",
-          "minimum": 0
-        },
-        "seal_ms": {
-          "type": "number",
-          "minimum": 0
-        }
-      }
+    "end": {
+      "type": "string",
+      "enum": ["finished", "cancelled", "deadline", "budget", "failed"]
     },
-    "cost_usd": {
-      "type": "number",
-      "minimum": 0
-    },
-    "roadmap": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["steps", "gaps"],
-      "properties": {
-        "steps": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/step"
-          }
-        },
-        "gaps": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/text"
-          }
-        }
-      }
-    },
-    "comparison": {
-      "const": "head-only"
-    },
-    "exclusions": {
+    "rows": {
       "type": "array",
       "items": {
         "type": "object",
-        "additionalProperties": false,
-        "required": ["clause", "scope", "reason", "count"],
         "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["contract", "standard"]
+          },
+          "owner": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "uniqueItems": true,
+            "minItems": 1
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "pass",
+              "fail",
+              "inconclusive",
+              "unchanged",
+              "unaffected"
+            ]
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "settled": {
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^R[1-9][0-9]*$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "why": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "before": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "after": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "detail": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["kind", "key", "before", "after", "detail"],
+              "additionalProperties": false
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^F[1-9][0-9]*$"
+            }
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "claim": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "retry": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["claim", "code", "reason", "retry"],
+              "additionalProperties": false
+            }
+          },
+          "elapsedMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "owner",
+          "removed",
+          "claims",
+          "version",
+          "state",
+          "activity",
+          "complete",
+          "settled",
+          "since",
+          "why",
+          "findings",
+          "gaps",
+          "elapsedMs"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^b3:[0-9a-f]{64}$"
+          },
+          "row": {
+            "type": "string",
+            "minLength": 1
+          },
           "clause": {
             "type": "string",
             "minLength": 1
           },
-          "scope": {
+          "cell": {
+            "type": "string",
+            "enum": ["base/base", "base/head", "head/base", "head/head"]
+          },
+          "subjects": {
+            "type": "string",
+            "pattern": "^b3:[0-9a-f]{64}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "pass",
+              "fail",
+              "inconclusive",
+              "unchanged",
+              "unaffected"
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "settled": {
+            "type": "boolean"
+          },
+          "required": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            }
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            }
+          },
+          "covered": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            }
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^F[1-9][0-9]*$"
+            }
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "claim": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "retry": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["claim", "code", "reason", "retry"],
+              "additionalProperties": false
+            }
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "run": {
+                    "type": "string",
+                    "pattern": "^R[1-9][0-9]*$"
+                  },
+                  "claim": {
+                    "type": "string",
+                    "pattern": "^b3:[0-9a-f]{64}$"
+                  },
+                  "manifest": {
+                    "type": "string",
+                    "pattern": "^b3:[0-9a-f]{64}$"
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": ["run", "claim", "manifest", "evidence"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dependencies": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "why": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "before": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "after": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "detail": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["kind", "key", "before", "after", "detail"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "row",
+          "clause",
+          "cell",
+          "subjects",
+          "version",
+          "attempt",
+          "state",
+          "complete",
+          "settled",
+          "required",
+          "receipts",
+          "covered",
+          "decisions",
+          "evidence",
+          "findings",
+          "gaps",
+          "origin",
+          "dependencies",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pass": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unchanged": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unaffected": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fail": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "inconclusive": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["total", "pass", "unchanged", "unaffected", "fail", "inconclusive"],
+      "additionalProperties": false
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^F[1-9][0-9]*$"
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^b3:[0-9a-f]{64}$"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            }
+          },
+          "clauses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "cell": {
+            "type": "string",
+            "enum": ["base/base", "base/head", "head/base", "head/head"]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "line": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  },
+                  "column": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  },
+                  "endLine": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  },
+                  "endColumn": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": ["path", "line", "column", "endLine", "endColumn"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "observed": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expected": {
+            "type": "string",
+            "minLength": 1
+          },
+          "consequence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "guidance": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "confirmedBy": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": ["new", "existing", "unknown"]
+          },
+          "blocking": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "fingerprint",
+          "rows",
+          "claims",
+          "clauses",
+          "cell",
+          "location",
+          "subject",
+          "code",
+          "observed",
+          "expected",
+          "consequence",
+          "guidance",
+          "evidence",
+          "confirmedBy",
+          "status",
+          "blocking"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
             "type": "string",
             "minLength": 1
           },
@@ -172,566 +804,156 @@
             "type": "string",
             "minLength": 1
           },
-          "count": {
-            "type": "integer",
-            "minimum": 1
+          "retry": {
+            "type": "string",
+            "minLength": 1
           }
-        }
-      }
-    },
-    "causes": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["id", "kind", "message", "targets", "count"],
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1
-          },
-          "kind": {
-            "type": "string",
-            "minLength": 1
-          },
-          "message": {
-            "type": "string",
-            "minLength": 1
-          },
-          "targets": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "count": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "tool": {
-            "type": "string",
-            "minLength": 1
-          },
-          "exit_code": {
-            "type": ["integer", "null"]
-          },
-          "stderr_head": {
-            "type": "string"
-          }
-        }
+        },
+        "required": ["claim", "code", "reason", "retry"],
+        "additionalProperties": false
       }
     },
     "advisories": {
       "type": "array",
       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["kind", "subject", "message"],
-        "properties": {
-          "kind": {
-            "enum": [
-              "ratchet_debt",
-              "empty_scope",
-              "empty_workspace_glob",
-              "unmatched_include",
-              "ineffective_exclusion",
-              "unsupported",
-              "standalone"
-            ]
-          },
-          "subject": {
-            "type": "string",
-            "minLength": 1
-          },
-          "message": {
-            "type": "string",
-            "minLength": 1
-          },
-          "clause": {
-            "type": "string",
-            "minLength": 1
-          },
-          "ceiling": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "nominal",
-              "seed",
-              "base",
-              "actual",
-              "allowed",
-              "role",
-              "role_reason",
-              "authority"
-            ],
-            "properties": {
-              "nominal": {
-                "enum": [300, 50]
-              },
-              "seed": {
-                "type": ["integer", "null"],
-                "minimum": 0
-              },
-              "base": {
-                "type": ["integer", "null"],
-                "minimum": 0
-              },
-              "actual": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "allowed": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "role": {
-                "type": "string",
-                "minLength": 1
-              },
-              "role_reason": {
-                "type": "string",
-                "minLength": 1
-              },
-              "authority": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          }
-        }
+        "type": "string",
+        "minLength": 1
       }
     },
-    "base": {
-      "$ref": "#/$defs/text"
-    },
-    "overlay": {
-      "const": true
-    },
-    "overlay_file": {
-      "$ref": "#/$defs/text"
-    },
-    "clauses": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/text"
-      },
-      "minItems": 1,
-      "uniqueItems": true
-    },
     "completeness_reason": {
-      "$ref": "#/$defs/text"
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
-    "native": {
+    "probes": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["planned", "launched", "reused", "failed", "targets"],
       "properties": {
-        "planned": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "launched": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "reused": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "failed": {
-          "type": "integer",
-          "minimum": 0
-        },
         "targets": {
           "type": "array",
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "id",
-              "tool",
-              "target",
-              "workspace_root",
-              "executable",
-              "exit_code",
-              "reused"
-            ],
-            "properties": {
-              "id": {
-                "type": "string",
-                "pattern": "^b3:[a-f0-9]{64}$"
-              },
-              "tool": {
-                "enum": ["oxlint", "oxfmt", "tsc", "ruff", "ty", "clippy", "rustfmt", "cargo"]
-              },
-              "target": {
-                "type": "string"
-              },
-              "workspace_root": {
-                "type": "string"
-              },
-              "executable": {
-                "type": ["string", "null"]
-              },
-              "linker": {
-                "type": "string"
-              },
-              "exit_code": {
-                "type": ["integer", "null"]
-              },
-              "reused": {
-                "type": "boolean"
-              }
-            }
+            "type": "string",
+            "pattern": "^b3:[0-9a-f]{64}$"
           }
-        }
-      },
-      "description": "Counts refer to targets, including comparison targets. Launched targets have a fresh exit code. Failed targets have a nonzero or missing exit code, including cached failures."
-    }
-  },
-  "if": {
-    "properties": {
-      "complete": {
-        "const": true
-      }
-    }
-  },
-  "then": {
-    "properties": {
-      "coverage": {
-        "type": "object",
-        "properties": {
-          "unverified": {
-            "const": 0
-          }
-        }
-      },
-      "obligations": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "outcome": {
-              "not": {
-                "const": "unverified"
-              }
-            }
-          }
-        }
-      }
-    }
-  },
-  "$defs": {
-    "text": {
-      "type": "string",
-      "minLength": 1
-    },
-    "count": {
-      "type": "integer",
-      "minimum": 0
-    },
-    "evidence": {
-      "type": "array",
-      "uniqueItems": true,
-      "items": {
-        "$ref": "#/$defs/text"
-      }
-    },
-    "finding": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "fingerprint",
-        "clause",
-        "severity",
-        "path",
-        "line",
-        "column",
-        "message",
-        "observed",
-        "expected",
-        "consequence",
-        "guidance",
-        "evidence",
-        "by",
-        "ask"
-      ],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/text"
         },
-        "fingerprint": {
-          "$ref": "#/$defs/text"
-        },
-        "clause": {
-          "$ref": "#/$defs/text"
-        },
-        "severity": {
-          "enum": ["error", "warning", "info"]
-        },
-        "path": {
-          "$ref": "#/$defs/text"
-        },
-        "line": {
+        "launches": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "column": {
+        "hits": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "message": {
-          "$ref": "#/$defs/text"
-        },
-        "observed": {
-          "$ref": "#/$defs/text"
-        },
-        "expected": {
-          "$ref": "#/$defs/text"
-        },
-        "consequence": {
-          "$ref": "#/$defs/text"
-        },
-        "guidance": {
-          "$ref": "#/$defs/text"
-        },
-        "evidence": {
-          "$ref": "#/$defs/evidence",
-          "type": "array",
-          "minItems": 1
-        },
-        "by": {
-          "$ref": "#/$defs/text"
-        },
-        "ask": {
-          "type": "string",
-          "pattern": "^[^/\\s]+/[^/\\s]+$"
-        }
-      }
-    },
-    "obligation": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "clause", "subject", "scope", "outcome", "evidence", "reused"],
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/text"
-        },
-        "clause": {
-          "$ref": "#/$defs/text"
-        },
-        "subject": {
-          "$ref": "#/$defs/text"
-        },
-        "scope": {
-          "$ref": "#/$defs/text"
-        },
-        "outcome": {
-          "enum": ["holds", "violated", "unverified", "excluded"]
-        },
-        "evidence": {
-          "$ref": "#/$defs/evidence"
-        },
-        "reused": {
-          "type": "boolean"
-        },
-        "reason": {
-          "$ref": "#/$defs/text"
-        },
-        "side": {
-          "enum": ["head", "base", "comparison"]
-        }
-      },
-      "if": {
-        "properties": {
-          "outcome": {
-            "enum": ["unverified", "excluded"]
-          }
-        }
-      },
-      "then": {
-        "required": ["reason"],
-        "properties": {
-          "reason": true,
-          "reused": {
-            "const": false
-          }
-        }
-      },
-      "else": {
-        "properties": {
-          "evidence": {
-            "type": "array",
-            "minItems": 1
-          }
-        }
-      }
-    },
-    "step": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "order",
-        "kind",
-        "owner",
-        "subject",
-        "summary",
-        "detail",
-        "advisory",
-        "dependencyRank",
-        "findingIds"
-      ],
-      "properties": {
-        "order": {
+        "joins": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "kind": {
-          "enum": [
-            "cycle",
-            "boundary",
-            "complexity",
-            "ceiling",
-            "orphan",
-            "hazard",
-            "stale-scope",
-            "example",
-            "graduation"
-          ]
-        },
-        "owner": {
-          "type": ["string", "null"],
-          "minLength": 1
-        },
-        "subject": {
-          "$ref": "#/$defs/text"
-        },
-        "summary": {
-          "$ref": "#/$defs/text"
-        },
-        "detail": {
-          "$ref": "#/$defs/text"
-        },
-        "advisory": {
-          "type": "boolean"
-        },
-        "dependencyRank": {
-          "$ref": "#/$defs/count"
-        },
-        "findingIds": {
-          "$ref": "#/$defs/evidence"
-        },
-        "source": {
-          "$ref": "#/$defs/text"
-        },
-        "mechanism": {
-          "$ref": "#/$defs/text"
-        },
-        "paths": {
-          "$ref": "#/$defs/evidence"
-        },
-        "operations": {
+        "receipts": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/operation"
-          }
-        },
-        "exclusions": {
-          "$ref": "#/$defs/evidence"
-        },
-        "evidence": {
-          "$ref": "#/$defs/evidence"
-        }
-      },
-      "if": {
-        "properties": {
-          "advisory": {
-            "const": true
+            "type": "string",
+            "pattern": "^b3:[0-9a-f]{64}$"
           }
         }
       },
-      "then": {
-        "properties": {
-          "findingIds": {
-            "type": "array",
-            "maxItems": 0
-          }
-        }
-      },
-      "else": {
-        "properties": {
-          "findingIds": {
-            "type": "array",
-            "minItems": 1
-          }
-        }
-      }
+      "required": ["targets", "launches", "hits", "joins", "receipts"],
+      "additionalProperties": false
     },
-    "operation": {
+    "spend": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "path", "line", "column", "kind", "target", "callee"],
       "properties": {
-        "id": {
-          "$ref": "#/$defs/text"
-        },
-        "path": {
-          "$ref": "#/$defs/text"
-        },
-        "line": {
+        "requests": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "column": {
+        "retries": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "kind": {
-          "enum": [
-            "call",
-            "eval",
-            "dynamic-import",
-            "child-process",
-            "fs-write",
-            "unsafe-block",
-            "raw-sql",
-            "network"
-          ]
+        "compactions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "target": {
-          "$ref": "#/$defs/text"
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "callee": {
-          "type": ["string", "null"],
-          "minLength": 1
+        "usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainUsd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "uncertainTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
-      }
+      },
+      "required": [
+        "requests",
+        "retries",
+        "compactions",
+        "tokens",
+        "usd",
+        "uncertainUsd",
+        "uncertainTokens"
+      ],
+      "additionalProperties": false
+    },
+    "elapsedMs": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "exit": {
+      "type": "number",
+      "enum": [0, 1, 2, 3, 130]
     }
   },
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "mode": {
-            "const": "reshape"
-          }
-        }
-      },
-      "else": {
-        "properties": {
-          "roadmap": false
-        }
-      }
-    }
+  "required": [
+    "schema",
+    "run",
+    "id",
+    "previous",
+    "replayedFrom",
+    "scope",
+    "baseSha",
+    "headSha",
+    "base",
+    "head",
+    "seed",
+    "plan",
+    "policy",
+    "stale",
+    "complete",
+    "end",
+    "rows",
+    "claims",
+    "counts",
+    "findings",
+    "gaps",
+    "advisories",
+    "completeness_reason",
+    "probes",
+    "spend",
+    "elapsedMs",
+    "exit"
   ],
-  "else": {
-    "required": ["completeness_reason"],
-    "properties": {
-      "completeness_reason": {
-        "$ref": "#/$defs/text"
-      }
-    }
-  }
+  "additionalProperties": false,
+  "$defs": {}
 }

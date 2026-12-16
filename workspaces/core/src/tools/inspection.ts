@@ -1,0 +1,109 @@
+import { Path } from "../snapshot/index.ts";
+import type { Diagnostic } from "./receipt.ts";
+import { Effect, Schema } from "effect";
+import { ToolReadError, type ReadError } from "./errors.ts";
+import type { Entry, Snapshot } from "../snapshot/index.ts";
+import type * as C from "../contracts/index.ts";
+import { diagnostic, type GraphIssue, type Resolution, type Span } from "../graph/index.ts";
+
+export const source = /\.(?:[cm]?[jt]s|[jt]sx|py|rs)$/u;
+export const unsafe = /(?:^|\/)unsafe_?\//u;
+
+export function under(root: string, path: string) {
+  return root === "." || root === "" ? path : root + "/" + path;
+}
+
+export const contents = Effect.fnUntraced(function* (snapshot: Snapshot, entry: Entry | null) {
+  if (!entry) return null;
+  if (entry.mode === "symlink")
+    return yield* new ToolReadError({ message: "Expected a regular file" });
+  const bytes = yield* snapshot.bytes(entry.hash);
+  return yield* Effect.try({
+    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+    catch: (cause) => new ToolReadError({ message: "Invalid UTF-8", cause }),
+  });
+});
+
+export type Check = (check: Inspection) => Effect.Effect<void, ReadError>;
+
+export class Inspection {
+  readonly failures: Diagnostic[] = [];
+  readonly gaps = new Set<string>();
+  private readonly issues = new Map<string, GraphIssue>();
+  constructor(
+    readonly ctx: C.View,
+    readonly item: C.Subject,
+    readonly rule: C.Rule,
+    readonly changes: readonly C.PolicyChange[],
+  ) {
+    if (item.gap) this.gaps.add(item.gap);
+  }
+
+  get path() {
+    return this.item.target;
+  }
+
+  declared(path: string) {
+    return this.ctx.policy.config?.hazard.some((h) => h.path === path) ?? false;
+  }
+
+  text(path: string) {
+    const { snapshot } = this.ctx;
+    return contents(snapshot, snapshot.file(path)).pipe(
+      Effect.catch((error) => {
+        this.gaps.add(path + ": " + error.message);
+        return Effect.succeed(null);
+      }),
+    );
+  }
+  issue(item: GraphIssue) {
+    if (this.issues.has(item.id)) return;
+    this.issues.set(item.id, item);
+    this.gaps.add(diagnostic(item));
+  }
+
+  resolved<T>({ value, gaps, issues }: Resolution<T>) {
+    if (
+      value &&
+      this.rule.clause === "universal@1#file-ceiling" &&
+      issues?.every((i) => i.kind === "parse")
+    )
+      return value;
+    for (const issue of issues ?? []) this.issue(issue);
+    for (const gap of gaps) this.gaps.add(gap);
+    return value;
+  }
+
+  fail(
+    at: string | Span,
+    observed: string,
+    consequence: string,
+    anchor = observed,
+    guidance = this.rule.text,
+  ) {
+    const ratchet = this.item.ratchet?.evidence;
+    const expected = ratchet
+      ? "Keep this subject at or below its adopted " + ratchet.allowed + "-line limit."
+      : this.rule.text;
+    const span = typeof at === "string" ? { path: at, line: 1, column: 1 } : at;
+    const { path, line, column } = span;
+    const location = Schema.is(Path)(path)
+      ? { path, line, column, endLine: line, endColumn: column }
+      : null;
+    this.failures.push({
+      location,
+      subject: this.item.id,
+      anchor,
+      code: this.rule.clause,
+
+      observed,
+      expected,
+      consequence,
+      guidance: ratchet ? expected : guidance,
+    });
+  }
+
+  result() {
+    return { id: this.item.id, diagnostics: this.failures, gaps: [...this.gaps] };
+  }
+}

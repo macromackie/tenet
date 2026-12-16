@@ -1,0 +1,164 @@
+import { test, expect } from "bun:test";
+import { Effect } from "effect";
+import { parse, quickOutput, commands, runProcess } from "../../src/cli/index.ts";
+import { reviewOptions } from "../../src/cli/review.ts";
+
+test("only four commands, bare status and offline bootstrap without cwd", async () => {
+  expect(commands.map((c) => c.name).sort()).toEqual(["ask", "check", "status", "sync"]);
+  const decode = (...args: string[]) => Effect.runSync(parse(args));
+  expect(decode()).toEqual(decode("status"));
+  expect(decode("status", "src/file.ts", "--json")).toMatchObject({
+    path: "src/file.ts",
+    format: "json",
+  });
+  expect(decode("check", "--fresh", "--base", "main", "--all", "--github")).toEqual({
+    cmd: "check",
+    scope: "all",
+    fresh: true,
+    base: "main",
+    format: "github",
+  });
+  expect(decode("ask", "R42/F7", "Which lines?", "--json")).toMatchObject({
+    target: "R42/F7",
+    question: "Which lines?",
+  });
+  expect(decode("ask", "mail.contract#send")).toMatchObject({
+    target: "mail.contract#send",
+    question: null,
+  });
+  expect(decode("sync", "--dry-run")).toMatchObject({ dryRun: true });
+  for (const c of commands)
+    expect(quickOutput(["help", c.name], "9")).toEqual(quickOutput([c.name, "-h"], "9"));
+  for (const arg of ["help", "-h", "--help", "-V", "--version"]) {
+    const out: string[] = [];
+    expect(
+      await runProcess([arg], "9", {
+        cwd() {
+          throw Error("unexpected cwd");
+        },
+        out: (s) => out.push(s),
+        err: () => {},
+      }),
+    ).toBe(0);
+    expect(out).toHaveLength(1);
+  }
+});
+test("retired options, duplicate flags, partial and ambiguous requests fail before dispatch", async () => {
+  const retired = [
+    "mechanical",
+    "reshape",
+    "overlay",
+    "head-only",
+    "clause",
+    "include-excluded",
+    "trace",
+    "strict",
+    "run",
+    "no-replay-exit",
+    "format",
+    "jsonl",
+    "sarif",
+  ];
+  for (const args of [
+    ...retired.map((f) => ["check", "--" + f]),
+    ["check", "--all", "--all"],
+    ["check", "--json"],
+    ["check", "--base", ""],
+    ["check", "--base"],
+    ["check", "--github"],
+    ["check", "."],
+    ["ask"],
+    ["ask", "R0"],
+    ["ask", "R1", "x", "y"],
+    ["status", "x", "y"],
+    ["sync", "x"],
+    ["review"],
+  ]) {
+    const out: string[] = [],
+      err: string[] = [];
+    let reads = 0;
+    const exit = await runProcess([...args, "--json"], "9", {
+      cwd: () => {
+        reads++;
+        return ".";
+      },
+      out: (s) => out.push(s),
+      err: (s) => err.push(s),
+    });
+    expect([reads, exit, err.length, out.length]).toEqual([0, 3, 0, 1]);
+    expect(JSON.parse(out.join(""))).toMatchObject({ schema: "tenet.error/1", exit: 3 });
+  }
+});
+test("provider defaults detect configured keys and enforce numeric caps", () => {
+  expect(Effect.runSync(reviewOptions({})).authorized).toBeFalse();
+  expect(Effect.runSync(reviewOptions({ OPENROUTER_API_KEY: "present" }))).toMatchObject({
+    authorized: true,
+    coordinator: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "medium" },
+    fast: { modelId: "openai/gpt-6.1-terra", effort: "low" },
+    limits: {
+      maxTokens: 5_000_000,
+      maxWallMs: 180_000,
+      maxUsd: 5,
+      maxCalls: 256,
+      maxConcurrency: 8,
+      maxSpawns: 64,
+    },
+  });
+  const o = Effect.runSync(
+    reviewOptions({
+      OPENAI_API_KEY: "present",
+      TENET_MAX_TOKENS: "125",
+      TENET_MAX_USD: "0.10",
+      TENET_MAX_WALL_MS: "50",
+      TENET_REVIEW_MODEL: "anthropic/model",
+      TENET_COORDINATOR_MODEL: "openai/small",
+      TENET_CHALLENGE_MODEL: "openai/big",
+    }),
+  );
+  expect(o).toMatchObject({
+    authorized: true,
+    limits: { maxTokens: 125, maxUsd: 0.1, maxWallMs: 50 },
+    standard: { provider: "anthropic" },
+    coordinator: { modelId: "small" },
+    challenger: { modelId: "big" },
+  });
+  expect(Effect.runSyncExit(reviewOptions({ TENET_MAX_TOKENS: "-1" }))._tag).toBe("Failure");
+});
+
+test("effort overrides preserve the provider and OpenRouter route", () => {
+  const direct = Effect.runSync(reviewOptions({ OPENAI_API_KEY: "present" }));
+  const terra = { provider: "openai", modelId: "gpt-6.1-terra", effort: "medium" };
+  expect(direct).toMatchObject({
+    coordinator: terra,
+    standard: terra,
+    challenger: terra,
+    fast: { ...terra, effort: "low" },
+  });
+  const o = Effect.runSync(
+    reviewOptions({
+      OPENROUTER_API_KEY: "present",
+      TENET_COORDINATOR_MODEL: "openrouter/openai/gpt-6.1-terra:nitro:xhigh",
+      TENET_REVIEW_MODEL: "openai:gpt-6.1-terra:off",
+      TENET_CHALLENGE_MODEL: "openrouter/openai/gpt-6.1-terra:batch",
+    }),
+  );
+  expect(o.coordinator).toEqual({
+    provider: "openrouter",
+    modelId: "openai/gpt-6.1-terra:nitro",
+    effort: "xhigh",
+  });
+  expect(o.fast).toEqual({ ...terra, effort: "off" });
+  expect(o.standard).toEqual(o.fast);
+  expect(o.challenger.modelId).toBe("openai/gpt-6.1-terra:batch");
+});
+
+test("Anthropic defaults use Sonnet and Haiku at supported efforts", () => {
+  const o = Effect.runSync(reviewOptions({ ANTHROPIC_API_KEY: "present" }));
+  const sonnet = { provider: "anthropic", modelId: "claude-sonnet-4-6", effort: "medium" };
+  expect(o).toMatchObject({
+    coordinator: sonnet,
+    standard: sonnet,
+    challenger: sonnet,
+    fast: { provider: "anthropic", modelId: "claude-haiku-4-5", effort: "low" },
+  });
+});

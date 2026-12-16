@@ -1,526 +1,296 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:tenet:status:2",
-  "title": "Tenet repository status and pre-edit guide",
   "type": "object",
-  "additionalProperties": false,
-  "required": ["schema", "snapshot", "mode"],
   "properties": {
     "schema": {
-      "enum": ["tenet.status/1", "tenet.status/2"]
+      "type": "string",
+      "enum": ["tenet.status/3"]
     },
     "snapshot": {
-      "$ref": "#/$defs/text"
+      "type": "string",
+      "pattern": "^b3:[0-9a-f]{64}$"
     },
-    "mode": {
-      "enum": ["repository", "guide", "hypothetical"]
+    "latest": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^R[1-9][0-9]*$"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
-    "repository": {
+    "fresh": {
+      "type": "boolean"
+    },
+    "health": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["packs", "contracts", "last_run", "next_action"],
       "properties": {
-        "packs": {
-          "$ref": "#/$defs/list"
-        },
-        "contracts": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "last_run": {
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/run"
-            }
-          ]
-        },
-        "next_action": {
-          "$ref": "#/$defs/text"
-        },
-        "legacy": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["count", "locks", "packCovered", "localProduct", "obsolete", "contracts"],
-          "properties": {
-            "count": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "locks": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/text"
-              }
-            },
-            "packCovered": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "localProduct": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "obsolete": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "contracts": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "path",
-                  "scopeRoot",
-                  "legacyName",
-                  "proposedId",
-                  "proposedKind",
-                  "proposedGoverns",
-                  "hasLocalAdaptations",
-                  "hasChecks"
-                ],
-                "properties": {
-                  "path": {
-                    "$ref": "#/$defs/text"
-                  },
-                  "scopeRoot": {
-                    "$ref": "#/$defs/text"
-                  },
-                  "legacyName": {
-                    "$ref": "#/$defs/text"
-                  },
-                  "disposition": {
-                    "enum": ["pack-covered", "local-product", "obsolete"]
-                  },
-                  "proposedId": {
-                    "$ref": "#/$defs/text"
-                  },
-                  "proposedKind": {
-                    "enum": ["package", "function", "machine", "boundary"]
-                  },
-                  "proposedGoverns": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/$defs/text"
-                    }
-                  },
-                  "hasLocalAdaptations": {
-                    "type": "boolean"
-                  },
-                  "hasChecks": {
-                    "type": "boolean"
-                  },
-                  "description": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "owner": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "candidate_overlaps": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": ["clause", "basis"],
-                      "properties": {
-                        "clause": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "basis": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      }
-                    }
-                  }
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "language": {
+                "type": "string"
+              },
+              "roots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
+              },
+              "standalone": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": ["adopted", "available", "unsupported"]
               }
             },
-            "issues": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["path", "message"],
-                "properties": {
-                  "path": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "message": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                }
-              }
-            }
+            "required": ["language", "roots", "standalone", "status"],
+            "additionalProperties": false
           }
         },
-        "freshness": {
-          "enum": ["current", "changed", "unknown"]
-        },
-        "health": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "languages",
-            "scopes",
-            "unmatched_includes",
-            "ineffective_exclusions",
-            "empty_scopes"
-          ],
-          "properties": {
-            "languages": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["language", "roots", "standalone", "status"],
-                "properties": {
-                  "language": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "roots": {
-                    "type": "array",
-                    "items": {
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "matched": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "patterns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "glob": {
+                      "type": "string"
+                    },
+                    "kind": {
                       "type": "string",
-                      "minLength": 1
+                      "enum": ["include", "exclude"]
+                    },
+                    "matches": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
-                  "standalone": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "status": {
-                    "enum": ["adopted", "available", "unsupported"]
-                  }
+                  "required": ["glob", "kind", "matches"],
+                  "additionalProperties": false
                 }
               }
             },
-            "scopes": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["contract", "path", "matched", "patterns"],
-                "properties": {
-                  "contract": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "path": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "matched": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "patterns": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": ["glob", "kind", "matches"],
-                      "properties": {
-                        "glob": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "kind": {
-                          "enum": ["include", "exclude"]
-                        },
-                        "matches": {
-                          "type": "integer",
-                          "minimum": 0
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            "unmatched_includes": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["contract", "path", "glob"],
-                "properties": {
-                  "contract": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "path": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "glob": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                }
-              }
-            },
-            "ineffective_exclusions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["contract", "path", "glob"],
-                "properties": {
-                  "contract": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "path": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "glob": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                }
-              }
-            },
-            "empty_scopes": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "legacy_config": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
+            "required": ["contract", "path", "matched", "patterns"],
+            "additionalProperties": false
           }
         },
-        "last_overlay_run": {
+        "unmatched_includes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "glob": {
+                "type": "string"
+              }
+            },
+            "required": ["contract", "path", "glob"],
+            "additionalProperties": false
+          }
+        },
+        "ineffective_exclusions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "glob": {
+                "type": "string"
+              }
+            },
+            "required": ["contract", "path", "glob"],
+            "additionalProperties": false
+          }
+        },
+        "empty_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "legacy_config": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "languages",
+        "scopes",
+        "unmatched_includes",
+        "ineffective_exclusions",
+        "empty_scopes"
+      ],
+      "additionalProperties": false
+    },
+    "guide": {
+      "anyOf": [
+        {
           "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "run",
-            "snapshot",
-            "complete",
-            "requested",
-            "unverified",
-            "violated",
-            "overlay",
-            "next_action"
-          ],
           "properties": {
-            "run": {
-              "$ref": "#/$defs/text"
+            "path": {
+              "type": "string"
             },
-            "snapshot": {
-              "$ref": "#/$defs/text"
-            },
-            "complete": {
+            "hypothetical": {
               "type": "boolean"
             },
-            "requested": {
-              "type": "integer",
-              "minimum": 0
+            "owner": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
-            "unverified": {
-              "type": "integer",
-              "minimum": 0
+            "module": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
-            "violated": {
-              "type": "integer",
-              "minimum": 0
+            "role": {
+              "type": "string"
             },
-            "base": {
-              "$ref": "#/$defs/text"
+            "example": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "hazards": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "clauses": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/text"
-              },
-              "minItems": 1,
-              "uniqueItems": true
+                "type": "string"
+              }
             },
-            "overlay": {
-              "const": true
+            "effects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
-            "next_action": {
-              "$ref": "#/$defs/text"
-            }
-          }
-        }
-      }
-    },
-    "guide": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "path",
-        "owner",
-        "name_conforms",
-        "placement_conforms",
-        "example",
-        "allowed_dependencies",
-        "requirements",
-        "effects",
-        "hazards",
-        "verification",
-        "edit_footprint",
-        "generated"
-      ],
-      "properties": {
-        "path": {
-          "$ref": "#/$defs/text"
-        },
-        "owner": {
-          "$ref": "#/$defs/optionalText"
-        },
-        "name_conforms": {
-          "type": ["boolean", "null"]
-        },
-        "placement_conforms": {
-          "type": ["boolean", "null"]
-        },
-        "example": {
-          "$ref": "#/$defs/optionalText"
-        },
-        "allowed_dependencies": {
-          "$ref": "#/$defs/list"
-        },
-        "requirements": {
-          "$ref": "#/$defs/list"
-        },
-        "effects": {
-          "$ref": "#/$defs/list"
-        },
-        "hazards": {
-          "$ref": "#/$defs/list"
-        },
-        "verification": {
-          "$ref": "#/$defs/list"
-        },
-        "edit_footprint": {
-          "$ref": "#/$defs/list"
-        },
-        "generated": {
-          "type": "boolean"
-        }
-      }
-    }
-  },
-  "if": {
-    "properties": {
-      "mode": {
-        "const": "repository"
-      }
-    }
-  },
-  "then": {
-    "required": ["repository"],
-    "properties": {
-      "repository": true,
-      "guide": false
-    },
-    "allOf": [
-      {
-        "if": {
-          "properties": {
-            "schema": {
-              "const": "tenet.status/2"
-            }
-          }
-        },
-        "then": {
-          "properties": {
-            "repository": {
-              "type": "object",
-              "required": ["freshness", "health"],
-              "properties": {
-                "freshness": true,
-                "health": true
+            "footprint": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "gaps": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
-          }
-        }
-      }
-    ]
-  },
-  "else": {
-    "required": ["guide"],
-    "properties": {
-      "guide": true,
-      "repository": false
-    }
-  },
-  "$defs": {
-    "text": {
-      "type": "string",
-      "minLength": 1
-    },
-    "optionalText": {
-      "type": ["string", "null"],
-      "minLength": 1
-    },
-    "list": {
-      "type": "array",
-      "uniqueItems": true,
-      "items": {
-        "$ref": "#/$defs/text"
-      }
-    },
-    "run": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["run", "snapshot", "complete", "requested", "unverified", "violated"],
-      "properties": {
-        "run": {
-          "$ref": "#/$defs/text"
-        },
-        "snapshot": {
-          "$ref": "#/$defs/text"
-        },
-        "complete": {
-          "type": "boolean"
-        },
-        "requested": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "unverified": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "violated": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "base": {
-          "$ref": "#/$defs/text"
-        },
-        "clauses": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/text"
           },
-          "minItems": 1,
-          "uniqueItems": true
+          "required": [
+            "path",
+            "hypothetical",
+            "owner",
+            "module",
+            "role",
+            "example",
+            "allowed",
+            "hazards",
+            "clauses",
+            "effects",
+            "footprint",
+            "gaps"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
         }
+      ]
+    },
+    "standards": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
       }
+    },
+    "next": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "exit": {
+      "type": "number",
+      "enum": [0, 2]
     }
-  }
+  },
+  "required": [
+    "schema",
+    "snapshot",
+    "latest",
+    "fresh",
+    "health",
+    "guide",
+    "standards",
+    "next",
+    "exit"
+  ],
+  "additionalProperties": false,
+  "$defs": {}
 }

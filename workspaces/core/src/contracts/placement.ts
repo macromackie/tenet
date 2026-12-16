@@ -1,25 +1,110 @@
 import { Effect } from "effect";
-import { overlay } from "../snapshot/index.ts";
-import { contractsError, invalid } from "./errors.ts";
-import type { Project } from "./index.ts";
-import { owners } from "./project.ts";
+import { createGraph, makeParseCache } from "../graph/index.ts";
+import {
+  hashBytes,
+  fingerprint,
+  Path,
+  type Snapshot,
+  type Member,
+  type Entry,
+} from "../snapshot/index.ts";
+import { contractsError } from "./errors.ts";
+import { decode, compare } from "./validate.ts";
+import type { Contract } from "./policy.ts";
+import type { View } from "./project.ts";
+import { footprint } from "./footprint.ts";
+import { example, hazardStatus } from "./examples.ts";
+import { governed } from "./scope.ts";
+import { sorted, moduleAt, ownership, type Guide } from "./guide.ts";
 
-export const placement = Effect.fn("tenet.contracts.placement")(function* (
-  project: Project,
+function proposed(snapshot: Snapshot, path: string): Snapshot {
+  const hash = hashBytes(new Uint8Array());
+  const entry: Entry = { hash, mode: "file" };
+  const item: Member = { path, entry, lane: "ordinary" };
+  const members = [...snapshot.manifest.members.filter((m) => m.path !== path), item].sort((a, b) =>
+    compare(a.path, b.path),
+  );
+  const id = fingerprint(["tenet.tree/2", members]);
+  function include(glob: Snapshot["glob"]) {
+    return (pattern: string) =>
+      new Bun.Glob(pattern).match(path) ? sorted([...glob(pattern), path]) : glob(pattern);
+  }
+  return {
+    id,
+    manifest: { id, members, schema: "tenet.tree/2" },
+    file: (p) => (p === path ? entry : snapshot.file(p)),
+    projectedFile: (p) => (p === path ? entry : snapshot.projectedFile(p)),
+    bytes: (h) => (h === hash ? Effect.succeed(new Uint8Array()) : snapshot.bytes(h)),
+    list: (dir) => {
+      const prefix = dir === "." ? "" : dir + "/";
+      const next = path.startsWith(prefix) ? path.slice(prefix.length).split("/")[0] : null;
+      return next ? sorted([...snapshot.list(dir), prefix + next]) : snapshot.list(dir);
+    },
+    glob: include(snapshot.glob),
+    projectedGlob: include(snapshot.projectedGlob),
+  };
+}
+
+export const placement = Effect.fn("tenet.contracts.placement")(
+  function* (view: View, raw: string, verifiedExamples: readonly string[]) {
+    const path = yield* decode(Path, raw);
+    const hypothetical = !view.snapshot.projectedFile(path);
+    const snapshot = hypothetical ? proposed(view.snapshot, path) : view.snapshot;
+    const graph = hypothetical ? yield* createGraph(snapshot, yield* makeParseCache()) : view.graph;
+    return yield* describe(
+      { policy: view.policy, graph, snapshot },
+      path,
+      hypothetical,
+      hypothetical ? verifiedExamples.filter((p) => p !== path) : verifiedExamples,
+    );
+  },
+  Effect.scoped,
+  Effect.mapError(contractsError),
+);
+const describe = Effect.fnUntraced(function* (
+  view: View,
   path: string,
+  hypothetical: boolean,
+  verifiedExamples: readonly string[],
 ) {
-  const { head, base, changes } = project;
-  const file = yield* head.snapshot.file.input(path);
-  if (
-    (yield* head.runtime.run(head.snapshot.exists, file)).value ||
-    (yield* head.runtime.run(head.snapshot.projectedFile, file)).value
-  )
-    return { view: head, hypothetical: false };
-  const open = owners.get(project);
-  if (!open) return yield* invalid("Expected a project from openProject");
-  const revision = yield* overlay({ base: base.snapshot, head: head.snapshot, changes }, [
-    { path: file, text: "" },
-  ]);
-  const view = yield* open(revision.head);
-  return { view, hypothetical: true };
-}, Effect.mapError(contractsError));
+  const { policy, graph } = view;
+  const pkg = yield* graph.owner(path);
+  const role = (yield* graph.role(path)).value.role;
+  const owner = pkg.gaps.length ? null : pkg.value;
+  const module = moduleAt(policy.topology, path);
+  const location = ownership(module, owner, role);
+  const contracts = policy.contracts.filter((c) => governed(c)(path));
+  const candidate = yield* example(view, contracts, owner?.manifest ?? null, verifiedExamples);
+  const reverse = yield* graph.reverse(path);
+  const facts = yield* graph.facts(path);
+  const gaps = warnings(path, candidate, module, [...pkg.gaps, ...reverse.gaps, ...facts.gaps]);
+  return {
+    path,
+    hypothetical,
+    owner: location.owner ?? localOwner(contracts),
+    module: module?.name ?? null,
+    role,
+    example: candidate,
+    allowed: location.allowed_dependencies,
+    hazards: hazardStatus(policy, path).hazards,
+    clauses: sorted(contracts.flatMap((c) => c.clauses.map((a) => a.id))),
+    effects: sorted(facts.value?.effects ?? []),
+    footprint: footprint(view, path, owner, contracts, reverse.value),
+    gaps: sorted(gaps),
+  } satisfies Guide;
+});
+
+function warnings(
+  path: string,
+  candidate: string | null,
+  module: ReturnType<typeof moduleAt>,
+  gaps: string[],
+) {
+  if (!candidate) gaps.push("No verified current canonical example for " + path);
+  if (module && !module.declared) gaps.push("Undeclared module " + module.name);
+  return gaps;
+}
+
+function localOwner(contracts: readonly Contract[]) {
+  return contracts.toSorted((a, b) => b.root.length - a.root.length)[0]?.owner ?? null;
+}

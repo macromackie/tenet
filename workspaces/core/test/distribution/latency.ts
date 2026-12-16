@@ -45,7 +45,7 @@ export function latency({ cwd, run, write }: Project) {
   const status = measure("status", 200, () => {
     const { stdout, ms } = run(0, "status", path, "--json");
     const guide: unknown = JSON.parse(stdout);
-    expect(guide).toMatchObject({ mode: "hypothetical", guide: { path } });
+    expect(guide).toMatchObject({ guide: { hypothetical: true, path } });
     return ms;
   });
   expect(manifest(cwd)).toEqual(before);
@@ -56,20 +56,20 @@ export function latency({ cwd, run, write }: Project) {
   const adopted = measure("status (mailer)", 200, () => {
     const { stdout, ms } = run(0, "status", path, "--json");
     const guide: unknown = JSON.parse(stdout);
-    expect(guide).toMatchObject({ mode: "hypothetical", guide: { path, owner: "mailer" } });
+    expect(guide).toMatchObject({ guide: { hypothetical: true, path, owner: "mailer" } });
     return ms;
   });
   return { help, status, adopted, ...rechecks({ cwd, run, write }) };
 }
 
 function rechecks({ cwd, run, write }: Pick<Project, "cwd" | "run" | "write">) {
-  const check = () => run(0, "check", "--all", "--mechanical", "--json");
+  const check = () => run(0, "check", "--all", "--json");
   const first = report(check().stdout);
   const identical = measure("identical recheck", 500, () => {
     const { stdout, ms } = check();
     const result = report(stdout);
-    expect(result.coverage.reused).toBe(first.coverage.requested);
-    expect(result.snapshot).toBe(first.snapshot);
+    expect(result.counts.unchanged).toBe(first.counts.pass);
+    expect(result.head).toBe(first.head);
     return ms;
   });
   let revision = 0;
@@ -86,9 +86,9 @@ function rechecks({ cwd, run, write }: Pick<Project, "cwd" | "run" | "write">) {
   rmSync(join(cwd, ".tenet"), { recursive: true });
   const cold = report(check().stdout);
   const outcomes = (result: typeof warm) =>
-    result.obligations.map(({ id, outcome }) => [id, outcome]);
+    result.rows.map(({ id, state }) => [id, state === "unchanged" ? "pass" : state]);
   expect(outcomes(warm)).toEqual(outcomes(cold));
-  expect(warm.snapshot).toBe(cold.snapshot);
+  expect(warm.head).toBe(cold.head);
   expect(warm.findings).toEqual(cold.findings);
   return { identical, twoFiles };
 }

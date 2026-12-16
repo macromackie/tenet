@@ -12,12 +12,16 @@ export const LanguageCoverage = Schema.Struct({
 });
 export type LanguageCoverage = typeof LanguageCoverage.Type;
 
-const languages = [
+const languages: {
+  language: keyof ReturnType<typeof detectLanguageManifests>;
+  pack: PackId | null;
+  extension: RegExp;
+}[] = [
   { language: "typescript", pack: "typescript@1", extension: /\.(?:[cm]?[jt]s|[jt]sx)$/u },
   { language: "python", pack: "python@1", extension: /\.pyi?$/u },
   { language: "rust", pack: "rust@1", extension: /\.rs$/u },
   { language: "go", pack: null, extension: /\.go$/u },
-] as const;
+];
 
 function owned(path: string, roots: ReadonlySet<string>) {
   for (let dir = posix.dirname(path); ; dir = posix.dirname(dir)) {

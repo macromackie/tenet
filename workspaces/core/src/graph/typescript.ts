@@ -91,15 +91,15 @@ function globalScript(path: string, program: Program) {
   );
 }
 
-export function typescript(s: Source) {
+export function typescript(s: Source, parsed?: ReturnType<typeof parseSync>) {
   return Effect.try({
-    try: () => extract(s),
+    try: () => extract(s, parsed ?? parseSync(s.path, s.text)),
     catch: (cause) => new GraphParseError({ message: s.path, cause }),
   });
 }
 
-function extract(s: Source) {
-  const { program, errors } = parseSync(s.path, s.text);
+function extract(s: Source, parsed: ReturnType<typeof parseSync>) {
+  const { program, errors } = parsed;
   for (const error of errors) s.gap(error.labels[0]?.start ?? 0, "Oxc: " + error.message);
   new Visitor(declarations(s, program)).visit(program);
   new Visitor({ ...imports(s), ...calls(s) }).visit(program);

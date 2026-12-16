@@ -16,6 +16,7 @@ import { rustBinaries } from "./rust.ts";
 
 export type Tool = {
   entry: string;
+  resolutions?: Record<string, string>;
   argv: [string, ...string[]];
   binaries: Record<string, string>;
   directories: string[];
@@ -28,7 +29,11 @@ export function rustTool(name: string) {
 }
 
 function skipPath(name: string, path: string) {
-  return path.includes("/shims/") || (rustTool(name) && path.includes("/node_modules/"));
+  return (
+    path.includes("/shims/") ||
+    ((rustTool(name) || ["node", "bun", "python", "python3"].includes(name)) &&
+      path.includes("/node_modules/"))
+  );
 }
 
 export function search(name: string) {
@@ -92,6 +97,7 @@ const projectTool = Effect.fnUntraced(function* (
   name: string,
   data: Metadata,
 ) {
+  if (["node", "bun", "python", "python3"].includes(name)) return;
   const bin = (dir: string) => join(dir, "node_modules/.bin", name);
   const installed = (dir: string) =>
     lstatSync(join(root, bin(dir)), { throwIfNoEntry: false }) !== undefined;
@@ -172,6 +178,7 @@ const scriptTool = Effect.fnUntraced(function* (entry: string, location: Locatio
   const binary = yield* search(runtime);
   if (!binary) return yield* new MissingRuntimeError({ message: "Missing runtime: " + runtime });
   tool.binaries[runtime] = binary.entry;
+  tool.resolutions = { [binary.path]: binary.entry };
   if (pin && runtime === "node") tool.pin = pin;
   if (script === "node") tool.argv = [binary.entry, entry];
   if (script === "bun") tool.argv = [binary.entry, "--no-install", "--no-env-file", entry];
@@ -199,5 +206,6 @@ export const resolveTool = Effect.fn("tenet.sandbox.resolve")(function* (
   ) {
     return yield* invalid("Invalid project tool: " + path);
   }
-  return yield* scriptTool(binary.entry, location);
+  const tool = yield* scriptTool(binary.entry, location);
+  return { ...tool, resolutions: { ...tool.resolutions, [binary.path]: binary.entry } };
 });

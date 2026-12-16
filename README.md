@@ -1,8 +1,113 @@
-# Tenet 1.3.1
+# Tenet 1.4.0
 
-Tenet is a check-only semantic linter and PR reviewer. It shows where a change
-belongs, checks it against repository contracts and explains findings with
-evidence. You make the edits.
+Tenet reviews a change against your repository’s contracts and adopted standards. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
+
+## Review a change
+
+```sh
+tenet status src/providers/mail.ts
+tenet check
+```
+
+Ask about a path before you create it. `status` explains who owns it, which imports are allowed and where to find a working example. Bare `tenet` shows repository health and the last check’s freshness. Both work without a model.
+
+By default, `tenet check` compares your working tree with `HEAD`, including staged, unstaged and untracked source. Use `tenet check --base origin/main` for a PR or `tenet check --all` for a whole-repository audit. A clean working tree means there are no changes to review.
+
+Each authored contract and each adopted standard rule gets one row. Required tools start alongside the `pi-durable` coordinator. It can review a small edit directly or delegate related contracts to parallel workers. A compiler error appears as soon as the tool confirms it. The coordinator still needs evidence for behavioral claims.
+
+The terminal follows committed updates at up to 10 Hz. This example shows a worker tracing cancellation while the compiler reports a separate problem.
+
+```text
+Tenet  R42   HEAD → working tree                   00:04.1
+3/4 settled   1 unaffected · 1 unchanged · 1 failed
+
+  billing.invoices    unaffected
+✓ mail.templates      unchanged since R41
+✗ typescript@1#tsc    TS2322   src/providers/send.ts:42:9
+… mail.delivery       W2 tracing cancellation
+```
+
+Once a second reviewer confirms the cancellation defect, the finding explains how to reproduce it.
+
+```text
+FAIL  mail.delivery#cancel                              R42/F7
+      src/providers/mail.ts:84:5
+
+      Cancelling during backoff still sends a second email.
+      retry() checks the signal before sleeping. If the caller cancels
+      during the wait, line 84 sends again before checking the signal.
+      Check cancellation after the wait and before sending.
+
+      Evidence  mail.ts:76–85 · send.ts:31–39 · confirmed by W3
+      Ask       tenet ask R42/F7 "Did the worker check retries?"
+```
+
+## Fix and recheck
+
+Edit the code and run `tenet check` again. The Git comparison still covers your whole change. Tenet also compares the frozen files with the last check, including earlier uncommitted edits.
+
+| Row | Meaning |
+| --- | --- |
+| `unaffected` | The change cannot reach this contract. It received no new pass. |
+| `✓ unchanged since R41` | A prior pass still covers the exact inputs. |
+| `checking` | Work is open. A new caller can reopen a contract even when its own files stayed the same. |
+| `inconclusive` | Evidence is missing. The report names the gap. |
+
+Tenet validates BLAKE3 manifests covering full policy text, governed files, transitive dependencies and callers, generated inputs and tool receipts. An identical, complete, validated check takes zero LLM calls and preserves any failures. Use `tenet check --fresh` to force re-evaluation.
+
+After edits the coordinator opens a linked session with at most 4,000 tokens of prior context. It can fetch exact hunks and worker observations on demand. Consequential fixes get independent verification before the reviewer sees the earlier verdict.
+
+## Ask about evidence
+
+```sh
+tenet ask R42
+tenet ask R42/F7 "What did the worker see during the wait?"
+tenet ask 'mail.delivery#cancel' "Would cancelling the timer suffice?"
+```
+
+Use the IDs from your run. Answers cite recorded observations, including child sessions before compaction. A follow-up can fork a read-only conversation. It cannot rerun commands or change the verdict.
+
+Keep `.tenet/v2/` private and out of Git. It holds frozen manifests, reports, coordinator and child JSONL sessions, tool calls, excerpts and output. Deleting it removes local history and reuse. You can still run a new check.
+
+## Adopt standards
+
+```sh
+tenet sync --dry-run
+tenet sync
+```
+
+Review the preview for conflicts, missing coverage and size debt before applying it. Only `sync` updates `tenet.toml`. It preserves authored contracts and native configuration. Select standards explicitly from `universal@1`, `typescript@1`, `python@1` and `rust@1`.
+
+The universal limits are 300 lines per production file and 50 per function. An approved workspace ratchet can preserve existing debt. A committed reduction lowers the allowance. New code keeps the strict limits. See [authority and adoption](.contracts/product/CONTRACT.md).
+
+Provide the project’s native tools and generate any required inputs before checking. To include an ignored TypeScript route tree, add its literal path to the existing `[roles]` table in `tenet.toml`.
+
+```toml
+[roles]
+generated = ["apps/web/src/routeTree.gen.ts"]
+```
+
+The compiler and resolver see this input. Ordinary lint and format checks omit it. Tenet records its contents or absence and leaves generation to you.
+
+## Commands
+
+```text
+tenet
+tenet status [path] [--json]
+tenet check [--base <ref>] [--all] [--fresh] [--json | --github]
+tenet ask <run[/finding] | contract[#clause]> [question] [--json]
+tenet sync [--dry-run] [--json]
+```
+
+Authorize model access and spending outside the checkout. Missing permission or tools leave gaps wherever review still needs them. For automation, `--json` writes one document to stdout and progress to stderr. `--github` renders escaped annotations and a summary. Tenet never posts comments.
+
+| Exit | Meaning, in precedence order |
+| --- | --- |
+| 130 | The caller cancelled. |
+| 3 | Invalid arguments, configuration or operational failure. |
+| 1 | A violation was confirmed, even with gaps. A blocked sync also returns 1. |
+| 2 | Verification is incomplete with no confirmed violation. |
+| 0 | The requested scope completed cleanly. |
 
 ## Build
 
@@ -13,131 +118,9 @@ mise run build
 ./workspaces/core/bin/tenet --version
 ```
 
-The standalone executable is `workspaces/core/bin/tenet`.
-Copy it onto your PATH to use the commands below.
+Put `workspaces/core/bin/tenet` on your PATH to use the standalone binary.
 
-## Use
-
-| Command | Purpose |
-| --- | --- |
-| `tenet status src/providers/mail.ts` | Check placement before creating a file. |
-| `tenet check` | Verify your changes. |
-| `tenet check --all --reshape` | Preview architecture changes in dependency order. |
-| `tenet check --all --mechanical --json` | Check the whole repository without model calls. |
-| `tenet ask "$finding"` | Explain a finding using the reference printed by a check. |
-| `tenet sync --dry-run` | Preview adoption of built-in standards. |
-
-Run `tenet sync` to adopt the selected standards and review `tenet.toml` in Git.
-Project-native checks require their corresponding tools. Semantic review
-requires a configured model provider.
-
-## Adopting 1.3
-
-Keep `version = 1` in `tenet.toml` and the `@1` pack IDs. Start with
-`tenet sync --dry-run --json` to review migration conflicts, unsupported
-languages and size debt. Run `tenet status --strict` to catch missing
-adoption, legacy policy and empty scopes. Check unmatched globs in the
-health report. A contract’s `governs` patterns include the union of positive
-matches, then subtract paths matched by patterns starting with `!`.
-
-Use `[roles]` in TOML for explicit file roles, such as
-`test = ["integration/**/*.ts"]`. A file may match only one explicit role.
-Lockfiles such as `bun.lock` default to generated. If a role change removes
-production checks, a base root contract owner must approve the change in
-`.contracts/decisions.yaml`. Use `replaces: [roles]`, `successor: [roles]`
-and the `from` and `to` digests in the finding’s guidance.
-
-For a package map, set `topology: dependencies.json` in the owning contract’s
-front matter. The path is relative to the contract’s workspace.
-
-The default production limits are 300 lines per file and 50 per function.
-Record a `ceiling_ratchet` in the repository’s root `.contracts/decisions.yaml`.
-Use the owning clause’s `authority`, `owner` and `from` digest from the sync
-preview. A workspace clause authorizes debt only inside that workspace.
-Review the [authority and history requirements](.contracts/product/CONTRACT.md)
-before adoption. New code keeps the strict limits. A committed reduction
-lowers the allowance.
-
-## Generated TypeScript inputs
-
-If a router imports an ignored file, add its exact repository-relative path
-to the existing `[roles]` table in `tenet.toml`. Create the table if needed.
-
-```toml
-[roles]
-generated = ["apps/web/src/routeTree.gen.ts"]
-```
-
-Run the project's generator, then run `tenet check --all --mechanical --json`.
-Tenet reads the file from disk without `--overlay`. It checks imports through
-the generated source and includes it in TypeScript projects. These auxiliary
-files stay outside ordinary discovery, oxfmt and oxlint.
-
-Only literal JavaScript and TypeScript source paths can bring ignored files
-into the snapshot. Role globs still classify discovered files. A missing input
-can leave verification incomplete. Tenet records presence and content on each
-check. It neither runs the generator nor verifies that its output is current.
-
-## Focused checks
-
-To check only production size without launching compilers, run
-
-```sh
-tenet check --all --mechanical --clause universal@1#file-ceiling,universal@1#function-ceiling --json
-```
-
-Repeat `--clause` or separate IDs with commas. For a virtual edit, provide
-a JSON array such as `[{"path":"draft.ts","text":"export const ready = true;"}]`
-inline, via `--overlay @../edits.json` or via `--overlay -` on stdin.
-Use `null` for deletion. An explicit edit or deletion overrides the captured
-file for that check. Status tracks `last_overlay_run` separately from disk freshness.
-
-## Automation
-
-`tenet check --all --mechanical --json` writes one `tenet.check/2` report.
-Read `native` for planned, launched, reused and failed targets. If `complete`
-is false, check `completeness_reason` and `causes`. Look in `advisories` for
-empty workspace globs, scope issues and adopted debt.
-Progress goes to stderr. Use `--include-excluded` to expand grouped semantic
-exclusions. Invalid JSON-mode requests produce `tenet.error/1` with exit 3.
-
-During migration, `tenet check --all --mechanical --head-only` assesses the
-working tree and records the missing comparison as unverified.
-`tenet status --run "$run" --json --no-replay-exit` returns zero on successful
-retrieval and preserves the saved verdict. Omit the flag to replay its exit code.
-
-## Exit codes
-
-| Code | Meaning |
-| --- | --- |
-| `0` | All requested checks completed without violations. |
-| `1` | Tenet confirmed a violation, even if some checks remain unverified. |
-| `2` | Verification is incomplete and Tenet confirmed no violations. |
-| `3` | Invalid arguments, invalid configuration or an operational failure. |
-| `130` | The caller cancelled the operation. |
-
-A blocked sync or failed strict status validation also returns 1.
-
-## Local state and tracing
-
-Keep the disposable `.tenet/` directory out of Git. Tenet indexes runs in
-`.tenet/index.sqlite` and stores evidence in `objects/`, sealed reports in
-`runs/<id>/` and generated advice in `playbook.md` under the same directory.
-Repeated checks share identical evidence blocks. Read `persistedEmbedded`,
-`persistedGraph` and `nativeHits` in the check span to see which results came
-from earlier runs. Each run keeps its own
-verdict, timings and reuse flags. Deleting local state clears caches and
-history, including evidence for follow-up questions. A fresh check can rebuild
-state from the repository.
-
-Checks write up to 64 KiB of local spans to `.tenet/runs/<id>/traces.jsonl`.
-Use `check --trace` for up to 8 MiB of detail. Set
-`OTEL_EXPORTER_OTLP_ENDPOINT` to export telemetry. With the endpoint unset,
-tracing makes no network requests.
-
-## Development
-
-Run `mise run check` for the full verification suite.
+Run `mise run check` to verify the standalone binary, repository policy and test suites offline. The review tests use scripted responses through Pi Durable. They make no paid model requests.
 
 [Contracts](.contracts/index.md) ·
 [License](LICENSE)

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "bun --no-env-file src/build.ts",
-    "test": "bun test test/docs.test.ts"
+    "test": "bun --no-env-file test --parallel=2 --timeout 30000 ./test"
   },
   "dependencies": {
     "effect": "4.2.1"

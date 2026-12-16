@@ -1,23 +1,15 @@
 import { block } from "../src/render.ts";
 
 export function architecture() {
-  return `<p>One check freezes its inputs. Every finding points back to the snapshot and policy that produced it.</p>
-    ${block(`Files + Git + virtual edits
-            |
-         Snapshot
-            |
-    Graph + contracts
-            |
-       Obligations
-         /     \\
-  Mechanical   Review
-         \\     /
-      Sealed report
-            |
-    Formats + follow-up`)}
-    <p>Local syntax gives a function’s size even when a generated import is missing. The graph reports that missing input separately. Test imports still have to respect public entry points, but they cannot create production cycles.</p>
+  return `<p>Tenet freezes the Git comparison and the working tree. The checklist ties each finding to the code and policy the reviewer saw.</p>
+    <p>The CLI connects nine modules. Each can import only its declared dependencies earlier in this order.</p>
+    ${block(`snapshot → graph → contracts
+         → sandbox → tools → check
+         → review → storage → cli`)}
+    <h2>One checklist</h2>
+    <p>Native tools and the review coordinator can work at the same time. When several claims need the same compiler result, Tenet runs the compiler once. A diagnostic can appear while a reviewer is still tracing a caller.</p>
+    <p>The terminal follows committed checklist updates. Each row counts once, even when several workers contribute evidence. The final text, JSON and Actions summary come from the same report.</p>
     <h2>What changes after a move?</h2>
-    <p>Moving the retry helper changes directory membership and the provider’s import. Tenet revalidates dependent queries. When a result keeps its fingerprint, unrelated work can stay valid. An earlier search that found nothing also matters.</p>
-    <p>Identical checks share evidence blocks under <code>.tenet/objects/</code>. Each sealed report records its own reuse. A cache hit skips native staging and probes.</p>
-    <p>See the <a href="/quickstart">mail provider example</a>.</p>`;
+    <p>Moving the <a href="/quickstart">retry helper</a> changes directory membership and an import. Tenet checks what changed since the last run as well as the Git comparison. A new caller can reopen a row even if the provider stayed the same.</p>
+    <p>Keep <code>.tenet/v2/</code> private and out of Git. Deleting it removes saved evidence, follow-ups and reuse. You can still start a new check.</p>`;
 }

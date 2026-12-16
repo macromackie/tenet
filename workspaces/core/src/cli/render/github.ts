@@ -1,52 +1,83 @@
-import type { Finding } from "../../evidence/index.ts";
-import { orderedReport, guidance, type RenderInput } from "./preview.ts";
-
-function escapeData(value: string) {
-  return value.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+import { appendFileSync, openSync, closeSync, constants, fstatSync } from "node:fs";
+import { isAbsolute } from "node:path";
+import { Effect } from "effect";
+import { type CheckReport, type ChecklistDoc } from "../../check/index.ts";
+import { report } from "../report.ts";
+import { clean } from "../renderer.ts";
+import { write, ioError, usage } from "../io.ts";
+import type { IO } from "../definitions.ts";
+function escape(value: string) {
+  return Bun.stripANSI(value)
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
 }
-
 function property(value: string) {
-  return escapeData(value).replaceAll(":", "%3A").replaceAll(",", "%2C");
+  return escape(value).replaceAll(":", "%3A").replaceAll(",", "%2C");
 }
-
-function annotation(f: Finding, preview: boolean) {
-  const level = f.severity === "info" ? "notice" : f.severity;
-  const title = property(`${f.clause} [${f.fingerprint}]`);
-  const message = escapeData(
-    preview ? f.message + " · " + f.guidance : `${f.message} · tenet ask ${f.ask}`,
-  );
-  return `::${level} file=${property(f.path)},line=${f.line},col=${f.column},title=${title}::${message}\n`;
-}
-
-function advice({ roadmap, report }: RenderInput) {
-  const notices = [];
-  for (const step of roadmap?.steps ?? []) {
-    if (!step.advisory) continue;
-    const title = "Tenet preview advice";
-    const location = step.subject === "." ? "" : "file=" + property(step.subject) + ",";
-    notices.push(
-      "::notice " + location + "title=" + title + "::" + escapeData(guidance(step)) + "\n",
+export function github(r: CheckReport, doc?: ChecklistDoc) {
+  const annotations = [];
+  for (const f of r.findings) {
+    const l = f.location;
+    if (!l || r.stale || !f.cell.endsWith("/head") || !f.blocking) continue;
+    const title = property(r.run + "/" + f.id + " " + f.clauses.join(", "));
+    const message = escape(
+      [f.observed, f.expected, f.guidance, "Evidence " + f.evidence.join(", ")].join("\n"),
+    );
+    annotations.push(
+      "::error file=" +
+        property(l.path) +
+        ",line=" +
+        l.line +
+        ",col=" +
+        l.column +
+        ",title=" +
+        title +
+        "::" +
+        message,
     );
   }
-  if (report.schema === "tenet.check/2") {
-    for (const a of report.advisories.slice(0, 12)) {
-      const detail = escapeData(a.subject + " — " + a.message);
-      notices.push("::notice title=tenet " + property(a.kind) + "::" + detail + "\n");
-    }
-  }
-  return notices.join("");
+  const safe = report(r, doc)
+    .split("\n")
+    .map((s) => clean(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"))
+    .join("\n");
+  return {
+    annotations: annotations.map((s) => s + "\n").join(""),
+    summary: "### Tenet " + r.run + "\n\n<pre>" + safe + "</pre>\n",
+  };
 }
-export function github(input: RenderInput): string {
-  const { manifest } = input;
-  const report = orderedReport(input);
-  const annotations =
-    report.findings.map((f) => annotation(f, report.mode === "reshape")).join("") + advice(input);
-  if (report.complete) return annotations;
-  const status = manifest.end === "finished" ? "incomplete" : manifest.end;
-  const gap = report.obligations.find((row) => row.outcome !== "excluded" && row.reason);
-  let message = `${report.run} ${status}. ${report.coverage.unverified} unverified obligations.`;
-  if (report.schema === "tenet.check/2" && report.completeness_reason)
-    message += ` ${report.completeness_reason}.`;
-  if (gap) message += ` Remaining gap for ${gap.subject} [${gap.clause}] — ${gap.reason}`;
-  return annotations + `::warning title=tenet incomplete verification::${escapeData(message)}\n`;
-}
+export const actions = Effect.fn("tenet.cli.actions")(function* (
+  r: CheckReport,
+  io: IO,
+  doc?: ChecklistDoc,
+) {
+  const { annotations, summary } = github(r, doc);
+  const path = process.env.GITHUB_STEP_SUMMARY;
+  if (!path) return yield* write(io.out, annotations + summary);
+  if (!isAbsolute(path)) return yield* usage("Expected an absolute step summary path.");
+  yield* Effect.try({
+    try: () => {
+      const flags =
+        constants.O_WRONLY |
+        constants.O_APPEND |
+        constants.O_NOFOLLOW |
+        constants.O_CREAT |
+        constants.O_NONBLOCK;
+      const fd = openSync(path, flags, 0o600);
+      using fileHandle = {
+        [Symbol.dispose]() {
+          closeSync(fd);
+        },
+      };
+      void fileHandle;
+      const file = fstatSync(fd);
+      if (!file.isFile() || file.nlink !== 1) return false;
+      appendFileSync(fd, summary);
+      return true;
+    },
+    catch: ioError,
+  }).pipe(
+    Effect.flatMap((ok) => (ok ? Effect.void : Effect.fail(usage("Unsafe step summary target.")))),
+  );
+  yield* write(io.out, annotations);
+});

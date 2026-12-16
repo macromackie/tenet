@@ -2,7 +2,6 @@ export { Candidate, isolated } from "./candidate.ts";
 export {
   command,
   corrected,
-  edits,
   examples,
   invocation,
   mail,
@@ -15,5 +14,5 @@ export {
   type Scene,
   type Walkthrough,
 } from "./examples.ts";
-export { adopt, complete, saved, violate, walkthrough } from "./scenario.ts";
-export { answer, events, report, status, sync } from "./schemas.ts";
+export { adopt, violate, walkthrough } from "./scenario.ts";
+export { answer, errorDocument, report, schemas, status, sync } from "./schemas.ts";

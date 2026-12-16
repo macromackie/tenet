@@ -1,21 +1,18 @@
 {
   "name": "@tenet/core",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./kernel": "./src/kernel/index.ts",
     "./snapshot": "./src/snapshot/index.ts",
     "./graph": "./src/graph/index.ts",
     "./contracts": "./src/contracts/index.ts",
-    "./packs": "./src/packs/index.ts",
-    "./evidence": "./src/evidence/index.ts",
-    "./storage": "./src/storage/index.ts",
     "./sandbox": "./src/sandbox/index.ts",
-    "./mechanical": "./src/mechanical/index.ts",
+    "./tools": "./src/tools/index.ts",
+    "./check": "./src/check/index.ts",
     "./review": "./src/review/index.ts",
-    "./guide": "./src/guide/index.ts",
+    "./storage": "./src/storage/index.ts",
     "./cli": "./src/cli/index.ts"
   },
   "scripts": {
@@ -25,9 +22,12 @@
   "dependencies": {
     "@earendil-works/chord": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-codemode": "1.10.0",
     "@earendil-works/pi-durable": "1.10.0",
+    "@earendil-works/pi-telemetry": "1.10.0",
     "@noble/hashes": "2.4.0",
     "effect": "4.2.1",
-    "oxc-parser": "0.162.0"
+    "oxc-parser": "0.162.0",
+    "quickjs-wasi": "3.6.2"
   }
 }

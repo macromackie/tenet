@@ -1,0 +1,202 @@
+import * as S from "../../src/snapshot/index.ts";
+import { test, expect, afterEach, beforeEach } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { Effect, type Scope } from "effect";
+
+let root: string;
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "tenet-foundation-"));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+function write(path: string, text: string | Uint8Array) {
+  const name = join(root, path);
+  mkdirSync(dirname(name), { recursive: true });
+  writeFileSync(name, text);
+}
+function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
+  test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
+}
+function git(...args: string[]) {
+  const cmd = Bun.spawnSync(
+    [
+      "git",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "core.hooksPath=/dev/null",
+      ...args,
+    ],
+    { cwd: root },
+  );
+  expect(cmd.exitCode, cmd.stderr.toString()).toBe(0);
+  return cmd.stdout.toString().trim();
+}
+function commit() {
+  git("add", "-A");
+  git("commit", "--no-gpg-sign", "-qm", "fixture");
+  return git("rev-parse", "HEAD");
+}
+
+import { symlinkSync, truncateSync } from "node:fs";
+scenario(
+  "Git captures the working bytes over staged changes and defends the frozen objects",
+  function* () {
+    git("init", "-q");
+    write("dir/a.ts", "first");
+    const unborn = yield* S.capture(root, null);
+    expect(unborn.changes.map((c) => c.kind)).toEqual(["add"]);
+    const seed = commit();
+    write("dir/a.ts", "second");
+    git("add", ".");
+    write("dir/a.ts", "third");
+    write("untracked", "fourth");
+    write(".tenet/v2/private", "excluded");
+    const r = yield* S.capture(root, null);
+    expect(r.headSha).toBe(seed);
+    expect(r.head.list(".")).toEqual(["dir", "untracked"]);
+    expect(r.head.list("dir")).toEqual(["dir/a.ts"]);
+    expect(r.changes.map((c) => c.kind)).toEqual(["edit", "add"]);
+    const hash = r.head.file("dir/a.ts")?.hash;
+    if (!hash) return yield* Effect.die("Missing source");
+    const bytes = yield* r.head.bytes(hash);
+    bytes.fill(0);
+    expect(new TextDecoder().decode(yield* r.head.bytes(hash))).toBe("third");
+    expect(yield* S.changedSince(r)).toBe(false);
+    write("untracked", "fifth");
+    expect(yield* S.changedSince(r)).toBe(true);
+    const later = commit();
+    expect((yield* S.capture(root, seed)).baseSha).toBe(seed);
+    expect((yield* S.captureSeed(root, seed, later))?.id).toBe(r.base.id);
+    expect((yield* Effect.flip(S.captureSeed(root, later, seed))).message).toContain("ancestor");
+    expect(yield* S.captureSeed(root, "a".repeat(40), seed)).toBeNull();
+    expect(yield* Effect.flip(S.capture(root, "--help"))).toBeInstanceOf(S.SnapshotNotFoundError);
+  },
+);
+
+scenario(
+  "declared absence, ignored bytes and tracked deletions retain independent provenance",
+  function* () {
+    git("init", "-q");
+    write(".gitignore", "out/\n");
+    write("tracked.ts", "tracked");
+    write("removed.ts", "removed");
+    commit();
+    git("rm", "-q", "removed.ts");
+    const paths = ["out/code.ts", "tracked.ts", "removed.ts"];
+    const r = yield* S.captureGenerated(yield* S.capture(root, null), paths);
+    expect(r.head.manifest.members.filter((m) => m.lane === "generated")).toEqual([
+      { path: "out/code.ts", entry: null, lane: "generated" },
+    ]);
+    expect(r.changes.some((c) => c.kind === "delete" && c.before?.path === "removed.ts")).toBe(
+      true,
+    );
+    expect(r.head.file("tracked.ts")).toBeTruthy();
+    write("out/code.ts", "export const a=1");
+    expect(yield* S.changedSince(r)).toBe(true);
+    const next = yield* S.captureGenerated(yield* S.capture(root, null), paths);
+    expect(next.base.projectedFile("out/code.ts")).toBeNull();
+    expect(next.head.glob("**/*.ts")).toEqual(["tracked.ts"]);
+    expect(next.head.projectedGlob("**/*.ts")).toEqual(["out/code.ts", "tracked.ts"]);
+    expect(yield* S.changedSince(next)).toBe(false);
+    write("out/code.ts", "export const a=2");
+    expect(yield* S.changedSince(next)).toBe(true);
+  },
+);
+
+scenario(
+  "a generated declaration cannot grant traversal, alias, symlink or oversized reads",
+  function* () {
+    write(".gitignore", "out/\n");
+    write("out/big.ts", "");
+    truncateSync(join(root, "out/big.ts"), 16 * 1024 ** 2 + 1);
+    symlinkSync(root, join(root, "out/link"));
+    const r = yield* S.capture(root, null);
+    for (const path of [
+      "../x.ts",
+      "out/./x.ts",
+      "out/*.ts",
+      "out/big.ts",
+      "out/link/x.ts",
+      "out/x.txt",
+      ".tenet/a.ts",
+      "scripts/p.ts",
+    ]) {
+      expect(yield* Effect.flip(S.captureGenerated(r, [path]))).toBeInstanceOf(
+        S.SnapshotInvalidError,
+      );
+    }
+    expect(yield* Effect.flip(S.capture(root, "missing"))).toBeInstanceOf(S.SnapshotNotFoundError);
+  },
+);
+
+test("canonical hashes distinguish array order and reject non-finite numbers", () => {
+  expect(S.fingerprint({ z: 1, a: { b: 2, a: 0 } })).toBe(
+    S.fingerprint({ a: { a: 0, b: 2 }, z: 1 }),
+  );
+  expect(S.fingerprint([1, 2])).not.toBe(S.fingerprint([2, 1]));
+  expect(() => S.fingerprint([NaN])).toThrow();
+  expect(() => S.fingerprint({ nested: { [Symbol()]: true } })).toThrow();
+  expect(S.hashBytes(new Uint8Array())).toBe(
+    "b3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+  );
+});
+
+scenario(
+  "a frozen checker substitution verifies the source and leaves both snapshots intact",
+  function* () {
+    write("checker.ts", "before");
+    const a = (yield* S.capture(root, null)).head;
+    write("checker.ts", "after");
+    write("input.ts", "new");
+    const b = (yield* S.capture(root, null)).head;
+    const path = "checker.ts";
+    const c = yield* S.project(b, [{ path, entry: a.file(path), from: a }]);
+    expect(c.file(path)).toEqual(a.file(path));
+    expect(c.file("input.ts")).toEqual(b.file("input.ts"));
+    expect(c.id).not.toBe(b.id);
+    expect(
+      yield* Effect.flip(S.project(b, [{ path, entry: b.file(path), from: a }])),
+    ).toBeInstanceOf(S.SnapshotInvalidError);
+  },
+);
+scenario("publication notices a moved Git ref even when working bytes match", function* () {
+  git("init", "-q");
+  write("main.ts", "export const main=1");
+  commit();
+  const prior = yield* S.capture(root, null);
+  git("commit", "--allow-empty", "--no-gpg-sign", "-qm", "move");
+  expect(yield* S.changedSince(prior)).toBe(true);
+});
+scenario("a generated declaration cannot be combined with a newer working tree", function* () {
+  write(".gitignore", "output/\n");
+  write("tenet.toml", '[roles]\ngenerated=["output/code.ts"]');
+  const revision = yield* S.capture(root, null);
+  write("tenet.toml", "[roles]\ngenerated=[]");
+  write("output/code.ts", "export const value=2");
+  expect(yield* Effect.flip(S.captureGenerated(revision, ["output/code.ts"]))).toBeInstanceOf(
+    S.SnapshotInvalidError,
+  );
+});
+scenario(
+  "index rename provenance expires even when the unstaged working bytes remain identical",
+  function* () {
+    git("init", "-q");
+    write("previous.ts", "export const before=1\n");
+    commit();
+    git("mv", "previous.ts", "next.ts");
+    write("next.ts", "export const edited=true\n");
+    const revision = yield* S.capture(root, null);
+    expect(revision.changes).toHaveLength(1);
+    expect(revision.changes[0]).toMatchObject({ kind: "rename", match: "hint" });
+    git("add", "next.ts");
+    expect(yield* S.changedSince(revision)).toBe(true);
+    const next = yield* S.capture(root, null);
+    expect(next.head.id).toBe(revision.head.id);
+    expect(next.changes.map((c) => c.kind)).toEqual(["add", "delete"]);
+    expect(S.diff(revision.base.manifest, revision.head.manifest)).toEqual(next.changes);
+  },
+);

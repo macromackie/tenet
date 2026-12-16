@@ -1,13 +1,16 @@
 import { help } from "./help.ts";
-import { bootstrap, type Exit, type IO } from "./definitions.ts";
-
+import { bootstrap, type IO, type Exit } from "./definitions.ts";
 export function quickOutput(args: readonly string[], version: string) {
   const action = bootstrap(args);
   if (action) return action.cmd === "help" ? help(action.command) : version + "\n";
-  return undefined;
+  return;
 }
-
 export async function runProcess(args: readonly string[], version: string, io: IO): Promise<Exit> {
-  const { runProcess: run } = await import("./program.ts");
-  return run(args, version, io);
+  const output = quickOutput(args, version);
+  if (output !== undefined) {
+    io.out(output);
+    return 0;
+  }
+  const program = await import("./program.ts");
+  return program.runProcess(args, version, io);
 }

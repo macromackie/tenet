@@ -1,5 +1,5 @@
-import { fingerprint } from "../kernel/index.ts";
-import type { GraphIssue, Span } from "./index.ts";
+import { fingerprint } from "../snapshot/index.ts";
+import type { GraphIssue, Span } from "./model.ts";
 
 export function issue(
   { path, line, column }: Span,

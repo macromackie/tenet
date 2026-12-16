@@ -1,11 +1,11 @@
 import { Schema } from "effect";
 import type { Entry } from "../snapshot/index.ts";
 import { extractorVersion, type SymbolRef, type RoleAssignment } from "../graph/index.ts";
-import { fingerprint } from "../kernel/index.ts";
+import { fingerprint } from "../snapshot/index.ts";
 import { Text } from "./validate.ts";
 
 const Lines = Schema.NullOr(Schema.Natural);
-export const CeilingEvidence = Schema.Struct({
+const CeilingEvidence = Schema.Struct({
   nominal: Schema.Literals([300, 50]),
   seed: Lines,
   base: Lines,
@@ -15,7 +15,7 @@ export const CeilingEvidence = Schema.Struct({
   role_reason: Text,
   authority: Text,
 });
-export type CeilingEvidence = typeof CeilingEvidence.Type;
+type CeilingEvidence = typeof CeilingEvidence.Type;
 
 export const RatchetContext = Schema.Struct({
   evidence: CeilingEvidence,
@@ -75,7 +75,7 @@ export type SizeSubject = {
   reason: string;
 };
 
-export function callable(symbol: SymbolRef) {
+function callable(symbol: SymbolRef) {
   return !symbol.erased && ["function", "method", "def", "fn"].includes(symbol.shape);
 }
 
@@ -176,7 +176,7 @@ function movedFile(signature: string, before: Sizes, after: Sizes) {
   return;
 }
 
-export function predecessor(row: SizeSubject, before: Sizes, after: Sizes) {
+function predecessor(row: SizeSubject, before: Sizes, after: Sizes) {
   const path = priorPath(row.path, before, after);
   if (!path || !row.key) return null;
   if (before.gaps.has(path)) return undefined;

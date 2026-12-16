@@ -1,126 +1,190 @@
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { origins } from "./prior.ts";
+import { Clock, Effect, Option } from "effect";
+import { withAbortSignal } from "@earendil-works/chord/context";
+import { createModels } from "@earendil-works/pi-ai";
 import {
   AssistantEntry,
   ROOT_CONVERSATION_ID,
-  type AgentChange,
-  type Conversation,
+  UsageDoc,
+  createRegistry,
   type Harness,
-  type HarnessOptions,
+  type Conversation,
 } from "@earendil-works/pi-durable";
-import { Effect } from "effect";
-import * as E from "../evidence/index.ts";
-import type { AskJob, AskResult, ReviewOptions } from "./index.ts";
+import {
+  decode,
+  problem,
+  emptySpend,
+  AskReport,
+  type HistoryReader,
+  type HistoryCitation,
+  type Archive,
+} from "../check/index.ts";
+import { verifiedRecord, type RecordContext } from "./record.ts";
+import { resolveCitations } from "./answer.ts";
+import { ReviewOptions, ReviewProviderService, type ReviewProvider } from "./provider.ts";
+import { document } from "./document.ts";
 import { Budget } from "./budget.ts";
-import { prepareModels } from "./models.ts";
+import { ctx, inspect, scopedHarness, settings } from "./harness.ts";
+import { historyTools, load, type History } from "./history.ts";
+import { entries, roundEnd } from "./archive.ts";
 import { answerAgent } from "./prompt.ts";
-import { reviewDoc } from "./state.ts";
-import { durable, invalid, reviewError, type ReviewError } from "./errors.ts";
-import { dispatch, withHarness } from "./harness.ts";
-import { ReviewProviderService } from "./provider.ts";
-import { Assignments } from "./tracing.ts";
+import { durable, redact } from "./errors.ts";
+import { catalog, prepare } from "./models.ts";
 
-type RecordAnswer = Effect.Success<ReturnType<typeof E.deterministicAnswer>>;
-
-const verifiedSession = Effect.fnUntraced(function* (
-  harness: Harness,
-  record: E.ResolvedAskContext,
-) {
-  const doc = yield* durable(() => harness.snapshot(reviewDoc, context));
-  if (doc?.run === undefined) return null;
-  if (doc.run !== record.run || doc.snapshot !== record.runSnapshot)
-    return yield* invalid("Saved review does not match the requested run and snapshot.");
-  return doc;
+const boundary = Effect.fnUntraced(function* (h: Harness, archive: Archive) {
+  const { tasks, submissions } = yield* durable(() => h.inspect(ctx));
+  if (tasks.length + submissions.length) return null;
+  const doc = yield* durable(() => h.snapshot(document, ctx));
+  const find = (id: string) =>
+    durable(() => h.commit((tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, id), ctx));
+  const root = yield* find("tenet-root");
+  if (!doc || !root || root.id !== doc.root) return null;
+  const sub = doc.reminder ? yield* find("tenet-root-reminder") : root;
+  if (sub?.type !== "input" || sub.status !== "done" || sub.answer !== doc.answer) return null;
+  return yield* lastEntry(h, archive, sub.answer);
 });
-
-const forkReview = Effect.fnUntraced(function* (
-  harness: Harness,
-  record: E.ResolvedAskContext,
-  agent: AgentChange,
-) {
-  const doc = yield* verifiedSession(harness, record);
-  if (!doc) return null;
-  const completed = yield* durable(() =>
-    harness.commit((tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, "tenet-root"), context),
-  );
-  if (completed?.type !== "input" || completed.status !== "done") return null;
-  if (completed.id !== doc.root || completed.answer !== doc.answer)
-    return yield* invalid("Saved review does not match the recorded answer.");
-  // Waiting for idle would resume any unfinished work in the copy.
-  const { tasks, submissions } = yield* durable(() => harness.inspect(context));
-  if (tasks.length || submissions.length) return null;
-  const original = yield* durable(() => harness.conversation(ROOT_CONVERSATION_ID, context));
-  if (!original) return null;
-  return yield* durable(() =>
-    original.fork(completed.answer, { ownership: { kind: "ownerless" }, agent }, context),
-  );
+const lastEntry = Effect.fnUntraced(function* (h: Harness, archive: Archive, id: number) {
+  const all = (yield* entries(h)).filter((e) => e.conversationId === ROOT_CONVERSATION_ID);
+  const answer = all.find((e) => e.id === id);
+  const last = answer ? roundEnd(all, answer) : null;
+  if (
+    !answer ||
+    !AssistantEntry.is(answer) ||
+    !last ||
+    last.id < answer.id ||
+    !archive.links.some((l) => l.conversation === ROOT_CONVERSATION_ID && l.entry === last.id)
+  )
+    return null;
+  return last.id;
 });
-
-const followUp = Effect.fnUntraced(function* (fork: Conversation, record: RecordAnswer) {
-  const content = JSON.stringify({ record: record.text, question: record.question });
-  const submission = yield* durable(() => fork.submit({ type: "input", content }, context));
-  const settled = yield* durable(() => submission.wait(context));
+const follow = Effect.fnUntraced(function* (fork: Conversation, record: string, question: string) {
+  yield* durable(() => fork.reset(record, ctx));
+  const sub = yield* durable(() => fork.submit({ type: "input", content: redact(question) }, ctx));
+  const settled = yield* durable((signal) => sub.wait(withAbortSignal(signal, ctx)));
   if (settled.type !== "input" || settled.status !== "done") return null;
   const entry = yield* durable(() =>
-    fork.commit((tx) => tx.entry(AssistantEntry, settled.answer), context),
+    fork.commit((tx) => tx.entry(AssistantEntry, settled.answer), ctx),
   );
-  const message = entry?.model?.[0];
-  if (message?.role !== "assistant") return null;
-  return message.content
-    .filter((block) => block.type === "text")
-    .map((block) => block.text)
+  const msg = entry?.model?.[0];
+  if (msg?.role !== "assistant") return null;
+  return msg.content
+    .filter((b) => b.type === "text")
+    .map((b) => b.text)
     .join("\n")
     .trim();
 });
-
-const modelAnswer = Effect.fnUntraced(function* (
-  job: AskJob,
-  record: RecordAnswer,
-  directory: string,
-  options: ReviewOptions,
-  budget: Budget,
-) {
-  const { coordinator } = options;
-  const tiers = { fast: coordinator, standard: coordinator, deep: coordinator };
-  const id = job.context.row?.id ?? job.context.obligations.map((o) => o.id).join(",");
-  const assignments = new Assignments({ role: "ask", id });
-  const models = yield* prepareModels({ ...options, tiers, classify: false }, budget, assignments);
-  if (!models) return null;
-  const { registry, agent } = answerAgent(job.context, coordinator);
-  const config: HarnessOptions = {
-    models,
-    registry,
-    settings: {
-      retry: { enabled: false },
-      stream: { maxRetries: 0, deferred: false },
-      afterFailedRun: "withdraw",
-    },
-  };
-  // A fork shares the copied session's ledger. Give the answer its own deadline and spend.
-  return yield* withHarness(config, undefined, (ledger) =>
+type Question = {
+  options: ReviewOptions;
+  provider: ReviewProvider;
+  question: string;
+  source: RecordContext;
+  dir: string | null;
+};
+const answer = Effect.fn("tenet.review.answer")(function* (q: Question, ledger: Harness) {
+  const { options, dir, question, source } = q;
+  const tools = historyTools(source.histories, source.focus?.id ?? null);
+  const { registry, agent } = answerAgent(options.coordinator, tools.list);
+  const models = catalog(true);
+  const deadline = (yield* Clock.currentTimeMillis) + options.limits.maxWallMs;
+  const budget = new Budget(options.limits, deadline, ledger);
+  yield* budget.restore();
+  yield* prepare(models, options, q.provider, budget, true);
+  return yield* scopedHarness(dir, { models: models.models, settings, registry }, (h) =>
     Effect.gen(function* () {
-      yield* budget.open(ledger);
-      return yield* withHarness(config, directory, (harness) =>
-        dispatch(harness, forkReview(harness, job.context, agent), budget, true, (fork) =>
-          followUp(fork, record),
+      const { first } = source;
+      const at = dir ? yield* boundary(h, first.archive) : null;
+      if (dir && !at) return yield* problem("Unsafe answer fork");
+      const original = yield* durable(() => h.conversation(ROOT_CONVERSATION_ID, ctx));
+      const fork =
+        at && original
+          ? yield* durable(() =>
+              original.fork(at, { ownership: { kind: "ownerless" }, agent }, ctx),
+            )
+          : yield* durable(() => h.root(ctx, { agent }));
+      const remaining = Math.max(0, deadline - Date.now());
+      const response = yield* follow(fork, source.prompt, question).pipe(
+        Effect.timeoutOption(remaining),
+        Effect.ensuring(
+          durable(() => fork.abort(ctx, { background: true })).pipe(
+            Effect.andThen(durable(() => h.waitForIdle(ctx))),
+            Effect.ensuring(Effect.suspend(() => budget.drain())),
+            Effect.orDie,
+          ),
         ),
       );
+      const usage = yield* durable(() => h.snapshot(UsageDoc, fork.id, ctx));
+      const spend = yield* budget.spend(usage);
+      const result = resolveCitations(Option.getOrNull(response), source, tools.viewed);
+      return { spend, result };
     }),
   );
 });
+const modelAnswer = Effect.fnUntraced(function* (
+  store: HistoryReader,
+  h: History,
+  question: Omit<Question, "dir">,
+) {
+  const source = h.archive;
+  const safe = source.pi ? yield* inspect(source.pi, (h) => boundary(h, source)) : null;
+  const dir = safe ? yield* store.copy(source) : null;
+  const opts = { models: createModels(), registry: createRegistry() };
+  return yield* scopedHarness(null, opts, (ledger) => answer({ ...question, dir }, ledger));
+});
+function canAsk(options: ReviewOptions, first: History) {
+  return options.authorized && options.trust === first.archive.seal.trust;
+}
+export const ask = Effect.fn("tenet.review.ask")(function* (
+  store: HistoryReader,
+  target: string,
+  question: string | null,
+  options: ReviewOptions,
+) {
+  const provider = yield* ReviewProviderService;
+  const { run, finding, claims } = yield* store.resolve(target);
+  const first = yield* load(yield* store.read(run));
+  if (first.doc.run !== run) return yield* problem("Wrong history run");
+  const { histories, missing } = yield* origins(store, first, claims);
+  const { report } = first.archive;
+  const source = verifiedRecord(first, histories, claims, finding);
+  const { record, links } = source;
+  const query =
+    question && canAsk(options, first)
+      ? yield* modelAnswer(store, first, {
+          question,
+          options,
+          provider,
+          source,
+        }).pipe(
+          Effect.scoped,
+          Effect.catch((e) => (e.code === "provider" ? Effect.succeed(null) : Effect.fail(e))),
+        )
+      : null;
+  if (question && !query?.result)
+    missing.push(
+      query ? "No supported answer with verified citations" : "Review access unavailable",
+    );
+  return yield* decode(AskReport, {
+    schema: "tenet.ask/2",
+    run,
+    target,
+    question: question && redact(question),
+    record,
+    missing,
+    verdict: report.exit,
+    snapshot: report.head,
+    ...response(query, links),
+    exit: missing.length ? 2 : 0,
+  });
+});
 
-export const ask = Effect.fn("tenet.review.answer")(function* (
-  job: AskJob,
-): Effect.fn.Return<AskResult, ReviewError | E.EvidenceError, ReviewProviderService> {
-  const { context, question, options, sessionCopyDir } = job;
-  const record = yield* E.deterministicAnswer(context, question);
-  const offline = { report: record.report, text: record.text, usedModel: false, costUsd: 0 };
-  if (sessionCopyDir === null || !options) return offline;
-  const budget = yield* Budget.make(options.limits);
-  const answer = yield* modelAnswer(job, record, sessionCopyDir, options, budget);
-  if (!answer) return { ...offline, costUsd: budget.costUsd };
-  const text = record.text + "\n\nAdvisory answer\n" + answer;
-  const report = context.finding
-    ? yield* E.buildAskReport({ context, question: record.question, answer: text })
-    : null;
-  return { report, text, usedModel: true, costUsd: budget.costUsd };
-}, Effect.mapError(reviewError));
+function response(
+  query: Effect.Success<ReturnType<typeof modelAnswer>> | null,
+  links: HistoryCitation[],
+) {
+  return {
+    answer: query?.result?.answer ?? null,
+    citations: query?.result?.citations ?? links,
+    spend: query?.spend ?? emptySpend,
+    usedModel: !!query?.spend.requests,
+  };
+}

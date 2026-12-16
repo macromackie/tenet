@@ -3,7 +3,6 @@ import type { Exit } from "@tenet/core/cli";
 export type Invocation = {
   argv: readonly string[];
   expectedExit: Exit;
-  stdin?: string;
   effect: "none" | "history" | "adoption";
 };
 
@@ -25,39 +24,30 @@ export function invocation(
   return { argv, expectedExit, effect };
 }
 
-export const ceilings = ["universal@1#file-ceiling", "universal@1#function-ceiling"];
-export const edits = JSON.stringify([{ path: "draft.ts", text: "export const ready = true;" }]);
-const gate = ["check", "--all", "--mechanical", "--clause", ceilings.join(","), "--json"];
-
 export const examples = {
-  size: invocation(gate, 0, "history"),
-  file: invocation([...gate, "--overlay", "@../edits.json"], 0, "history"),
-  stdin: { ...invocation([...gate, "--overlay", "-"], 0, "history"), stdin: edits },
+  version: invocation(["--version"]),
   preview: invocation(["sync", "--dry-run"]),
+  previewJson: invocation(["sync", "--dry-run", "--json"]),
   adopt: invocation(["sync"], 0, "adoption"),
   status: invocation(["status", mail]),
+  placement: invocation(["status", mail, "--json"]),
   failure: invocation(["check"], 1, "history"),
-  ask: invocation(["ask", "$finding"]),
-  alternative: invocation(["ask", "$finding", question]),
-  reshape: invocation(["check", "--all", "--reshape"], 1),
   success: invocation(["check"], 0, "history"),
-  offline: invocation(["check", "--all", "--mechanical", "--json"], 0, "history"),
-  previewJson: invocation(["sync", "--dry-run", "--json"]),
-  strictText: invocation(["status", "--strict"], 1),
-  head: invocation(["check", "--all", "--mechanical", "--head-only"], 2, "history"),
-  replay: invocation(["status", "--run", "$run", "--json", "--no-replay-exit"]),
-  strict: invocation(["status", "--strict", "--json"], 1),
-  version: invocation(["--version"]),
+  audit: invocation(["check", "--all", "--json"], 0, "history"),
+  fresh: invocation(["check", "--fresh", "--json"], 0, "history"),
+  pullRequest: invocation(["check", "--base", "origin/main", "--json"], 0, "history"),
 };
 
 export function command({ argv }: Invocation) {
-  return ["tenet", ...argv.map((arg) => (/[$\s]/.test(arg) ? JSON.stringify(arg) : arg))].join(" ");
+  return ["tenet", ...argv.map((arg) => (/\s/.test(arg) ? JSON.stringify(arg) : arg))].join(" ");
 }
 
 export type Scene = { note: string; command: string; output: string };
 export type Walkthrough = {
   preview: string;
   adopt: string;
-  scenes: readonly [Scene, Scene, Scene, Scene, Scene];
   existing: string;
+  gap: string;
+  followUp: Scene;
+  scenes: { plan: Scene; failure: Scene; inspect: Scene; fix: Scene; replay: Scene };
 };

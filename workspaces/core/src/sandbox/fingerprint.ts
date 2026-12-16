@@ -10,7 +10,7 @@ export type Mount = NonNullable<Command["readOnlyLinks"]>[number];
 type File = { path: string; source: string; mode: number; size: number };
 type Redirect = { path: string; target: string };
 export type Image = {
-  shared?: string;
+  modules: boolean;
   root: string;
   mount: Mount;
   members: Map<string, string>;
@@ -34,16 +34,14 @@ function redirect(image: Image, path: string, source: string, hash: Bun.CryptoHa
   const resolved = destination(source);
   if (resolved !== null && !inside(image.root, resolved))
     return invalid("Dependency link outside project: " + source);
-  let target = relative(image.root, dest);
-  if (inside(image.mount.target, dest))
-    target = join(image.mount.path, relative(image.mount.target, dest));
-  image.redirects.push({ path, target });
+  image.redirects.push({ path, target: dest });
   image.destinations.set(source, resolved);
   frame(hash, [
     "link",
     path,
     raw,
-    target,
+    relative(image.root, dest),
+    ...(image.stamps.get(source)?.split("/").slice(2, 4) ?? []),
     resolved === null ? null : relative(image.root, resolved),
   ]);
   return;
@@ -62,7 +60,7 @@ function* scan(
   } else if (info.isDirectory()) {
     image.directories.push(path);
     frame(hash, ["dir", path, Number(info.mode & 0o777n)]);
-    const modules = path.split("/").includes("node_modules");
+    const modules = image.modules || path.split("/").includes("node_modules");
     const names = modules ? dependencyNames(source) : fs.readdirSync(source).sort();
     if (modules) image.members.set(source, JSON.stringify(names));
     yield;
@@ -130,7 +128,7 @@ export const fingerprint = Effect.fnUntraced(function* (image: Image, concurrenc
   });
   if (target !== mount.target || !inside(root, target))
     return yield* invalid("Invalid dependency root");
-  const hash = new Bun.CryptoHasher("sha256").update("tenet.installation/2");
+  const hash = new Bun.CryptoHasher("sha256").update("tenet.installation/3");
   const next = partition(image, hash);
   const children: string[] = [];
   const consume = Effect.gen(function* () {

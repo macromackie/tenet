@@ -1,4 +1,4 @@
-import type { PackageNode, PackageKey } from "./index.ts";
+import type { PackageNode, PackageKey } from "./model.ts";
 import { within } from "./inputs.ts";
 
 export function ecosystemOf(path: string): PackageKey["ecosystem"] {

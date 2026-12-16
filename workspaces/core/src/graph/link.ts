@@ -6,7 +6,7 @@ import type {
   FileOperations,
   OperationRef,
   Resolution,
-} from "./index.ts";
+} from "./model.ts";
 import { canonical, classify, operation, type Site } from "./operations.ts";
 import type { Local as Syntax } from "./decode.ts";
 import type { ReadError } from "./errors.ts";

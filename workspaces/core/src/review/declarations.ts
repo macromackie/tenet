@@ -1,82 +1,101 @@
 import { Schema } from "effect";
-import type { Role } from "./state.ts";
-import { Assignment, Lookup, Operation, Page, Position, Search, Side } from "./protocol.ts";
-import { Findings, Text } from "./submit.ts";
-
-export function parameters(schema: Schema.Constraint) {
-  return Schema.toJsonSchemaDocument(schema, { onExcessProperty: "error" }).schema;
-}
-
-// Pi expects an object at the top level. The runtime checks each variant separately.
-const read = Schema.Struct({
-  ...Lookup.fields,
-  kind: Schema.Literals(["file", "graph", "diff"]),
-  side: Schema.optionalKey(Side),
-  path: Schema.optionalKey(Text),
-  startLine: Schema.optionalKey(Position),
-  endLine: Schema.optionalKey(Position),
-  operation: Schema.optionalKey(Operation),
-  input: Schema.optionalKey(Text),
-  all: Schema.optionalKey(Schema.Literal(true)),
-});
-
-function submit(role: Role) {
-  const outcome =
-    role === "reviewer"
-      ? Schema.Literals(["holds", "violated", "unverified"])
-      : Schema.Literals(["confirmed", "refuted", "disputed"]);
-  return parameters(
-    Schema.Struct({
-      ...Lookup.fields,
-      outcome,
-      reason: Schema.optionalKey(Text),
-      summary: Schema.optionalKey(Text),
-      citations: Schema.optionalKey(Findings.fields.citations),
-      defects: Schema.optionalKey(Findings.fields.defects),
-    }),
+import { copyJson, type JsonValue } from "@earendil-works/chord/json";
+import {
+  Page,
+  ReadObject,
+  ReadResult,
+  Search,
+  Probe,
+  DelegateObject,
+  Report,
+  Update,
+  Finish,
+} from "./protocol.ts";
+import type { Role } from "./tracing.ts";
+function inline(item: JsonValue, definitions: Record<string, JsonValue>): JsonValue {
+  if (!item || typeof item !== "object") return item;
+  if (Array.isArray(item)) return item.map((v) => inline(v, definitions));
+  if (typeof item.$ref === "string") {
+    const def = definitions[item.$ref.split("/").at(-1) ?? ""];
+    if (def) return inline(def, definitions);
+  }
+  const value = Object.fromEntries(
+    Object.entries(item).map(([k, v]) => [k, inline(v, definitions)]),
   );
+  return homogeneous(value);
 }
-
+function homogeneous(value: Record<string, JsonValue>) {
+  const { prefixItems, items, minItems } = value;
+  if (
+    Array.isArray(prefixItems) &&
+    prefixItems.length === 1 &&
+    typeof minItems === "number" &&
+    minItems >= 1 &&
+    JSON.stringify(prefixItems[0]) === JSON.stringify(items)
+  )
+    delete value.prefixItems;
+  return value;
+}
+export function parameters(schema: Schema.Constraint) {
+  const doc = Schema.toJsonSchemaDocument(schema, { onExcessProperty: "error" });
+  const definitions = Object.fromEntries(
+    Object.entries(doc.definitions).map(([k, v]) => [k, copyJson(v)]),
+  );
+  const value = inline(copyJson(doc.schema), definitions);
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function tool(name: string, description: string, schema: Schema.Constraint) {
+  return { name, description, parameters: parameters(schema) };
+}
+const common = [
+  tool(
+    "read",
+    "Always pass claim (e.g. C1) and kind. policy defaults to the owning document, optional path for a bound parent. file requires path. Both take optional startLine/endLine. diff takes from (base or previous), optional path for hunks. graph requires op (e.g. imports) and input (path or symbol). subjects lists assigned member IDs and paths, including those outside the preview. probe takes input (P number). Only graph and probe use input. Optional side is head or base. Continue with cursor=next.",
+    ReadObject,
+  ),
+  tool(
+    "search",
+    "Pass claim, side and term. Modes are literal (default), regex (atoms, classes, anchors, ? * +) or glob (paths). Optional scope, glob and 0–5 context lines.",
+    Search,
+  ),
+  tool("probe", "Join a linked target and optionally wait for a validated receipt.", Probe),
+  tool(
+    "read_tool_result",
+    "Read a result handle. Continue with its cursor and the same literal search. Limit is payload bytes. Cite only returned refs.",
+    ReadResult,
+  ),
+];
+const root = [
+  tool(
+    "checklist",
+    "List open review claims (C numbers), scope, governed paths, probes, budget and challenges. G numbers point to shared path sets. Filter any state or continue with cursor=next.",
+    Page,
+  ),
+  ...common,
+  tool(
+    "delegate",
+    "Send role reviewer with claims (e.g. C1, C2) and optional tier. Issue independent batches in parallel. For role challenger supply only proposal (V number).",
+    DelegateObject,
+  ),
+  tool(
+    "update",
+    "Use accept for decision IDs (D1), decide for decisions keyed by claim (C1), or reopen for unresolved claims.",
+    Update,
+  ),
+  tool(
+    "finish",
+    "Call alone. Use accept with decision IDs (D1) or decide with claim (C1), outcome, reason and E refs. Include a counterexample for each pass.",
+    Finish,
+  ),
+];
+const child = [
+  ...common,
+  tool(
+    "report",
+    "Supply batch (B1), decisions with claim (C1), outcome, reason and your E refs. Include a counterexample for pass. Set final on the last report.",
+    Report,
+  ),
+];
 export function declarations(role: Role) {
-  const common = [
-    {
-      name: "checklist",
-      description: "List assigned obligations and status, 50 per page.",
-      parameters: parameters(Page),
-    },
-    {
-      name: "read",
-      description:
-        "Read a file (side, path, optional line range), graph (side, operation, input), or diff (path or all).",
-      parameters: parameters(read),
-    },
-    {
-      name: "search",
-      description: "Search a frozen snapshot for a literal term.",
-      parameters: parameters(Search),
-    },
-  ];
-  if (role === "coordinator")
-    return [
-      ...common,
-      {
-        name: "classify",
-        description: "Suggest investigation depth only.",
-        parameters: parameters(Lookup),
-      },
-      {
-        name: "review",
-        description: "Start one foreground child. Challengers always use deep.",
-        parameters: parameters(Assignment),
-      },
-    ];
-  return [
-    ...common,
-    {
-      name: "submit",
-      description:
-        "Submit evidence with summary, citations and defects, or uncertainty with reason alone.",
-      parameters: submit(role),
-    },
-  ];
+  return role === "coordinator" ? root : child;
 }

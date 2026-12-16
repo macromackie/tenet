@@ -28,12 +28,28 @@ export const Command = Schema.Struct({
 });
 export type Command = typeof Command.Type;
 
+export const Capture = Schema.Struct({
+  bytes: Schema.Uint8Array,
+  total: Schema.Natural,
+  truncated: Schema.Boolean,
+}).check(
+  Schema.makeFilter((c) => c.bytes.length <= c.total && c.truncated === c.bytes.length < c.total),
+);
+export type Capture = typeof Capture.Type;
+
+export const defaults: Limits = Object.freeze({
+  ms: 120000,
+  bytes: 8 * 1024 ** 2,
+  memory: 2 * 1024 ** 3,
+  processes: 64,
+  scratch: 512 * 1024 ** 2,
+});
+
 export const Result = Schema.Struct({
   end: Schema.Literal("exit"),
   code: Schema.Int,
-  stdout: Schema.String,
-  stderr: Schema.String,
-  truncated: Schema.Boolean,
+  stdout: Capture,
+  stderr: Capture,
 });
 export type Result = typeof Result.Type;
 
@@ -47,18 +63,4 @@ const Invocation = Schema.Struct({
 });
 export type Invocation = typeof Invocation.Type;
 
-export const ToolIssue = Schema.Struct({
-  kind: Schema.Literals([
-    "missing_tool",
-    "missing_runtime",
-    "ambiguous_tool",
-    "launch_failed",
-    "isolation_unavailable",
-    "input_unavailable",
-  ]),
-  tool: Schema.String,
-  target: Schema.String,
-  exit_code: Schema.NullOr(Schema.Int),
-  stderr_head: Schema.String.check(Schema.makeFilter((text) => Buffer.byteLength(text) <= 2048)),
-});
-export type ToolIssue = typeof ToolIssue.Type;
+export type View = { root: string; cwd: string; scratch: string };

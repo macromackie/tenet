@@ -1,7 +1,7 @@
 name: Check
 on:
   push:
-    branches: [main]
+    branches: [main, v2]
   pull_request:
 permissions:
   contents: read
@@ -20,58 +20,66 @@ jobs:
           persist-credentials: false
       - &mise
         uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
-      - &cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: &bun-cache
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'bun.lock', 'patches/*') }}
       - &install
         run: mise exec -- bun install --frozen-lockfile
-      - name: Check formatting, lint, types and knowledge
+      - name: Check formatting, lint, types, workflows and knowledge
         run: mise exec -- mise-tasks/check --static
-
-  unit:
-    name: core (unit)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - *checkout
-      - *mise
-      - *cache
-      - *install
       - &isolation
         name: Verify Linux isolation
         run: |
-          if ! command -v bwrap && ! sudo apt-get install -y --no-install-recommends bubblewrap; then
+          install_bwrap() (
+            cd "$RUNNER_TEMP" || exit 1
+            apt-get download bubblewrap &&
+              dpkg-deb -x bubblewrap_*.deb package &&
+              sudo install -m 0755 package/usr/bin/bwrap /usr/bin/bwrap
+          )
+          if [[ ! -x /usr/bin/bwrap ]] && ! install_bwrap; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends bubblewrap
           fi
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
-      - run: mise exec -- mise-tasks/check --unit
+          /usr/bin/bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
+      - name: Check review history and recovery
+        run: mise exec -- mise-tasks/check --core-history
 
   core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    name: core-${{ matrix.suite }}
     strategy:
       fail-fast: false
       matrix:
-        suite: [standalone, mechanical]
+        suite: [standalone, review, integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       TENET_RELEASE_SANDBOX: "1"
       TENET_RELEASE_REQUIRE_OS_SANDBOX: "1"
     steps:
       - *checkout
       - *mise
-      - *cache
+      - &restore
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: *bun-cache
       - *install
       - *isolation
-      - &build
+      - if: matrix.suite != 'review'
         run: mise run build
+      - name: Verify repository health, adoption and a standards-only check
+        if: matrix.suite == 'standalone'
+        run: mise run smoke
       - if: matrix.suite == 'standalone'
-        run: mise exec -- bun --no-env-file test --timeout 30000 workspaces/core/test/bootstrap.test.ts workspaces/core/test/distribution.test.ts
-      - if: matrix.suite == 'mechanical'
-        run: mise exec -- ./workspaces/core/bin/tenet check --all --mechanical
+        run: mise exec -- mise-tasks/check --standalone
+      - if: matrix.suite == 'review'
+        run: >-
+          mise exec -- bun --no-env-file run --parallel --no-exit-on-error
+          'mise-tasks/check --core-a' 'mise-tasks/check --core-b'
+      - if: matrix.suite == 'integration'
+        run: >-
+          mise exec -- bun --no-env-file run --parallel --no-exit-on-error
+          'mise-tasks/check --core-c' 'mise-tasks/check --core-d'
 
   web:
     runs-on: ubuntu-24.04
@@ -79,34 +87,19 @@ jobs:
     steps:
       - *checkout
       - *mise
-      - *cache
+      - *restore
       - *install
       - *isolation
-      - *build
-      - run: mise run web
-      - run: mise exec -- bun test --path-ignore-patterns='**/*.heavy.test.ts' workspaces/web/test
-      - run: mise-tasks/deploy-web --verify
-
-  evals:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - *checkout
-      - *mise
-      - *cache
-      - *install
-      - *isolation
-      - *build
-      - name: Run fast offline tests and certify the graders
-        run: mise exec -- mise-tasks/check --evals
+      - run: mise run build
+      - run: mise exec -- mise-tasks/check --web
 
   check:
     if: always()
-    needs: [static, unit, core, web, evals]
+    needs: [static, core, web]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every check to pass
         env:
-          RESULTS: ${{ join(needs.*.result, ',') }}
-        run: test "$RESULTS" = success,success,success,success,success
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"

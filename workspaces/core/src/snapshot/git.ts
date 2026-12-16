@@ -99,6 +99,12 @@ function inventory(output: string) {
   });
 }
 
+function blobDigest(bytes: Uint8Array, oid: string) {
+  const hash = new Bun.CryptoHasher(oid.length === 40 ? "sha1" : "sha256");
+  hash.update("blob " + bytes.length + "\0");
+  hash.update(bytes);
+  return hash.digest("hex");
+}
 function unpack(refs: BlobRef[], data: Uint8Array) {
   return Effect.gen(function* () {
     const tree = new Map<string, File>();
@@ -112,7 +118,9 @@ function unpack(refs: BlobRef[], data: Uint8Array) {
       if (header !== `${oid} blob ${length}` || !Number.isSafeInteger(length) || data[end] !== 10) {
         return yield* gitError(`Invalid Git object for ${path}`);
       }
-      tree.set(path, file(data.subarray(newline + 1, end), mode));
+      const bytes = data.subarray(newline + 1, end);
+      if (blobDigest(bytes, oid) !== oid) return yield* gitError("Corrupt Git object for " + path);
+      tree.set(path, file(bytes, mode));
       offset = end + 1;
     }
     if (offset !== data.length) return yield* gitError("Unexpected Git batch output");
@@ -136,14 +144,16 @@ export class Git {
   base(ref: string | null) {
     return Effect.gen({ self: this }, function* () {
       const head = yield* resolve(this.root, "HEAD");
-      if (ref === null) return head;
+      if (ref === null) return { head, base: head, refSha: head };
       const commit = yield* resolve(this.root, ref);
       if (!ref || !commit || !head)
         return yield* new SnapshotNotFoundError({ message: `Cannot resolve Git base: ${ref}` });
-      const text = yield* decode(yield* run(this.root, ["merge-base", commit, head]));
+      const text = yield* decode(
+        yield* run(this.root, ["merge-base", commit, head], undefined, true),
+      );
       const base = text.trim();
-      if (!validOid(base)) return yield* gitError("Invalid Git merge base");
-      return base;
+      if (base && !validOid(base)) return yield* gitError("Invalid Git merge base");
+      return { head, base, refSha: commit };
     });
   }
 
@@ -164,6 +174,7 @@ export class Git {
         if (row[1] !== " " || row.length < 3) return yield* gitError("Invalid Git path");
         const path = row.slice(2);
         if (excluded(path)) continue;
+        if (paths.has(path)) return yield* gitError("Ambiguous Git index path: " + path);
         paths.add(path);
         if (row[0] !== "?") tracked.add(path);
       }
@@ -182,43 +193,6 @@ export class Git {
         "-z",
       ]);
       return new Set((yield* decode(data)).split("\0"));
-    });
-  }
-
-  inventory() {
-    return Effect.gen({ self: this }, function* () {
-      const [head, tracked, output] = yield* Effect.all(
-        [
-          this.base(null),
-          run(this.root, ["ls-files", "-z", "--cached"]),
-          run(this.root, [
-            "status",
-            "--porcelain=v1",
-            "--no-renames",
-            "-z",
-            "--untracked-files=all",
-          ]),
-        ],
-        { concurrency: 3 },
-      );
-      const files = new Set((yield* decode(tracked)).split("\0").filter((p) => p && !excluded(p)));
-      const paths = new Set(files);
-      const changed = new Set<string>();
-      for (const row of (yield* decode(output)).split("\0")) {
-        if (!row) continue;
-        const path = row.slice(3);
-        if (!path || row[2] !== " ") return yield* gitError("Invalid Git status entry");
-        if (excluded(path)) continue;
-        changed.add(path);
-        if (row[1] === "D") paths.delete(path);
-        if (row.startsWith("??")) paths.add(path);
-      }
-      return {
-        head: head || null,
-        tracked: [...files].sort(),
-        paths: [...paths].sort(),
-        changed: [...changed].sort(),
-      };
     });
   }
 
@@ -272,7 +246,7 @@ export class Git {
         const path = rows[i + 2];
         if (!from || !path || !/^R\d+$/u.test(rows[i] ?? ""))
           return yield* gitError("Invalid Git rename");
-        moves.set(path, from);
+        if (!excluded(path) && !excluded(from)) moves.set(path, from);
       }
       return moves;
     });

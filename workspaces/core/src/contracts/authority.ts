@@ -1,25 +1,15 @@
 import { Effect, Schema } from "effect";
-import { Digest, fingerprint } from "../kernel/index.ts";
+import { Digest, fingerprint } from "../snapshot/index.ts";
 import { changeKind, comparisons, type Comparison } from "./changes.ts";
 import { contractsError } from "./errors.ts";
-import { Obligation, withSide } from "./obligation.ts";
-import type { Policy, Project } from "./index.ts";
+
+import type { Policy } from "./policy.ts";
+import type { Project } from "./project.ts";
 import { Decision, DecisionTarget, destination, roleAuthority } from "./decisions.ts";
 import { production } from "./adoption.ts";
 import { coverage } from "./coverage.ts";
 import { descendants } from "./projection.ts";
 import { compare, encode, Text, ClauseId } from "./validate.ts";
-
-export const AUTHORITY_ESCALATION_REASON =
-  "Semantic review required to establish equivalent wording for ";
-
-export function authorityEscalationReason(subject: string) {
-  return AUTHORITY_ESCALATION_REASON + subject;
-}
-
-export function needsSemanticWordingEscalation(change: PolicyChange, reason: string) {
-  return change.successors.length > 0 && reason === authorityEscalationReason(change.clause);
-}
 
 export const PolicyChange = Schema.Struct({
   clause: Text,
@@ -36,13 +26,12 @@ export const PolicyChange = Schema.Struct({
 });
 export type PolicyChange = typeof PolicyChange.Type;
 
-export const Authority = Schema.Struct({
+const Authority = Schema.Struct({
   candidates: Schema.Array(Text),
   changes: Schema.Array(PolicyChange),
-  obligations: Schema.Array(Obligation),
 });
 
-export type Authority = typeof Authority.Type;
+type Authority = typeof Authority.Type;
 export type AuthorityPlan = ComparisonIndex & Authority;
 
 type ComparisonIndex = Effect.Success<ReturnType<typeof comparisons>>;
@@ -180,35 +169,16 @@ function removals(base: Policy, head: Policy): PolicyChange[] {
   return changes;
 }
 
-export function authorityObligation(
-  change: PolicyChange,
-  target: string,
-  project: Project,
-): Obligation {
-  const clause = "universal@1#policy-authority";
-  const identity: Pick<Obligation, "cell" | "clause" | "subject" | "scope"> = {
-    cell: "head/head",
-    clause,
-    subject: change.clause,
-    scope: change.clause === "roles" ? "roles" : "policy",
-  };
-  const base = project.base.policy.digest;
-  const head = project.head.policy.digest;
-  return {
-    ...identity,
-    target,
-    id: fingerprint(identity),
-    binding: { kind: "embedded", rule: clause },
-    requirement: fingerprint({ base, head, change }),
-  };
-}
-
 export const authorityPlan = Effect.fn("tenet.contracts.authorityPlan")(function* (
   project: Project,
 ) {
   const { base, head } = project;
   const changes = removals(base.policy, head.policy);
-  const comparison = yield* comparisons(base.policy, head.policy);
+  const comparison = yield* comparisons(
+    base.policy,
+    head.policy,
+    project.comparisonGaps.length > 0 && !base.policy.contracts.length,
+  );
   const { candidates, lostSubjects } = yield* coverage(project);
   const roles = yield* roleChange(project, candidates);
   if (roles) changes.push(roles);
@@ -217,7 +187,7 @@ export const authorityPlan = Effect.fn("tenet.contracts.authorityPlan")(function
     const current = comparison.head.entries.get(id);
     if (
       match.successors.length !== 1 ||
-      match.base.revision !== current?.revision ||
+      match.base.effective !== current?.effective ||
       match.base.contract.path !== current.contract.path
     )
       changed.set(id, match);
@@ -229,16 +199,8 @@ export const authorityPlan = Effect.fn("tenet.contracts.authorityPlan")(function
   };
   for (const match of changed.values()) changes.push(change(ctx, match));
   changes.sort((a, b) => compare(a.clause, b.clause));
-  const obligations = changes.map((item) => {
-    const target = ctx.base.entries.get(item.clause)?.contract.path ?? "tenet.toml";
-    return authorityObligation(item, target, project);
-  });
-  const authority = yield* encode(Authority, { changes, obligations, candidates });
-  return {
-    ...comparison,
-    ...authority,
-    obligations: authority.obligations.map(withSide),
-  } satisfies AuthorityPlan;
+  const authority = yield* encode(Authority, { changes, candidates });
+  return { ...comparison, ...authority } satisfies AuthorityPlan;
 }, Effect.mapError(contractsError));
 
 const roleChange = Effect.fnUntraced(function* (project: Project, paths: readonly string[]) {

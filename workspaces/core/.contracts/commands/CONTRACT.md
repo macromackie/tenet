@@ -6,54 +6,55 @@ example: { path: src/cli/parse.ts, export: parse, shape: function }
 governs:
   - "src/main.ts"
   - "src/cli/**"
-  - "src/guide/**"
+  - "src/check/**"
+  - "src/contracts/**"
   - "schemas/**"
 ---
 
 # Command interface
 
-## Keep help independent of the repository. {#bootstrap}
+## Keep startup independent of the repository. {#bootstrap}
 
 Implements [Four commands](../../../../.contracts/product/CONTRACT.md#four-commands).
 
-Load only definitions and argument decoding for `tenet --help`. Verify no repository reads, database work, grammar loads or provider initialization. Require warm standalone launch through help at p95 below 50 ms. Measure with the release binary in CI.
+Resolve help and version before loading repository services, parsers, storage or providers. Measure standalone warm help p95 below 50 ms in CI. Exercise bare `tenet`, hypothetical placement, malformed arguments and conflicting output options.
 
-## Derive every format from one report model. {#renderers}
+## Show only committed checklist progress. {#live}
+
+Implements [Row outcomes](../../../../.contracts/evidence/CONTRACT.md#outcomes).
+
+Paint discovery promptly on interactive stderr. Watch committed Pi document updates. Show run, comparison, elapsed time, settled rows over the true total, worker activity and pending probes. Distinguish unaffected rows, verified reuse and fresh decisions. Keep confirmed diagnostics visible immediately while other work continues. Coalesce terminal redraws to at most 10 Hz.
+
+Test narrow terminals, a slow worker, mixed failure and gaps, and cancellation. Restore the cursor on every exit. Send durable milestones and new diagnostics to pipes without cursor controls. A partial child report cannot advance the settled count.
+
+## Derive all output from the same report. {#renderers}
 
 Implements [Immutable reports](../../../../.contracts/evidence/CONTRACT.md#sealed-report).
 
-Compare text, JSON, JSONL, SARIF and GitHub output for the same run. Preserve finding identities, locations, clause references and outcomes across applicable fields. Render final results from the sealed report. Emit human progress on stderr, one schema-valid document on stdout for `--json` and versioned progress plus a matching terminal result for `--format jsonl`.
+Render the final text, JSON and escaped GitHub Actions annotations from one immutable result. Compare verdict, finding IDs, locations, evidence and gaps across views. Give a readable, evidence-backed reason for reopening each row. Group snapshot and probe changes without exposing internal keys. Keep progress on stderr. With `--json` write exactly one schema-valid document to stdout, including a single structured error on invalid input. With `--github` summarize off-diff issues and gaps. Never post to a PR.
 
 ## Explain the scope of a check in JSON. {#check-summary}
 
 Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).
 
-Report native targets and reuse in `native`, nonblocking workspace warnings in `advisories` and the reason for incomplete verification in `completeness_reason`. Reconcile target identities and counts on replay.
+Include run and lineage, base, frozen head, scope, rows with origin and reason, claim coverage, findings, evidence handles, gaps, warnings, probe launches and hits, elapsed time, usage, cost, completeness and exit. Preserve stable machine reasons. Optional bounded diagnostics may summarize phases, tasks, reports, compaction, retrieval and cache usage. Mark partial collection, including process-local statistics after resume. Keep charges authoritative in the ledger. Reconcile identities and totals against the plan. Test an empty diff, a whole-repository audit, exact replay and a stale checkout.
 
 ## Explain each actionable finding. {#finding}
 
 Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
 
-Identify the governing clause, source location, observed and expected behavior, consequence, guidance and evidence. Preserve the finding fingerprint across line shifts. Resolve the run and finding reference used by `ask` against exactly that assessment.
+Lead with the trigger and consequence in a short PR review comment. Show the governing requirement, verified path and range, observed and expected behavior, corrective advice, evidence and an `ask` reference. Group one cause across clauses. Keep fingerprints stable across line shifts and distinguish separate occurrences. Render native diagnostics even if the coordinator never responds.
 
 ## Return the exit status determined by the run. {#exit-status}
 
-Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).
+Implements [Row outcomes](../../../../.contracts/evidence/CONTRACT.md#outcomes).
 
-Exercise each case and mixed outcomes in precedence order. Retain completed findings and account for outstanding work.
+Evaluate the following conditions in order. Test each one and mixed outcomes. Retain completed findings and outstanding work. A blocked sync returns 1. An answer identifies the recorded verdict separately from the success of the question.
 
-| Exit | Condition |
+| Exit | Check result |
 | --- | --- |
-| 130 | The caller cancelled the operation. |
-| 3 | Invalid invocation, configuration or operational failure. |
-| 1 | At least one confirmed violation, even with gaps. |
-| 2 | Incomplete requested verification with no confirmed violation. |
-| 0 | The request succeeded with no violations or missing requested evidence. |
-
-## Separate report verdicts from retrieval status. {#replay}
-
-Implements [Compact evidence](../../../../.contracts/evidence/CONTRACT.md#compact).
-
-Use `tenet.check/2`, `tenet.event/2`, `tenet.sync/2` and `tenet.status/2` for current results. Emit a single `tenet.error/1` document for JSON invocation and configuration errors. Keep progress on stderr. Test `--include-excluded` against the compact report and `--trace` against the detailed trace budget.
-
-Return 1 for failed `status --strict` adoption validation or a blocked sync. Successful `status --run` retrieval replays the verdict unless `--no-replay-exit` selects retrieval status. Preserve the saved verdict in either case.
+| 130 | The caller cancelled. |
+| 3 | Invocation, configuration or operation failed, including publication failure. |
+| 1 | At least one violation is confirmed, even with gaps. |
+| 2 | Requested work is incomplete with no confirmed violation. |
+| 0 | The requested scope is complete and clean. |

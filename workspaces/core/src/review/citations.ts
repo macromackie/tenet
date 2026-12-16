@@ -1,236 +1,231 @@
-import { Effect, Schema } from "effect";
-import { ReviewCitationError } from "./errors.ts";
-import type * as C from "../contracts/index.ts";
-import * as E from "../evidence/index.ts";
-import type { Investigation } from "./boundary.ts";
-import type { Wording } from "./wording.ts";
-import { source } from "./read.ts";
+import { ToolResultEntry, type Cursor, type EntryRecord } from "@earendil-works/pi-durable";
+import { Effect } from "effect";
+import {
+  operation,
+  problem,
+  type Part,
+  type Command,
+  type Evidence,
+  type Decision,
+  type Claim,
+} from "../check/index.ts";
+import type { Location } from "../tools/index.ts";
+import type { Side } from "../contracts/index.ts";
+import { hashBytes, type Digest, type Json } from "../snapshot/index.ts";
+import { type Call, submit } from "./document.ts";
+import { durable, redact } from "./errors.ts";
+import { select, current } from "./parts.ts";
+import type { Input } from "./protocol.ts";
 
-function invalid(message: string) {
-  return new ReviewCitationError({ message });
-}
-function citationError(cause: unknown) {
-  return cause instanceof ReviewCitationError
-    ? cause
-    : new ReviewCitationError({ message: String(cause), cause });
-}
-
-function offset(text: string, line: number, column: number) {
-  let current = 1;
-  let start = 0;
-  for (const match of text.matchAll(/\r\n?|\n/gu)) {
-    if (current === line) {
-      if (start + column - 1 > match.index) return -1;
-      return start + column - 1;
-    }
-    start = match.index + match[0].length;
-    current++;
-  }
-  if (line !== current || start + column - 1 > text.length) return -1;
-  return start + column - 1;
-}
-
-function positionAt(text: string, index: number) {
-  let line = 1;
-  let lineStart = 0;
-  for (const match of text.matchAll(/\r\n?|\n/gu)) {
-    const end = match.index + match[0].length;
-    if (index < end) break;
-    lineStart = end;
-    line++;
-  }
-  return { line, column: index - lineStart + 1 };
-}
-
-function nearestMatch(text: string, needle: string, targetLine: number) {
-  if (!needle) return -1;
-  let best = -1;
-  let bestDist = Infinity;
-  let from = 0;
-  while (from <= text.length) {
-    const idx = text.indexOf(needle, from);
-    if (idx < 0) break;
-    const dist = Math.abs(positionAt(text, idx).line - targetLine);
-    if (dist < bestDist) {
-      best = idx;
-      bestDist = dist;
-    }
-    from = idx + 1;
-  }
-  return best;
-}
-
-function mismatchHint(text: string, span: E.CitationSpan, start: number, end: number) {
-  const exact = nearestMatch(text, span.quote, span.startLine);
-  if (exact >= 0) {
-    const s = positionAt(text, exact);
-    const e = positionAt(text, exact + span.quote.length);
-    return `Quote does not match source (exact match is startLine=${s.line}, startColumn=${s.column}, endLine=${e.line}, endColumn=${e.column})`;
-  }
-  const trimmed = span.quote.trim();
-  const near = trimmed && trimmed !== span.quote ? nearestMatch(text, trimmed, span.startLine) : -1;
-  if (near >= 0) {
-    const s = positionAt(text, near);
-    const e = positionAt(text, near + trimmed.length);
-    return `Quote does not match source (trimmed text matches at startLine=${s.line}, startColumn=${s.column}, endLine=${e.line}, endColumn=${e.column})`;
-  }
-  if (start >= 0 && end >= start) {
-    const actual = JSON.stringify(text.slice(start, end).slice(0, 80));
-    return `Quote does not match source (span contains ${actual})`;
-  }
-  return `Quote does not match source (invalid line/column range for ${text.split(/\r\n?|\n/u).length}-line file)`;
-}
-
-export const verifyCitation = Effect.fnUntraced(function* (
-  raw: unknown,
-  investigation: Investigation,
-) {
-  const span = yield* E.citationSpan(raw);
-  const file = yield* source(span.side, span.path, investigation);
-  if (!file) return yield* invalid("Missing citation file");
-  if (span.digest !== undefined && span.digest !== file.digest)
-    return yield* invalid("Wrong citation digest");
-  const start = offset(file.text, span.startLine, span.startColumn);
-  const end = offset(file.text, span.endLine, span.endColumn);
-  if (start < 0 || end < 0 || file.text.slice(start, end) !== span.quote)
-    return yield* invalid(mismatchHint(file.text, span, start, end));
-  return { ...span, digest: file.digest };
-}, Effect.mapError(citationError));
-
-function inside(clause: Wording, span: E.CitationSpan) {
-  if (clause.side !== span.side || clause.path !== span.path || clause.digest !== span.digest)
-    return false;
-  if (span.startLine < clause.startLine || span.endLine > clause.endLine) return false;
-  const start = offset(clause.body, span.startLine - clause.startLine + 1, span.startColumn);
-  const end = offset(clause.body, span.endLine - clause.startLine + 1, span.endColumn);
-  return (
-    start >= 0 &&
-    end >= 0 &&
-    clause.body.slice(start, end) === span.quote &&
-    /[\p{L}\p{N}]/u.test(span.quote)
+export function op(c: Call, command: Command, request: Json, step: string = command.kind) {
+  const { api, batch } = c;
+  // The reducer binds the owner task. Each actual tool invocation also has its own task ID.
+  return operation(
+    c.doc.run,
+    {
+      actor: batch?.role ?? "root",
+      conversation: api.conversationId,
+      task: batch?.task ?? api.taskId,
+      callId: api.callId,
+      atMs: api.now(),
+      step: [step, api.taskId],
+    },
+    command,
+    request,
   );
 }
-
-function cited(clause: Wording, clauses: readonly Wording[], raw: unknown) {
-  if (!raw || typeof raw !== "object" || "imports" in raw) return false;
-  if (!Schema.is(E.SemanticCitation)(raw)) return false;
-  const span = raw;
-  if (!inside(clause, span)) return false;
-  const quote = span.quote.trim();
-  if (quote === clause.body.trim()) return true;
-  return !clauses.some((other) => other !== clause && other.body.includes(quote));
-}
-
-export function coversWording(clauses: readonly Wording[], citations: readonly unknown[]) {
-  return clauses.every((clause) => citations.some((citation) => cited(clause, clauses, citation)));
-}
-
-export const verifyCitations = Effect.fnUntraced(function* (
-  raw: unknown,
-  investigation: Investigation,
+const observe = Effect.fn("tenet.review.observe")(function* (
+  c: Call,
+  claim: Claim,
+  kind: Evidence["kind"],
+  side: Side,
+  source: Digest,
+  text: string,
+  location: Location | null,
+  truncated: boolean,
+  request: Json,
+  step = "observe",
+  metadata: Pick<Evidence, "search" | "parent" | "consultation" | "attempt" | "range"> & {
+    readCall?: string | null;
+  } = {},
 ) {
-  const entries = yield* Schema.decodeUnknownEffect(Schema.NonEmptyArray(Schema.Unknown))(raw);
-  const citations: E.SemanticCitation[] = [];
-  for (const entry of entries) citations.push(yield* verifyCitation(entry, investigation));
-  if (!citations.some((c) => primary(c, investigation)))
-    return yield* invalid("Missing primary citation");
-  if (!coversWording(investigation.wording, citations))
-    return yield* invalid("Cite the base and every successor body");
-  return citations;
-}, Effect.mapError(citationError));
-
-function primary(c: E.SemanticCitation, { item, side }: Investigation) {
-  const target = item.target || item.subject;
-  if (c.side !== side) return false;
-  if (target === "." || c.path === target) return true;
-  return item.scope !== "file" && c.path.startsWith(target + "/");
-}
-
-const citedImport = Effect.fnUntraced(function* (
-  from: E.SemanticCitation,
-  to: string,
-  investigation: Investigation,
-) {
-  const { get, graph } = investigation.reader(from.side);
-  const imports = yield* get(graph.imports, from.path);
-  const match = imports.value.find(
-    (edge) =>
-      edge.to === to &&
-      edge.line >= from.startLine &&
-      edge.line <= from.endLine &&
-      from.quote.includes(edge.specifier),
-  );
-  if (!match) return;
-  return { ...from, imports: { path: to, specifier: match.specifier } };
-}, Effect.mapError(citationError));
-
-const participant = Effect.fnUntraced(function* (
-  path: string,
-  citations: E.SemanticCitation[],
-  investigation: Investigation,
-) {
-  const sources = citations.filter((c) => primary(c, investigation));
-  if (sources.some((c) => c.path === path)) return;
-  const others = citations.filter((c) => c.side === investigation.side && c.path === path);
-  for (const target of sources) {
-    const dependency = yield* citedImport(target, path, investigation);
-    if (dependency) return dependency;
-    for (const other of others) {
-      const caller = yield* citedImport(other, target.path, investigation);
-      if (caller) return caller;
-    }
-  }
-  return yield* invalid("No cited link to the assigned target");
-}, Effect.mapError(citationError));
-
-export const verifyDefect = Effect.fnUntraced(function* (
-  failure: C.Defect,
-  citations: E.SemanticCitation[],
-  investigation: Investigation,
-) {
-  if (!E.coversDefect(investigation.item, failure, citations))
-    return yield* invalid("Uncited defect");
-  const link = yield* participant(failure.path, citations, investigation);
-  const anchor = yield* verifyAnchor(failure, investigation);
-  return link ? [anchor, link] : [anchor];
-}, Effect.mapError(citationError));
-
-const verifyAnchor = Effect.fnUntraced(function* (failure: C.Defect, investigation: Investigation) {
-  const { side } = investigation;
-  const { path, line, column, anchor } = failure;
-  const file = yield* source(side, path, investigation);
-  const code = file?.text.split(/\r\n?|\n/u)[line - 1];
-  if (!file || !code || column > code.length) return yield* invalid("Invalid defect position");
-  const literal = RegExp.escape(anchor);
-  const token = /^[\p{ID_Continue}$]+$/u.test(anchor)
-    ? `(?<![\\p{ID_Continue}$])${literal}(?![\\p{ID_Continue}$])`
-    : literal;
-  const pattern = new RegExp(token, "uy");
-  const index = column - 1;
-  pattern.lastIndex = index;
-  if (pattern.exec(code)?.index !== index) {
-    const onLine = code.indexOf(anchor);
-    if (onLine >= 0)
-      return yield* invalid(
-        `Missing defect anchor (on line ${line}, starts at column ${onLine + 1})`,
-      );
-    const hit = nearestMatch(file.text, anchor, line);
-    if (hit >= 0) {
-      const pos = positionAt(file.text, hit);
-      return yield* invalid(
-        `Missing defect anchor (found at line ${pos.line}, column ${pos.column})`,
-      );
-    }
-    return yield* invalid("Missing defect anchor");
-  }
-  return {
+  if (redact(text) !== text) return yield* problem("Sensitive evidence withheld");
+  const excerpt = yield* c.job.store.put(new TextEncoder().encode(text));
+  const { readCall, ...details } = metadata;
+  const evidence: Evidence = {
+    ...details,
+    id: "pending",
+    claim: claim.id,
+    kind,
+    cell: claim.cell,
     side,
-    path,
-    startLine: line,
-    endLine: line,
-    startColumn: column,
-    endColumn: column + anchor.length,
-    quote: anchor,
-    digest: file.digest,
+    source,
+    location,
+    excerpt,
+    conversation: c.api.conversationId,
+    task: c.batch?.task ?? c.api.taskId,
+    call: readCall ?? c.api.callId,
+    receipt: null,
+    truncated,
+    origin: null,
   };
-}, Effect.mapError(citationError));
+  const result = yield* submit(c, op(c, { kind: "observe", evidence: [evidence] }, request, step));
+  const id = result.reply.ids[0];
+  if (!result.reply.ok || !id)
+    return yield* problem(result.reply.errors.join(", ") || "No observation");
+  c.doc = result.doc;
+  return { ref: id };
+});
+type Span = Exclude<NonNullable<typeof Input.Type.refs>[number], string>;
+function contains(l: Location, span: Span) {
+  const { startLine: line, startColumn: column, endLine, endColumn } = span;
+  return (
+    (line > l.line || (line === l.line && column >= l.column)) &&
+    (endLine < l.endLine || (endLine === l.endLine && endColumn <= l.endColumn))
+  );
+}
+function stale(e: Evidence, claim: Claim) {
+  return e.attempt !== undefined && e.claim === claim.id && e.attempt !== claim.attempt;
+}
+function parent(e: Evidence, part: Part) {
+  return {
+    parent: e.parent ?? e.id,
+    readCall: e.call,
+    attempt: part.attempt,
+    ...(e.consultation ? { consultation: e.consultation } : {}),
+  };
+}
+const subspan = Effect.fn("tenet.review.subspan")(function* (c: Call, part: Part, span: Span) {
+  const e = c.doc.evidence.find(
+    (e) =>
+      e.id === span.ref &&
+      e.conversation === c.api.conversationId &&
+      !e.origin &&
+      (e.claim === part.claim ||
+        (c.batch?.role === "reviewer" &&
+          e.task === c.batch.task &&
+          c.batch.parts.some((p) => p.claim === e.claim))),
+  );
+  const claim = c.doc.claims.find((x) => x.id === part.claim);
+  if (!claim || !e?.location) return yield* problem("Unknown observation");
+  const { startLine: line, startColumn: column, endLine, endColumn, quote } = span;
+  if (!contains(e.location, span)) return yield* problem("Quote outside observed range");
+  const location = { path: e.location.path, line, column, endLine, endColumn };
+  if (stale(e, claim)) return yield* problem("Stale citation");
+  const seen = yield* observe(
+    c,
+    claim,
+    e.kind === "search" ? "file" : e.kind,
+    e.side,
+    e.source,
+    quote,
+    location,
+    e.truncated || !!e.range?.start,
+    span,
+    "span/" + part.claim + "/" + span.ref + "/" + line + "/" + column,
+    parent(e, part),
+  );
+  return seen.ref;
+});
+const selection = Effect.fnUntraced(function* (c: Call, d: typeof Input.Type) {
+  const target = d.claim ?? d.part;
+  if (!target || (d.claim && d.part)) return yield* problem("Supply claim or part");
+  const part = select(c.job, c.doc, target, c.batch);
+  if (!part) return yield* problem("Unknown or unassigned claim");
+  return part;
+});
+const evidence = Effect.fnUntraced(function* (
+  c: Call,
+  part: Part,
+  items: NonNullable<typeof Input.Type.refs>,
+) {
+  const refs: string[] = [];
+  let selected = c.batch ? part : current(c.doc, part);
+  for (const ref of items) {
+    if (typeof ref === "string") {
+      refs.push(ref);
+      continue;
+    }
+    const before = c.doc.claims.find((x) => x.id === part.claim);
+    if (!c.batch && before?.version !== selected.version) return yield* problem("Stale part");
+    refs.push(yield* subspan(c, selected, ref));
+    const after = c.doc.claims.find((x) => x.id === part.claim);
+    if (!c.batch && after) selected = { ...selected, version: after.version };
+  }
+  return { part: selected, refs };
+});
+export const decisions = Effect.fn("tenet.review.decisions")(function* (
+  c: Call,
+  inputs: readonly (typeof Input.Type)[],
+) {
+  yield* committed(c, inputs);
+  const result: Decision[] = [];
+  for (const d of inputs) {
+    const part = yield* selection(c, d);
+    result.push({
+      ...(yield* evidence(c, part, d.refs ?? [])),
+      outcome: d.outcome,
+      reason: d.reason,
+      receipts: d.receipts ?? [],
+      counterexample: d.counterexample ?? null,
+      defects: d.defects ?? [],
+      proposal: c.batch ? c.batch.proposal : null,
+      id: "pending",
+      worker: "pending",
+    });
+  }
+  return result;
+});
+
+function matches(entry: EntryRecord, delivery: import("../check/index.ts").Delivery) {
+  const [message] = entry.model ?? [];
+  if (message?.role !== "toolResult" || message.isError || message.toolCallId !== delivery.call)
+    return false;
+  const [block, ...rest] = message.content;
+  return (
+    !rest.length &&
+    block?.type === "text" &&
+    hashBytes(new TextEncoder().encode(block.text)) === delivery.text
+  );
+}
+function confirmed(entry: EntryRecord, needed: Map<number, import("../check/index.ts").Delivery>) {
+  if (!ToolResultEntry.is(entry) || !entry.byTaskId) return;
+  const delivery = needed.get(entry.byTaskId);
+  if (!delivery || entry.conversationId !== delivery.conversation) return;
+  if (matches(entry, delivery)) needed.delete(entry.byTaskId);
+}
+const linked = Effect.fnUntraced(function* (c: Call, inputs: readonly (typeof Input.Type)[]) {
+  const needed = new Map<number, import("../check/index.ts").Delivery>();
+  for (const item of inputs.flatMap((d) => d.refs ?? [])) {
+    const id = typeof item === "string" ? item : item.ref;
+    const e = c.doc.evidence.find((e) => e.id === id);
+    if (!e?.consultation) continue;
+    const d = c.doc.deliveries?.find(
+      (d) =>
+        d.call === e.call &&
+        d.conversation === c.api.conversationId &&
+        d.refs.includes(e.receipt ?? e.parent ?? e.id) &&
+        d.consultations.includes(e.consultation ?? e.source),
+    );
+    if (!d) return yield* problem("No delivery for citation");
+    needed.set(d.task, d);
+  }
+  return needed;
+});
+const committed = Effect.fnUntraced(function* (c: Call, inputs: readonly (typeof Input.Type)[]) {
+  const needed = yield* linked(c, inputs);
+  if (!needed.size) return;
+  const { api, context } = c;
+  let cursor: Cursor | undefined;
+  do {
+    const page = yield* durable(() =>
+      api.commit(
+        (tx) => tx.scanEntries({ conversationId: api.conversationId }, 100, cursor),
+        context,
+      ),
+    );
+    for (const entry of page.items) confirmed(entry, needed);
+    cursor = page.next;
+  } while (cursor !== undefined && needed.size);
+  if (needed.size) return yield* problem("Missing committed tool result");
+});

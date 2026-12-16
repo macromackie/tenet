@@ -3,7 +3,6 @@ import { compileScope } from "./scope.ts";
 import type { Contract } from "./policy.ts";
 import { Text } from "./validate.ts";
 
-export type StaleScope = { id: string; path: string; glob: string };
 type Scope = Pick<Contract, "id" | "path" | "root" | "governs">;
 
 export const ScopeHealth = Schema.Struct({
@@ -82,14 +81,4 @@ export function scopeHealth(contracts: readonly Scope[], trackedFiles: Iterable<
       return counts(contract, files);
     });
   });
-}
-
-export function findStaleScopes(contracts: readonly Scope[], trackedFiles: Iterable<string>) {
-  const stale: StaleScope[] = [];
-  for (const { contract: id, path, patterns } of scopeHealth(contracts, trackedFiles)) {
-    for (const { glob, matches, kind } of patterns) {
-      if (kind === "include" && !matches) stale.push({ id, path, glob });
-    }
-  }
-  return stale;
 }

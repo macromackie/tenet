@@ -1,127 +1,242 @@
-import { Effect, Schema } from "effect";
-import { isDeepStrictEqual } from "node:util";
-import { fingerprint, type Chunks } from "../kernel/index.ts";
-import type { Project } from "./index.ts";
-import { inventoryKey, inventoryVersion } from "./key.ts";
-import { Inventory, compile } from "./inventory.ts";
-import { type Mode, type Scope, withSide } from "./obligation.ts";
+import { Effect } from "effect";
+import { Digest, fingerprint, type Manifest } from "../snapshot/index.ts";
+import type { PlanClaim, PlanRow, SubjectSet, PathSet, Cell } from "./bindings.ts";
+import { type ChecklistPlan, internPaths, isAuthority } from "./checklist.ts";
+import { authorityPlan } from "./authority.ts";
+import {
+  authored,
+  authorityRule,
+  authorityClaims,
+  type Predicate,
+  type Context,
+} from "./comparison.ts";
+import { sorted, impact, affected } from "./impact.ts";
+import { select, selection, localRule, intern } from "./members.ts";
+import { contractsError, invalid } from "./errors.ts";
+import type { Project } from "./project.ts";
+import type { Rule, Policy } from "./policy.ts";
+import { compare, unique } from "./validate.ts";
 
-const retained = new Set([
-  "mechanical.embedded",
-  "graph.role",
-  "graph.metrics",
-  "graph.packages",
-  "graph.imports",
-  "graph.runtimeComponents",
-  "graph.owner",
-  "graph.facts",
-]);
-
-function select(name: string) {
-  if (retained.has(name)) return "retain";
-  return name.startsWith("graph.") ? "transient" : "regular";
-}
-
-const Plan = Schema.fromJsonString(Inventory);
-const restore = Effect.fnUntraced(
-  function* (text: string, project: Project, mode: Mode, scope: Scope) {
-    const plan = yield* Schema.decodeUnknownEffect(Plan, { onExcessProperty: "error" })(text);
-    if (!matches(plan, project, mode, scope) || !disjoint(plan)) return;
-    for (const { id, cell, clause, scope, subject } of plan.items)
-      if (id !== fingerprint({ cell, clause, scope, subject })) return;
-    return { ...plan, items: plan.items.map(withSide) };
-  },
-  Effect.orElseSucceed(() => undefined),
-);
-
-const startBatches = Effect.fnUntraced(function* (
-  project: Project,
-  scope: Scope,
-  mode: Mode,
-  clauses: readonly string[] | undefined,
-  implementation: string,
-  key: ReturnType<typeof fingerprint>,
-) {
-  const views = new Set([project.head.runtime, project.base.runtime]);
-  let index = 0;
-  for (const runtime of views) {
-    // This index only supplies candidates for red-green validation after an edit.
-    const previous = fingerprint([
-      "prior/1",
-      project.root,
-      project.comparison ?? "base",
-      project.seed?.snapshot.id ?? null,
-      project.base.policy.digest,
-      project.head.policy.digest,
-      implementation,
-      mode,
-      scope,
-      clauses ?? null,
-      index,
-    ]);
-    yield* runtime.beginBatch(fingerprint(["queries/2", key, index++]), previous, select);
-  }
-  return Effect.forEach(views, (rt) => rt.saveBatch(), { discard: true });
-});
-
-export const preparePlan = Effect.fn("tenet.contracts.preparePlan")(function* (
-  project: Project,
-  scope: Scope,
-  mode: Mode,
-  clauses: readonly string[] | undefined,
-  chunks: Chunks | undefined,
-  implementation: string,
-) {
-  if (!chunks || mode === "reshape")
-    return { inventory: yield* compile(project, scope, mode, clauses), save: Effect.void };
-  const key = yield* inventoryKey(project, scope, mode, clauses, implementation);
-  const save = yield* startBatches(project, scope, mode, clauses, implementation, key);
-  const id = fingerprint(["contracts.compile", inventoryVersion, key]);
-  const text = yield* chunks.read(id);
-  const cached = text ? yield* restore(text, project, mode, scope) : undefined;
-  yield* Effect.annotateCurrentSpan("inventory.reused", !!cached);
-  const inventory = cached ?? (yield* compile(project, scope, mode, clauses));
-  if (!cached)
-    yield* Schema.encodeEffect(Plan)(inventory).pipe(
-      Effect.flatMap((value) => chunks.write(id, value)),
-      Effect.ignore,
-    );
-  return { inventory, save };
-});
-
-function matches(plan: Inventory, project: Project, mode: Mode, scope: Scope) {
-  if (
-    plan.mode !== mode ||
-    !isDeepStrictEqual(plan.scope, scope) ||
-    plan.snapshot !== project.head.snapshot.id ||
-    plan.baseSnapshot !== project.base.snapshot.id ||
-    plan.policy !== project.head.policy.digest ||
-    plan.basePolicy !== project.base.policy.digest ||
-    (plan.comparison ?? "base") !== (project.comparison ?? "base")
-  )
-    return false;
-  return true;
-}
-
-function disjoint(plan: Inventory) {
-  const groups = new Map<string, Set<string>>();
-  for (const { cell, clause, scope, subjects } of plan.omitted ?? []) {
-    if (plan.mode !== "mechanical") return false;
-    const members = groups.getOrInsertComputed(
-      JSON.stringify([cell, clause, scope]),
-      () => new Set(),
-    );
-    for (const subject of subjects) {
-      if (members.has(subject)) return false;
-      members.add(subject);
+type StandardEntry = { rule: Rule; digest: Digest; owner: string };
+const inventory = Effect.fnUntraced(function* (policy: Policy) {
+  const rows = new Map<string, StandardEntry>();
+  const ids = new Set(policy.contracts.map((c) => c.id));
+  for (const pack of policy.packs) {
+    if (!policy.config?.pack.use.includes(pack.id)) continue;
+    for (const rule of pack.rules) {
+      yield* unique(ids, rule.clause, "plan row");
+      if (!rule.clause.startsWith(pack.id + "#"))
+        return yield* invalid("Rule outside pack: " + rule.clause);
+      rows.set(rule.clause, { rule, digest: pack.digest, owner: pack.id });
     }
   }
-  if (
-    groups.size &&
-    plan.items.some(({ cell, clause, scope, subject }) =>
-      groups.get(JSON.stringify([cell, clause, scope]))?.has(subject),
-    )
-  )
-    return false;
-  return true;
+  return rows;
+});
+
+function ruleInputs(ctx: Context, rule: Rule) {
+  return localRule(rule) ? { ...ctx.impact, paths: ctx.impact.ordinary } : ctx.impact;
+}
+
+const standard = Effect.fnUntraced(function* (
+  ctx: Context,
+  entry: StandardEntry,
+  cell: Cell,
+  force: boolean,
+): Effect.fn.Return<Predicate, import("./errors.ts").ReadError> {
+  const { rule, digest } = entry;
+  const selected = yield* selection(ctx, cell, rule, force);
+  const paths = sorted(selected.paths);
+  const policy = cell.startsWith("base/") ? ctx.project.base.policy : ctx.project.head.policy;
+  const allowance = applicableRatchet(policy, rule);
+  const policyPaths = ["tenet.toml"];
+  if (allowance) policyPaths.push(".contracts/decisions.yaml");
+  const removed = yield* lostTargets(ctx, cell, rule);
+  const impact = affected(
+    ruleInputs(ctx, rule),
+    [...paths, ...removed],
+    policyPaths,
+    force,
+    rule.tool === "tsc",
+  );
+  const requirement = fingerprint(["rule/2", digest, rule, allowance, policy.config?.roles ?? {}]);
+  const aggregate = ["repository", "component"].includes(rule.domain);
+  return {
+    row: rule.clause,
+    clause: rule.clause,
+    cell,
+    scope: rule.scope,
+    requirement,
+    binding: rule.tool
+      ? { kind: "native", tool: rule.tool }
+      : { kind: "embedded", rule: rule.clause },
+    quantifier: aggregate ? "set" : "each",
+    policyPaths: sorted(policyPaths),
+    governed: paths,
+    members: selected.members,
+    impact,
+    blocking: cell.endsWith("/head"),
+    force: force || ctx.impact.full,
+    gap: ("gap" in selected ? selected.gap : null) ?? null,
+  };
+});
+
+const lostTargets = Effect.fnUntraced(function* (ctx: Context, cell: Cell, rule: Rule) {
+  if (!cell.endsWith("/head") || !ctx.impact.removed.length || ctx.impact.full) return [];
+  const baseline = cell === "head/head" ? "head/base" : "base/base";
+  const before = yield* select(ctx.project, baseline, rule);
+  const eligible = new Set(before.paths);
+  return ctx.impact.removed.filter((p) => eligible.has(p));
+});
+
+const standards = Effect.fnUntraced(function* (
+  ctx: Context,
+  prior?: StandardEntry,
+  current?: StandardEntry,
+) {
+  const { base, head } = ctx.project;
+  const roleChange = ctx.authority.changes.some((c) => c.clause === "roles");
+  const changed =
+    prior?.digest !== current?.digest ||
+    roleChange ||
+    ratchetId(base.policy) !== ratchetId(head.policy);
+  const results = current ? [yield* standard(ctx, current, "head/head", changed)] : [];
+  if (prior && changed) {
+    results.push(yield* standard(ctx, prior, "base/head", true));
+    results.push(yield* standard(ctx, prior, "base/base", true));
+    if (current) results.push(yield* standard(ctx, current, "head/base", true));
+  }
+  return results;
+});
+
+const settle = Effect.fnUntraced(function* (
+  subjectsFor: ReturnType<typeof intern>,
+  pathId: ReturnType<typeof internPaths>,
+  item: Predicate,
+): Effect.fn.Return<PlanClaim, import("./errors.ts").ContractsError> {
+  const { members, gap, force, targetKey = "", governed, impact, ...rest } = item;
+  const claim = {
+    ...rest,
+    governed: pathId(governed),
+    impact: pathId(impact),
+  };
+  const subjects = yield* subjectsFor(members);
+  const id = fingerprint(["claim/2", claim.row, claim.clause, claim.cell, claim.scope, targetKey]);
+  const problem = gap ?? members.find((m) => m.gap)?.gap;
+  if (problem) return { ...claim, id, subjects, disposition: "gap", reason: problem };
+  const empty = !members.length && claim.quantifier === "each";
+  if (empty || (!force && !impact.length))
+    return {
+      ...claim,
+      id,
+      subjects,
+      disposition: "unaffected",
+      reason: empty ? "No eligible subjects" : "Outside the change and its dependencies",
+    };
+  return { ...claim, id, subjects, disposition: "review", reason: null };
+});
+
+function linkApprovals(rows: PlanRow[], claims: PlanClaim[]) {
+  const references = claims.filter(isAuthority).map((c) => c.id);
+  return rows.map((row) => {
+    if (row.id !== authorityRule || row.removed) return row;
+    return { ...row, claims: sortedDigests([...row.claims, ...references]) };
+  });
+}
+function sortedDigests(ids: readonly Digest[]) {
+  return [...new Set(ids)].sort();
+}
+function repositoryApproval(item: Predicate) {
+  return item.row === authorityRule && item.clause === authorityRule && item.cell === "head/head";
+}
+
+const assemble = Effect.fnUntraced(function* (ctx: Context) {
+  const { base, head } = ctx.project;
+  const prior = yield* inventory(base.policy),
+    current = yield* inventory(head.policy);
+  const contracts = [...head.policy.contracts, ...base.policy.contracts];
+  const ids = sorted([...contracts.map((c) => c.id), ...prior.keys(), ...current.keys()]);
+  const authority = authorityClaims(ctx, ids);
+  const sets = new Map<Digest, SubjectSet>();
+  const subjectsFor = intern(sets);
+  const paths = new Map<Digest, PathSet>();
+  const pathId = internPaths(paths);
+  const claims: PlanClaim[] = [],
+    rows: PlanRow[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    const contract = contracts.find((c) => c.id === id);
+    const entry = current.get(id) ?? prior.get(id);
+    const owner = yield* rowOwner(id, entry, contract);
+    const items = entry
+      ? yield* standards(ctx, prior.get(id), current.get(id))
+      : yield* authored(ctx, id);
+    items.push(...authority.filter((c) => c.row === id));
+    const selected: Digest[] = [];
+    for (const item of items) {
+      if (authority.length && repositoryApproval(item)) continue;
+      const claim = yield* settle(subjectsFor, pathId, item);
+      yield* unique(seen, claim.id, "claim");
+      selected.push(claim.id);
+      claims.push(claim);
+    }
+    const removed = entry ? !current.has(id) : !head.policy.contracts.some((c) => c.id === id);
+    rows.push({
+      id,
+      kind: entry ? "standard" : "contract",
+      owner,
+      removed,
+      claims: selected.sort(),
+    });
+  }
+  return {
+    rows: linkApprovals(rows, claims),
+    claims: claims.sort((a, b) => compare(a.id, b.id)),
+    paths: [...paths.values()],
+    sets: [...sets.values()].sort((a, b) => compare(a.id, b.id)),
+  };
+});
+
+export const plan = Effect.fn("tenet.contracts.plan")(function* (
+  project: Project,
+  scope: ChecklistPlan["scope"] = "changed",
+  previous?: Manifest,
+) {
+  const authority = yield* authorityPlan(project);
+  const result = yield* assemble({
+    project,
+    authority,
+    impact: yield* impact(project, scope, previous),
+  });
+  const gaps = [...project.comparisonGaps];
+  if (!result.rows.some((row) => !row.removed))
+    gaps.push("No authored contracts or adopted standards");
+  for (const claim of result.claims)
+    if (claim.blocking && claim.disposition === "gap" && claim.reason) gaps.push(claim.reason);
+  const payload: Omit<ChecklistPlan, "id"> = {
+    schema: "tenet.plan/3",
+    scope,
+    ...result,
+    changes: authority.changes,
+    gaps: sorted(gaps),
+  };
+  return { ...payload, id: fingerprint(["tenet.plan/3", payload]) } satisfies ChecklistPlan;
+}, Effect.mapError(contractsError));
+
+function applicableRatchet(policy: Policy, rule: Rule) {
+  const ratchet = policy.ceiling_ratchet;
+  return ratchet?.rules.some((r) => r === rule.clause) ? ratchet : null;
+}
+
+function ratchetId(policy: Policy) {
+  return fingerprint(policy.ceiling_ratchet ?? null);
+}
+
+function rowOwner(
+  id: string,
+  entry: StandardEntry | undefined,
+  contract: Policy["contracts"][number] | undefined,
+) {
+  const owner = entry?.owner ?? contract?.owner;
+  if (!owner || (entry && contract)) return invalid("Ambiguous plan row: " + id);
+  return Effect.succeed(owner);
 }

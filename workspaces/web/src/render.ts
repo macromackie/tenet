@@ -22,7 +22,11 @@ export type Page = { path: string; title: string; body: string };
 
 const publicHtml = Schema.String.check(
   Schema.makeFilter((html) => {
-    if (/\/Users\/|\/private\/|\.tenet\/runs|b3:[0-9a-f]{64}|R[\da-f]{8}-/.test(html))
+    if (
+      /\/Users\/|\/private\/|\.tenet\/v2\/(?:runs|objects|sessions)|b3:[0-9a-f]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/.test(
+        html,
+      )
+    )
       return "Page contains a private path or run identifier";
     return true;
   }),

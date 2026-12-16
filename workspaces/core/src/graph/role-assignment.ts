@@ -1,5 +1,4 @@
-import { Effect, Schema } from "effect";
-import type { QueryRuntime } from "../kernel/index.ts";
+import { Schema } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { Role, RoleAssignment, Text } from "./decode.ts";
 import type {
@@ -8,10 +7,10 @@ import type {
   Lookup,
   RoleAssignment as Assignment,
   SymbolRef,
-} from "./index.ts";
+} from "./model.ts";
 import { contents } from "./inputs.ts";
 import { config } from "./packages.ts";
-import { register } from "./query.ts";
+import { lookup } from "./cache.ts";
 import { readGeneratedPatterns, roleAssignment } from "./roles.ts";
 import { crateIndex, type RustIndex } from "./rust-modules.ts";
 
@@ -39,49 +38,36 @@ function explicit(path: string, settings: Settings) {
   return rules.find(({ glob }) => glob.match(path))?.role;
 }
 
-export const roleQuery = Effect.fnUntraced(function* (
-  view: Snapshot,
-  rt: QueryRuntime,
-  rust: Lookup<RustIndex>,
-  owner: Graph["owner"],
-) {
-  const patterns = yield* register(rt, "rolePatterns", view.list.input, Patterns, function* (read) {
+export function roleQuery(view: Snapshot, rust: Lookup<RustIndex>, owner: Graph["owner"]) {
+  const patterns = lookup("rolePatterns", Patterns, function* () {
     const gaps: string[] = [];
     const generated = [
       "**/generated/**",
       "**/__generated__/**",
-      ...(yield* readGeneratedPatterns(view, read)),
+      ...(yield* readGeneratedPatterns(view)),
     ];
     const file = "tenet.toml";
-    const data = (yield* read.get(view.exists, file))
-      ? yield* config(view, read, file, gaps, Settings)
-      : null;
+    const data = view.file(file) ? yield* config(view, file, gaps, Settings) : null;
     return { value: { generated, explicit: data?.roles ?? {} }, gaps };
   });
-  return yield* register<Assignment>(
-    rt,
-    "role",
-    view.file.input,
-    RoleAssignment,
-    function* (read, path) {
-      const { value: settings, gaps } = yield* read.get(patterns, ".");
-      const matched = roleAssignment(path, "", settings.generated, explicit(path, settings));
-      if (matched.source === "explicit" || matched.source === "generated")
-        return { value: matched, gaps };
-      const text = yield* contents(view, read, path, []);
-      const local = text === null ? matched : roleAssignment(path, text);
-      if (local.role !== "production" || !path.endsWith(".rs")) return { value: local, gaps };
-      const index = yield* crateIndex(read, path, owner, rust);
-      const entries = index.filter((row) => row.path === path && !row.inline.length);
-      if (entries.length && entries.every((row) => row.test))
-        return {
-          value: { role: "test", source: "attribute", reason: "Descendant of a Rust test module" },
-          gaps,
-        };
-      return { value: local, gaps };
-    },
-  );
-});
+  return lookup<Assignment>("role", RoleAssignment, function* (path) {
+    const { value: settings, gaps } = yield* patterns(".");
+    const matched = roleAssignment(path, "", settings.generated, explicit(path, settings));
+    if (matched.source === "explicit" || matched.source === "generated")
+      return { value: matched, gaps };
+    const text = yield* contents(view, path, []);
+    const local = text === null ? matched : roleAssignment(path, text);
+    if (local.role !== "production" || !path.endsWith(".rs")) return { value: local, gaps };
+    const index = yield* crateIndex(path, owner, rust);
+    const entries = index.filter((row) => row.path === path && !row.inline.length);
+    if (entries.length && entries.every((row) => row.test))
+      return {
+        value: { role: "test", source: "attribute", reason: "Descendant of a Rust test module" },
+        gaps,
+      };
+    return { value: local, gaps };
+  });
+}
 
 export function usage(edge: ImportEdge, assignment: Assignment) {
   const role = assignment.role;

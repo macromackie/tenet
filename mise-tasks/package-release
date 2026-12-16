@@ -15,7 +15,7 @@ import tarfile
 
 TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64")
 PACKS = {"universal@1", "typescript@1", "python@1", "rust@1"}
-COMMON = ("version", "commit", "inputs", "packs", "build", "bun", "typescript", "parser")
+COMMON = ("version", "commit", "inputs", "packs", "build", "bun", "typescript", "parser", "runtimeAssets")
 
 
 def require(condition, message):
@@ -35,6 +35,12 @@ def provenance(data, target):
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", data["version"]), "Invalid version")
     require(re.fullmatch(r"[0-9a-f]{40}", data["commit"]), "Invalid commit")
     require(re.fullmatch(r"[0-9a-f]{64}", data["inputs"]["bun.lock"]), "Invalid lock hash")
+    assets = data["runtimeAssets"]
+    for key in ("durable", "codemode", "telemetry", "quickjs"):
+        require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", assets[key]), f"Invalid {key} version")
+    require(assets["durable"] == assets["codemode"] == assets["telemetry"], "Pi versions differ")
+    for key in ("worker", "implementation", "wasm"):
+        require(re.fullmatch(r"[0-9a-f]{64}", assets[key]), f"Invalid {key} hash")
     packs = sorted(data["packs"], key=lambda item: item["id"])
     require([p["id"] for p in packs] == sorted(PACKS), "Missing or duplicate packs")
     for pack in packs:
@@ -47,8 +53,14 @@ def provenance(data, target):
 
 def qualification(data):
     require(not data.get("buildOnly"), "A build-only record cannot qualify a release")
-    for test in ("bootstrap", "distribution"):
+    for test in ("bootstrap", "distribution", "codemode"):
         require(data["results"][test] == "passed", f"Failed {test} for {data['target']}")
+    runtime = data["runtime"]
+    stats = runtime["diagnostics"]
+    require(runtime["delivered"] == "host:embedded" and runtime["scripted"] == 2 and
+            runtime["active"] == runtime["paid"] == stats["reports"] == 0 and
+            stats["phaseCount"] > 0 and stats["peakTasks"] > 0 and stats["partial"] is False,
+            "Incomplete offline runtime proof")
 
     timings = data.get("latencyMs", {})
     for name in ("help", "status", "adopted", "identical", "twoFiles"):
@@ -60,7 +72,8 @@ def qualification(data):
                                 for ms in samples), f"Invalid {name} samples")
         require(sorted(samples)[math.ceil(len(samples) * 0.95) - 1] == p95,
                 f"Inconsistent {name} p95 for {data['target']}")
-    return {"isolation": data["isolation"], "results": data["results"], "latencyMs": timings}
+    require(timings["help"]["p95"] < 50, "Warm help p95 exceeded the release limit")
+    return {"isolation": data["isolation"], "results": data["results"], "runtime": runtime, "latencyMs": timings}
 
 
 def checksum(archive, digest):

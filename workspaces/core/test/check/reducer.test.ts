@@ -1,0 +1,250 @@
+import { test, expect } from "bun:test";
+import type { ChecklistPlan, PlanClaim, SubjectSet } from "../../src/contracts/index.ts";
+import type { Menu } from "../../src/tools/index.ts";
+import { fingerprint, hashBytes } from "../../src/snapshot/index.ts";
+import * as C from "../../src/check/index.ts";
+function subjects(paths: string[]): SubjectSet {
+  const members = paths.map((id) => ({
+    id,
+    path: id,
+    target: id,
+    symbol: null,
+    ratchet: null,
+    gap: null,
+    role: "source",
+  }));
+  return { members, id: fingerprint(["subjects/2", members]) };
+}
+const both = subjects(["a", "b"]),
+  a = subjects(["a"]),
+  b = subjects(["b"]);
+const id = fingerprint("claim");
+const rule: PlanClaim = {
+  id,
+  row: "mail",
+  clause: "mail#one",
+  cell: "head/head",
+  scope: "each",
+  requirement: id,
+  subjects: both.id,
+  quantifier: "each",
+  binding: { kind: "semantic" },
+  policyPaths: ["policy"],
+  governed: id,
+  impact: id,
+  disposition: "review",
+  reason: null,
+  blocking: true,
+};
+const plan: ChecklistPlan = {
+  schema: "tenet.plan/3",
+  paths: [{ id, paths: ["a", "b"] }],
+  id,
+  scope: "all",
+  sets: [a, b, both],
+  changes: [],
+  gaps: [],
+  claims: [rule],
+  rows: [{ id: "mail", kind: "contract", owner: "team", removed: false, claims: [id] }],
+};
+const menu: Menu = { targets: [], consumers: [], digest: id };
+const doc = C.initial("R1", id, plan, menu);
+const p: C.Part = { claim: id, attempt: 0, version: 0, subjects: both.id };
+const begin = C.host("R1", { kind: "begin", parts: [p] });
+const running = C.reduce(plan, menu, doc, begin).doc;
+function act(doc: C.ChecklistDoc, cmd: C.Command, conversation = 1) {
+  const op = C.operation(
+    "R1",
+    {
+      actor: conversation === 1 ? "root" : "reviewer",
+      conversation,
+      task: conversation,
+      callId: "call",
+      step: cmd,
+      atMs: 10,
+    },
+    cmd,
+  );
+  return C.reduce(plan, menu, doc, op);
+}
+test("atomic duplicate, stale part, retry, conflicting key and child escalation", () => {
+  const bad = C.host("R1", { kind: "begin", parts: [p, p] });
+  const rejected = C.reduce(plan, menu, doc, bad);
+  expect(rejected.reply.ok).toBeFalse();
+  expect(rejected.doc.claims).toEqual(doc.claims);
+  expect(C.reduce(plan, menu, running, begin).doc).toBe(running);
+  expect(C.reduce(plan, menu, running, { ...bad, key: begin.key }).reply.ok).toBeFalse();
+  expect(C.reduce(plan, menu, running, { ...begin, key: id }).reply.ok).toBeFalse();
+  expect(act(running, { kind: "finish", accept: [], decide: [] }, 2).reply.ok).toBeFalse();
+  expect(act(running, { kind: "finish", accept: [], decide: [] }).reply.outstanding).toEqual([id]);
+  const duplicate = { ...running, rows: running.rows.map((r) => ({ ...r, claims: [id, id] })) };
+  expect(act(duplicate, { kind: "finish", accept: [], decide: [] }).reply.ok).toBeFalse();
+});
+function assign(d: C.ChecklistDoc, parts: C.Part[], conversation = 2) {
+  return act(d, {
+    kind: "assign",
+    batch: {
+      id: "B" + conversation,
+      worker: "W" + conversation,
+      role: "reviewer",
+      parts,
+      proposal: null,
+      conversation,
+      task: conversation,
+      submission: null,
+      answer: null,
+      status: "assigned",
+      reports: [],
+      deadlineMs: 100,
+    },
+  });
+}
+test("overlapping subsets, expiration and version fences", () => {
+  const left = { ...p, subjects: a.id, version: 1 },
+    right = { ...left, subjects: b.id };
+  expect(assign(running, [p]).reply.ok).toBeFalse();
+  expect(assign(running, [left, left]).reply.ok).toBeFalse();
+  const first = assign(running, [left]);
+  expect(first.reply.ok).toBeTrue();
+  expect(assign(first.doc, [{ ...left, version: 2 }], 3).reply.ok).toBeFalse();
+  expect(assign(first.doc, [{ ...right, version: 2 }], 3).reply.ok).toBeTrue();
+  const expired = C.reduce(
+    plan,
+    menu,
+    first.doc,
+    C.host("R1", { kind: "settleBatch", batch: "B2", expired: true, answer: null }),
+  );
+  expect(assign(expired.doc, [left], 4).reply.ok).toBeFalse();
+});
+const location = { path: "a", line: 1, column: 1, endLine: 1, endColumn: 2 };
+const diagnostic = {
+  subject: "a",
+  anchor: "a",
+  location,
+  code: "violation",
+  observed: "twice",
+  expected: "once",
+  consequence: "duplicate",
+  guidance: "remove retry",
+};
+function observed(d: C.ChecklistDoc, conversation: number) {
+  const evidence: C.Evidence[] = ["policy", "a"].map((path) => ({
+    id: "ignored",
+    kind: path === "a" ? "file" : "policy",
+    claim: id,
+    cell: "head/head",
+    side: "head",
+    source: id,
+    location: { ...location, path },
+    excerpt: hashBytes(Buffer.from(path)),
+    conversation,
+    task: conversation,
+    call: "read",
+    receipt: null,
+    truncated: false,
+    origin: null,
+  }));
+  const op = C.operation(
+    "R1",
+    {
+      actor: conversation === 1 ? "root" : "challenger",
+      conversation,
+      task: conversation,
+      callId: "read",
+      atMs: 1,
+      step: "read",
+    },
+    { kind: "observe", evidence },
+  );
+  return C.reduce(plan, menu, d, op);
+}
+function legacyProposal({ locus, ...proposal }: C.Proposal) {
+  void locus;
+  return proposal;
+}
+test("independent wording confirms a verified occurrence without suppressing a sibling gap", () => {
+  const { decision, part, other } = allegation();
+
+  function confirm(code: string, doc = other.doc, at = location) {
+    const op = C.operation(
+      "R1",
+      { actor: "challenger", conversation: 2, task: 2, callId: "report", step: "report", atMs: 5 },
+      {
+        kind: "report",
+        batch: "B1",
+        decisions: [
+          {
+            ...decision,
+            part,
+            proposal: "V1",
+            outcome: "confirmed",
+            refs: other.reply.ids,
+            defects: [{ ...diagnostic, code, location: at }],
+          },
+        ],
+      },
+    );
+    return C.reduce(plan, menu, doc, op);
+  }
+  for (const at of [
+    { ...location, path: "b" },
+    { ...location, line: 4, endLine: 4 },
+  ]) {
+    const evidence = other.doc.evidence.map((e) =>
+      e.conversation === 2 && e.kind === "file" ? { ...e, location: at } : e,
+    );
+    const rejected = confirm("renamed", { ...other.doc, evidence }, at);
+    expect(rejected.reply.errors).toContain("Different occurrence or mechanism");
+    expect(rejected.doc.findings).toBeEmpty();
+  }
+  const legacy = { ...other.doc, proposals: other.doc.proposals.map(legacyProposal) };
+  expect(confirm("renamed", legacy).reply.errors).toContain("Different occurrence or mechanism");
+  expect(confirm("violation", legacy).reply.ok).toBeTrue();
+  const confirmed = confirm("renamed");
+  expect(confirmed.doc.findings[0]?.id).toBe("F1");
+  const close = C.reduce(
+    plan,
+    menu,
+    confirmed.doc,
+    C.host("R1", { kind: "close", end: "cancelled", gaps: [] }),
+  );
+  expect(close.doc.rows[0]).toMatchObject({ state: "fail", settled: true, complete: false });
+});
+
+function allegation() {
+  const read = observed(running, 1);
+  const decision: C.Decision = {
+    part: { ...p, version: 2 },
+    id: "ignored",
+    worker: "ignored",
+    proposal: null,
+    outcome: "proposeFailure",
+    defects: [diagnostic, { ...diagnostic, code: "second" }],
+    receipts: [],
+    refs: read.reply.ids,
+    reason: "trace",
+    counterexample: null,
+  };
+  const proposed = act(read.doc, { kind: "update", decide: [decision], accept: [], reopen: [] });
+  expect(proposed.doc.proposals).toHaveLength(2);
+  const part = { ...p, version: 3 };
+  const assigned = act(proposed.doc, {
+    kind: "assign",
+    batch: {
+      id: "B1",
+      worker: "W1",
+      parts: [part],
+      role: "challenger",
+      proposal: "V1",
+      conversation: 2,
+      task: 2,
+      submission: 3,
+      answer: null,
+      status: "assigned",
+      reports: [],
+      deadlineMs: 100,
+    },
+  });
+  const other = observed(assigned.doc, 2);
+  return { decision, part, other };
+}

@@ -1,42 +1,20 @@
 import { Effect, Schema } from "effect";
-import * as K from "../kernel/index.ts";
-import {
-  invalid,
-  type SnapshotError,
-  SnapshotInvalidError,
-  SnapshotMissingBlobError,
-} from "./errors.ts";
-import { Entry, GeneratedInputs, SnapshotIdentity, type Snapshot } from "./model.ts";
-import { Directory, FilePath, linkTarget } from "./paths.ts";
+import { hashBytes, type Digest } from "./digest.ts";
+import { SnapshotInvalidError, SnapshotMissingBlobError } from "./errors.ts";
+import { type Entry, type Member, Path, type Snapshot } from "./model.ts";
+import { linkTarget } from "./paths.ts";
+import { manifest } from "./manifest.ts";
 
 export type File = { entry: Entry; data: Uint8Array };
 export type Tree = ReadonlyMap<string, File>;
 
-export type Auxiliary = ReadonlyMap<string, File | null>;
+type Auxiliary = ReadonlyMap<string, File | null>;
 type Origin = {
   tracked?: ReadonlySet<string> | null;
   auxiliary?: Auxiliary;
-  host?: K.Digest;
   declarations?: readonly string[];
-  visible?: ReadonlySet<string>;
-  ordinaryId?: K.Digest;
-  virtual?: boolean;
 };
-const trees = new WeakMap<Snapshot, Origin & { tree: Tree; host: K.Digest; repo: string }>();
-
-export function sameView(a: Snapshot, b: Snapshot) {
-  const left = trees.get(a);
-  const right = trees.get(b);
-  return (
-    !!left &&
-    !!right &&
-    a.id === b.id &&
-    left.repo === right.repo &&
-    left.host === right.host &&
-    left.virtual === right.virtual
-  );
-}
-
+const trees = new WeakMap<Snapshot, Origin & { tree: Tree; repo: string }>();
 export function content(view: Snapshot) {
   const data = trees.get(view);
   return data
@@ -45,63 +23,7 @@ export function content(view: Snapshot) {
 }
 
 export function file(data: Uint8Array, mode: Entry["mode"]): File {
-  return { entry: Object.freeze({ hash: K.hashBytes(data), mode }), data };
-}
-
-const Membership = Schema.Array(FilePath).check(
-  Schema.makeFilter((paths) => {
-    for (const [index, path] of paths.entries()) {
-      const previous = paths[index - 1];
-      if (previous !== undefined && previous >= path) return "Unordered snapshot paths";
-    }
-    return true;
-  }),
-);
-
-// Kernel hits still pass through the decoder. Preserve validated membership vectors
-// so scope counts and execution targets can reuse the same immutable path set.
-function outputDecoder<O extends K.Json>(schema: Schema.ConstraintDecoder<O>) {
-  const decode = K.decodeSchema(schema);
-  const known = new WeakSet<object>();
-  function cached(raw: unknown): raw is O {
-    return typeof raw === "object" && raw !== null && known.has(raw);
-  }
-  return (raw: unknown) => {
-    if (cached(raw)) return Effect.succeed(raw);
-    return Effect.map(decode(raw), (value) => {
-      if (Array.isArray(value)) {
-        for (const item of value) Object.freeze(item);
-        known.add(value);
-      }
-      return Object.freeze(value);
-    });
-  };
-}
-
-function input<O extends K.Json>(
-  repo: string,
-  name: string,
-  pathSchema: Schema.ConstraintDecoder<string>,
-  output: Schema.ConstraintDecoder<O>,
-  lookup: (path: string) => O,
-): K.Query<string, O, SnapshotError> {
-  const parse = K.decodeSchema(pathSchema);
-  const query: K.Query<string, O, SnapshotError> = {
-    name: `snapshot.${name}`,
-    version: 1,
-    kind: "input",
-    input: parse,
-    output: outputDecoder(output),
-    evaluate: Effect.fn(`tenet.snapshot.${name}`)(function* (...[, raw]: [K.Reader, string]) {
-      const path = yield* parse(raw).pipe(Effect.mapError(invalid));
-      yield* Effect.annotateCurrentSpan({ repo, path, mode: name });
-      return yield* Effect.try({
-        try: () => lookup(path),
-        catch: (cause) => new SnapshotInvalidError({ message: `Invalid ${name}: ${path}`, cause }),
-      });
-    }),
-  };
-  return Object.freeze(query);
+  return { entry: Object.freeze({ hash: hashBytes(data), mode }), data };
 }
 
 function directories(tree: Tree) {
@@ -135,8 +57,8 @@ function validateLinks(tree: Tree) {
   });
 }
 
-function readBytes(repo: string, blobs: ReadonlyMap<K.Digest, Uint8Array>) {
-  return Effect.fn("tenet.snapshot.bytes")(function* (hash: K.Digest) {
+function readBytes(repo: string, blobs: ReadonlyMap<Digest, Uint8Array>) {
+  return Effect.fn("tenet.snapshot.bytes")(function* (hash: Digest) {
     yield* Effect.annotateCurrentSpan({ repo, hash, mode: "bytes" });
     const data = blobs.get(hash);
     if (!data)
@@ -147,108 +69,83 @@ function readBytes(repo: string, blobs: ReadonlyMap<K.Digest, Uint8Array>) {
   });
 }
 
-function membership(repo: string, name: string, paths: string[]) {
-  return input(repo, name, FilePath, Membership, (pattern) => {
+function membership(tree: Tree) {
+  const paths = [...tree.keys()].sort();
+  return (pattern: string) => {
     const glob = new Bun.Glob(pattern);
-    return Object.freeze(paths.filter((path) => glob.match(path)));
-  });
-}
-
-function projection(
-  repo: string,
-  tree: Map<string, File>,
-  auxiliary: Auxiliary,
-  blobs: Map<K.Digest, Uint8Array>,
-) {
-  const combined = auxiliary.size ? new Map(tree) : tree;
-  const entries = [];
-  for (const path of [...auxiliary.keys()].sort()) {
-    const item = auxiliary.get(path);
-    entries.push(Object.freeze({ path, entry: item?.entry ?? null }));
-    if (item) {
-      combined.set(path, item);
-      blobs.set(item.entry.hash, item.data);
-    }
-  }
-  const manifest = Object.freeze(entries);
-  return {
-    combined,
-    manifest,
-    queries: {
-      generated: input(repo, "generated", Schema.Literal("."), GeneratedInputs, () => manifest),
-      projectedFile: input(
-        repo,
-        "projectedFile",
-        FilePath,
-        Schema.NullOr(Entry),
-        (path) => combined.get(path)?.entry ?? null,
-      ),
-      projectedGlob: membership(repo, "projectedGlob", [...combined.keys()].sort()),
-    },
+    return paths.filter((path) => glob.match(path));
   };
 }
 
-export function snapshot(repo: string, files: Tree, origin: Origin = {}) {
-  return Effect.gen(function* () {
-    const paths = [...files.keys()].sort();
-    const tree = new Map<string, File>();
-    const blobs = new Map<K.Digest, Uint8Array>();
-    const manifest: [string, Entry][] = [];
-    for (const path of paths) {
-      const item = files.get(path);
-      if (!item) return yield* new SnapshotInvalidError({ message: `Missing entry: ${path}` });
-      tree.set(path, item);
-      manifest.push([path, item.entry]);
-      blobs.set(item.entry.hash, item.data);
-    }
-    const children = yield* directories(tree);
-    const extra = projection(repo, tree, origin.auxiliary ?? new Map(), blobs);
-    if (extra.manifest.length) yield* directories(extra.combined);
-    yield* validateLinks(tree);
-    const id = extra.manifest.length
-      ? K.fingerprint({ manifest, generated: extra.manifest, version: 1 })
-      : K.fingerprint(manifest);
-    const identity = Object.freeze({ id, host: origin.host ?? id, virtual: !!origin.virtual });
-    const view: Snapshot = {
-      id,
-      identity: input(repo, "identity", Schema.Literal("."), SnapshotIdentity, () => identity),
-      ...extra.queries,
-      file: input(
-        repo,
-        "file",
-        FilePath,
-        Schema.NullOr(Entry),
-        (path) => tree.get(path)?.entry ?? null,
-      ),
-      exists: input(
-        repo,
-        "exists",
-        Directory,
-        Schema.Boolean,
-        (path) => tree.has(path) || children.has(path),
-      ),
-      list: input(repo, "list", Directory, Membership, (path) =>
-        Object.freeze([...(children.get(path) ?? [])].sort()),
-      ),
-      glob: membership(repo, "glob", paths),
-      bytes: readBytes(repo, blobs),
-    };
-    trees.set(view, { ...origin, tree, repo, host: origin.host ?? view.id });
-    return Object.freeze(view);
-  });
-}
+const projectMembers = Effect.fnUntraced(function* (tree: Tree, origin: Origin) {
+  const combined = new Map(tree);
+  const items: Member[] = [];
+  for (const [path, { entry }] of tree) items.push({ path, lane: "ordinary", entry });
+  for (const [path, item] of origin.auxiliary ?? []) {
+    if (tree.has(path))
+      return yield* new SnapshotInvalidError({ message: "Duplicate path: " + path });
+    items.push({ path, lane: "generated", entry: item?.entry ?? null });
+    if (item) combined.set(path, item);
+  }
+  if (origin.auxiliary?.size) yield* directories(combined);
+  return { combined, items };
+});
+export const snapshot = Effect.fnUntraced(function* (
+  repo: string,
+  tree: Tree,
+  origin: Origin = {},
+) {
+  const children = yield* directories(tree);
+  yield* validateLinks(tree);
+  const { combined, items } = yield* projectMembers(tree, origin);
+  const blobs = new Map<Digest, Uint8Array>();
+  for (const { data, entry } of combined.values()) blobs.set(entry.hash, data);
+  const frozen = manifest(items);
+  const view: Snapshot = {
+    id: frozen.id,
+    manifest: frozen,
+    bytes: readBytes(repo, blobs),
+    file: (path) => tree.get(path)?.entry ?? null,
+    list: (path) => [...(children.get(path) ?? [])].sort(),
+    glob: membership(tree),
+    projectedFile: (path) => combined.get(path)?.entry ?? null,
+    projectedGlob: membership(combined),
+  };
+  trees.set(view, { ...origin, tree, repo });
+  return Object.freeze(view);
+});
 
-export const bind = Effect.fn("tenet.snapshot.bind")(function* (
+type Substitution = { path: string; entry: Entry | null; from: Snapshot };
+function valid(sub: Substitution) {
+  const { from, path, entry } = sub;
+  const source = from.file(path);
+  if (!Schema.is(Path)(path) || entry?.mode === "symlink") return false;
+  if (from.manifest.members.some((m) => m.path === path && m.lane === "generated")) return false;
+  return source?.hash === entry?.hash && source?.mode === entry?.mode;
+}
+export const project = Effect.fn("tenet.snapshot.project")(function* (
   view: Snapshot,
-  rt: K.QueryRuntime,
-): Effect.fn.Return<void, SnapshotError> {
-  yield* Effect.annotateCurrentSpan({ repo: trees.get(view)?.repo ?? view.id, mode: "bind" });
-  yield* rt.register(view.identity).pipe(Effect.mapError(invalid));
-  yield* rt.register(view.generated).pipe(Effect.mapError(invalid));
-  yield* rt.register(view.projectedFile).pipe(Effect.mapError(invalid));
-  yield* rt.register(view.projectedGlob).pipe(Effect.mapError(invalid));
-  yield* rt.register(view.file).pipe(Effect.mapError(invalid));
-  yield* rt.register(view.exists).pipe(Effect.mapError(invalid));
-  yield* rt.register(view.list).pipe(Effect.mapError(invalid));
-  yield* rt.register(view.glob).pipe(Effect.mapError(invalid));
+  substitutions: readonly Substitution[],
+) {
+  const original = yield* content(view);
+  const tree = new Map(original.tree);
+  const seen = new Set<string>();
+  for (const { path, entry, from } of substitutions) {
+    if ((yield* content(from)).repo !== original.repo)
+      return yield* new SnapshotInvalidError({
+        message: "Substitution belongs to another repository",
+      });
+    if (!valid({ path, entry, from }) || seen.has(path) || original.auxiliary?.has(path))
+      return yield* new SnapshotInvalidError({ message: "Invalid substitution: " + path });
+    seen.add(path);
+    if (!entry) {
+      tree.delete(path);
+      continue;
+    }
+    const item = file(yield* from.bytes(entry.hash), entry.mode);
+    if (item.entry.hash !== entry.hash)
+      return yield* new SnapshotMissingBlobError({ message: "Corrupt substitution: " + path });
+    tree.set(path, item);
+  }
+  return yield* snapshot(original.repo, tree, { auxiliary: original.auxiliary ?? new Map() });
 });

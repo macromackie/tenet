@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { Effect, Schema } from "effect";
 import { invalid, io, materializeError } from "./errors.ts";
+import { stamp } from "./stamps.ts";
 import { inside } from "./links.ts";
 import { nearest, type Metadata } from "./metadata.ts";
 import { toml } from "./rust.ts";
@@ -31,7 +32,7 @@ function record(name: string) {
   return join(lower.slice(0, 2), lower.slice(2, 4), lower);
 }
 
-type Artifact = { path: string; bytes: Uint8Array; digest: string };
+type Artifact = { file: string; before: string; path: string; bytes: Uint8Array; digest: string };
 
 const artifact = Effect.fnUntraced(function* (home: string, path: string, checksum?: string) {
   const file = join(home, path);
@@ -40,11 +41,12 @@ const artifact = Effect.fnUntraced(function* (home: string, path: string, checks
   const canonical = yield* Effect.try({ try: () => realpathSync(file), catch: invalid });
   if (!inside(home, canonical) || canonical !== file)
     return yield* invalid("Invalid Cargo cache: " + path);
+  const before = yield* Effect.try({ try: () => stamp(file), catch: invalid });
   const bytes = yield* io(() => readFile(file));
   const digest = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
   if (checksum && checksum !== digest)
     return yield* materializeError("Invalid Cargo checksum: " + path);
-  return { path, bytes, digest };
+  return { path, bytes, digest, file, before };
 });
 
 export const cargoInputs = Effect.fnUntraced(function* (data: Metadata, cwd: string) {

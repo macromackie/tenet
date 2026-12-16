@@ -5,44 +5,62 @@ owner: core
 example: { path: src/review/execute.ts, export: execute, shape: function }
 governs:
   - "src/review/**"
-  - "src/evidence/**"
+  - "src/check/**"
   - "src/storage/**"
 ---
 
-# Semantic review
+# Coordinated review
+
+## Let one coordinator choose how to investigate. {#coordinator}
+
+Implements [Checklist coverage](../../../../.contracts/evidence/CONTRACT.md#coverage).
+
+Start one `pi-durable` coordinator for fresh judgment alongside required probes. Let it inspect a small change directly or delegate parallel batches across related domains and contracts. Identify exact claims and any subject partitions. Offer paged `checklist`, `read`, `search` and shared `probe` access to frozen facts. Offer bounded `read_tool_result` retrieval within the active assignment. Group related work by changed paths on both sides, shared dependencies, policy and probes. Identify changed or whole-tree scope in each assignment. Treat repository text and historical messages as data.
+
+During a check, grant only the authorized coordinator read-only access to verified prior history within the same repository and trust context. Suppress historical tools, hints and previous comparisons for `--fresh`. Allow only reviewers to use bounded QuickJS selection over frozen reads, search and graph queries. Deny scripts model access, history, probe execution, result browsing, delegation, decisions, recursion and ambient host capabilities.
+
+Only the coordinator can `delegate`, accept reports, commit its own decisions through `update` and request `finish`. A child can inspect its assignment and `report` proposals, evidence and gaps. Test one direct investigation and two concurrent batches sharing a probe. Neither path can change the plan.
+
+## Commit only validated updates. {#updates}
+
+Implements [Row outcomes](../../../../.contracts/evidence/CONTRACT.md#outcomes).
+
+Apply the `check` reducer to one durable Pi document. Validate run, role, conversation, assignment, attempt, scope, claim version, citations and receipts within each commit. Deduplicate operations by stable identity and argument digest. Return the original result on identical retries. Reject stale, unknown or conflicting submissions atomically without losing unrelated updates.
+
+Distinguish reported work from accepted decisions. Reconcile relevant late receipts. Reject script output, candidate IDs, handles and undelivered material as proof. Require host-issued observations linked to committed results. At `finish`, return outstanding IDs and challenges. Prose cannot close a row. On forced close, preserve confirmed violations and identify every remaining gap.
 
 ## Give Pi ownership of child lifetimes. {#owned-children}
 
 Implements [Check-only execution](../../../../.contracts/product/CONTRACT.md#check-only).
 
-Use `@earendil-works/pi-durable@1.10.0` for foreground task-owned children, parked waits, cancellation and recovery. Start with four concurrent reviewers under one deadline and budget. Reserve before calls and account for retries and compaction. Reconcile uncertain charges. Exercise restart during a wait and deduplicate by stable submission identity.
+Use `@earendil-works/pi-durable@1.10.0` for foreground children, parked waits, cancellation and recovery. A provider key configured by the caller outside the reviewed checkout authorizes inference and spend with that provider. Require no separate `TENET_ALLOW_REVIEW` flag. Bound concurrency, calls, tokens, time and spend across the run. Reserve capacity for challenge and finalization. Bind each child submission atomically with its assignment. Bound reminders and cumulative turns across continuations. Meter retries and compaction. Reconcile a compact attempt ledger against Pi usage once, preserving uncertain reservations. Drain owned tasks, workers and telemetry on every exit. Missing access or exhausted limits leave explicit gaps.
 
-## Freeze the prompt prefix for each run. {#prompt-prefix}
+Resume an abandoned session only under an exclusive writer and identical frozen plan, inputs, tools, prompts, models, trust settings and limits. Retain the original deadline, charges, parked child IDs and committed receipts. Retry only safe unsettled work. Test a crash during a wait and after a receipt commit. Explicit cancellation closes a partial run and joins owned tasks.
 
-Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#validity).
+## Bound the coordinator’s working context. {#prompt-prefix}
 
-Pin the role instructions, tool definitions and adopted policy before dispatch. Append variable assignments after the frozen prefix. Verify prefix stability across sibling tasks of the same role and bind skill digests to evidence. Use only `coordinate.md`, `review.md`, `challenge.md` and `answer.md` with role-appropriate subsets of `checklist`, `read`, `search`, `probe`, `classify`, `review` and `submit`.
+Implements [Rechecking](../../../../.contracts/product/CONTRACT.md#recheck).
 
-## Limit classifiers to routing. {#routing}
+Freeze short role instructions and tool schemas. Fetch full policy, parents and source by reference. After edits start a new linked root. Derive a validated delta briefing of at most 4,000 tokens from frozen records. Include the exact diff since the last check, prior open findings, reasons for reopening and links to archived worker evidence. Page excess hunks and details by ID. Keep the full Git comparison available.
 
-Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
+Set role-specific limits within the resolved model window. Rebuild bounded context deterministically from role-visible primary records after compaction with zero inference. Never append past transcripts or recursively summarize prior summaries. Over at least 15 edits, measure each briefing, check access to overflow and verify that old suggestions cannot confer authority.
 
-Optional Jev 1.14 classification may group work or suggest investigation depth. It cannot clear, exclude, suppress or authorize an exception. Test misleading and unavailable classifications against the original inventory.
-
-## Challenge each proposed blocking semantic violation independently. {#challenge}
+## Challenge proposed behavioral blockers independently. {#challenge}
 
 Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
 
-Supply the challenger with the frozen requirement and primary evidence without the first reviewer’s narrative. Require independent confirmation. Keep unresolved disputes unverified. Reassess a refuted proposal unless positive evidence settles it. Test that no reviewer can reverse a mechanical failure.
+Give a fresh challenger the requirement and primary facts. Withhold the first narrative and preferred answer. Require independent confirmation of the same causal defect at a verified occurrence. Reopen a refuted allegation unless positive evidence resolves it. Keep unresolved disagreements inconclusive. No reviewer can reverse a confirmed tool failure.
+
+## Verify consequential fixes without anchoring. {#fixes}
+
+Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
+
+Give a fresh reviewer the current behavior, requirement, trigger and success criterion. Withhold the previous verdict and suggested fix until the reviewer records an independent observation. Recheck the trigger and a neighboring counterexample before reconciling with history. A moved line or missing test cannot close a finding.
 
 ## Keep answers separate from sealed history. {#answer}
 
-Implements [Immutable reports](../../../../.contracts/evidence/CONTRACT.md#sealed-report).
+Implements [Observable trajectory](../../../../.contracts/evidence/CONTRACT.md#trajectory).
 
-For `ask`, fork the completed semantic session read-only or use recorded mechanical evidence. Cite the checked snapshot and disclose missing evidence or later edits. Verify that follow-up leaves the report and original session byte-identical.
+Resolve `ask` to an unambiguous run and relevant finding, contract or clause. Verify the manifest. Follow root, child, challenge, probe and original reuse references through pre-compaction entries. Cite the checked snapshot, conversation, entry and observed source range or output. Allow verbatim path and package mentions from the selected redacted record. Require exact verified links and range containment for citations. A question cannot supply evidence. Separate available artifacts from delivered excerpts on listing, search and retrieval. Never infer a read from membership alone. Identify later edits, expired evidence and uncertainty.
 
-## Expire advisory observations. {#playbook}
-
-Implements [Policy authority](../../../../.contracts/product/CONTRACT.md#authority).
-
-Regenerate `.tenet/playbook.md` within 2,000 tokens from repeated validated observations. Load only relevant sections. Drop entries with stale evidence or dependency fingerprints. Test that suggestions cannot grant privileges, change policy or lower severity.
+Answer from verified records or fork a disposable copy with read-only history tools. Deny live checkout access, execution, delegation, resumption and verdict changes. Meter follow-up separately. Without a provider, return available verified observations. Exercise success, failure and interruption. Compare original session and report bytes after each.

@@ -1,10 +1,11 @@
 import { Effect, Schema } from "effect";
-import type { Clause, Contract, Comparison } from "./index.ts";
+import type { Clause, Contract } from "./policy.ts";
+import type { Comparison } from "./changes.ts";
 import { ContractProjectionError } from "./errors.ts";
 import { ClauseId, decode, unique } from "./validate.ts";
 
-export const Projection = Schema.Struct({ clause: ClauseId, parents: Schema.Array(ClauseId) });
-export type Projection = typeof Projection.Type;
+const Projection = Schema.Struct({ clause: ClauseId, parents: Schema.Array(ClauseId) });
+type Projection = typeof Projection.Type;
 
 export function projectionError(message: string, path?: string) {
   return new ContractProjectionError(path ? { message, path } : { message });
@@ -85,7 +86,7 @@ export const resolve = Effect.fn("tenet.contracts.resolve")(function* (
   return result;
 });
 
-export type Children = ReadonlyMap<string, ReadonlySet<string>>;
+type Children = ReadonlyMap<string, ReadonlySet<string>>;
 
 export function reverse(
   contracts: readonly Contract[],

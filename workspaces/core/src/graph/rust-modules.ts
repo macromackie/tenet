@@ -1,11 +1,10 @@
 import { posix } from "node:path";
 import { Effect, Schema } from "effect";
-import type { Reader, QueryRuntime } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { GraphIssue, Path, Text } from "./decode.ts";
-import type { FileFacts, Graph, ImportEdge, Lookup, PackageNode, Resolution } from "./index.ts";
+import type { FileFacts, Graph, ImportEdge, Lookup, PackageNode, Resolution } from "./model.ts";
 import { issue } from "./issues.ts";
-import { register } from "./query.ts";
+import { lookup } from "./cache.ts";
 
 const Names = Schema.Array(Text);
 const Module = Schema.Struct({
@@ -102,47 +101,35 @@ function targets(pkg: PackageNode | undefined, files: Set<string>) {
   return [...new Set(found)];
 }
 
-export function rustModules(
-  view: Snapshot,
-  rt: QueryRuntime,
-  syntax: Graph["facts"],
-  packages: Graph["packages"],
-) {
-  return register(
-    rt,
-    "rustModules",
-    view.list.input,
-    Schema.Array(Module),
-    function* (read, manifest) {
-      const pkg = (yield* read.get(packages, ".")).value.find((p) => p.manifest === manifest);
-      const files = new Set(yield* read.get(view.glob, "**/*.rs"));
-      const rows: Module[] = [];
-      const queue: Location[] = targets(pkg, files).map((path) => ({
-        path,
-        target: path,
-        route: [],
-        test: false,
-      }));
-      const seen = new Set<string>();
-      for (const next of queue) {
-        const key = JSON.stringify([next.target, next.path]);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        append(rows, queue, files, next, yield* read.get(syntax, next.path));
-      }
-      return { value: rows, gaps: [] };
-    },
-  );
+export function rustModules(view: Snapshot, syntax: Graph["facts"], packages: Graph["packages"]) {
+  return lookup("rustModules", Schema.Array(Module), function* (manifest) {
+    const pkg = (yield* packages(".")).value.find((p) => p.manifest === manifest);
+    const files = new Set(view.glob("**/*.rs"));
+    const rows: Module[] = [];
+    const queue: Location[] = targets(pkg, files).map((path) => ({
+      path,
+      target: path,
+      route: [],
+      test: false,
+    }));
+    const seen = new Set<string>();
+    for (const next of queue) {
+      const key = JSON.stringify([next.target, next.path]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      append(rows, queue, files, next, yield* syntax(next.path));
+    }
+    return { value: rows, gaps: [] };
+  });
 }
 
 export const crateIndex = Effect.fnUntraced(function* (
-  read: Reader,
   path: string,
   owner: Graph["owner"],
   modules: Lookup<RustIndex>,
 ) {
-  const manifest = (yield* read.get(owner, path)).value?.manifest ?? ".";
-  return (yield* read.get(modules, manifest)).value;
+  const manifest = (yield* owner(path)).value?.manifest ?? ".";
+  return (yield* modules(manifest)).value;
 });
 
 type Target = { to: string | null; external: boolean; issue?: typeof GraphIssue.Type };

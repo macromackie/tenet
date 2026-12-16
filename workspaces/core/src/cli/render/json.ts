@@ -1,5 +1,11 @@
-import { orderedReport, type RenderInput } from "./preview.ts";
-
-export function json(run: RenderInput): string {
-  return (run.roadmap ? JSON.stringify(orderedReport(run)) : run.bytes) + "\n";
+import {
+  bytes,
+  type CheckReport,
+  type StatusReport,
+  type AskReport,
+  type SyncReport,
+} from "../../check/index.ts";
+export type Report = CheckReport | StatusReport | AskReport | SyncReport;
+export function json(report: Report) {
+  return new TextDecoder().decode(bytes(report)) + "\n";
 }

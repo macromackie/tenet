@@ -1,215 +1,122 @@
-import { roadmapLines, type RenderInput } from "./preview.ts";
-import type { AskResult } from "../../review/index.ts";
-import { checkLines } from "./findings.ts";
-import type { Placement, Summary, Status } from "../../guide/index.ts";
-import { syncNotes, type SyncPlan } from "../../packs/index.ts";
-
-function preview({ report, roadmap }: RenderInput) {
-  const steps = roadmap
-    ? roadmapLines(roadmap.steps)
-    : report.findings.map((finding) => finding.message);
-  const total = roadmap?.steps.length ?? steps.length;
-  const count = total === 1 ? "1 step" : total + " steps";
-  return [
-    "Architecture preview",
-    count + ", ordered by dependency within each priority",
-    "",
-    ...opening(report, roadmap),
-    ...steps,
-    "",
-    "No files changed. Run the preview again after each step.",
-    "",
-  ].join("\n");
+import type { StatusReport, AskReport, SyncReport } from "../../check/index.ts";
+import { rebindWarnings } from "../sync.ts";
+import { clean } from "../renderer.ts";
+function status(r: StatusReport, generated: ReadonlySet<string>) {
+  const lines = [
+    "Tenet · " + (r.latest ? r.latest + (r.fresh ? " current" : " stale") : "no recorded check"),
+    "Standards  " + (r.standards.join(", ") || "none"),
+    "Contracts  " + r.health.scopes.length,
+  ];
+  for (const path of r.health.empty_scopes) lines.push("Empty scope  " + path);
+  for (const miss of r.health.unmatched_includes) lines.push("Unmatched  " + miss.glob);
+  for (const language of r.health.languages) lines.push(language.language + "  " + language.status);
+  const g = r.guide;
+  if (g) guide(lines, g, generated);
+  return [...lines, ...r.next];
 }
-
-function scanGaps(report: RenderInput["report"]) {
-  const gaps = new Set<string>();
-  let scans = 0;
-  let shared = false;
-  for (const row of report.obligations) {
-    if (!row.reason || row.outcome === "excluded") continue;
-    scans++;
-    for (const gap of new Set(row.reason.split("\n"))) {
-      if (gaps.has(gap)) shared = true;
-      gaps.add(gap);
-    }
-  }
-  return { scans, gaps, shared };
-}
-
-function opening(report: RenderInput["report"], roadmap: RenderInput["roadmap"]) {
-  const first = roadmap?.steps[0];
-  const lines = first
-    ? ["Start with " + (first.owner ?? "the repository root") + " · " + first.summary]
-    : [];
-  return [...lines, ...gapSummary(report, roadmap?.gaps ?? []), ""];
-}
-
-function gapSummary(report: RenderInput["report"], other: readonly string[]) {
-  const lines: string[] = [];
-  const { scans, gaps, shared } = scanGaps(report);
-  const extra = other.filter((gap) => !gaps.has(gap));
-  if (gaps.size) lines.push("Verification gaps may affect dependency order.");
-  if (shared)
-    lines.push(
-      `Unverified — ${scans} scans sharing ${gaps.size} underlying ${gaps.size === 1 ? "gap" : "gaps"}`,
-    );
-  for (const gap of [...gaps].slice(0, 5)) lines.push("  Unverified — " + gap);
-  if (extra.length) lines.push(`Exploratory analysis · ${extra.length} gaps`);
-  for (const gap of extra.slice(0, Math.max(0, 5 - gaps.size))) lines.push("  " + gap);
-  if (gaps.size + extra.length > 5) lines.push("See --json for the full list of gaps.");
-  return lines;
-}
-
-function details(report: RenderInput["report"], lines: string[]) {
-  for (const row of report.obligations)
-    if (row.outcome === "excluded")
-      lines.push("Excluded " + row.subject + " [" + row.clause + "] " + row.reason);
-  if (report.schema === "tenet.check/2") {
-    for (const advisory of report.advisories.slice(0, 12))
-      lines.push(advisory.kind + " " + advisory.subject + " — " + advisory.message);
-    if (report.advisories.length > 12) lines.push("See --json for all advisories.");
-  }
-}
-
-export function text(sealed: RenderInput): string {
-  const { report, manifest } = sealed;
-  if (report.mode === "reshape") return preview(sealed);
-  const { run, coverage: c } = report;
-  const lines = checkLines(sealed);
-  details(report, lines);
-  if (manifest.inventory.emptyReason) lines.push(manifest.inventory.emptyReason);
+function guide(
+  lines: string[],
+  g: NonNullable<StatusReport["guide"]>,
+  generated: ReadonlySet<string>,
+) {
   lines.push(
-    `${run}  ${c.requested} requested, ${c.holds} passed, ${c.violated} violated, ${c.unverified} unverified, ${c.excluded} excluded, ${c.reused} reused`,
+    "",
+    g.path + (g.hypothetical ? " (planned)" : ""),
+    "Owner  " + (g.owner ?? "unassigned") + " · " + g.role,
+    "Example  " + (g.example ?? "unverified"),
   );
-  return lines.join("\n") + "\n";
+  group(lines, "Imports", g.allowed);
+  group(lines, "Hazards", g.hazards);
+  group(lines, "Effects", g.effects);
+  group(lines, "Requirements", g.clauses);
+  const groups = Map.groupBy(g.footprint, (path) => {
+    if (/(^|\/)\.contracts\//u.test(path)) return "Contracts";
+    if (generated.has(path)) return "Generated files";
+    return "Consumers and manifests";
+  });
+  if (groups.size) lines.push("Related files");
+  for (const [label, paths] of groups) group(lines, "  " + label, paths);
+  lines.push(...g.gaps);
 }
-
-function adoptionLines(preview: SyncPlan["adoption"]) {
-  if (!preview) return [];
-  const lines = [preview.count + " oversized subjects, " + preview.excess_lines + " excess lines."];
-  if (preview.proposed_seed) lines.push("Proposed ceiling seed " + preview.proposed_seed);
-  if (preview.gaps.length) lines.push("Unmeasured files: " + preview.gaps.join(", "));
-  return [...lines, "Review the measurements with --json before recording a ceiling_ratchet."];
+function group(lines: string[], label: string, items: readonly string[]) {
+  if (!items.length) return;
+  const shown = items.slice(0, 3);
+  const more = items.length - shown.length;
+  lines.push(
+    label +
+      " (" +
+      items.length +
+      ")  " +
+      shown.join(", ") +
+      (more ? "  +" + more + " more in --json" : ""),
+  );
 }
-function migrationLines(legacy: SyncPlan["legacy"]) {
-  if (!legacy) return [];
-  const { count, locks, packCovered, localProduct, obsolete } = legacy;
-  return [
-    count +
-      " legacy Tenet 0.x " +
-      (count === 1 ? "contract" : "contracts") +
-      " · " +
-      locks.length +
-      (locks.length === 1 ? " lock file" : " lock files"),
-    packCovered + " pack-covered · " + localProduct + " local product · " + obsolete + " obsolete",
-  ];
-}
-
-function healthLines(health: Summary["health"], lines: string[]) {
-  if (!health) return;
-  for (const name of health.empty_scopes) lines.push("Empty scope: " + name);
-  for (const { language, status, standalone } of health.languages) {
-    if (status === "unsupported") lines.push("Unsupported language: " + language);
-    if (standalone.length) lines.push(language + " standalone files: " + standalone.length);
-  }
-  if (health.legacy_config) lines.push("Legacy configuration: " + health.legacy_config.join(", "));
-}
-
-type Repository = Summary & { last_overlay_run?: { run: string; next_action: string } };
-function summary({
-  packs,
-  contracts,
-  last_run: last,
-  last_overlay_run,
-  next_action,
-  legacy,
-  health,
-}: Repository) {
+function sync(r: SyncReport) {
+  const rebind = rebindWarnings(r);
   const lines = [
-    `Repository  ·  ${contracts} active contracts`,
-    "Packs: " + (packs.join(", ") || "none"),
+    ...rebind,
+    "Tenet · " + r.outcome,
+    r.selected.map((p) => p.id).join(", "),
+    ...r.conflicts,
+    ...(r.unsupported ?? []),
   ];
-  healthLines(health, lines);
-  if (last) {
-    const state = last.complete ? "complete" : "incomplete";
-    lines.push(
-      `Last run ${last.run} (${state})  ${last.requested} requested, ${last.violated} violated, ${last.unverified} unverified`,
-    );
-  }
-  if (last_overlay_run && last)
-    lines.push("Last overlay run " + last_overlay_run.run + ". " + last_overlay_run.next_action);
-  return [...lines, ...migrationLines(legacy), next_action];
-}
-
-function conforms(value: boolean | null) {
-  if (value === null) return "unknown";
-  return value ? "conforms" : "does not conform";
-}
-
-function requirements(clauses: readonly string[]) {
-  if (clauses.length <= 4) return clauses.join(", ") || "none";
-  const counts = new Map<string, number>();
-  for (const clause of clauses) {
-    const owner = clause.split("#", 1)[0] ?? clause;
-    counts.set(owner, (counts.get(owner) ?? 0) + 1);
-  }
-  const groups = [...counts].map(([owner, count]) => `${owner} (${count})`);
-  return groups.join(", ") + " · use --json for all clauses";
-}
-
-function placement(guide: Placement, mode: string) {
-  const lines = [
-    `${guide.path} (${mode})`,
-    "Owner: " + (guide.owner ?? "unknown"),
-    "Name: " +
-      conforms(guide.name_conforms) +
-      "  ·  Placement: " +
-      conforms(guide.placement_conforms),
-    "Example: " + (guide.example ?? "none verified"),
-    "Allowed dependencies: " + (guide.allowed_dependencies.join(", ") || "none identified"),
-    "Hazards: " + (guide.hazards.join(", ") || "none identified"),
-  ];
-  if (guide.generated) lines.splice(1, 0, "Generated file. Edit its source and regenerate it.");
-  const edits = guide.edit_footprint;
-  if (edits.length) lines.push("Expected edits", ...edits.slice(0, 8).map((path) => "  " + path));
-  if (edits.length > 8) lines.push(`  … and ${edits.length - 8} more in --json`);
-  if (guide.effects.length) lines.push("Effects: " + guide.effects.join(", "));
-  const checks = guide.verification.filter((value) => !guide.requirements.includes(value));
-  if (checks.length) lines.push("Verification: " + checks.join(", "));
-  lines.push("Requirements: " + requirements(guide.requirements));
+  debt(lines, r, rebind);
+  if (r.legacy) lines.push(JSON.stringify(r.legacy));
+  if (r.dryRun) lines.push(...r.after.split("\n"));
   return lines;
 }
-
-function describe(result: Status | SyncPlan) {
-  if ("selected" in result) {
-    return [
-      "Packs: " + result.selected.map((s) => s.id).join(", "),
-      ...migrationLines(result.legacy),
-      ...syncNotes(result),
-      ...adoptionLines(result.adoption),
-      ...(result.legacy
-        ? ["Review migration proposals with --json. Local contracts stay unchanged."]
-        : []),
-      ...result.conflicts.map((issue) => "Conflict: " + issue),
-    ];
+function debt(lines: string[], r: SyncReport, rebind: string[]) {
+  const detail = r.adoption ?? r.active_ratchet;
+  if (detail) {
+    if (rebind.length)
+      lines.splice(
+        rebind.length,
+        0,
+        "Review .contracts/decisions.yaml with the owner before checking.",
+      );
+    lines.push(...detail.gaps.filter((g) => !rebind.includes(g)));
+    lines.push(
+      "Size debt  " +
+        detail.count +
+        " subjects · " +
+        detail.excess_lines +
+        " excess lines · " +
+        detail.covered +
+        " covered",
+    );
+    if (detail.authority) lines.push("Authority  " + detail.authority + " · " + detail.owner);
+    if (detail.seed || detail.proposed_seed)
+      lines.push("Seed  " + (detail.seed ?? detail.proposed_seed));
+    lines.push("Use --json for subjects and authority digests.");
   }
-  return result.mode === "repository"
-    ? summary(result.repository)
-    : placement(result.guide, result.mode);
 }
-
-export function present(result: Status | SyncPlan, format: "text" | "json"): string {
-  if (format === "json") return JSON.stringify(result) + "\n";
-  return describe(result).join("\n") + "\n";
+function ask(r: AskReport) {
+  const lines = [...r.record.split("\n"), ...(r.answer?.split("\n") ?? [])];
+  for (const c of r.citations) {
+    const l = c.location;
+    const ref = c.run + (c.finding ? "/" + c.finding : "");
+    lines.push(
+      [
+        ref,
+        c.worker ? "worker " + c.worker : null,
+        c.entry ? "entry " + c.entry : null,
+        l ? l.path + ":" + l.line + "–" + l.endLine : c.artifact,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  }
+  return [...lines, ...r.missing];
 }
-
-export function followUpCost(usd: number) {
-  return "Follow-up cost $" + usd + "\n";
-}
-
-export function answerText(result: AskResult, question: string | null) {
-  const prompt = question ? question + "\n\n" : "";
-  const cost = result.costUsd > 0 ? followUpCost(result.costUsd) : "";
-  return prompt + result.text + "\n" + cost;
+export function text(
+  r: StatusReport | SyncReport | AskReport,
+  generated: ReadonlySet<string> = new Set(),
+) {
+  const lines =
+    r.schema === "tenet.status/3"
+      ? status(r, generated)
+      : r.schema === "tenet.sync/3"
+        ? sync(r)
+        : ask(r);
+  return lines.map(clean).join("\n") + "\n";
 }

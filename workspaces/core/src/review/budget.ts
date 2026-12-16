@@ -1,238 +1,183 @@
-import { Clock, Deferred, Effect, Schema } from "effect";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { ReviewBudgetError, durable } from "./errors.ts";
-import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
+import { Deferred, Effect, Fiber } from "effect";
+import { type Harness, type UsageState } from "@earendil-works/pi-durable";
 import type { Usage } from "@earendil-works/pi-ai";
-
-const amount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
-const Limits = Schema.Struct({
-  maxTokens: Schema.Natural,
-  maxUsd: amount,
-  maxWallMs: amount,
-  maxSpawns: Schema.Natural,
-  maxConcurrency: Schema.Int.check(Schema.isGreaterThan(0)),
-});
-export type ReviewLimits = typeof Limits.Type;
-const Charge = Schema.Struct({ tokens: Schema.Natural, usd: amount });
-type Charge = typeof Charge.Type;
-const requests = Schema.Record(
-  Schema.String,
-  Schema.Struct({ ...Charge.fields, bucket: Schema.NonEmptyString }),
-);
-const Ledger = Schema.Struct({
-  deadline: amount,
-  spawns: Schema.Natural,
-  active: Schema.Natural,
-  spent: Charge,
-  pending: requests,
-  settled: requests,
-  uncertain: requests,
-});
-const Estimate = Schema.Struct({
-  input: Schema.Natural,
-  output: Schema.Natural,
-  inputRate: amount,
-  outputRate: amount,
-});
-type Estimate = typeof Estimate.Type;
-export const MeterUsage = Schema.Struct({
-  totalTokens: Schema.Natural,
-  cost: Schema.Struct({ total: amount }),
-});
-function budgetError(cause: unknown) {
-  return new ReviewBudgetError({ message: String(cause), cause });
-}
-function validate<A>(schema: Schema.ConstraintDecoder<A>, raw: unknown) {
-  return Schema.decodeUnknownEffect(schema)(raw).pipe(Effect.mapError(budgetError));
-}
-
-const ledger = defineDoc<typeof Ledger.Type>({
-  kind: "tenet.budget",
-  scope: "session",
-  version: 1,
-  initial: () => ({
-    deadline: 0,
-    spawns: 0,
-    active: 0,
-    spent: { tokens: 0, usd: 0 },
-    pending: {},
-    settled: {},
-    uncertain: {},
-  }),
-  checkpointWhen: (...args) => args[2].deltasSinceBase >= 32,
-});
-
-function add(total: { tokens: number; usd: number }, amount: Charge) {
-  total.tokens += amount.tokens;
-  total.usd += amount.usd;
-}
-
-function allowance(estimate: Estimate, tokens: number, usd: number) {
-  const { input, output, inputRate, outputRate } = estimate;
-  const remaining = usd * 1e6 - input * inputRate;
-  if (remaining <= 0 || tokens <= input) return null;
-  const affordable = outputRate ? Math.floor(remaining / outputRate) : output;
-  const maxTokens = Math.floor(Math.min(output, tokens - input, affordable));
-  if (maxTokens < 1) return null;
-  const cost = (input * inputRate + maxTokens * outputRate) / 1e6;
-  return { maxTokens, charge: { tokens: input + maxTokens, usd: cost } };
-}
-
-const document = Effect.fnUntraced(function* (tx: Tx) {
-  const doc = yield* durable(() => tx.doc(ledger));
-  doc.settled ??= {};
-  doc.uncertain ??= {};
-  yield* validate(Ledger, doc);
-  return doc;
-});
-
+import { emptySpend, problem, host, type ReviewJob, type CheckError } from "../check/index.ts";
+import type { ReviewOptions } from "./provider.ts";
+import { durable } from "./errors.ts";
+import { apply } from "./document.ts";
+import { ctx } from "./harness.ts";
+import { ledger, validLedger, reservation, committed, type Attempt } from "./ledger.ts";
+import { charges, allowance, headroom, adjust } from "./charges.ts";
+import type { Estimate } from "./estimate.ts";
+import type { Digest } from "../snapshot/index.ts";
+import { entries } from "./archive.ts";
+import { rootTurns } from "./continuation.ts";
 export class Budget {
-  private harness?: Harness;
+  counts?: { cacheReadTokens: number; cacheWriteTokens: number; compactions: number };
+  readonly pending = new Set<Fiber.Fiber<void, CheckError>>();
+  stopped = false;
   private changed = Deferred.makeUnsafe<void>();
-  deadline: number;
-  reason = "";
-  costUsd = 0;
-  failure?: ReviewBudgetError;
-  private constructor(
-    private readonly limits: ReviewLimits,
-    start: number,
-  ) {
-    this.deadline = start + limits.maxWallMs;
+  private root?: Estimate;
+  challenge?: Estimate;
+  drain() {
+    this.stopped = true;
+    return Fiber.interruptAll([...this.pending]);
   }
-  static make(limits: ReviewLimits) {
-    return Effect.gen(function* () {
-      const valid = yield* validate(Limits, limits);
-      return new Budget(valid, yield* Clock.currentTimeMillis);
-    });
+  failure?: CheckError;
+  constructor(
+    readonly limits: ReviewOptions["limits"],
+    readonly deadline: number,
+    readonly h: Harness,
+    readonly job?: ReviewJob,
+  ) {}
+  restore() {
+    return durable(() =>
+      this.h.commit(async (tx) => {
+        const doc = await tx.doc(ledger);
+        if (!doc.deadline && !Object.keys(doc.requests).length) doc.deadline = this.deadline;
+        if (!validLedger(doc, this.deadline)) return false;
+        for (const item of Object.values(doc.requests))
+          if (item.status === "pending") item.status = "uncertain";
+        return true;
+      }, ctx),
+    ).pipe(
+      Effect.flatMap((ok) => (ok ? Effect.void : Effect.fail(problem("Invalid budget ledger")))),
+    );
   }
-
-  open(harness: Harness) {
+  private headroom(role: string, estimate: Estimate) {
+    // Scale projected output for small runs without reducing the per-request ceiling.
+    const cap = Math.floor(this.limits.maxTokens / 40);
+    const turn = (e: Estimate) => ({ ...e, output: Math.min(e.output, cap) });
+    return headroom(role, turn(this.root ?? estimate), turn(this.challenge ?? estimate));
+  }
+  private admit(id: string, estimate: Estimate, attempt: Attempt) {
+    return durable(() =>
+      this.h.commit(async (tx) => {
+        const doc = await tx.doc(ledger);
+        const started = Date.now();
+        if (this.stopped || started >= this.deadline || this.failure) return null;
+        const reserve = this.headroom(attempt.role, estimate);
+        const offer = allowance(
+          this.limits,
+          charges(doc),
+          adjust(doc, attempt.bucket, estimate),
+          reserve,
+        );
+        const requests = Object.values(doc.requests);
+        if (
+          attempt.role === "coordinator" &&
+          requests.filter((r) => r.role === "coordinator" && r.turn).length >= rootTurns
+        )
+          return "turn_limit";
+        if (
+          (!offer || offer.maxTokens < estimate.output) &&
+          requests.some((r) => r.status === "pending")
+        )
+          return "wait";
+        if (!offer) return null;
+        doc.requests[id] = reservation(id, attempt, started, estimate, offer, doc);
+        return offer.maxTokens;
+      }, ctx),
+    );
+  }
+  reserve(estimate: Estimate, attempt: Attempt) {
     return Effect.gen({ self: this }, function* () {
-      this.harness = harness;
-      this.deadline = yield* durable(() =>
-        harness.commit((tx) => Effect.runPromise(this.recover(tx)), context),
-      );
-    });
-  }
-
-  private recover(tx: Tx) {
-    return Effect.map(document(tx), (doc) => {
-      doc.deadline ||= this.deadline;
-      for (const [id, reservation] of Object.entries(doc.pending)) {
-        doc.uncertain[id] = { ...reservation };
-        add(doc.spent, reservation);
-      }
-      doc.pending = {};
-      return doc.deadline;
-    });
-  }
-
-  charges() {
-    return Effect.gen({ self: this }, function* () {
-      const harness = this.harness;
-      if (!harness) return yield* budgetError("Budget is not open");
-      const doc = yield* durable(() => harness.snapshot(ledger, context));
-      return (yield* validate(Ledger, doc)).settled;
-    });
-  }
-
-  private exhausted() {
-    this.reason = "Semantic review budget exhausted";
-    return new ReviewBudgetError({ message: this.reason });
-  }
-
-  spawn(tx: Tx) {
-    return Effect.gen({ self: this }, function* () {
-      const doc = yield* document(tx);
-      if (doc.spawns >= this.limits.maxSpawns || (yield* Clock.currentTimeMillis) >= doc.deadline)
-        return yield* this.exhausted();
-      if (doc.active >= this.limits.maxConcurrency) return false;
-      doc.spawns++;
-      doc.active++;
-      return true;
-    });
-  }
-
-  releaseChild(tx: Tx) {
-    return Effect.gen(function* () {
-      const doc = yield* document(tx);
-      if (!doc.active) return yield* budgetError("No active review");
-      doc.active--;
-    });
-  }
-
-  private admit(tx: Tx, estimate: Estimate, key: string, bucket: string) {
-    return Effect.gen({ self: this }, function* () {
-      const doc = yield* document(tx);
-      if ((yield* Clock.currentTimeMillis) >= doc.deadline) return yield* this.exhausted();
-      const pending = Object.values(doc.pending);
-      if (pending.length >= this.limits.maxConcurrency) return null;
-      const total = { ...doc.spent };
-      for (const charge of pending) add(total, charge);
-      const offer = allowance(
-        estimate,
-        this.limits.maxTokens - total.tokens,
-        this.limits.maxUsd - total.usd,
-      );
-      if (!offer && !pending.length) return yield* this.exhausted();
-      if (!offer) return null;
-      doc.pending[key] = { ...offer.charge, bucket };
-      return offer.maxTokens;
-    });
-  }
-
-  reserve(estimate: Estimate, bucket = "tools/classify") {
-    return Effect.gen({ self: this }, function* () {
-      const harness = this.harness;
-      if (!harness) return yield* budgetError("Budget is not open");
-      if (Object.values(this.limits).includes(0)) return yield* this.exhausted();
-      yield* validate(Estimate, estimate);
-      const key = crypto.randomUUID();
+      const id = crypto.randomUUID();
+      if (attempt.role === "coordinator") this.root = estimate;
       for (;;) {
         const changed = this.changed;
-        const maxTokens = yield* durable(() =>
-          harness.commit((tx) => Effect.runPromise(this.admit(tx, estimate, key, bucket)), context),
-        );
-        if (maxTokens !== null)
-          return {
-            id: key,
-            maxTokens,
-            settle: (usage?: Usage, source = bucket) => this.settle(harness, key, source, usage),
-          };
-        yield* Effect.interruptible(Deferred.await(changed));
+        const maxTokens = yield* this.admit(id, estimate, attempt);
+        if (maxTokens === "wait") {
+          const remaining = Math.max(0, this.deadline - Date.now());
+          yield* Deferred.await(changed).pipe(
+            Effect.timeoutOption(remaining),
+            Effect.interruptible,
+          );
+          continue;
+        }
+        if (maxTokens === "turn_limit") {
+          this.failure = problem("Coordinator turn limit reached", "turn_limit");
+          return yield* this.failure;
+        }
+        if (maxTokens === null) {
+          const reason =
+            this.failure ??
+            (Date.now() >= this.deadline
+              ? problem("Review deadline reached", "deadline")
+              : problem("Review budget exhausted", "budget"));
+          if (attempt.role === "coordinator" || attempt.role === "ask") this.failure = reason;
+          return yield* reason;
+        }
+        return {
+          id,
+          maxTokens,
+          settle: (usage?: Usage, output?: Digest, turn = false) =>
+            this.settle(id, usage, output, turn),
+        };
       }
-    }).pipe(Effect.mapError(budgetError));
-  }
-
-  private settle(harness: Harness, key: string, bucket: string, usage?: Usage) {
-    const update = Effect.fnUntraced(function* (tx: Tx) {
-      const doc = yield* document(tx);
-      const reserved = doc.pending[key];
-      if (!reserved) return yield* budgetError("Unknown reservation");
-      if (usage) {
-        const valid = yield* validate(MeterUsage, usage);
-        const charge = { tokens: valid.totalTokens, usd: valid.cost.total, bucket };
-        doc.settled[key] = charge;
-        add(doc.spent, charge);
-      } else {
-        doc.uncertain[key] = { ...reserved };
-        add(doc.spent, reserved);
-      }
-      delete doc.pending[key];
     });
-    return durable(() => harness.commit((tx) => Effect.runPromise(update(tx)), context)).pipe(
-      Effect.catch((cause) =>
+  }
+  private wake() {
+    return Effect.suspend(() => {
+      const changed = this.changed;
+      this.changed = Deferred.makeUnsafe<void>();
+      return Deferred.succeed(changed, undefined);
+    });
+  }
+  private settle(id: string, usage?: Usage, output?: Digest, turn = false) {
+    return durable(() =>
+      this.h.commit(async (tx) => {
+        const book = await tx.doc(ledger);
+        const ticket = book.requests[id];
+        if (!ticket || ticket.status !== "pending") return;
+        ticket.ended = Date.now();
+        ticket.response = output ?? null;
+        ticket.turn = turn;
+        ticket.status = usage ? "settled" : "uncertain";
+        if (usage) {
+          const { input, output, cacheRead, cacheWrite, totalTokens, cost } = usage;
+          ticket.actual = { input, output, cacheRead, cacheWrite, totalTokens, usd: cost.total };
+        }
+        if (this.job) {
+          const command = host(this.job.lease.run, { kind: "meter", spend: charges(book) }, [
+            "ticket",
+            id,
+          ]);
+          await apply(tx, this.job, command);
+        }
+      }, ctx),
+    ).pipe(
+      Effect.catch((e) =>
         Effect.sync(() => {
-          this.failure = budgetError(cause);
+          this.failure = e;
         }),
       ),
-      Effect.ensuring(
-        Effect.suspend(() => {
-          const changed = this.changed;
-          this.changed = Deferred.makeUnsafe<void>();
-          return Deferred.succeed(changed, undefined);
-        }),
-      ),
+      Effect.ensuring(this.wake()),
+    );
+  }
+  reconcile() {
+    return Effect.gen({ self: this }, function* () {
+      const { refs, compactions } = committed(yield* entries(this.h));
+      return yield* durable(() =>
+        this.h.commit(async (tx) => {
+          const book = await tx.doc(ledger);
+          book.compactions = compactions;
+          let cacheReadTokens = 0,
+            cacheWriteTokens = 0;
+          for (const ticket of Object.values(book.requests)) {
+            const ref = refs.get(ticket.id);
+            if (ref) ticket.entry = ref;
+            cacheReadTokens += ticket.actual?.cacheRead ?? 0;
+            cacheWriteTokens += ticket.actual?.cacheWrite ?? 0;
+          }
+          return { cacheReadTokens, cacheWriteTokens, compactions };
+        }, ctx),
+      );
+    });
+  }
+  spend(usage?: UsageState) {
+    return durable(() => this.h.snapshot(ledger, ctx)).pipe(
+      Effect.map((book) => (book ? charges(book, usage) : emptySpend)),
     );
   }
 }

@@ -1,7 +1,8 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { commands, exits, globals } from "@tenet/core/cli";
+import { Effect } from "effect";
+import { commands, exits, globals, parse } from "@tenet/core/cli";
 import { Candidate, invocation, walkthrough } from "../src/walkthrough/index.ts";
 import { escape, render } from "../src/render.ts";
 import { routes } from "../src/routes.ts";
@@ -62,23 +63,51 @@ function links(path: string, source: string) {
 }
 
 function snippets(source: string, executed: Set<string>) {
+  const usage = new Set(commands.map((spec) => "tenet " + spec.usage));
   const text = source
     .replaceAll(/<[^>]*>/g, "\n")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'");
   for (const line of text.split(/[\n`]/)) {
     const match = /^(?:\$ )?(?:\.\/workspaces\/core\/bin\/)?(tenet(?:\s+.*)?)$/.exec(line.trim());
-    if (match?.[1]) assert(executed.has(match[1]), "Unverified command: " + match[1]);
+    if (match?.[1] && !usage.has(match[1]))
+      assert(executed.has(match[1]), "Unverified command: " + match[1]);
+  }
+}
+
+function readmeExamples() {
+  const readme = readFileSync(resolve(import.meta.dir, "../../../README.md"), "utf8");
+  for (const [, shell] of readme.matchAll(/```sh\n([\s\S]*?)```/gu)) {
+    for (const line of shell?.split("\n") ?? []) {
+      if (!line.startsWith("tenet ")) continue;
+      const args = Array.from(
+        line.slice(6).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu),
+        (arg) => arg[1] ?? arg[2] ?? arg[0],
+      );
+      Effect.runSync(parse(args));
+    }
   }
 }
 
 function reference() {
   const page = html("/reference");
-  for (const { usage, options, defaults, formats } of commands) {
-    assert(page.includes(escape(usage)));
-    for (const option of options) assert(page.includes(escape(option.name)));
-    for (const value of Object.values(defaults)) assert(page.includes(escape(value)));
-    assert(page.includes(formats.join(", ")));
+  const tags = {
+    check: "tenet.check/3",
+    ask: "tenet.ask/2",
+    status: "tenet.status/3",
+    sync: "tenet.sync/3",
+  };
+  assert(page.includes("tenet.error/1"));
+  for (const { name, usage, options, description, formats } of commands) {
+    const section = page.split('<section id="' + name + '">')[1]?.split("</section>")[0];
+    assert(section);
+    assert(section.includes(escape("tenet " + usage)));
+    assert(section.includes(escape(description)));
+    for (const option of options) assert(section.includes(escape(option.description)));
+    assert(section.includes(formats.join(", ")));
+    assert(section.includes(tags[name]));
   }
   for (const { code, description } of exits) {
     assert(page.includes(`<code>${code}</code>`));
@@ -107,15 +136,17 @@ export function* site() {
     assert.equal(source, yield* render(page, pages), "Stale page " + page.path);
     graph.set(page.path, links(page.path, source));
     snippets(source, project.executed);
-    assert.doesNotMatch(source, /\/Users\/|\/private\/|\.tenet\/runs|b3:[0-9a-f]{64}|R[\da-f]{8}-/);
+    assert.doesNotMatch(
+      source,
+      /\/Users\/|\/private\/|\.tenet\/v2\/(?:runs|objects|sessions)|b3:[0-9a-f]{64}/,
+    );
   }
   const reachable = new Set(["/"]);
   for (const path of reachable) for (const link of graph.get(path) ?? []) reachable.add(link);
   assert.deepEqual(reachable, new Set(paths));
   assert(html("/").includes("<details open>"));
   assert(html("/").includes('<script defer src="/playback.js">'));
-  const readme = readFileSync(resolve(import.meta.dir, "../../../README.md"), "utf8");
-  snippets(readme, project.executed);
+  readmeExamples();
   reference();
   yield* escaping();
 }

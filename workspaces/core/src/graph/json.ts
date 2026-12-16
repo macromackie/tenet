@@ -1,18 +1,12 @@
 import { Effect, Schema } from "effect";
-import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
-import type { ImportEdge } from "./index.ts";
+import type { ImportEdge } from "./model.ts";
 import { contents } from "./inputs.ts";
 
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
 
-const data = Effect.fnUntraced(function* (
-  view: Snapshot,
-  read: Reader,
-  path: string,
-  gaps: string[],
-) {
-  const text = yield* contents(view, read, path, gaps);
+const data = Effect.fnUntraced(function* (view: Snapshot, path: string, gaps: string[]) {
+  const text = yield* contents(view, path, gaps);
   if (text === null) return;
   return yield* decode(text).pipe(
     Effect.catch(() => {
@@ -24,7 +18,6 @@ const data = Effect.fnUntraced(function* (
 
 export const validateImport = Effect.fnUntraced(function* (
   view: Snapshot,
-  read: Reader,
   edge: ImportEdge,
   gaps: string[],
 ) {
@@ -38,7 +31,7 @@ export const validateImport = Effect.fnUntraced(function* (
     gaps.push(edge.path + ":" + edge.line + " non-static JSON import " + specifier);
     return;
   }
-  yield* data(view, read, to, gaps);
+  yield* data(view, to, gaps);
 });
 
 const arrayMethods = new Set([
@@ -58,7 +51,6 @@ const sharedMethods = new Set(["slice", "includes", "indexOf", "lastIndexOf"]);
 // Only a method on a proven data receiver can be invoked without a code origin.
 export const dataMethod = Effect.fnUntraced(function* (
   view: Snapshot,
-  read: Reader,
   path: string,
   symbol: string,
 ) {
@@ -66,7 +58,7 @@ export const dataMethod = Effect.fnUntraced(function* (
   if (parts[0] === "default") parts.shift();
   const method = parts.pop();
   if (!method) return false;
-  let value: Schema.Json | undefined = yield* data(view, read, path, []);
+  let value: Schema.Json | undefined = yield* data(view, path, []);
   for (const key of parts) {
     if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) return false;
     value = Object.entries<Schema.Json>(value).find(([name]) => name === key)?.[1];

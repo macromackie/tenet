@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import {
   Visitor,
   type Program,
@@ -10,9 +9,8 @@ import {
   type ArrowFunctionExpression,
 } from "oxc-parser";
 import type { FunctionComplexity as Score } from "./decode.ts";
-import { GraphParseError } from "./errors.ts";
-import { Source } from "./source.ts";
-import { typescript, unwrap } from "./typescript.ts";
+import type { Source } from "./source.ts";
+import { unwrap } from "./typescript.ts";
 import { propertyName } from "./references.ts";
 
 export type FunctionComplexity = typeof Score.Type;
@@ -226,14 +224,3 @@ export function measure(source: Source, program: Program) {
   }).visit(program);
   return results;
 }
-
-export const analyzeComplexity = Effect.fn("tenet.graph.analyzeComplexity")(function* (
-  path: string,
-  source: string,
-) {
-  const file = new Source(path, source);
-  const { program, errors } = yield* typescript(file);
-  if (errors.length)
-    return yield* new GraphParseError({ message: errors.map((e) => e.message).join(", ") });
-  return measure(file, program);
-});

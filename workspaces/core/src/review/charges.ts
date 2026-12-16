@@ -1,0 +1,98 @@
+import type { UsageState } from "@earendil-works/pi-durable";
+import { emptySpend, type Spend } from "../check/index.ts";
+import { tokens, type Ledger } from "./ledger.ts";
+import type { ReviewOptions } from "./provider.ts";
+import { framing, type Estimate } from "./estimate.ts";
+
+export function charges(book: Ledger, usage?: UsageState): Spend {
+  const total = { ...emptySpend };
+  total.compactions = book.compactions;
+  const buckets = new Map<string, { usd: number; tokens: number }>();
+  for (const record of Object.values(book.requests)) {
+    total.requests++;
+    if (record.retryOf) total.retries++;
+    if (!record.actual) {
+      total.uncertainTokens += record.reservation.input + record.reservation.output;
+      total.uncertainUsd += record.reservation.usd;
+    } else {
+      const b = buckets.getOrInsertComputed(record.bucket, () => ({ usd: 0, tokens: 0 }));
+      b.tokens += tokens(record.actual);
+      b.usd += record.actual.usd;
+    }
+  }
+  if (usage)
+    for (const kind of ["models", "tools"] as const) {
+      for (const [key, value] of Object.entries(usage[kind])) {
+        const b = buckets.getOrInsertComputed(kind + "/" + key, () => ({ tokens: 0, usd: 0 }));
+        b.tokens = Math.max(b.tokens, tokens(value));
+        b.usd = Math.max(b.usd, value.cost.total);
+      }
+    }
+  for (const b of buckets.values()) {
+    total.tokens += b.tokens;
+    total.usd += b.usd;
+  }
+  total.tokens += total.uncertainTokens;
+  total.usd = Number((total.usd + total.uncertainUsd).toPrecision(15));
+  return total;
+}
+function price(e: Estimate, input: number) {
+  return (input * e.inputRate + e.output * e.outputRate) / 1e6;
+}
+export function headroom(role: string, root: Estimate, challenge: Estimate) {
+  if (role !== "reviewer" && role !== "challenger") return { calls: 0, tokens: 0, usd: 0 };
+  // Allow for the coordinator's existing transcript plus a round of child summaries.
+  const finalInput = root.input + 8192;
+  const reserve = { calls: 1, tokens: finalInput + root.output, usd: price(root, finalInput) };
+  if (role === "reviewer") {
+    reserve.calls += 3;
+    reserve.tokens += 12_288 + challenge.output;
+    reserve.usd += price(challenge, 12_288);
+  }
+  return reserve;
+}
+export function allowance(
+  limits: ReviewOptions["limits"],
+  total: Spend,
+  estimate: Estimate,
+  reserve: ReturnType<typeof headroom>,
+) {
+  if (total.requests + reserve.calls >= limits.maxCalls || limits.maxUsd <= total.usd) return null;
+  const { output, inputRate, outputRate } = estimate;
+  const room = limits.maxTokens - total.tokens - reserve.tokens;
+  const dollars = (limits.maxUsd - total.usd - reserve.usd) * 1e6;
+  const near =
+    room < estimate.conservative + output ||
+    dollars < estimate.conservative * inputRate + output * outputRate;
+  const input = near ? Math.max(estimate.input, estimate.conservative) : estimate.input;
+  const remaining = dollars - input * inputRate;
+  const cap = room - input;
+  const maxTokens = Math.floor(Math.min(output, cap, outputRate ? remaining / outputRate : output));
+  if (maxTokens < 1 || remaining < 0 || !Number.isFinite(maxTokens)) return null;
+  return {
+    maxTokens,
+    input,
+    usd: (input * inputRate + maxTokens * outputRate) / 1e6,
+  };
+}
+
+export function adjust(book: Ledger, bucket: string, estimate: Estimate) {
+  let factor = 1.15;
+  for (const r of Object.values(book.requests)) {
+    if (!r.actual || r.bucket !== bucket) continue;
+    const { measured, trailing, input } = r.reservation;
+    const actual = r.actual.input + r.actual.cacheRead + r.actual.cacheWrite;
+    if (actual > input && trailing)
+      factor = Math.max(factor, ((actual - measured) / trailing) * 1.15);
+  }
+  return {
+    ...estimate,
+    input: Math.max(
+      estimate.input,
+      Math.min(
+        estimate.conservative,
+        estimate.measured + Math.ceil(estimate.trailing * factor) + framing,
+      ),
+    ),
+  };
+}

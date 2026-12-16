@@ -1,6 +1,6 @@
 import { dirname, posix } from "node:path";
 import { Effect, Schema } from "effect";
-import type { Snapshot } from "../snapshot/index.ts";
+import { FilePath, Directory, type Snapshot } from "../snapshot/index.ts";
 import { singleFlight } from "./cache.ts";
 import { invalid } from "./errors.ts";
 import { hash } from "./identity.ts";
@@ -57,16 +57,13 @@ const verify = Effect.fn("tenet.sandbox.manifest")(function* (view: Snapshot, in
   const directories = new Set<string>();
   const files = [];
   for (const item of inputs) {
-    const path = yield* view.file.input(item.path).pipe(Effect.mapError(invalid));
+    const path = yield* Schema.decodeUnknownEffect(FilePath)(item.path).pipe(
+      Effect.mapError(invalid),
+    );
     if (paths.has(path)) return yield* invalid(`Duplicate input: ${path}`);
     paths.add(path);
     parents(directories, path);
-    const entry = yield* view.file
-      .evaluate({ get: () => Effect.die("Expected a snapshot input") }, path)
-      .pipe(
-        Effect.mapError(invalid),
-        Effect.catchDefect((cause) => Effect.fail(invalid(cause))),
-      );
+    const entry = view.file(path);
     if (!entry || entry.hash !== item.entry.hash || entry.mode !== item.entry.mode) {
       return yield* invalid(`Input does not match snapshot: ${path}`);
     }
@@ -82,7 +79,7 @@ function isVerified(raw: unknown): raw is Files {
   return Array.isArray(raw) && verified.has(raw);
 }
 
-export const validateManifest = Effect.fnUntraced(function* (view: Snapshot, raw: unknown) {
+const validateManifest = Effect.fnUntraced(function* (view: Snapshot, raw: unknown) {
   if (isVerified(raw)) {
     const index = verified.get(raw);
     if (index?.view !== view) return yield* invalid("Manifest belongs to another snapshot");
@@ -102,7 +99,7 @@ const decodeCommand = Schema.decodeUnknownEffect(options, { onExcessProperty: "e
 
 export const validateScope = Effect.fnUntraced(function* (view: Snapshot, raw: Command) {
   const cmd = yield* decodeCommand(raw).pipe(Effect.mapError(invalid));
-  const cwd = yield* view.exists.input(cmd.cwd).pipe(Effect.mapError(invalid));
+  const cwd = yield* Schema.decodeUnknownEffect(Directory)(cmd.cwd).pipe(Effect.mapError(invalid));
   const files = yield* validateManifest(view, cmd.files);
   const index = yield* manifestIndex(view, files);
   for (const dir of ancestors(cwd))

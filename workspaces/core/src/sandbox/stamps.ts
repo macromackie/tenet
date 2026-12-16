@@ -65,7 +65,8 @@ export function unchanged(stamps: Stamps, members?: Stamps, destinations?: Desti
   return Effect.try({
     try: () => {
       for (const [path, value] of stamps) {
-        const modules = value === "absent" && basename(path) === "node_modules";
+        const modules =
+          (value === "absent" || value === "installed") && basename(path) === "node_modules";
         const current = modules ? installationStamp(path) : stamp(path);
         if (current !== value && !sameDirectory(path, value, current, members)) return path;
       }
@@ -78,70 +79,34 @@ export function unchanged(stamps: Stamps, members?: Stamps, destinations?: Desti
   }).pipe(Effect.flatMap((path) => (path ? Effect.fail(changed(path)) : Effect.void)));
 }
 
-const watch = Effect.fnUntraced(function* (target: string, modules: boolean) {
-  let dirty = false;
-  let available = true;
-  const disable = () => {
-    available = false;
-  };
-  yield* Effect.acquireRelease(
-    Effect.try({
-      try: () =>
-        fs
-          .watch(target, { recursive: true }, (...[, name]) => {
-            if (!name || !modules || !name.split("/").some(volatile)) dirty = true;
-          })
-          .on("error", disable)
-          .on("close", disable),
-      catch: invalid,
-    }),
-    (watcher) => Effect.sync(() => watcher.close()),
-  );
-  return () => {
-    const scan = dirty || !available;
-    dirty = false;
-    return scan;
-  };
-});
-
 export const validation = Effect.fnUntraced(function* (
   target: string,
   stamps: Stamps,
   members: Stamps,
-  scope?: Scope.Scope,
-  destinations?: Destinations,
+  scope: Scope.Scope,
+  destinations: Destinations,
 ) {
-  const full = unchanged(stamps, members, destinations);
-  if (!scope || stamps.size <= 1024) {
-    yield* full;
-    return { validate: full, rescan: full };
-  }
-  const dirty = yield* Scope.provide(watch(target, members.has(target)), scope).pipe(
-    Effect.catch(() => Effect.succeed(undefined)),
-  );
-  yield* full;
-  const critical = new Map<string, string>();
-  if (dirty) {
-    for (const [path, value] of stamps) {
-      if (path === target || path.includes("/.bin/") || path.endsWith("/package.json"))
-        critical.set(path, value);
-    }
-  }
-  const quick = unchanged(critical, members);
   let stale = false;
+  const live = Effect.suspend(() => (stale ? Effect.fail(changed(target)) : Effect.void));
+  const full = unchanged(stamps, members, destinations);
   const pending = singleFlight<void>("pending");
-  const check = (force: boolean) => {
-    const scan = Effect.suspend(() => {
-      if (stale) return Effect.fail(changed(target));
-      return force || !dirty || dirty() ? full : quick;
-    }).pipe(
+  const validate = pending(
+    "validate",
+    // Let concurrent commands join before the synchronous metadata walk.
+    Effect.andThen(Effect.yieldNow, Effect.andThen(live, full)).pipe(
       Effect.tapError(() =>
         Effect.sync(() => {
           stale = true;
         }),
       ),
-    );
-    return pending(force ? "full" : "validate", Effect.andThen(Effect.yieldNow, scan));
-  };
-  return { validate: check(false), rescan: check(true) };
+    ),
+  );
+  yield* Scope.addFinalizer(
+    scope,
+    Effect.sync(() => {
+      stale = true;
+    }),
+  );
+  yield* validate;
+  return { live, validate };
 });

@@ -2,60 +2,65 @@
 id: core.verification
 kind: boundary
 owner: core
-example: { path: src/mechanical/execute.ts, export: execute, shape: function }
+example: { path: src/graph/components.ts, export: componentsOf, shape: function }
 governs:
-  - "src/mechanical/**"
-  - "src/packs/**"
+  - "src/graph/**"
+  - "src/contracts/**"
   - "src/sandbox/**"
-  - "src/evidence/**"
+  - "src/tools/**"
+  - "src/check/**"
 ---
 
-# Mechanical verification
+# Shared read-only tools
 
-## Resolve deterministic work first. {#mechanical}
+## Start required probes alongside the coordinator. {#probe}
 
 Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
 
-Run `tenet check --all --mechanical --json` with provider configuration present. Assert zero provider calls, including classification. Discover nested contracts, execute or soundly reuse each selected check and identify excluded semantic work. In full mode, release proven diagnostics as soon as available while independent review continues.
+Build one approved target list from adopted rules, bound checks and frozen inputs. Route eager work and every reviewer’s `probe` request through the same Effect service in `tools`. Start inevitable targets immediately. Let callers inspect, join or await a handle. Commit confirmed diagnostics as they arrive without waiting for a model turn. A green probe cannot settle unrelated behavior.
 
-## Delegate native checks by target. {#native-tools}
-
-Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#validity).
-
-Group identical tool invocations by affected execution target. Delegate to oxlint, oxfmt and tsc, Ruff and ty, or Cargo, Clippy and rustfmt as applicable. Use check-only options. Bind structured diagnostics to subjects and include tool identity, inputs and configuration in reuse decisions. Test two obligations sharing one invocation.
-
-## Preserve native results across cache hits. {#native-reuse}
+## Run identical targets once. {#native-reuse}
 
 Implements [Evidence validity](../../../../.contracts/evidence/CONTRACT.md#validity).
 
-Keep generated sources available to the compiler and exclude them from oxfmt. Compare the results with a warm check. A validated native cache hit must skip staging, probing and execution.
+Key execution by adapter version, executable, runtime, launcher, frozen installation, argv, cwd, configuration, environment, isolation limits, checker provenance and exact input manifest including absence. Exclude worker and claim IDs. Register a shared `Deferred` before launch. Cancelling one waiter must leave other consumers intact. A validated receipt hit skips staging, preflight and execution.
 
-## Keep incomplete coverage visible. {#incomplete}
+Test two workers joining an eager compiler run. Require one launch, correct coverage per consumer and one diagnostic per cause. Change a dependency or compiler setting and require a new invocation.
 
-Implements [Complete accounting](../../../../.contracts/evidence/CONTRACT.md#coverage).
+## Bind native diagnostics to covered subjects. {#native-tools}
 
-A missing tool, timeout, malformed result or partial predicate leaves the unsupported portion unverified. Preserve established violations. Test a mixed run and an unexpectedly empty inventory. Neither may report success.
+Implements [Embedded standards](../../../../.contracts/distribution/CONTRACT.md#embedded-packs).
 
-## Contain checks and probes. {#isolation}
+Use project-native `tsc --noEmit`, `oxlint`, `oxfmt`, `ruff`, `ty`, Cargo, Clippy and rustfmt as applicable, with checking options only. Validate toolchains, including launcher scripts, before use. Have the host issue receipts with target, version, inputs, covered subjects, exit, parsed diagnostics and output references. Distinguish a launch failure from a diagnostic exit.
+
+## Execute only authorized check bindings. {#bindings}
+
+Implements [Policy authority](../../../../.contracts/product/CONTRACT.md#authority).
+
+Resolve the approved argv, directory, script and imported helpers from the policy side. Check the intended code side. Validate the claimed result and covered set against actual output. A script settles only its bound predicate. Reject an altered helper, forged receipt or unapproved command. A package script name grants no permission.
+
+## Contain external execution. {#isolation}
 
 Implements [Check-only execution](../../../../.contracts/product/CONTRACT.md#check-only).
 
-Run external commands in an isolated snapshot with explicit inputs, bounded resources and disposable writes. Deny execution when isolation is unavailable. Verify that attempted source writes leave the original tree intact and that timeout, failure and cancellation terminate descendants and release temporary resources.
+Run external tools and plugins in `sandbox` against read-only frozen inputs. In-process selection of frozen data grants no authority to execute external tools. Allow bounded disposable writes. Deny arbitrary shell access, network, ambient credentials and checkout writes. Require isolation and explicit resource limits. Test attempted writes, timeout, launch failure and interruption. Terminate descendants and release temporary resources on every path.
 
-## Validate the native execution environment. {#capabilities}
+## Keep incomplete coverage visible. {#incomplete}
 
-Implements [Embedded packs](../../../../.contracts/distribution/CONTRACT.md#embedded-packs).
+Implements [Row outcomes](../../../../.contracts/evidence/CONTRACT.md#outcomes).
 
-Bind the selected runtime, launcher and frozen installation to each command. Share validated inputs within a snapshot. Refuse stale inputs and distinguish launch failures from tool diagnostics. Exercise a pinned Node wrapper, a direct Rust toolchain and a changed dependency.
+Name missing tools, unavailable isolation, timeouts, malformed output and incomplete coverage. Report explicit gaps for missing or partial retrieval. Leave unsupported claims inconclusive. Preserve confirmed failures even if output later truncates or the coordinator stops. Test a diagnostic followed by a timeout.
 
-## Keep syntax evidence independent of resolution. {#measurements}
+## Measure local syntax independently of graph resolution. {#measurements}
 
-Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
+Implements [Production ceilings](../../../../.contracts/engineering/CONTRACT.md#ceilings).
 
-Measure production ceilings from local syntax independently of unresolved imports. Keep test-only imports subject to package boundaries and outside production cycles. Check structured package topology against the bound manifest. Require a nominated example before awarding example credit.
+Use Oxc for JS and TypeScript syntax, imports and the module DAG. Preserve Python and Rust analysis. Check strongly connected components of runtime edges separately from type, build and test edges. Enforce package boundaries on test imports. Check topology against its bound source. Require a valid nomination for example credit.
 
-## Check generated compiler inputs without expanding lint scope. {#compiler-inputs}
+Measure every eligible production file and function even if an import fails to resolve. Apply 300 and 50 lines respectively. With authorized debt and a stable subject, use `max(nominal, min(seed, base))`. New or ambiguous subjects get strict limits. Missing required history leaves a gap. Test a 72-line seed reduced to 60 and reject 61.
+
+## Keep generated compiler inputs out of ordinary lint scope. {#compiler-inputs}
 
 Implements [Generated sources](../../../../.contracts/product/CONTRACT.md#generated-sources).
 
-Check an ignored, explicitly declared generated source with tsc on disk. Exclude auxiliary sources from both oxfmt and oxlint. Exercise absence, presence and a content change on a warm check.
+Make explicitly captured ignored sources available to resolution and TypeScript. Keep them out of `oxfmt` and `oxlint`. Exercise absence, appearance and changed bytes on reruns. Reopen affected consumers without invalidating unrelated contracts.

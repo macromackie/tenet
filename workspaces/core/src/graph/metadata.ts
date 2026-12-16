@@ -25,7 +25,7 @@ function dependencies(data: typeof DependencyMap.Type) {
   ];
   return tables.flatMap((table) => Object.keys(table ?? {}));
 }
-export type Target = string | null | readonly Target[] | { readonly [key: string]: Target };
+type Target = string | null | readonly Target[] | { readonly [key: string]: Target };
 const Target: Schema.Codec<Target> = Schema.suspend(() =>
   Schema.Union([Text, Schema.Null, Schema.Array(Target), Schema.Record(Text, Target)]),
 );

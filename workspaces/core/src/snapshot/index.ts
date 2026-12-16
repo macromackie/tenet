@@ -1,30 +1,24 @@
 export {
-  type SnapshotError,
   SnapshotNotFoundError,
-  SnapshotGitError,
-  SnapshotIoError,
   SnapshotInvalidError,
   SnapshotMissingBlobError,
+  type SnapshotError,
 } from "./errors.ts";
 export {
   Entry,
-  GeneratedInputs,
-  SnapshotOverlay,
+  Member,
   Change,
+  Path,
   type Snapshot,
+  type SideBytes,
   type Revision,
-  SnapshotService,
 } from "./model.ts";
+export { Manifest } from "./manifest.ts";
 export { GitOid } from "./git.ts";
-export {
-  capture,
-  captureSeed,
-  inventory,
-  type WorkingInventory,
-  captureHead,
-  changedSince,
-} from "./capture.ts";
-export { overlay } from "./overlay.ts";
-export { captureGenerated } from "./generated.ts";
-export { GeneratedPath } from "./paths.ts";
-export { bind, sameView } from "./inputs.ts";
+export { capture, captureSeed, changedSince } from "./capture.ts";
+export { captureGenerated } from "./capture.ts";
+export { GeneratedPath, FilePath, Directory } from "./paths.ts";
+export { project } from "./inputs.ts";
+export { hashBytes, fingerprint, Digest, isDigest, Json } from "./digest.ts";
+export { diff, type RenameHint } from "./diff.ts";
+export { hunks, DiffPage } from "./hunks.ts";

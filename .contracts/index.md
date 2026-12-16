@@ -1,25 +1,21 @@
-# Tenet 1.3.1 contracts
+# Tenet v2 contracts
 
-Read the engineering standard, the relevant system guarantee and the local clauses for each affected workspace. These are acceptance requirements. A clause needs evidence before it can count as verified.
+Start with [Engineering](engineering/CONTRACT.md) for the nine-module DAG, public entries, Effect 4.2.1 and production limits. `workspaces/core/test/hygiene.test.ts` checks source reachability, runtime dependencies, retired modes, test isolation and embedded skill sizes.
 
-## L0 · Engineering
+## System guarantees
 
-[Engineering](engineering/CONTRACT.md) defines the module graph, ownership, typing, effects, hazards and policy integrity across workspaces.
+- [Product](product/CONTRACT.md) defines the four commands, change scope, rechecks and authority.
+- [Evidence](evidence/CONTRACT.md) defines rows, delivery proof, supported verdicts, invalidation and durable history.
+- [Distribution](distribution/CONTRACT.md) defines standalone qualification of the embedded worker and WASM, embedded standards and explicit adoption.
 
-## L1 · System intent
+## Workspace guarantees
 
-- [Product](product/CONTRACT.md) limits commands and capabilities.
-- [Evidence](evidence/CONTRACT.md) accounts for every obligation and binds conclusions to inputs.
-- [Distribution](distribution/CONTRACT.md) defines the standalone executable and repository footprint.
-
-## L2 · Workspace responsibilities
-
-| Workspace | Contract | What to check |
+| Workspace | Contract | Review question |
 | --- | --- | --- |
-| Core | [Queries](../workspaces/core/.contracts/queries/CONTRACT.md) | Dependency tracking and cold parity |
-| Core | [Verification](../workspaces/core/.contracts/verification/CONTRACT.md) | Mechanical evidence and isolation |
-| Core | [Review](../workspaces/core/.contracts/review/CONTRACT.md) | Semantic decisions and follow-up |
-| Core | [Commands](../workspaces/core/.contracts/commands/CONTRACT.md) | Startup, report formats and exit status |
-| Web | [Documentation](../workspaces/web/.contracts/documentation/CONTRACT.md) | Executable reference and verified examples |
+| Core | [Inputs and impact](../workspaces/core/.contracts/queries/CONTRACT.md) | Which changes reopen a row? |
+| Core | [Shared tools](../workspaces/core/.contracts/verification/CONTRACT.md) | What did each isolated probe establish? |
+| Core | [Review](../workspaces/core/.contracts/review/CONTRACT.md) | Who can select frozen evidence with restricted scripts, commit decisions and inspect history? |
+| Core | [Commands](../workspaces/core/.contracts/commands/CONTRACT.md) | What does a caller see and which exit wins? |
+| Web | [Documentation](../workspaces/web/.contracts/documentation/CONTRACT.md) | Do examples match the candidate binary? |
 
-The directory containing `.contracts/` is the scope root for `governs`. Resolve projection links from the contract file.
+Resolve `governs` from the directory containing `.contracts/` and each `Implements` link from its document.

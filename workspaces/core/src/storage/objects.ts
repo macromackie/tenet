@@ -1,58 +1,86 @@
-import { blockDigest } from "./blocks.ts";
-import type { Database } from "bun:sqlite";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
-import * as K from "../kernel/index.ts";
-import { decode, encode, sql } from "./errors.ts";
-import { readText, replaceFile } from "./files.ts";
-
-export const Digests = Schema.Array(Schema.Struct({ digest: K.Digest }));
-const JsonText = Schema.fromJsonString(K.Json);
-
-export const references = Effect.fnUntraced(function* (db: Database, id: string) {
-  const rows = yield* sql(() =>
-    db.query("SELECT digest FROM run_objects WHERE run = ? ORDER BY digest").all(id),
-  );
-  return yield* decode(Digests, rows);
-});
-
-export function objectPath(base: string, digest: K.Digest) {
-  return join(base, "objects", digest.slice(3));
+import { strict as assert } from "node:assert";
+import { randomUUID } from "node:crypto";
+import { linkSync, unlinkSync, readdirSync } from "node:fs";
+import { Schema } from "effect";
+import { Digest, hashBytes, isDigest } from "../snapshot/index.ts";
+import { all, atomic, fence, type Store } from "./sqlite.ts";
+import { directory, read, create, stat, sync } from "./files.ts";
+const marker = Buffer.from("TZ01");
+function encode(data: Uint8Array) {
+  if (data.length < 4096) return data;
+  const packed = Bun.zstdCompressSync(data);
+  return packed.length + marker.length < data.length ? Buffer.concat([marker, packed]) : data;
 }
 
-function matchesText(text: string, key: K.Digest) {
-  return decode(JsonText, text).pipe(
-    Effect.flatMap(blockDigest),
-    Effect.map((digest) => digest === key),
-    Effect.catchTag("StorageCorruptError", () => Effect.succeed(false)),
-  );
+export function objectPath(s: Store, id: Digest) {
+  assert(isDigest(id), "Invalid object digest");
+  return join(directory(join(s.base, "objects")), id.slice(3));
+}
+export function get(s: Store, id: Digest) {
+  const raw = read(objectPath(s, id));
+  if (!raw.subarray(0, 4).equals(marker) || hashBytes(raw) === id) {
+    assert.equal(hashBytes(raw), id, "Corrupted record");
+    return raw;
+  }
+  const data = Bun.zstdDecompressSync(raw.subarray(4));
+  assert.equal(hashBytes(data), id, "Corrupted record");
+  return data;
+}
+export function references(s: Store, run: string) {
+  return all(
+    s,
+    Schema.Struct({ digest: Digest }),
+    "SELECT digest FROM run_objects WHERE run=? ORDER BY digest",
+    run,
+  ).map((x) => x.digest);
+}
+export function pin(s: Store, run: string, digest: Digest) {
+  s.db.query("INSERT OR IGNORE INTO run_objects VALUES(?,?)").run(run, digest);
+}
+export function put(s: Store, data: Uint8Array) {
+  return atomic(s, () => {
+    const run = fence(s);
+    const digest = hashBytes(data),
+      path = objectPath(s, digest);
+    let size = stat(path)?.size;
+    if (size !== undefined) {
+      recoverLink(s, path);
+      get(s, digest);
+    } else {
+      const temp = path + "." + randomUUID();
+      const raw = encode(data);
+      size = raw.length;
+      create(temp, raw);
+      linkSync(temp, path);
+      unlinkSync(temp);
+      sync(join(s.base, "objects"));
+    }
+    s.db.query("INSERT OR IGNORE INTO objects VALUES(?,?,'blob')").run(digest, size);
+    pin(s, run, digest);
+    return digest;
+  });
 }
 
-export const matchesObject = Effect.fnUntraced(function* (base: string, key: K.Digest) {
-  return yield* readText(objectPath(base, key)).pipe(
-    Effect.flatMap((text) => matchesText(text, key)),
-    Effect.catchTag("StorageCorruptError", () => Effect.succeed(false)),
-  );
-});
-
-export function objectFile(text: string) {
-  return { text, hash: Bun.SHA256.hash(text, "hex") };
+function recoverLink(s: Store, path: string) {
+  const existing = stat(path);
+  if (!existing?.isFile() || existing.nlink !== 2) return;
+  const base = directory(join(s.base, "objects"));
+  for (const name of readdirSync(base)) {
+    const candidate = join(base, name);
+    if (!temporary(path, candidate)) continue;
+    const temp = stat(candidate);
+    if (temp?.isFile() && temp.ino === existing.ino && temp.dev === existing.dev) {
+      unlinkSync(candidate);
+      sync(base);
+      return;
+    }
+  }
 }
 
-export type ObjectFiles = Map<K.Digest, ReturnType<typeof objectFile>>;
-
-export const writeObject = Effect.fnUntraced(function* (
-  base: string,
-  key: K.Digest,
-  value: K.Json,
-) {
-  const text = yield* encode(JsonText, value);
-  const path = objectPath(base, key);
-  const current = yield* readText(path).pipe(
-    Effect.catchTag("StorageCorruptError", () => Effect.succeed(null)),
+function temporary(path: string, candidate: string) {
+  return (
+    candidate.startsWith(path + ".") &&
+    Schema.is(Schema.String.check(Schema.isUUID()))(candidate.slice(path.length + 1))
   );
-  if (current === text) return objectFile(text);
-  if (current !== null && (yield* matchesText(current, key))) return objectFile(current);
-  yield* replaceFile(path, text);
-  return objectFile(text);
-});
+}

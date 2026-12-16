@@ -1,8 +1,9 @@
+import { hashBytes } from "../snapshot/index.ts";
 import { posix } from "node:path";
 import { Effect, Schema } from "effect";
 import { frontmatter } from "./frontmatter.ts";
-import { ContractParseError, type ContractValidationError, invalid } from "./errors.ts";
-import { type Clause, Contract, ContractPath } from "./policy.ts";
+import { ContractParseError, invalid } from "./errors.ts";
+import { type Range, type Section, type Clause, Contract, ContractPath } from "./policy.ts";
 import { decode, Relative, unique } from "./validate.ts";
 
 const reference = Effect.fnUntraced(function* (path: string, target: string) {
@@ -15,7 +16,7 @@ const reference = Effect.fnUntraced(function* (path: string, target: string) {
 
 const links = Effect.fnUntraced(function* (path: string, line: string) {
   const parents: string[] = [];
-  const prose = line.replace(/`[^`]*`/gu, "");
+  const prose = line.replace(/(?<!\x60)(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)/gu, "");
   const link = /\[[^\]]+\]\(([^)]+)\)/uy;
   const separator = /\s*[,;]?\s*(?:and\s+)?(?=\[)/uy;
   for (const start of prose.matchAll(/\bImplements\s+(?=\[)/gu)) {
@@ -32,8 +33,6 @@ const links = Effect.fnUntraced(function* (path: string, line: string) {
   return parents;
 });
 
-type Section = { anchor: string; lines: string[]; parents: string[] };
-
 export function* markdown(body: string) {
   let fence = "";
   for (const line of body.split("\n")) {
@@ -45,41 +44,15 @@ export function* markdown(body: string) {
   }
 }
 
-const heading = Effect.fnUntraced(function* (
-  line: string,
-): Effect.fn.Return<Section, ContractValidationError> {
-  const match = /^ {0,3}##\s+(.+?)\s+\{#([a-z0-9][a-z0-9-]*)\}\s*$/u.exec(line);
-  if (!match?.[1]?.trim() || !match[2])
-    return yield* invalid(`Expected a stable clause anchor in ${line}`);
-  return { anchor: match[2], lines: [match[1]], parents: [] };
-});
-
-const sections = Effect.fnUntraced(function* (path: string, body: string) {
-  const result: Section[] = [];
-  const seen = new Set<string>();
-  for (const { line, code } of markdown(body)) {
-    if (!code && /^ {0,3}##(?:\s|$)/u.test(line)) {
-      const section = yield* heading(line);
-      yield* unique(seen, section.anchor, "clause anchor");
-      result.push(section);
-    } else {
-      const section = result.at(-1);
-      section?.lines.push(line);
-      if (!code && section && line.includes("Implements"))
-        section.parents.push(...(yield* links(path, line)));
-    }
-  }
-  if (!result.length) return yield* invalid("Expected at least one anchored clause");
-  return result;
-});
-
 export function scopeRoot(file: string) {
   const parts = file.split("/");
   return parts.slice(0, parts.lastIndexOf(".contracts")).join("/");
 }
 
 export const document = Effect.fnUntraced(function* (source: string) {
-  const normalized = (yield* decode(Schema.String, source)).replaceAll("\r\n", "\n");
+  const normalized = (yield* decode(Schema.String, source))
+    .replace(/^\uFEFF/u, "")
+    .replaceAll(/\r\n?/gu, "\n");
   const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/u.exec(normalized);
   if (!match?.[1]) return yield* invalid("Missing YAML frontmatter");
   return { header: match[1], body: normalized.slice(match[0].length) };
@@ -88,14 +61,17 @@ export const document = Effect.fnUntraced(function* (source: string) {
 const parse = Effect.fnUntraced(function* (path: string, source: string) {
   const file = yield* decode(ContractPath, path);
   const root = scopeRoot(file);
+  const sourceHash = hashBytes(new TextEncoder().encode(source));
   const { header, body } = yield* document(source);
   const { checks, replaces, ...metadata } = yield* frontmatter(header);
   const clauses: Clause[] = [];
-  for (const { anchor, lines, parents } of yield* sections(file, body)) {
+  const { anchors, shared, sections, inherited } = yield* scan(file, source, header, body);
+  for (const { anchor, lines, parents, range } of anchors) {
     clauses.push({
       id: metadata.id + "#" + anchor,
       text: lines.join("\n").trim(),
-      parents,
+      parents: [...new Set([...inherited, ...parents])].sort(),
+      range,
       replaces: [...(replaces.get(anchor) ?? [])].sort(),
       command: checks.get(anchor) ?? null,
     });
@@ -104,7 +80,16 @@ const parse = Effect.fnUntraced(function* (path: string, source: string) {
   }
   yield* requireBound(checks, "checks");
   yield* requireBound(replaces, "replaces");
-  return yield* decode(Contract, { ...metadata, path: file, root, clauses });
+  return yield* decode(Contract, {
+    ...metadata,
+    path: file,
+    root,
+    clauses,
+    sourceHash,
+    source,
+    shared,
+    sections,
+  });
 });
 
 export const parseContract = Effect.fn("tenet.contracts.parseContract")(function* (
@@ -126,4 +111,113 @@ export const parseContract = Effect.fn("tenet.contracts.parseContract")(function
 function requireBound(unbound: ReadonlyMap<string, unknown>, field: string) {
   if (!unbound.size) return Effect.void;
   return invalid("Unknown " + field + " anchor " + [...unbound.keys()].join(", "));
+}
+
+type Anchor = { anchor: string; lines: string[]; parents: string[]; range: Range };
+function offsets(source: string) {
+  const bytes = [0];
+  const encoder = new TextEncoder();
+  for (const raw of source.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/gu) ?? []) {
+    bytes.push((bytes.at(-1) ?? 0) + encoder.encode(raw).length);
+  }
+  return (start: number, end: number): Range => ({
+    startByte: bytes[start] ?? 0,
+    endByte: bytes[end] ?? 0,
+    startLine: start + 1,
+    endLine: end,
+  });
+}
+
+function outline(source: string, header: string, body: string) {
+  const range = offsets(source);
+  const start = header.split("\n").length + 2;
+  const lines = [...markdown(body)];
+  if (body.endsWith("\n")) lines.pop();
+  const sections: Section[] = [],
+    shared: Range[] = [];
+  const headings = lines.flatMap(({ code, line }, i) =>
+    !code && /^ {0,3}#{1,6}(?:\s|$)/u.test(line) ? [i] : [],
+  );
+  for (const [k, i] of headings.entries()) {
+    const title = /^ {0,3}#\s/u.test(lines[i]?.line ?? "");
+    sections.push({
+      kind: title ? "title" : "section",
+      range: range(start + i, start + (title ? i + 1 : (headings[k + 1] ?? lines.length))),
+    });
+  }
+  return {
+    lines,
+    sections,
+    shared,
+    span: (i: number, end: number) => range(start + i, start + end),
+  };
+}
+
+const heading = Effect.fnUntraced(function* (line: string, required: boolean) {
+  const match = /^ {0,3}##\s+(.+?)\s+\{#([a-z0-9][a-z0-9-]*)\}\s*$/u.exec(line);
+  if (match?.[1]?.trim() && match[2] && !match[1].includes("{#"))
+    return { title: match[1], anchor: match[2] };
+  if (required || /\{\s*#|#[\w-]+\}/u.test(line))
+    return yield* invalid("Expected a stable clause anchor in " + line);
+  return null;
+});
+
+const scan = Effect.fnUntraced(function* (
+  file: string,
+  source: string,
+  header: string,
+  body: string,
+) {
+  const { lines, span, sections, shared } = outline(source, header, body);
+  const anchors: Anchor[] = [],
+    inherited: string[] = [];
+  const seen = new Set<string>();
+  let start = 0;
+  for (const [i, { line, code }] of lines.entries()) {
+    const last = anchors.at(-1);
+    const h2 = !code && /^ {0,3}##(?:\s|$)/u.test(line);
+    const h = h2 ? yield* heading(line, !!last) : null;
+    if (h) {
+      yield* unique(seen, h.anchor, "clause anchor");
+      if (last) last.range = span(start, i);
+      anchors.push({
+        anchor: h.anchor,
+        lines: [h.title],
+        parents: [],
+        range: span(i, lines.length),
+      });
+      start = i;
+    } else if (last) last.lines.push(line);
+    else preserve(shared, span(i, i + 1), line, code, h2);
+    if (!code)
+      yield* references(file, line, span(i, i + 1), sections, parentList(anchors, inherited));
+  }
+  if (!anchors.length) return yield* invalid("Expected at least one anchored clause");
+  sections.sort((a, b) => a.range.startByte - b.range.startByte);
+  return { anchors, sections, shared, inherited };
+});
+
+function preserve(shared: Range[], next: Range, line: string, code: boolean, h2: boolean) {
+  if (!line.trim() || (!code && /^ {0,3}#\s/u.test(line))) return;
+  const prior = shared.at(-1);
+  if (!h2 && prior && prior.endLine + 1 === next.startLine)
+    shared[shared.length - 1] = { ...prior, endByte: next.endByte, endLine: next.endLine };
+  else shared.push(next);
+}
+
+const references = Effect.fnUntraced(function* (
+  file: string,
+  line: string,
+  range: Range,
+  sections: Section[],
+  inherited: string[],
+) {
+  const parents = yield* links(file, line);
+  if (parents.length || /\b(?:Enforcement|Enforced by|Checked by)\b/iu.test(line))
+    sections.push({ kind: "reference", range });
+  inherited.push(...parents);
+});
+
+function parentList(anchors: Anchor[], inherited: string[]) {
+  return anchors.at(-1)?.parents ?? inherited;
 }

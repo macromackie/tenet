@@ -1,3 +1,4 @@
+import type { Capture } from "./model.ts";
 import { Data, Effect } from "effect";
 
 type Failure = { readonly message: string; readonly cause?: unknown };
@@ -7,8 +8,15 @@ export class SandboxUnavailableError extends Data.TaggedError("SandboxUnavailabl
 > {}
 export class SandboxMaterializeError extends Data.TaggedError("SandboxMaterializeError")<Failure> {}
 export class SandboxExecError extends Data.TaggedError("SandboxExecError")<Failure> {}
+export class SandboxDeadlineError extends Data.TaggedError("SandboxDeadlineError")<{
+  readonly output?: { stdout: Capture; stderr: Capture };
+}> {
+  override get message() {
+    return "Probe deadline expired";
+  }
+}
 export class SandboxTimeoutError extends Data.TaggedError("SandboxTimeoutError")<
-  Failure & { readonly stdout: string; readonly stderr: string; readonly truncated: boolean }
+  Failure & { readonly stdout: Capture; readonly stderr: Capture }
 > {}
 export class SandboxInvalidError extends Data.TaggedError("SandboxInvalidError")<Failure> {}
 
@@ -21,6 +29,7 @@ export type SandboxError =
   | SandboxUnavailableError
   | SandboxMaterializeError
   | SandboxExecError
+  | SandboxDeadlineError
   | SandboxTimeoutError
   | SandboxInvalidError;
 
@@ -47,7 +56,9 @@ export function io<A>(operation: () => Promise<A>) {
 export class MissingToolError extends Data.TaggedError("MissingToolError")<Failure> {}
 export class MissingRuntimeError extends Data.TaggedError("MissingRuntimeError")<Failure> {}
 export class AmbiguousToolError extends Data.TaggedError("AmbiguousToolError")<Failure> {}
-export class ChangedIdentityError extends Data.TaggedError("ChangedIdentityError")<Failure> {}
+export class ChangedIdentityError extends Data.TaggedError("ChangedIdentityError")<
+  Failure & { readonly path: string }
+> {}
 export class LaunchFailedError extends Data.TaggedError("LaunchFailedError")<
   Failure & { readonly code: number | null; readonly stderr: string }
 > {}
@@ -57,5 +68,5 @@ export function missing(name: string) {
 }
 
 export function changed(path: string) {
-  return new ChangedIdentityError({ message: "Prepared input changed: " + path });
+  return new ChangedIdentityError({ path, message: "Prepared input changed: " + path });
 }

@@ -1,7 +1,6 @@
 import { posix } from "node:path";
 import { Effect, Schema } from "effect";
 import type { Graph, PackageNode } from "../graph/index.ts";
-import type { Reader } from "../kernel/index.ts";
 import { type Contract, Topology, type TopologyNode } from "./policy.ts";
 import { projectionError } from "./projection.ts";
 import { decode, Text } from "./validate.ts";
@@ -21,8 +20,8 @@ const PackageLayers = Schema.Record(Text, Layer);
 type Layers = typeof PackageLayers.Type;
 type Document = Pick<Contract, "root" | "topology">;
 
-const readLayers = Effect.fnUntraced(function* (read: Reader, graph: Graph, path: string) {
-  const result = yield* read.get(graph.source, path);
+const readLayers = Effect.fnUntraced(function* (graph: Graph, path: string) {
+  const result = yield* graph.source(path);
   if (result.value === null) return yield* projectionError(result.gaps.join(", "), path);
   const layers = yield* decode(Schema.fromJsonString(PackageLayers), result.value).pipe(
     Effect.mapError((error) =>
@@ -73,7 +72,6 @@ function confinesInternal(rule: typeof Layer.Type, layers: Layers) {
 
 export const structured = Effect.fn("tenet.contracts.structuredTopology")(function* (
   documents: readonly Document[],
-  read: Reader,
   graph: Graph,
   packages: readonly PackageNode[],
 ) {
@@ -89,7 +87,7 @@ export const structured = Effect.fn("tenet.contracts.structuredTopology")(functi
     roots.add(directory);
     // Migration can bind the source before a workspace exists. No package claim is possible yet.
     if (!packages.some((pkg) => within(root, pkg))) continue;
-    const layers = yield* readLayers(read, graph, path);
+    const layers = yield* readLayers(graph, path);
     for (const [name, rule] of Object.entries(layers)) {
       if (edges.has(name)) return yield* projectionError("Duplicate topology node " + name, path);
       const matches = packages.filter((pkg) => within(root, pkg) && pkg.id === name);

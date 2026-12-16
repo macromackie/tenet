@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Digest } from "../kernel/index.ts";
+import { Digest } from "../snapshot/index.ts";
 import { Config, PackId } from "./config.ts";
 import { CeilingRatchet, Decision, DecisionRecord } from "./decisions.ts";
 import { ExampleSpec, Kind } from "./frontmatter.ts";
@@ -41,7 +41,21 @@ export const Standard = Schema.Struct({
 export type Standard = typeof Standard.Type;
 export const Standards = Schema.Array(Standard).check(Schema.makeFilter(distinctIds));
 
+export const Range = Schema.Struct({
+  startByte: Schema.Natural,
+  endByte: Schema.Natural,
+  startLine: Schema.Int.check(Schema.isGreaterThan(0)),
+  endLine: Schema.Int.check(Schema.isGreaterThan(0)),
+}).check(Schema.makeFilter((r) => r.endByte >= r.startByte && r.endLine >= r.startLine));
+export type Range = typeof Range.Type;
+export const Section = Schema.Struct({
+  kind: Schema.Literals(["title", "section", "reference"]),
+  range: Range,
+});
+export type Section = typeof Section.Type;
+
 export const Clause = Schema.Struct({
+  range: Range,
   id: ClauseId,
   text: Text,
   parents: Schema.Array(ClauseId),
@@ -57,6 +71,10 @@ export const ContractPath = Relative.check(
 export const Contract = Schema.Struct({
   id: ContractId,
   path: ContractPath,
+  source: Schema.String,
+  sourceHash: Digest,
+  shared: Schema.Array(Range),
+  sections: Schema.Array(Section),
   root: Root,
   owner: Text,
   kind: Kind,

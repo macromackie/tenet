@@ -41,7 +41,7 @@ const roles = Schema.Struct({
   ),
   config: Patterns,
 });
-export type RoleOverrides = typeof roles.Type;
+type RoleOverrides = typeof roles.Type;
 export function explicitRoles(overrides: RoleOverrides = {}) {
   const matchers = Role.literals.flatMap((role) => {
     const governs = overrides[role];
@@ -50,7 +50,7 @@ export function explicitRoles(overrides: RoleOverrides = {}) {
   return (path: string) => matchers.filter((m) => m.matches(path)).map((m) => m.role);
 }
 const Role = Schema.Literals(["production", "test", "story", "tooling", "generated", "config"]);
-export const RoleOverrides = roles.check(
+const RoleOverrides = roles.check(
   Schema.makeFilter((table) => {
     const patterns = Object.values(table).flat();
     const matches = explicitRoles(table);
@@ -120,12 +120,12 @@ export const parseConfig = Effect.fn("tenet.contracts.parseConfig")(function* (s
   return yield* decode(Config, yield* readConfig(source)).pipe(Effect.mapError(configError));
 });
 
-export const ConfigInspection = Schema.Union([
+const ConfigInspection = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("absent") }),
   Schema.Struct({ kind: Schema.Literal("current"), config: Config }),
   Schema.Struct({ kind: Schema.Literal("legacy"), sections: Schema.Array(Schema.String) }),
 ]);
-export type ConfigInspection = typeof ConfigInspection.Type;
+type ConfigInspection = typeof ConfigInspection.Type;
 
 const LegacyConfig = Schema.Struct({
   budget: Schema.Record(Schema.String, Schema.Unknown),

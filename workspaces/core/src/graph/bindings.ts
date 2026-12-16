@@ -1,6 +1,6 @@
 import {
   type BindingPattern,
-  type MemberExpression,
+  type VariableDeclarator,
   type ObjectPattern,
   type Expression,
   type SpreadElement,
@@ -11,7 +11,7 @@ import {
   type ExportNamedDeclaration,
   type ExportAllDeclaration,
 } from "oxc-parser";
-import type { FileFacts, SymbolRef } from "./index.ts";
+import type { FileFacts, SymbolRef } from "./model.ts";
 import type { Source } from "./source.ts";
 import type { Result } from "./symbols.ts";
 import { exportName } from "./typescript.ts";
@@ -166,68 +166,92 @@ function destructure(
   return true;
 }
 
-function bindings(unit: Unit, names: Names, symbol: SymbolRef, result: Result) {
-  const { local, refs } = staticBindings(unit, names);
-  if (unit.file.path === symbol.path) local.add(symbol.name);
-  const { file, program } = unit;
+function occurrenceIndex(unit: Unit) {
+  const identifiers = new Map<string, number[]>();
+  const methods = new Map<string, number[]>();
+  const imports: VariableDeclarator[] = [];
+  const bases = new Map<string, SymbolRef[]>();
+  const direct: { specifier: string; name: string; start: number }[] = [];
+  const ignored = new Set<number>();
+  const { source, program, file } = unit;
+  const expression = (node: { start: number; end: number }) =>
+    source.text.slice(node.start, node.end);
   if (program)
     new Visitor({
+      ImportDeclaration(node) {
+        for (const spec of node.specifiers) ignored.add(spec.local.start);
+      },
+      MemberExpression(node) {
+        identifiers.getOrInsertComputed(expression(node), () => []).push(node.property.start);
+        if (node.computed || node.property.type !== "Identifier") return;
+        ignored.add(node.property.start);
+        const { name, start } = node.property;
+        methods.getOrInsertComputed(name, () => []).push(start);
+        const specifier = request(node.object);
+        if (specifier) direct.push({ specifier, name, start });
+      },
+      Identifier(node) {
+        if (!ignored.has(node.start))
+          identifiers.getOrInsertComputed(node.name, () => []).push(node.start);
+      },
+      JSXIdentifier(node) {
+        identifiers.getOrInsertComputed(node.name, () => []).push(node.start);
+      },
       VariableDeclarator(node) {
-        const specifier = request(node.init);
-        if (!specifier) return;
-        const remote = origin(file, specifier, names);
-        if (remote && !bindPattern(node.id, remote, local, refs)) {
-          result.gaps.push(file.path + ": unsupported import binding for " + specifier);
-        }
+        if (request(node.init)) imports.push(node);
+      },
+      ClassDeclaration(node) {
+        const at = source.at(node.start);
+        const match = file.symbols.find(
+          (s) => s.shape === "class" && s.line === at.line && s.column === at.column,
+        );
+        if (!match) return;
+        const names = (node.implements ?? []).map((item) => expression(item.expression));
+        if (node.superClass) names.push(expression(node.superClass));
+        for (const name of names) bases.getOrInsertComputed(name, () => []).push(match);
       },
     }).visit(program);
-
-  return { local, refs };
+  return { imports, identifiers, methods, bases, direct };
 }
 
-function matchesProperty(node: MemberExpression, symbol: SymbolRef, file: FileFacts, names: Names) {
-  if (node.property.type !== "Identifier" || node.computed) return false;
-  if (symbol.shape === "method" && node.property.name === symbol.name) return true;
-  const specifier = request(node.object);
-  if (!specifier) return false;
-  return origin(file, specifier, names)?.has(node.property.name);
+const occurrences = new WeakMap<Unit, ReturnType<typeof occurrenceIndex>>();
+function bindings(unit: Unit, names: Names, symbol: SymbolRef, result: Result) {
+  const { local, refs } = staticBindings(unit, names);
+  const index = occurrences.getOrInsertComputed(unit, occurrenceIndex);
+  if (unit.file.path === symbol.path) local.add(symbol.name);
+  for (const node of index.imports) {
+    const specifier = request(node.init);
+    if (!specifier) continue;
+    const remote = origin(unit.file, specifier, names);
+    if (remote && !bindPattern(node.id, remote, local, refs))
+      result.gaps.push(unit.file.path + ": unsupported import binding for " + specifier);
+  }
+  return { index, local, refs };
 }
 
 export function typescriptMatches(unit: Unit, names: Names, symbol: SymbolRef, result: Result) {
-  const { source, program, file } = unit;
-  if (!program) return;
-  const { local, refs } = bindings(unit, names, symbol, result);
-  const ignored = new Set<number>();
-  const expression = (node: { start: number; end: number }) =>
-    source.text.slice(node.start, node.end);
-  new Visitor({
-    ImportDeclaration(node) {
-      for (const spec of node.specifiers) ignored.add(spec.local.start);
-    },
-    MemberExpression(node) {
-      if (local.has(expression(node))) refs.add(node.property.start);
-      if (matchesProperty(node, symbol, file, names)) refs.add(node.property.start);
-      if (!node.computed) ignored.add(node.property.start);
-    },
-    Identifier(node) {
-      if (local.has(node.name) && !ignored.has(node.start)) refs.add(node.start);
-    },
-    JSXIdentifier(node) {
-      if (local.has(node.name)) refs.add(node.start);
-    },
-    ClassDeclaration(node) {
-      const bases = (node.implements ?? []).map((item) => expression(item.expression));
-      if (node.superClass) bases.push(expression(node.superClass));
-      if (!bases.some((base) => local.has(base))) return;
-      const at = source.at(node.start);
-      const match = file.symbols.find(
-        (s) => s.shape === "class" && s.line === at.line && s.column === at.column,
-      );
-      if (match) result.matches.push(match);
-    },
-  }).visit(program);
-  if (file.path !== symbol.path) {
-    for (const start of [...refs].sort((a, b) => a - b)) result.refs.push(source.at(start));
+  const { index, local, refs } = bindings(unit, names, symbol, result);
+  const matches = new Set<SymbolRef>();
+  for (const name of local) {
+    for (const item of index.bases.get(name) ?? []) matches.add(item);
+    for (const start of index.identifiers.get(name) ?? []) refs.add(start);
+  }
+  result.matches.push(...matches);
+  if (unit.file.path === symbol.path) return;
+  memberSites(unit, names, symbol, index, refs);
+  for (const start of [...refs].sort((a, b) => a - b)) result.refs.push(unit.source.at(start));
+}
+function memberSites(
+  unit: Unit,
+  names: Names,
+  symbol: SymbolRef,
+  index: ReturnType<typeof occurrenceIndex>,
+  refs: Set<number>,
+) {
+  if (symbol.shape === "method")
+    for (const start of index.methods.get(symbol.name) ?? []) refs.add(start);
+  for (const { specifier, name, start } of index.direct) {
+    if (origin(unit.file, specifier, names)?.has(name)) refs.add(start);
   }
 }
 

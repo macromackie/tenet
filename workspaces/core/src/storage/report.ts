@@ -1,36 +1,56 @@
-import { Effect, Schema } from "effect";
-import type { Sealed } from "../evidence/index.ts";
-import type { Digest } from "../kernel/index.ts";
-import { corrupt, decode, encode } from "./errors.ts";
-
-const Parts = Schema.fromJsonString(Schema.Array(Schema.Union([Schema.String, Schema.Natural])));
-type Items = readonly { id: Digest }[];
-
-// The seal binds byte order. Substitute only digest strings already available
-// from the inventory and evidence, leaving the surrounding JSON untouched.
-function dictionary(items: Items, objects: Sealed["objects"]) {
-  return [...items.map((item) => item.id), ...objects.keys()].sort();
+import { Schema } from "effect";
+import { strict as assert } from "node:assert";
+import { join } from "node:path";
+import { bytes, CheckReport, RunManifest } from "../check/index.ts";
+import { Digest, type Json } from "../snapshot/index.ts";
+import { read, directory } from "./files.ts";
+import { one, type Store } from "./sqlite.ts";
+import { locations } from "./sessions.ts";
+export function line(value: Json) {
+  return Buffer.concat([bytes(value), Buffer.from("\n")]);
 }
-
-export function packReport({ bytes, manifest, objects }: Sealed) {
-  const keys = dictionary(manifest.inventory.items, objects);
-  const positions = new Map<string, number>(keys.map((key, i) => [key, i]));
-  const parts = bytes.split(/(b3:[a-f0-9]{64})/gu).map((part) => positions.get(part) ?? part);
-  return encode(Parts, parts);
+export function decode<A>(schema: Schema.ConstraintDecoder<A>, raw: Uint8Array) {
+  return Schema.decodeUnknownSync(Schema.fromJsonString(schema), { onExcessProperty: "error" })(
+    new TextDecoder("utf8", { fatal: true }).decode(raw),
+  );
 }
-
-export const expandReport = Effect.fnUntraced(function* (
-  text: string,
-  items: Items,
-  objects: Sealed["objects"],
-) {
-  const parts = yield* decode(Parts, text);
-  const keys = dictionary(items, objects);
-  const bytes: string[] = [];
-  for (const part of parts) {
-    const value = typeof part === "string" ? part : keys[part];
-    if (value === undefined) return yield* corrupt("Unknown report digest");
-    bytes.push(value);
-  }
-  return bytes.join("");
+export function load(dir: string, manifest: Digest, report: Digest) {
+  directory(dir);
+  const data = read(join(dir, "manifest.json"), manifest);
+  const seal = decode(RunManifest, data);
+  const raw = read(join(dir, "report.json"), report);
+  const value = decode(CheckReport, raw);
+  assert(line(seal).equals(data) && line(value).equals(raw), "Noncanonical archive");
+  assert(
+    seal.report === report &&
+      seal.run === value.run &&
+      seal.id === value.id &&
+      seal.previous === value.previous &&
+      seal.replayedFrom === value.replayedFrom,
+    "Inconsistent archive",
+  );
+  return { seal, report: value, manifest };
+}
+const Published = Schema.Struct({
+  id: Schema.String,
+  manifest: Digest,
+  report: Digest,
+  identity: Digest,
 });
+export function published(s: Store, run: string) {
+  assert(/^R[1-9][0-9]*$/u.test(run), "Invalid run handle");
+  const row = one(
+    s,
+    Published,
+    "SELECT id,manifest,report,identity FROM runs WHERE seq=? AND state='published'",
+    run.slice(1),
+  );
+  assert(row, "Run unavailable");
+  const dir = locations(s, row.id).final;
+  const record = load(dir, row.manifest, row.report);
+  assert(
+    record.seal.run === run && record.seal.id === row.id && record.seal.identity === row.identity,
+    "Run mismatch",
+  );
+  return { ...record, dir };
+}

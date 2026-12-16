@@ -1,7 +1,7 @@
 import { governed } from "./scope.ts";
 import { posix } from "node:path";
 import type { ExportOrigin, FileFacts, FileOperations } from "../graph/index.ts";
-import type { Contract } from "./index.ts";
+import type { Contract } from "./policy.ts";
 
 const kinds = ["machine", "boundary", "package"];
 
@@ -53,3 +53,64 @@ export function evaluateExampleShape(
       matches(symbol.shape, expected),
   );
 }
+import { Effect } from "effect";
+import type { Policy } from "./policy.ts";
+import type { View } from "./project.ts";
+import { primitiveRules } from "./hazards.ts";
+import { sorted } from "./guide.ts";
+export function hazardStatus(policy: Policy, path: string) {
+  const declarations = policy.config?.hazard.filter((hazard) => hazard.path === path) ?? [];
+  const hazards = sorted(declarations.map((hazard) => hazard.id));
+  const boundary = path
+    .split("/")
+    .slice(0, -1)
+    .find((dir) => dir === "unsafe" || dir === "unsafe_");
+  const undeclared = boundary !== undefined && hazards.length === 0;
+  if (undeclared) hazards.push(`Undeclared hazard in ${boundary}/`);
+  return { hazards, undeclared };
+}
+function safeOperations(policy: Policy, file: FileOperations) {
+  const rules = new Set<string>();
+  const imported = new Set<string>();
+  for (const { rule } of policy.config?.hazard ?? []) {
+    if (primitiveRules.has(rule)) continue;
+    const name = rule.replace(/^\.\//u, "");
+    rules.add(name);
+    const [module, symbol] = name.split("#");
+    if (!module || !symbol || /\.(?:[cm]?[jt]s|[jt]sx|py|rs)$/u.test(module)) continue;
+    const prefix = module.replace(/^node:/u, "").replaceAll("/", ".");
+    imported.add(symbol === "default" ? prefix : prefix + "." + symbol);
+  }
+  return file.operations.every((op) => {
+    if (op.kind !== "call" || rules.has(op.target)) return false;
+    if (!imported.has(op.target)) return true;
+    return !file.calls.some((call) => call.line === op.line && call.column === op.column);
+  });
+}
+export const example = Effect.fnUntraced(function* (
+  view: View,
+  contracts: readonly Contract[],
+  owner: string | null,
+  verified: readonly string[],
+) {
+  for (const contract of contracts) {
+    if (!contract.example) continue;
+    const path = posix.join(contract.root, contract.example);
+    if (!verified.includes(path) || hazardStatus(view.policy, path).hazards.length) continue;
+    const candidate = yield* view.graph.owner(path);
+    if (candidate.gaps.length || (candidate.value?.manifest ?? null) !== owner) continue;
+    if (yield* suitable(view, contract, path)) return path;
+  }
+  return null;
+});
+const suitable = Effect.fnUntraced(function* (view: View, contract: Contract, path: string) {
+  const facts = yield* view.graph.facts(path);
+  const operations = yield* view.graph.operations(path);
+  if (facts.gaps.length || operations.gaps.length || !operations.value) return false;
+  if (
+    evaluateExampleShape(contract, facts.value, operations.value) &&
+    safeOperations(view.policy, operations.value)
+  )
+    return true;
+  return false;
+});

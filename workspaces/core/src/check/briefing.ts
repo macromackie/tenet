@@ -1,0 +1,129 @@
+import { Effect } from "effect";
+import type { Change } from "../snapshot/index.ts";
+import type { HistoryCitation } from "./evidence.ts";
+import type { CheckReport, ChecklistRow } from "./types.ts";
+import { problem } from "./errors.ts";
+type BriefInput = {
+  scope?: CheckReport["scope"];
+  changes: readonly Change[];
+  git?: readonly Change[];
+  open?: readonly string[] | undefined;
+  prior: CheckReport | null;
+  rows: readonly ChecklistRow[];
+  pointers: readonly HistoryCitation[];
+};
+type Counter = (value: string) => number;
+function section(title: string, records: readonly string[], limit: number, count: Counter) {
+  let text = title + "\n";
+  for (const [idx, record] of records.entries()) {
+    const next = text + JSON.stringify(record) + "\n";
+    const suffix = idx + 1 === records.length ? "" : overflow(idx + 1, records.length);
+    if (count(next + suffix) > limit) return text + overflow(idx, records.length);
+    text = next;
+  }
+  return text;
+}
+function overflow(index: number, total: number) {
+  return "+" + (total - index) + " · cursor " + index + "\n";
+}
+function history({ changes, prior, pointers, rows }: BriefInput) {
+  if (!prior) return ["No verified prior check"];
+  const paths = new Set(changes.flatMap((c) => [c.before?.path, c.after?.path]));
+  const open = new Set(rows.filter((r) => !r.settled).map((r) => r.id));
+  const findings = prior.findings.toSorted(
+    (a, b) =>
+      Number(b.blocking) - Number(a.blocking) ||
+      Number(paths.has(b.location?.path)) - Number(paths.has(a.location?.path)) ||
+      a.id.localeCompare(b.id),
+  );
+  const result = findings.map(
+    (f) =>
+      prior.run +
+      "/" +
+      f.id +
+      " · " +
+      (f.location?.path ?? f.subject) +
+      " · " +
+      f.code +
+      " · " +
+      f.observed,
+  );
+  for (const p of pointers)
+    result.push(
+      [p.run, p.finding, p.worker, "conversation", p.conversation, "entry", p.entry, p.call]
+        .filter((x) => x !== null)
+        .join(" "),
+    );
+  for (const g of prior.gaps) result.push([prior.run, g.claim, g.reason].join(" "));
+  for (const c of prior.claims)
+    if (open.has(c.row))
+      result.push([c.origin?.run ?? prior.run, c.clause, c.state, c.evidence.join(",")].join(" "));
+  return result;
+}
+function changes(changes: readonly Change[]) {
+  return changes.map((c) => {
+    const names = [
+      ...new Set(
+        [c.before, c.after].flatMap((m) =>
+          m
+            ? [m.path + (m.lane === "generated" ? (m.entry ? " (generated)" : " (absent)") : "")]
+            : [],
+        ),
+      ),
+    ];
+    return c.kind + " " + names.join(" → ");
+  });
+}
+const first = "Previous → current · read diff(previous) · Git comparison read diff(base)";
+const second = "Verified history · read original entries";
+const third = "Reopened · checklist for reviewable claims";
+function priorContext(input: BriefInput, count: Counter, reasons: string[]) {
+  if (!input.prior) return "";
+  const a = section(first, changes(input.changes), input.open ? 450 : 1000, count);
+  const b = section(second, history(input), input.open ? 700 : 2000, count);
+  const c = section(third, reasons, input.open ? 400 : 1000, count);
+  return a + b + c;
+}
+function packet(input: BriefInput, count: Counter, reasons: string[]) {
+  const open = input.open;
+  const git = input.git ?? [];
+  const files = git.length
+    ? section("Git changes · read diff(base)", changes(git), 520, count)
+    : "";
+  const tail = (files + priorContext(input, count, reasons)).replace(/b3:[a-f0-9]{64}/gu, "…");
+  if (!open) return (input.scope ? "Scope " + input.scope + "\n" : "") + tail;
+  const title =
+    "Scope " +
+    (input.scope ?? "changed") +
+    " · Open claims (" +
+    open.length +
+    ") · checklist for overflow · default head/head";
+  return section(title, open, 4000 - count(tail), count) + tail;
+}
+export const brief = Effect.fn("tenet.check.brief")(function* (
+  input: BriefInput,
+  tokenizer: Counter,
+) {
+  const minimal =
+    (input.scope ? "Scope " + input.scope + "\n" : "") +
+    (input.prior
+      ? [first, second, third]
+      : ["Git comparison read diff(base)", "Open claims · checklist"]
+    ).join("\n") +
+    "\n";
+  return yield* Effect.try({
+    try: () => {
+      function count(s: string) {
+        const n = tokenizer(s);
+        if (!Number.isSafeInteger(n) || n < 0) return Infinity;
+        return Math.max(n, Buffer.byteLength(JSON.stringify(s)));
+      }
+      const reasons = input.rows
+        .filter((r) => !r.settled)
+        .flatMap((r) => r.why.map((w) => r.id + " · " + w.detail));
+      const text = packet(input, count, reasons);
+      return count(text) <= 4000 ? text : minimal;
+    },
+    catch: () => problem("Tokenizer unavailable"),
+  }).pipe(Effect.catch(() => Effect.succeed(minimal)));
+});

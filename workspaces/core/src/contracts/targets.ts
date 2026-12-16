@@ -1,7 +1,7 @@
 import { posix } from "node:path";
-import { Effect } from "effect";
+
 import type { Snapshot } from "../snapshot/index.ts";
-import type { Analysis, Tool } from "./index.ts";
+import type { Tool } from "./policy.ts";
 
 const typescript = /\.(?:[cm]?ts|tsx)$/u;
 const javascript = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
@@ -81,14 +81,6 @@ export function compilerProjection(snapshot: Snapshot): Snapshot {
     Object.freeze({ ...snapshot, file: snapshot.projectedFile, glob: snapshot.projectedGlob }),
   );
 }
-
-export const compilerFiles = Effect.fn("tenet.contracts.compilerFiles")(function* ({
-  read,
-  snapshot,
-}: Pick<Analysis, "read" | "snapshot">) {
-  yield* read.get(snapshot.generated, ".");
-  return yield* read.get(snapshot.projectedGlob, "**/*");
-});
 
 const indexes = new WeakMap<readonly string[], Map<Tool, ReadonlyMap<string, Target>>>();
 

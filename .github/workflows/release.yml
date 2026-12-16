@@ -27,7 +27,7 @@ jobs:
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'bun.lock', 'patches/*') }}
       - &install
         run: mise exec -- bun install --frozen-lockfile
-      - name: Check formatting, lint, types and knowledge
+      - name: Check formatting, lint, types, workflows and knowledge
         run: mise exec -- mise-tasks/check --static
 
   unit:
@@ -49,10 +49,10 @@ jobs:
           bwrap --unshare-all --ro-bind / / --proc /proc --dev /dev -- /bin/true
       - &build
         run: mise run build
-      - run: mise run web
-      - run: mise exec -- mise-tasks/check --unit workspaces/web/test
+      - name: Run native and scripted Pi tests
+        run: mise exec -- mise-tasks/check --unit
 
-  evals:
+  web:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -62,20 +62,7 @@ jobs:
       - *install
       - *isolation
       - *build
-      - name: Run fast offline tests and certify the graders
-        run: mise exec -- mise-tasks/check --evals
-
-  mechanical:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - *checkout
-      - *mise
-      - *cache
-      - *install
-      - *isolation
-      - *build
-      - run: mise exec -- ./workspaces/core/bin/tenet check --all --mechanical
+      - run: mise exec -- mise-tasks/check --web
 
   qualify:
     timeout-minutes: 45
@@ -145,10 +132,16 @@ jobs:
             )
           done
           cmp candidate/workspaces/core/bin/tenet rebuild/workspaces/core/bin/tenet
-      - name: Qualify the identical candidate in the OS sandbox
+      - name: Verify candidate version, help, repository health, adoption and a standards-only check
+        working-directory: candidate
+        run: mise run smoke
+      - name: Qualify embedded QuickJS, Pi telemetry and offline checks in the OS sandbox
         run: |
           (cd candidate && mise run release -- --qualify-only)
-          jq -e '.isolation.smoke == "os" and .dirty == false' candidate/workspaces/core/bin/release.json
+          jq -e '.isolation.smoke == "os" and .dirty == false and
+                 .results.codemode == "passed" and .runtime.paid == 0 and
+                 .runtime.active == 0 and .runtime.diagnostics.phaseCount > 0 and
+                 .latencyMs.help.p95 < 50' candidate/workspaces/core/bin/release.json
           for tree in candidate rebuild; do
             (cd "$tree/workspaces/core/bin" && shasum -a 256 -c tenet.sha256)
           done
@@ -167,7 +160,7 @@ jobs:
 
   publish:
     if: github.repository == 'macromackie/tenet-factory'
-    needs: [static, unit, evals, mechanical, qualify]
+    needs: [static, unit, web, qualify]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -192,7 +185,7 @@ jobs:
       - name: Bind the public export to the qualified source
         run: |
           git diff --exit-code HEAD
-          mise exec -- mise-tasks/export-release --out "$RUNNER_TEMP/export" --manifest "$RUNNER_TEMP/export.json"
+          mise exec -- mise-tasks/export-release --out "$RUNNER_TEMP/export" --verify --manifest "$RUNNER_TEMP/export.json"
           jq -e --slurpfile snapshot "$RUNNER_TEMP/export.json" '
             .publicExport = $snapshot[0] |
             select(.publicExport.sourceCommit == .commit and .publicExport.version == .version and

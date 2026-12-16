@@ -13,7 +13,7 @@ import { renderTerminal } from "./terminal.ts";
 const home = Effect.fn("tenet.web.home")(function* (walk: Walkthrough) {
   return `<h1>Check the change. <em>Keep the intent.</em></h1>
     <p>A semantic linter and PR reviewer for coding agents.</p>
-    ${yield* renderTerminal(walk.scenes)}
+    ${yield* renderTerminal(Object.values(walk.scenes))}
     <nav class="actions"><a href="/quickstart">Get started <span aria-hidden="true">→</span></a>
     <a href="/reference">See all commands</a></nav>`;
 });

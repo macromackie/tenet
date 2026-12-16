@@ -15,13 +15,19 @@ governs:
 
 Implements [Four commands](../../../../.contracts/product/CONTRACT.md#four-commands).
 
-Derive commands, options, defaults and formats from the release candidate’s definitions. Compare generated reference content with executable help. Reject drift and undocumented public verbs.
+Derive commands, options, defaults and outputs from the release candidate. Compare the reference with executable help. Test the bare status alias, default change scope, PR base, whole-repository audit and forced fresh check. Reject drift and undocumented verbs.
 
 ## Verify examples with the standalone binary. {#examples}
 
 Implements [Standalone distribution](../../../../.contracts/distribution/CONTRACT.md#standalone).
 
-Follow one reproducible example from adoption to placement, diagnostic, explanation and successful recheck. Make the caller’s edit explicit. Execute each documented invocation against its declared inputs. Compare output, evidence references and exit status with the published claims. Keep private transcripts and credentials out of public assets.
+Reproduce one walkthrough from adoption and placement to a confirmed finding, an evidence-backed question, the caller’s edit and a successful recheck. Show how unaffected rows differ from unchanged passes. Include a missing prerequisite and its gap. Run each published invocation against declared inputs. Verify output, evidence references and exits. Use public fixtures. Exclude credentials and private session data.
+
+## Represent the live checklist faithfully. {#playback}
+
+Implements [Row outcomes](../../../../.contracts/evidence/CONTRACT.md#outcomes).
+
+Use committed states in terminal examples. Show an early confirmed diagnostic while another row remains open. Keep counts and the final review consistent. Check playback and the static fallback headlessly. Distinguish illustrative timings from measurements.
 
 ## Keep the site to eight pages. {#pages}
 

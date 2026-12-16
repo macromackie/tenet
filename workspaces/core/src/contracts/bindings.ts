@@ -1,0 +1,75 @@
+import { Schema } from "effect";
+import { Digest, fingerprint } from "../snapshot/index.ts";
+import { Tool } from "./policy.ts";
+import { RatchetContext } from "./ratchet.ts";
+import { Argv, Text, Relative, distinctIds } from "./validate.ts";
+
+export const Side = Schema.Literals(["base", "head"]);
+export type Side = typeof Side.Type;
+export const Cell = Schema.Literals(["base/base", "base/head", "head/base", "head/head"]);
+export type Cell = typeof Cell.Type;
+
+export const Binding = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("semantic") }),
+  Schema.Struct({ kind: Schema.Literal("embedded"), rule: Text }),
+  Schema.Struct({
+    kind: Schema.Literal("declared"),
+    command: Argv,
+    cwd: Text,
+    files: Schema.Array(Relative),
+    implementation: Digest,
+  }),
+  Schema.Struct({ kind: Schema.Literal("native"), tool: Tool }),
+]);
+export type Binding = typeof Binding.Type;
+export const Subject = Schema.Struct({
+  id: Text,
+  path: Schema.NullOr(Relative),
+  symbol: Schema.NullOr(Text),
+  target: Text,
+  role: Text,
+  ratchet: Schema.NullOr(RatchetContext),
+  gap: Schema.NullOr(Text),
+});
+export type Subject = typeof Subject.Type;
+export const SubjectSet = Schema.Struct({
+  id: Digest,
+  members: Schema.Array(Subject).check(Schema.makeFilter(distinctIds)),
+}).check(
+  Schema.makeFilter(
+    ({ members, id }) =>
+      members.every((m, i) => m.id > (members[i - 1]?.id ?? "")) &&
+      fingerprint(["subjects/2", members]) === id,
+  ),
+);
+export type SubjectSet = typeof SubjectSet.Type;
+export const PathSet = Schema.Struct({ id: Digest, paths: Schema.Array(Relative) }).check(
+  Schema.makeFilter(({ id, paths }) => fingerprint(["paths/1", paths]) === id),
+);
+export type PathSet = typeof PathSet.Type;
+export const PlanClaim = Schema.Struct({
+  id: Digest,
+  row: Text,
+  clause: Text,
+  cell: Cell,
+  scope: Text,
+  requirement: Digest,
+  subjects: Digest,
+  quantifier: Schema.Literals(["behavior", "each", "set"]),
+  binding: Binding,
+  policyPaths: Schema.Array(Relative),
+  governed: Digest,
+  impact: Digest,
+  disposition: Schema.Literals(["review", "unaffected", "gap"]),
+  reason: Schema.NullOr(Text),
+  blocking: Schema.Boolean,
+});
+export type PlanClaim = typeof PlanClaim.Type;
+export const PlanRow = Schema.Struct({
+  id: Text,
+  kind: Schema.Literals(["contract", "standard"]),
+  owner: Text,
+  removed: Schema.Boolean,
+  claims: Schema.Array(Digest).check(Schema.isUnique(), Schema.isMinLength(1)),
+});
+export type PlanRow = typeof PlanRow.Type;

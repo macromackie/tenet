@@ -1,0 +1,85 @@
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { test, expect } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { check, fixture, options, script, results } from "./harness.ts";
+import { coordinator, tools, worker } from "./challenge.ts";
+import type { ChecklistDoc } from "../../src/check/index.ts";
+const childRoot = process.env.TENET_TEST_CRASH;
+if (childRoot)
+  test("parked process fixture", async () => {
+    const provider = script((ctx) => {
+      if (process.env.TENET_TEST_REMINDER === "1") {
+        if (ctx.messages.filter((m) => m.role === "user").length > 1)
+          process.kill(process.pid, "SIGKILL");
+        return fauxAssistantMessage("first yield");
+      }
+      if (tools(ctx).includes("delegate")) return coordinator(ctx);
+      if (results(ctx).length) process.kill(process.pid, "SIGKILL");
+      return worker(ctx, false);
+    });
+    await check(childRoot, provider.stream);
+  });
+async function crash(root: string, reminder = false) {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "test",
+      import.meta.path,
+      "--test-name-pattern",
+      "^parked process fixture$",
+    ],
+    {
+      env: { ...process.env, TENET_TEST_CRASH: root, TENET_TEST_REMINDER: reminder ? "1" : "0" },
+      stdout: "ignore",
+      stderr: "pipe",
+      timeout: 10000,
+    },
+  );
+  const errors = await new Response(child.stderr).text();
+  await child.exited;
+  expect(child.signalCode, errors).toBe("SIGKILL");
+}
+test("process death during a parked delegate preserves root, task, committed observation and conservative spend", async () => {
+  using repo = fixture();
+  await crash(repo.root);
+  const events: ChecklistDoc[] = [];
+  const f = script((ctx) =>
+    tools(ctx).includes("delegate") ? coordinator(ctx) : worker(ctx, false),
+  );
+  const r = await check(repo.root, f.stream, options, events);
+  expect(r.run).toBe("R1");
+  expect(r.exit).toBe(0);
+  expect(events[0]?.batches).toHaveLength(1);
+  expect(events[0]?.batches[0]?.submission).toBeNumber();
+  expect(r.diagnostics?.partial).toBeTrue();
+  expect(events.at(-1)?.batches).toHaveLength(1);
+  expect(events.at(-1)?.evidence).toHaveLength(2);
+  expect(r.spend.uncertainTokens).toBeGreaterThan(0);
+  expect(r.spend.requests).toBe(f.state.callCount + 4);
+}, 25000);
+test("an edit after process death requires a different run", async () => {
+  using repo = fixture();
+  await crash(repo.root);
+  writeFileSync(join(repo.root, "mail.ts"), "export const send=2");
+  const f = script((ctx) =>
+    tools(ctx).includes("delegate") ? coordinator(ctx) : worker(ctx, false),
+  );
+  const r = await check(repo.root, f.stream);
+  expect(r.run).toBe("R2");
+  expect(r.exit).toBe(0);
+  expect(r.spend.uncertainTokens).toBe(0);
+}, 25000);
+
+test("death after the committed root reminder never grants a second continuation", async () => {
+  using repo = fixture();
+  await crash(repo.root, true);
+  const f = script(() => fauxAssistantMessage("second yield"));
+  const r = await check(repo.root, f.stream);
+  expect(r.run).toBe("R1");
+  expect(r.spend.requests).toBe(3);
+  expect(f.state.callCount).toBe(1);
+  expect(r.claims[0]?.gaps[0]?.code).toBe("abandoned");
+  expect(r.spend.uncertainTokens).toBeGreaterThan(0);
+}, 25000);

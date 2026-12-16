@@ -1,23 +1,34 @@
-import { Effect, Schema } from "effect";
+import { Schema as S } from "effect";
+import { copyJson } from "@earendil-works/chord/json";
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
-import { Obligation } from "../contracts/index.ts";
-import { decode, ReviewToolError } from "./errors.ts";
-import { Text } from "./submit.ts";
-
-export const Position = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483647 }));
-export const Side = Schema.Literals(["base", "head"]);
-const id = Obligation.fields.id;
-export const Tier = Schema.Literals(["fast", "standard", "deep"]);
-export type Tier = typeof Tier.Type;
-export const Page = Schema.Struct({ page: Schema.optionalKey(Position) });
-export const Lookup = Schema.Struct({ id });
-export const Search = Schema.Struct({ id, side: Side, term: Text });
-export const Assignment = Schema.Struct({
-  id,
-  role: Schema.Literals(["reviewer", "challenger"]),
-  tier: Schema.optionalKey(Tier),
+import { Digest, Path } from "../snapshot/index.ts";
+import { Side } from "../contracts/index.ts";
+import { Decision, Part, State, SearchSpec } from "../check/index.ts";
+import { redact } from "./errors.ts";
+const text = S.NonEmptyString;
+const position = S.Natural.check(S.isGreaterThan(0));
+const cursor = S.optionalKey(S.Natural);
+export const Page = S.Struct({
+  after: S.optionalKey(S.Natural),
+  state: S.optionalKey(State),
+  cursor,
 });
-export const Operation = Schema.Literals([
+export const ClaimRef = S.Union([S.String.check(S.isPattern(/^C[1-9]\d*$/u)), Digest]);
+const Target = S.Union([S.String.check(S.isPattern(/^P[1-9]\d*$/u)), Digest]);
+const ToolPart = S.Struct({ ...Part.fields, claim: ClaimRef });
+export const Search = S.Struct({
+  claim: ClaimRef,
+  ...SearchSpec.fields,
+  cursor,
+});
+export const ReadResult = S.Struct({
+  handle: text,
+  cursor: S.optionalKey(text),
+  limit: S.optionalKey(position.check(S.isLessThanOrEqualTo(12000))),
+  search: S.optionalKey(text.check(S.isMaxLength(256))),
+});
+export const Probe = S.Struct({ target: Target, wait: S.Boolean });
+export const GraphOp = S.Literals([
   "facts",
   "imports",
   "reverse",
@@ -26,72 +37,154 @@ export const Operation = Schema.Literals([
   "owner",
   "components",
   "runtimeComponents",
+  "orderedComponents",
+  "linked",
+  "packages",
+  "role",
+  "metrics",
+  "operations",
+  "search",
+  "closure",
+  "source",
 ]);
-export const Read = Schema.Union([
-  Schema.Struct({
-    id,
-    kind: Schema.Literal("file"),
-    side: Side,
-    path: Text,
-    startLine: Schema.optionalKey(Position),
-    endLine: Schema.optionalKey(Position),
+const read = { claim: ClaimRef, side: S.optionalKey(Side), cursor };
+const lines = { startLine: S.optionalKey(position), endLine: S.optionalKey(position) };
+export const Read = S.Union([
+  S.Struct({ ...read, kind: S.Literal("file"), path: Path, ...lines }),
+  S.Struct({ ...read, kind: S.Literal("policy"), path: S.optionalKey(Path), ...lines }),
+  S.Struct({ ...read, kind: S.Literal("graph"), op: GraphOp, input: text }),
+  S.Struct({
+    ...read,
+    kind: S.Literal("diff"),
+    path: S.optionalKey(Path),
+    from: S.optionalKey(S.Literals(["base", "previous"])),
   }),
-  Schema.Struct({
-    id,
-    kind: Schema.Literal("graph"),
-    side: Side,
-    input: Text,
-    operation: Operation,
-  }),
-  Schema.Struct({ id, kind: Schema.Literal("diff"), path: Text }),
-  Schema.Struct({ id, kind: Schema.Literal("diff"), all: Schema.Literal(true) }),
+  S.Struct({ ...read, kind: S.Literal("probe"), input: Target }),
+  S.Struct({ claim: ClaimRef, kind: S.Literal("subjects"), cursor }),
 ]);
-export const Status = Schema.Literals([
-  "holds",
-  "violated",
-  "excluded",
-  "unverified",
-  "open",
-  "reassess",
-  "proposed",
-]);
-export const ChildResult = Schema.Struct({ id, status: Status });
-export const Checklist = Schema.Array(Schema.Struct({ ...Obligation.fields, status: Status }));
-export const Routing = Schema.Struct({ depth: Tier });
-export const FileResult = Schema.Struct({
-  side: Side,
-  path: Text,
-  digest: id,
-  totalLines: Schema.Natural,
-  lines: Schema.Array(Schema.Struct({ line: Position, text: Schema.String })),
+export const ReadObject = S.Struct({
+  ...read,
+  ...lines,
+  kind: S.Literals(["file", "policy", "graph", "diff", "probe", "subjects"]),
+  op: S.optionalKey(GraphOp),
+  input: S.optionalKey(text),
+  path: S.optionalKey(Path),
+  from: S.optionalKey(S.Literals(["base", "previous"])),
 });
-export const Wording = Schema.Array(
-  Schema.Struct({
-    side: Side,
-    path: Text,
-    id: Text,
-    digest: id,
-    body: Schema.String,
-    startLine: Position,
-    endLine: Position,
-    startByte: Schema.Natural,
-    endByte: Schema.Natural,
+export const Delegate = S.Union([
+  S.Struct({
+    role: S.Literal("reviewer"),
+    claims: S.NonEmptyArray(ClaimRef),
+    tier: S.optionalKey(S.Literals(["fast", "standard"])),
   }),
-);
-const gaps = Schema.Array(Schema.String);
-export const SearchResult = Schema.Struct({
-  value: Schema.Array(Schema.Struct({ path: Text, line: Position, column: Position })),
-  gaps,
+  S.Struct({
+    role: S.Literal("reviewer"),
+    parts: S.NonEmptyArray(ToolPart),
+    tier: S.Literals(["fast", "standard"]),
+  }),
+  S.Struct({ role: S.Literal("challenger"), proposal: text }),
+]);
+export const DelegateObject = S.Struct({
+  role: S.Literals(["reviewer", "challenger"]),
+  claims: S.optionalKey(S.NonEmptyArray(ClaimRef)),
+  parts: S.optionalKey(S.NonEmptyArray(ToolPart)),
+  tier: S.optionalKey(S.Literals(["fast", "standard"])),
+  proposal: S.optionalKey(text),
 });
-export const GraphResult = Schema.Struct({ value: Schema.Json, gaps });
-export const DiffResult = Schema.Struct({ value: Schema.String, gaps });
+const citation = S.Struct({
+  ref: text,
+  startLine: position,
+  startColumn: position,
+  endLine: position,
+  endColumn: position,
+  quote: text,
+});
+const { outcome, reason, counterexample, receipts, defects } = Decision.fields;
+export const Input = S.Struct({
+  claim: S.optionalKey(ClaimRef),
+  part: S.optionalKey(ToolPart),
+  outcome,
+  reason,
+  counterexample: S.optionalKey(counterexample),
+  refs: S.optionalKey(S.Array(S.Union([text, citation]))),
+  receipts: S.optionalKey(receipts),
+  defects: S.optionalKey(defects),
+  proposal: S.optionalKey(S.NullOr(text)),
+});
+export const Report = S.Struct({
+  batch: text,
+  decisions: S.NonEmptyArray(Input),
+  final: S.Boolean,
+});
+export const Finish = S.Struct({
+  accept: S.optionalKey(S.Array(text)),
+  decide: S.optionalKey(S.Array(Input)),
+});
+export const Update = S.Struct({
+  ...Finish.fields,
+  reopen: S.optionalKey(S.Array(S.Union([ClaimRef, ToolPart]))),
+});
+export function envelope(data: object, refs: readonly string[]) {
+  return JSON.stringify({ complete: true, truncated: false, next: null, gaps: [], refs, ...data });
+}
+export function result(
+  data: object,
+  refs: readonly string[] = [],
+  terminate = false,
+): ToolExecutionResult {
+  const content = redact(envelope(data, refs));
+  const output =
+    Buffer.byteLength(content) <= 16384
+      ? content
+      : JSON.stringify({
+          complete: false,
+          truncated: true,
+          next: null,
+          gaps: ["Narrow the request"],
+          refs: [],
+        });
+  const response: ToolExecutionResult = {
+    output: [{ type: "text", text: output }],
+    details: copyJson({ refs: output === content ? refs : [] }),
+  };
+  return terminate ? { ...response, control: { terminate: true } } : response;
+}
+export function page<T>(items: readonly T[], cursor = 0, max = 50, bytes = 12000) {
+  const selected: T[] = [];
+  let size = 0;
+  for (const item of items.slice(cursor, cursor + max)) {
+    size += Buffer.byteLength(JSON.stringify(item)) + 1;
+    if (size > bytes) break;
+    selected.push(item);
+  }
+  const end = cursor + selected.length;
+  const next = continuation(cursor, end, items.length);
+  const gaps = invalidPage(cursor, end, items.length) ? ["Invalid cursor or oversized item"] : [];
+  return {
+    items: selected,
+    next,
+    gaps,
+    complete: next === null && !gaps.length,
+    truncated: next !== null || !!gaps.length,
+  };
+}
 
-export const result = Effect.fnUntraced(function* <A>(schema: Schema.Codec<A>, value: unknown) {
-  const checked = yield* decode(schema, value);
-  const text = yield* Schema.encodeEffect(Schema.fromJsonString(schema))(checked).pipe(
-    Effect.mapError((cause) => new ReviewToolError({ message: cause.message, cause })),
-  );
-  if (text.length > 131072)
-    return yield* new ReviewToolError({ message: "Narrow the evidence request" });
-  return { output: [{ type: "text", text }] } satisfies ToolExecutionResult;
-});
+function invalidPage(cursor: number, end: number, length: number) {
+  return cursor > length || (end === cursor && length > cursor);
+}
+function continuation(cursor: number, end: number, length: number) {
+  return end < length && end > cursor ? end : null;
+}
+
+export function slice(text: string, cursor = 0) {
+  const chars = Array.from(text);
+  let count = 0;
+  const out = [];
+  for (const ch of chars.slice(cursor, cursor + 8000)) {
+    count += Buffer.byteLength(JSON.stringify(ch)) - 2;
+    if (count > 10000) break;
+    out.push(ch);
+  }
+  const next = cursor + out.length < chars.length ? cursor + out.length : null;
+  return { text: out.join(""), truncated: next !== null, next, complete: next === null };
+}

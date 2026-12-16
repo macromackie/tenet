@@ -1,48 +1,55 @@
-import { help } from "./help.ts";
 import { Cause, Effect, Exit, Fiber } from "effect";
-import { type Exit as ExitCode, type Services, type IO } from "./definitions.ts";
-import { ioError, ioLayer, write } from "./io.ts";
-import { failure, wantsJson } from "./failure.ts";
+import { type Exit as ExitCode, type IO, type Services } from "./definitions.ts";
+import { write, ioError } from "./io.ts";
 import { parse } from "./parse.ts";
-
+import { failure } from "./failure.ts";
+import { discover } from "./progress.ts";
+import { help } from "./help.ts";
 export function main(
   args: readonly string[],
   version: string,
   io: IO,
   services: Services = {},
 ): Effect.Effect<ExitCode> {
-  const json = wantsJson(args);
+  const json = args.includes("--json");
   return Effect.gen(function* () {
-    const action = yield* parse(args, io.cwd);
+    const action = yield* parse(args);
     if (action.cmd === "help" || action.cmd === "version") {
       yield* write(io.out, action.cmd === "help" ? help(action.command) : version + "\n");
       return 0 as const;
     }
+    const progress =
+      action.cmd === "check" ? yield* discover(json ? { ...io, tty: false } : io) : undefined;
     const { dispatch } = yield* Effect.tryPromise({
       try: () => import("./runtime.ts"),
       catch: ioError,
     });
-    return yield* dispatch(action, version, services).pipe(Effect.provide(ioLayer(io)));
+    return yield* dispatch(action, version, io, services, progress);
   }).pipe(
-    Effect.catch((error) => failure(io, json, error)),
-    Effect.catchDefect((error) => failure(io, json, ioError(error))),
+    Effect.scoped,
+    Effect.catch((e) => failure(io, json, e)),
+    Effect.catchDefect(() => failure(io, json, { message: "Unexpected command failure." })),
   );
 }
-
 export async function runProcess(
   args: readonly string[],
   version: string,
   io: IO,
 ): Promise<ExitCode> {
   const root = Effect.runFork(main(args, version, io));
-  const interrupt = () => Effect.runFork(Fiber.interrupt(root));
+  const interrupt = () => root.interruptUnsafe();
   process.on("SIGINT", interrupt);
   try {
     const exit = await Effect.runPromise(Fiber.await(root));
     if (Exit.isSuccess(exit)) return exit.value;
-    if (Cause.hasInterrupts(exit.cause)) return 130;
-    io.err(Cause.pretty(exit.cause) + "\n");
-    return 3;
+    return await Effect.runPromise(
+      failure(
+        io,
+        args.includes("--json"),
+        { message: "Command failed." },
+        Cause.hasInterrupts(exit.cause),
+      ),
+    );
   } finally {
     process.off("SIGINT", interrupt);
   }

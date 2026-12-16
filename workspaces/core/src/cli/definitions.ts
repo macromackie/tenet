@@ -1,231 +1,95 @@
-import type { SandboxLive } from "../mechanical/index.ts";
-import type { ReviewProvider } from "../review/index.ts";
-import type { Mode, Open, Scope } from "../contracts/index.ts";
-import type { PreviewReport } from "./render/preview.ts";
-import type { Archived, Progress } from "../evidence/index.ts";
-
-export type Format = "text" | "json" | "jsonl" | "sarif" | "github";
+import type { ReviewProvider, ReviewOptions } from "../review/index.ts";
+import type { SandboxLive } from "../sandbox/index.ts";
+export type Format = "text" | "json" | "github";
 export type Exit = 0 | 1 | 2 | 3 | 130;
 type Basic = "text" | "json";
-
-export type Action =
-  | {
-      cmd: "check";
-      scope: Scope;
-      base: string | null;
-      mode: Mode;
-      overlay: Open["overlay"];
-      overlayFile?: string;
-      virtual?: true;
-      clauses?: readonly [string, ...string[]];
-      headOnly: boolean;
-      includeExcluded: boolean;
-      trace: boolean;
-      format: Format;
-    }
-  | { cmd: "status"; path: string | null; format: Basic; strict: boolean }
-  | { cmd: "status"; run: string; format: Format; includeExcluded: boolean; noReplayExit: boolean }
-  | { cmd: "sync"; dryRun: boolean; format: Basic }
+export type Command =
+  | { cmd: "check"; scope: "changed" | "all"; base: string | null; fresh: boolean; format: Format }
+  | { cmd: "status"; path: string | null; format: Basic }
   | { cmd: "ask"; target: string; question: string | null; format: Basic }
-  | { cmd: "help"; command?: CommandSpec }
-  | { cmd: "version" };
-
-export type Event = {
-  schema: "tenet.event/2";
-  run: string;
-} & (
-  | { type: "progress"; data: Progress }
-  | { type: "result"; report: Archived & { roadmap?: PreviewReport["roadmap"] } }
-);
-
-export type Services = { sandbox?: typeof SandboxLive; provider?: ReviewProvider };
-
+  | { cmd: "sync"; dryRun: boolean; format: Basic };
+export type Action = Command | { cmd: "help"; command?: CommandSpec } | { cmd: "version" };
 export type IO = {
   cwd: () => string;
   out: (s: string) => void;
   err: (s: string) => void;
+  tty?: boolean;
+  columns?: () => number;
+  rows?: () => number;
+  now?: () => number;
 };
-
-export type Option = {
-  name: string;
-  value?: string;
-  alias?: { name: string; value: string };
-  requires?: readonly string[];
-  excludes?: readonly string[];
-  description: string;
+export type Services = {
+  provider?: ReviewProvider;
+  options?: ReviewOptions;
+  sandbox?: typeof SandboxLive;
 };
-
-type Argument = {
-  name: string;
-  required: boolean;
-  multiple: boolean;
-  description: string;
-};
-
+export type Option = { name: string; value?: string; description: string };
 export type CommandSpec = {
-  name: "check" | "status" | "sync" | "ask";
+  name: Command["cmd"];
   usage: string;
-  arguments: readonly Argument[];
+  description: string;
   options: readonly Option[];
-  defaults: Readonly<Record<string, string>>;
   formats: readonly Format[];
-  restricted?: { unless: string; formats: readonly Basic[] };
-  exclusive: readonly string[];
-  jsonRequires?: string;
 };
-
-const jsonAlias = { name: "--format", value: "json" };
-const jsonFlag = "--json";
 export const globals = {
   bare: "status",
   help: ["-h", "--help", "help"],
   version: ["-V", "--version"],
   format: "text",
-  output: [jsonFlag, jsonAlias.name],
+  output: ["--json", "--github"],
 };
-
-export const basicFormats: readonly Basic[] = ["text", "json"];
-const reports: readonly Format[] = [...basicFormats, "jsonl", "sarif", "github"];
-const output: readonly Option[] = [
-  {
-    name: jsonFlag,
-    alias: jsonAlias,
-    description: "Emit one JSON document.",
-  },
-  { name: jsonAlias.name, value: "format", description: "Set output format." },
-];
-
-export const reshapeOption = {
-  name: "--reshape",
-  requires: ["--all"],
-  excludes: ["--mechanical", "--overlay", "--clause", "--base", "--trace", "--include-excluded"],
-  description: "Preview changes in dependency order without saving.",
-};
-
-const statusFormats = { unless: "--run", formats: basicFormats };
-const jsonRequires = "a recorded finding";
-
+const json = { name: "--json", description: "Write one structured result to stdout." };
 export const commands: readonly CommandSpec[] = [
   {
     name: "check",
-    usage:
-      "check [paths... | --all] [--base <ref>] [--mechanical] [--head-only] [--include-excluded] [--trace] [--clause <ids>] [--overlay <json|@path|->]\ncheck --all --reshape",
-    arguments: [
-      {
-        name: "paths",
-        required: false,
-        multiple: true,
-        description: "Check only these paths.",
-      },
-    ],
+    usage: "check [--base <ref>] [--all] [--fresh] [--json | --github]",
+    description: "Check the working tree against HEAD, including untracked files.",
+    formats: ["text", "json", "github"],
     options: [
       {
         name: "--base",
         value: "ref",
-        description: "Compare with the merge base of HEAD and ref.",
+        description: "Compare against the merge base with this Git ref.",
       },
-      { name: "--all", description: "Check all files." },
-      { name: "--mechanical", description: "Skip semantic review." },
-      {
-        name: "--clause",
-        value: "ids",
-        description: "Repeat or list clause IDs with commas.",
-      },
-      {
-        name: "--overlay",
-        value: "input",
-        description: "Read {path, text} edits as a JSON array, @path or - for stdin. Null deletes.",
-      },
-      {
-        name: "--head-only",
-        requires: ["--all", "--mechanical"],
-        excludes: ["--base"],
-        description: "Skip base policy. Requires --all --mechanical.",
-      },
-      { name: "--include-excluded", description: "Expand excluded obligations." },
-      { name: "--trace", description: "Record detailed local spans up to 8 MiB." },
-      reshapeOption,
-      ...output,
+      { name: "--all", description: "Check the whole repository." },
+      { name: "--fresh", description: "Bypass prior verdicts and cached probes." },
+      json,
+      { name: "--github", description: "Print annotations and write a GitHub Actions summary." },
     ],
-    defaults: { scope: "changed", mode: "full", base: "HEAD in Git", overlay: "[]" },
-    formats: reports,
-    exclusive: ["paths", "--all"],
   },
   {
     name: "status",
-    usage: "status [path | --strict | --run <id> [--include-excluded] [--no-replay-exit]]",
-    arguments: [
-      {
-        name: "path",
-        required: false,
-        multiple: false,
-        description: "Inspect an existing or proposed path.",
-      },
-    ],
-    options: [
-      {
-        name: "--include-excluded",
-        requires: ["--run"],
-        description: "Expand exclusions in a saved report.",
-      },
-      {
-        name: "--no-replay-exit",
-        requires: ["--run"],
-        description: "Exit zero on successful replay.",
-      },
-      { name: "--strict", description: "Validate adoption and contract scopes." },
-      { name: "--run", value: "id", description: "Replay a check and its exit status." },
-      ...output,
-    ],
-    defaults: { scope: "repository" },
-    formats: reports,
-    restricted: statusFormats,
-    exclusive: ["path", "--run", "--strict"],
+    usage: "status [path] [--json]",
+    description: "Show health and freshness or plan an edit at a path.",
+    formats: ["text", "json"],
+    options: [json],
   },
   {
     name: "sync",
-    usage: "sync [--dry-run]",
-    arguments: [],
+    usage: "sync [--dry-run] [--json]",
+    description: "Record explicit standards adoption in tenet.toml.",
+    formats: ["text", "json"],
     options: [
-      { name: "--dry-run", description: "Preview pack selection and conflicts." },
-      ...output,
+      { name: "--dry-run", description: "Preview adoption and conflicts without writing." },
+      json,
     ],
-    defaults: { action: "update tenet.toml" },
-    formats: basicFormats,
-    exclusive: [],
   },
   {
     name: "ask",
-    usage: "ask <target> [question]",
-    arguments: [
-      {
-        name: "target",
-        required: true,
-        multiple: false,
-        description: "A saved run, run/finding, or contract[#clause] in the latest run.",
-      },
-      {
-        name: "question",
-        required: false,
-        multiple: false,
-        description: "Quote multiword questions.",
-      },
-    ],
-    defaults: { question: "explain the recorded evidence" },
-    options: output,
-    formats: basicFormats,
-    exclusive: [],
-    jsonRequires,
+    usage: "ask <R42|R42/F7|contract[#clause]> [question] [--json]",
+    description: "Inspect a sealed record or ask a quoted question.",
+    formats: ["text", "json"],
+    options: [json],
   },
 ];
-
-export function bootstrap(
-  args: readonly string[],
-): Extract<Action, { cmd: "help" | "version" }> | undefined {
-  const [name = "", flag] = args;
-  if (args.length === 1 && globals.help.includes(name)) return { cmd: "help" };
-  if (args.length === 1 && globals.version.includes(name)) return { cmd: "version" };
-  if (args.length !== 2 || (flag !== "--help" && flag !== "-h")) return;
-  const command = commands.find((spec) => spec.name === name);
-  return command ? { cmd: "help", command } : undefined;
+export function bootstrap(args: readonly string[]): Exclude<Action, Command> | undefined {
+  const head = String(args[0]),
+    tail = String(args[1]);
+  if (args.length === 1 && globals.version.includes(head)) return { cmd: "version" };
+  if (args.length === 1 && globals.help.includes(head)) return { cmd: "help" };
+  if (args.length !== 2) return;
+  const name = head === "help" ? tail : globals.help.slice(0, 2).includes(tail) ? head : null;
+  const command = commands.find((s) => s.name === name);
+  if (command) return { cmd: "help", command };
+  return;
 }

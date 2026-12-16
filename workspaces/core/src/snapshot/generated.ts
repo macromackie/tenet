@@ -1,11 +1,11 @@
 import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { SnapshotInvalidError, type SnapshotError } from "./errors.ts";
+import { SnapshotInvalidError } from "./errors.ts";
 import { Git } from "./git.ts";
 import { content, snapshot, type File } from "./inputs.ts";
-import type { Revision, Snapshot } from "./model.ts";
-import { revise } from "./overlay.ts";
+import type { Snapshot } from "./model.ts";
+
 import { ambiguous, generatedPaths } from "./paths.ts";
 import { io, regularFile } from "./walk.ts";
 
@@ -57,8 +57,8 @@ const split = Effect.fnUntraced(function* (
     const visible = tree.get(path);
     if (visible?.entry.mode === "symlink") return yield* ambiguous(path);
     if (ordinary(tracked, deleted, path, visible)) continue;
-    if (visible && visible.data.length > limit) return yield* ambiguous(path);
-    const item = visible ?? (yield* diskFile(repo, path));
+    const item = yield* diskFile(repo, path);
+    if (visible && visible.entry.hash !== item?.entry.hash) return yield* ambiguous(path);
     tree.delete(path);
     auxiliary.set(path, item);
   }
@@ -71,26 +71,10 @@ export const freezeGenerated = Effect.fnUntraced(function* (
 ) {
   const original = yield* content(head);
   const { repo, tracked } = original;
-  if (original.virtual || original.auxiliary || tracked === undefined)
+  if (original.auxiliary || tracked === undefined)
     return yield* new SnapshotInvalidError({ message: "Expected an ordinary working tree" });
   const tree = new Map(original.tree);
   const declarations = yield* generatedPaths(paths, tree.keys());
   const auxiliary = yield* split(repo, tree, declarations, tracked);
-  if (!auxiliary.size) return head;
-  const visible = new Set(declarations.filter((path) => original.tree.has(path)));
-  return yield* snapshot(repo, tree, {
-    tracked,
-    auxiliary,
-    declarations,
-    visible,
-    ordinaryId: head.id,
-  });
-});
-
-export const captureGenerated = Effect.fn("tenet.snapshot.captureGenerated")(function* (
-  revision: Revision,
-  paths: readonly string[],
-): Effect.fn.Return<Revision, SnapshotError> {
-  const head = yield* freezeGenerated(revision.head, paths);
-  return head === revision.head ? revision : yield* revise(revision, head);
+  return yield* snapshot(repo, tree, { tracked, auxiliary, declarations });
 });

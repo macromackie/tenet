@@ -1,11 +1,13 @@
-import { block, sample } from "../src/render.ts";
-import { command, examples, type Walkthrough } from "../src/walkthrough/index.ts";
+import { sample } from "../src/render.ts";
+import type { Walkthrough } from "../src/walkthrough/index.ts";
 
-export function ask({ scenes: [, , step] }: Walkthrough) {
-  return `<p>Set <code>finding</code> to the reference printed by the failed check. It names both the saved run and the finding.</p>
-    ${sample(step.command, step.output)}
-    <p>The answer cites the original snapshot, clause and evidence. The requirement comes from the recorded policy. Suggested fixes are advice.</p>
-    <h2>Consider an alternative</h2>
-    ${block(command(examples.alternative))}
-    <p>Here the provider owns the helper. Moving it next to the provider makes that ownership visible. The original report and session stay unchanged. Only a <a href="/check">fresh check</a> verifies the edit.</p>`;
+export function ask({ scenes: { inspect }, followUp }: Walkthrough) {
+  return `<p>Use the run or finding ID from your check. The recorded evidence remains available after you edit the file.</p>
+    ${sample(inspect.command, inspect.output)}
+    <p>The citation points to the original helper. The rule requires placing it with its owner. Moving it next to the provider is one way to meet that requirement.</p>
+    <p>For the latest recorded assessment of a contract or clause, use its ID, such as <code>mail.delivery#retry</code>. In JSON, <code>verdict</code> belongs to the check. A successful lookup returns <code>exit</code> 0 even when the check failed.</p>
+    <h2>Ask a follow-up</h2>
+    ${sample(followUp.command, followUp.output)}
+    <p>This offline example exits with 2. The record is still available. To request a model answer, configure a provider key.</p>
+    <p>Answers cite saved observations. A question cannot change the verdict or rerun tools. Only a <a href="/check">new check</a> can verify your edit.</p>`;
 }

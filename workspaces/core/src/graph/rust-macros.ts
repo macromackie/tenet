@@ -1,4 +1,4 @@
-import type { GraphIssue } from "./index.ts";
+import type { GraphIssue } from "./model.ts";
 import type { Source } from "./source.ts";
 
 const ordinary = new Set([

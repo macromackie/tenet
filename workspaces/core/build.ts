@@ -1,4 +1,3 @@
-/** Compiles the standalone `tenet` executable, preserving Oxc's platform-specific native binding. */
 import { join } from "node:path";
 
 const CORE_DIR = import.meta.dir;
@@ -28,8 +27,12 @@ const oxcBindingsPlugin: Bun.BunPlugin = {
   },
 };
 
+for (const role of ["coordinate", "review", "challenge", "ask"]) {
+  const skill = Bun.file(join(CORE_DIR, "src", "review", "skills", role + ".md"));
+  if (!skill.size || skill.size > 2048) throw new Error("Invalid embedded review skill " + role);
+}
 const result = await Bun.build({
-  entrypoints: [ENTRYPOINT],
+  entrypoints: [ENTRYPOINT, "./src/review/codemode-worker.ts"],
   compile: {
     outfile: OUTFILE,
     autoloadDotenv: false,

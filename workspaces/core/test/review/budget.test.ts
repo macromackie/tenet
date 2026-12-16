@@ -1,0 +1,223 @@
+import { estimate } from "../../src/review/estimate.ts";
+import { allowance, headroom } from "../../src/review/charges.ts";
+import { emptySpend } from "../../src/check/index.ts";
+
+import { expect, test } from "bun:test";
+import { coordinator, tools, worker } from "./challenge.ts";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { check, direct, fixture, options, script, reply, results } from "./harness.ts";
+import {
+  fauxAssistantMessage,
+  fauxToolCall,
+  lazyStream,
+  type AssistantMessageEvent,
+  normalizeContext,
+} from "@earendil-works/pi-ai";
+test("unapproved inference, zero spend, call ceiling and expired deadlines leave explicit gaps", async () => {
+  for (const [authorized, limits, calls] of [
+    [false, {}, 0],
+    [true, { maxUsd: 0 }, 0],
+    [true, { maxTokens: 0 }, 0],
+    [true, { maxWallMs: 0 }, 0],
+    [true, { maxCalls: 1 }, 1],
+  ] as const) {
+    using repo = fixture();
+    const f = script(direct);
+    const r = await check(repo.root, f.stream, {
+      ...options,
+      authorized,
+      limits: { ...options.limits, ...limits },
+    });
+    expect(r.exit).toBe(2);
+    expect(r.gaps.length).toBeGreaterThan(0);
+    expect(f.state.callCount).toBe(calls);
+    expect(r.spend.requests).toBe(calls);
+  }
+});
+test("a prose answer earns one reminder and cannot close a claim", async () => {
+  using repo = fixture();
+  const f = script(() => fauxAssistantMessage("Everything passes"));
+  const r = await check(repo.root, f.stream);
+  expect(r.exit).toBe(2);
+  expect(r.spend.requests).toBe(2);
+  expect(r.claims[0]?.gaps[0]?.code).toBe("abandoned");
+});
+test("Pi retries a transient request under the original ledger", async () => {
+  using repo = fixture();
+  let first = true;
+  const f = script((ctx) => {
+    if (first) {
+      first = false;
+      return fauxAssistantMessage("", {
+        stopReason: "error",
+        errorMessage: "503 service unavailable",
+      });
+    }
+    return direct(ctx);
+  });
+  const r = await check(repo.root, f.stream);
+  expect(r.exit).toBe(0);
+  expect(r.spend.requests).toBe(5);
+  expect(r.spend.retries).toBe(1);
+}, 20000);
+
+test("pending reservations wait for sibling settlement and preserve final reconciliation", async () => {
+  using repo = fixture(
+    Array.from(Array(11).keys(), (i) => "\n## Delivery {#other" + i + "}\nOnly send once.").join(
+      "",
+    ),
+  );
+  writeFileSync(join(repo.root, "mail.ts"), "export const send=1\n//" + "x".repeat(8000));
+  const f = script((ctx) =>
+    tools(ctx).includes("delegate") ? coordinator(ctx) : worker(ctx, false),
+  );
+  const r = await check(repo.root, f.stream, {
+    ...options,
+    limits: { ...options.limits, maxConcurrency: 8, maxTokens: 200_000 },
+  });
+  expect(r.counts.pass).toBe(1);
+  expect(r.claims.filter((c) => c.complete)).toHaveLength(12);
+  expect(r.spend.tokens).toBeLessThanOrEqual(200_000);
+}, 20000);
+
+test("unused roles cannot block direct review and generation has room for reasoning", async () => {
+  using repo = fixture();
+  const f = script(direct);
+  const outputs: number[] = [];
+  const bad = { provider: "invalid", modelId: "no-model", effort: "invalid" };
+  const r = await check(
+    repo.root,
+    (model, ctx, opts) => {
+      outputs.push(opts?.maxTokens ?? 0);
+      return f.stream(model, ctx, opts);
+    },
+    { ...options, fast: bad, standard: bad, challenger: bad },
+  );
+  expect(r.exit).toBe(0);
+  expect(outputs[0]).toBe(16_384);
+});
+test("a turn limit and a failed provider remain distinguishable in the report", async () => {
+  using repo = fixture();
+  const spin = script(() =>
+    fauxAssistantMessage([fauxToolCall("checklist", {})], { stopReason: "toolUse" }),
+  );
+  const limit = await check(repo.root, spin.stream);
+  expect(limit.claims[0]?.gaps[0]?.code).toBe("turn_limit");
+  const failed = await check(repo.root, spin.stream, {
+    ...options,
+    coordinator: { ...options.coordinator, effort: "unsupported" },
+  });
+  expect(failed.claims[0]?.gaps[0]?.code).toBe("provider");
+  expect(failed.exit).toBe(2);
+}, 15000);
+
+test("a worker reaching its call allowance cannot consume the coordinator's last turn or erase a sibling", async () => {
+  using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
+  const f = script((ctx) => {
+    if (tools(ctx).includes("delegate")) {
+      const pages = results(ctx).map((s) => JSON.parse(s));
+      if (pages.length < 3) return coordinator(ctx);
+      const accept = pages.slice(1).flatMap((d) => d.refs);
+      return reply(
+        fauxToolCall("finish", {
+          accept,
+          decide: [{ claim: "C2", outcome: "inconclusive", reason: "Worker ran out of calls" }],
+        }),
+      );
+    }
+    const assignment = ctx.messages.find((m) => m.role === "user");
+    if (JSON.stringify(assignment).includes("C2"))
+      return reply(fauxToolCall("read", { kind: "policy", claim: "C2" }));
+    return worker(ctx, false);
+  });
+  const r = await check(repo.root, f.stream, {
+    ...options,
+    limits: { ...options.limits, maxCalls: 14 },
+  });
+  expect(r.exit).toBe(2);
+  expect(r.spend.requests).toBe(11);
+  expect(r.claims.map((c) => c.state)).toEqual(["pass", "inconclusive"]);
+  expect(r.claims[1]?.gaps[0]?.reason).toBe("Worker ran out of calls");
+});
+
+const cost = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 };
+test("811,749 charged tokens still admit an ordinary reviewer under both ceilings with reserved finalization", () => {
+  const usage = { ...emptySpend, tokens: 811749, usd: 0.325 };
+  const messages = [{ role: "user" as const, content: "x".repeat(40000), timestamp: 1 }];
+  const e = estimate({ messages }, cost, 16384);
+  expect(e.input).toBe(13400);
+  for (const maxTokens of [1000000, 5000000]) {
+    const offer = allowance({ ...options.limits, maxTokens }, usage, e, headroom("reviewer", e, e));
+    expect(offer?.maxTokens).toBe(16384);
+  }
+});
+
+test("measured cache prefix, schema and Unicode tail count once and changed models lose the prefix", () => {
+  const a = fauxAssistantMessage("answer", { timestamp: 2 });
+  a.usage = { ...a.usage, totalTokens: 0, input: 10, cacheRead: 8000, cacheWrite: 500, output: 20 };
+  const tools = [
+    {
+      name: "read",
+      description: "source",
+      parameters: { type: "object" as const, properties: {} },
+    },
+  ];
+  const messages = [a, { role: "user" as const, content: "🌐".repeat(100), timestamp: 3 }];
+  const tier = { ...cost, inputTokensAbove: 8000, cacheWrite: 3, output: 5 };
+  const e = estimate({ messages, tools }, { ...cost, tiers: [tier] }, 100);
+  expect(e.measured).toBe(8530);
+  expect(e.input).toBe(8530 + Math.ceil(58 * 1.15) + 256);
+  expect(e.inputRate).toBe(3);
+  expect(e.outputRate).toBe(5);
+  const normalized = normalizeContext({ messages, tools });
+  const other = estimate(normalized, cost, 100, "models/other/model");
+  expect(other.measured).toBe(0);
+  expect(other.input).toBe(estimate({ messages, tools }, cost, 100, "models/other/model").input);
+});
+
+test("the coordinator cannot reset its cumulative turn allowance with a yield", async () => {
+  using repo = fixture();
+  let turn = 0;
+  const f = script(() =>
+    ++turn === 12 ? fauxAssistantMessage("continue") : reply(fauxToolCall("checklist", {})),
+  );
+  const r = await check(repo.root, f.stream);
+  expect(r.claims[0]?.gaps[0]?.code).toBe("turn_limit");
+  expect(r.spend.requests).toBe(24);
+}, 15000);
+
+async function* adjustUsage(source: AsyncIterable<AssistantMessageEvent>, reported: number) {
+  for await (const event of source) {
+    if (event.type === "done") {
+      const usage = event.message.usage;
+      Object.assign(usage, {
+        input: 0,
+        output: 0,
+        cacheRead: reported,
+        cacheWrite: 0,
+        totalTokens: 0,
+      });
+    }
+    yield event;
+  }
+}
+test("cache-only overruns stop new calls and absent usage remains reserved", async () => {
+  for (const reported of [0, 30000]) {
+    using repo = fixture();
+    const f = script(direct);
+    const r = await check(
+      repo.root,
+      (model, context, opts) =>
+        lazyStream(model, async () => adjustUsage(f.stream(model, context, opts), reported)),
+      {
+        ...options,
+        limits: { ...options.limits, maxTokens: 24000, maxCalls: 1 + (reported ? 1 : 0) },
+      },
+    );
+    expect(r.spend.requests).toBe(1);
+    expect(r.end).toBe("budget");
+    if (reported) expect(r.spend.tokens).toBe(reported);
+    else expect(r.spend.uncertainTokens).toBeGreaterThan(0);
+  }
+});

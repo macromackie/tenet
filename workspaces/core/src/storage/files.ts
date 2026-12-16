@@ -1,76 +1,93 @@
-import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
-import { Effect, Schema } from "effect";
-import { corrupt, invalid, io } from "./errors.ts";
-
-export const RunId = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9._-]{1,255}$/u),
-  Schema.makeFilter((id) => id !== "." && id !== ".." && !id.startsWith(".tmp-")),
-);
-
-export function runId(id: string) {
-  return Schema.is(RunId)(id) ? Effect.succeed(id) : Effect.fail(invalid("Invalid run ID"));
+import { join, dirname } from "node:path";
+import { strict as assert } from "node:assert";
+import { hashBytes, type Digest } from "../snapshot/index.ts";
+export function stat(path: string) {
+  return fs.lstatSync(path, { throwIfNoEntry: false });
 }
-
-export const entry = (path: string) => io(() => fs.lstatSync(path, { throwIfNoEntry: false }));
-export const remove = (path: string) => io(() => fs.rmSync(path, { recursive: true, force: true }));
-
-export const directory = Effect.fnUntraced(function* (path: string, create = false) {
-  const info = yield* entry(path);
-  if (info?.isDirectory()) return true;
-  if (info) return yield* corrupt("Invalid storage directory at " + path);
-  if (!create) return false;
-  yield* io(() => fs.mkdirSync(path, { mode: 0o700, recursive: true }));
-  return true;
-});
-
-export const checkDirectories = Effect.fnUntraced(function* (base: string, create = false) {
-  for (const path of [base, join(base, "runs"), join(base, "objects")]) {
-    if (!(yield* directory(path, create))) return yield* corrupt("Missing storage directory");
-  }
-});
-
-export const temporary = Effect.fnUntraced(function* (base: string, prefix: string) {
-  const temp = yield* io(() => fs.realpathSync(tmpdir()));
-  const storage = yield* io(() => fs.realpathSync(base));
-  if (temp === storage || temp.startsWith(storage + sep))
-    return yield* invalid("Temporary directory must be outside storage");
-  return yield* Effect.acquireRelease(
-    io(() => fs.mkdtempSync(join(tmpdir(), prefix))),
-    (path) => Effect.orDie(remove(path)),
-  );
-});
-
-export function descriptor(path: string, flags: number | string) {
-  return Effect.acquireRelease(
-    io(() => fs.openSync(path, flags, 0o600)),
-    (fd) => Effect.orDie(io(() => fs.closeSync(fd))),
-  );
+export function directory(path: string, create = false) {
+  if (create && !stat(path)) fs.mkdirSync(path, { mode: 0o700, recursive: true });
+  const info = stat(path);
+  assert(info && info.isDirectory() && info.uid === process.getuid?.(), "Untrusted directory");
+  assert.equal(info.mode & 0o777, 0o700, "Private directory permissions required");
+  return path;
 }
-
-export const readText = Effect.fnUntraced(function* (path: string) {
-  if (!(yield* entry(path))?.isFile()) return yield* corrupt("Invalid evidence file");
-  const bytes = yield* io(() => fs.readFileSync(path));
-  return yield* Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-    catch: (cause) => corrupt("Invalid UTF-8", cause),
+export function regular(path: string, secure = false) {
+  directory(dirname(path));
+  const info = stat(path);
+  assert(
+    info && info.isFile() && info.nlink === 1 && info.uid === process.getuid?.(),
+    "Missing or unsafe file",
+  );
+  if (secure) fs.chmodSync(path, 0o600);
+  else assert.equal(info.mode & 0o777, 0o600, "Unsafe storage permissions");
+  return info;
+}
+export function read(path: string, digest?: Digest) {
+  regular(path);
+  const data = fs.readFileSync(path, { flag: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW });
+  if (digest) assert.equal(hashBytes(data), digest, "Corrupted record");
+  return data;
+}
+export function sync(path: string) {
+  const fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  using file = {
+    [Symbol.dispose]() {
+      fs.closeSync(fd);
+    },
+  };
+  void file;
+  fs.fsyncSync(fd);
+}
+export function create(path: string, data: Uint8Array) {
+  directory(dirname(path));
+  fs.writeFileSync(path, data, { flag: "wx", mode: 0o600 });
+  sync(path);
+}
+export function move(from: string, to: string) {
+  directory(from);
+  directory(dirname(to));
+  assert(!stat(to), "Destination already exists");
+  fs.renameSync(from, to);
+  sync(dirname(from));
+  sync(dirname(to));
+}
+function untracked(root: string) {
+  const git = Bun.spawnSync(["git", "ls-files", "-z", "--", ".tenet/v2"], {
+    cwd: root,
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_OPTIONAL_LOCKS: "0" },
   });
-});
-
-export const replaceFile = Effect.fnUntraced(function* (path: string, text: string) {
-  const temp = path + ".tmp-" + randomUUID();
-  yield* io(() => {
-    fs.writeFileSync(temp, text, { flag: "wx", mode: 0o600 });
-    fs.renameSync(temp, path);
-  }).pipe(Effect.ensuring(Effect.orDie(io(() => fs.rmSync(temp, { force: true })))));
-});
-
-export const traceOnly = Effect.fnUntraced(function* (path: string) {
-  const names = yield* io(() => fs.readdirSync(path));
-  if (names.length !== 1 || names[0] !== "traces.jsonl") return false;
-  if (!(yield* entry(join(path, "traces.jsonl")))?.isFile())
-    return yield* corrupt("Invalid trace file");
-  return true;
-});
+  if (git.exitCode !== 0)
+    assert(
+      !stat(join(root, ".git")) && git.stderr.toString().includes("not a git repository"),
+      "Cannot establish private storage",
+    );
+  else assert(!git.stdout.length, "Tracked run store");
+}
+export function prepare(root: string) {
+  const repo = fs.realpathSync(root);
+  untracked(repo);
+  const parent = join(repo, ".tenet");
+  if (!stat(parent)) fs.mkdirSync(parent, { mode: 0o700, recursive: true });
+  const metadata = stat(parent);
+  assert(
+    metadata?.isDirectory() && metadata.uid === process.getuid?.() && !(metadata.mode & 0o022),
+    "Unsafe .tenet",
+  );
+  const base = directory(join(parent, "v2"), true);
+  for (const name of ["objects", "sessions", "runs"]) directory(join(base, name), true);
+  const index = join(base, "index.sqlite");
+  for (const suffix of ["", "-shm", "-wal", "-journal"])
+    if (stat(index + suffix)) regular(index + suffix);
+  if (!stat(index)) {
+    const fd = fs.openSync(
+      index,
+      fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_WRONLY,
+      0o600,
+    );
+    fs.closeSync(fd);
+    regular(index);
+    sync(base);
+  }
+  return base;
+}

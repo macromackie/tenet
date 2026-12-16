@@ -1,9 +1,25 @@
-import { Effect, Fiber, Option, Schedule, Schema } from "effect";
-import { execError, SandboxExecError, SandboxTimeoutError } from "./errors.ts";
+import { Clock, Context, Effect, Fiber, Option, Schedule, Schema } from "effect";
+import {
+  execError,
+  SandboxDeadlineError,
+  SandboxExecError,
+  SandboxTimeoutError,
+} from "./errors.ts";
 import { type Invocation, type Limits, Result } from "./model.ts";
 
+export const ProbeDeadline = Context.Reference<number>("tenet/sandbox/DeadlineMs", {
+  defaultValue: () => Infinity,
+});
 type Budget = Pick<Limits, "ms" | "bytes">;
-export type Monitor = (pid: number) => Effect.Effect<never, SandboxExecError>;
+export type Monitor = (
+  pid: number,
+) => Effect.Effect<never, SandboxExecError | SandboxDeadlineError>;
+
+export const remainingProbeTime = Effect.gen(function* () {
+  const remaining = Math.floor((yield* ProbeDeadline) - (yield* Clock.currentTimeMillis));
+  if (!(remaining > 0)) return yield* new SandboxDeadlineError({});
+  return remaining;
+});
 
 const collect = Effect.fnUntraced(function* (
   stream: ReadableStream<Uint8Array>,
@@ -16,20 +32,18 @@ const collect = Effect.fnUntraced(function* (
         Effect.catch((error) => Effect.logError(error)),
       ),
   );
-  const decoder = new TextDecoder();
-  let text = "";
-  let truncated = false;
+  const parts: Uint8Array[] = [];
+  let total = 0;
   while (true) {
     const chunk = yield* Effect.tryPromise({ try: () => reader.read(), catch: execError });
     if (chunk.done) break;
     const count = Math.min(chunk.value.length, remaining);
-    if (count < chunk.value.length) truncated = true;
-    if (!count) continue;
-    text += decoder.decode(chunk.value.subarray(0, count), { stream: true });
+    total += chunk.value.length;
+    if (count) parts.push(chunk.value.slice(0, count));
     remaining -= count;
   }
-  if (!truncated) text += decoder.decode();
-  return { text, truncated };
+  const bytes = new Uint8Array(Buffer.concat(parts));
+  return { bytes, total, truncated: total > bytes.length };
 });
 
 function spawn({ argv, cwd, env }: Invocation) {
@@ -93,7 +107,10 @@ const terminate = Effect.fnUntraced(function* (child: Bun.Subprocess) {
 const wait = Effect.fnUntraced(function* (child: Bun.Subprocess, ms: number, monitor?: Monitor) {
   const leader = exited(child);
   const guarded = monitor ? Effect.raceFirst(leader, monitor(child.pid)) : leader;
-  const outcome = yield* guarded.pipe(Effect.timeoutOption(ms));
+  const outcome = yield* guarded.pipe(
+    Effect.timeoutOption(ms),
+    Effect.catchTag("SandboxDeadlineError", () => Effect.succeed(Option.none())),
+  );
   if (Option.isSome(outcome) && child.signalCode !== null) {
     return yield* execError(`Process killed by ${child.signalCode}`);
   }
@@ -106,6 +123,8 @@ export function runProcess(invocation: Invocation, limits: Budget, monitor?: Mon
   // Readers must drain while the leader runs and outlive the group that holds the pipes.
   return Effect.scopedWith((readers) =>
     Effect.gen(function* () {
+      const remaining = yield* remainingProbeTime;
+      const ms = Math.min(limits.ms, remaining);
       const { outcome, out, err } = yield* Effect.scoped(
         Effect.gen(function* () {
           const child = yield* Effect.acquireRelease(spawn(invocation), (proc) =>
@@ -119,20 +138,17 @@ export function runProcess(invocation: Invocation, limits: Budget, monitor?: Mon
             Effect.scoped(collect(child.stderr, limits.bytes)),
             readers,
           );
-          const outcome = yield* wait(child, limits.ms, monitor);
+          const outcome = yield* wait(child, ms, monitor);
           return { outcome, out, err };
         }),
       );
       const stdout = yield* Fiber.join(out);
       const stderr = yield* Fiber.join(err);
-      const output = {
-        stdout: stdout.text,
-        stderr: stderr.text,
-        truncated: stdout.truncated || stderr.truncated,
-      };
+      const output = { stdout, stderr };
       if (Option.isNone(outcome)) {
+        if (remaining <= limits.ms) return yield* new SandboxDeadlineError({ output });
         return yield* new SandboxTimeoutError({
-          message: `Timed out after ${limits.ms} ms`,
+          message: `Timed out after ${ms} ms`,
           ...output,
         });
       }

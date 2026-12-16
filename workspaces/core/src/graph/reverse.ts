@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect";
-import type { Reader } from "../kernel/index.ts";
 import type { Snapshot } from "../snapshot/index.ts";
-import type { Graph, Resolution, ImportEdge } from "./index.ts";
+import type { Graph, Resolution, ImportEdge } from "./model.ts";
 import { grouped } from "./issues.ts";
 import { GraphIssue, Path } from "./decode.ts";
 import { sources } from "./source.ts";
@@ -18,18 +17,14 @@ export const Adjacency = Schema.Array(Neighbors);
 export type Adjacency = typeof Adjacency.Type;
 
 function production(edge: ImportEdge) {
-  return edge.usage === "runtime" && !(edge.path.endsWith(".rs") && edge.to === edge.path);
+  return edge.usage === "runtime";
 }
 
-export const adjacency = Effect.fnUntraced(function* (
-  view: Snapshot,
-  read: Reader,
-  imports: Graph["imports"],
-) {
+export const adjacency = Effect.fnUntraced(function* (view: Snapshot, imports: Graph["imports"]) {
   const value: Neighbors[] = [];
   const issues: (typeof GraphIssue.Type)[] = [];
-  for (const path of yield* sources(view, read)) {
-    const result = yield* read.get(imports, path);
+  for (const path of sources(view)) {
+    const result = yield* imports(path);
     const local = result.issues ?? [];
     issues.push(...local);
     const all = new Set<string>();
@@ -62,5 +57,9 @@ export function incoming({ value, ...coverage }: Resolution<Adjacency>, path: st
     }
     return callers;
   });
-  return { value: index.get(path) ?? [], ...coverage };
+  const callers = index.get(path) ?? [];
+  return {
+    value: callers,
+    ...grouped((coverage.issues ?? []).filter((i) => i.path === path || callers.includes(i.path))),
+  };
 }

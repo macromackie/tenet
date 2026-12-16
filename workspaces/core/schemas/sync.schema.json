@@ -1,204 +1,407 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:tenet:sync:2",
-  "title": "Tenet pack adoption plan",
   "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "schema",
-    "before",
-    "after",
-    "selected",
-    "conflicts",
-    "changed",
-    "written",
-    "blocking_conflicts",
-    "health"
-  ],
   "properties": {
     "before": {
-      "type": ["string", "null"]
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "after": {
       "type": "string"
     },
     "selected": {
       "type": "array",
-      "items": {
-        "$ref": "#/$defs/pack"
-      },
       "minItems": 1,
-      "uniqueItems": true
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": ["universal@1", "typescript@1", "python@1", "rust@1"]
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^b3:[0-9a-f]{64}$"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "clause": {
+                  "type": "string",
+                  "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "domain": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "symbol",
+                    "edge",
+                    "component",
+                    "package",
+                    "contract",
+                    "repository"
+                  ]
+                },
+                "scope": {
+                  "type": "string"
+                },
+                "tool": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": ["oxlint", "oxfmt", "tsc", "ruff", "ty", "clippy", "rustfmt", "cargo"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["clause", "text", "domain", "scope", "tool"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["id", "digest", "rules"],
+        "additionalProperties": false
+      }
     },
     "conflicts": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/text"
+        "type": "string"
+      }
+    },
+    "unsupported": {
+      "type": "array",
+      "items": {
+        "type": "string"
       }
     },
     "legacy": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["count", "locks", "packCovered", "localProduct", "obsolete", "contracts"],
       "properties": {
         "count": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "locks": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/text"
-          }
-        },
-        "packCovered": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "localProduct": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "obsolete": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "contracts": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "path",
-              "scopeRoot",
-              "legacyName",
-              "proposedId",
-              "proposedKind",
-              "proposedGoverns",
-              "hasLocalAdaptations",
-              "hasChecks"
-            ],
-            "properties": {
-              "path": {
-                "$ref": "#/$defs/text"
-              },
-              "scopeRoot": {
-                "$ref": "#/$defs/text"
-              },
-              "legacyName": {
-                "$ref": "#/$defs/text"
-              },
-              "disposition": {
-                "enum": ["pack-covered", "local-product", "obsolete"]
-              },
-              "proposedId": {
-                "$ref": "#/$defs/text"
-              },
-              "proposedKind": {
-                "enum": ["package", "function", "machine", "boundary"]
-              },
-              "proposedGoverns": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/text"
-                }
-              },
-              "hasLocalAdaptations": {
-                "type": "boolean"
-              },
-              "hasChecks": {
-                "type": "boolean"
-              },
-              "description": {
-                "type": "string",
-                "minLength": 1
-              },
-              "owner": {
-                "type": "string",
-                "minLength": 1
-              },
-              "candidate_overlaps": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": ["clause", "basis"],
-                  "properties": {
-                    "clause": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "basis": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  }
-                }
-              }
-            }
+            "type": "string"
           }
         },
         "issues": {
           "type": "array",
           "items": {
             "type": "object",
-            "additionalProperties": false,
-            "required": ["path", "message"],
             "properties": {
               "path": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               },
               "message": {
-                "type": "string",
-                "minLength": 1
+                "type": "string"
               }
-            }
+            },
+            "required": ["path", "message"],
+            "additionalProperties": false
           }
-        }
-      }
-    },
-    "unsupported": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      }
-    },
-    "schema": {
-      "const": "tenet.sync/2"
-    },
-    "changed": {
-      "type": "boolean"
-    },
-    "written": {
-      "type": "boolean"
-    },
-    "blocking_conflicts": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "minLength": 1
-      }
-    },
-    "adoption": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/ratchet"
         },
-        {
-          "type": "object",
-          "properties": {
-            "active": {
-              "const": false
-            }
+        "contracts": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "scopeRoot": {
+                    "type": "string"
+                  },
+                  "legacyName": {
+                    "type": "string"
+                  },
+                  "owner": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "hasLocalAdaptations": {
+                    "type": "boolean"
+                  },
+                  "hasChecks": {
+                    "type": "boolean"
+                  },
+                  "proposedId": {
+                    "type": "string"
+                  },
+                  "proposedKind": {
+                    "type": "string",
+                    "enum": ["function", "machine", "boundary", "package"]
+                  },
+                  "proposedGoverns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "candidate_overlaps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "clause": {
+                          "type": "string"
+                        },
+                        "basis": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["clause", "basis"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "path",
+                  "scopeRoot",
+                  "legacyName",
+                  "hasLocalAdaptations",
+                  "hasChecks",
+                  "proposedId",
+                  "proposedKind",
+                  "proposedGoverns",
+                  "candidate_overlaps"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "scopeRoot": {
+                    "type": "string"
+                  },
+                  "legacyName": {
+                    "type": "string"
+                  },
+                  "owner": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "hasLocalAdaptations": {
+                    "type": "boolean"
+                  },
+                  "hasChecks": {
+                    "type": "boolean"
+                  },
+                  "proposedId": {
+                    "type": "string"
+                  },
+                  "proposedKind": {
+                    "type": "string",
+                    "enum": ["function", "machine", "boundary", "package"]
+                  },
+                  "proposedGoverns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "disposition": {
+                    "type": "string",
+                    "enum": ["local-product", "obsolete", "pack-covered"]
+                  },
+                  "candidate_overlaps": {
+                    "not": {}
+                  }
+                },
+                "required": [
+                  "path",
+                  "scopeRoot",
+                  "legacyName",
+                  "hasLocalAdaptations",
+                  "hasChecks",
+                  "proposedId",
+                  "proposedKind",
+                  "proposedGoverns",
+                  "disposition"
+                ],
+                "additionalProperties": false
+              }
+            ]
           }
+        },
+        "packCovered": {
+          "type": "number",
+          "enum": [0]
+        },
+        "obsolete": {
+          "type": "number",
+          "enum": [0]
+        },
+        "localProduct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
-      ]
+      },
+      "required": [
+        "count",
+        "locks",
+        "issues",
+        "contracts",
+        "packCovered",
+        "obsolete",
+        "localProduct"
+      ],
+      "additionalProperties": false
     },
     "health": {
       "type": "object",
-      "additionalProperties": false,
+      "properties": {
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "language": {
+                "type": "string"
+              },
+              "roots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "standalone": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": ["adopted", "available", "unsupported"]
+              }
+            },
+            "required": ["language", "roots", "standalone", "status"],
+            "additionalProperties": false
+          }
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "matched": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "patterns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "glob": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["include", "exclude"]
+                    },
+                    "matches": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["glob", "kind", "matches"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["contract", "path", "matched", "patterns"],
+            "additionalProperties": false
+          }
+        },
+        "unmatched_includes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "glob": {
+                "type": "string"
+              }
+            },
+            "required": ["contract", "path", "glob"],
+            "additionalProperties": false
+          }
+        },
+        "ineffective_exclusions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "glob": {
+                "type": "string"
+              }
+            },
+            "required": ["contract", "path", "glob"],
+            "additionalProperties": false
+          }
+        },
+        "empty_scopes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "legacy_config": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
       "required": [
         "languages",
         "scopes",
@@ -206,314 +409,27 @@
         "ineffective_exclusions",
         "empty_scopes"
       ],
-      "properties": {
-        "languages": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["language", "roots", "standalone", "status"],
-            "properties": {
-              "language": {
-                "type": "string",
-                "minLength": 1
-              },
-              "roots": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "standalone": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "status": {
-                "enum": ["adopted", "available", "unsupported"]
-              }
-            }
-          }
-        },
-        "scopes": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["contract", "path", "matched", "patterns"],
-            "properties": {
-              "contract": {
-                "type": "string",
-                "minLength": 1
-              },
-              "path": {
-                "type": "string",
-                "minLength": 1
-              },
-              "matched": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "patterns": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": ["glob", "kind", "matches"],
-                  "properties": {
-                    "glob": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "kind": {
-                      "enum": ["include", "exclude"]
-                    },
-                    "matches": {
-                      "type": "integer",
-                      "minimum": 0
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "unmatched_includes": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["contract", "path", "glob"],
-            "properties": {
-              "contract": {
-                "type": "string",
-                "minLength": 1
-              },
-              "path": {
-                "type": "string",
-                "minLength": 1
-              },
-              "glob": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          }
-        },
-        "ineffective_exclusions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["contract", "path", "glob"],
-            "properties": {
-              "contract": {
-                "type": "string",
-                "minLength": 1
-              },
-              "path": {
-                "type": "string",
-                "minLength": 1
-              },
-              "glob": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          }
-        },
-        "empty_scopes": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "legacy_config": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      }
+      "additionalProperties": false
     },
-    "active_ratchet": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/ratchet"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "active": {
-              "const": true
-            }
-          }
-        }
-      ]
-    },
-    "asset_locks": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/text"
-      }
-    },
-    "language_counts": {
+    "adoption": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["unsupported_roots", "standalone_roots", "standalone_files"],
       "properties": {
-        "unsupported_roots": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "standalone_roots": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "standalone_files": {
-          "type": "integer",
-          "minimum": 0
-        }
-      }
-    }
-  },
-  "$defs": {
-    "text": {
-      "type": "string",
-      "minLength": 1
-    },
-    "domain": {
-      "enum": ["file", "symbol", "component", "package", "contract", "repository", "edge"]
-    },
-    "pack": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "digest", "rules"],
-      "properties": {
-        "id": {
-          "enum": ["universal@1", "typescript@1", "rust@1", "python@1"]
-        },
-        "digest": {
-          "type": "string",
-          "pattern": "^b3:[a-f0-9]{64}$"
-        },
-        "rules": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/rule"
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        }
-      }
-    },
-    "rule": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["clause", "domain", "scope", "text", "tool"],
-      "properties": {
-        "clause": {
-          "type": "string",
-          "pattern": "^(universal|typescript|rust|python)@1#[a-z0-9-]+$"
-        },
-        "domain": {
-          "$ref": "#/$defs/domain"
-        },
-        "scope": {
-          "$ref": "#/$defs/domain"
-        },
-        "text": {
-          "$ref": "#/$defs/text"
-        },
-        "tool": {
-          "enum": [null, "oxlint", "oxfmt", "tsc", "ruff", "ty", "clippy", "rustfmt", "cargo"]
-        }
-      }
-    },
-    "ratchet": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "subjects",
-        "count",
-        "excess_lines",
-        "owner",
-        "proposed_seed",
-        "gaps",
-        "authority",
-        "from",
-        "candidates",
-        "root",
-        "rules",
-        "active",
-        "seed",
-        "covered"
-      ],
-      "properties": {
-        "subjects": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["subject", "path", "nominal", "actual", "excess"],
-            "properties": {
-              "subject": {
-                "type": "string",
-                "minLength": 1
-              },
-              "path": {
-                "type": "string",
-                "minLength": 1
-              },
-              "nominal": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "actual": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "excess": {
-                "type": "integer",
-                "minimum": 0
-              }
-            }
-          }
-        },
-        "count": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "excess_lines": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "owner": {
-          "type": ["string", "null"]
-        },
-        "proposed_seed": {
-          "type": ["string", "null"]
-        },
-        "gaps": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
         "authority": {
-          "type": ["string", "null"]
-        },
-        "from": {
-          "oneOf": [
+          "anyOf": [
             {
               "type": "string",
-              "pattern": "^b3:[a-f0-9]{64}$"
+              "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
             },
             {
               "type": "null"
@@ -524,31 +440,40 @@
           "type": "array",
           "items": {
             "type": "object",
-            "additionalProperties": false,
-            "required": ["authority", "owner", "root", "from"],
             "properties": {
               "authority": {
-                "$ref": "#/$defs/text"
+                "type": "string",
+                "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
               },
               "owner": {
-                "$ref": "#/$defs/text"
+                "type": "string"
               },
               "root": {
-                "$ref": "#/$defs/text"
+                "type": "string"
               },
               "from": {
                 "type": "string",
-                "pattern": "^b3:[a-f0-9]{64}$"
+                "pattern": "^b3:[0-9a-f]{64}$"
               }
-            }
+            },
+            "required": ["authority", "owner", "root", "from"],
+            "additionalProperties": false
           }
         },
         "root": {
-          "type": ["string", "null"]
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "rules": {
           "type": "array",
           "items": {
+            "type": "string",
             "enum": ["universal@1#file-ceiling", "universal@1#function-ceiling"]
           }
         },
@@ -556,13 +481,346 @@
           "type": "boolean"
         },
         "seed": {
-          "type": ["string", "null"]
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "covered": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "nominal": {
+                "type": "number",
+                "enum": [50, 300]
+              },
+              "actual": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "excess": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["subject", "path", "nominal", "actual", "excess"],
+            "additionalProperties": false
+          }
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "excess_lines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proposed_seed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
+      },
+      "required": [
+        "authority",
+        "from",
+        "candidates",
+        "root",
+        "rules",
+        "active",
+        "seed",
+        "covered",
+        "subjects",
+        "count",
+        "excess_lines",
+        "owner",
+        "proposed_seed",
+        "gaps"
+      ],
+      "additionalProperties": false
+    },
+    "active_ratchet": {
+      "type": "object",
+      "properties": {
+        "authority": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "authority": {
+                "type": "string",
+                "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "root": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              }
+            },
+            "required": ["authority", "owner", "root", "from"],
+            "additionalProperties": false
+          }
+        },
+        "root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["universal@1#file-ceiling", "universal@1#function-ceiling"]
+          }
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "covered": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "nominal": {
+                "type": "number",
+                "enum": [50, 300]
+              },
+              "actual": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "excess": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["subject", "path", "nominal", "actual", "excess"],
+            "additionalProperties": false
+          }
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "excess_lines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proposed_seed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "authority",
+        "from",
+        "candidates",
+        "root",
+        "rules",
+        "active",
+        "seed",
+        "covered",
+        "subjects",
+        "count",
+        "excess_lines",
+        "owner",
+        "proposed_seed",
+        "gaps"
+      ],
+      "additionalProperties": false
+    },
+    "asset_locks": {
+      "type": "array",
+      "items": {
+        "type": "string"
       }
+    },
+    "language_counts": {
+      "type": "object",
+      "properties": {
+        "unsupported_roots": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "standalone_roots": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "standalone_files": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["unsupported_roots", "standalone_roots", "standalone_files"],
+      "additionalProperties": false
+    },
+    "changed": {
+      "type": "boolean"
+    },
+    "written": {
+      "type": "boolean"
+    },
+    "blocking_conflicts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "schema": {
+      "type": "string",
+      "enum": ["tenet.sync/3"]
+    },
+    "dryRun": {
+      "type": "boolean"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["preview", "blocked", "updated", "unchanged"]
+    },
+    "exit": {
+      "type": "number",
+      "enum": [0, 1]
     }
-  }
+  },
+  "required": [
+    "before",
+    "after",
+    "selected",
+    "conflicts",
+    "health",
+    "changed",
+    "written",
+    "blocking_conflicts",
+    "schema",
+    "dryRun",
+    "outcome",
+    "exit"
+  ],
+  "additionalProperties": false,
+  "$defs": {}
 }
