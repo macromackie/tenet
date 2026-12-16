@@ -3,55 +3,27 @@ import {
   type AssignmentExpression,
   type MemberExpression,
   type Expression,
-  type ObjectPattern,
   type Program,
   type ClassBody,
   type VariableDeclarator,
 } from "oxc-parser";
 import { lexicalScopes, type Binding, type Scope } from "./bindings.ts";
-import { dynamicLookup, member, propertyName, reference, valueBinding } from "./references.ts";
-import { invoke, superclass } from "./invocations.ts";
+import {
+  bindProperties,
+  dynamicLookup,
+  member,
+  propertyName,
+  reference,
+  valueBinding,
+} from "./references.ts";
+import { invoke, superclass, transaction } from "./invocations.ts";
+import { classify } from "./primitives.ts";
 import { exportsOf } from "./exports.ts";
 import type { ExportOrigin, FileFacts, OperationRef, Span } from "./model.ts";
 import type { Site as SiteSchema } from "./decode.ts";
 import type { Source } from "./source.ts";
 
 export { member };
-
-const primitives: readonly [OperationRef["kind"], RegExp][] = [
-  ["eval", /^(?:eval|Function|builtins\.(?:eval|exec))$/u],
-  ["dynamic-import", /^(?:import|require|__import__|importlib\.import_module|import_module)$/u],
-  [
-    "child-process",
-    /^(?:child_process\.(?:exec(?:File)?|spawn)(?:Sync)?|child_process\.fork|Bun\.spawn(?:Sync)?|bun\.spawn(?:Sync)?|subprocess\.(?:run|Popen|call|check_call|check_output|getoutput|getstatusoutput)|os\.(?:system|popen|spawn\w+)|(?:std\.)?(?:process\.)?Command\.new)$/u,
-  ],
-  [
-    "fs-write",
-    /^(?:(?:std\.)?fs\.(?:promises\.)?(?:write\w*|appendFile|truncate|unlink|rename|rm|rmdir|mkdir|copyFile|createWriteStream|remove_file|create_dir_all)(?:Sync)?|(?:Bun|Deno)\.write\w*|(?:std\.fs\.)?File\.create|(?:\w+\.)*write_(?:text|bytes))$/u,
-  ],
-  [
-    "network",
-    /^(?:fetch|WebSocket|EventSource|axios|(?:axios|https?|net|requests|httpx|socket|urllib\.request|reqwest|ureq|(?:std\.net\.)?TcpStream)\.(?:get|post|put|delete|request|connect|send|urlopen|createConnection|socket|patch|head|options))$/u,
-  ],
-];
-
-export function classify(
-  target: string,
-  shadowed: boolean,
-  language: FileFacts["language"],
-): OperationRef["kind"] {
-  if (/(?:^|\.)(?:\$?(?:query|execute)Raw(?:Unsafe)?|rawQuery|rawSql)$/u.test(target))
-    return "raw-sql";
-  if (shadowed) return "call";
-  if (
-    /(?:^|\.)(?:db|database|sql|(?:bun:)?sqlite|pg|mysql2?|postgres|better-sqlite3|conn|connection|cursor|client|pool|knex|tx)\.(?:executescript|executemany|execute|query|raw|exec)$/iu.test(
-      target,
-    )
-  )
-    return "raw-sql";
-  if (target === "exec") return language === "python" ? "eval" : "raw-sql";
-  return primitives.find(([, pattern]) => pattern.test(target))?.[0] ?? "call";
-}
 
 export function canonical(binding: Binding) {
   if (binding.specifier === null) return binding.name;
@@ -77,6 +49,11 @@ export function operation(site: Site, counts: Map<string, number>): OperationRef
   return { path, line, column, kind, target, callee, id: key + "#" + count };
 }
 
+function invocationOrigin(binding?: Binding | null) {
+  if (binding === null || binding?.local) return "local";
+  return binding?.specifier ? "import" : "global";
+}
+
 export class Operations {
   readonly sites: Site[] = [];
   readonly resolvedIndexes = new WeakSet<MemberExpression>();
@@ -88,6 +65,12 @@ export class Operations {
     readonly file: FileFacts,
   ) {
     for (const edge of file.imports) this.paths.set(edge.specifier, edge.to);
+  }
+
+  markWorkspaceImports(scope: Scope) {
+    for (const binding of scope.names.values()) {
+      if (binding && this.origin(binding)) binding.workspace = true;
+    }
   }
 
   isData(binding?: Binding | null) {
@@ -134,9 +117,8 @@ export class Operations {
       const symbol = binding.name === "*" ? "default" : binding.name;
       target = targetPath ? targetPath + "#" + symbol : canonical(binding);
     }
-    const kind = targetPath
-      ? "call"
-      : classify(target, binding === null || !!binding?.local, this.file.language);
+    const origin = invocationOrigin(binding);
+    const kind = targetPath ? "call" : classify({ target, origin, language: this.file.language });
     this.record(start, forced ?? kind, target, callee, binding, factory);
   }
 
@@ -187,20 +169,9 @@ function alias(log: Operations, node: VariableDeclarator, scope: Scope) {
   }
   if (node.id.type !== "ObjectPattern")
     return log.source.gap(node.start, "unsupported import binding");
-  bindProperties(log, node.id, scope, binding);
-}
-
-function bindProperties(log: Operations, pattern: ObjectPattern, scope: Scope, binding: Binding) {
-  for (const prop of pattern.properties) {
-    if (
-      prop.type === "Property" &&
-      !prop.computed &&
-      prop.key.type === "Identifier" &&
-      prop.value.type === "Identifier"
-    )
-      scope.names.set(prop.value.name, member(binding, prop.key.name));
-    else log.source.gap(prop.start, "unsupported import binding");
-  }
+  bindProperties(scope, node.id, binding, (start) =>
+    log.source.gap(start, "unsupported import binding"),
+  );
 }
 
 function assignment(log: Operations, scope: Scope, node: AssignmentExpression) {
@@ -253,7 +224,7 @@ function inspectMember(log: Operations, current: Scope, node: MemberExpression) 
 
 export function typescriptOperations(log: Operations, program: Program) {
   const calls: (() => void)[] = [];
-  const { visitor, scope } = lexicalScopes((node, current) => {
+  const { visitor, scope, functions } = lexicalScopes((node, current) => {
     calls.push(() => superclass(log, current, node));
   });
   function collect(node: { callee: Expression }) {
@@ -272,7 +243,11 @@ export function typescriptOperations(log: Operations, program: Program) {
       current.shadow(node.id);
       calls.push(() => alias(log, node, current));
     },
-    CallExpression: collect,
+    CallExpression(node) {
+      const current = scope();
+      collect(node);
+      calls.push(() => transaction(node, current, functions));
+    },
     NewExpression: collect,
     TaggedTemplateExpression: (node) => collect({ callee: node.tag }),
     AssignmentExpression(node) {
@@ -289,6 +264,7 @@ export function typescriptOperations(log: Operations, program: Program) {
       calls.push(() => log.invoke(node.start, "import"));
     },
   }).visit(program);
+  log.markWorkspaceImports(scope());
   // Declarations below a call can shadow an outer binding throughout the block.
   for (const call of calls) call();
   exportsOf(log, scope(), program);

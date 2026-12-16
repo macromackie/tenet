@@ -14,8 +14,10 @@ import type { Contract } from "./policy.ts";
 import type { View } from "./project.ts";
 import { footprint } from "./footprint.ts";
 import { example, hazardStatus } from "./examples.ts";
-import { governed } from "./scope.ts";
-import { sorted, moduleAt, ownership, type Guide } from "./guide.ts";
+import { rankContracts } from "./ranking.ts";
+import { evaluateName } from "./naming.ts";
+import { conventions } from "./conventions.ts";
+import { sorted, moduleAt, ownership, missingExample, type Guide } from "./guide.ts";
 
 function proposed(snapshot: Snapshot, path: string): Snapshot {
   const hash = hashBytes(new Uint8Array());
@@ -73,8 +75,13 @@ const describe = Effect.fnUntraced(function* (
   const owner = pkg.gaps.length ? null : pkg.value;
   const module = moduleAt(policy.topology, path);
   const location = ownership(module, owner, role);
-  const contracts = policy.contracts.filter((c) => governed(c)(path));
-  const candidate = yield* example(view, contracts, owner?.manifest ?? null, verifiedExamples);
+  const name = evaluateName({ path, owner, role, snapshot: view.snapshot });
+  const { matches, localContracts, defaultContracts } = rankContracts({
+    contracts: policy.contracts,
+    path,
+  });
+  const contracts = matches.map((match) => match.contract);
+  const candidate = yield* example({ view, matches, path, owner, verifiedExamples });
   const reverse = yield* graph.reverse(path);
   const facts = yield* graph.facts(path);
   const gaps = warnings(path, candidate, module, [...pkg.gaps, ...reverse.gaps, ...facts.gaps]);
@@ -84,6 +91,12 @@ const describe = Effect.fnUntraced(function* (
     owner: location.owner ?? localOwner(contracts),
     module: module?.name ?? null,
     role,
+    nameConforms: name.conforms,
+    nameReason: name.reason,
+    suggestedName: name.suggestion,
+    localContracts,
+    defaultContracts,
+    conventions: yield* conventions({ view, path, owner }),
     example: candidate,
     allowed: location.allowed_dependencies,
     hazards: hazardStatus(policy, path).hazards,
@@ -100,7 +113,7 @@ function warnings(
   module: ReturnType<typeof moduleAt>,
   gaps: string[],
 ) {
-  if (!candidate) gaps.push("No verified current canonical example for " + path);
+  if (!candidate) gaps.push(missingExample(path));
   if (module && !module.declared) gaps.push("Undeclared module " + module.name);
   return gaps;
 }

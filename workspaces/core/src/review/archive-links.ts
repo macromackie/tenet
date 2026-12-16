@@ -82,12 +82,13 @@ function index(
       kind: e.kind,
       worker: batch?.worker ?? "root",
     };
+    const input = { doc, common, command, object, refs, tool, legacy };
     if (tool && doc.consultations && !legacy) {
       const page = committed(doc, e, common);
       const visible = deliveredRefs(refs, page);
-      const items = linked(doc, common, command, object, visible, true, false);
+      const items = linked({ ...input, refs: visible });
       result.push(...items.map((item) => withProvenance(doc, item, page)));
-    } else result.push(...linked(doc, common, command, object, refs, tool, legacy));
+    } else result.push(...linked(input));
   }
 }
 function withProvenance(doc: ChecklistDoc, item: EntryLink, page: ReturnType<typeof committed>) {
@@ -103,15 +104,16 @@ function deliveredRefs(refs: ChecklistDoc["evidence"], page: ReturnType<typeof c
       (!x.consultation || page.selected.has(x.consultation)),
   );
 }
-function linked(
-  doc: ChecklistDoc,
-  common: Omit<EntryLink, "claims" | "rows" | "artifact">,
-  command: typeof Saved.Type | undefined,
-  object: Digest | null,
-  refs: ChecklistDoc["evidence"],
-  tool: boolean,
-  legacy: boolean,
-): EntryLink[] {
+type LinkInput = {
+  doc: ChecklistDoc;
+  common: Omit<EntryLink, "claims" | "rows" | "artifact">;
+  command: typeof Saved.Type | undefined;
+  object: Digest | null;
+  refs: ChecklistDoc["evidence"];
+  tool: boolean;
+  legacy: boolean;
+};
+function linked({ doc, common, command, object, refs, tool, legacy }: LinkInput): EntryLink[] {
   if (legacy) {
     const artifact = tool ? (object ?? refs[0]?.excerpt ?? null) : null;
     const prior = legacyClaims(doc, command, object, common);

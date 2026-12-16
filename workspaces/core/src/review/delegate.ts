@@ -46,7 +46,7 @@ async function reserve(tx: Tx, c: Call, p: Policy, input: Input) {
   if (doc.batches.filter((b) => live(b.status)).length >= limits.maxConcurrency) return null;
   const candidate = batch(job, doc, input, api.taskId, Number.MAX_SAFE_INTEGER);
   if (!candidate) return "Unknown claim";
-  const operation = op(c, { kind: "assign", batch: candidate }, input);
+  const operation = op({ c, command: { kind: "assign", batch: candidate }, request: input });
   const check = reduce(job.plan, job.probes.menu, doc, operation);
   if (!check.reply.ok) {
     writeState(draft, check.doc);

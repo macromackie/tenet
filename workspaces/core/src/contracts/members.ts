@@ -9,6 +9,8 @@ import type { Cell, Subject, SubjectSet } from "./bindings.ts";
 import type { Project, View } from "./project.ts";
 import type { Policy, Rule } from "./policy.ts";
 import { applies, executionTargets, source } from "./targets.ts";
+import { exampleCoverage } from "./example-coverage.ts";
+import { enforcementClaims } from "./enforcement.ts";
 import { explicitRoles } from "./config.ts";
 import { readGeneratedPatterns, roleAssignment } from "../graph/index.ts";
 
@@ -122,6 +124,30 @@ const targets = Effect.fnUntraced(function* (
   return { members, paths };
 });
 
+const contracts = Effect.fnUntraced(function* (view: View, policy: Policy, rule: Rule) {
+  if (rule.clause === "universal@2#canonical-example-coverage") {
+    const { scopes, gap } = yield* exampleCoverage(view, policy);
+    const members = scopes.map(({ root, target, path, nominated }) => ({
+      ...subject(JSON.stringify([root, target]), path, target, "coverage"),
+      nominated,
+    }));
+    return { members, paths: scopes.flatMap((s) => s.paths), gap };
+  }
+  if (rule.clause === "universal@2#verifiable-enforcement") {
+    const members = policy.contracts
+      .filter((c) => enforcementClaims(c).length)
+      .map((c) => subject(c.id, c.path, c.path, "contract"));
+    return { members, paths: view.snapshot.glob("**/*") };
+  }
+  const members: Subject[] = [];
+  for (const c of policy.contracts) {
+    if (!c.example) continue;
+    const path = posix.join(c.root, c.example);
+    members.push(subject(c.id, path, path, "example"));
+  }
+  return { members, paths: members.map((m) => m.target) };
+});
+
 export const select = Effect.fnUntraced(function* (
   project: Project,
   cell: Cell,
@@ -133,15 +159,7 @@ export const select = Effect.fnUntraced(function* (
   const all = view.snapshot.glob("**/*");
   if (ceilingRule(rule.clause)) return yield* scopedCeilings(project, policy, view, rule, scope);
   if (rule.domain === "package") return yield* targets(view, policy, rule, scope);
-  if (rule.domain === "contract") {
-    const members: Subject[] = [];
-    for (const c of policy.contracts) {
-      if (!c.example) continue;
-      const path = posix.join(c.root, c.example);
-      members.push(subject(c.id, path, path, "example"));
-    }
-    return { members, paths: members.map((m) => m.target) };
-  }
+  if (rule.domain === "contract") return yield* contracts(view, policy, rule);
   if (rule.domain === "component") {
     const groups = yield* view.graph.runtimeComponents(".");
     const members = groups.value.map((group) =>
@@ -152,6 +170,13 @@ export const select = Effect.fnUntraced(function* (
   if (rule.domain === "repository")
     return { members: [subject(".", null, ".", "repository")], paths: all };
   const paths = all.filter((path) => applies(rule.clause, path));
+  if (rule.clause.startsWith("typescript@2#")) {
+    const selected = scope ? paths.filter((path) => scope.has(path)) : paths;
+    const members = (yield* pathsFor(view, policy, selected)).filter(
+      (m) => m.role === "production",
+    );
+    return { members, paths: members.map((m) => m.target) };
+  }
   return { members: yield* pathsFor(view, policy, paths), paths };
 });
 

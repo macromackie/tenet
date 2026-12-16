@@ -112,7 +112,31 @@ export const ExampleSpec = Schema.Union([
   Schema.Struct({ path: Relative, export: Schema.Null, shape: Schema.Null }),
 ]);
 export type ExampleSpec = typeof ExampleSpec.Type;
+const EntryPaths = Schema.optionalKey(
+  Schema.Array(
+    Relative.check(
+      Schema.makeFilter(
+        (path) =>
+          (path.trim() === path && !/^!|[*?{}[\]]/u.test(path)) || "Expected a literal entry path",
+      ),
+    ),
+  ).check(Schema.isUnique()),
+);
+
+export const Entries = Schema.Struct({
+  capabilities: EntryPaths,
+  runtime: EntryPaths,
+  external: EntryPaths,
+  build: EntryPaths,
+}).check(
+  Schema.makeFilter((entries) => {
+    const paths = Object.values(entries).flat();
+    return new Set(paths).size === paths.length || "Contradictory entry declarations";
+  }),
+);
+
 const Frontmatter = Schema.Struct({
+  entries: Schema.optionalKey(Entries),
   id: ContractId,
   owner: Text,
   kind: Kind,

@@ -1,0 +1,269 @@
+import {
+  Visitor,
+  type Function as Fn,
+  type ArrowFunctionExpression,
+  type TSType,
+  type Expression,
+  type CallExpression,
+  type VariableDeclaration,
+  type VisitorObject,
+} from "oxc-parser";
+import type { Syntax, TypeScriptFacts } from "./typescript-facts.ts";
+import type { Scope } from "./scopes.ts";
+import { visibility, keyName } from "./ts-declarations.ts";
+import { reference, propertyName } from "./references.ts";
+import { parameter, context } from "./parameters.ts";
+import { unwrap } from "./typescript.ts";
+
+type Shape = TypeScriptFacts["functions"][number];
+type Implementation = Fn | ArrowFunctionExpression;
+type Site = {
+  name: string;
+  form: Shape["form"];
+  topLevel?: boolean;
+  exported?: boolean;
+  typed?: boolean;
+  override?: boolean;
+  comparator?: boolean;
+  external?: boolean;
+};
+
+function returned(node: Implementation) {
+  const body = node.body;
+  if (!body) return;
+  if (body.type !== "BlockStatement") return body;
+  const [first, ...rest] = body.body;
+  return !rest.length && first?.type === "ReturnStatement" && first.argument
+    ? first.argument
+    : undefined;
+}
+
+function binary(expr: Expression | undefined, params: Shape["parameters"]) {
+  if (params.length !== 2 || expr?.type !== "BinaryExpression") return false;
+  const { left, right } = expr;
+  if (left.type !== "Identifier" || right.type !== "Identifier" || left.name === right.name)
+    return false;
+  return params.every((p) => p.name === left.name || p.name === right.name);
+}
+
+function effectName(expr: Expression, scope: Scope) {
+  const binding = reference(expr, scope)?.binding;
+  if (!binding || binding.typeOnly) return;
+  if (binding.specifier === "effect/Effect") return binding.name;
+  if (binding.specifier === "effect" && binding.name.startsWith("Effect."))
+    return binding.name.slice(7);
+  return;
+}
+
+function effectType(type: TSType | undefined, scope: Scope) {
+  if (type?.type !== "TSTypeReference") return false;
+  const id = type.typeName;
+  if (id.type === "Identifier") {
+    const binding = scope.lookup(id.name);
+    return binding?.specifier === "effect/Effect" && binding.name === "Effect";
+  }
+  if (id.type !== "TSQualifiedName" || id.left.type !== "Identifier" || id.right.name !== "Effect")
+    return false;
+  return effectNamespace(scope, id.left.name);
+}
+
+function effectNamespace(scope: Scope, name: string) {
+  const binding = scope.lookup(name);
+  return (
+    binding?.specifier === "effect/Effect" ||
+    (binding?.name === "Effect" && binding.specifier === "effect")
+  );
+}
+
+function lastReturn(fn: Implementation) {
+  if (fn.body?.type !== "BlockStatement") return fn.body;
+  const last = fn.body.body.at(-1);
+  return last?.type === "ReturnStatement" ? last.argument : undefined;
+}
+function returnsEffect(fn: Implementation, scope: Scope) {
+  const expr = lastReturn(fn);
+  if (effectType(fn.returnType?.typeAnnotation, scope)) return true;
+  return (
+    expr?.type === "CallExpression" &&
+    /^(?:succeed|fail|sync|async|gen|try|tryPromise|promise|suspend|die|flatMap|map|all|forEach)$/u.test(
+      effectName(expr.callee, scope) ?? "",
+    )
+  );
+}
+
+function shape(syntax: Syntax, node: Implementation, site: Site): Shape {
+  const scope = syntax.scopes.at(node);
+  const params = node.params.filter((p) => p.type !== "Identifier" || p.name !== "this");
+  const parameters = params.map((p) => parameter(p, scope, syntax));
+  const result = returned(node);
+  const callback = site.form === "callback";
+  return {
+    ...syntax.source.at(node.start),
+    name: site.name,
+    owner: syntax.source.ownerKey(node.start),
+    factory: result?.type === "ArrowFunctionExpression" || result?.type === "FunctionExpression",
+    form: site.form,
+    owned: !callback && (!site.external || site.form.startsWith("Effect.")),
+    topLevel: !!site.topLevel,
+    exported: !!site.exported,
+    typed: !!site.typed,
+    override: !!site.override,
+    callback,
+    comparator: !!site.comparator,
+    generator: node.generator,
+    parameterCount: parameters.length,
+    parameters,
+    contextFirst: params.length === 2 && context(params[0]),
+    binaryPrimitive: binary(result, parameters),
+    returnsEffect: returnsEffect(node, scope),
+  };
+}
+
+function wrapped(call: CallExpression, scope: Scope) {
+  const callee = unwrap(call.callee);
+  const name = effectName(callee.type === "CallExpression" ? callee.callee : callee, scope);
+  if (name !== "fn" && name !== "fnUntraced") return;
+  const arg = call.arguments[0];
+  if (!arg || arg.type === "SpreadElement") return;
+  const body = unwrap(arg);
+  if (body.type !== "FunctionExpression" && body.type !== "ArrowFunctionExpression") return;
+  const form: Shape["form"] = name === "fn" ? "Effect.fn" : "Effect.fnUntraced";
+  return { body, form };
+}
+
+type Sites = Map<Implementation, Site>;
+function assign(sites: Sites, expr: Expression, scope: Scope, site: Omit<Site, "form">) {
+  const value = unwrap(expr);
+  if (value.type === "FunctionExpression" || value.type === "ArrowFunctionExpression") {
+    sites.set(value, { ...site, form: value.type === "FunctionExpression" ? "function" : "arrow" });
+  } else if (value.type === "CallExpression") {
+    const effect = wrapped(value, scope);
+    if (effect) sites.set(effect.body, { ...site, form: effect.form });
+  }
+}
+
+function externalType(scope: Scope, name: string) {
+  const specifier = scope.lookup(name)?.specifier;
+  return !!specifier && !specifier.startsWith(".") && !specifier.startsWith("/");
+}
+function variables(syntax: Syntax, sites: Sites, visible: ReturnType<typeof visibility>) {
+  return (node: VariableDeclaration) => {
+    for (const item of node.declarations) {
+      if (!item.init || item.id.type !== "Identifier") continue;
+      const { name, typeAnnotation } = item.id;
+      const scope = syntax.scopes.at(item);
+      const type = typeAnnotation?.typeAnnotation;
+      const external =
+        type?.type === "TSTypeReference" &&
+        type.typeName.type === "Identifier" &&
+        externalType(scope, type.typeName.name);
+      assign(sites, item.init, scope, {
+        name,
+        typed: !!type,
+        external,
+        topLevel: visible.top.has(node.start),
+        exported: visible.exported(node.start, name),
+      });
+    }
+  };
+}
+
+type Comparators = Map<Scope, Set<string>>;
+function markComparator(
+  syntax: Syntax,
+  arg: CallExpression["arguments"][number] | undefined,
+  comparators: Comparators,
+) {
+  if (arg?.type !== "Identifier") return;
+  const scope = syntax.scopes.at(arg).declaringScope(arg.name);
+  if (scope) comparators.getOrInsertComputed(scope, () => new Set()).add(arg.name);
+}
+
+function members(syntax: Syntax, sites: Sites, comparators: Comparators): VisitorObject {
+  return {
+    AssignmentExpression(node) {
+      if (node.operator === "=" && node.left.type === "Identifier")
+        assign(sites, node.right, syntax.scopes.at(node), { name: node.left.name });
+    },
+    MethodDefinition(node) {
+      sites.set(node.value, {
+        name: keyName(node.key) ?? "<computed>",
+        form: node.kind === "constructor" ? "constructor" : "method",
+        override: !!node.override,
+      });
+    },
+    PropertyDefinition(node) {
+      if (!node.value) return;
+      assign(sites, node.value, syntax.scopes.at(node), {
+        name: keyName(node.key) ?? "<computed>",
+        override: !!node.override,
+        typed: !!node.typeAnnotation,
+      });
+    },
+    Property(node) {
+      if (node.value.type !== "FunctionExpression" && node.value.type !== "ArrowFunctionExpression")
+        return;
+      const form = node.method
+        ? "method"
+        : node.value.type === "FunctionExpression"
+          ? "function"
+          : "arrow";
+      sites.set(node.value, { name: keyName(node.key) ?? "<computed>", form });
+    },
+    CallExpression(node) {
+      const callee = unwrap(node.callee);
+      const comparator =
+        callee.type === "MemberExpression" &&
+        /^(?:sort|toSorted)$/u.test(propertyName(callee) ?? "");
+      if (comparator) markComparator(syntax, node.arguments[0], comparators);
+      for (const arg of node.arguments) {
+        if (arg.type !== "FunctionExpression" && arg.type !== "ArrowFunctionExpression") continue;
+        if (!sites.has(arg))
+          sites.set(arg, { name: arg.id?.name ?? "<callback>", form: "callback", comparator });
+      }
+    },
+  };
+}
+
+export function functionShapes(syntax: Syntax) {
+  const { program, scopes } = syntax;
+  const visible = visibility(program);
+  const sites: Sites = new Map();
+  const comparators: Comparators = new Map();
+  new Visitor({
+    ...members(syntax, sites, comparators),
+    VariableDeclaration: variables(syntax, sites, visible),
+    FunctionDeclaration(node) {
+      const name = node.id?.name ?? "default";
+      sites.set(node, {
+        name,
+        form: "declaration",
+        topLevel: visible.top.has(node.start),
+        exported: visible.exported(node.start, name),
+      });
+    },
+    ExportDefaultDeclaration(node) {
+      const value = node.declaration;
+      if (
+        value.type === "FunctionDeclaration" ||
+        value.type === "ClassDeclaration" ||
+        value.type === "TSInterfaceDeclaration"
+      )
+        return;
+      assign(sites, value, scopes.root, { name: "default", exported: true, topLevel: true });
+    },
+  }).visit(program);
+  const result: Shape[] = [];
+  for (const [node, site] of sites) {
+    if (!node.body) continue;
+    const parent = scopes.at(node).parent;
+    if (
+      parent &&
+      comparators.get(parent)?.has(site.name) &&
+      !["method", "constructor"].includes(site.form)
+    )
+      site.comparator = true;
+    result.push(shape(syntax, node, site));
+  }
+  return result;
+}

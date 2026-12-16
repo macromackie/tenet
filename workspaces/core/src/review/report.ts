@@ -11,7 +11,7 @@ export const report = Effect.fn("tenet.review.report")(function* (c: Call, raw: 
     batch: input.batch,
     decisions: yield* decisions(c, input.decisions),
   };
-  const { reply } = yield* submit(c, op(c, command, input));
+  const { reply } = yield* submit(c, op({ c, command, request: input }));
   return result(
     { ok: reply.ok, ids: reply.ids, errors: reply.errors },
     reply.ids,

@@ -16,7 +16,7 @@ export function componentsOf(
   const edges = new Map(
     rows.map((row) => [row.path, projection === "all" ? row.all : row.runtime]),
   );
-  const groups = partition(edges);
+  const groups = stronglyConnected(edges.keys(), edges);
   if (projection === "ordered") return { value: dependencyOrder(groups, edges), ...coverage };
   if (projection === "all") return { value: groups, ...coverage };
   const value = groups.filter((group) => {
@@ -26,15 +26,20 @@ export function componentsOf(
   return { value, ...coverage };
 }
 
-function partition(edges: Map<string, readonly string[]>) {
+export function stronglyConnected(
+  nodes: Iterable<string>,
+  edges: ReadonlyMap<string, Iterable<string>>,
+) {
+  const members = new Set(nodes);
   const value: string[][] = [];
   const seen = new Map<string, Vertex>();
   const active = new Set<string>();
   const stack: string[] = [];
   const frames: Vertex[] = [];
 
-  function enter(path: string, targets: readonly string[]) {
-    const vertex = { path, index: seen.size, low: seen.size, next: targets.values() };
+  function enter(path: string) {
+    const targets = edges.get(path) ?? [];
+    const vertex = { path, index: seen.size, low: seen.size, next: targets[Symbol.iterator]() };
     seen.set(path, vertex);
     active.add(path);
     stack.push(path);
@@ -48,9 +53,9 @@ function partition(edges: Map<string, readonly string[]>) {
     if (vertex.index === vertex.low) value.push(collect(vertex.path, stack, active));
   }
 
-  for (const [path, targets] of edges) {
+  for (const path of members) {
     if (seen.has(path)) continue;
-    enter(path, targets);
+    enter(path);
     while (frames.length) {
       const vertex = frames.at(-1);
       if (!vertex) break;
@@ -59,10 +64,9 @@ function partition(edges: Map<string, readonly string[]>) {
         finish(vertex);
         continue;
       }
-      const child = edges.get(step.value);
-      if (!child) continue;
+      if (!members.has(step.value)) continue;
       const visited = seen.get(step.value);
-      if (!visited) enter(step.value, child);
+      if (!visited) enter(step.value);
       else if (active.has(step.value)) vertex.low = Math.min(vertex.low, visited.index);
     }
   }

@@ -25,7 +25,8 @@ export const status = Effect.fn("tenet.cli.status")(function* (
     next,
     exit: 0,
   });
-  const generated = yield* generatedFiles(head, human && guide ? guide.footprint : []);
+  const generated =
+    human && guide ? yield* generatedFiles(head, guide.footprint) : new Set<string>();
   return { report, generated };
 });
 const generatedFiles = Effect.fnUntraced(function* (

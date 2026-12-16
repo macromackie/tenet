@@ -1,0 +1,230 @@
+import type {
+  ArrowFunctionExpression,
+  Function as Fn,
+  Expression,
+  CallExpression,
+  BinaryExpression,
+  PrivateInExpression,
+  ParamPattern,
+  VisitorObject,
+  TSType,
+  VariableDeclaration,
+} from "oxc-parser";
+import { lexicalScopes, local, type Scope, type Binding } from "./scopes.ts";
+import { propertyName, objectKey } from "./references.ts";
+import { unwrap } from "./typescript.ts";
+import type { Source } from "./source.ts";
+import type { Span } from "./model.ts";
+
+type Origin = "failure" | "text" | "regex";
+type Owner = { messageSwitches: number };
+type Test = Span & { predicate: string; identity: string };
+type Implementation = Fn | ArrowFunctionExpression;
+const conventional = /^(?:err|error|failure|exception)$/iu;
+
+function failureType(type: TSType): boolean {
+  if (type.type === "TSUnionType") return type.types.some(failureType);
+  if (type.type !== "TSTypeReference") return false;
+  const name = type.typeName;
+  const id = name.type === "TSQualifiedName" ? name.right : name;
+  return id.type === "Identifier" && /(?:Error|Failure|Exception)$/u.test(id.name);
+}
+
+function parameter(param: ParamPattern): boolean {
+  if (param.type === "AssignmentPattern") return parameter(param.left);
+  if (param.type === "TSParameterProperty") return parameter(param.parameter);
+  const type = param.typeAnnotation?.typeAnnotation;
+  if (type && failureType(type)) return true;
+  return (
+    param.type === "Identifier" &&
+    conventional.test(param.name) &&
+    (!type || ["TSUnknownKeyword", "TSAnyKeyword", "TSTypeLiteral"].includes(type.type))
+  );
+}
+
+function regex(expr: Expression) {
+  if (expr.type === "Literal" && "regex" in expr) return true;
+  if (
+    expr.type === "NewExpression" &&
+    expr.callee.type === "Identifier" &&
+    expr.callee.name === "RegExp"
+  )
+    return true;
+  return false;
+}
+
+class Provenance {
+  private origins = new WeakMap<Binding, Origin>();
+
+  bind(scope: Scope, param: ParamPattern, origin: Origin): void {
+    if (param.type === "AssignmentPattern") return this.bind(scope, param.left, origin);
+    if (param.type === "TSParameterProperty") return this.bind(scope, param.parameter, origin);
+    if (param.type === "Identifier") {
+      const binding = local(param.name);
+      scope.names.set(param.name, binding);
+      this.origins.set(binding, origin);
+    } else if (param.type === "ObjectPattern" && origin === "failure") {
+      for (const prop of param.properties) {
+        if (prop.type === "Property" && /^(?:message|reason)$/u.test(objectKey(prop) ?? ""))
+          this.bind(scope, prop.value, "text");
+      }
+    }
+  }
+
+  origin(node: Expression, scope: Scope): Origin | undefined {
+    const expr = unwrap(node);
+    if (expr.type === "Identifier") {
+      const binding = scope.lookup(expr.name);
+      if (binding === undefined && conventional.test(expr.name)) return "failure";
+      return binding ? this.origins.get(binding) : undefined;
+    }
+    if (regex(expr)) return "regex";
+    if (
+      expr.type === "MemberExpression" &&
+      /^(?:reason|message)$/u.test(propertyName(expr) ?? "") &&
+      this.origin(expr.object, scope) === "failure"
+    )
+      return "text";
+    return undefined;
+  }
+
+  variables(node: VariableDeclaration, scope: Scope) {
+    for (const decl of node.declarations) {
+      const origin = node.kind === "const" && decl.init && this.origin(decl.init, scope);
+      scope.shadow(decl.id);
+      if (origin) this.bind(scope, decl.id, origin);
+      else if (decl.id.typeAnnotation && failureType(decl.id.typeAnnotation.typeAnnotation))
+        this.bind(scope, decl.id, "failure");
+    }
+  }
+
+  method(node: CallExpression, scope: Scope) {
+    const callee = unwrap(node.callee);
+    if (callee.type !== "MemberExpression") return;
+    const method = propertyName(callee) ?? "";
+    const origin = this.origin(callee.object, scope);
+    if (origin === "text" && /^(?:includes|match|startsWith|endsWith)$/u.test(method))
+      return method;
+    if (origin !== "regex" || !/^(?:test|exec)$/u.test(method)) return;
+    const arg = node.arguments[0];
+    if (arg && arg.type !== "SpreadElement" && this.origin(arg, scope) === "text") return method;
+    return;
+  }
+}
+
+function string(node: Expression) {
+  return (
+    (node.type === "Literal" && typeof node.value === "string") || node.type === "TemplateLiteral"
+  );
+}
+
+function predicate(expr: Expression, scope: Scope, origins: Provenance) {
+  if (expr.type === "CallExpression") return origins.method(expr, scope);
+  if (expr.type !== "BinaryExpression" || !/^[!=]==?$/u.test(expr.operator)) return;
+  return comparison(expr, scope, origins);
+}
+function comparison(
+  expr: BinaryExpression | PrivateInExpression,
+  scope: Scope,
+  origins: Provenance,
+) {
+  const { left, right } = expr;
+  if (left.type === "PrivateIdentifier") return;
+  if (left.type === "CallExpression") return origins.method(left, scope);
+  if (right.type === "CallExpression") return origins.method(right, scope);
+  if (string(right) && origins.origin(left, scope) === "text") return expr.operator;
+  if (string(left) && origins.origin(right, scope) === "text") return expr.operator;
+  return;
+}
+
+function retryContexts(retries: WeakSet<Implementation>): VisitorObject {
+  function mark(name: string, expr: Expression) {
+    if (!/^(?:retry|retryIf|retryWhile|retryUntil|shouldRetry|while|until)$/iu.test(name)) return;
+    if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
+      retries.add(expr);
+  }
+  return {
+    Property(node) {
+      if (node.value.type === "FunctionExpression" || node.value.type === "ArrowFunctionExpression")
+        mark(objectKey(node) ?? "", node.value);
+    },
+    VariableDeclarator(node) {
+      if (node.id.type === "Identifier" && node.init) mark(node.id.name, node.init);
+    },
+    CallExpression(node) {
+      const callee = unwrap(node.callee);
+      const name =
+        callee.type === "Identifier"
+          ? callee.name
+          : callee.type === "MemberExpression"
+            ? propertyName(callee)
+            : null;
+      for (const arg of node.arguments) if (arg.type !== "SpreadElement") mark(name ?? "", arg);
+    },
+  };
+}
+
+export function failureChecks(source: Source) {
+  const origins = new Provenance();
+  const retries = new WeakSet<Implementation>();
+  const scopes = lexicalScopes();
+  const { scope, fn, exit } = scopes;
+  const visited = new WeakSet<Expression>();
+  const results = new Map<number, Test>();
+  const pending: (() => void)[] = [];
+  function test(node: Expression, owner?: Owner, discriminant = false): void {
+    const expr = unwrap(node);
+    if (visited.has(expr)) return;
+    visited.add(expr);
+    if (expr.type === "UnaryExpression" && expr.operator === "!") return test(expr.argument, owner);
+    if (expr.type === "LogicalExpression") {
+      test(expr.left, owner);
+      return test(expr.right, owner);
+    }
+    const current = scope();
+    pending.push(() => {
+      const kind =
+        discriminant && origins.origin(expr, current) === "text"
+          ? "switch"
+          : predicate(expr, current, origins);
+      if (!kind || results.has(expr.start)) return;
+      results.set(expr.start, {
+        ...source.at(expr.start),
+        predicate: kind,
+        identity: source.occurrence(expr),
+      });
+      if (owner) owner.messageSwitches++;
+    });
+  }
+  function enter(node: Implementation, owner: Owner) {
+    fn(node);
+    for (const param of node.params) if (parameter(param)) origins.bind(scope(), param, "failure");
+    const retry =
+      retries.has(node) || /^(?:shouldRetry|retry|retryIf)$/iu.test(node.id?.name ?? "");
+    if (retry && node.body && node.body.type !== "BlockStatement") test(node.body, owner);
+    return retry;
+  }
+  function finish() {
+    for (const evaluate of pending) evaluate();
+    return [...results.values()];
+  }
+  const visitor = bindings(scopes, origins, retries);
+  return { enter, test, finish, exit, visitor };
+}
+function bindings(
+  { scope, visitor }: ReturnType<typeof lexicalScopes>,
+  origins: Provenance,
+  retries: WeakSet<Implementation>,
+) {
+  return {
+    ...visitor,
+    ...retryContexts(retries),
+    VariableDeclaration(node) {
+      origins.variables(node, scope());
+    },
+    CatchClause(node) {
+      visitor.CatchClause?.(node);
+      if (node.param) origins.bind(scope(), node.param, "failure");
+    },
+  } satisfies VisitorObject;
+}

@@ -85,7 +85,7 @@ export const retain = Effect.fn("tenet.review.consult")(function* (
   };
   const consultation = { ...body, id: consultationId(body) };
   const command = { kind: "consult" as const, consultation };
-  const saved = yield* submit(c, op(c, command, command));
+  const saved = yield* submit(c, op({ c, command, request: command }));
   if (!saved.reply.ok) return yield* problem("Rejected consultation");
   c.doc = saved.doc;
   return consultation;

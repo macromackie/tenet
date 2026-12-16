@@ -25,6 +25,23 @@ scenario(
     expect(readFileSync(join(root, "tsconfig.json"), "utf8")).toBe(settings);
   },
 );
+scenario("sync keeps independent upgrades, comments and explicit roles", function* () {
+  const text = config("typescript@2", "universal@2") + '# Keep this\n[roles]\ntest=["spec/**"]\n';
+  const root = yield* fixture({
+    "tenet.toml": text,
+    "tsconfig.json": settings,
+    "a.ts": "export {}",
+  });
+  const plan = yield* preview(root);
+  expect(plan.after).toBe(text);
+  expect(plan.health.languages[0]?.status).toBe("adopted");
+  write(root, "pyproject.toml", '[project]\nname="tools"\nversion="1"');
+  const expanded = yield* preview(root);
+  expect(expanded.selected.map((s) => s.id)).toEqual(["typescript@2", "universal@2", "python@1"]);
+  expect(expanded.after).toContain('# Keep this\n[roles]\ntest=["spec/**"]');
+  expect(yield* applySync(root, expanded)).toBe("updated");
+  expect((yield* preview(root)).changed).toBe(false);
+});
 scenario("conflicts and concurrent edits prevent adoption", function* () {
   const root = yield* fixture({ "a.ts": "export {}", "tsconfig.json": "{}" });
   const plan = yield* preview(root);

@@ -10,7 +10,7 @@ import {
   parseDecisionDocument,
   validateApproval,
 } from "./decisions.ts";
-import { explicitRoles, inspectConfig } from "./config.ts";
+import { effectivePacks, explicitRoles, inspectConfig, type PackId } from "./config.ts";
 import { parseContract } from "./markdown.ts";
 import { resolve } from "./projection.ts";
 import { source } from "./source.ts";
@@ -142,6 +142,32 @@ const configuration = Effect.fnUntraced(function* (snapshot: Snapshot, allowLega
   return { config };
 });
 
+const resolveEntries = Effect.fnUntraced(function* (
+  contract: Contract,
+  snapshot: Snapshot,
+  declarations: Map<string, string>,
+) {
+  if (!contract.entries) return contract;
+  const resolved: Record<string, string[]> = {};
+  for (const [kind, names] of Object.entries(contract.entries)) {
+    const paths = names.map((name) => posix.join(contract.root, name));
+    for (const path of paths) {
+      const previous = declarations.get(path);
+      if (previous && previous !== kind)
+        return yield* invalid(`Contradictory entries for ${path} in ${contract.path}`);
+      const entry = snapshot.file(path);
+      const valid =
+        kind === "capabilities"
+          ? snapshot.list(path).length > 0
+          : entry && entry.mode !== "symlink";
+      if (!valid) return yield* invalid(`Invalid ${kind} entry ${path} in ${contract.path}`);
+      declarations.set(path, kind);
+    }
+    resolved[kind] = paths;
+  }
+  return { ...contract, entries: resolved };
+});
+
 const documents = Effect.fnUntraced(function* (
   snapshot: Snapshot,
   graph: Graph,
@@ -149,12 +175,13 @@ const documents = Effect.fnUntraced(function* (
 ) {
   const paths = snapshot.glob("**/.contracts/**/CONTRACT.md");
   const parsed: Contract[] = [];
+  const entries = new Map<string, string>();
   for (const path of paths) {
     if (allowLegacy && !visible(path)) continue;
     const text = yield* source(snapshot, path);
     if (allowLegacy && (yield* legacyMetadata(text).pipe(Effect.orElseSucceed(() => null))))
       continue;
-    const contract = yield* parseContract(path, text);
+    const contract = yield* resolveEntries(yield* parseContract(path, text), snapshot, entries);
     const bound = yield* bindChecks(contract, snapshot, graph);
     if (contract.topology) {
       const file = posix.join(contract.root, contract.topology);
@@ -172,6 +199,21 @@ const documents = Effect.fnUntraced(function* (
   return contracts;
 });
 
+const adopted = Effect.fnUntraced(function* (
+  use: readonly PackId[],
+  standards: readonly Standard[],
+) {
+  const available = yield* decode(Standards, standards);
+  const catalog = new Map(available.map((s) => [s.id, s]));
+  const packs: Standard[] = [];
+  for (const id of effectivePacks(use).sort(compare)) {
+    const pack = catalog.get(id);
+    if (!pack) return yield* invalid("Adopted standard unavailable: " + id);
+    packs.push(pack);
+  }
+  return packs;
+});
+
 export const discover = Effect.fn("tenet.contracts.discover")(function* (
   snapshot: Snapshot,
   standards: readonly Standard[],
@@ -180,13 +222,7 @@ export const discover = Effect.fn("tenet.contracts.discover")(function* (
 ) {
   const settings = yield* configuration(snapshot, preview);
   const contracts = yield* documents(snapshot, graph, preview);
-  const available = yield* decode(Standards, standards);
-  // Unadopted standards must stay outside the policy digest.
-  const packs = available
-    .filter((s) => settings.config?.pack.use.includes(s.id))
-    .sort((a, b) => compare(a.id, b.id));
-  if (packs.length !== (settings.config?.pack.use.length ?? 0))
-    return yield* invalid("Adopted standard unavailable");
+  const packs = yield* adopted(settings.config?.pack.use ?? [], standards);
   const policy = {
     ...settings,
     contracts,

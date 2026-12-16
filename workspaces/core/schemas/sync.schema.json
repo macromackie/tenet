@@ -23,7 +23,14 @@
         "properties": {
           "id": {
             "type": "string",
-            "enum": ["universal@1", "typescript@1", "python@1", "rust@1"]
+            "enum": [
+              "universal@1",
+              "universal@2",
+              "typescript@1",
+              "typescript@2",
+              "python@1",
+              "rust@1"
+            ]
           },
           "digest": {
             "type": "string",

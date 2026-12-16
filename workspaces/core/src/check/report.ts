@@ -41,15 +41,36 @@ export function consistent(plan: ChecklistPlan, doc: ChecklistDoc) {
     );
   });
 }
-function details(doc: ChecklistDoc, end: End, stale: boolean, joins: number) {
+type ReportInput = {
+  project: Project;
+  plan: ChecklistPlan;
+  lease: Lease;
+  doc: ChecklistDoc;
+  end: End;
+  stale: boolean;
+  replayedFrom: string | null;
+  elapsedMs: number;
+  joins: number;
+  diagnostics: CheckDiagnostics | null | undefined;
+};
+function notices(doc: ChecklistDoc, stale: boolean) {
+  const advisories: string[] = [];
+  const debt = doc.settledProbes.reduce((sum, p) => sum + (p.inherited ?? 0), 0);
+  if (debt)
+    advisories.push(
+      `${debt} inherited rule violation${debt === 1 ? "" : "s"}. Run tenet check --all for the full backlog.`,
+    );
+  if (stale)
+    advisories.push("Checkout changed during this run. Results describe the frozen snapshot.");
+  return advisories;
+}
+function details({ doc, end, stale, joins }: ReportInput) {
   const gaps = [
     ...new Map(
       [...doc.gaps, ...doc.claims.flatMap((c) => c.gaps)].map((g) => [JSON.stringify(g), g]),
     ).values(),
   ];
-  const advisories: string[] = [];
-  if (stale)
-    advisories.push("Checkout changed during this run. Results describe the frozen snapshot.");
+  const advisories = notices(doc, stale);
   const complete =
     end === "finished" && !gaps.length && !!doc.rows.length && doc.rows.every((r) => r.complete);
   const counts = totals(doc);
@@ -77,22 +98,12 @@ function details(doc: ChecklistDoc, end: End, stale: boolean, joins: number) {
     exit: exitCode(end, counts.fail > 0, complete),
   };
 }
-export const report = Effect.fn("tenet.check.report")(function* (
-  project: Project,
-  plan: ChecklistPlan,
-  lease: Lease,
-  doc: ChecklistDoc,
-  end: End,
-  stale: boolean,
-  replayedFrom: string | null,
-  elapsedMs: number,
-  joins: number,
-  diagnostics?: CheckDiagnostics | null,
-) {
+export const report = Effect.fn("tenet.check.report")(function* (input: ReportInput) {
+  const { project, plan, lease, doc, replayedFrom, elapsedMs, diagnostics } = input;
   if (!consistent(plan, doc)) return yield* problem("Invalid terminal checklist");
   const { run, id, previous } = lease;
   const { baseSha, headSha, base, head } = project.revision;
-  const summary = details(doc, end, stale, joins);
+  const summary = details(input);
   if (
     plan.scope === "changed" &&
     !project.revision.changes.some(

@@ -11,7 +11,7 @@ const filesCaptured = Metric.counter("tenet.snapshot.files.total");
 type Provenance = { ref: string | null; refSha: string; hints: RenameHint[] };
 const origins = new WeakMap<Snapshot, Provenance>();
 
-const refs = Effect.fnUntraced(function* (git: Git | undefined, ref: string | null) {
+const resolve = Effect.fnUntraced(function* (git: Git | undefined, ref: string | null) {
   if (git) return yield* git.base(ref);
   if (ref !== null)
     return yield* new SnapshotNotFoundError({
@@ -19,6 +19,16 @@ const refs = Effect.fnUntraced(function* (git: Git | undefined, ref: string | nu
     });
   return { head: "", base: "", refSha: "" };
 });
+
+function refs(git: Git | undefined, ref: string | null, missing: "gap" | "error") {
+  const resolved = resolve(git, ref);
+  if (missing === "error") return resolved;
+  return resolved.pipe(
+    Effect.catchTag("SnapshotNotFoundError", () =>
+      Effect.map(resolve(git, null), ({ head }) => ({ head, base: "", refSha: "" })),
+    ),
+  );
+}
 
 const current = Effect.fn("tenet.snapshot.current")(function* (
   root: string,
@@ -60,14 +70,15 @@ const comparison = Effect.fnUntraced(function* (git: Git | undefined, base: stri
 const once = Effect.fnUntraced(function* (
   root: string,
   ref: string | null,
+  missing: "gap" | "error",
 ): Effect.fn.Return<Revision, SnapshotError> {
   const git = (yield* hasGit(root)) ? new Git(root) : undefined;
-  const initial = yield* refs(git, ref);
+  const initial = yield* refs(git, ref, missing);
   const { tree, hints } = yield* comparison(git, initial.base);
   const base = yield* snapshot(root, tree);
   const head = yield* current(root, git, base);
   const check = yield* current(root, git, head);
-  const final = yield* refs(git, ref);
+  const final = yield* refs(git, ref, missing);
   if (
     !(yield* sameInputs(head, check)) ||
     moved(initial, final) ||
@@ -94,9 +105,10 @@ const once = Effect.fnUntraced(function* (
 export const capture = Effect.fn("tenet.snapshot.capture")(function* (
   root: string,
   base: string | null,
+  missing: "gap" | "error" = "error",
 ) {
   const dir = yield* repository(root);
-  return yield* once(dir, base).pipe(
+  return yield* once(dir, base, missing).pipe(
     Effect.retry({ schedule: Schedule.recurs(1), while: (e) => e._tag === "SnapshotInvalidError" }),
   );
 });
@@ -124,7 +136,7 @@ export const changedSince = Effect.fn("tenet.snapshot.changedSince")(function* (
   const origin = origins.get(revision.base);
   if (!origin) return yield* new SnapshotInvalidError({ message: "Unknown revision" });
   const git = (yield* hasGit(revision.root)) ? new Git(revision.root) : undefined;
-  const now = yield* refs(git, origin.ref).pipe(
+  const now = yield* refs(git, origin.ref, origin.refSha ? "error" : "gap").pipe(
     Effect.catchTag("SnapshotNotFoundError", () => Effect.succeed(null)),
   );
   if (

@@ -4,6 +4,7 @@
   "workspaces": {
     "": {
       "name": "tenet",
+      "version": "1.5.0",
       "devDependencies": {
         "@softmax-universe/okf-check": "0.10.4",
         "@types/bun": "1.4.5",
@@ -16,7 +17,7 @@
     },
     "workspaces/core": {
       "name": "@tenet/core",
-      "version": "1.4.1",
+      "version": "1.5.0",
       "dependencies": {
         "@earendil-works/chord": "1.10.0",
         "@earendil-works/pi-ai": "1.10.0",

@@ -10,7 +10,7 @@ import type {
 import type { Source } from "./source.ts";
 import { bindings, exportName } from "./patterns.ts";
 
-function visibility(program: Program) {
+export function visibility(program: Program) {
   const named = new Set<string>();
   const direct = new Set<number>();
   const top = new Set<number>();
@@ -18,6 +18,7 @@ function visibility(program: Program) {
     top.add(node.start);
     if (node.type === "ExportDefaultDeclaration") {
       direct.add(node.declaration.start);
+      top.add(node.declaration.start);
       if (node.declaration.type === "Identifier") named.add(node.declaration.name);
     }
     if (node.type !== "ExportNamedDeclaration" || node.source) continue;
@@ -34,7 +35,7 @@ function visibility(program: Program) {
   };
 }
 
-function keyName(key: MethodDefinition["key"]) {
+export function keyName(key: MethodDefinition["key"]) {
   if (key.type === "PrivateIdentifier") return "#" + key.name;
   if (key.type === "Identifier") return key.name;
   if (key.type === "Literal") return String(key.value);
@@ -68,29 +69,15 @@ function callback(
   }
 }
 
-function expressions(s: Source, covered: Set<number>): VisitorObject {
-  const names = new Map<number, string>();
-  const sites = new Map<number, string>();
-  function collect(node: { start: number; end: number }, name?: string) {
-    if (covered.has(node.start)) return;
-    const label = names.get(node.start) ?? name ?? context(s, node.start, "inline function");
-    const binding = sites.get(node.start) ?? names.get(node.start) ?? name ?? "inline";
-    s.symbol(label, "function", false, node.start, node.end, false, { binding });
-  }
+function properties(s: Source, covered: Set<number>, names: Map<number, string>): VisitorObject {
   return {
-    CallExpression(node) {
-      callback(s, node, names, sites);
-    },
-    VariableDeclarator(node) {
-      if (node.init && node.id.type === "Identifier") names.set(node.init.start, node.id.name);
-    },
     Property(node) {
       const fn = node.value;
       if (fn.type !== "FunctionExpression" && fn.type !== "ArrowFunctionExpression") return;
       const name = keyName(node.key) || context(s, node.start, "computed member");
       if (node.method || node.kind !== "init") {
         covered.add(fn.start);
-        s.symbol(name, "function", false, node.start, node.end);
+        s.symbol({ name, shape: "function", exported: false, range: node });
       } else names.set(fn.start, name);
     },
     PropertyDefinition(node) {
@@ -100,17 +87,53 @@ function expressions(s: Source, covered: Set<number>): VisitorObject {
         const fn =
           value?.type === "ArrowFunctionExpression" || value?.type === "FunctionExpression";
         if (fn) covered.add(value.start);
-        s.symbol(name, fn ? "function" : "field", false, node.start, node.end);
+        s.symbol({
+          name,
+          shape: fn ? "function" : "field",
+          exported: false,
+          range: node,
+        });
       } else if (node.value)
         names.set(node.value.start, keyName(node.key) || context(s, node.start, "computed member"));
     },
+  };
+}
+
+function expressions(s: Source, covered: Set<number>): VisitorObject {
+  const names = new Map<number, string>();
+  const sites = new Map<number, string>();
+  function collect(node: { start: number; end: number }, name?: string) {
+    if (covered.has(node.start)) return;
+    const label = names.get(node.start) ?? name ?? context(s, node.start, "inline function");
+    const binding = sites.get(node.start) ?? names.get(node.start) ?? name ?? "inline";
+    s.symbol({
+      name: label,
+      shape: "function",
+      exported: false,
+      range: node,
+      binding,
+    });
+  }
+  return {
+    CallExpression(node) {
+      callback(s, node, names, sites);
+    },
+    VariableDeclarator(node) {
+      if (node.init && node.id.type === "Identifier") names.set(node.init.start, node.id.name);
+    },
+    ...properties(s, covered, names),
     ArrowFunctionExpression: (node) => collect(node),
     FunctionExpression: (node) => collect(node, node.id?.name),
     ExportDefaultDeclaration(node) {
       const fn = node.declaration;
       if (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") return;
       covered.add(fn.start);
-      s.symbol("default", "function", true, fn.start, fn.end);
+      s.symbol({
+        name: "default",
+        shape: "function",
+        exported: true,
+        range: fn,
+      });
     },
   };
 }
@@ -131,12 +154,23 @@ function variables(
         ) {
           const name = item.id.name;
           covered.add(fn.start);
-          s.symbol(name, "function", visible.exported(node.start, name), fn.start, fn.end);
+          s.symbol({
+            name,
+            shape: "function",
+            exported: visible.exported(node.start, name),
+            range: fn,
+          });
           continue;
         }
         for (const name of bindings(item.id)) {
           const exported = visible.exported(node.start, name);
-          s.symbol(name, node.kind, exported, item.start, item.end, node.declare);
+          s.symbol({
+            name,
+            shape: node.kind,
+            exported,
+            range: item,
+            erased: !!node.declare,
+          });
         }
       }
     },
@@ -159,7 +193,8 @@ export function declarations(s: Source, program: Program): VisitorObject {
   const publicMethods = new Set<number>();
   const implemented = implementations(program);
   function declare(node: Range, name: string, shape: string, erased = false) {
-    return s.symbol(name, shape, visible.exported(node.start, name), node.start, node.end, erased);
+    const exported = visible.exported(node.start, name);
+    return s.symbol({ name, shape, exported, range: node, erased });
   }
   function fn(node: FunctionNode) {
     const name = node.id?.name ?? "default";
@@ -177,7 +212,8 @@ export function declarations(s: Source, program: Program): VisitorObject {
       publicMethods.has(node.start) &&
       !("accessibility" in node && node.accessibility === "private") &&
       node.key.type !== "PrivateIdentifier";
-    s.symbol(name, "method", visible, node.start, node.end, !("value" in node && node.value.body));
+    const erased = !("value" in node && node.value.body);
+    s.symbol({ name, shape: "method", exported: visible, range: node, erased });
   }
   return {
     FunctionDeclaration: fn,

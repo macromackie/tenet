@@ -2,6 +2,9 @@ import type { Class, Expression, CallExpression } from "oxc-parser";
 import type { Operations } from "./operations.ts";
 import type { Scope, Binding } from "./bindings.ts";
 import {
+  driverBinding,
+  bindProperties,
+  valueBinding,
   type Reference,
   reference,
   member,
@@ -9,6 +12,7 @@ import {
   staticMethod,
   unresolved,
 } from "./references.ts";
+import type { lexicalScopes } from "./scopes.ts";
 import { unwrap } from "./typescript.ts";
 
 function effectBinding(log: Operations, binding: Binding | null | undefined) {
@@ -143,4 +147,29 @@ function invokeReference(log: Operations, expr: Expression, ref: Reference) {
   }
   if (binding?.dynamic) resolvedDataAccess(log, unwrap(expr));
   log.invoke(expr.start, ref.callee, binding);
+}
+
+export function transaction(
+  node: CallExpression,
+  scope: Scope,
+  functions: ReturnType<typeof lexicalScopes>["functions"],
+) {
+  const callback = node.arguments.at(-1);
+  if (callback?.type !== "FunctionExpression" && callback?.type !== "ArrowFunctionExpression")
+    return;
+  const param = callback.params[0];
+  const inner = functions.get(callback);
+  if (!param || !inner) return;
+  const binding = transactionBinding(node, scope);
+  if (!binding) return;
+  if (param.type === "Identifier") inner.names.set(param.name, binding);
+  if (param.type === "ObjectPattern") bindProperties(inner, param, binding);
+}
+
+function transactionBinding(node: CallExpression, scope: Scope) {
+  const name = "<transaction>";
+  const method = valueBinding(node.callee, scope, name);
+  if (!method || !/\.(?:savepoint|begin)$/u.test(method.name)) return;
+  const receiver = { ...method, name: method.name.replace(/\.\w+$/u, "") };
+  return driverBinding(name, receiver);
 }

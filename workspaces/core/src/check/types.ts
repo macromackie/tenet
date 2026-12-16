@@ -113,7 +113,14 @@ export const ChecklistDoc = S.Struct({
   consultations: S.optionalKey(S.Array(Consultation)),
   deliveries: S.optionalKey(S.Array(Delivery)),
   operations: S.Array(OpRecord),
-  settledProbes: S.Array(S.Struct({ target: Digest, object: Digest, hit: S.Boolean })),
+  settledProbes: S.Array(
+    S.Struct({
+      target: Digest,
+      object: Digest,
+      hit: S.Boolean,
+      inherited: S.optionalKey(S.Natural),
+    }),
+  ),
   gaps: S.Array(Gap),
   activity: S.Struct({
     scope: S.Literals(["changed", "all"]),

@@ -1,5 +1,6 @@
 import { Schema, type Effect } from "effect";
 import { Digest } from "../snapshot/index.ts";
+import type { TypeScriptFacts } from "./typescript-facts.ts";
 import * as D from "./decode.ts";
 import type { GraphError } from "./errors.ts";
 export const Boundary = Schema.Struct({
@@ -66,6 +67,7 @@ export type Graph = {
   linked: Lookup<FileFacts | null>;
   /** Local declarations and import sites. Read imports or linked for resolved edges. */
   facts: Lookup<FileFacts | null>;
+  typescriptFacts: Lookup<TypeScriptFacts | null>;
   operations: Lookup<FileOperations | null>;
   owner: Lookup<PackageNode | null>;
   packages: Lookup<readonly PackageNode[]>;

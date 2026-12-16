@@ -15,7 +15,13 @@ export const ruff: Adapter = {
     for (const value of report.read(Rows, out.stdout) ?? []) {
       const row = report.read(Diagnostic, value);
       if (row)
-        report.add(row.filename, row.location.row, row.location.column, row.code, row.message);
+        report.add({
+          path: row.filename,
+          line: row.location.row,
+          column: row.location.column,
+          code: row.code,
+          message: row.message,
+        });
     }
   },
 };

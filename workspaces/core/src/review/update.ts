@@ -19,7 +19,7 @@ export const update_checklist = Effect.fn("tenet.review.update_checklist")(funct
   const command = !finish
     ? { kind: "update" as const, accept, decide, reopen }
     : { kind: "finish" as const, accept, decide };
-  const { reply, doc } = yield* submit(c, op(c, command, input));
+  const { reply, doc } = yield* submit(c, op({ c, command, request: input }));
   const challenges = doc.proposals.filter((p) => p.status === "open").map((p) => p.id);
   const finished = finish && reply.ok && doc.phase === "finishing";
   const outstanding = reply.outstanding.map((id) => handle(c.job.plan.claims, id));

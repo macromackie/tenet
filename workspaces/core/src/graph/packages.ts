@@ -89,8 +89,10 @@ const manifestNode = Effect.fnUntraced(function* (
   if (!data) return null;
   const { name, dependencies, entries, members } = data;
   const root = posix.dirname(manifest);
-  const paths = entries.map((entry) => posix.join(root, entry).replace(/\/$/u, ""));
-  if (paths.some((p) => !repoPath(p) || p === ".")) {
+  const resolve = (entry: string) => posix.join(root, entry).replace(/\/$/u, "");
+  const paths = entries.map(resolve);
+  const bin = "bin" in data ? data.bin.map(resolve) : [];
+  if ([...paths, ...bin].some((p) => !repoPath(p) || p === ".")) {
     gaps.push(manifest + ": invalid package metadata");
     return null;
   }
@@ -103,6 +105,8 @@ const manifestNode = Effect.fnUntraced(function* (
     root,
     manifest,
     entries: [...new Set(paths)],
+    bin: unique(bin),
+    private: data.private,
     dependencies: unique(dependencies),
     runtimeDependencies: unique(data.runtimeDependencies),
     devDependencies: unique(data.devDependencies),
@@ -165,6 +169,9 @@ export const discover = Effect.fnUntraced(function* (view: Snapshot, root: strin
 function details(data: Effect.Success<ReturnType<typeof describe>>) {
   const extra = "exports" in data && data.exports ? { exports: data.exports } : {};
   return {
+    manifestDependencies: unique(
+      "manifestDependencies" in data ? data.manifestDependencies : data.runtimeDependencies,
+    ),
     virtual: "virtual" in data && data.virtual,
     ...extra,
     peerDependencies: "peerDependencies" in data ? data.peerDependencies : [],

@@ -1,4 +1,4 @@
-# Tenet 1.4.1
+# Tenet 1.5.0
 
 Tenet reviews a change against your repository’s contracts and adopted standards. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
 
@@ -76,7 +76,9 @@ tenet sync --dry-run
 tenet sync
 ```
 
-Review the preview for conflicts, missing coverage and size debt before applying it. Only `sync` updates `tenet.toml`. It preserves authored contracts and native configuration. Select standards explicitly from `universal@1`, `typescript@1`, `python@1` and `rust@1`.
+Review the preview for conflicts, missing coverage and size debt before applying it. Only `sync` updates `tenet.toml`. It preserves authored contracts and native configuration. New projects start with the applicable `@1` packs for universal checks, TypeScript, Python and Rust.
+
+To adopt the extra checks, choose `universal@2`, `typescript@2` or both in `[pack].use` in place of the corresponding `@1` selections. Each adds six rules. Their first check compares the working tree with the Git base and blocks new or worsened violations. Use `tenet check --all` to see inherited violations too.
 
 The universal limits are 300 lines per production file and 50 per function. An approved workspace ratchet can preserve existing debt. A committed reduction lowers the allowance. New code keeps the strict limits. See [authority and adoption](.contracts/product/CONTRACT.md).
 

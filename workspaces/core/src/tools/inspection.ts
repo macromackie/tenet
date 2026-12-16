@@ -27,6 +27,7 @@ export const contents = Effect.fnUntraced(function* (snapshot: Snapshot, entry: 
 export type Check = (check: Inspection) => Effect.Effect<void, ReadError>;
 
 export class Inspection {
+  readonly identities = new Map<Diagnostic, readonly string[]>();
   readonly failures: Diagnostic[] = [];
   readonly gaps = new Set<string>();
   private readonly issues = new Map<string, GraphIssue>();
@@ -78,7 +79,7 @@ export class Inspection {
     at: string | Span,
     observed: string,
     consequence: string,
-    anchor = observed,
+    anchor: string | { id: string; keys: readonly string[] } = observed,
     guidance = this.rule.text,
   ) {
     const ratchet = this.item.ratchet?.evidence;
@@ -90,17 +91,18 @@ export class Inspection {
     const location = Schema.is(Path)(path)
       ? { path, line, column, endLine: line, endColumn: column }
       : null;
-    this.failures.push({
+    const failure = {
       location,
       subject: this.item.id,
-      anchor,
+      anchor: typeof anchor === "string" ? anchor : anchor.id,
       code: this.rule.clause,
-
       observed,
       expected,
       consequence,
       guidance: ratchet ? expected : guidance,
-    });
+    };
+    this.failures.push(failure);
+    if (typeof anchor !== "string") this.identities.set(failure, anchor.keys);
   }
 
   result() {

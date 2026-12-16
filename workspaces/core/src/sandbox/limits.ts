@@ -1,7 +1,15 @@
 import { Effect, Schedule } from "effect";
-import { execError, SandboxDeadlineError } from "./errors.ts";
+import { execError, SandboxDeadlineError, SandboxExecError } from "./errors.ts";
 import type { Limits } from "./model.ts";
 import { type Monitor, runProcess } from "./process.ts";
+
+// With LC_ALL=C, du reports vanished paths only through stderr.
+export function accountingError(stderr: string) {
+  const message = "Accounting unavailable: " + stderr;
+  return stderr.includes("No such file or directory")
+    ? new SandboxExecError({ message, code: "ENOENT" })
+    : execError(message);
+}
 
 const inspect = Effect.fnUntraced(function* (argv: [string, ...string[]]) {
   const env = { PATH: "/usr/bin:/bin", LC_ALL: "C" };
@@ -16,9 +24,7 @@ const inspect = Effect.fnUntraced(function* (argv: [string, ...string[]]) {
     result.stderr.truncated ||
     !new TextDecoder().decode(result.stdout.bytes).trim()
   ) {
-    return yield* execError(
-      `Accounting unavailable: ${new TextDecoder().decode(result.stderr.bytes)}`,
-    );
+    return yield* accountingError(new TextDecoder().decode(result.stderr.bytes));
   }
   return new TextDecoder().decode(result.stdout.bytes).trim();
 });
@@ -44,7 +50,7 @@ export function sampleScratch(
 ) {
   return read.pipe(
     Effect.retry({
-      while: (error) => error.message.includes("No such file or directory"),
+      while: (error) => error._tag === "SandboxExecError" && error.code === "ENOENT",
       schedule: Schedule.recurs(2),
     }),
   );

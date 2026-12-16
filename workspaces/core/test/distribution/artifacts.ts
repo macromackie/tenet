@@ -40,9 +40,14 @@ export function identity(installed: string, { cwd, run, write }: Project) {
     "python@1",
     "rust@1",
     "typescript@1",
+    "typescript@2",
     "universal@1",
+    "universal@2",
   ]);
-  expect(plan).toHaveProperty("selected", standards);
+  expect(plan).toHaveProperty(
+    "selected",
+    standards.filter((p) => p.id.endsWith("@1")),
+  );
   expect(manifest(cwd)).toEqual(before);
   return digest;
 }

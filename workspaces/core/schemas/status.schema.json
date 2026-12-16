@@ -193,6 +193,96 @@
             "role": {
               "type": "string"
             },
+            "nameConforms": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "nameReason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "suggestedName": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "localContracts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 5
+            },
+            "defaultContracts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "conventions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "topic": {
+                    "type": "string",
+                    "enum": ["filename", "function", "inputs"]
+                  },
+                  "samples": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "dominant": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "styles": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "style": {
+                          "type": "string"
+                        },
+                        "count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["style", "count"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["topic", "samples", "dominant", "styles"],
+                "additionalProperties": false
+              }
+            },
             "example": {
               "anyOf": [
                 {
@@ -246,6 +336,12 @@
             "owner",
             "module",
             "role",
+            "nameConforms",
+            "nameReason",
+            "suggestedName",
+            "localContracts",
+            "defaultContracts",
+            "conventions",
             "example",
             "allowed",
             "hazards",

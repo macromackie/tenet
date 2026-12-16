@@ -39,6 +39,7 @@ const NodePackage = Schema.Struct({
   ...Dependencies,
   name: Schema.optionalKey(Text),
   private: Schema.optionalKey(Schema.Boolean),
+  bin: Schema.optionalKey(Schema.Union([Text, Schema.Record(Text, Text)])),
   workspaces: Schema.optionalKey(
     Schema.Union([List, Schema.Struct({ packages: Schema.optionalKey(List) })]),
   ),
@@ -79,6 +80,8 @@ function nodePackage(data: typeof NodePackage.Type) {
   return {
     name: data.name,
     exports: publicExports(data.exports),
+    bin: targets(data.bin),
+    manifestDependencies: Object.keys(data.dependencies ?? {}),
     peerDependencies: Object.keys(data.peerDependencies ?? {}),
     optionalDependencies: Object.keys(data.optionalDependencies ?? {}),
     members,

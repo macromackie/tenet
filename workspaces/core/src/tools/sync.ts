@@ -46,18 +46,22 @@ function encodePlan(plan: SyncPlan) {
 
 const select = Effect.fn("tenet.tools.select")(function* (
   detected: readonly C.LanguageCoverage[],
-  existing: readonly C.PackId[],
+  policy: C.Policy,
 ) {
-  const ids = new Set<C.PackId>(["universal@1", ...existing]);
+  const existing = policy.config?.pack.use ?? [];
+  const catalog = new Map([...standards, ...policy.packs].map((pack) => [pack.id, pack]));
+  const ids = new Set<C.PackId>(existing);
+  const active = new Set(policy.packs.map((pack) => pack.id));
+  if (!active.has("universal@1")) ids.add("universal@1");
   const hasRoots = detected.some(({ roots }) => roots.length);
   for (const { language, roots } of detected) {
     if (!roots.length && (hasRoots || existing.length)) continue;
     const pack = standards.find((s) => s.id === language + "@1");
-    if (pack) ids.add(pack.id);
+    if (pack && !active.has(pack.id)) ids.add(pack.id);
   }
   return yield* validate(
     Selection,
-    standards.filter((s) => ids.has(s.id)),
+    [...ids].map((id) => catalog.get(id)),
   );
 });
 
@@ -164,7 +168,7 @@ export const planSync = Effect.fn("tenet.tools.planSync")(function* (
     issues.push(
       "Review legacy tenet.toml settings before adoption: " + inspection.sections.join(", "),
     );
-  const selected = yield* select(health.languages, config?.pack.use ?? []);
+  const selected = yield* select(health.languages, view.policy);
   const after = yield* render(
     selected.map((s) => s.id),
     before,

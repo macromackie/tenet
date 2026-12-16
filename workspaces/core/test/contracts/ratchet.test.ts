@@ -43,12 +43,8 @@ function commit() {
 
 import { fingerprint } from "../../src/snapshot/index.ts";
 const rule = "universal@1#function-ceiling";
-const standard: C.Standard = {
-  id: "universal@1",
-  digest: fingerprint("size"),
-  rules: [{ clause: rule, scope: "symbol", domain: "symbol", text: "Limit", tool: null }],
-};
-const open = () => C.openProject({ root, base: null }, [standard]);
+import { standards } from "../../src/tools/index.ts";
+const open = () => C.openProject({ root, base: null }, standards);
 const decisions = ".contracts/decisions.yaml";
 function body(n: number) {
   return "export function run(){\n" + " // debt\n".repeat(n - 2) + "}\n";
@@ -77,6 +73,7 @@ scenario(
     write(decisions, record);
     write("app/a.ts", body(60));
     const later = commit();
+    write("tenet.toml", 'version=1\n[pack]\nuse=["universal@2"]\n[policy]\nprofile="strict"');
     write("app/a.ts", body(61));
     write("app/new.ts", body(61));
     const result = yield* C.plan(yield* open(), "all");
@@ -96,7 +93,7 @@ scenario(
       write(decisions, invalid);
       expect(yield* Effect.flip(open())).toBeInstanceOf(C.ContractDecisionError);
     }
-    const preview = yield* C.adoptionPreview(yield* C.openPreview(root, [standard]));
+    const preview = yield* C.adoptionPreview(yield* C.openPreview(root, standards));
     expect(preview.active).toBe(false);
     expect(preview.covered).toBe(0);
     expect(preview.gaps.join(" ")).toContain(from);

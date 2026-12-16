@@ -55,12 +55,15 @@ const extract = Effect.fnUntraced(function* (
   if (parsed) ({ program, globalScript } = yield* typescript(source, parsed));
   else if (language === "python") python(source, lexical);
   const includes = language === "rust" ? rust(source, lexical) : [];
-  const complexity = program ? measure(source, program) : [];
+  const { complexity, failureTests } = program
+    ? measure(source, program)
+    : { complexity: [], failureTests: [] };
   const { symbols, imports, effects, starts } = source;
   const lines = Math.max(1, starts.length - Number(starts.at(-1) === text.length));
   return {
     source,
     program,
+    failureTests,
     value: {
       path,
       language,

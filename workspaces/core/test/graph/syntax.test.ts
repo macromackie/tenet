@@ -1,4 +1,4 @@
-import { createGraph, makeParseCache } from "../../src/graph/index.ts";
+import { createGraph, makeParseCache, stronglyConnected } from "../../src/graph/index.ts";
 import { capture } from "../../src/snapshot/index.ts";
 import { test, expect, afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -88,5 +88,160 @@ scenario(
       expect(metrics.value?.lines).toBe(300 + extra);
       expect(metrics.value?.symbols[0]?.lines).toBe(50 + extra);
     }
+  },
+);
+
+scenario("postgres factories and transaction scopes preserve raw SQL provenance", function* () {
+  write("driver.ts", 'export { default as connect } from "postgres"');
+  write(
+    "database.ts",
+    `
+import postgres from "postgres";
+import {connect} from "./driver";
+import {SQL} from "bun";
+import { Database } from "bun:sqlite";
+const sql = postgres(url);
+sql.unsafe(statement);
+sql.begin(async tx => {
+  const nested = tx;
+  await nested["savepoint"]("point", async sp => {
+    const {unsafe: run} = sp;
+    run(statement);
+  });
+  tx["unsafe"](statement);
+});
+const db = connect(url);
+db.unsafe(statement);
+new SQL().unsafe(statement);
+const sqlite = new Database();
+sqlite.exec(statement);
+postgres.unsafe(statement);
+prisma.$queryRawUnsafe(statement);
+prisma.$executeRaw(statement);
+`,
+  );
+  const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+  const { value, gaps } = yield* graph.operations("database.ts");
+  expect(value?.operations.filter((o) => o.kind === "raw-sql").map((o) => o.line)).toEqual([
+    7, 12, 14, 17, 18, 20, 21, 22, 23,
+  ]);
+  expect(gaps).toEqual([]);
+});
+
+scenario(
+  "conventional sql.unsafe excludes shadowed objects and parameterized queries",
+  function* () {
+    write(
+      "ordinary.ts",
+      `sql.unsafe(text);
+    { const sql = {unsafe(){},raw(){}}; sql.unsafe(text); sql.raw(text); }
+    function check(sql, postgres) { sql.unsafe(text); postgres.unsafe(text); }
+    /hello/.exec(text); const rx = /sql/; rx.exec(text);
+    db.query(text,values); client.execute(text, values);
+    const postgres = {unsafe() {}}; postgres.unsafe(text);
+    const driver = { begin(fn) {} }; driver.begin(sql => sql.unsafe(text));
+  `,
+    );
+    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    const { value } = yield* graph.operations("ordinary.ts");
+    expect(value?.operations.filter((o) => o.kind !== "call").map((o) => [o.line, o.kind])).toEqual(
+      [[1, "raw-sql"]],
+    );
+  },
+);
+
+test("folder components include isolated nodes and exclude edges outside the projection", () => {
+  const edges = new Map([
+    ["services", ["web"]],
+    ["web", ["services", "other"]],
+    ["other", ["web"]],
+  ]);
+  expect(stronglyConnected(["web", "services", "alone"], edges)).toEqual([
+    ["alone"],
+    ["services", "web"],
+  ]);
+});
+
+scenario(
+  "manifest dependencies exclude peers and optional packages while preserving existing resolution",
+  function* () {
+    write(
+      "app/package.json",
+      JSON.stringify({
+        name: "app",
+        private: true,
+        bin: { start: "./src/start.ts" },
+        main: "./index.ts",
+        dependencies: { required: "1", alsoOptional: "1" },
+        peerDependencies: { peer: "1" },
+        optionalDependencies: { extra: "1", alsoOptional: "1" },
+        devDependencies: { dev: "1" },
+      }),
+    );
+    write("cli/package.json", '{"bin":"main.js"}');
+    write("broken/package.json", '{"bin":{"run":42}}');
+    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    const { value, gaps } = yield* graph.packages(".");
+    expect(value.find((p) => p.id === "app")).toMatchObject({
+      private: true,
+      isPrivateHost: false,
+      bin: ["app/src/start.ts"],
+      entries: ["app/index.ts"],
+      manifestDependencies: ["alsoOptional", "required"],
+      runtimeDependencies: ["alsoOptional", "extra", "peer", "required"],
+    });
+    expect(value.find((p) => p.root === "cli")?.bin).toEqual(["cli/main.js"]);
+    expect(gaps.join()).toContain("broken/package.json");
+  },
+);
+
+scenario(
+  "raw driver methods require provenance, including typed and destructured receivers",
+  function* () {
+    write(
+      "db.ts",
+      `import pg from "postgres";
+import knex from "knex";
+import {SQL as Driver} from "bun";
+const client=knex(config);
+client.raw(text);
+function run(sql: pg.Sql){sql.unsafe(text)}
+pg(url).begin(({unsafe: run})=>run(text));
+Driver.unsafe(text);
+const {unsafe: send}=new Driver();
+send(text);
+pg.exec(text);
+sqlite.exec(text); db.raw(text); SQL.unsafe(text); other.unsafe(text);
+`,
+    );
+    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    const { value } = yield* graph.operations("db.ts");
+    expect(value?.operations.filter((o) => o.kind === "raw-sql").map((o) => o.line)).toEqual([
+      5, 6, 7, 8, 10, 11,
+    ]);
+  },
+);
+
+scenario(
+  "a path alias can re-export a postgres constructor without promoting a local lookalike",
+  function* () {
+    write("tsconfig.json", '{"compilerOptions":{"paths":{"@db":["./driver.ts"]}}}');
+    write(
+      "driver.ts",
+      'export {default as open} from "postgres"; export function other(){return {unsafe(){}}}',
+    );
+    write(
+      "app.ts",
+      `import {open,other} from "@db";
+    const sql=open(url);
+    sql.begin(tx=>tx.unsafe(statement));
+    other().unsafe(statement);
+  `,
+    );
+    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    const { value } = yield* graph.operations("app.ts");
+    expect(value?.operations.filter((o) => o.kind === "raw-sql").map((o) => o.target)).toEqual([
+      "postgres.unsafe",
+    ]);
   },
 );

@@ -22,6 +22,15 @@ export type Adapter = {
   parse(out: Output, report: Diagnostics): void;
 };
 
+type DiagnosticInput = {
+  path: string | undefined;
+  line: number;
+  column: number;
+  code: string | undefined;
+  message: string | undefined;
+  severity?: Failure["severity"];
+  owner?: string;
+};
 export class Diagnostics {
   readonly failures: Failure[] = [];
   checked: number | undefined;
@@ -40,15 +49,7 @@ export class Diagnostics {
     return result.value;
   }
 
-  add(
-    path: string | undefined,
-    line: number,
-    column: number,
-    code: string | undefined,
-    message: string | undefined,
-    severity: "error" | "warning" = "error",
-    owner?: string,
-  ) {
+  add({ path, line, column, code, message, severity = "error", owner }: DiagnosticInput) {
     if (!Schema.is(Text)(path) || !Schema.is(Text)(code) || !Schema.is(Text)(message))
       return this.malformed();
     if (!Schema.is(Position)(line) || !Schema.is(Position)(column)) return this.malformed();
@@ -74,7 +75,13 @@ export class Diagnostics {
   different(output: string, suffix: RegExp) {
     this.lines(output, (path) => {
       if (!suffix.test(path) || /^(?:error|warning):/iu.test(path)) return this.malformed();
-      this.add(path, 1, 1, this.tool, "Formatting differs in " + path);
+      this.add({
+        path,
+        line: 1,
+        column: 1,
+        code: this.tool,
+        message: "Formatting differs in " + path,
+      });
     });
   }
 }

@@ -46,15 +46,15 @@ function diagnostic(report: Diagnostics, message: typeof Diagnostic.Type, id?: s
     report.gap = "Unattributed Cargo diagnostic";
     return;
   }
-  report.add(
-    memberPath(owner, path),
-    at.line_start,
-    at.column_start,
-    message.code?.code ?? report.tool,
-    message.message,
-    message.level,
+  report.add({
+    path: memberPath(owner, path),
+    line: at.line_start,
+    column: at.column_start,
+    code: message.code?.code ?? report.tool,
+    message: message.message,
+    severity: message.level,
     owner,
-  );
+  });
 }
 
 export function messages(out: Output, report: Diagnostics) {

@@ -1,7 +1,13 @@
+import { Effect } from "effect";
+import { compare } from "./validate.ts";
+import { specificity, type rankContracts } from "./ranking.ts";
+import { moduleAt, sorted } from "./guide.ts";
+import { hazardousOperation } from "./hazards.ts";
+import type { View } from "./project.ts";
 import { governed } from "./scope.ts";
 import { posix } from "node:path";
-import type { ExportOrigin, FileFacts, FileOperations } from "../graph/index.ts";
-import type { Contract } from "./policy.ts";
+import type { ExportOrigin, FileFacts, FileOperations, PackageNode } from "../graph/index.ts";
+import type { Contract, Policy } from "./policy.ts";
 
 const kinds = ["machine", "boundary", "package"];
 
@@ -53,11 +59,6 @@ export function evaluateExampleShape(
       matches(symbol.shape, expected),
   );
 }
-import { Effect } from "effect";
-import type { Policy } from "./policy.ts";
-import type { View } from "./project.ts";
-import { primitiveRules } from "./hazards.ts";
-import { sorted } from "./guide.ts";
 export function hazardStatus(policy: Policy, path: string) {
   const declarations = policy.config?.hazard.filter((hazard) => hazard.path === path) ?? [];
   const hazards = sorted(declarations.map((hazard) => hazard.id));
@@ -69,37 +70,52 @@ export function hazardStatus(policy: Policy, path: string) {
   if (undeclared) hazards.push(`Undeclared hazard in ${boundary}/`);
   return { hazards, undeclared };
 }
-function safeOperations(policy: Policy, file: FileOperations) {
-  const rules = new Set<string>();
-  const imported = new Set<string>();
-  for (const { rule } of policy.config?.hazard ?? []) {
-    if (primitiveRules.has(rule)) continue;
-    const name = rule.replace(/^\.\//u, "");
-    rules.add(name);
-    const [module, symbol] = name.split("#");
-    if (!module || !symbol || /\.(?:[cm]?[jt]s|[jt]sx|py|rs)$/u.test(module)) continue;
-    const prefix = module.replace(/^node:/u, "").replaceAll("/", ".");
-    imported.add(symbol === "default" ? prefix : prefix + "." + symbol);
-  }
-  return file.operations.every((op) => {
-    if (op.kind !== "call" || rules.has(op.target)) return false;
-    if (!imported.has(op.target)) return true;
-    return !file.calls.some((call) => call.line === op.line && call.column === op.column);
-  });
+type Search = {
+  view: View;
+  path: string;
+  owner: PackageNode | null;
+  matches: ReturnType<typeof rankContracts>["matches"];
+  verifiedExamples: readonly string[];
+};
+
+function capability(policy: Policy, path: string) {
+  const declared = policy.contracts
+    .flatMap((c) => c.entries?.capabilities ?? [])
+    .filter((dir) => path.startsWith(dir + "/"))
+    .sort((a, b) => b.length - a.length);
+  return declared[0] ?? moduleAt(policy.topology, path)?.name;
 }
-export const example = Effect.fnUntraced(function* (
-  view: View,
-  contracts: readonly Contract[],
-  owner: string | null,
-  verified: readonly string[],
-) {
-  for (const contract of contracts) {
+
+function candidates({ view, path, matches, verifiedExamples }: Search) {
+  const dir = posix.dirname(path);
+  const scope = capability(view.policy, path);
+  const verified = new Set(verifiedExamples);
+  const choices = [];
+  for (const rank of matches) {
+    const { contract } = rank;
     if (!contract.example) continue;
-    const path = posix.join(contract.root, contract.example);
-    if (!verified.includes(path) || hazardStatus(view.policy, path).hazards.length) continue;
-    const candidate = yield* view.graph.owner(path);
-    if (candidate.gaps.length || (candidate.value?.manifest ?? null) !== owner) continue;
-    if (yield* suitable(view, contract, path)) return path;
+    const target = posix.join(contract.root, contract.example);
+    if (!verified.has(target) || hazardStatus(view.policy, target).hazards.length) continue;
+    const relative = posix.relative(dir, posix.dirname(target));
+    const same = !!scope && scope === capability(view.policy, target);
+    choices.push({ target, rank, same, distance: relative ? relative.split("/").length : 0 });
+  }
+  return choices.sort(
+    (a, b) =>
+      Number(!b.distance) - Number(!a.distance) ||
+      Number(b.same) - Number(a.same) ||
+      a.distance - b.distance ||
+      specificity(a.rank, b.rank) ||
+      compare(a.target, b.target),
+  );
+}
+
+export const example = Effect.fnUntraced(function* (search: Search) {
+  const { view, owner } = search;
+  for (const { target, rank } of candidates(search)) {
+    const candidate = yield* view.graph.owner(target);
+    if (candidate.gaps.length || candidate.value?.manifest !== owner?.manifest) continue;
+    if (yield* suitable(view, rank.contract, target)) return target;
   }
   return null;
 });
@@ -107,10 +123,10 @@ const suitable = Effect.fnUntraced(function* (view: View, contract: Contract, pa
   const facts = yield* view.graph.facts(path);
   const operations = yield* view.graph.operations(path);
   if (facts.gaps.length || operations.gaps.length || !operations.value) return false;
-  if (
-    evaluateExampleShape(contract, facts.value, operations.value) &&
-    safeOperations(view.policy, operations.value)
-  )
-    return true;
-  return false;
+  const file = operations.value;
+  const hazards = view.policy.config?.hazard ?? [];
+  return (
+    evaluateExampleShape(contract, facts.value, file) &&
+    !file.operations.some((operation) => hazardousOperation({ hazards, operation, file }))
+  );
 });

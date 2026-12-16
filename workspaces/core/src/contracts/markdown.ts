@@ -49,13 +49,17 @@ export function scopeRoot(file: string) {
   return parts.slice(0, parts.lastIndexOf(".contracts")).join("/");
 }
 
-export const document = Effect.fnUntraced(function* (source: string) {
-  const normalized = (yield* decode(Schema.String, source))
-    .replace(/^\uFEFF/u, "")
-    .replaceAll(/\r\n?/gu, "\n");
+export function splitDocument(source: string) {
+  const normalized = source.replace(/^\uFEFF/u, "").replaceAll(/\r\n?/gu, "\n");
   const match = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/u.exec(normalized);
-  if (!match?.[1]) return yield* invalid("Missing YAML frontmatter");
+  if (!match?.[1]) return null;
   return { header: match[1], body: normalized.slice(match[0].length) };
+}
+
+export const document = Effect.fnUntraced(function* (source: string) {
+  const parts = splitDocument(yield* decode(Schema.String, source));
+  if (!parts) return yield* invalid("Missing YAML frontmatter");
+  return parts;
 });
 
 const parse = Effect.fnUntraced(function* (path: string, source: string) {

@@ -5,8 +5,35 @@ import { Hazard } from "./hazards.ts";
 import { ContractConfigError } from "./errors.ts";
 import { decode, distinctIds, unique } from "./validate.ts";
 
-export const PackId = Schema.Literals(["universal@1", "typescript@1", "python@1", "rust@1"]);
+export const PackId = Schema.Literals([
+  "universal@1",
+  "universal@2",
+  "typescript@1",
+  "typescript@2",
+  "python@1",
+  "rust@1",
+]);
 export type PackId = typeof PackId.Type;
+
+const parents = new Map<PackId, PackId>([
+  ["universal@2", "universal@1"],
+  ["typescript@2", "typescript@1"],
+]);
+
+export function effectivePacks(use: readonly PackId[]) {
+  return use.flatMap((id) => {
+    const parent = parents.get(id);
+    return parent ? [parent, id] : [id];
+  });
+}
+
+const Selection = Schema.Array(PackId).check(
+  Schema.makeFilter((use) => {
+    const packs = effectivePacks(use);
+    return new Set(packs).size === packs.length || "Select only one version of each pack";
+  }),
+);
+
 const Patterns = Schema.optionalKey(
   Schema.Array(GlobPattern).check(
     Schema.isMinLength(1),
@@ -63,7 +90,7 @@ const RoleOverrides = roles.check(
 );
 export const Config = Schema.Struct({
   version: Schema.Literal(1),
-  pack: Schema.Struct({ use: Schema.Array(PackId).check(Schema.isUnique()) }),
+  pack: Schema.Struct({ use: Selection }),
   policy: Schema.Struct({ profile: Schema.Literal("strict") }),
   roles: Schema.optionalKey(RoleOverrides),
   hazard: Schema.Array(Hazard)

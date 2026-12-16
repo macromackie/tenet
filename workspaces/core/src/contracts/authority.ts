@@ -143,7 +143,7 @@ function change(ctx: Context, match: Comparison): PolicyChange {
 }
 
 function adopted(policy: Policy) {
-  return new Set([...(policy.config?.pack.use ?? []), ...policy.packs.map((pack) => pack.id)]);
+  return new Set(policy.packs.map((pack) => pack.id));
 }
 
 function removals(base: Policy, head: Policy): PolicyChange[] {

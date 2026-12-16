@@ -7,7 +7,8 @@ import type {
   OperationRef,
   Resolution,
 } from "./model.ts";
-import { canonical, classify, operation, type Site } from "./operations.ts";
+import { classify } from "./primitives.ts";
+import { canonical, operation, type Site } from "./operations.ts";
 import type { Local as Syntax } from "./decode.ts";
 import type { ReadError } from "./errors.ts";
 
@@ -135,7 +136,9 @@ const resolveSite = Effect.fnUntraced(function* (s: Site, origins: Origins) {
   if (s.factory && !origin) origins.gaps.add(at + " unsupported dynamic callee");
   if (!origin) return s;
   const target = origin.target + (s.factory ? "()" : "");
-  const kind = origin.external ? classify(target, false, "typescript") : s.kind;
+  const kind = origin.external
+    ? classify({ target, origin: "import", language: "typescript" })
+    : s.kind;
   return { ...s, target, kind };
 });
 

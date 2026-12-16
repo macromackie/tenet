@@ -72,6 +72,54 @@ export const standards: readonly C.Standard[] = Object.freeze([
     ["oxlint", "oxfmt", "tsc"],
   ),
   standard(
+    "universal@2",
+    [
+      ["folder-dag", "repository", "Break runtime cycles between sibling folders."],
+      ["public-entries", "repository", "Import through the target folder's public entry."],
+      [
+        "zero-junk",
+        "repository",
+        "Keep production files reachable, runtime dependencies used and exports consumed.",
+      ],
+      [
+        "hazard-discovery",
+        "repository",
+        "Quarantine raw SQL, child processes and eval in declared hazard owners.",
+      ],
+      [
+        "verifiable-enforcement",
+        "contract",
+        "Back each enforcement claim with a verifiable checker.",
+      ],
+      [
+        "canonical-example-coverage",
+        "contract",
+        "Nominate a canonical example for each nontrivial production scope.",
+      ],
+    ],
+    [],
+  ),
+  standard(
+    "typescript@2",
+    [
+      ["named-arguments", "file", "Group independent inputs in one named object parameter."],
+      ["named-options", "file", "Pass flags as named options in an object parameter."],
+      [
+        "function-form",
+        "file",
+        "Use named function declarations for ordinary functions and Effect.fn for Effect operations.",
+      ],
+      ["filename-grammar", "file", "Use kebab-case for source files and directories."],
+      [
+        "assertion-containment",
+        "file",
+        "Validate unknown values before use and contain unchecked assertions.",
+      ],
+      ["typed-failures", "file", "Branch on typed failures or stable error codes."],
+    ],
+    [],
+  ),
+  standard(
     "python@1",
     [
       [

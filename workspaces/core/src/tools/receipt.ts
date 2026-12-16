@@ -59,12 +59,24 @@ const body = Schema.Struct({
   exit: Schema.NullOr(Schema.Int),
   result: Schema.Literals(["pass", "fail", "gap"]),
   diagnostics: Schema.Array(Diagnostic),
+  inheritedDiagnostics: Schema.optionalKey(Schema.Array(Diagnostic)),
   gaps: Schema.Array(text),
   stdout: Schema.NullOr(Artifact),
   stderr: Schema.NullOr(Artifact),
 });
+function validDebt(r: typeof body.Type, targets: Set<string>) {
+  if (
+    r.inheritedDiagnostics &&
+    (!/^(?:typescript|universal)@2#/u.test(r.adapter) ||
+      r.exit !== null ||
+      r.inheritedDiagnostics.some((d) => !targets.has(d.subject) || d.code !== r.adapter))
+  )
+    return false;
+  return true;
+}
 function coherent(r: typeof body.Type) {
   const targets = new Set(r.targets);
+  if (!validDebt(r, targets)) return false;
   if (
     r.covered.some((id) => !targets.has(id)) ||
     r.diagnostics.some((d) => !targets.has(d.subject))
@@ -104,7 +116,10 @@ export type Header = Pick<
   ProbeReceipt,
   "key" | "adapter" | "version" | "implementation" | "identity" | "inputs" | "targets"
 >;
-export type Evidence = Pick<ProbeReceipt, "covered" | "diagnostics" | "gaps">;
+export type Evidence = Pick<
+  ProbeReceipt,
+  "covered" | "diagnostics" | "inheritedDiagnostics" | "gaps"
+>;
 export type Outcome = Evidence & Pick<ProbeReceipt, "stdout" | "stderr" | "exit">;
 
 export function immutable<T>(value: T): T {
@@ -151,6 +166,9 @@ export const persist = Effect.fn("tenet.tools.persist")(function* (
       ...header,
       ...outcome,
       diagnostics: diagnostics.map(redact),
+      ...(outcome.inheritedDiagnostics
+        ? { inheritedDiagnostics: outcome.inheritedDiagnostics.map(redact) }
+        : {}),
       gaps: gaps.map(sanitize),
       schema: "tenet.probe/2",
       result,

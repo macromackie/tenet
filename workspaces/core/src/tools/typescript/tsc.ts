@@ -16,7 +16,13 @@ export const tsc: Adapter = {
       const match = /^(?:(.+)\((\d+),(\d+)\): )?error (TS\d+): (.+)$/u.exec(line);
       if (!match) return report.malformed();
       const [, path, row, column, code, message] = match;
-      report.add(path ?? "tsconfig.json", Number(row ?? 1), Number(column ?? 1), code, message);
+      report.add({
+        path: path ?? "tsconfig.json",
+        line: Number(row ?? 1),
+        column: Number(column ?? 1),
+        code,
+        message,
+      });
     });
   },
 };

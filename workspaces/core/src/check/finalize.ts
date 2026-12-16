@@ -165,18 +165,18 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   const entries = yield* r.session.close();
   const stale = yield* changedSince(r.project.revision).pipe(Effect.mapError(failure));
   const elapsed = Math.max(0, (yield* Clock.currentTimeMillis) - r.lease.startedMs);
-  const result = yield* report(
-    r.project,
-    r.plan,
-    r.lease,
+  const result = yield* report({
+    project: r.project,
+    plan: r.plan,
+    lease: r.lease,
     doc,
     end,
     stale,
     replayedFrom,
-    elapsed,
-    r.joins(),
-    r.session.diagnostics?.(),
-  );
+    elapsedMs: elapsed,
+    joins: r.joins(),
+    diagnostics: r.session.diagnostics?.(),
+  });
   const origins = [...new Set(doc.claims.flatMap((c) => c.origin?.run ?? []))].sort();
   const objects = doc.evidence.map((e) => e.excerpt);
   for (const p of doc.settledProbes) yield* r.store.rememberProbe(p.target, p.object);

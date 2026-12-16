@@ -7,7 +7,9 @@ export class SandboxUnavailableError extends Data.TaggedError("SandboxUnavailabl
   Failure & { readonly code?: number }
 > {}
 export class SandboxMaterializeError extends Data.TaggedError("SandboxMaterializeError")<Failure> {}
-export class SandboxExecError extends Data.TaggedError("SandboxExecError")<Failure> {}
+export class SandboxExecError extends Data.TaggedError("SandboxExecError")<
+  Failure & { readonly code?: "ENOENT" }
+> {}
 export class SandboxDeadlineError extends Data.TaggedError("SandboxDeadlineError")<{
   readonly output?: { stdout: Capture; stderr: Capture };
 }> {

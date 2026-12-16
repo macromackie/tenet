@@ -51,7 +51,14 @@ export const oxlint: Adapter = {
       const row = report.read(Diagnostic, value);
       if (!row) continue;
       const { line, column } = row.labels[0].span;
-      report.add(row.filename, line, column, row.code, row.message, row.severity);
+      report.add({
+        path: row.filename,
+        line,
+        column,
+        code: row.code,
+        message: row.message,
+        severity: row.severity,
+      });
     }
     report.checked = report.read(Schema.Natural, data.number_of_files) ?? undefined;
   },

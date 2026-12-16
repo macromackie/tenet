@@ -1,5 +1,6 @@
 {
   "name": "tenet",
+  "version": "1.5.0",
   "private": true,
   "workspaces": [
     "workspaces/*"

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { Convention } from "./conventions.ts";
 import { Text, Relative } from "./validate.ts";
 import type { Topology } from "./policy.ts";
 import type { PackageNode, FileRole } from "../graph/index.ts";
@@ -8,6 +9,12 @@ export const Guide = Schema.Struct({
   owner: Schema.NullOr(Text),
   module: Schema.NullOr(Text),
   role: Text,
+  nameConforms: Schema.NullOr(Schema.Boolean),
+  nameReason: Schema.NullOr(Text),
+  suggestedName: Schema.NullOr(Relative),
+  localContracts: Schema.Array(Text).check(Schema.isMaxLength(5)),
+  defaultContracts: Schema.Array(Text),
+  conventions: Schema.Array(Convention),
   example: Schema.NullOr(Relative),
   allowed: Schema.Array(Text),
   hazards: Schema.Array(Text),
@@ -17,6 +24,10 @@ export const Guide = Schema.Struct({
   gaps: Schema.Array(Text),
 });
 export type Guide = typeof Guide.Type;
+export function missingExample(path: string) {
+  return "No verified current canonical example for " + path;
+}
+
 export function sorted(values: readonly string[]): string[] {
   return [...new Set(values.filter((value) => value.length > 0))].sort();
 }

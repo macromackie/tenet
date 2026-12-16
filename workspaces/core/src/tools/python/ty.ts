@@ -14,14 +14,14 @@ export const ty: Adapter = {
         /^(.+):(\d+):(\d+):\s*(?:(error|warning)(?:\[|:?\s+))?([\w-]+)\]?:?\s+(.+)$/u.exec(line);
       if (!match) return report.malformed();
       const [, path, row, column, level, code, message] = match;
-      report.add(
+      report.add({
         path,
-        Number(row),
-        Number(column),
+        line: Number(row),
+        column: Number(column),
         code,
         message,
-        level === "warning" ? "warning" : "error",
-      );
+        severity: level === "warning" ? "warning" : "error",
+      });
     });
   },
 };

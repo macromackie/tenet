@@ -2,6 +2,7 @@ import type {
   Expression,
   MemberExpression,
   ObjectExpression,
+  ObjectPattern,
   ArrayExpression,
   ObjectProperty,
 } from "oxc-parser";
@@ -24,11 +25,14 @@ export function unresolved(binding: Binding) {
 }
 
 export function member(binding: Binding, property: string): Binding {
+  if (binding.driver && /^(?:raw|exec|unsafe|begin|savepoint)$/u.test(property))
+    return member(binding.driver, property);
   const known = binding.members?.get(property);
   if (known) return known;
   const name = binding.name === "*" ? property : binding.name + "." + property;
   const result = { ...binding, name, factory: false, callable: false };
   delete result.members;
+  delete result.driver;
   delete result.unknownCallable;
   return result;
 }
@@ -102,14 +106,36 @@ export function reference(node: Expression, scope: Scope): Reference | null {
   if (expr.type === "MemberExpression") return lookup(expr, scope);
   if (expr.type === "ObjectExpression" || expr.type === "ArrayExpression")
     return { callee: "<literal>", binding: aggregate(expr, scope) };
+  return produced(expr, scope);
+}
+
+function produced(expr: Expression, scope: Scope): Reference | null {
   const specifier =
     expr.type === "CallExpression" && scope.lookup("require") !== undefined ? null : request(expr);
   if (specifier) return { callee: specifier, binding: { specifier, name: "*" } };
+  if (expr.type !== "CallExpression" && expr.type !== "NewExpression") return null;
+  const ref = reference(expr.callee, scope);
+  if (!ref) return null;
+  const factory = alias(ref);
+  const callee = ref.callee + "()";
+  const binding = driverBinding(callee, factory);
+  return binding ? { callee, binding } : null;
+}
+
+export function driverBinding(callee: string, factory: Binding | null) {
+  if (factory && database(factory)) return factory;
+  // A local barrel can forward a driver constructor. Defer proof to the export linker.
+  if (factory?.workspace) return { ...local(callee), driver: factory };
   return null;
 }
 
 function alias(ref: Reference | null) {
   if (!ref) return null;
+  if (
+    ref.binding === undefined &&
+    /^(?:postgres|sql)(?:\.(?:unsafe|begin|savepoint))?$/u.test(ref.callee)
+  )
+    return { name: ref.callee, specifier: null };
   if (ref.binding === undefined && rootGlobals.test(ref.callee))
     return { name: ref.callee.replace(/^(?:globalThis|window|global)\./u, ""), specifier: null };
   return ref.binding ?? null;
@@ -119,10 +145,6 @@ export function valueBinding(value: Expression, scope: Scope, name: string): Bin
   const expr = unwrap(value);
   if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
     return functionBinding(name, expr);
-  if (expr.type === "NewExpression" || expr.type === "CallExpression") {
-    const ctor = reference(expr.callee, scope)?.binding;
-    if (ctor && database(ctor)) return ctor;
-  }
   return alias(reference(expr, scope));
 }
 
@@ -172,7 +194,7 @@ function aggregate(expr: ObjectExpression | ArrayExpression, scope: Scope): Bind
   return binding;
 }
 
-function objectKey(prop: Pick<ObjectProperty, "key" | "computed">) {
+export function objectKey(prop: Pick<ObjectProperty, "key" | "computed">) {
   const key = prop.key;
   let name = key.type === "Literal" ? String(key.value) : null;
   if (!prop.computed && key.type === "Identifier") name = key.name;
@@ -190,4 +212,22 @@ export function staticMethod(expr: Expression) {
     current = unwrap(current.object);
   }
   return name;
+}
+
+export function bindProperties(
+  scope: Scope,
+  pattern: ObjectPattern,
+  binding: Binding,
+  unsupported?: (start: number) => void,
+) {
+  for (const prop of pattern.properties) {
+    if (prop.type === "Property" && prop.value.type === "Identifier") {
+      const key = objectKey(prop);
+      if (key) {
+        scope.names.set(prop.value.name, member(binding, key));
+        continue;
+      }
+    }
+    unsupported?.(prop.start);
+  }
 }

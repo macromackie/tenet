@@ -1,0 +1,248 @@
+import { posix } from "node:path";
+import { Effect } from "effect";
+import { type PackageNode, type TypeScriptFacts } from "../../graph/index.ts";
+import type { Inspection } from "../inspection.ts";
+import { workspaceIndex, type Workspace } from "./workspace.ts";
+
+type Usage = TypeScriptFacts["moduleUsage"];
+type Module = { usage: Usage; targets: Map<string, string> };
+type Modules = Map<string, Module>;
+const namedOnly = Symbol("export * excludes default");
+type Name = string | typeof namedOnly;
+type Demand = Map<string, Set<Name>>;
+const javascript = /\.[cm]?[jt]sx?$/u;
+
+function dependency(specifier: string) {
+  return specifier
+    .split("/")
+    .slice(0, specifier.startsWith("@") ? 2 : 1)
+    .join("/");
+}
+
+function imports(workspace: Workspace) {
+  const used = new Map<PackageNode, Set<string>>();
+  const unknown = new Set<PackageNode>();
+  for (const { owner, edges, gaps } of workspace.files.values()) {
+    if (!owner || owner.ecosystem !== "node") continue;
+    if (gaps.length) unknown.add(owner);
+    const names = used.getOrInsertComputed(owner, () => new Set());
+    for (const edge of edges)
+      if (!edge.typeOnly && !edge.erased) names.add(dependency(edge.specifier));
+  }
+  return { used, unknown };
+}
+function dependencies(check: Inspection, workspace: Workspace) {
+  const { used, unknown } = imports(workspace);
+  for (const pkg of workspace.packages) {
+    if (pkg.ecosystem !== "node" || unknown.has(pkg)) continue;
+    for (const name of pkg.manifestDependencies) {
+      if (!used.get(pkg)?.has(name))
+        check.fail(
+          pkg.manifest,
+          "Unused runtime dependency " + name + ".",
+          "The manifest installs a dependency with no production or build import.",
+          JSON.stringify([pkg.manifest, name]),
+        );
+    }
+  }
+}
+
+function roots(check: Inspection, workspace: Workspace) {
+  const { contracts } = check.ctx.policy;
+  const external = new Set(contracts.flatMap((c) => c.entries?.external ?? []));
+  const entries = new Set(contracts.flatMap((c) => c.entries?.runtime ?? []));
+  for (const pkg of workspace.packages) {
+    if (pkg.ecosystem !== "node") continue;
+    for (const path of pkg.bin) entries.add(path);
+    for (const path of pkg.entries) {
+      entries.add(path);
+      if (!pkg.private) external.add(path);
+    }
+  }
+  for (const path of external) entries.add(path);
+  conventional(workspace, entries);
+  return { entries, external };
+}
+function conventional(workspace: Workspace, entries: Set<string>) {
+  for (const [path, { owner, build }] of workspace.files) {
+    if (build || !javascript.test(path)) continue;
+    const rel = posix.relative(owner?.root ?? ".", path);
+    if (/^(?:src\/)?(?:main|index)\.[cm]?[jt]sx?$/u.test(rel)) entries.add(path);
+  }
+}
+
+function reachable(workspace: Workspace, entries: Set<string>) {
+  const reached = new Set<string>();
+  function visit(path: string | null) {
+    if (path && workspace.files.get(path)?.build === false) reached.add(path);
+  }
+  for (const path of entries) visit(path);
+  for (const path of reached) {
+    for (const edge of workspace.files.get(path)?.edges ?? []) visit(edge.to);
+  }
+  return reached;
+}
+
+function request(demand: Demand, path: string | undefined, name: Name) {
+  if (!path) return false;
+  const names = demand.getOrInsertComputed(path, () => new Set());
+  if (names.has(name)) return false;
+  names.add(name);
+  return true;
+}
+
+function destinations(workspace: Workspace, path: string, demand: Demand) {
+  const targets = new Map<string, string>();
+  for (const edge of workspace.files.get(path)?.edges ?? []) {
+    if (!edge.to) continue;
+    targets.set(edge.specifier, edge.to);
+    if (edge.kind === "dynamic" || edge.kind === "require") request(demand, edge.to, "*");
+  }
+  return targets;
+}
+function consumers(demand: Demand, targets: Map<string, string>, usage: Usage) {
+  for (const item of usage.imports)
+    for (const name of item.names) request(demand, targets.get(item.specifier), name);
+}
+const modules = Effect.fnUntraced(function* (
+  check: Inspection,
+  workspace: Workspace,
+  reached: Set<string>,
+  demand: Demand,
+) {
+  const result: Modules = new Map();
+  for (const path of reached) {
+    if (!javascript.test(path)) continue;
+    const facts = check.resolved(yield* check.ctx.graph.typescriptFacts(path));
+    if (!facts) {
+      check.gaps.add("Missing export facts for " + path);
+      continue;
+    }
+    const targets = destinations(workspace, path, demand);
+    const usage = facts.moduleUsage;
+    consumers(demand, targets, usage);
+    result.set(path, { targets, usage });
+  }
+  return result;
+});
+
+// Tests can consume an export, but never supply production roots or runtime dependencies.
+const testDemand = Effect.fnUntraced(function* (
+  check: Inspection,
+  tests: string[],
+  files: Modules,
+  demand: Demand,
+) {
+  const { graph } = check.ctx;
+  for (const path of tests) {
+    if (!javascript.test(path)) continue;
+    const targets = new Map<string, string>();
+    for (const edge of (yield* graph.imports(path)).value) {
+      if (edge.to && files.has(edge.to)) targets.set(edge.specifier, edge.to);
+    }
+    if (!targets.size) continue;
+    const facts = check.resolved(yield* graph.typescriptFacts(path));
+    if (facts) consumers(demand, targets, facts.moduleUsage);
+  }
+});
+
+function forward(module: Module, name: Name) {
+  const exports = module.usage.exports;
+  if (name === "*") return exports;
+  if (name === namedOnly) return exports.filter((e) => e.name !== "default");
+  const named = exports.filter((e) => e.name === name);
+  if (named.length || name === "default") return named;
+  return exports.filter((e) => e.name === "*");
+}
+
+function propagate(demand: Demand, files: Modules) {
+  const pending: { path: string; name: Name }[] = [...demand].flatMap(([path, names]) =>
+    [...names].map((name) => ({ path, name })),
+  );
+  for (const { path, name } of pending) {
+    const file = files.get(path);
+    if (!file) continue;
+    for (const entry of forward(file, name)) {
+      if (!entry.specifier || !entry.imported) continue;
+      const to = file.targets.get(entry.specifier);
+      const requestName = name === "*" ? namedOnly : name;
+      const remote = entry.name === "*" ? requestName : entry.imported;
+      if (to && request(demand, to, remote)) pending.push({ path: to, name: remote });
+    }
+  }
+}
+
+function unusedExports(check: Inspection, files: Modules, demand: Demand) {
+  propagate(demand, files);
+  for (const [path, { usage }] of files) {
+    const names = demand.get(path) ?? new Set<Name>();
+    if (names.has("*")) continue;
+    const exports = new Map(usage.exports.map((e) => [e.name, e]));
+    for (const entry of exports.values()) {
+      if (entry.name === "*" || names.has(entry.name)) continue;
+      if (names.has(namedOnly) && entry.name !== "default") continue;
+      check.fail(
+        entry,
+        "Unconsumed export " + entry.name + " in " + path + ".",
+        "No consumer requests this export through the module graph.",
+        JSON.stringify([path, "export", entry.name]),
+      );
+    }
+  }
+}
+
+function missingRoots(check: Inspection, workspace: Workspace, reached: Set<string>) {
+  const roots = new Set([...reached].map((path) => workspace.files.get(path)?.owner));
+  for (const [path, file] of workspace.files) {
+    if (!javascript.test(path) || file.build || roots.has(file.owner)) continue;
+    check.gaps.add(
+      "No production entry for " +
+        (file.owner?.manifest ?? "repository") +
+        ". Declare runtime or external entries.",
+    );
+  }
+}
+
+function unsupported(check: Inspection, workspace: Workspace) {
+  for (const [path, file] of workspace.files) {
+    if (file.build) continue;
+    if (!javascript.test(path))
+      check.gaps.add(
+        "Unsupported zero-junk coverage outside JS/TS: " +
+          (file.owner?.manifest ?? posix.extname(path)),
+      );
+  }
+  if (check.ctx.snapshot.glob("**/*.go").length)
+    check.gaps.add("Unsupported zero-junk coverage for Go");
+}
+export const zeroJunk = Effect.fnUntraced(function* (check: Inspection) {
+  const workspace = yield* workspaceIndex(check);
+  for (const file of workspace.files.values()) for (const gap of file.gaps) check.gaps.add(gap);
+  if (!workspace.gaps.size) dependencies(check, workspace);
+  const { entries, external } = roots(check, workspace);
+  const reached = reachable(workspace, entries);
+  missingRoots(check, workspace, reached);
+  if (!check.gaps.size) yield* inspectSources(check, workspace, reached, external);
+  unsupported(check, workspace);
+});
+const inspectSources = Effect.fnUntraced(function* (
+  check: Inspection,
+  workspace: Workspace,
+  reached: Set<string>,
+  external: Set<string>,
+) {
+  for (const [path, file] of workspace.files) {
+    if (javascript.test(path) && !file.build && !reached.has(path))
+      check.fail(
+        path,
+        "Unreachable production file " + path + ".",
+        "No production entry reaches this file.",
+        JSON.stringify([file.owner?.manifest, path]),
+      );
+  }
+  const demand: Demand = new Map();
+  for (const path of external) request(demand, path, "*");
+  const files = yield* modules(check, workspace, reached, demand);
+  yield* testDemand(check, workspace.tests, files, demand);
+  if (!check.gaps.size) unusedExports(check, files, demand);
+});

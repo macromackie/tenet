@@ -62,6 +62,8 @@ export const verifier: C.Verifier = {
 };
 export type Script = {
   scope?: "all" | "changed";
+  sandbox?: typeof SandboxLive;
+  base?: string;
   calls: number;
   red?: boolean;
   fresh?: boolean;
@@ -253,12 +255,12 @@ export function check(root: string, script: Script, storage = storageLayer(root)
     coordinator,
     storage,
     C.silent,
-    ProbeLive.pipe(Layer.provide(SandboxLive)),
+    ProbeLive.pipe(Layer.provide(script.sandbox ?? SandboxLive)),
   );
   return C.driver({
     root,
     scope: script.scope ?? "all",
-    base: null,
+    base: script.base ?? null,
     fresh: script.fresh ?? false,
     limits: defaults,
   }).pipe(Effect.provide(layers));

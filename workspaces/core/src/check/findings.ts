@@ -32,7 +32,7 @@ function findingId(d: Diagnostic, ordinal: number) {
     "finding/2",
     d.location?.path ?? null,
     d.subject,
-    d.code,
+    d.code === "typescript@2#named-options" ? "typescript@2#named-arguments" : d.code,
     d.anchor.trim().replace(/\s+/gu, " "),
     ordinal,
   ]);
@@ -79,6 +79,7 @@ export function latch(
 function merge(a: Finding, b: Finding): Finding {
   return {
     ...a,
+    ...(b.code === "typescript@2#named-options" ? { code: b.code, expected: b.expected } : {}),
     rows: unique(a.rows, b.rows),
     claims: unique(a.claims, b.claims),
     clauses: unique(a.clauses, b.clauses),
@@ -140,7 +141,12 @@ export function probe(tx: Tx, target: Digest, object: Digest, r: ProbeReceipt, h
   if (!t || t.key !== r.key || !exact(r.targets, t.targets) || hashBytes(bytes(r)) !== object)
     return "Invalid receipt";
   if (tx.doc.settledProbes.some((p) => p.target === target)) return "Duplicate probe";
-  tx.doc.settledProbes.push({ target, object, hit });
+  const current = tx.menu.consumers.some(
+    (u) =>
+      u.target === target && u.use === "predicate" && tx.rules.get(u.claim)?.cell === "head/head",
+  );
+  const inherited = current ? r.inheritedDiagnostics?.length : 0;
+  tx.doc.settledProbes.push({ target, object, hit, ...(inherited ? { inherited } : {}) });
   return applyReceipt(tx, target, r, object);
 }
 function applyReceipt(tx: Tx, target: Digest, r: ProbeReceipt, object: Digest) {

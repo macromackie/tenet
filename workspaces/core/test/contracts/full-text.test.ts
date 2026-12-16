@@ -166,3 +166,73 @@ function setup() {
   );
   commit();
 }
+
+scenario("entry declarations are literal, workspace-relative and bound to authority", function* () {
+  const file = "app/" + parent;
+  const spec = (entries: string) =>
+    header.replace("owner:", "entries: " + entries + "\nowner:") + body;
+  for (const entry of [
+    '{runtime: ["../escape.ts"]}',
+    '{runtime: ["src/*.ts"]}',
+    "{runtime: [42]}",
+    "{other: []}",
+    '{runtime: ["src/a.ts"], build: ["./src/a.ts"]}',
+  ])
+    expect(yield* Effect.flip(C.parseContract(file, spec(entry)))).toBeInstanceOf(
+      C.ContractParseError,
+    );
+  write("app/src/a.ts", "export const a=1");
+  write("app/src/b.ts", "export const b=2");
+  write(file, spec("{capabilities: [src], runtime: [src/a.ts]}"));
+  const { policy } = yield* C.openPreview(root, []);
+  expect(policy.contracts[0]?.entries).toEqual({
+    capabilities: ["app/src"],
+    runtime: ["app/src/a.ts"],
+  });
+  write(file, spec("{capabilities: [src], runtime: [src/b.ts]}"));
+  const next = (yield* C.openPreview(root, [])).policy;
+  expect(next.digest).not.toBe(policy.digest);
+  expect(yield* C.effectiveRequirement(next, "parent#guard")).not.toBe(
+    yield* C.effectiveRequirement(policy, "parent#guard"),
+  );
+  write(child, spec("{build: [app/src/b.ts]}").replace("id: parent", "id: child"));
+  expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(C.ContractValidationError);
+  write(file, spec("{external: [missing.ts]}"));
+  expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(C.ContractValidationError);
+});
+
+scenario("only affirmative enforcement in live prose supplies claims", function* () {
+  const lines = [
+    "## Rules",
+    "Enforced by `mise run lint`.",
+    "~~~md",
+    "Checked by `sample`.",
+    "~~~",
+    "## Local adaptations",
+    "Checked by `bun run check-types`.",
+    "Not enforced by `never`.",
+    "Previously enforced by `old`.",
+    "Retired ast-grep `gone` flags violations.",
+    "## Signatures {#inputs}",
+    "ast-grep `object-arguments` rejects signatures that do not use named inputs.",
+    "- ast-grep `named-options` (TD-01): enforced",
+    "- ast-grep `advice` (TD-02): review-only",
+    "Review decides this rule.",
+    "### Examples",
+    "Checked by `example`.",
+    "### History",
+    "Enforced by `before`.",
+    "## Validate {#verify}",
+    "Checked by `verify.ts`.",
+  ];
+  const contract = yield* C.parseContract(parent, header + lines.join("\r\n"));
+  const claims = C.enforcementClaims(contract);
+  expect(claims.map((c) => c.target)).toEqual([
+    "mise run lint",
+    "bun run check-types",
+    "object-arguments",
+    "named-options",
+    "verify.ts",
+  ]);
+  expect(claims[2]).toMatchObject({ kind: "ast-grep", line: 18 });
+});

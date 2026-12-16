@@ -2,7 +2,6 @@ import {
   Visitor,
   type Program,
   type VisitorObject,
-  type CallExpression,
   type CatchClause,
   type Expression,
   type Function as FunctionNode,
@@ -10,8 +9,8 @@ import {
 } from "oxc-parser";
 import type { FunctionComplexity as Score } from "./decode.ts";
 import type { Source } from "./source.ts";
-import { unwrap } from "./typescript.ts";
-import { propertyName } from "./references.ts";
+import { failureChecks } from "./failure-tests.ts";
+type Checks = ReturnType<typeof failureChecks>;
 
 export type FunctionComplexity = typeof Score.Type;
 type FunctionLike = FunctionNode | ArrowFunctionExpression;
@@ -35,31 +34,11 @@ function score(source: Source, node: FunctionLike, name: string) {
   };
 }
 
-function message(node: Expression, name: string) {
-  const value = unwrap(node);
-  if (value.type === "Identifier")
-    return (
-      /^(?:message|errorMessage)$/u.test(value.name) ||
-      (value.name === "normalized" && /message/iu.test(name))
-    );
-  return value.type === "MemberExpression" && propertyName(value) === "message";
-}
-
-function messageCheck(node: CallExpression, name: string) {
-  const callee = unwrap(node.callee);
-  if (callee.type !== "MemberExpression") return false;
-  const method = propertyName(callee);
-  if (method === "test" || method === "exec") {
-    const arg = node.arguments[0];
-    return arg && arg.type !== "SpreadElement" && message(arg, name);
-  }
-  return /^(?:includes|match|startsWith)$/u.test(method ?? "") && message(callee.object, name);
-}
-
 type Handler = { name: string | undefined; discriminated: boolean };
 class Frame {
   readonly handlers: Handler[] = [];
   readonly conditions: Expression[] = [];
+  retry = false;
   depth = 0;
   readonly markup = new Set<number>();
   constructor(readonly result: ReturnType<typeof score>) {}
@@ -88,8 +67,9 @@ class Frame {
   }
 }
 
-function conditions(current: () => Frame | undefined): VisitorObject {
-  function enter(test: Expression) {
+function conditions(current: () => Frame | undefined, checks: Checks): VisitorObject {
+  function enter(test: Expression, discriminant = false) {
+    checks.test(test, current()?.result, discriminant);
     const frame = current();
     frame?.conditions.push(test);
   }
@@ -116,11 +96,12 @@ function conditions(current: () => Frame | undefined): VisitorObject {
     "DoWhileStatement:exit": end,
     LogicalExpression(node) {
       current()?.branch();
-      enter(node);
+      current()?.conditions.push(node);
+      if (node.operator !== "??") checks.test(node.left, current()?.result);
     },
     "LogicalExpression:exit": end,
     SwitchStatement(node) {
-      enter(node.discriminant);
+      enter(node.discriminant, true);
     },
     "SwitchStatement:exit": exit,
     ForStatement(node) {
@@ -135,12 +116,14 @@ function conditions(current: () => Frame | undefined): VisitorObject {
   };
 }
 
-function hygiene(current: () => Frame | undefined): VisitorObject {
+function hygiene(current: () => Frame | undefined, checks: Checks): VisitorObject {
   return {
     CatchClause(node) {
+      checks.visitor.CatchClause(node);
       current()?.enterCatch(node);
     },
-    "CatchClause:exit"() {
+    "CatchClause:exit"(node) {
+      checks.visitor["CatchClause:exit"]?.(node);
       current()?.exitCatch();
     },
     ThrowStatement() {
@@ -155,10 +138,9 @@ function hygiene(current: () => Frame | undefined): VisitorObject {
       if (handler && handler.name === node.name && frame?.inCondition(node.start))
         handler.discriminated = true;
     },
-    CallExpression(node) {
+    ReturnStatement(node) {
       const frame = current();
-      if (frame?.inCondition(node.start) && messageCheck(node, frame.result.name))
-        frame.result.messageSwitches++;
+      if (frame?.retry && node.argument) checks.test(node.argument, frame.result);
     },
     AwaitExpression() {
       const frame = current();
@@ -169,7 +151,7 @@ function hygiene(current: () => Frame | undefined): VisitorObject {
   };
 }
 
-function flow(current: () => Frame | undefined): VisitorObject {
+function flow(current: () => Frame | undefined, checks: Checks): VisitorObject {
   function branch() {
     current()?.branch();
   }
@@ -184,21 +166,24 @@ function flow(current: () => Frame | undefined): VisitorObject {
     "ForOfStatement:exit": exit,
     SwitchCase: branch,
     "SwitchCase:exit": exit,
-    ...conditions(current),
-    ...hygiene(current),
+    ...conditions(current, checks),
+    ...hygiene(current, checks),
   };
 }
 
 export function measure(source: Source, program: Program) {
+  const checks = failureChecks(source);
   const frames: Frame[] = [];
   const results: FunctionComplexity[] = [];
   function enter(node: FunctionLike) {
     const name = source.enclosing(node.start);
     const frame = new Frame(score(source, node, name));
+    frame.retry = checks.enter(node, frame.result);
     frames.push(frame);
     results.push(frame.result);
   }
   function exit() {
+    checks.exit();
     const frame = frames.pop();
     if (frame) frame.result.markupLines = frame.markup.size;
   }
@@ -209,6 +194,7 @@ export function measure(source: Source, program: Program) {
     for (let line = source.at(node.start).line; line <= end; line++) frame.markup.add(line);
   }
   new Visitor({
+    ...checks.visitor,
     JSXOpeningElement: markup,
     JSXClosingElement: markup,
     JSXOpeningFragment: markup,
@@ -220,7 +206,7 @@ export function measure(source: Source, program: Program) {
     "FunctionExpression:exit": exit,
     ArrowFunctionExpression: enter,
     "ArrowFunctionExpression:exit": exit,
-    ...flow(() => frames.at(-1)),
+    ...flow(() => frames.at(-1), checks),
   }).visit(program);
-  return results;
+  return { complexity: results, failureTests: checks.finish() };
 }

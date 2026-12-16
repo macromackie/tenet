@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { Digest } from "../snapshot/index.ts";
 import { Config, PackId } from "./config.ts";
 import { CeilingRatchet, Decision, DecisionRecord } from "./decisions.ts";
-import { ExampleSpec, Kind } from "./frontmatter.ts";
+import { Entries, ExampleSpec, Kind } from "./frontmatter.ts";
 import { Governs } from "./scope.ts";
 import { Argv, ClauseId, ContractId, distinctIds, Relative, Root, Text } from "./validate.ts";
 
@@ -79,6 +79,7 @@ export const Contract = Schema.Struct({
   owner: Text,
   kind: Kind,
   governs: Governs,
+  entries: Schema.optionalKey(Entries),
   topology: Schema.optionalKey(Relative),
   topologyDigest: Schema.optionalKey(Digest),
   example: Schema.NullOr(Relative),

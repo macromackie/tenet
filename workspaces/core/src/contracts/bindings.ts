@@ -26,6 +26,7 @@ export const Subject = Schema.Struct({
   id: Text,
   path: Schema.NullOr(Relative),
   symbol: Schema.NullOr(Text),
+  nominated: Schema.optionalKey(Schema.Boolean),
   target: Text,
   role: Text,
   ratchet: Schema.NullOr(RatchetContext),

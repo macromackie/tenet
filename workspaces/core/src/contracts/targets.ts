@@ -38,6 +38,7 @@ const settings = {
 export const source = /\.(?:[cm]?[jt]s|[jt]sx|py|rs)$/u;
 
 export function applies(clause: string, path: string) {
+  if (clause.startsWith("typescript@2#")) return typescript.test(path);
   switch (clause) {
     case "typescript@1#explicit-exports":
       return typescript.test(path);

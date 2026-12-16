@@ -10,14 +10,14 @@ import {
   type Claim,
 } from "../check/index.ts";
 import type { Location } from "../tools/index.ts";
-import type { Side } from "../contracts/index.ts";
-import { hashBytes, type Digest, type Json } from "../snapshot/index.ts";
+import { hashBytes, type Json } from "../snapshot/index.ts";
 import { type Call, submit } from "./document.ts";
 import { durable, redact } from "./errors.ts";
 import { select, current } from "./parts.ts";
 import type { Input } from "./protocol.ts";
 
-export function op(c: Call, command: Command, request: Json, step: string = command.kind) {
+type OperationInput = { c: Call; command: Command; request: Json; step?: string };
+export function op({ c, command, request, step = command.kind }: OperationInput) {
   const { api, batch } = c;
   // The reducer binds the owner task. Each actual tool invocation also has its own task ID.
   return operation(
@@ -34,49 +34,51 @@ export function op(c: Call, command: Command, request: Json, step: string = comm
     request,
   );
 }
-const observe = Effect.fn("tenet.review.observe")(function* (
-  c: Call,
-  claim: Claim,
-  kind: Evidence["kind"],
-  side: Side,
-  source: Digest,
-  text: string,
-  location: Location | null,
-  truncated: boolean,
-  request: Json,
-  step = "observe",
-  metadata: Pick<Evidence, "search" | "parent" | "consultation" | "attempt" | "range"> & {
-    readCall?: string | null;
-  } = {},
-) {
-  if (redact(text) !== text) return yield* problem("Sensitive evidence withheld");
-  const excerpt = yield* c.job.store.put(new TextEncoder().encode(text));
-  const { readCall, ...details } = metadata;
-  const evidence: Evidence = {
-    ...details,
-    id: "pending",
-    claim: claim.id,
-    kind,
-    cell: claim.cell,
-    side,
-    source,
-    location,
-    excerpt,
+type Span = Exclude<NonNullable<typeof Input.Type.refs>[number], string>;
+type CitationInput = { c: Call; part: Part; span: Span };
+type ObservationInput = CitationInput & { claim: Claim; source: Evidence };
+
+function provenance({ source, part, c }: ObservationInput) {
+  return {
+    parent: source.parent ?? source.id,
+    attempt: part.attempt,
+    ...(source.consultation ? { consultation: source.consultation } : {}),
+    kind: source.kind === "search" ? ("file" as const) : source.kind,
+    side: source.side,
+    source: source.source,
     conversation: c.api.conversationId,
     task: c.batch?.task ?? c.api.taskId,
-    call: readCall ?? c.api.callId,
+    call: source.call ?? c.api.callId,
+    truncated: source.truncated || !!source.range?.start,
+  };
+}
+const observe = Effect.fn("tenet.review.observe")(function* (input: ObservationInput) {
+  const { c, claim, part, source, span } = input;
+  const { startLine: line, startColumn: column, endLine, endColumn, quote } = span;
+  if (!source.location || !contains(source.location, span))
+    return yield* problem("Quote outside observed range");
+  if (stale(source, claim)) return yield* problem("Stale citation");
+  if (redact(quote) !== quote) return yield* problem("Sensitive evidence withheld");
+  const excerpt = yield* c.job.store.put(new TextEncoder().encode(quote));
+  const evidence: Evidence = {
+    ...provenance(input),
+    id: "pending",
+    claim: claim.id,
+    cell: claim.cell,
+    location: { path: source.location.path, line, column, endLine, endColumn },
+    excerpt,
     receipt: null,
-    truncated,
     origin: null,
   };
-  const result = yield* submit(c, op(c, { kind: "observe", evidence: [evidence] }, request, step));
+  const step = "span/" + part.claim + "/" + span.ref + "/" + line + "/" + column;
+  const command: Command = { kind: "observe", evidence: [evidence] };
+  const result = yield* submit(c, op({ c, command, request: span, step }));
   const id = result.reply.ids[0];
   if (!result.reply.ok || !id)
     return yield* problem(result.reply.errors.join(", ") || "No observation");
   c.doc = result.doc;
-  return { ref: id };
+  return id;
 });
-type Span = Exclude<NonNullable<typeof Input.Type.refs>[number], string>;
 function contains(l: Location, span: Span) {
   const { startLine: line, startColumn: column, endLine, endColumn } = span;
   return (
@@ -87,16 +89,8 @@ function contains(l: Location, span: Span) {
 function stale(e: Evidence, claim: Claim) {
   return e.attempt !== undefined && e.claim === claim.id && e.attempt !== claim.attempt;
 }
-function parent(e: Evidence, part: Part) {
-  return {
-    parent: e.parent ?? e.id,
-    readCall: e.call,
-    attempt: part.attempt,
-    ...(e.consultation ? { consultation: e.consultation } : {}),
-  };
-}
-const subspan = Effect.fn("tenet.review.subspan")(function* (c: Call, part: Part, span: Span) {
-  const e = c.doc.evidence.find(
+const subspan = Effect.fn("tenet.review.subspan")(function* ({ c, part, span }: CitationInput) {
+  const source = c.doc.evidence.find(
     (e) =>
       e.id === span.ref &&
       e.conversation === c.api.conversationId &&
@@ -107,25 +101,8 @@ const subspan = Effect.fn("tenet.review.subspan")(function* (c: Call, part: Part
           c.batch.parts.some((p) => p.claim === e.claim))),
   );
   const claim = c.doc.claims.find((x) => x.id === part.claim);
-  if (!claim || !e?.location) return yield* problem("Unknown observation");
-  const { startLine: line, startColumn: column, endLine, endColumn, quote } = span;
-  if (!contains(e.location, span)) return yield* problem("Quote outside observed range");
-  const location = { path: e.location.path, line, column, endLine, endColumn };
-  if (stale(e, claim)) return yield* problem("Stale citation");
-  const seen = yield* observe(
-    c,
-    claim,
-    e.kind === "search" ? "file" : e.kind,
-    e.side,
-    e.source,
-    quote,
-    location,
-    e.truncated || !!e.range?.start,
-    span,
-    "span/" + part.claim + "/" + span.ref + "/" + line + "/" + column,
-    parent(e, part),
-  );
-  return seen.ref;
+  if (!claim || !source?.location) return yield* problem("Unknown observation");
+  return yield* observe({ c, claim, part, source, span });
 });
 const selection = Effect.fnUntraced(function* (c: Call, d: typeof Input.Type) {
   const target = d.claim ?? d.part;
@@ -134,11 +111,15 @@ const selection = Effect.fnUntraced(function* (c: Call, d: typeof Input.Type) {
   if (!part) return yield* problem("Unknown or unassigned claim");
   return part;
 });
-const evidence = Effect.fnUntraced(function* (
-  c: Call,
-  part: Part,
-  items: NonNullable<typeof Input.Type.refs>,
-) {
+const evidence = Effect.fnUntraced(function* ({
+  c,
+  part,
+  items,
+}: {
+  c: Call;
+  part: Part;
+  items: NonNullable<typeof Input.Type.refs>;
+}) {
   const refs: string[] = [];
   let selected = c.batch ? part : current(c.doc, part);
   for (const ref of items) {
@@ -148,7 +129,7 @@ const evidence = Effect.fnUntraced(function* (
     }
     const before = c.doc.claims.find((x) => x.id === part.claim);
     if (!c.batch && before?.version !== selected.version) return yield* problem("Stale part");
-    refs.push(yield* subspan(c, selected, ref));
+    refs.push(yield* subspan({ c, part: selected, span: ref }));
     const after = c.doc.claims.find((x) => x.id === part.claim);
     if (!c.batch && after) selected = { ...selected, version: after.version };
   }
@@ -163,7 +144,7 @@ export const decisions = Effect.fn("tenet.review.decisions")(function* (
   for (const d of inputs) {
     const part = yield* selection(c, d);
     result.push({
-      ...(yield* evidence(c, part, d.refs ?? [])),
+      ...(yield* evidence({ c, part, items: d.refs ?? [] })),
       outcome: d.outcome,
       reason: d.reason,
       receipts: d.receipts ?? [],

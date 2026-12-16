@@ -60,6 +60,7 @@ scenario("authorized 72-line seed reduced to 60 rejects 61, with no sibling debt
   );
   write(root, "app/a.ts", body(60));
   commit(root);
+  write(root, "tenet.toml", config("universal@2"));
   const check = Effect.fnUntraced(function* () {
     const p = yield* open(yield* inventory(root), sandbox);
     return (yield* p.await(target(p, sizes))).receipt.diagnostics;
@@ -155,3 +156,24 @@ scenario("a sibling's function violation leaves a verified example eligible", fu
   expect(receipt.covered).toEqual(["api"]);
   expect((yield* p.await(target(p, sizes))).receipt.result).toBe("fail");
 });
+
+scenario(
+  "Rust unsafe diagnostics skip nested comments and preserve the real source position",
+  function* () {
+    const root = yield* fixture({
+      "tenet.toml": config("rust@1"),
+      "Cargo.toml": '[package]\nname="sample"\nversion="1.0.0"',
+      "src/lib.rs": [
+        "/* outer /* unsafe fn fake() {} */ */",
+        "/* outer /* inner */ unsafe fn hidden() {} */",
+        'const TEXT: &str = r##"unsafe fn quoted() {}"##;',
+        "pub unsafe fn real<'a>(s: &'a str) { let ch = '/'; }",
+      ].join("\r\n"),
+    });
+    const probes = yield* open(yield* inventory(root), sandbox);
+    const { receipt } = yield* probes.await(target(probes, "rust@1#unsafe-containment"));
+    expect(receipt.diagnostics.map((d) => d.location)).toEqual([
+      expect.objectContaining({ path: "src/lib.rs", line: 4, column: 5 }),
+    ]);
+  },
+);

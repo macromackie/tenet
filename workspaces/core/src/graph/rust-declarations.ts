@@ -133,7 +133,15 @@ function declarations(s: Source, code: string) {
       ? { role: "test", role_reason: "Rust test attribute or enclosing test module" }
       : {};
     const inline = delimiter === "{";
-    s.symbol(name, shape, visibility === "pub", start, end, false, { module, inline, ...attrs });
+    s.symbol({
+      name,
+      shape,
+      exported: visibility === "pub",
+      range: { start, end },
+      module,
+      inline,
+      ...attrs,
+    });
     if (shape === "mod" && !inline)
       s.edge(start, name, "static", false, false, {
         module,

@@ -14,7 +14,7 @@ import re
 import tarfile
 
 TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64")
-PACKS = {"universal@1", "typescript@1", "python@1", "rust@1"}
+PACKS = {"universal@1", "universal@2", "typescript@1", "typescript@2", "python@1", "rust@1"}
 COMMON = ("version", "commit", "inputs", "packs", "build", "bun", "typescript", "parser", "runtimeAssets")
 
 

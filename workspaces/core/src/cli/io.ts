@@ -6,7 +6,6 @@ class CliIoError extends Data.TaggedError("CliIoError")<{
   message: string;
   cause?: unknown;
 }> {}
-export type CliError = CliUsageError | CliIoError;
 
 export function ioError(cause: unknown) {
   return new CliIoError({ message: cause instanceof Error ? cause.message : String(cause), cause });

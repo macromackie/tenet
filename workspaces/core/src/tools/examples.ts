@@ -53,7 +53,8 @@ export function verified(needs: Requirements, receipt: ProbeReceipt) {
   if (!expected || receipt.gaps.length) return false;
   const covered = new Set(receipt.covered);
   for (const id of expected) if (!covered.has(id)) return false;
-  return !receipt.diagnostics.some((d) => expected.has(d.subject));
+  const applies = (d: ProbeReceipt["diagnostics"][number]) => expected.has(d.subject);
+  return !receipt.diagnostics.some(applies) && !receipt.inheritedDiagnostics?.some(applies);
 }
 
 export function prerequisites(outcome: Outcome, failed: readonly ProbeReceipt[]) {

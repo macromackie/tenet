@@ -2,7 +2,7 @@ import { Effect, type Scope } from "effect";
 import { ChecklistPlan, type Project, type Subject, type View } from "../contracts/index.ts";
 import { type SandboxService, type Limits } from "../sandbox/index.ts";
 import { fingerprint, type Digest } from "../snapshot/index.ts";
-import { invalid, validate, type ToolsError } from "./errors.ts";
+import { invalid, validate, toolsError, type ToolsError } from "./errors.ts";
 import { type Header, type Outcome, immutable } from "./receipt.ts";
 import { dependent, header } from "./key.ts";
 import { type Consumer, type ProbeTarget, type ProbeStore, Menu } from "./types.ts";
@@ -12,6 +12,8 @@ import { declaredInvocation } from "./declared.ts";
 import { nativeInvocation } from "./native.ts";
 import type { Invocation } from "./diagnostics.ts";
 import { failureReason, gap, launch, prepare } from "./manifest.ts";
+import { comparison } from "./regressions.ts";
+import { standards } from "./catalog.ts";
 import { embedded } from "./embedded.ts";
 
 type Context = {
@@ -47,12 +49,36 @@ function add(groups: Map<Digest, Group>, work: Work, use: Use) {
   for (const s of use.subjects) group.subjects.set(s.id, s);
 }
 
-function internal(ctx: Context, view: View, use: Use, name: string): Work {
+const internal = Effect.fnUntraced(function* (
+  ctx: Context,
+  view: View,
+  use: Use,
+  name: string,
+): Effect.fn.Return<Work, ToolsError> {
   const { claim, subjects } = use;
   const changes = name === "universal@1#policy-authority" ? ctx.plan.changes : [];
   const problem = claim.disposition === "gap" ? (claim.reason ?? "Incomplete discovery") : null;
+  const { project, plan } = ctx;
+  const { cell } = claim;
+  const rule = standards.flatMap((p) => p.rules).find((r) => r.clause === name);
+  if (!rule) return yield* invalid("No embedded rule " + name);
+  const prior = name.includes("@2#")
+    ? yield* comparison({ project, scope: plan.scope, cell, subjects, rule }).pipe(
+        Effect.mapError(toolsError),
+      )
+    : null;
   const inputs = fingerprint([
     "embedded/2",
+    prior && [
+      cell,
+      plan.scope,
+      project.base.snapshot.id,
+      project.head.snapshot.id,
+      project.base.policy.digest,
+      project.head.policy.digest,
+      prior.members,
+      prior.gaps,
+    ],
     problem,
     name,
     view.snapshot.id,
@@ -66,9 +92,9 @@ function internal(ctx: Context, view: View, use: Use, name: string): Work {
     native: false,
     available: true,
     validate: () => Effect.void,
-    run: (members) => embedded(view, name, members, changes, problem),
+    run: (members) => embedded({ view, rule, subjects: members, changes, problem, prior }),
   };
-}
+});
 
 const external = Effect.fnUntraced(function* (
   ctx: Context,
@@ -134,7 +160,7 @@ const collect = Effect.fnUntraced(function* (ctx: Context, groups: Map<Digest, G
     case "declared":
       return yield* external(ctx, groups, use, declaredInvocation(project, claim, subjects));
     case "embedded":
-      add(groups, internal(ctx, view, use, binding.rule), use);
+      add(groups, yield* internal(ctx, view, use, binding.rule), use);
       if (binding.rule === containment)
         for (const { subject, command } of focused(policy)) {
           const work = hazardInvocation(project, claim, subject, command);

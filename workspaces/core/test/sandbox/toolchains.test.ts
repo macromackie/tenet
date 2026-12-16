@@ -260,9 +260,9 @@ sandbox("an installed launcher that cannot start fails its isolated preflight", 
 });
 
 import { execError } from "../../src/sandbox/errors.ts";
-import { sampleScratch } from "../../src/sandbox/limits.ts";
+import { sampleScratch, accountingError } from "../../src/sandbox/limits.ts";
 test("scratch monitoring retries a disappearing compiler temporary and requires a complete sample", async () => {
-  const missing = execError("du: /scratch/target.tmp: No such file or directory");
+  const missing = accountingError("du: /scratch/target.tmp: No such file or directory");
   let calls = 0;
   const read = Effect.suspend(() =>
     ++calls === 1 ? Effect.fail(missing) : Effect.succeed("25 /scratch"),

@@ -32,8 +32,12 @@ export type Project = {
   readonly comparisonGaps: readonly string[];
 };
 
-const working = Effect.fnUntraced(function* (root: string, base: string | null) {
-  const revision = yield* capture(root, base);
+const working = Effect.fnUntraced(function* (
+  root: string,
+  base: string | null,
+  missing: "gap" | "error" = "error",
+) {
+  const revision = yield* capture(root, base, missing);
   const { head } = revision;
   if (!head.file("tenet.toml")) return revision;
   const inspection = yield* inspectConfig(yield* source(head, "tenet.toml"));
@@ -88,11 +92,11 @@ function projectError(error: ReadError): ContractsError {
 }
 
 export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
-  input: { root: string; base: string | null },
+  input: { root: string; base: string | null; missingBase?: "gap" | "error" },
   standards: readonly Standard[],
 ): Effect.fn.Return<Project, ReadError, Scope.Scope> {
   const cache = yield* makeParseCache();
-  const revision = yield* working(input.root, input.base);
+  const revision = yield* working(input.root, input.base, input.missingBase);
   const head = yield* open(revision.head, cache, standards);
   const comparisonGaps: string[] = [];
   if (input.base !== null && !revision.baseSha)

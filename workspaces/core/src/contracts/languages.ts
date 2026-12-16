@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { Schema } from "effect";
 import { detectLanguageManifests } from "../graph/index.ts";
-import type { PackId } from "./config.ts";
+import { effectivePacks, type PackId } from "./config.ts";
 import { Text } from "./validate.ts";
 
 export const LanguageCoverage = Schema.Struct({
@@ -31,6 +31,7 @@ function owned(path: string, roots: ReadonlySet<string>) {
 }
 
 export function languageCoverage(paths: readonly string[], selected: readonly PackId[] = []) {
+  const adopted = effectivePacks(selected);
   const manifests = detectLanguageManifests(paths);
   const result: LanguageCoverage[] = [];
   for (const { language, pack, extension } of languages) {
@@ -39,7 +40,7 @@ export function languageCoverage(paths: readonly string[], selected: readonly Pa
     const standalone = paths.filter((path) => extension.test(path) && !owned(path, owners)).sort();
     if (!roots.length && !standalone.length) continue;
     let status: LanguageCoverage["status"] = "unsupported";
-    if (pack) status = selected.includes(pack) ? "adopted" : "available";
+    if (pack) status = adopted.includes(pack) ? "adopted" : "available";
     result.push({ language, roots, standalone, status });
   }
   return result;

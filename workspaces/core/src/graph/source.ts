@@ -1,4 +1,4 @@
-import type { Snapshot } from "../snapshot/index.ts";
+import { fingerprint, type Snapshot } from "../snapshot/index.ts";
 import { issue } from "./issues.ts";
 import { within } from "./inputs.ts";
 import type { GraphIssue, ImportEdge, Span, SymbolRef } from "./model.ts";
@@ -7,6 +7,14 @@ export function sources(view: Snapshot, root = ".") {
   const files = view.projectedGlob("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,rs}");
   return files.filter((file) => within(root, file));
 }
+
+type SymbolInput = Pick<
+  SymbolRef,
+  "name" | "shape" | "exported" | "erased" | "module" | "inline" | "role" | "role_reason"
+> & {
+  range: { start: number; end: number };
+  binding?: string;
+};
 
 export class Source {
   readonly starts = [0];
@@ -49,23 +57,37 @@ export class Source {
     return { path: this.path, line: low + 1, column: offset - (this.starts[low] ?? 0) + 1 };
   }
 
+  ownerKey(offset: number) {
+    return fingerprint([
+      this.path,
+      this.ranges
+        .filter((r) => r.start <= offset && offset < r.end)
+        .map((r) => [r.shape, r.binding]),
+    ]);
+  }
+
+  occurrence(node: { start: number }) {
+    const syntax = JSON.stringify(node, (key, value: unknown) => {
+      if (["start", "end", "loc", "raw", "range"].includes(key)) return;
+      return typeof value === "bigint" ? String(value) : value;
+    });
+    return fingerprint([this.ownerKey(node.start), syntax]);
+  }
+
   enclosing(offset: number) {
     const range = this.ranges.findLast((r) => r.start <= offset && offset < r.end);
     return range?.name ?? "<top>";
   }
 
-  symbol(
-    name: string,
-    shape: string,
-    exported: boolean,
-    start: number,
-    end: number,
+  symbol({
+    name,
+    shape,
+    exported,
+    range: { start, end },
     erased = false,
-    options: Pick<SymbolRef, "module" | "inline" | "role" | "role_reason"> & {
-      binding?: string;
-    } = {},
-  ) {
-    const { binding = name, ...fields } = options;
+    binding = name,
+    ...fields
+  }: SymbolInput) {
     const at = this.at(start);
     const count = (this.counts.get(name) ?? 0) + 1;
     this.counts.set(name, count);

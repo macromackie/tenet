@@ -218,12 +218,13 @@ test("placement groups related paths by role and preserves every path in JSON", 
   for (const path of ["client.ts", "routes.ts"])
     writeFileSync(join(repo.root, path), 'import {send} from "./mail"; export const n=send');
   const human = await run("status", "mail.ts");
-  expect(human.stdout).toContain("Contracts (5)");
-  expect(human.stdout).toContain("+2 more in --json");
+  expect(human.stdout).toContain("Local contracts\n  a\n  b\n  c\n  d\n  mail");
+  expect(human.stdout).toContain("Valid · guidance");
   expect(human.stdout).toContain("Consumers and manifests (1)  client.ts");
   expect(human.stdout).toContain("Generated files (1)  routes.ts");
   const json = await run("status", "mail.ts", "--json");
   expect(JSON.parse(json.stdout).guide.footprint).toHaveLength(7);
+  expect(JSON.parse(json.stdout).guide.clauses).toHaveLength(5);
 });
 
 test("Pi receives Terra medium for coordination and challenges, low for fast reviewers", async () => {
@@ -250,4 +251,49 @@ test("Pi receives Terra medium for coordination and challenges, low for fast rev
     reviewer: "openrouter/openai/gpt-6.1-terra:low",
     challenger: "openrouter/openai/gpt-6.1-terra:medium",
   });
+});
+
+test("status endorses only current canonical subjects in nested workspaces", async () => {
+  using repo = fixture();
+  const run = command(repo.root, { options: { ...options, authorized: false } });
+  const project = join(repo.root, "pkg");
+  mkdirSync(join(project, ".contracts", "local"), { recursive: true });
+  writeFileSync(
+    join(project, ".contracts/local/CONTRACT.md"),
+    [
+      "---",
+      "id: local",
+      "kind: function",
+      "owner: app",
+      'governs: ["*.ts"]',
+      "example: {path: index.ts, export: run, shape: function}",
+      "---",
+      "## Run {#run}",
+      "Run once.",
+    ].join("\n"),
+  );
+  writeFileSync(join(project, "index.ts"), "export function run() {}");
+  writeFileSync(
+    join(repo.root, "main.ts"),
+    'import {run} from "./pkg"; import {send} from "./mail"; if(send)run();',
+  );
+  writeFileSync(
+    join(repo.root, "tenet.toml"),
+    'version=1\n[pack]\nuse=["universal@2"]\n[policy]\nprofile="strict"',
+  );
+  const status = async () => JSON.parse((await run("status", "pkg/NewThing.ts", "--json")).stdout);
+  expect((await status()).guide.example).toBeNull();
+  const result = await run("check", "--all", "--json");
+  const report = Schema.decodeUnknownSync(CheckReport)(JSON.parse(result.stdout));
+  expect(report.rows.find((r) => r.id === "universal@1#canonical-examples")?.state).toBe("pass");
+  expect((await status()).guide.example).toBe("pkg/index.ts");
+  writeFileSync(join(project, "index.ts"), "export function run() {return 1}");
+  expect((await status()).guide.example).toBeNull();
+  writeFileSync(
+    join(repo.root, "tenet.toml"),
+    'version=1\n[pack]\nuse=["typescript@2"]\n[policy]\nprofile="strict"',
+  );
+  const human = await run("status", "pkg/NewThing.ts");
+  expect(human.exit).toBe(0);
+  expect(human.stdout).toContain("Invalid · use new-thing.ts · typescript@2#filename-grammar");
 });

@@ -1,3 +1,4 @@
+import { Visitor, type Program } from "oxc-parser";
 import type {
   Function as FunctionNode,
   ArrowFunctionExpression,
@@ -17,6 +18,8 @@ export type Binding = {
   name: string;
   typeOnly?: boolean;
   factory?: boolean;
+  driver?: Binding;
+  workspace?: boolean;
   local?: boolean;
   callable?: boolean;
   dynamic?: boolean;
@@ -53,6 +56,9 @@ export function functionBinding(name: string, fn: FunctionNode | ArrowFunctionEx
 }
 
 export function database(binding?: Binding | null) {
+  if (binding?.specifier === null)
+    return !binding.local && /^(?:postgres|sql|Bun\.(?:SQL|sql))$/u.test(binding.name);
+  if (binding?.specifier === "bun") return /^(?:SQL|sql)$/u.test(binding.name);
   return (
     binding?.specifier &&
     /^(?:bun:sqlite|node:sqlite|better-sqlite3|sqlite3?|pg|mysql2?|postgres|knex)$/u.test(
@@ -117,6 +123,13 @@ export class Scope {
       entry.keys.push(item.key.start);
     }
   }
+  declaringScope(name: string): Scope | undefined {
+    return this.names.has(name) ? this : this.parent?.declaringScope(name);
+  }
+  readonly aliases = new Map<string, TSType>();
+  typeAlias(name: string): TSType | undefined {
+    return this.aliases.get(name) ?? this.parent?.typeAlias(name);
+  }
   readonly names = new Map<string, Binding | null>();
   readonly unknownParameters = new Set<string>();
 
@@ -170,6 +183,7 @@ function importVisitor(scope: () => Scope): VisitorObject {
 }
 
 export function lexicalScopes(onClass?: (node: Class, scope: Scope) => void) {
+  const functions = new WeakMap<FunctionNode | ArrowFunctionExpression, Scope>();
   let current = new Scope();
   function enter() {
     current = new Scope(current);
@@ -182,6 +196,7 @@ export function lexicalScopes(onClass?: (node: Class, scope: Scope) => void) {
       current.names.set(node.id.name, functionBinding(node.id.name, node));
     enter();
     if (node.id) current.names.set(node.id.name, functionBinding(node.id.name, node));
+    functions.set(node, current);
     for (const param of node.params) parameter(current, param);
   }
   function klass(node: Class) {
@@ -215,5 +230,36 @@ export function lexicalScopes(onClass?: (node: Class, scope: Scope) => void) {
     "CatchClause:exit": exit,
     ...importVisitor(() => current),
   };
-  return { visitor, scope: () => current };
+  return { visitor, functions, fn, exit, scope: () => current };
+}
+
+export function syntaxScopes(program: Program) {
+  const { visitor, scope, fn } = lexicalScopes();
+  const root = scope();
+  const scopes = new WeakMap<object, Scope>();
+  const remember = (node: object) => {
+    scopes.set(node, scope());
+  };
+  function functionScope(node: FunctionNode | ArrowFunctionExpression) {
+    fn(node);
+    remember(node);
+  }
+  new Visitor({
+    ...visitor,
+    FunctionDeclaration: functionScope,
+    FunctionExpression: functionScope,
+    ArrowFunctionExpression: functionScope,
+    PropertyDefinition: remember,
+    AssignmentExpression: remember,
+    Identifier: remember,
+    JSXIdentifier: remember,
+    VariableDeclarator(node) {
+      remember(node);
+      scope().shadow(node.id);
+    },
+    TSTypeAliasDeclaration(node) {
+      scope().aliases.set(node.id.name, node.typeAnnotation);
+    },
+  }).visit(program);
+  return { root, at: (node: object) => scopes.get(node) ?? root };
 }

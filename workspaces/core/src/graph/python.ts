@@ -58,7 +58,12 @@ function statement(s: Source, blocks: Block[], line: string, start: number, inde
   const name = decl[2];
   const visible =
     !name.startsWith("_") && blocks.every((b) => b.symbol.exported && b.symbol.shape === "class");
-  const symbol = s.symbol(name, decl[1], visible, start, start + 1);
+  const symbol = s.symbol({
+    name,
+    shape: decl[1],
+    exported: visible,
+    range: { start, end: start + 1 },
+  });
   blocks.push({ indent, symbol });
 }
 

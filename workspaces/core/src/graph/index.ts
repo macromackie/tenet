@@ -12,6 +12,7 @@ import { link } from "./link.ts";
 import { pythonOperations } from "./python.ts";
 import { rustOperations } from "./rust.ts";
 import { lookup, makeParseCache, type ParseCache } from "./cache.ts";
+import { typescriptQuery } from "./typescript-facts.ts";
 import { syntaxQueries } from "./metrics.ts";
 import { contents, within } from "./inputs.ts";
 import { grouped } from "./issues.ts";
@@ -19,6 +20,9 @@ import { adjacency, Adjacency, incoming } from "./reverse.ts";
 import { componentsOf } from "./components.ts";
 import { symbolQueries } from "./symbols.ts";
 
+export { TypeScriptFacts } from "./typescript-facts.ts";
+export { rustCode } from "./rust-declarations.ts";
+export { stronglyConnected } from "./components.ts";
 export { extractorVersion } from "./cache.ts";
 export { publicEntry } from "./javascript.ts";
 export { diagnostic } from "./issues.ts";
@@ -71,7 +75,17 @@ export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
   const operations = operationQueries(view, parse, queries.linked);
   const edges = edgeQueries(view, queries.imports);
   const symbols = symbolQueries(view, parse, queries.linked);
-  const graph = { ...queries, source, operations, owner, packages, ...edges, ...symbols };
+  const typescriptFacts = typescriptQuery(parse, queries.imports);
+  const graph = {
+    ...queries,
+    typescriptFacts,
+    source,
+    operations,
+    owner,
+    packages,
+    ...edges,
+    ...symbols,
+  };
   return { ...graph, closure: closure(view, graph) };
 });
 

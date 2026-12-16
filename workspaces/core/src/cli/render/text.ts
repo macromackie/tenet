@@ -1,7 +1,9 @@
 import type { StatusReport, AskReport, SyncReport } from "../../check/index.ts";
+import { missingExample } from "../../contracts/index.ts";
 import { rebindWarnings } from "../sync.ts";
 import { clean } from "../renderer.ts";
 function status(r: StatusReport, generated: ReadonlySet<string>) {
+  if (r.guide) return guide(r.guide, r.standards, generated);
   const lines = [
     "Tenet · " + (r.latest ? r.latest + (r.fresh ? " current" : " stale") : "no recorded check"),
     "Standards  " + (r.standards.join(", ") || "none"),
@@ -10,33 +12,60 @@ function status(r: StatusReport, generated: ReadonlySet<string>) {
   for (const path of r.health.empty_scopes) lines.push("Empty scope  " + path);
   for (const miss of r.health.unmatched_includes) lines.push("Unmatched  " + miss.glob);
   for (const language of r.health.languages) lines.push(language.language + "  " + language.status);
-  const g = r.guide;
-  if (g) guide(lines, g, generated);
   return [...lines, ...r.next];
 }
-function guide(
-  lines: string[],
-  g: NonNullable<StatusReport["guide"]>,
-  generated: ReadonlySet<string>,
-) {
-  lines.push(
-    "",
+type Guide = NonNullable<StatusReport["guide"]>;
+
+function name(g: Guide, standards: readonly string[]) {
+  if (g.nameConforms === null) return ["Name  Not applicable"];
+  const policy = standards.includes("typescript@2") ? "typescript@2#filename-grammar" : "guidance";
+  const result = g.nameConforms ? "Valid" : "Invalid";
+  const suggestion = g.suggestedName ? " · use " + g.suggestedName : "";
+  const lines = ["Name  " + result + suggestion + " · " + policy];
+  if (g.nameReason) lines.push("Reason  " + g.nameReason);
+  return lines;
+}
+
+function nearby({ styles, dominant, samples }: Guide["conventions"][number]) {
+  if (dominant) return styles[0]?.count + "/" + samples + " " + dominant;
+  return "Mixed · " + styles.map(({ style, count }) => count + " " + style).join(", ");
+}
+
+function guide(g: Guide, standards: readonly string[], generated: ReadonlySet<string>) {
+  const lines = [
     g.path + (g.hypothetical ? " (planned)" : ""),
     "Owner  " + (g.owner ?? "unassigned") + " · " + g.role,
-    "Example  " + (g.example ?? "unverified"),
+    ...name(g, standards),
+    "",
+    "Local contracts",
+  ];
+  for (const id of g.localContracts) lines.push("  " + id);
+  if (!g.localContracts.length) lines.push("  None");
+  const count = g.defaultContracts.length;
+  const noun = count === 1 ? "contract" : "contracts";
+  lines.push(
+    "",
+    `Defaults  ${count} broader ${noun} · details in --json`,
+    "Example  " + (g.example ?? "No verified canonical example"),
   );
+  for (const [i, convention] of g.conventions.entries())
+    lines.push((i === 0 ? "Nearby  " : "        ") + nearby(convention));
   group(lines, "Imports", g.allowed);
   group(lines, "Hazards", g.hazards);
   group(lines, "Effects", g.effects);
-  group(lines, "Requirements", g.clauses);
-  const groups = Map.groupBy(g.footprint, (path) => {
-    if (/(^|\/)\.contracts\//u.test(path)) return "Contracts";
-    if (generated.has(path)) return "Generated files";
-    return "Consumers and manifests";
-  });
-  if (groups.size) lines.push("Related files");
-  for (const [label, paths] of groups) group(lines, "  " + label, paths);
-  lines.push(...g.gaps);
+  const related = g.footprint.filter((path) => !/(^|\/)\.contracts\//u.test(path));
+  group(
+    lines,
+    "Consumers and manifests",
+    related.filter((path) => !generated.has(path)),
+  );
+  group(
+    lines,
+    "Generated files",
+    related.filter((path) => generated.has(path)),
+  );
+  lines.push(...g.gaps.filter((gap) => gap !== missingExample(g.path)));
+  return lines;
 }
 function group(lines: string[], label: string, items: readonly string[]) {
   if (!items.length) return;

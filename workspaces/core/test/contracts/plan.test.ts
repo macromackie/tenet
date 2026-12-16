@@ -59,6 +59,29 @@ function standard(id: C.PackId, count: number): C.Standard {
 const catalog = [standard("universal@1", 8), standard("typescript@1", 5), standard("python@1", 3)];
 const config =
   'version=1\n[pack]\nuse=["universal@1","typescript@1"]\n[policy]\nprofile="strict"\n';
+scenario("upgrades keep inherited rows and compare new predicates against base code", function* () {
+  git("init", "-q");
+  write("tenet.toml", config);
+  write("base.ts", "export const base=1");
+  commit();
+  const packs = [...catalog, standard("universal@2", 6), standard("typescript@2", 6)];
+  write("tenet.toml", config.replaceAll("@1", "@2"));
+  write("new.ts", "export const added=1");
+  const plan = yield* C.plan(yield* C.openProject({ root, base: null }, packs));
+  expect(plan.rows).toHaveLength(25);
+  expect(plan.changes).toEqual([]);
+  const cells = plan.claims.filter((c) => c.row === "typescript@2#rule-0");
+  expect(cells.map((c) => c.cell).sort()).toEqual(["head/base", "head/head"]);
+  const before = cells.find((c) => c.cell === "head/base");
+  expect(before?.blocking).toBe(false);
+  const baseFiles = plan.paths.find((s) => s.id === before?.governed)?.paths;
+  expect(baseFiles).toEqual(["base.ts", "tenet.toml"]);
+  commit();
+  write("tenet.toml", config);
+  const downgrade = yield* C.plan(yield* C.openProject({ root, base: null }, packs));
+  expect(downgrade.changes.map((c) => c.clause)).toEqual(["typescript@2", "universal@2"]);
+  expect(downgrade.rows.filter((r) => r.removed)).toHaveLength(12);
+});
 scenario(
   "ten authored contracts and thirteen adopted rules yield 23 rows and one 79-file behavior claim",
   function* () {

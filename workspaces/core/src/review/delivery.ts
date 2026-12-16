@@ -104,7 +104,7 @@ const commit = Effect.fnUntraced(function* (
   };
   if (q.kind === "probe") appendReceipts(c, q, delivery, evidence, !data.complete);
   const command = { kind: "observe" as const, evidence, delivery };
-  const saved = yield* submit(c, op(c, command, command));
+  const saved = yield* submit(c, op({ c, command, request: command }));
   if (!saved.reply.ok) return yield* problem(saved.reply.errors.join(", "));
   c.doc = saved.doc;
   return output;

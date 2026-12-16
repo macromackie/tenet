@@ -4,7 +4,8 @@ import Ajv from "ajv/dist/2020.js";
 import { join } from "node:path";
 import { fixture, check } from "./driver.ts";
 import * as C from "../../src/check/index.ts";
-import { standards } from "../../src/tools/index.ts";
+import { openPreview, placement } from "../../src/contracts/index.ts";
+import { planSync, standards } from "../../src/tools/index.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
 
 function normalize(key: string, value: unknown) {
@@ -49,13 +50,6 @@ test("all five wire documents match Effect and reject extra fields", async () =>
   using repo = fixture();
   const result = await Effect.runPromise(check(repo.root, { calls: 0, red: true }));
   const snapshot = fingerprint("test");
-  const health = {
-    languages: [],
-    scopes: [],
-    empty_scopes: [],
-    unmatched_includes: [],
-    ineffective_exclusions: [],
-  };
   await roundtrip("check", C.CheckReport, result);
   await diagnostics(result);
   await roundtrip("error", C.ErrorReport, {
@@ -65,29 +59,35 @@ test("all five wire documents match Effect and reject extra fields", async () =>
     exit: 3,
   });
   await ask(snapshot);
+  await Bun.write(
+    join(repo.root, "tenet.toml"),
+    'version=1\n[pack]\nuse=["universal@2"]\n[policy]\nprofile="strict"',
+  );
+  const { guide, plan } = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const view = yield* openPreview(repo.root, standards);
+        return {
+          guide: yield* placement(view, "src/NewThing.ts", []),
+          plan: yield* planSync(view),
+        };
+      }),
+    ),
+  );
   await roundtrip("status", C.StatusReport, {
     schema: "tenet.status/3",
     snapshot,
     latest: null,
     fresh: false,
-    health,
-    guide: null,
-    standards: [],
+    health: plan.health,
+    guide,
+    standards: ["universal@2"],
     next: [],
     exit: 0,
   });
-  const first = standards[0];
-  if (!first) throw Error("Missing standard");
   await roundtrip("sync", C.SyncReport, {
+    ...plan,
     schema: "tenet.sync/3",
-    health,
-    before: null,
-    after: "version=1",
-    selected: [first],
-    conflicts: [],
-    changed: true,
-    written: false,
-    blocking_conflicts: [],
     dryRun: true,
     outcome: "preview",
     exit: 0,

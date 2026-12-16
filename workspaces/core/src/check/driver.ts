@@ -139,7 +139,10 @@ export const driver = Effect.fn("tenet.check.driver")(function* (
       const store = yield* RunStore,
         coordinator = yield* Coordinator;
       const verifier = yield* decode(Verifier, coordinator.verifier);
-      const project = yield* openProject({ root: req.root, base: req.base }, standards);
+      const project = yield* openProject(
+        { root: req.root, base: req.base, missingBase: "gap" },
+        standards,
+      );
       const previous = req.scope === "changed" ? yield* baseline(store, project) : undefined;
       const checklist = yield* plan(project, req.scope, previous?.head);
       const probes = yield* (yield* ProbeService).open(

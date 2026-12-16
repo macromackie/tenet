@@ -1,7 +1,8 @@
 import { Effect } from "effect";
 import {
   isHazardRuleMechanicallySupported,
-  primitiveRules,
+  hazardousOperation,
+  matchesHazard,
   type Hazard,
 } from "../../contracts/index.ts";
 import type { FileOperations, OperationRef } from "../../graph/index.ts";
@@ -18,28 +19,9 @@ export const operations = Effect.fn("tenet.tools.operations")(function* (
   return result;
 });
 
-function target(rule: string) {
-  const name = rule.replace(/^\.\//u, "");
-  const split = name.indexOf("#");
-  if (split < 0) return name;
-  const module = name.slice(0, split);
-  if (source.test(module)) return name;
-  const symbol = name.slice(split + 1);
-  const prefix = module.replace(/^node:/u, "").replaceAll("/", ".");
-  return symbol === "default" ? prefix : prefix + "." + symbol;
-}
-
-function matches(rule: string, op: OperationRef, file: FileOperations) {
-  if (primitiveRules.has(rule)) return op.kind === rule;
-  if (op.target === rule.replace(/^\.\//u, "")) return true;
-  if (op.target !== target(rule)) return false;
-  return file.calls.some((call) => call.line === op.line && call.column === op.column);
-}
-
 export function hazardPredicate(check: Inspection, file: FileOperations) {
-  const declarations = check.ctx.policy.config?.hazard ?? [];
-  return (op: OperationRef) =>
-    op.kind !== "call" || declarations.some((h) => matches(h.rule, op, file));
+  const hazards = check.ctx.policy.config?.hazard ?? [];
+  return (operation: OperationRef) => hazardousOperation({ hazards, operation, file });
 }
 
 // Graph operation identities end in :kind:target#ordinal. The owner can contain punctuation.
@@ -89,7 +71,8 @@ export function allowance(check: Inspection, hazard: Hazard, scan: Scan) {
   }
   const raw = scan.files.get(path);
 
-  const ops = raw?.operations.filter((op) => matches(rule, op, raw)) ?? [];
+  const ops =
+    raw?.operations.filter((op) => matchesHazard({ rule, operation: op, file: raw })) ?? [];
   if (!source.test(path) || (raw && !scan.incomplete.has(path) && !ops.length))
     check.fail(
       path,
@@ -128,7 +111,9 @@ export function copies(
   for (const file of files) {
     if (unsafe.test(file.path)) continue;
     for (const op of file.operations) {
-      const original = declarations.find((h) => matches(h.rule, op, file));
+      const original = declarations.find((h) =>
+        matchesHazard({ rule: h.rule, operation: op, file }),
+      );
       if (original)
         check.fail(
           op,
