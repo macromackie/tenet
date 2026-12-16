@@ -6,7 +6,7 @@ import { fingerprint } from "../../src/snapshot/index.ts";
 import { RunStore, type Publication, type Lease } from "../../src/check/index.ts";
 import { open } from "../../src/storage/sqlite.ts";
 import { service } from "../../src/storage/runs.ts";
-import { fixture, check } from "../check/driver.ts";
+import { fixture, check, budget } from "../check/driver.ts";
 test("expired live owner stays exclusive and an abandoned lease is fenced", async () => {
   using repo = fixture();
   await Effect.runPromise(
@@ -15,18 +15,22 @@ test("expired live owner stays exclusive and an abandoned lease is fenced", asyn
         const s = yield* open(repo.root);
         const store = service(s);
         const identity = fingerprint("same");
-        const old = yield* Effect.scoped(store.acquire(identity, false, 0));
+        const old = yield* Effect.scoped(store.acquire(identity, false, budget(0)));
         if ("joined" in old) throw Error("unexpected join");
-        const current = yield* store.acquire(identity, false, 200);
+        const current = yield* store.acquire(identity, false, budget(200));
         if ("joined" in current) throw Error("unexpected join");
         expect(current.run).toBe(old.run);
         expect(current.epoch).toBeGreaterThan(old.epoch);
+        expect(current.startedMs).toBe(old.startedMs);
         expect(current.deadlineMs).toBe(old.deadlineMs);
         expect((yield* Effect.result(store.stage(old, [])))._tag).toBe("Failure");
         s.db.exec("UPDATE writer SET heartbeat=1");
         const contender = service(yield* open(repo.root));
+        const expired = yield* Effect.flip(contender.acquire(identity, false, budget(0)));
+        expect(expired.code).toBe("deadline");
         expect(
-          (yield* Effect.result(contender.acquire(fingerprint("different"), false, 100)))._tag,
+          (yield* Effect.result(contender.acquire(fingerprint("different"), false, budget(100))))
+            ._tag,
         ).toBe("Failure");
       }),
     ),
@@ -44,7 +48,7 @@ test("matching waiter receives exactly the writer's verified report", async () =
         publish: (l: Lease, p: Publication) =>
           Effect.scoped(
             Effect.gen(function* () {
-              const follower = yield* Effect.forkScoped(contender.acquire(l.identity, false, 100), {
+              const follower = yield* Effect.forkScoped(contender.acquire(l.identity, false, l), {
                 startImmediately: true,
               });
               yield* Effect.yieldNow;
@@ -79,7 +83,7 @@ test("CAS completes interrupted link installation and refuses an unrelated hard 
       Effect.gen(function* () {
         const state = yield* open(repo.root);
         const store = service(state);
-        yield* store.acquire(fingerprint("owner"), false, 100);
+        yield* store.acquire(fingerprint("owner"), false, budget(100));
         const data = Buffer.from("object");
         const digest = yield* store.put(data);
         const installed = objectPath(state, digest);

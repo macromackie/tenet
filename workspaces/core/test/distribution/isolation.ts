@@ -210,6 +210,22 @@ export function mixedHistory(repo: Project) {
   return ms;
 }
 
+function recoveredRows(result: CheckReport) {
+  return result.rows.map(({ startedMs, settledMs, elapsedMs, ...row }) => {
+    if (row.state === "pass") {
+      if (!startedMs || !settledMs) throw Error("Missing row timestamps for " + row.id);
+      expect(settledMs).toBeGreaterThanOrEqual(startedMs);
+      expect(elapsedMs).toBe(Math.max(1, settledMs - startedMs));
+      expect(elapsedMs).toBeLessThanOrEqual(result.elapsedMs);
+    } else {
+      expect(startedMs).toBeUndefined();
+      expect(settledMs).toBeUndefined();
+      expect(elapsedMs).toBe(0);
+    }
+    return row;
+  });
+}
+
 export function recovery({ cwd, run, write }: Project) {
   run(0, "sync");
   write("index.ts", "export const enabled = true;");
@@ -219,11 +235,12 @@ export function recovery({ cwd, run, write }: Project) {
   expect(first.counts.pass + first.counts.unaffected).toBe(first.counts.total);
   const warm = report(run(0, ...audit).stdout);
   expect(warm.counts.unchanged).toBe(first.counts.pass);
+  expect(warm.rows.every((row) => row.elapsedMs === 0)).toBe(true);
   rmSync(join(cwd, ".tenet"), { recursive: true });
   const fresh = report(run(0, ...audit).stdout);
   expect(fresh.id).not.toBe(first.id);
   expect(fresh.head).toBe(first.head);
-  expect(fresh.rows).toEqual(first.rows);
+  expect(recoveredRows(fresh)).toEqual(recoveredRows(first));
   expect(fresh.counts.unchanged).toBe(0);
   expect(manifest(cwd, true)).toEqual(production);
 }

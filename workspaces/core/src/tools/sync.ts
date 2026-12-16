@@ -14,6 +14,7 @@ export const SyncPlan = Schema.Struct({
   before: Schema.NullOr(Schema.String),
   after: Schema.String,
   selected: Selection,
+  filenameRoles: C.Config.fields.policy.fields.filenameRoles,
   conflicts: Schema.Array(Schema.String),
   unsupported: Schema.optionalKey(Schema.Array(Schema.String)),
   legacy: Schema.optionalKey(C.Migration),
@@ -96,12 +97,15 @@ function canonical(use: string, config: C.Config | null) {
     "[policy]",
     'profile = "strict"',
   ];
-  if (config?.roles) {
+  if (!config) return lines.join("\n") + "\n";
+  if (config.policy.filenameRoles)
+    lines.push("filenameRoles = " + JSON.stringify(config.policy.filenameRoles));
+  if (config.roles) {
     lines.push("", "[roles]");
     for (const [role, patterns] of Object.entries(config.roles))
       lines.push(role + " = " + JSON.stringify(patterns));
   }
-  for (const { tests, ...hazard } of config?.hazard ?? []) {
+  for (const { tests, ...hazard } of config.hazard) {
     lines.push("", "[[hazard]]");
     for (const [key, value] of Object.entries(hazard))
       lines.push(key + " = " + JSON.stringify(value));
@@ -187,6 +191,7 @@ export const planSync = Effect.fn("tenet.tools.planSync")(function* (
     before,
     after,
     selected,
+    ...(config?.policy.filenameRoles ? { filenameRoles: config.policy.filenameRoles } : {}),
     health,
     scopePreview: yield* C.scopeDelta(view.base ?? null, view),
     conflicts: issues,

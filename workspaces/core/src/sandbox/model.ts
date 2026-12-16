@@ -64,3 +64,20 @@ const Invocation = Schema.Struct({
 export type Invocation = typeof Invocation.Type;
 
 export type View = { root: string; cwd: string; scratch: string };
+
+const Phase = Schema.Literals([
+  "admission",
+  "staging",
+  "accounting",
+  "launch",
+  "execution",
+  "embedded",
+]);
+export type Phase = typeof Phase.Type;
+export const Timeout = Schema.Struct({
+  phase: Phase,
+  reason: Schema.Union([Phase, Schema.Literal("deadline")]),
+  budgetMs: Schema.Natural,
+  remainingMs: Schema.NullOr(Schema.Natural),
+});
+export type Timeout = typeof Timeout.Type;

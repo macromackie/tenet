@@ -85,3 +85,113 @@ test("one advisory distinguishes persistent growth from small changes and substa
   expect(maintenanceWarning(initial)).toBeNull();
   expect(trend(100, 0, 10, 20).consolidationRatio).toBeNull();
 });
+
+scenario(
+  "intermediate edits, temporary tests and edited role transfers reconcile across rename chains",
+  function* () {
+    const root = yield* fixture({
+      "tenet.toml": config("universal@3"),
+      "src/app.ts": rows(100),
+      "test/work-start.ts": "// work\n".repeat(124),
+      "test/transfer.ts": "// retained\n".repeat(12),
+    });
+    const move = (from: string, to: string) => renameSync(join(root, from), join(root, to));
+    commit(root);
+    write(root, "test/stream-source-authority.test.ts", rows(273));
+    write(root, "test/board-read-snapshot.test.ts", "// board\n".repeat(39));
+    move("test/work-start.ts", "test/job-start.ts");
+    write(root, "test/temp.ts", "// temporary\n".repeat(7));
+    commit(root);
+    move("test/stream-source-authority.test.ts", "test/intermediate.ts");
+    move("test/board-read-snapshot.test.ts", "test/post-snapshot.test.ts");
+    rmSync(join(root, "test/job-start.ts"));
+    rmSync(join(root, "test/temp.ts"));
+    commit(root);
+    move("test/intermediate.ts", "test/isolated.test.ts");
+    move("test/transfer.ts", "src/production.ts");
+    write(root, "src/production.ts", "// retained\n".repeat(11) + "// new\n");
+    commit(root);
+    write(root, "tenet.toml", config("universal@3") + '[roles]\ntest=["src/app.ts"]');
+    const project = yield* openProject({ root, base: null }, standards);
+    const history = yield* captureHistory(project.revision);
+    const result = yield* testTrends(project, history);
+    expect(result.partial).toBeFalse();
+    expect(result.trailing?.test).toMatchObject({
+      net: 188 - 12,
+      added: 273 + 39 + 7,
+      deleted: 124 + 7 + 1,
+      transfersOut: 11,
+    });
+    expect(result.trailing?.production).toMatchObject({ added: 1, deleted: 0, transfersIn: 11 });
+    expect(result.current.production.transfersOut).toBe(100);
+    expect(result.current.test.transfersIn).toBe(100);
+    for (const window of [result.current, result.trailing, result.recent]) {
+      if (!window) throw new Error("Missing window");
+      for (const { start, end, added, deleted, transfersIn, transfersOut } of [
+        window.test,
+        window.production,
+        window.story,
+        window.fixture,
+        window.snapshot,
+      ])
+        expect(end - start).toBe(added - deleted + transfersIn - transfersOut);
+    }
+  },
+);
+
+scenario(
+  "binary inputs and inconsistent churn suppress otherwise justified growth warnings",
+  function* () {
+    const root = yield* fixture({ "src/app.ts": rows(100), "test/check.ts": rows(100) });
+    commit(root);
+    write(root, "test/check.ts", rows(600));
+    commit(root);
+    const project = yield* openProject({ root, base: null }, standards);
+    const history = yield* captureHistory(project.revision);
+    expect((yield* testTrends(project, history)).warning).toBeTruthy();
+    const inconsistent = {
+      ...history,
+      commits: history.commits.map((c) => ({
+        ...c,
+        changes: c.changes.map((change) => ({ ...change, added: 0 })),
+      })),
+    };
+    expect(yield* testTrends(project, inconsistent)).toMatchObject({
+      partial: true,
+      reconciliationComplete: false,
+      warning: null,
+    });
+    write(root, "test/data.ts", "\0binary");
+    const binary = yield* openProject({ root, base: null }, standards);
+    expect(yield* testTrends(binary, history)).toMatchObject({
+      partial: true,
+      classificationComplete: false,
+      warning: null,
+    });
+  },
+);
+
+scenario(
+  "generated role changes transfer unchanged lines even when neither endpoint is generated",
+  function* () {
+    const root = yield* fixture({ "src/item.ts": rows(12), "test/empty.ts": "" });
+    commit(root);
+    write(root, ".gitattributes", "src/item.ts linguist-generated\n");
+    commit(root);
+    write(root, "src/item.ts", rows(16));
+    commit(root);
+    rmSync(join(root, ".gitattributes"));
+    commit(root);
+    const project = yield* openProject({ root, base: null }, standards);
+    const result = yield* testTrends(project, yield* captureHistory(project.revision));
+    expect(result.partial).toBeFalse();
+    expect(result.trailing?.production).toMatchObject({
+      net: 4,
+      added: 0,
+      deleted: 0,
+      transfersIn: 16,
+      transfersOut: 12,
+    });
+    expect(result.trailing?.test.start).toBe(0);
+  },
+);

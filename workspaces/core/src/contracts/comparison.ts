@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { posix } from "node:path";
-import type { Project } from "./project.ts";
+import type { Project, View } from "./project.ts";
 import type { AuthorityPlan, PolicyChange } from "./authority.ts";
 import type { Cell, Binding, PlanClaim, Subject } from "./bindings.ts";
 import { pathsFor, subject } from "./members.ts";
@@ -21,7 +21,12 @@ export type Predicate = Omit<
   gap: string | null;
   targetKey?: string;
 };
-export type Context = { project: Project; authority: AuthorityPlan; impact: Impact };
+export type Context = {
+  scopes: Map<string, readonly string[]>;
+  project: Project;
+  authority: AuthorityPlan;
+  impact: Impact;
+};
 
 function policyPaths(index: PolicyIndex, contract: Contract, clause?: Clause) {
   const paths = new Set([contract.path]);
@@ -53,11 +58,22 @@ function declared(contract: Contract, clause: Clause): Binding | null {
   if (!clause.command || !clause.implementation || !clause.checkFiles) return null;
   return {
     kind: "declared",
-    command: clause.command,
+    command: [...clause.command],
     cwd: contract.root || ".",
-    files: clause.checkFiles,
+    files: [...clause.checkFiles],
     implementation: clause.implementation,
   };
+}
+
+function scopeOf(ctx: Context, view: View, contract: Contract) {
+  const key = JSON.stringify([view.snapshot.id, contract.root, contract.governs]);
+  const applies = governed(contract);
+  const paths = ctx.scopes.getOrInsertComputed(key, () =>
+    Object.freeze(view.snapshot.glob("**/*").filter(applies)),
+  );
+  const lost = ctx.impact.removed.filter(applies);
+  const dependencies = lost.length ? sorted([...paths, ...lost]) : paths;
+  return { paths, dependencies };
 }
 
 const evaluate = Effect.fnUntraced(function* (
@@ -68,19 +84,19 @@ const evaluate = Effect.fnUntraced(function* (
 ) {
   const index = cell.startsWith("head/") ? ctx.authority.head : ctx.authority.base;
   const view = cell.endsWith("/head") ? ctx.project.head : ctx.project.base;
-  const paths = view.snapshot.glob("**/*").filter(governed(contract));
-  const lost = ctx.impact.removed.filter(governed(contract));
-  const dependencies = sorted([...paths, ...lost]);
+  const { paths, dependencies } = scopeOf(ctx, view, contract);
   const members = ctx.impact.empty ? [] : yield* pathsFor(view, index.policy, paths);
   const gap = missing(contract, paths);
   const blocking = cell.endsWith("/head");
   const result: Predicate[] = [];
   const common = { row: contract.id, cell, governed: paths, members, gap, blocking, force };
   const semantic: Binding = { kind: "semantic" };
+  const impactFor = (policy: readonly string[]) =>
+    ctx.impact.full ? dependencies : affected(ctx.impact, dependencies, policy, force);
   for (const clause of contract.clauses) {
     const policy = policyPaths(index, contract, clause);
     const requirement = index.entries.get(clause.id)?.effective ?? contract.sourceHash;
-    const impact = affected(ctx.impact, dependencies, policy, force);
+    const impact = impactFor(policy);
     const base = { ...common, policyPaths: policy, requirement, impact, clause: clause.id };
     result.push({ ...base, quantifier: "behavior", scope: "behavior", binding: semantic });
     const binding = declared(contract, clause);
@@ -88,7 +104,7 @@ const evaluate = Effect.fnUntraced(function* (
   }
   if (contract.shared.length) {
     const policy = policyPaths(index, contract);
-    const impact = affected(ctx.impact, dependencies, policy, force);
+    const impact = impactFor(policy);
     const revisions = contract.clauses.map((c) => index.entries.get(c.id)?.effective ?? null);
     const requirement = fingerprint(["shared/2", contract.sourceHash, revisions]);
     result.push({

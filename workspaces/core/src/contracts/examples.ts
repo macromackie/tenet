@@ -157,7 +157,7 @@ type Search = {
   path: string;
   owner: PackageNode | null;
   architecturalRole: RoleMatch;
-  matches: ReturnType<typeof rankContracts>["matches"];
+  matches: ReturnType<typeof rankContracts>;
   evidence: readonly ExampleEvidence[];
 };
 
@@ -225,7 +225,8 @@ export const example = Effect.fnUntraced(function* (search: Search) {
     }
     choices.push({ ...choice, role, matched: Boolean(wanted && role.role) });
   }
-  return { ...preferred(choices), exampleWithheld };
+  const neighbors = new Set(choices.filter((c) => !c.distance).map((c) => c.rank.contract.id));
+  return { ...preferred(choices), exampleWithheld, neighbors };
 });
 const suitability = Effect.fnUntraced(function* ({
   view,

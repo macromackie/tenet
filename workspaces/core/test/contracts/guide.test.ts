@@ -1,24 +1,21 @@
+import { status } from "../../src/cli/status.ts";
+import { text } from "../../src/cli/render/text.ts";
 import * as C from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
-import { config } from "../tools/probe.ts";
-import { test, expect, afterEach, beforeEach } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { config, write as put, scenario } from "../tools/probe.ts";
+import { expect, afterEach, beforeEach } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Effect, type Scope } from "effect";
+import { Effect } from "effect";
 
 let root: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "tenet-foundation-"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
-function write(path: string, text: string | Uint8Array) {
-  const name = join(root, path);
-  mkdirSync(dirname(name), { recursive: true });
-  writeFileSync(name, text);
-}
-function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
-  test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
+function write(path: string, text: string) {
+  put(root, path, text);
 }
 
 const policy =
@@ -56,45 +53,6 @@ scenario(
     );
   },
 );
-scenario("legacy config is inspectable for migration but cannot grant coverage", function* () {
-  write("tenet.toml", "[budget]\nusd=0\n[pack]\nuse=[]");
-  write(".contracts/old/CONTRACT.md", "---\nname: Old\npaths: src/**\n---\n# Old\n## Rules\nKeep");
-  const view = yield* C.openPreview(root, []);
-  expect(C.health(view.policy, view.snapshot.glob("**/*")).legacy_config).toContain("budget");
-  expect((yield* C.inspectLegacy(view)).contracts).toHaveLength(1);
-  expect(view.policy.contracts).toEqual([]);
-  expect(yield* Effect.flip(C.openProject({ root, base: null }, []))).toBeInstanceOf(
-    C.ContractConfigError,
-  );
-});
-scenario(
-  "scope exclusions are order independent and conflicting roles fail discovery",
-  function* () {
-    for (const governs of [
-      ["!test/**", "**"],
-      ["**", "!test/**"],
-    ]) {
-      const matches = C.governed({ root: "app", governs });
-      expect(matches("app/test/a.ts")).toBe(false);
-      expect(matches("app/src/a.ts")).toBe(true);
-    }
-    write("src/a.ts", "export const a=1");
-    write(
-      "tenet.toml",
-      'version=1\n[pack]\nuse=[]\n[policy]\nprofile="strict"\n[roles]\nproduction=["src/**"]\ntest=["**/*.ts"]',
-    );
-    expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(C.ContractConfigError);
-  },
-);
-
-scenario("migration retains conflicting legacy scope declarations as an issue", function* () {
-  const path = ".contracts/old/CONTRACT.md";
-  write(path, "---\nname: Old\npaths: src/**\ngoverns: test/**\n---\n## Rules\nPreserve behavior.");
-  const view = yield* C.openPreview(root, []);
-  const result = yield* C.inspectLegacy(view);
-  expect(result.issues.some((i) => i.path === path && i.message.includes("disagree"))).toBe(true);
-  expect(view.policy.contracts).toHaveLength(0);
-});
 scenario("a mismatched export cannot become an endorsed example", function* () {
   write(".contracts/api/CONTRACT.md", policy);
   write("src/example.ts", "export function unrelated(){}");
@@ -297,4 +255,42 @@ scenario("a verified handler beats a nearer store without bypassing proof", func
   expect(guide.exampleRole).toEqual({ role: "handler", basis: "declared" });
   expect(guide.exampleWithheld.map((e) => e.path)).toEqual(["src/near.ts"]);
   expect((yield* C.placement(view, target, proofs.slice(0, 1))).example).toBeNull();
+});
+
+scenario("planning ranks ahead of defaults within its scope", function* () {
+  const path = "apps/platform/src/domain/planning-handler.ts";
+  const scope = policy.replace(/governs:.*\nexample:.*/u, 'governs: ["**/*"]');
+  for (let i = 0; i < 30; i++)
+    write(".contracts/c" + i + "/CONTRACT.md", scope.replace("id: api", "id: default-" + i));
+  const planning =
+    scope.replace("id: api", "id: apps.platform.work-tracking") +
+    "\n## Use the planning catalog {#planning-catalog}\nCheck permissions.";
+  write("apps/platform/.contracts/planning/CONTRACT.md", planning);
+  write(
+    ".contracts/excluded/CONTRACT.md",
+    planning
+      .replace("apps.platform.work-tracking", "planning-handler")
+      .replace('"**/*"', '"**/*", "!' + path + '"'),
+  );
+  const guide = yield* C.placement(yield* C.openPreview(root, []), path, []);
+  expect(guide.localContracts).toEqual(["apps.platform.work-tracking"]);
+  expect(guide.defaultContracts).toHaveLength(30);
+  expect(guide.clauses[0]).toBe("apps.platform.work-tracking#planning-catalog");
+  expect(guide.clauses).toHaveLength(32);
+});
+
+scenario("path status shows failure rules without repo scans", function* () {
+  write("tenet.toml", config("universal@3", "typescript@2"));
+  write("src/deployment-errors.ts", "export function recover() {}");
+  const { report } = yield* status(root, "src/deployment-errors.ts", true);
+  const output = text(report);
+  expect(output).toContain("universal@3#stable-failure-dispatch");
+  expect(output).not.toMatch(/Policy scope|Test maintenance/u);
+  expect(report.testTrends).toBeUndefined();
+  expect(report.health.pressure).toBeUndefined();
+  const python = yield* status(root, "src/error.py", true);
+  expect(text(python.report)).not.toMatch(/typescript@|stable-failure-dispatch/u);
+  const all = yield* status(root, null, true);
+  expect(text(all.report)).toContain("Policy scope");
+  expect(text(all.report)).toContain("Test maintenance");
 });

@@ -94,10 +94,13 @@ export const oxlintExclusions = Effect.fnUntraced(
     return yield* Effect.try(() => {
       const rules = ignorePatterns.map(matcher);
       const exclusions = [];
+      // A count cannot establish which files were re-included by an ordered negation.
+      const verified = rules.every((rule) => !rule.negated);
       for (const path of sources) {
         const local = posix.relative(root, path);
         const match = rules.findLast((rule) => rule.matches(local));
-        if (match && !match.negated) exclusions.push({ path, pattern: match.pattern, config });
+        if (match && !match.negated)
+          exclusions.push({ path, pattern: match.pattern, config, verified });
       }
       return exclusions;
     });
@@ -105,9 +108,31 @@ export const oxlintExclusions = Effect.fnUntraced(
   Effect.catch(() => Effect.succeed([])),
 );
 
+export function reconcileOxlint(inv: Invocation, report: Diagnostics) {
+  const excluded = inv.exclusions ?? [];
+  const checked = report.checked;
+  const missing = inv.count - (checked ?? 0);
+  const paths = new Set(excluded.map((e) => e.path));
+  const confirmed =
+    checked !== undefined &&
+    checked > 0 &&
+    missing >= excluded.length &&
+    paths.size === excluded.length &&
+    excluded.every((e) => "verified" in e && e.verified === true) &&
+    !report.failures.some((f) => paths.has(posix.join(inv.cwd, f.path)) || paths.has(f.path));
+  return {
+    excluded: confirmed ? excluded : [],
+    unexplained: confirmed ? missing - excluded.length : missing,
+  };
+}
+
 export function checkOxlintCoverage(inv: Invocation, report: Diagnostics) {
   if (report.checked === undefined || report.checked === inv.count) return;
-  const reason = coverageGap(inv, report.checked);
+  const { excluded, unexplained } = reconcileOxlint(inv, report);
+  if (!unexplained) return;
+  const reason = excluded.length
+    ? `Oxlint skipped ${excluded.length} explicitly excluded files in ${inv.cwd} and left ${unexplained} unexplained.`
+    : coverageGap(inv, report.checked);
   report.gap = report.gap ? reason + " " + report.gap : reason;
 }
 

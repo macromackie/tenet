@@ -4,8 +4,8 @@ import { rebindWarnings } from "../sync.ts";
 import { pressure, scopeChange, trends } from "./maintenance.ts";
 import { clean } from "../renderer.ts";
 function status(r: StatusReport, generated: ReadonlySet<string>) {
+  if (r.guide) return guide(r.guide, generated);
   const advice = [...pressure(r.health.pressure), ...trends(r.testTrends)];
-  if (r.guide) return [...guide(r.guide, generated), ...advice];
   const lines = [
     "Tenet · " + (r.latest ? r.latest + (r.fresh ? " current" : " stale") : "no recorded check"),
     "Standards  " + (r.standards.join(", ") || "none"),
@@ -24,6 +24,10 @@ function name(g: Guide) {
   const result = g.nameConforms ? "Valid" : "Invalid";
   const suggestion = g.suggestedName ? " · use " + g.suggestedName : "";
   const lines = ["Name  " + result + suggestion + " · " + policy];
+  if (g.filenameRoles)
+    lines.push(
+      "Adopted filename suffixes  " + g.filenameRoles.map((role) => "." + role).join(", "),
+    );
   if (g.nameReason) lines.push("Reason  " + g.nameReason);
   return lines;
 }
@@ -45,8 +49,27 @@ function example(g: Guide) {
 
 function guidance(g: Guide) {
   const lines = [];
-  if (g.recommendations.length) lines.push("", "Adopted");
+  if (g.adopted.length) lines.push("", "Adopted");
   for (const r of g.recommendations) lines.push("  " + r.guidance + " · " + r.rule);
+  const others = g.adopted.filter((rule) => !g.recommendations.some((r) => r.rule === rule.clause));
+  const dispatch = others.find((r) => r.clause === "universal@3#stable-failure-dispatch");
+  if (dispatch) lines.push("  " + dispatch.text + " · " + dispatch.clause + " (repository check)");
+  const remaining = others.filter((r) => r !== dispatch && !r.binding);
+  group(
+    lines,
+    "File checks",
+    remaining.filter((r) => ["file", "symbol"].includes(r.domain)).map((r) => r.clause),
+  );
+  group(
+    lines,
+    "Repository and package checks",
+    remaining.filter((r) => !["file", "symbol"].includes(r.domain)).map((r) => r.clause),
+  );
+  group(
+    lines,
+    "Semantic review pending",
+    others.filter((r) => r.binding).map((r) => r.clause),
+  );
   if (g.conventions.length || g.recommendations.some((r) => r.eligible))
     lines.push("", "Observed nearby");
   for (const c of g.conventions) lines.push("  " + c.topic + " · " + nearby(c));

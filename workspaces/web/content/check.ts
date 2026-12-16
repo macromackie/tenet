@@ -19,8 +19,10 @@ export function check({ scenes: { failure, fix, replay }, gap }: Walkthrough) {
     <p>Audit the repository or force a fresh change check.</p>
     ${block([command(examples.audit), command(examples.fresh)].join("\n"))}
     <h2>Maintenance</h2>
-    <p>Check <code>testTrends</code> in status or <code>maintenance.testTrends</code> in audits. Compare test and production growth over this edit and up to 20 and 100 commits. Check for shallow history. If tests keep growing faster with few removals, look for overlap. When consolidating, show which assertion still catches lost work after a restart.</p>
-    <p>Whole-tree audits rank <a href="/architecture">architectural campaigns</a>. Only audits run the maintainability rubric. With model access, two judges independently score each sample 1 (met) or 0 (missed). Missing or disputed judgments leave a range. For example, six met, one missed and one disputed gives 75–87.5%. Without a provider the rubric stays unassessed. Scores never affect checklist rows or exits.</p>
+    <p>Compare <code>testTrends</code> in status or <code>maintenance.testTrends</code> in audits over the edit and 20 or 100 commits. Renames retain edits. Net lines equal <code>added - deleted + transfersIn - transfersOut</code>. Check history gaps before interpreting growth.</p>
+    <p>Audits rank <a href="/architecture">campaigns</a>. Two judges score each sample 1 or 0. Disputes leave a range. Without a provider the rubric stays unassessed. Scores never change exits. See <code>maintenance.trendAvailability.reason</code> for missing comparisons.</p>
     <h2>Reports</h2>
-    <p>Check <code>scope</code>, <code>baseSha</code>, <code>stale</code> and <code>gaps</code> in <code>--json</code>. Use <code>--github</code> for annotations and an Actions summary.</p>`;
+    <p><code>elapsedMs</code> includes discovery through proof staging. Rows can overlap. Replayed, unchanged and unaffected rows record zero.</p>
+    <p>Text counts affected claims. JSON preserves each probe gap and receipt.</p>
+    <p>Use <code>--json</code> for scope, base and freshness or <code>--github</code> for annotations and a summary.</p>`;
 }

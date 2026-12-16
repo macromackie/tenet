@@ -40,6 +40,18 @@ export function outcome(claims: readonly Claim[]): State {
   if (!applicable.length) return "unaffected";
   return applicable.every((c) => c.state === "unchanged") ? "unchanged" : "pass";
 }
+function timing(r: ChecklistRow, claims: readonly Claim[], settled: boolean, atMs: number) {
+  const executed = claims.some(
+    (c) => !c.origin && c.state !== "unaffected" && c.state !== "pending",
+  );
+  if (!executed || (r.settled && settled)) return {};
+  const startedMs = r.startedMs ?? atMs;
+  if (!settled) return { startedMs, settledMs: null };
+  const settledMs = Math.max(startedMs, atMs);
+  // Reserve zero for rows that did no work, even when both commits share a clock tick.
+  return { startedMs, settledMs, elapsedMs: Math.max(1, settledMs - startedMs) };
+}
+
 function row(tx: Tx, r: ChecklistRow): ChecklistRow {
   const claims = r.claims.flatMap((id) => tx.claims.get(id) ?? []);
   const state = outcome(claims);
@@ -48,6 +60,7 @@ function row(tx: Tx, r: ChecklistRow): ChecklistRow {
   const settled = claims.every((c) => c.settled);
   return {
     ...r,
+    ...timing(r, claims, settled, tx.op.atMs),
     state,
     settled,
     since,
@@ -73,10 +86,10 @@ export function rollup(tx: Tx, before: ChecklistDoc) {
   }
   const rows: string[] = [];
   tx.doc.rows = tx.doc.rows.map((r) => {
-    const updated = row(tx, r);
-    if (!r.claims.some((id) => changed.has(id)) && isDeepStrictEqual(r, updated)) return r;
+    const empty = !r.claims.length && !r.settled;
+    if (!empty && !r.claims.some((id) => changed.has(id))) return r;
     rows.push(r.id);
-    return { ...updated, version: r.version + 1 };
+    return { ...row(tx, r), version: r.version + 1 };
   });
   return rows;
 }

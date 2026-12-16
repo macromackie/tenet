@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { Effect } from "effect";
+import { Effect, Clock } from "effect";
 import { relative, resolve } from "node:path";
 import type { IO, Services, Command } from "./definitions.ts";
 import { check } from "./check.ts";
@@ -16,6 +16,7 @@ const run = Effect.fnUntraced(function* (
   action: Command,
   io: IO,
   services: Services,
+  startedMs: number,
   progress?: Renderer,
 ) {
   const cwd = yield* Effect.try({ try: () => realpathSync(io.cwd()), catch: ioError });
@@ -33,7 +34,7 @@ const run = Effect.fnUntraced(function* (
       return { report: yield* explain(root, action, services) };
     case "check":
       if (!progress) return yield* usage("No progress channel.");
-      return { report: yield* check(root, action, services, progress) };
+      return { report: yield* check(root, action, services, progress, startedMs) };
   }
 });
 export function dispatch(
@@ -41,13 +42,15 @@ export function dispatch(
   version: string,
   io: IO,
   services: Services,
+  startedMs: number,
   progress?: Renderer,
 ) {
   return Effect.gen(function* () {
-    const result = yield* run(action, io, services, progress);
+    const result = yield* run(action, io, services, startedMs, progress);
     if (progress) yield* Effect.sync(progress.close);
     const generated = "generated" in result ? result.generated : undefined;
     yield* render(result.report, action.format, io, progress?.snapshot(), generated);
+    yield* Effect.annotateCurrentSpan("elapsedMs", (yield* Clock.currentTimeMillis) - startedMs);
     return result.report.exit;
   }).pipe(Effect.scoped, commandSpan(action.cmd), Effect.provide(observability(version)));
 }

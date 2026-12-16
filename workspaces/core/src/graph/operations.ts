@@ -1,7 +1,6 @@
 import {
   Visitor,
   type AssignmentExpression,
-  type ArrayPattern,
   type MemberExpression,
   type Expression,
   type ParamPattern,
@@ -10,15 +9,14 @@ import {
   type CallExpression,
   type NewExpression,
   type TaggedTemplateExpression,
-  type VariableDeclarator,
   type VisitorObject,
 } from "oxc-parser";
 import { lexicalScopes, type Binding, type Scope } from "./bindings.ts";
-import { bindProperties, member, propertyName, reference, valueBinding } from "./references.ts";
+import { member, propertyName, reference, valueBinding } from "./references.ts";
 import { invocation, passed, superclass, transaction } from "./invocations.ts";
 import { classify } from "./primitives.ts";
 import { exportsOf } from "./exports.ts";
-import { DataBindings } from "./data.ts";
+import { DataBindings, alias, commonJs } from "./data.ts";
 import type { ExportOrigin, FileFacts, OperationRef, Span } from "./model.ts";
 import type { Site as SiteSchema } from "./decode.ts";
 import type { Source } from "./source.ts";
@@ -151,51 +149,31 @@ export class Operations {
   }
 }
 
-function alias(log: Operations, node: VariableDeclarator, scope: Scope) {
-  if (!node.init) return;
-  const binding = valueBinding(
-    node.init,
-    scope,
-    node.id.type === "Identifier" ? node.id.name : "<pattern>",
-  );
-  if (!binding) return;
-  if (node.id.type === "Identifier") {
-    scope.names.set(node.id.name, binding);
-    const callable = scope.usedBeforeBinding.get(node.id.name);
-    if (callable !== undefined) log.data.passed(binding, callable);
-    return;
-  }
-  if (node.id.type === "ArrayPattern") return bindElements(scope, node.id, binding);
-  if (node.id.type !== "ObjectPattern")
-    return log.source.gap(node.start, "unsupported import binding");
-  bindProperties(scope, node.id, binding, (start) =>
-    log.source.gap(start, "unsupported import binding"),
-  );
+function exportPath(left: MemberExpression, scope: Scope) {
+  const path = reference(left, scope)?.callee;
+  const root = path?.split(".")[0];
+  if (
+    root &&
+    scope.lookup(root) === undefined &&
+    path &&
+    /^(?:module\.exports|exports)(?:\.|$)/u.test(path)
+  )
+    return path;
+  return;
 }
 
-function bindElements(scope: Scope, pattern: ArrayPattern, binding: Binding) {
-  for (const [i, element] of pattern.elements.entries()) {
-    if (element?.type === "Identifier") scope.names.set(element.name, member(binding, String(i)));
-  }
-}
-
-function assignment(log: Operations, scope: Scope, node: AssignmentExpression) {
+function assignment(log: Operations, scope: Scope, node: AssignmentExpression, direct: boolean) {
   const left = node.left;
   if (left.type === "Identifier") {
     scope.assign(left.name, valueBinding(node.right, scope, left.name));
     return;
   }
   if (left.type !== "MemberExpression") return;
-  updateMember(log, scope, left, node.right);
-}
-
-function updateMember(log: Operations, scope: Scope, left: MemberExpression, right: Expression) {
-  const path = reference(left, scope)?.callee;
-  if (/^(?:module\.exports|exports)(?:\.|$)/u.test(path ?? ""))
-    log.source.gap(left.start, "unsupported CommonJS export");
+  const path = exportPath(left, scope);
+  if (path) return commonJs(log, scope, node, path, direct);
   const object = reference(left.object, scope)?.binding;
   if (log.isImportedJson(object)) log.source.gap(left.start, "mutation of imported JSON");
-  if (object) assignProperty(object, left, right, scope);
+  if (object) assignProperty(object, left, node.right, scope);
 }
 
 function assignProperty(object: Binding, left: MemberExpression, right: Expression, scope: Scope) {
@@ -249,6 +227,9 @@ function callSites(
 }
 
 export function typescriptOperations(log: Operations, program: Program) {
+  const direct = new Set(
+    program.body.flatMap((n) => (n.type === "ExpressionStatement" ? [n.expression] : [])),
+  );
   const calls: (() => void)[] = [];
   const scopes = lexicalScopes((node, current) => {
     calls.push(() => superclass(log, current, node));
@@ -270,7 +251,7 @@ export function typescriptOperations(log: Operations, program: Program) {
     AssignmentExpression(node) {
       const current = scope();
       current.markWritten(node.left);
-      calls.push(() => assignment(log, current, node));
+      calls.push(() => assignment(log, current, node, direct.has(node)));
     },
     MemberExpression(node) {
       const key = node.property;

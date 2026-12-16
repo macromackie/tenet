@@ -5,6 +5,7 @@ import type { Cochange } from "./cochange.ts";
 
 export const CampaignKind = S.Literals([
   "failure-ownership",
+  "runtime-cycle",
   "lifecycle",
   "collision",
   "capability",
@@ -19,9 +20,24 @@ export const Signal = S.Struct({
   denominator: S.NullOr(S.Finite.check(S.isGreaterThan(0))),
 });
 export type Signal = typeof Signal.Type;
+const Edge = S.Struct({
+  from: S.NonEmptyString,
+  to: S.NonEmptyString,
+  location: Location,
+  target: S.NonEmptyString,
+});
+const Cycle = S.Struct({
+  members: S.Array(S.NonEmptyString),
+  witness: S.Array(S.NonEmptyString),
+  edges: S.Array(Edge),
+  cut: Edge,
+  consumers: S.Array(S.NonEmptyString),
+  entryPoints: S.Array(S.NonEmptyString),
+});
 export const Campaign = S.Struct({
   id: Digest,
   kind: CampaignKind,
+  cycle: S.optionalKey(Cycle),
   subject: S.NonEmptyString,
   locations: S.Array(Location),
   signals: S.Array(Signal),
@@ -92,6 +108,7 @@ function campaign(c: Candidate): Campaign {
   } = c;
   return {
     id: fingerprint(["campaign/1", c.owner, c.cause]),
+    ...(c.cycle ? { cycle: c.cycle } : {}),
     kind,
     subject,
     locations,
@@ -122,7 +139,27 @@ export function rankCampaigns(candidates: readonly Candidate[]) {
     groups.set(key, current ? merge(current, item) : item);
   }
   const ranked = [...groups.values()].sort(compare).map(campaign);
-  return { candidateCount: ranked.length, top: ranked.slice(0, 5), ranked };
+  return { candidateCount: ranked.length, top: diverse(ranked), ranked };
+}
+
+function diverse(ranked: Campaign[]) {
+  const selected = new Set<Campaign>();
+  const kinds = new Set<CampaignKind>();
+  for (const item of ranked) {
+    if (kinds.has(item.kind) || [...selected].some((s) => s.subject === item.subject)) continue;
+    kinds.add(item.kind);
+    selected.add(item);
+    if (selected.size === 5) break;
+  }
+  for (const item of ranked) {
+    if (selected.size === 5) break;
+    if (![...selected].some((s) => s.subject === item.subject)) selected.add(item);
+  }
+  for (const item of ranked) {
+    if (selected.size === 5) break;
+    selected.add(item);
+  }
+  return ranked.filter((c) => selected.has(c));
 }
 
 function location(path: string) {

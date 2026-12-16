@@ -6,6 +6,7 @@ import {
   type Project,
   testImpact,
   type TestDelta,
+  type Automation,
 } from "../contracts/index.ts";
 import { Effect } from "effect";
 
@@ -109,3 +110,27 @@ export const standardEvidence = Effect.fn("tenet.check.standardEvidence")(functi
     context: context.slice(0, 3000),
   };
 });
+
+function assertionSites(data: Automation) {
+  const owners = new Map<string, Span[]>();
+  for (const [path, tests] of data.tests) {
+    if (!data.active.has(path)) continue;
+    for (const test of tests) {
+      if (test.suite || test.control) continue;
+      for (const assertion of test.assertions)
+        owners.getOrInsertComputed(assertion.identity, () => []).push(assertion.at);
+    }
+  }
+  return owners.values();
+}
+export function overlaps(data: Automation) {
+  const overlap = new Map<string, Span[]>();
+  for (const sites of assertionSites(data)) {
+    if (sites.length < 2) continue;
+    for (const [index, site] of sites.entries()) {
+      const peer = sites[index === 0 ? 1 : 0];
+      if (peer) overlap.getOrInsertComputed(site.path, () => []).push(site, peer);
+    }
+  }
+  return overlap;
+}

@@ -112,23 +112,41 @@ function eligible(view: View, sibling: string) {
   return entry && entry.mode !== "symlink" && /\.(?:[cm]?ts|tsx)$/u.test(sibling);
 }
 
+function naming({ view, path, role, owner }: Target) {
+  const filenameRoles = view.policy.config?.policy.filenameRoles;
+  const name = evaluateName({ path, owner, role, snapshot: view.snapshot, filenameRoles });
+  return {
+    ...(filenameRoles ? { filenameRoles } : {}),
+    nameConforms: name.conforms,
+    nameReason: name.reason,
+    suggestedName: name.suggestion,
+  };
+}
+
 export const conventions = Effect.fn("tenet.contracts.conventions")(function* (target: Target) {
   const { view, path, owner } = target;
   const samples = new Samples();
+  const filenameRoles = view.policy.config?.policy.filenameRoles;
   for (const sibling of view.snapshot.list(posix.dirname(path))) {
     if (sibling === path || !eligible(view, sibling)) continue;
     const role = yield* view.graph.role(sibling);
     if (role.gaps.length || role.value.role !== "production") continue;
-    const input = { path: sibling, owner, role: role.value.role };
-    const name = ordinaryName(input);
-    if (!name) continue;
+    const input = {
+      path: sibling,
+      owner,
+      role: role.value.role,
+      filenameRoles,
+    };
+    const style = ordinaryName(input);
+    if (!style) continue;
     const facts = yield* view.graph.typescriptFacts(sibling);
     if (facts.gaps.length || !facts.value) continue;
-    samples.names.push(name);
+    samples.names.push(style);
     samples.count({ topic: "filename", conflict: evaluateName(input).conforms === false });
     samples.observe(facts.value);
   }
   return {
+    ...naming(target),
     conventions: samples.describe(),
     recommendations: recommendations({ ...target, samples }),
   };

@@ -65,9 +65,9 @@ test("offline gaps group by reason in text and retain every claim in JSON", asyn
   const gap = await offline("check", "--all");
   expect(gap.order[0]).toContain("discovering");
   expect(gap.exit).toBe(2);
-  expect(
-    gap.stdout.match(/^GAP .*No provider API key configured .*OPENROUTER_API_KEY/gmu),
-  ).toHaveLength(1);
+  expect(gap.stdout).toMatch(/^GAP .*3 claims/mu);
+  const providers = /^GAP .*No provider API key configured .*OPENROUTER_API_KEY/gmu;
+  expect(gap.stdout.match(providers)).toHaveLength(1);
   const json = await offline("check", "--all", "--json");
   const report = Schema.decodeUnknownSync(CheckReport)(JSON.parse(json.stdout));
   expect(report.claims).toHaveLength(3);

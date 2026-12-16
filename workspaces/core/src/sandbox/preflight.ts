@@ -8,6 +8,7 @@ import {
   LaunchFailedError,
   MissingRuntimeError,
   SandboxDeadlineError,
+  SandboxTimeoutError,
   unavailable,
 } from "./errors.ts";
 import { checkAccounting, monitor } from "./limits.ts";
@@ -30,9 +31,7 @@ const version = Effect.fnUntraced(function* (view: View, tool: Tool, cmd: Comman
   const watch = yield* monitor(view.root, limits);
 
   const invocation = yield* isolated(view, tool, [...args, "--version"], limits.scratch);
-  const result = yield* runProcess(invocation, limits, watch).pipe(
-    Effect.catchTag("SandboxDeadlineError", () => Effect.fail(new SandboxDeadlineError({}))),
-  );
+  const result = yield* runProcess(invocation, limits, watch, "launch");
   if (result.code !== 0 || result.stdout.truncated || result.stderr.truncated)
     return yield* failed(result);
   return new TextDecoder().decode(result.stdout.bytes).trim();
@@ -55,7 +54,7 @@ const probeVersion = Effect.fnUntraced(function* (view: View, tool: Tool, cmd: C
     const args = [...tool.argv];
     if (cmd.argv[0] === "cargo" && cmd.argv[1] === "clippy") args.push("clippy");
     yield* version(view, tool, cmd, args);
-  }
+  } else yield* checkAccounting(view.root).pipe(Effect.mapError(preflightError));
 });
 
 export const probe = Effect.fn("tenet.sandbox.probe")(function* (
@@ -72,18 +71,24 @@ export const probe = Effect.fn("tenet.sandbox.probe")(function* (
     tool.entry,
   ];
   const invocation = yield* isolated(view, tool, argv, cmd.limits.scratch);
-  const result = yield* runProcess(invocation, {
-    ms: Math.min(3000, cmd.limits.ms),
-    bytes: 4096,
-  }).pipe(Effect.mapError(preflightError));
+  const result = yield* runProcess(
+    invocation,
+    {
+      ms: Math.min(3000, cmd.limits.ms),
+      bytes: 4096,
+    },
+    undefined,
+    "launch",
+  ).pipe(Effect.mapError(preflightError));
   if (result.code === 126 || result.code === 127) return yield* failed(result);
   if (result.code !== 0)
     return yield* unavailable(new TextDecoder().decode(result.stderr.bytes) || "probe failed");
-  yield* checkAccounting(view.root).pipe(Effect.mapError(preflightError));
   yield* probeVersion(view, tool, cmd);
   return result;
 }, observe("probe"));
 
 function preflightError(error: unknown) {
-  return error instanceof SandboxDeadlineError ? new SandboxDeadlineError({}) : unavailable(error);
+  return error instanceof SandboxDeadlineError || error instanceof SandboxTimeoutError
+    ? error
+    : unavailable(error);
 }

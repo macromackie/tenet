@@ -18,6 +18,7 @@ export const check = Effect.fn("tenet.cli.verify")(function* (
   action: Extract<Command, { cmd: "check" }>,
   services: Services,
   progress: Renderer,
+  startedMs: number,
 ) {
   const options = services.options ?? (yield* reviewOptions());
   const layers = Layer.mergeAll(
@@ -27,5 +28,7 @@ export const check = Effect.fn("tenet.cli.verify")(function* (
     progressLayer(progress),
   );
   const { base, scope, fresh } = action;
-  return yield* driver({ root, base, scope, fresh, limits: defaults }).pipe(Effect.provide(layers));
+  return yield* driver({ root, base, scope, fresh, limits: defaults }, startedMs).pipe(
+    Effect.provide(layers),
+  );
 });

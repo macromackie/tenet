@@ -78,3 +78,55 @@ scenario(
     expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(C.ContractValidationError);
   },
 );
+
+scenario("legacy config is inspectable for migration but cannot grant coverage", function* () {
+  const root = yield* fixture({});
+  write(root, "tenet.toml", "[budget]\nusd=0\n[pack]\nuse=[]");
+  write(
+    root,
+    ".contracts/old/CONTRACT.md",
+    "---\nname: Old\npaths: src/**\n---\n# Old\n## Rules\nKeep",
+  );
+  const view = yield* C.openPreview(root, []);
+  expect(C.health(view.policy, view.snapshot.glob("**/*")).legacy_config).toContain("budget");
+  expect((yield* C.inspectLegacy(view)).contracts).toHaveLength(1);
+  expect(view.policy.contracts).toEqual([]);
+  expect(yield* Effect.flip(C.openProject({ root, base: null }, []))).toBeInstanceOf(
+    C.ContractConfigError,
+  );
+});
+scenario(
+  "scope exclusions are order independent and conflicting roles fail discovery",
+  function* () {
+    const root = yield* fixture({});
+    for (const governs of [
+      ["!test/**", "**"],
+      ["**", "!test/**"],
+    ]) {
+      const matches = C.governed({ root: "app", governs });
+      expect(matches("app/test/a.ts")).toBe(false);
+      expect(matches("app/src/a.ts")).toBe(true);
+    }
+    write(root, "src/a.ts", "export const a=1");
+    write(
+      root,
+      "tenet.toml",
+      'version=1\n[pack]\nuse=[]\n[policy]\nprofile="strict"\n[roles]\nproduction=["src/**"]\ntest=["**/*.ts"]',
+    );
+    expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(C.ContractConfigError);
+  },
+);
+
+scenario("migration retains conflicting legacy scope declarations as an issue", function* () {
+  const root = yield* fixture({});
+  const path = ".contracts/old/CONTRACT.md";
+  write(
+    root,
+    path,
+    "---\nname: Old\npaths: src/**\ngoverns: test/**\n---\n## Rules\nPreserve behavior.",
+  );
+  const view = yield* C.openPreview(root, []);
+  const result = yield* C.inspectLegacy(view);
+  expect(result.issues.some((i) => i.path === path && i.message.includes("disagree"))).toBe(true);
+  expect(view.policy.contracts).toHaveLength(0);
+});

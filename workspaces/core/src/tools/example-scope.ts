@@ -17,6 +17,7 @@ export function missingEntry(gap: string) {
 // Missing roots stop zero-junk before it checks reachability and exports.
 // A witness in the resolved subset is also a witness in the full graph.
 const resolvedSources = Effect.fnUntraced(function* (check: Inspection, unresolved: Set<string>) {
+  if (!check.gaps.size) return;
   const { snapshot, graph, policy } = check.ctx;
   const missing = new Set([...check.gaps].map(missingEntry).filter((m) => m !== undefined));
   if (!missing.size && !unresolved.size) return;
@@ -58,23 +59,30 @@ const repository: C.Subject = {
 };
 
 // A base gap can suppress a new failure during regression classification.
-const observations = Effect.fnUntraced(function* (view: C.View, unresolved: Set<string>) {
+function observations(view: C.View) {
+  const tasks = new Map<string, Effect.Effect<Inspection>>();
   const proofs = new Map<string, Inspection>();
-  let folders = new Map<string, Set<string>>();
-  let resolved: Inspection | undefined;
-  for (const rule of view.policy.packs.flatMap((p) => p.rules)) {
-    const builtin = checks.get(rule.clause);
-    if (rule.domain !== "repository" || !builtin?.regression || builtin.example === false) continue;
-    const { inspect } = builtin;
+  const rules = view.policy.packs.flatMap((p) => p.rules);
+  const observe = Effect.fnUntraced(function* (clause: string) {
+    const builtin = checks.get(clause);
+    const rule = rules.find((r) => r.clause === clause);
+    if (rule?.domain !== "repository" || !builtin?.regression || builtin.example === false) return;
+    const cached = tasks.get(clause);
+    if (cached) return yield* cached;
     const check = new Inspection(view, repository, rule, []);
-    yield* inspect(check).pipe(Effect.catch((e) => Effect.sync(() => check.gaps.add(e.message))));
-    if (inspect === folderDag) folders = yield* folderMembers(check);
-    if (inspect === zeroJunk && check.gaps.size)
-      resolved = yield* resolvedSources(check, unresolved);
-    proofs.set(rule.clause, check);
-  }
-  return { proofs, folders, resolved };
-});
+    const task = yield* Effect.cached(
+      builtin.inspect(check).pipe(
+        Effect.catch((e) => Effect.sync(() => check.gaps.add(e.message))),
+        Effect.map(() => {
+          proofs.set(clause, check);
+          return check;
+        }),
+      ),
+    );
+    return yield* tasks.getOrInsert(clause, task);
+  });
+  return { observe, proofs };
+}
 
 function origins(issues: readonly G.GraphIssue[]) {
   const unresolved = new Set<string>();
@@ -87,10 +95,14 @@ function origins(issues: readonly G.GraphIssue[]) {
   return { unresolved, attributed };
 }
 
-const discovery = Effect.fnUntraced(function* (view: C.View) {
-  const { unresolved, attributed } = origins((yield* view.graph.runtimeComponents(".")).issues);
-  const evidence = yield* observations(view, unresolved);
-  const hazards = evidence.proofs.get("universal@2#hazard-discovery");
+const gapOrigins = Effect.fnUntraced(function* (
+  view: C.View,
+  observe: ReturnType<typeof observations>["observe"],
+  attributed: Map<string, string>,
+) {
+  const issues = origins((yield* view.graph.runtimeComponents(".")).issues);
+  for (const [gap, path] of issues.attributed) attributed.set(gap, path);
+  const hazards = yield* observe("universal@2#hazard-discovery");
   for (const gap of hazards?.gaps ?? []) {
     const file = /^(.+):\d+:\d+ /u.exec(gap)?.[1];
     if (!file || !view.snapshot.file(file)) continue;
@@ -98,12 +110,48 @@ const discovery = Effect.fnUntraced(function* (view: C.View) {
     if (ops.gaps.includes(gap) && !ops.issues.some((i) => i.kind === "ownership"))
       attributed.set(gap, file);
   }
+  return issues.unresolved;
+});
+
+const discovery = Effect.fnUntraced(function* (view: C.View) {
+  const { observe, proofs } = observations(view);
+  const folders = new Map<string, Set<string>>();
+  const attributed = new Map<string, string>();
+  let resolved: Inspection | undefined;
+  const originsForGaps = yield* Effect.cached(gapOrigins(view, observe, attributed));
+  const resolution = yield* Effect.cached(
+    Effect.gen(function* () {
+      const proof = yield* observe("universal@2#zero-junk");
+      if (proof) resolved = yield* resolvedSources(proof, yield* originsForGaps);
+    }),
+  );
+  const evidence = Effect.fnUntraced(function* (clause: string, gaps: boolean) {
+    const inspect = checks.get(clause)?.inspect;
+    if (!inspect) return;
+    if (gaps) yield* originsForGaps;
+    else if (inspect !== folderDag) return;
+    const proof = yield* observe(clause);
+    if (!proof) return;
+    if (inspect === folderDag && !folders.size)
+      for (const [anchor, members] of yield* folderMembers(proof)) folders.set(anchor, members);
+    if (inspect === zeroJunk) yield* resolution;
+  }, Effect.mapError(toolsError));
   const local = new Map<string, Map<string, Inspection>>();
   const facts = yield* Cache.makeWith((file: string) => fileFacts(view, file), {
     capacity: view.snapshot.manifest.members.length,
   });
   const owners = (yield* view.graph.packages(".")).value;
-  return { attributed, local, facts, owners, ...evidence };
+  return {
+    attributed,
+    local,
+    facts,
+    owners,
+    observe,
+    proofs,
+    folders,
+    evidence,
+    resolution: () => resolved,
+  };
 });
 
 export const discoveries = new WeakMap<
@@ -196,7 +244,7 @@ export const exampleScope = Effect.fnUntraced(function* (
   const path = subject.target;
   const gaps = new Set(comparisonGaps);
   const checks = yield* packageTargets(view, path, gaps);
-  const { facts, ...evidence } = yield* shared(view);
+  const { facts, resolution, ...evidence } = yield* shared(view);
   const files = new Set([path]);
   const locations = new Set<string>();
   const modules = new Set<string>();
@@ -209,6 +257,18 @@ export const exampleScope = Effect.fnUntraced(function* (
     recordModules(view, file, modules);
   }
   const javascriptOnly = [...files].every((f) => javascript.test(f));
-  return { path, files, locations, modules, gaps, javascriptOnly, ...checks, ...evidence };
+  return {
+    path,
+    files,
+    locations,
+    modules,
+    gaps,
+    javascriptOnly,
+    ...checks,
+    ...evidence,
+    get resolved() {
+      return resolution();
+    },
+  };
 }, Effect.mapError(toolsError));
 export type ExampleScope = Effect.Success<ReturnType<typeof exampleScope>>;

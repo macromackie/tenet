@@ -37,5 +37,5 @@ mkdir -p src/providers src/shared`)}
     ${block(corrected)}${sample(fix.command, fix.output)}
     <p>Exit 0 confirms the fix. <a href="/check">Recheck for reuse</a>.</p>
     <h2>Add TypeScript checks</h2>
-    <p>Repeat <code>${command(examples.preview)}</code>. The preview proposes <code>typescript@1</code> and reports a missing <code>tsconfig.json</code>. Enable strict mode and <code>noUncheckedIndexedAccess</code>. Install TypeScript, Oxlint and Oxfmt. See <a href="/contracts">1.6.0 adoption</a> for stricter packs.</p>`;
+    <p>Repeat <code>${command(examples.preview)}</code>. The preview proposes <code>typescript@1</code> and reports a missing <code>tsconfig.json</code>. Enable strict mode and <code>noUncheckedIndexedAccess</code>. Install TypeScript, Oxlint and Oxfmt. See <a href="/contracts">1.7.0 adoption</a> for stricter packs.</p>`;
 }

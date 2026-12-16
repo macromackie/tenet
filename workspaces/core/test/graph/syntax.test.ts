@@ -245,3 +245,19 @@ scenario(
     ]);
   },
 );
+
+scenario("evicting syntax preserves compact facts and later AST queries", function* () {
+  for (let i = 0; i < 80; i++)
+    write(i + ".ts", "export function f(){ return " + i + " as number }");
+  const view = (yield* capture(root, null)).head;
+  const cache = yield* makeParseCache();
+  const graph = yield* createGraph(view, cache);
+  const first = yield* graph.facts("0.ts");
+  for (const path of view.glob("**/*")) yield* graph.metrics(path);
+  expect(cache.size).toBe(32);
+  expect(yield* graph.facts("0.ts")).toBe(first);
+  expect((yield* graph.typescriptFacts("0.ts")).value?.assertions).toHaveLength(1);
+  const fresh = yield* createGraph(view, yield* makeParseCache());
+  expect(yield* graph.metrics("0.ts")).toEqual(yield* fresh.metrics("0.ts"));
+  expect(yield* graph.typescriptFacts("0.ts")).toEqual(yield* fresh.typescriptFacts("0.ts"));
+});

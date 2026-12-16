@@ -77,3 +77,44 @@ test("uncached commands share frozen packages and isolate workspace links and sc
       }),
     ),
   ));
+
+test("distinct commands share an identical sealed input tree and get private scratch", () =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* temporary();
+        mkdirSync(join(root, "src"));
+        writeFileSync(join(root, "src/a"), "original");
+        const view = (yield* capture(root, null)).head;
+        const repo = yield* Effect.gen(function* () {
+          const service = yield* SandboxService;
+          const files = command(root, view, "a").files;
+          const script =
+            'pwd; echo "$HOME"; echo "$1" > "$HOME/out"; cat "$HOME/out"; echo edit > a';
+          const prepare = (id: string) =>
+            service.prepare(view, {
+              files,
+              cwd: "src",
+              argv: ["/bin/sh", "-c", script, "check", id],
+              limits: defaults,
+            });
+          const first = yield* prepare("one");
+          const second = yield* prepare("two");
+          expect(first.identity).not.toBe(second.identity);
+          const [a, b] = yield* Effect.all([first.run(), second.run()], { concurrency: 2 });
+          const lines = (data: Uint8Array) => new TextDecoder().decode(data).trim().split("\n");
+          const [path, home, output] = lines(a.stdout.bytes);
+          const [other, scratch, result] = lines(b.stdout.bytes);
+          if (!path || !home || !scratch) throw new Error("Missing staged paths");
+          expect(other).toBe(path);
+          expect(home).not.toBe(scratch);
+          expect([output, result]).toEqual(["one", "two"]);
+          expect([a.code, b.code]).not.toContain(0);
+          expect(existsSync(home) || existsSync(scratch)).toBe(false);
+          expect(existsSync(path)).toBe(true);
+          return path;
+        }).pipe(Effect.provide(SandboxLive));
+        expect(existsSync(repo)).toBe(false);
+      }),
+    ),
+  ));

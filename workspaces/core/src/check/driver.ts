@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit } from "effect";
+import { Clock, Cause, Effect, Exit } from "effect";
 import { assessAudit, prepareAudit, replaySource } from "./audit.ts";
 import { Manifest } from "../snapshot/index.ts";
 import { openProject, plan } from "../contracts/index.ts";
@@ -98,10 +98,11 @@ const execute = Effect.fn("tenet.check.execute")(function* (
   const r = replayed ? candidate : run;
   const doc = yield* r.session.snapshot();
   yield* r.job.progress.emit(doc);
-  const semantic = r.plan.claims.some(
-    (c) => c.binding.kind === "semantic" && doc.claims.some((x) => x.id === c.id && !x.settled),
-  );
-  const input = semantic && r.coordinator.authorized ? yield* packet(r) : null;
+  const pending = new Set(doc.claims.filter((c) => !c.settled).map((c) => c.id));
+  const semantic = r.plan.claims.some((c) => c.binding.kind === "semantic" && pending.has(c.id));
+  const ready =
+    r.coordinator.authorized && semantic && (yield* Clock.currentTimeMillis) < lease.deadlineMs;
+  const input = ready ? yield* packet(r) : null;
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const work = Effect.gen(function* () {
@@ -180,18 +181,23 @@ const prepare = Effect.fnUntraced(function* (req: Request) {
     cache: new Map(),
   };
 
-  return { ctx, digest, store, coordinator };
+  return { ctx, digest, store };
 });
 
 export const driver = Effect.fn("tenet.check.driver")(function* (
   request: Request,
+  discoveryStartedMs?: number,
 ): Effect.fn.Return<CheckReport, CheckError, RunStore | Coordinator | Progress | ProbeService> {
   return yield* Effect.scoped(
     Effect.gen(function* () {
+      const startedMs = discoveryStartedMs ?? (yield* Clock.currentTimeMillis);
+      const deadlineMs = startedMs + (yield* Coordinator).maxWallMs;
       const req = yield* decode(Request, request);
-      const { ctx, digest, store, coordinator } = yield* prepare(req);
+      const { ctx, digest, store } = yield* prepare(req).pipe(
+        Effect.provideService(ProbeDeadline, deadlineMs),
+      );
       const id = identity(digest, req.fresh);
-      const lease = yield* store.acquire(id, req.fresh, coordinator.maxWallMs);
+      const lease = yield* store.acquire(id, req.fresh, { startedMs, deadlineMs });
       if ("joined" in lease) return lease.joined;
       if (lease.identity !== id) return yield* problem("Wrong lease identity");
       return yield* execute(ctx, req, lease, digest).pipe(
@@ -231,6 +237,11 @@ function commitProbe(lease: Lease, store: ReviewJob["store"]): ReviewJob["commit
     const { object, hit } = settled;
     const receipt = yield* verifyReceipt(store, target, object);
     yield* store.rememberProbe(target, object);
-    return host(lease.run, { kind: "probe", target, receipt, hit, object }, ["probe", target]);
+    return host(
+      lease.run,
+      { kind: "probe", target, receipt, hit, object },
+      yield* Clock.currentTimeMillis,
+      ["probe", target],
+    );
   });
 }

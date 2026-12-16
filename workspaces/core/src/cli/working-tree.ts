@@ -11,6 +11,7 @@ import {
   type ChecklistPlan,
   ArchivedPlan,
   openProject,
+  governed,
   type View,
   exampleRule,
   exampleClaimId,
@@ -18,14 +19,17 @@ import {
 } from "../contracts/index.ts";
 import { standards } from "../tools/index.ts";
 import { history } from "./repository.ts";
-export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (root: string) {
+export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (
+  root: string,
+  path: string | null,
+) {
   const project = yield* openProject({ root, base: null }, standards);
   const store = yield* history(root);
   const latest = store ? yield* store.latest() : null;
   const { head } = project;
   const archive = latest && store ? yield* store.read(latest) : null;
   const fresh = current(project, archive?.report);
-  const evidence = yield* nominations(head, archive, fresh);
+  const evidence = path ? yield* nominations(head, archive, fresh, path) : [];
   return { project, head, latest, fresh, evidence };
 });
 
@@ -38,11 +42,12 @@ const nominations = Effect.fnUntraced(function* (
   head: View,
   archive: Archive | null,
   fresh: boolean,
+  target: string,
 ) {
   const results: ExampleEvidence[] = [];
   const currentPlan = fresh && archive ? yield* archivedPlan(archive) : null;
   for (const contract of head.policy.contracts) {
-    if (!contract.example) continue;
+    if (!contract.example || !governed(contract)(target)) continue;
     const path = posix.join(contract.root, contract.example);
     const nomination = { contract: contract.id, path };
     if (!archive || !currentPlan) {

@@ -247,3 +247,40 @@ scenario("mutation and cycles invalidate a data table even through an alias", fu
   expect(result.gaps.join()).toContain("unresolved aggregate export list");
   expect(result.gaps.join()).toContain("unresolved aggregate export table");
 });
+scenario(
+  "transitive aggregate proofs follow immutable values and reject unsafe leaves",
+  function* () {
+    const app = 'import {catalog} from "./catalog"; export const names={catalog};';
+    const files = {
+      "catalog.ts": 'import {code} from "./barrel"; export const catalog=Object.freeze({code});',
+      "barrel.ts": 'export {code} from "./status";',
+    };
+    const check = (source: string) => operations(app, { ...files, "status.ts": source });
+    expect((yield* check("export const code={ok:200} as const;")).gaps).toEqual([]);
+    for (const source of [
+      "export const code={ok:eval};",
+      "export const code={ok:1};code.ok=fetch;",
+      'import {names} from "./app";export const code={names}',
+    ]) {
+      expect((yield* check(source)).gaps.join()).toContain("unresolved aggregate export names");
+    }
+  },
+);
+
+scenario("static CommonJS and bound imports retain their operation identity", function* () {
+  const evidence = yield* operations(
+    `
+ export {}; const {launch}=require("./wrapper.cjs");
+ const call=launch.bind(null);
+ call("task");
+ `,
+    { "wrapper.cjs": 'const cp=require("node:child_process"); module.exports={launch:cp.spawn};' },
+  );
+  expect(evidence.gaps).toEqual([]);
+  expect(evidence.value?.operations.map((o) => o.kind)).toContain("child-process");
+  const dynamic = yield* operations(
+    'const cp=require("node:child_process"); exports[key]=cp.spawn; cp[key]();',
+  );
+  expect(dynamic.gaps.join()).toContain("CommonJS");
+  expect(dynamic.gaps.join()).toContain("dynamic member");
+});

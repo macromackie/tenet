@@ -139,10 +139,12 @@ export class Budget {
           ticket.actual = { input, output, cacheRead, cacheWrite, totalTokens, usd: cost.total };
         }
         if (this.job) {
-          const command = host(this.job.lease.run, { kind: "meter", spend: charges(book) }, [
-            "ticket",
-            id,
-          ]);
+          const command = host(
+            this.job.lease.run,
+            { kind: "meter", spend: charges(book) },
+            ticket.ended,
+            ["ticket", id],
+          );
           await apply(tx, this.job, command);
         }
       }, ctx),

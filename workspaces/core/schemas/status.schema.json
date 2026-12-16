@@ -425,6 +425,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -463,6 +473,16 @@
                       "maximum": 9007199254740991
                     },
                     "deleted": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -509,6 +529,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -551,6 +581,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -589,6 +629,16 @@
                       "maximum": 9007199254740991
                     },
                     "deleted": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -652,6 +702,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "reconciliationComplete": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -713,6 +766,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -751,6 +814,16 @@
                       "maximum": 9007199254740991
                     },
                     "deleted": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -797,6 +870,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -839,6 +922,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -877,6 +970,16 @@
                       "maximum": 9007199254740991
                     },
                     "deleted": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -940,6 +1043,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "reconciliationComplete": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -1001,6 +1107,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -1039,6 +1155,16 @@
                       "maximum": 9007199254740991
                     },
                     "deleted": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -1085,6 +1211,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -1127,6 +1263,16 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "growth": {
                       "anyOf": [
                         {
@@ -1165,6 +1311,16 @@
                       "maximum": 9007199254740991
                     },
                     "deleted": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersIn": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transfersOut": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -1228,6 +1384,9 @@
                       "type": "null"
                     }
                   ]
+                },
+                "reconciliationComplete": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -1252,6 +1411,15 @@
           ]
         },
         "partial": {
+          "type": "boolean"
+        },
+        "captureComplete": {
+          "type": "boolean"
+        },
+        "classificationComplete": {
+          "type": "boolean"
+        },
+        "reconciliationComplete": {
           "type": "boolean"
         },
         "gaps": {
@@ -1307,6 +1475,16 @@
             },
             "role": {
               "type": "string"
+            },
+            "filenameRoles": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["schemas", "constants", "errors", "types"]
+              },
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true
             },
             "nameConforms": {
               "anyOf": [
@@ -1430,6 +1608,62 @@
                   "type": "null"
                 }
               ]
+            },
+            "adopted": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "clause": {
+                    "type": "string",
+                    "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "domain": {
+                    "type": "string",
+                    "enum": [
+                      "file",
+                      "symbol",
+                      "edge",
+                      "component",
+                      "package",
+                      "contract",
+                      "repository"
+                    ]
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "tool": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "oxlint",
+                          "oxfmt",
+                          "tsc",
+                          "ruff",
+                          "ty",
+                          "clippy",
+                          "rustfmt",
+                          "cargo"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "binding": {
+                    "type": "string",
+                    "enum": ["semantic"]
+                  }
+                },
+                "required": ["clause", "text", "domain", "scope", "tool"],
+                "additionalProperties": false
+              }
             },
             "recommendations": {
               "type": "array",
@@ -1592,6 +1826,7 @@
             "architecturalRole",
             "exampleRole",
             "exampleMatch",
+            "adopted",
             "recommendations",
             "conventions",
             "example",

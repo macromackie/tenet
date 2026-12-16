@@ -7,21 +7,31 @@ export const status = Effect.fn("tenet.cli.status")(function* (
   path: string | null,
   human: boolean,
 ) {
-  const { project, head, latest, fresh, evidence } = yield* workingTree(root);
+  const { project, head, latest, fresh, evidence } = yield* workingTree(root, path);
   const guide = path ? yield* placement(head, path, evidence) : null;
   const standards = head.policy.config?.pack.use ?? [];
   const next = [];
   if (!standards.length) next.push("Preview standards with tenet sync --dry-run.");
   if (!fresh) next.push("Run tenet check to review current changes.");
   else next.push("Inspect the latest result with tenet ask " + latest + ".");
+  const details = guide
+    ? {
+        health: {
+          languages: [],
+          scopes: [],
+          unmatched_includes: [],
+          ineffective_exclusions: [],
+          empty_scopes: [],
+        },
+      }
+    : { health: yield* health(head), testTrends: yield* trendReport(project) };
   const report = yield* decode(StatusReport, {
     schema: "tenet.status/3",
     snapshot: head.snapshot.id,
     latest,
     fresh,
     guide,
-    health: yield* health(head),
-    testTrends: yield* trendReport(project),
+    ...details,
     standards,
     next,
     exit: 0,

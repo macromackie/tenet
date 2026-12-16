@@ -1,8 +1,10 @@
 import { Schema } from "effect";
+import { Config } from "./config.ts";
 import { RoleMatch } from "./example-role.ts";
 import { Convention, Recommendation } from "./conventions.ts";
 import { Text, Relative } from "./validate.ts";
-import type { Topology } from "./policy.ts";
+import { applies, source } from "./targets.ts";
+import { Rule, type Policy, type Topology } from "./policy.ts";
 import type { PackageNode, FileRole } from "../graph/index.ts";
 export const Guide = Schema.Struct({
   path: Relative,
@@ -10,6 +12,7 @@ export const Guide = Schema.Struct({
   owner: Schema.NullOr(Text),
   module: Schema.NullOr(Text),
   role: Text,
+  filenameRoles: Config.fields.policy.fields.filenameRoles,
   nameConforms: Schema.NullOr(Schema.Boolean),
   nameReason: Schema.NullOr(Text),
   suggestedName: Schema.NullOr(Relative),
@@ -18,6 +21,7 @@ export const Guide = Schema.Struct({
   architecturalRole: RoleMatch,
   exampleRole: Schema.NullOr(RoleMatch),
   exampleMatch: Schema.NullOr(Schema.Literals(["role", "structural"])),
+  adopted: Schema.Array(Rule),
   recommendations: Schema.Array(Recommendation),
   conventions: Schema.Array(Convention),
   example: Schema.NullOr(Relative),
@@ -71,4 +75,28 @@ export function ownership(
     owner: owner?.id ?? (module?.declared ? module.name : null),
     allowed_dependencies: sorted(dependencies),
   };
+}
+
+export function adopted(policy: Policy, path: string, role: FileRole) {
+  const production = role === "production";
+  return policy.packs
+    .flatMap((pack) => pack.rules)
+    .filter(({ clause, tool, domain }) => {
+      if (!applies(clause, path)) return false;
+      if (clause.startsWith("typescript@2#") || clause.endsWith("-ceiling")) return production;
+      if (clause === "universal@3#stable-failure-dispatch")
+        return production && /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(path);
+      if (!language(clause, tool, path)) return false;
+      return domain !== "component" || source.test(path);
+    });
+}
+
+function language(clause: string, tool: Rule["tool"], path: string) {
+  if (clause.startsWith("python@")) return /\.pyi?$/u.test(path);
+  if (clause.startsWith("rust@")) return path.endsWith(".rs");
+  if (clause.startsWith("typescript@")) {
+    if (tool === "oxlint" || tool === "oxfmt") return /\.(?:[cm]?[jt]s|[jt]sx)$/u.test(path);
+    return /\.(?:[cm]?ts|tsx)$/u.test(path);
+  }
+  return true;
 }

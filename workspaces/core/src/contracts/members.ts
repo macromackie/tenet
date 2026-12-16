@@ -1,14 +1,24 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
 import { fingerprint, type Digest } from "../snapshot/index.ts";
-import { compare, unique } from "./validate.ts";
+import { invalid } from "./errors.ts";
+import { compare } from "./validate.ts";
 import { ceilingRule, measure, production } from "./adoption.ts";
 import { calculateRatchet, history, type SizeSubject, type Sizes } from "./ratchet.ts";
 import type { Context } from "./comparison.ts";
 import type { Cell, Subject, SubjectSet } from "./bindings.ts";
 import type { Project, View } from "./project.ts";
 import type { Policy, Rule } from "./policy.ts";
-import { applies, executionTargets, source } from "./targets.ts";
+import {
+  applies,
+  executionTargets,
+  source,
+  projectedTargets,
+  included,
+  packageId,
+  pathVectors,
+  compilerDependencies,
+} from "./targets.ts";
 import { exampleCoverage } from "./example-coverage.ts";
 import { enforcementClaims } from "./enforcement.ts";
 import { explicitRoles } from "./config.ts";
@@ -20,8 +30,12 @@ export function intern(sets: Map<Digest, SubjectSet>) {
     const existing = ids.get(subjects);
     if (existing) return existing;
     const members = subjects.toSorted((a, b) => compare(a.id, b.id));
-    const seen = new Set<string>();
-    for (const m of members) yield* unique(seen, m.id, "subject");
+    for (let i = 1; i < members.length; i++) {
+      const prior = members[i - 1];
+      if (prior && prior.id === members[i]?.id)
+        return yield* invalid("Duplicate subject " + prior.id);
+    }
+    Object.freeze(members);
     const id = fingerprint(["subjects/2", members]);
     sets.set(id, { id, members });
     ids.set(subjects, id);
@@ -33,17 +47,36 @@ export function subject(id: string, path: string | null, target: string, role: s
   return { id, path, target, role, symbol: null, ratchet: null, gap: null };
 }
 
+function membership(policy: Policy) {
+  return {
+    roles: explicitRoles(policy.config?.roles),
+    paths: pathVectors(),
+    subjects: new Map<string, Subject>(),
+    vectors: new Map<readonly string[], readonly Subject[]>(),
+  };
+}
+const memberships = new WeakMap<View["graph"], WeakMap<Policy, ReturnType<typeof membership>>>();
+
 export const pathsFor = Effect.fnUntraced(function* (
   view: View,
   policy: Policy,
   paths: readonly string[],
 ) {
-  const roles = explicitRoles(policy.config?.roles);
+  const policies = memberships.getOrInsertComputed(view.graph, () => new WeakMap());
+  const pool = policies.getOrInsertComputed(policy, membership);
+  const vector = pool.paths(paths);
+  const known = pool.vectors.get(vector);
+  if (known) return known;
   const result: Subject[] = [];
   let generated: readonly string[] | undefined;
-  for (const path of paths) {
+  for (const path of vector) {
+    const existing = pool.subjects.get(path);
+    if (existing) {
+      result.push(existing);
+      continue;
+    }
     const assignment = yield* view.graph.role(path);
-    const override = roles(path)[0];
+    const override = pool.roles(path)[0];
     let role = override ?? assignment.value.role;
     if (!override && assignment.value.source === "explicit") {
       generated ??= [
@@ -54,9 +87,10 @@ export const pathsFor = Effect.fnUntraced(function* (
       const source = yield* view.graph.source(path);
       role = roleAssignment(path, source.value ?? "", generated).role;
     }
-    result.push({ ...subject(path, path, path, role), gap: assignment.gaps[0] ?? null });
+    const item = { ...subject(path, path, path, role), gap: assignment.gaps[0] ?? null };
+    result.push(pool.subjects.getOrInsert(path, Object.freeze(item)));
   }
-  return result;
+  return pool.vectors.getOrInsert(vector, Object.freeze(result));
 });
 
 const ceilings = Effect.fnUntraced(function* (
@@ -80,25 +114,6 @@ const ceilings = Effect.fnUntraced(function* (
   return { members, paths: [...current.files.keys(), ...current.gaps] };
 });
 
-function included(
-  scope: ReadonlySet<string> | undefined,
-  files: readonly string[],
-  config: string | null,
-) {
-  return !scope || files.some((p) => scope.has(p)) || (config && scope.has(config));
-}
-function packageId(native: boolean, root: string, view: View, config: string | null) {
-  if (native) return root;
-  const manifest = posix.join(root, "package.json");
-  return view.snapshot.file(manifest) ? manifest : (config ?? root);
-}
-
-function projectedTargets(view: View, tool: Rule["tool"], scope?: ReadonlySet<string>) {
-  return tool === "tsc" && scope
-    ? executionTargets(tool, view.snapshot.projectedGlob("**/*"))
-    : null;
-}
-
 const targets = Effect.fnUntraced(function* (
   view: View,
   policy: Policy,
@@ -113,12 +128,13 @@ const targets = Effect.fnUntraced(function* (
   for (const { root, config, paths: files } of executionTargets(tool, all).values()) {
     const inputs = projected?.get(root)?.paths ?? files;
     const file = config ? posix.join(root, config) : null;
-    if (!included(scope, inputs, file)) continue;
+    const extra = yield* compilerDependencies(view, tool, file);
+    if (!included(scope, inputs, file, extra)) continue;
     const candidates = yield* pathsFor(view, policy, files);
     const eligible = candidates.filter((m) => tool === "tsc" || m.role !== "generated");
     if (!eligible.length) continue;
     paths.push(...eligible.map((m) => m.target));
-    if (file) paths.push(file);
+    if (file) paths.push(file, ...extra);
     members.push(subject(packageId(!!rule.tool, root, view, file), file, root, "package"));
   }
   return { members, paths };
@@ -172,10 +188,9 @@ export const select = Effect.fnUntraced(function* (
   const paths = all.filter((path) => applies(rule.clause, path));
   if (rule.clause.startsWith("typescript@2#")) {
     const selected = scope ? paths.filter((path) => scope.has(path)) : paths;
-    const members = (yield* pathsFor(view, policy, selected)).filter(
-      (m) => m.role === "production",
-    );
-    return { members, paths: members.map((m) => m.target) };
+    const candidates = yield* pathsFor(view, policy, selected);
+    const eligible = candidates.filter((m) => m.role === "production").map((m) => m.target);
+    return { members: yield* pathsFor(view, policy, eligible), paths: eligible };
   }
   return { members: yield* pathsFor(view, policy, paths), paths };
 });

@@ -71,7 +71,7 @@ function comparison(t: NonNullable<MaintenanceReport["trend"]>) {
   return `Since ${t.run}  ${t.matched.length} matched · ${improved} improved · ${regressed} regressed · ${t.entrants.length} new · ${t.departures.length} departed · ${t.unresolved.length} unresolved`;
 }
 
-export function maintenance(m: MaintenanceReport) {
+function campaigns(m: MaintenanceReport) {
   const lines = ["", "Architecture campaigns · " + m.campaigns.length + " of " + m.candidateCount];
   for (const [index, c] of m.campaigns.entries()) {
     const signals = c.signals
@@ -82,9 +82,15 @@ export function maintenance(m: MaintenanceReport) {
       "   " + signals.join(" · "),
       "   " + c.recommendation,
     );
+    if (c.cycle) lines.push("   Cycle  " + c.cycle.witness.join(" → "));
     if (c.counterevidence.length) lines.push("   Consider  " + c.counterevidence[0]);
     lines.push("   Completion  " + c.completion);
   }
+  return lines;
+}
+
+export function maintenance(m: MaintenanceReport) {
+  const lines = campaigns(m);
   const s = m.score;
   let range = "unassessed";
   if (s.basisPoints !== null) range = s.basisPoints / 100 + "%";
@@ -103,6 +109,8 @@ export function maintenance(m: MaintenanceReport) {
   );
   for (const r of m.results)
     if (r.value === 0) lines.push("  " + r.criterion + " · " + r.subject + " · " + r.reason);
-  lines.push(m.trend ? comparison(m.trend) : "No comparable earlier audit");
+  if (m.trend) lines.push(comparison(m.trend));
+  if (m.trendAvailability?.reason)
+    lines.push("Comparison unavailable · " + m.trendAvailability.reason.replaceAll("-", " "));
   return [...lines, ...m.gaps, ...trends(m.testTrends)];
 }

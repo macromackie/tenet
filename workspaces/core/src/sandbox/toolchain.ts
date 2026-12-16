@@ -2,6 +2,7 @@ import { relative } from "node:path";
 import { Effect, type Scope } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { singleFlight } from "./cache.ts";
+import { processSamples } from "./limits.ts";
 import { checkNode } from "./preflight.ts";
 import { cargoInputs } from "./cargo.ts";
 
@@ -21,6 +22,7 @@ export function caches(scope: Scope.Scope) {
     cargo: singleFlight<Effect.Success<ReturnType<typeof cargoInputs>>>(),
     runtimes: singleFlight<void>(),
     probes: singleFlight<void>(),
+    samples: processSamples(),
   };
 }
 export type Cache = ReturnType<typeof caches>;
@@ -42,9 +44,7 @@ export const toolchain = Effect.fnUntraced(function* (
   const location = yield* cache.locations(key, locate(cmd, data));
   const tool: Tool = yield* cache.tools(hash([root, location]), resolveTool(location, root));
   const binary = yield* binaries(tool, (path) => cache.binaries(path, digest(path)));
-  const node = tool.binaries.node;
-  if (node && tool.pin)
-    yield* cache.runtimes(hash([node, tool.pin, cmd.limits]), checkNode(node, tool.pin, cmd));
+  const runtime = runtimeCheck(tool, cache, cmd);
   const observed = yield* mounts(
     cmd,
     input.projectRoot,
@@ -66,14 +66,7 @@ export const toolchain = Effect.fnUntraced(function* (
   for (const { file, before } of cargo) stamps.set(file, before);
   const checks = yield* validationFor(cache.pool, observed, images, tool.resolutions);
   const details = describe(tool, location.workspace, root);
-  return {
-    tool,
-    images,
-    cargo,
-    identity,
-    ...checks,
-    details,
-  };
+  return { tool, images, cargo, identity, runtime, ...checks, details, samples: cache.samples };
 });
 export type Toolchain = Effect.Success<ReturnType<typeof toolchain>>;
 
@@ -84,4 +77,10 @@ function describe(tool: Tool, workspace_root: string, root?: string) {
   if (executable.includes("node_modules/.pnpm/")) return { ...details, linker: "pnpm" };
   if (tool.binaries.cc) return { ...details, linker: tool.binaries.cc };
   return details;
+}
+
+function runtimeCheck(tool: Tool, cache: Cache, cmd: Command) {
+  const node = tool.binaries.node;
+  if (!node || !tool.pin) return Effect.void;
+  return cache.runtimes(hash([node, tool.pin, cmd.limits]), checkNode(node, tool.pin, cmd));
 }

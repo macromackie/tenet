@@ -1,4 +1,4 @@
-import type { Capture } from "./model.ts";
+import type { Capture, Timeout } from "./model.ts";
 import { Data, Effect } from "effect";
 
 type Failure = { readonly message: string; readonly cause?: unknown };
@@ -11,6 +11,7 @@ export class SandboxExecError extends Data.TaggedError("SandboxExecError")<
   Failure & { readonly code?: "ENOENT" }
 > {}
 export class SandboxDeadlineError extends Data.TaggedError("SandboxDeadlineError")<{
+  readonly timeout?: Timeout;
   readonly output?: { stdout: Capture; stderr: Capture };
 }> {
   override get message() {
@@ -18,7 +19,12 @@ export class SandboxDeadlineError extends Data.TaggedError("SandboxDeadlineError
   }
 }
 export class SandboxTimeoutError extends Data.TaggedError("SandboxTimeoutError")<
-  Failure & { readonly stdout: Capture; readonly stderr: Capture }
+  Failure & {
+    readonly timeout?: Timeout;
+    readonly stdout: Capture;
+    readonly stderr: Capture;
+    readonly commandOutput?: boolean;
+  }
 > {}
 export class SandboxInvalidError extends Data.TaggedError("SandboxInvalidError")<Failure> {}
 

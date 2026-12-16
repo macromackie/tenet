@@ -1,5 +1,5 @@
 import { Observations, observations, validHistory } from "./seen.ts";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { fingerprint, hashBytes, type Digest } from "../snapshot/index.ts";
 import type { PlanClaim } from "../contracts/index.ts";
 import { DependencyManifest, Roots, dependencies, claimRoot, type Inputs } from "./dependencies.ts";
@@ -202,10 +202,12 @@ export const validateReplay = Effect.fn("tenet.check.validateReplay")(
     for (const claim of ctx.plan.claims) {
       if (!(yield* replayClaim({ ...ctx, claim, archive: a }, doc, roots))) return null;
     }
-    return host(ctx.run, { kind: "replay", source: r.run, seal: a.manifest, proof: doc }, [
-      "replay",
-      a.manifest,
-    ]);
+    return host(
+      ctx.run,
+      { kind: "replay", source: r.run, seal: a.manifest, proof: doc },
+      yield* Clock.currentTimeMillis,
+      ["replay", a.manifest],
+    );
   },
   Effect.catch(() => Effect.succeed(null)),
 );

@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Fiber } from "effect";
+import { Clock, Cause, Effect, Exit, Fiber } from "effect";
 import { type Exit as ExitCode, type IO, type Services } from "./definitions.ts";
 import { write, ioError } from "./io.ts";
 import { parse } from "./parse.ts";
@@ -18,13 +18,14 @@ export function main(
       yield* write(io.out, action.cmd === "help" ? help(action.command) : version + "\n");
       return 0 as const;
     }
+    const startedMs = yield* Clock.currentTimeMillis;
     const progress =
       action.cmd === "check" ? yield* discover(json ? { ...io, tty: false } : io) : undefined;
     const { dispatch } = yield* Effect.tryPromise({
       try: () => import("./runtime.ts"),
       catch: ioError,
     });
-    return yield* dispatch(action, version, io, services, progress);
+    return yield* dispatch(action, version, io, services, startedMs, progress);
   }).pipe(
     Effect.scoped,
     Effect.catch((e) => failure(io, json, e)),

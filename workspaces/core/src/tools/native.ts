@@ -7,7 +7,7 @@ import { type Adapter, Diagnostics } from "./diagnostics.ts";
 import { under } from "./inspection.ts";
 import { oxlint, oxlintExclusions, checkOxlintCoverage } from "./typescript/oxlint.ts";
 import { oxfmt, formattable, formatterGuidance } from "./typescript/oxfmt.ts";
-import { projectFiles, tsc } from "./typescript/tsc.ts";
+import { projectFiles, tsc, type External } from "./typescript/tsc.ts";
 import { ruff } from "./python/ruff.ts";
 import { ty } from "./python/ty.ts";
 import { clippy } from "./rust/clippy.ts";
@@ -21,7 +21,15 @@ import { coverage } from "./coverage.ts";
 
 const adapters: Record<C.Tool, Adapter> = { oxlint, oxfmt, tsc, ruff, ty, clippy, rustfmt, cargo };
 
+const compilerInputs = new WeakMap<readonly string[], readonly string[]>();
 function inputsFor(tool: C.Tool, files: readonly string[], cwd: string) {
+  if (tool !== "tsc" || !Object.isFrozen(files)) return filterInputs(tool, files, cwd);
+  return compilerInputs.getOrInsertComputed(files, () =>
+    Object.freeze(filterInputs(tool, files, cwd)),
+  );
+}
+
+function filterInputs(tool: C.Tool, files: readonly string[], cwd: string) {
   if (tool === "tsc" || tool === "oxlint" || tool === "oxfmt") {
     return files.filter(
       (path) =>
@@ -60,11 +68,15 @@ const formatterPaths = Effect.fnUntraced(function* (
   return authored;
 });
 
+export type NativeInvocation = Invocation & {
+  projection?: { files: readonly string[]; external: readonly External[] };
+};
+
 export const nativeInvocation = Effect.fn("tenet.tools.nativeInvocation")(function* (
   ctx: C.View,
   tool: C.Tool,
   item: C.Subject,
-): Effect.fn.Return<Invocation, import("./errors.ts").ReadError> {
+): Effect.fn.Return<NativeInvocation, import("./errors.ts").ReadError> {
   const snapshot = tool === "tsc" ? compilerProjection(ctx.snapshot) : ctx.snapshot;
   const all = snapshot.glob("**/*");
   const targets = executionTargets(tool, ctx.snapshot.glob("**/*"));
@@ -88,8 +100,8 @@ export const nativeInvocation = Effect.fn("tenet.tools.nativeInvocation")(functi
     const exclusions = yield* oxlintExclusions(snapshot, root, config, authored);
     return { ...base, files: inputs, exclusions };
   }
-  const files = tool === "tsc" && config ? yield* projectFiles(ctx, root, inputs) : inputs;
-  return { ...base, files };
+  if (tool === "tsc" && config) return { ...base, ...(yield* projectFiles(ctx, root, inputs)) };
+  return { ...base, files: inputs };
 }, Effect.mapError(toolsError));
 
 const selected = Effect.fnUntraced(function* (

@@ -16,7 +16,7 @@ export function service(s: Store, scanner?: Scanner): RunStoreShape {
   const sources = new Map<Digest, Uint8Array>();
   return {
     ...reader(s, scanner),
-    acquire: (id, fresh, ms) => acquire(s, id, fresh, ms),
+    acquire: (id, fresh, timing) => acquire(s, id, fresh, timing),
     lookupProbe: (key) => io(() => lookup(s, key)).pipe(Effect.catch(() => Effect.succeed(null))),
     rememberProbe: (key, object) => io(() => remember(s, key, object)),
     get: (key) =>

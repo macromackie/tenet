@@ -41,7 +41,7 @@ function commit() {
   return git("rev-parse", "HEAD");
 }
 
-import { fingerprint } from "../../src/snapshot/index.ts";
+import { hashBytes, fingerprint } from "../../src/snapshot/index.ts";
 const rule = "universal@1#function-ceiling";
 import { standards } from "../../src/tools/index.ts";
 const open = () => C.openProject({ root, base: null }, standards);
@@ -112,4 +112,33 @@ test("an unavailable seed cannot grant debt", () => {
   });
   expect(context.outcome).toBe("unverified");
   expect(context.evidence.allowed).toBe(50);
+});
+
+test("plan fingerprints preserve canonical bytes across key order and UTF-8 chunk boundaries", () => {
+  const text = "a".repeat(8191) + '😃\n\\"\ud800' + "界".repeat(10000);
+  const leaf = [null, -0, true, 1e-7, text, "x".repeat(8191) + "\ud800😃"];
+  const nested = { z: leaf, "2": 2, "10": 10, a: { Ω: text, A: false } };
+  const expected =
+    '{"10":10,"2":2,"a":{"A":false,"Ω":' +
+    JSON.stringify(text) +
+    '},"z":' +
+    JSON.stringify(leaf) +
+    "}";
+  const canonical = "[" + [expected, expected].join(",") + "]";
+  expect(fingerprint([nested, nested])).toBe(hashBytes(new TextEncoder().encode(canonical)));
+});
+
+scenario("equivalent scopes reuse the frozen path vector and subject objects", function* () {
+  write("a.ts", "export const a = 1;");
+  write("b.ts", "export const b = 2;");
+  const { head } = yield* open();
+  const paths = head.snapshot.glob("**/*");
+  expect(paths).toBe(head.snapshot.glob("**/*"));
+  expect(Object.isFrozen(paths)).toBe(true);
+  const members = yield* C.pathsFor(head, head.policy, paths);
+  expect(yield* C.pathsFor(head, head.policy, [...paths])).toBe(members);
+  expect(Object.isFrozen(members)).toBe(true);
+  expect(Object.isFrozen(members[0])).toBe(true);
+  const subset = yield* C.pathsFor(head, head.policy, ["a.ts"]);
+  expect(subset[0]).toBe(members[0]);
 });

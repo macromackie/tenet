@@ -1,10 +1,12 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect } from "bun:test";
-import { Effect } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { parse, quickOutput, commands, runProcess } from "../../src/cli/index.ts";
 import { reviewOptions } from "../../src/cli/review.ts";
-import { fixture } from "../review/harness.ts";
+import { main } from "../../src/cli/program.ts";
+import { CheckReport } from "../../src/check/index.ts";
+import { fixture, options, direct, script } from "../review/harness.ts";
 
 test("only four commands, bare status and offline bootstrap without cwd", async () => {
   expect(commands.map((c) => c.name).sort()).toEqual(["ask", "check", "status", "sync"]);
@@ -206,4 +208,38 @@ test("Anthropic defaults use Sonnet and Haiku at supported efforts", () => {
     challenger: sonnet,
     fast: { provider: "anthropic", modelId: "claude-haiku-4-5", effort: "low" },
   });
+});
+
+test("discovery consumes the same clock and deadline as executed rows", async () => {
+  using repo = fixture();
+  const f = script(direct);
+  let stdout = "";
+  const clock = Effect.runSync(Clock.Clock);
+  let discovering = true;
+  const currentTimeMillis = Effect.sync(() => Date.now() - (discovering ? 5000 : 0));
+  const discoveryClock: Clock.Clock = Object.create(clock, {
+    currentTimeMillis: { value: currentTimeMillis },
+  });
+  const io = {
+    cwd() {
+      discovering = false;
+      return repo.root;
+    },
+    err: () => {},
+    out: (s: string) => {
+      stdout = s;
+    },
+  };
+  const limits = { ...options.limits, maxWallMs: 4000 };
+  await Effect.runPromise(
+    main(["check", "--all", "--json"], "2", io, {
+      options: { ...options, limits },
+      provider: { stream: f.stream },
+    }).pipe(Effect.provideService(Clock.Clock, discoveryClock)),
+  );
+  const result = Schema.decodeUnknownSync(CheckReport)(JSON.parse(stdout));
+  expect(result.elapsedMs).toBeGreaterThanOrEqual(5000);
+  expect(result.end).toBe("deadline");
+  expect(result.rows[0]?.elapsedMs).toBeGreaterThan(0);
+  expect(f.state.callCount).toBe(0);
 });

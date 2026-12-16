@@ -1,7 +1,10 @@
+import { Effect } from "effect";
+import { resolveTsConfig } from "../graph/index.ts";
 import { posix } from "node:path";
 
 import type { Snapshot } from "../snapshot/index.ts";
-import type { Tool } from "./policy.ts";
+import type { View } from "./project.ts";
+import type { Rule, Tool } from "./policy.ts";
 
 const typescript = /\.(?:[cm]?ts|tsx)$/u;
 const javascript = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
@@ -102,12 +105,73 @@ export function executionTargets(tool: Tool, paths: readonly string[]) {
 function indexTargets(tool: Tool, paths: readonly string[]) {
   const files = new Set(paths);
   const targets = new Map<string, Target>();
+  const directories = new Map<string, ReturnType<typeof locate>>();
   for (const path of paths) {
     if (!settings[tool].source.test(path)) continue;
-    const { root, config } = locate(tool, path, files);
+    const { root, config } = directories.getOrInsertComputed(posix.dirname(path), () =>
+      locate(tool, path, files),
+    );
     const target = targets.get(root) ?? { root, config, paths: [] };
     target.paths.push(path);
     targets.set(root, target);
   }
   return targets;
 }
+
+export function included(
+  scope: ReadonlySet<string> | undefined,
+  files: readonly string[],
+  config: string | null,
+  extra: readonly string[],
+) {
+  return (
+    !scope ||
+    files.some((p) => scope.has(p)) ||
+    (config && scope.has(config)) ||
+    extra.some((p) => scope.has(p))
+  );
+}
+export function packageId(native: boolean, root: string, view: View, config: string | null) {
+  if (native) return root;
+  const manifest = posix.join(root, "package.json");
+  return view.snapshot.file(manifest) ? manifest : (config ?? root);
+}
+
+export function projectedTargets(view: View, tool: Rule["tool"], scope?: ReadonlySet<string>) {
+  return tool === "tsc" && scope
+    ? executionTargets(tool, view.snapshot.projectedGlob("**/*"))
+    : null;
+}
+
+export function pathVectors() {
+  const buckets = new Map<string, (readonly string[])[]>();
+  return (paths: readonly string[]) => {
+    const key = JSON.stringify([paths.length, paths[0], paths.at(-1)]);
+    const bucket = buckets.getOrInsertComputed(key, () => []);
+    const existing = bucket.find(
+      (other) => other === paths || paths.every((p, i) => p === other[i]),
+    );
+    if (existing) return existing;
+    const vector = Object.isFrozen(paths) ? paths : Object.freeze([...paths]);
+    bucket.push(vector);
+    return vector;
+  };
+}
+
+export const compilerDependencies = Effect.fnUntraced(function* (
+  view: View,
+  tool: Tool,
+  file: string | null,
+) {
+  if (tool !== "tsc" || !file) return [];
+  const config = yield* resolveTsConfig(view.snapshot, file);
+  const paths = [...(config.inputs ?? [])];
+  for (const key of ["files", "include"] as const) {
+    const base = posix.dirname(config.sources[key] ?? file);
+    for (const entry of config[key] ?? []) {
+      const path = posix.join(base, entry);
+      if (/\.d\.[cm]?ts$/u.test(path) && view.snapshot.projectedFile(path)) paths.push(path);
+    }
+  }
+  return paths;
+});

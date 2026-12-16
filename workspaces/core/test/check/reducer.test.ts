@@ -50,7 +50,7 @@ const plan: ChecklistPlan = {
 const menu: Menu = { targets: [], consumers: [], digest: id };
 const doc = C.initial("R1", id, plan, menu);
 const p: C.Part = { claim: id, attempt: 0, version: 0, subjects: both.id };
-const begin = C.host("R1", { kind: "begin", parts: [p] });
+const begin = C.host("R1", { kind: "begin", parts: [p] }, 1);
 const running = C.reduce(plan, menu, doc, begin).doc;
 function act(doc: C.ChecklistDoc, cmd: C.Command, conversation = 1) {
   const op = C.operation(
@@ -68,7 +68,7 @@ function act(doc: C.ChecklistDoc, cmd: C.Command, conversation = 1) {
   return C.reduce(plan, menu, doc, op);
 }
 test("atomic duplicate, stale part, retry, conflicting key and child escalation", () => {
-  const bad = C.host("R1", { kind: "begin", parts: [p, p] });
+  const bad = C.host("R1", { kind: "begin", parts: [p, p] }, 1);
   const rejected = C.reduce(plan, menu, doc, bad);
   expect(rejected.reply.ok).toBeFalse();
   expect(rejected.doc.claims).toEqual(doc.claims);
@@ -112,7 +112,7 @@ test("overlapping subsets, expiration and version fences", () => {
     plan,
     menu,
     first.doc,
-    C.host("R1", { kind: "settleBatch", batch: "B2", expired: true, answer: null }),
+    C.host("R1", { kind: "settleBatch", batch: "B2", expired: true, answer: null }, 20),
   );
   expect(assign(expired.doc, [left], 4).reply.ok).toBeFalse();
 });
@@ -206,9 +206,10 @@ test("independent wording confirms a verified occurrence without suppressing a s
     plan,
     menu,
     confirmed.doc,
-    C.host("R1", { kind: "close", end: "cancelled", gaps: [] }),
+    C.host("R1", { kind: "close", end: "cancelled", gaps: [] }, 30),
   );
   expect(close.doc.rows[0]).toMatchObject({ state: "fail", settled: true, complete: false });
+  expect(close.doc.rows[0]?.elapsedMs).toBe(29);
 });
 
 function allegation() {

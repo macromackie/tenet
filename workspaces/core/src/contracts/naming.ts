@@ -2,12 +2,41 @@ import { posix } from "node:path";
 import type { Snapshot } from "../snapshot/index.ts";
 import type { FileRole, PackageNode } from "../graph/index.ts";
 
-type Input = { path: string; owner: PackageNode | null; role: FileRole; snapshot?: Snapshot };
+type Input = {
+  path: string;
+  owner: PackageNode | null;
+  role: FileRole;
+  snapshot?: Snapshot;
+  filenameRoles?: readonly string[] | undefined;
+};
 type Result = { conforms: boolean | null; reason: string | null; suggestion: string | null };
 
 const kebab = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
-const suffix =
-  /(?:\.(?:test|spec|story|stories|config|d|bench|e2e|integration|unit))*\.(?:[cm]?ts|tsx)$/u;
+const suffixes = new Set([
+  "test",
+  "spec",
+  "story",
+  "stories",
+  "config",
+  "d",
+  "bench",
+  "e2e",
+  "integration",
+  "unit",
+]);
+function suffix(file: string, adopted: readonly string[] = []) {
+  const extension = /\.(?:[cm]?ts|tsx)$/u.exec(file)?.[0];
+  if (!extension) return;
+  let end = file.length - extension.length;
+  while (end > 0) {
+    const start = file.lastIndexOf(".", end - 1);
+    if (start < 0) break;
+    const role = file.slice(start + 1, end);
+    if (!suffixes.has(role) && !adopted.includes(role)) break;
+    end = start;
+  }
+  return file.slice(end);
+}
 const reserved = new Set(["unsafe_", "__tests__", "__fixtures__", "__mocks__", "__snapshots__"]);
 const segment = /^\[(?:\.\.\.)?[\w-]+\]$|^\[\[\.\.\.[\w-]+\]\]$/u;
 
@@ -53,11 +82,11 @@ function kebabCase(value: string) {
     .replace(/^-|-$/gu, "");
 }
 
-function parts({ path, owner, role }: Input) {
+function parts({ path, owner, role, filenameRoles }: Input) {
   const prefix = owner && owner.root !== "." ? owner.root + "/" : "";
   const dirs = path.slice(prefix.length).split("/");
   const file = dirs.pop() ?? "";
-  const ending = suffix.exec(file)?.[0];
+  const ending = suffix(file, filenameRoles);
   const stem = ending ? file.slice(0, -ending.length) : file;
   return {
     prefix,

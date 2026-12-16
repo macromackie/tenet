@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { compileScope } from "./scope.ts";
 import type { Contract } from "./policy.ts";
 import { compare } from "./validate.ts";
@@ -9,28 +10,76 @@ type Rank = {
   wildcards: number;
   depth: number;
   broad: boolean;
+  affinity: number;
+  clauses: string[];
 };
 
 export function specificity(a: Rank, b: Rank) {
   return (
     Number(b.exact) - Number(a.exact) ||
+    b.depth - a.depth ||
     b.prefix - a.prefix ||
-    a.wildcards - b.wildcards ||
-    b.depth - a.depth
+    a.wildcards - b.wildcards
   );
-}
-
-function order(a: Rank, b: Rank) {
-  return Number(a.broad) - Number(b.broad) || specificity(a, b);
 }
 
 function defaultPattern(glob: string) {
   return /^(?:\*\*\/)?(?:\*\*?|\*\.(?:[cm]?[jt]sx?|pyi?|rs|go|\{[\w,]+\}))$/u.test(glob);
 }
 
+function words(value: string) {
+  return value
+    .replaceAll(/([a-z])([A-Z])/gu, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u);
+}
+
+const generic = new Set([
+  "test",
+  "spec",
+  "index",
+  "src",
+  "domain",
+  "handler",
+  "lib",
+  "app",
+  "main",
+  "service",
+]);
+function relevance(path: string, contract: Contract) {
+  const stem = posix.basename(path).split(".")[0] ?? "";
+  const tokens = words(stem);
+  const folder = posix.basename(posix.dirname(path)).toLowerCase();
+  function score(value: string) {
+    const terms = new Set(words(value));
+    const matches = (token: string) => token.length > 2 && !generic.has(token) && terms.has(token);
+    return (
+      Number(matches(folder)) + tokens.reduce((n, t, i) => n + (matches(t) ? (i ? 2 : 4) : 0), 0)
+    );
+  }
+  const titles = contract.sections.filter((s) => s.kind === "title");
+  const lines = contract.source.split(/\r\n?|\n/u);
+  const title = titles.map((s) => lines[s.range.startLine - 1]).join(" ");
+  const clauses = contract.clauses
+    .map(({ id, text }) => ({
+      id,
+      affinity: score(id.split("#")[1] + " " + text.split("\n", 1)[0]),
+    }))
+    .sort((a, b) => b.affinity - a.affinity);
+  const declared = contract.entries?.capabilities?.some(
+    (dir) =>
+      path.startsWith(dir + "/") ||
+      (posix.dirname(dir) === posix.dirname(path) && stem.startsWith(posix.basename(dir) + "-")),
+  );
+  const affinity =
+    Number(!!declared) * 10 + score(contract.id + " " + title) + (clauses[0]?.affinity ?? 0);
+  return { affinity, clauses: clauses.map((c) => c.id) };
+}
+
 function best(contract: Contract, path: string) {
   const scope = compileScope(contract);
   if (!scope.matches(path)) return;
+  const domain = relevance(path, contract);
   let result: Rank | undefined;
   for (const pattern of scope.patterns) {
     if (pattern.kind === "exclude" || !pattern.matches(path)) continue;
@@ -38,13 +87,14 @@ function best(contract: Contract, path: string) {
     const wildcards = glob.split("/").filter((part) => /[*?{[]/u.test(part)).length;
     const rank = {
       contract,
+      ...domain,
       exact: !wildcards && path === prefix,
-      prefix: prefix.lastIndexOf("/") + 1,
+      prefix: prefix.length,
       wildcards,
       depth: contract.root ? contract.root.split("/").length : 0,
       broad: defaultPattern(glob),
     };
-    if (!result || order(rank, result) < 0) result = rank;
+    if (!result || specificity(rank, result) < 0) result = rank;
   }
   return result;
 }
@@ -61,12 +111,24 @@ export function rankContracts({
     const rank = best(contract, path);
     if (rank) matches.push(rank);
   }
-  matches.sort((a, b) => order(a, b) || compare(a.contract.id, b.contract.id));
+  return matches;
+}
+
+export function guidance(matches: Rank[], neighbors: ReadonlySet<string>) {
+  const nearby = (r: Rank) => neighbors.has(r.contract.id);
+  const ordered = matches.toSorted(
+    (a, b) =>
+      Number(b.exact) - Number(a.exact) ||
+      (a.exact ? 0 : b.affinity - a.affinity) ||
+      specificity(a, b) ||
+      Number(nearby(b)) - Number(nearby(a)) ||
+      compare(a.contract.id, b.contract.id),
+  );
   const localContracts: string[] = [];
   const defaultContracts: string[] = [];
-  for (const { contract, broad } of matches) {
-    if (broad) defaultContracts.push(contract.id);
-    else if (localContracts.length < 5) localContracts.push(contract.id);
+  for (const rank of ordered) {
+    if (rank.broad && !rank.affinity && !nearby(rank)) defaultContracts.push(rank.contract.id);
+    else if (localContracts.length < 5) localContracts.push(rank.contract.id);
   }
-  return { matches, localContracts, defaultContracts };
+  return { localContracts, defaultContracts, clauses: ordered.flatMap((r) => r.clauses) };
 }

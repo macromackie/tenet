@@ -28,17 +28,60 @@ function jsonKeys(value: Json): boolean {
   return Object.values(value).every(jsonKeys);
 }
 
-function canonical(value: Json): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (isArray(value)) return `[${value.map(canonical).join(",")}]`;
+type Write = (fragment: string) => void;
+const chunkSize = 8192;
 
+function quoted(text: string, write: Write) {
+  if (text.length <= chunkSize) return write(JSON.stringify(text));
+  write('"');
+  for (let start = 0; start < text.length;) {
+    let end = Math.min(start + chunkSize, text.length);
+    // Splitting a surrogate pair would escape both halves and change the digest.
+    if (/[\uD800-\uDBFF]/u.test(text.charAt(end - 1)) && /[\uDC00-\uDFFF]/u.test(text.charAt(end)))
+      end++;
+    write(JSON.stringify(text.slice(start, end)).slice(1, -1));
+    start = end;
+  }
+  write('"');
+}
+
+function canonical(value: Json, write: Write): void {
+  if (typeof value === "string") return quoted(value, write);
+  if (value === null || typeof value !== "object") return write(JSON.stringify(value));
+  let separator = "";
+  if (isArray(value)) {
+    write("[");
+    for (const item of value) {
+      write(separator);
+      canonical(item, write);
+      separator = ",";
+    }
+    return write("]");
+  }
+  write("{");
   // JSON.stringify would reorder integer-like keys even after sorting.
-  const fields = Object.entries(value)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`);
-  return `{${fields.join(",")}}`;
+  for (const [key, item] of Object.entries(value).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    write(separator);
+    quoted(key, write);
+    write(":");
+    canonical(item, write);
+    separator = ",";
+  }
+  write("}");
 }
 
 export function fingerprint(value: Json): Digest {
-  return hashBytes(utf8.encode(canonical(encode(value))));
+  const hash = blake3.create();
+  let buffer = "";
+  canonical(encode(value), (fragment) => {
+    buffer += fragment;
+    if (buffer.length >= chunkSize) {
+      hash.update(utf8.encode(buffer));
+      buffer = "";
+    }
+  });
+  if (buffer) hash.update(utf8.encode(buffer));
+  return `b3:${bytesToHex(hash.digest())}`;
 }

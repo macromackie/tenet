@@ -14,7 +14,12 @@ import {
 } from "../../src/check/rubric.ts";
 import { rubricPlan, type RubricPlan } from "../../src/check/rubric-plan.ts";
 import { evidencePacket, type Subject } from "../../src/check/rubric-evidence.ts";
-import { maintenance, compareMaintenance, decodeReceipt } from "../../src/check/maintenance.ts";
+import {
+  maintenance,
+  compareMaintenance,
+  comparison,
+  decodeReceipt,
+} from "../../src/check/maintenance.ts";
 import { score, settle } from "../../src/check/score.ts";
 import { validateSpan } from "../../src/check/index.ts";
 import { Campaign } from "../../src/check/campaigns.ts";
@@ -154,10 +159,11 @@ test("sampling is deterministic with controls, recorded exclusions and identical
   const plan = await Effect.runPromise(rubricPlan(snapshot, population, [risk]));
   expect(plan).toEqual(await Effect.runPromise(rubricPlan(snapshot, population.reverse(), [risk])));
   expect(plan.samples.find((s) => s.criterion === "lifecycle-owner")).toMatchObject({
-    control: true,
+    control: false,
     population: ["a", "b"],
-    subject: "b",
-    exclusions: ["a"],
+    subject: "a",
+    matchedControl: "b",
+    exclusions: ["b"],
   });
   expect(new Set(plan.tasks.map((t) => t.id)).size).toBe(16);
   expect(new Set(plan.tasks.map((t) => t.packet)).size).toBe(8);
@@ -227,4 +233,67 @@ test("only compatible verified whole-tree samples contribute matched pairs to a 
   expect(
     Exit.isFailure(Effect.runSyncExit(maintenance(inputs, next, [...judgments, ...judgments]))),
   ).toBeTrue();
+});
+
+test("risk order survives lexical inversions and matched controls respect owner, role and size", async () => {
+  using repo = fixture();
+  const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
+  const risks = ["z", "a"].map((subject) =>
+    S.decodeUnknownSync(Campaign)({
+      id: fingerprint(subject),
+      kind: "test-curation",
+      subject,
+      signals: [],
+      counterevidence: [],
+      locations: [],
+      invariant: "Keep coverage",
+      recommendation: "Check overlap",
+      completion: "Distinct guarantees",
+    }),
+  );
+  const controls = ["z", "a", "wrong-role", "wrong-owner", "large", "near"].flatMap((name) =>
+    (["durable-test", "test-resilience"] as const).map((id) => ({
+      ...inventory(id, name),
+      profile: {
+        role: name === "wrong-role" ? "production" : "test",
+        owner: name === "wrong-owner" ? "other" : "local",
+        size: name === "large" ? 900 : name === "near" ? 101 : 100,
+      },
+    })),
+  );
+  const plan = await Effect.runPromise(rubricPlan(snapshot, controls, risks));
+  expect(plan.samples.filter((s) => s.subject).map((s) => s.subject)).toEqual(["z", "a"]);
+  const sample = plan.samples.find((s) => s.subject === "z");
+  expect(sample?.matchedControl).toBe("near");
+  expect(sample?.rationale).toBeTruthy();
+  expect(sample?.exclusions).toContain("a");
+});
+
+test("comparison availability distinguishes absent, incompatible, unverifiable and undecided audits", async () => {
+  using repo = fixture();
+  const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
+  const plan = await Effect.runPromise(rubricPlan(snapshot, [inventory(criterion)]));
+  const inputs = { snapshot: snapshot.id, policy: digest, history: null, verifier };
+  const { receipt } = Effect.runSync(maintenance(inputs, plan, []));
+  const prior = { ...origin, receipt };
+  expect(comparison(receipt, []).trendAvailability.reason).toBe("no-prior-run");
+  expect(comparison(receipt, [{ ...prior, verified: false }]).trendAvailability.reason).toBe(
+    "unavailable-receipt",
+  );
+  const old = { ...receipt, sampler: fingerprint("earlier") };
+  old.cohort = fingerprint(["whole-tree/1", old.rubric, old.sampler, old.policy, old.verifier]);
+  expect(comparison(receipt, [{ ...prior, receipt: old }]).trendAvailability.reason).toBe(
+    "incompatible-sampler",
+  );
+  expect(comparison(receipt, [prior]).trend).toMatchObject({
+    available: false,
+    reason: "no-decided-subjects",
+    run: "R1",
+  });
+  const none = await Effect.runPromise(rubricPlan(snapshot, []));
+  const empty = Effect.runSync(maintenance(inputs, none, [])).receipt;
+  expect(comparison(empty, [{ ...origin, receipt: empty }])).toEqual({
+    trend: null,
+    trendAvailability: { available: false, reason: "no-decided-subjects" },
+  });
 });

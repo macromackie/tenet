@@ -11,9 +11,11 @@ for (const red of [false, true])
     const first = await run();
     expect(first.exit).toBe(red ? 1 : 0);
     expect(first.complete).toBe(true);
+    expect(first.rows[0]?.elapsedMs).toBeGreaterThan(0);
     const second = await run();
     expect(second.replayedFrom).toBe("R1");
     expect(second.rows[0]?.why).toEqual([]);
+    expect(second.rows[0]?.elapsedMs).toBe(0);
     expect(second.rows[0]?.state).toBe(red ? "fail" : "unchanged");
     expect(second.findings).toEqual(first.findings);
     expect(second.probes.launches + second.spend.requests).toBe(0);

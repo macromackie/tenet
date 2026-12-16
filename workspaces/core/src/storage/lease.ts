@@ -1,4 +1,4 @@
-import { Schema, Effect } from "effect";
+import { Clock, Schema, Effect } from "effect";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { strict as assert } from "node:assert";
@@ -69,7 +69,8 @@ const Row = Schema.Struct({
   previous: Schema.NullOr(Schema.String),
   epoch: Schema.Natural,
 });
-function reserve(s: Store, identity: Digest, fresh: boolean, maxWallMs: number): Lease {
+type Timing = Pick<Lease, "startedMs" | "deadlineMs">;
+function reserve(s: Store, identity: Digest, fresh: boolean, timing: Timing): Lease {
   const previous = latest(s);
   const old = fresh
     ? null
@@ -80,8 +81,8 @@ function reserve(s: Store, identity: Digest, fresh: boolean, maxWallMs: number):
         identity,
         previous,
       );
-  const startedMs = old?.started ?? Date.now(),
-    deadlineMs = old?.deadline ?? startedMs + maxWallMs;
+  const startedMs = old?.started ?? timing.startedMs,
+    deadlineMs = old?.deadline ?? timing.deadlineMs;
   const id = old ? old.id : randomUUID(),
     token = randomUUID();
   const epoch =
@@ -114,7 +115,7 @@ function reserve(s: Store, identity: Digest, fresh: boolean, maxWallMs: number):
   };
 }
 type Reservation = Lease | { joined: CheckReport };
-function claim(s: Store, identity: Digest, fresh: boolean, ms: number, waiting: number | null) {
+function claim(s: Store, identity: Digest, fresh: boolean, timing: Timing, waiting: number | null) {
   return atomic(s, () => {
     if (
       waiting &&
@@ -127,23 +128,30 @@ function claim(s: Store, identity: Digest, fresh: boolean, ms: number, waiting: 
     const w = writer(s);
     if (w) return w.identity === identity ? w.seq : "busy";
     if (s.db.query("SELECT run FROM pending").get()) return "retry";
-    return reserve(s, identity, fresh, ms);
+    return reserve(s, identity, fresh, timing);
   });
+}
+function valid({ startedMs, deadlineMs }: Timing) {
+  return (
+    Number.isSafeInteger(startedMs) &&
+    startedMs >= 0 &&
+    Number.isSafeInteger(deadlineMs) &&
+    deadlineMs >= startedMs
+  );
 }
 export const acquire = Effect.fn("tenet.storage.acquire")(function* (
   s: Store,
   identity: Digest,
   fresh: boolean,
-  ms: number,
+  timing: Timing,
 ): Effect.fn.Return<Reservation, CheckError, import("effect").Scope.Scope> {
-  if (!Number.isSafeInteger(ms) || ms < 0 || s.lease)
-    return yield* problem("Invalid lease request");
+  if (!valid(timing) || s.lease) return yield* problem("Invalid lease request");
   let waiting: number | null = null;
   for (;;) {
     yield* recovery(s);
     const result = yield* Effect.uninterruptible(
       Effect.gen(function* () {
-        const step = yield* io(() => claim(s, identity, fresh, ms, waiting));
+        const step = yield* io(() => claim(s, identity, fresh, timing, waiting));
         if (typeof step !== "object" || !("token" in step)) return step;
         return yield* Effect.acquireRelease(Effect.succeed(step), (r) =>
           io(() => {
@@ -161,6 +169,9 @@ export const acquire = Effect.fn("tenet.storage.acquire")(function* (
       return result;
     }
     if (typeof result === "number") waiting = result;
-    yield* Effect.sleep(50);
+    const remaining = timing.deadlineMs - (yield* Clock.currentTimeMillis);
+    if (remaining <= 0)
+      return yield* problem("Deadline waiting for the repository writer", "deadline");
+    yield* Effect.sleep(Math.min(remaining, 50));
   }
 });

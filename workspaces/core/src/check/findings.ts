@@ -1,5 +1,4 @@
 import { fingerprint, hashBytes, type Digest } from "../snapshot/index.ts";
-import { exampleRule } from "../contracts/index.ts";
 import type { Diagnostic, ProbeReceipt } from "../tools/index.ts";
 import type { Proposal } from "./evidence.ts";
 import type { Finding } from "./types.ts";
@@ -120,18 +119,18 @@ function link(
   c.receipts.push(object);
   c.receipts.sort();
   for (const d of receipt.diagnostics) if (ids.has(d.subject)) latch(tx, c, d, [id], [object]);
-  recordGaps(c, receipt, ids);
+  recordGaps(c, receipt, object, ids);
   if (predicate && receipts(tx, c)) {
     predicateCoverage(tx, c);
   }
 }
-function recordGaps(c: Work, receipt: ProbeReceipt, ids: Set<string>) {
+function recordGaps(c: Work, receipt: ProbeReceipt, object: Digest, ids: Set<string>) {
+  const probe = { adapter: receipt.adapter, receipt: object };
+  for (const reason of receipt.gaps) c.gaps.push({ ...gap(c.id, reason, "probe"), probe });
+  if (receipt.gaps.length) return;
   const covered = new Set(receipt.covered);
-  if (receipt.adapter === exampleRule && receipt.gaps.length) {
-    for (const reason of receipt.gaps) c.gaps.push(gap(c.id, reason, "probe"));
-  } else if ([...ids].some((m) => !covered.has(m)) || receipt.gaps.length) {
-    c.gaps.push(gap(c.id, receipt.gaps.join(", ") || "Missing probe coverage", "probe"));
-  }
+  if ([...ids].some((id) => !covered.has(id)))
+    c.gaps.push({ ...gap(c.id, "Missing probe coverage", "probe"), probe });
 }
 function predicateCoverage(tx: Tx, c: Work) {
   const universe = tx.plan.sets.find((s) => s.id === c.subjects)?.members.map((m) => m.id) ?? [];

@@ -1,3 +1,4 @@
+import { overlaps } from "./curation.ts";
 import { Effect } from "effect";
 import {
   automation,
@@ -8,22 +9,18 @@ import {
   type Project,
   type View,
 } from "../contracts/index.ts";
-import type { FileFacts, OperationProfile, Span } from "../graph/index.ts";
+import {
+  type PackageNode,
+  packageOwner,
+  type FileFacts,
+  type OperationProfile,
+  type TypeScriptFacts,
+} from "../graph/index.ts";
 import type { ChangeWindow } from "../snapshot/index.ts";
 import { campaigns, type Candidate } from "./campaigns.ts";
-import { cochange } from "./cochange.ts";
-import { hotspots } from "./hotspots.ts";
+import { cochange, runtimeCycles } from "./cochange.ts";
+import { at, start, signal, complex, failureOwners, operationName } from "./hotspots.ts";
 import type { Subject } from "./rubric-evidence.ts";
-
-function at({ path, line, column }: Span) {
-  return { path, line, column, endLine: line, endColumn: column };
-}
-function start(path: string) {
-  return at({ path, line: 1, column: 1 });
-}
-function signal(metric: string, value: number) {
-  return { metric, value, denominator: null };
-}
 
 class Inventory {
   readonly candidates: Candidate[] = [];
@@ -31,6 +28,7 @@ class Inventory {
   readonly files: FileFacts[] = [];
   readonly operations: OperationProfile[] = [];
   readonly previous: OperationProfile[] = [];
+  readonly dispatches: TypeScriptFacts["failureDispatches"][number][] = [];
   readonly gaps = new Set<string>();
 
   control(
@@ -49,42 +47,6 @@ class Inventory {
       cause: item.kind,
       exposure: 0,
       persistence: 0,
-    });
-  }
-}
-
-function operationName(op: OperationProfile) {
-  return op.location.path + "#" + op.owner;
-}
-function complex(inventory: Inventory) {
-  for (const { operation: op, reasons, helpers } of hotspots(
-    inventory.operations,
-    inventory.previous,
-  )) {
-    const lifecycle = op.lifecycle.length > 0;
-    inventory.flag({
-      kind: lifecycle ? "lifecycle" : "failure-ownership",
-      subject: operationName(op),
-      locations: [at(op.location), ...helpers.map((h) => at(h.location))],
-      signals: [
-        signal("branches", op.inclusiveBranches),
-        signal("decision depth", op.maxDecisionDepth),
-        signal("conditional steps", op.conditionalSteps),
-        signal("shared mutable bindings", op.sharedMutableBindings),
-      ],
-      invariant: lifecycle
-        ? "Keep cleanup reliable on every exit."
-        : "Preserve the result of each decision.",
-      recommendation: lifecycle
-        ? "Keep acquisition and cleanup in the same operation."
-        : "Separate independent decisions and give each transition one owner.",
-      completion: lifecycle
-        ? "Success, failure and interruption release the same resources."
-        : "Changing a decision requires editing only its owner.",
-      counterevidence: ["A single explicit state machine may need many branches."],
-      families: reasons,
-      consequence: false,
-      severity: op.maxDecisionDepth + op.conditionalSteps,
     });
   }
 }
@@ -111,46 +73,9 @@ const operations = Effect.fnUntraced(function* (i: Inventory, project: Project, 
     i.previous.push(...(yield* base.graph.lifecycle(path)).value);
   controls(i, current.value);
   const facts = (yield* head.graph.typescriptFacts(path)).value;
-  for (const dispatch of facts?.failureDispatches ?? []) {
-    i.flag({
-      kind: "failure-ownership",
-      subject: path + "#" + dispatch.identity,
-      locations: [at(dispatch), ...dispatch.provenance.map(at)],
-      signals: [signal("failure flow sites", dispatch.provenance.length)],
-      invariant: "Keep failure handling stable across message changes.",
-      recommendation: "Dispatch on a typed failure or stable identifier.",
-      completion: "Changing failure prose cannot change the selected behavior.",
-      counterevidence: ["A message can be part of an external protocol."],
-      families: ["failure provenance", "dispatch"],
-      consequence: true,
-      severity: dispatch.provenance.length,
-    });
-  }
+  i.dispatches.push(...(facts?.failureDispatches ?? []));
 });
 
-function assertionSites(data: Automation) {
-  const owners = new Map<string, Span[]>();
-  for (const [path, tests] of data.tests) {
-    if (!data.active.has(path)) continue;
-    for (const test of tests) {
-      if (test.suite || test.control) continue;
-      for (const assertion of test.assertions)
-        owners.getOrInsertComputed(assertion.identity, () => []).push(assertion.at);
-    }
-  }
-  return owners.values();
-}
-function overlaps(data: Automation) {
-  const overlap = new Map<string, Span[]>();
-  for (const sites of assertionSites(data)) {
-    if (sites.length < 2) continue;
-    for (const [index, site] of sites.entries()) {
-      const peer = sites[index === 0 ? 1 : 0];
-      if (peer) overlap.getOrInsertComputed(site.path, () => []).push(site, peer);
-    }
-  }
-  return overlap;
-}
 function tests(i: Inventory, data: Automation) {
   const overlap = overlaps(data);
   for (const path of data.active) {
@@ -254,7 +179,14 @@ export const opportunities = Effect.fn("tenet.check.opportunities")(function* (
 ) {
   const i = yield* inventory(project);
   const { head } = project;
-  complex(i);
+  i.candidates.push(...complex(i.operations, i.previous));
+  i.candidates.push(...failureOwners(i.operations, i.dispatches));
+  const packages = yield* head.graph.packages(".");
+  for (const gap of packages.gaps) i.gaps.add(gap);
+  const docs = head.policy.contracts;
+  const builds = new Set(docs.flatMap((c) => c.entries?.build ?? []));
+  const entries = new Set(docs.flatMap((c) => c.entries?.external ?? []));
+  const cycles = runtimeCycles(i.files, packages.value, builds, entries);
   const data = yield* automation(head);
   tests(i, data);
   automationWork(i, data);
@@ -269,11 +201,13 @@ export const opportunities = Effect.fn("tenet.check.opportunities")(function* (
         [start(risk.path)],
         ["Source commits touching this path: " + risk.touches],
       );
+  for (const cycle of cycles) i.candidates.push(runtimeCampaign(cycle, changes));
   const ranked = campaigns(cohesion.value, changes, i.candidates);
   const gaps = [
     ...new Set([...i.gaps, ...cohesion.gaps, ...data.graph.gaps, ...data.testGaps]),
   ].slice(0, 10);
-  return { ...ranked, subjects: i.subjects, gaps };
+  const subjects = profilesFor(i, packages.value);
+  return { ...ranked, subjects, gaps };
 });
 
 const capability = Effect.fnUntraced(function* (i: Inventory, head: View, value: FileFacts) {
@@ -298,3 +232,61 @@ const inventory = Effect.fnUntraced(function* (project: Project) {
   }
   return i;
 });
+
+function runtimeCampaign(
+  cycle: ReturnType<typeof runtimeCycles>[number],
+  history: ReturnType<typeof cochange>,
+): Candidate {
+  const { members, edges, cut, consumers } = cycle;
+  const subject = members.join(" ↔ ");
+  const paths = new Set(edges.flatMap((e) => [e.location.path, e.target]));
+  const touches = history.risks.filter((r) => paths.has(r.path)).reduce((n, r) => n + r.touches, 0);
+  return {
+    kind: "runtime-cycle",
+    owner: JSON.stringify(members),
+    cause: "runtime-cycle",
+    subject,
+    cycle,
+    locations: [
+      ...edges.map((e) => e.location),
+      ...cycle.entryPoints.map(start),
+      ...consumers.map(start),
+    ],
+    signals: [
+      signal("folders", members.length),
+      signal("runtime imports", edges.length),
+      signal("external consumers", consumers.length),
+      signal("recent touches", touches),
+    ],
+    invariant: "Sibling folders must admit a runtime dependency order.",
+    recommendation: `Start with ${cut.location.path} → ${cut.target}. Move shared decisions into a leaf or lift orchestration above the folders.`,
+    counterevidence: [
+      "These folders may own a single invariant. Check whether they should share one boundary.",
+    ],
+    completion:
+      "Dissolve the entire component without introducing another runtime cycle. Verify affected consumers and failure paths.",
+    families: ["runtime", "dependency direction"],
+    consequence: true,
+    exposure: consumers.length,
+    persistence: touches,
+    severity: edges.length,
+  };
+}
+
+function profilesFor(i: Inventory, packages: readonly PackageNode[]) {
+  const profiles = new Map(
+    i.files.map((f) => [
+      f.path,
+      {
+        role: f.role?.role ?? "unknown",
+        size: f.lines,
+        owner: packageOwner(packages, f.path)?.root ?? ".",
+      },
+    ]),
+  );
+  const subjects = i.subjects.map((s) => {
+    const profile = profiles.get(s.locations[0]?.path ?? "");
+    return profile ? { ...s, profile } : s;
+  });
+  return subjects;
+}

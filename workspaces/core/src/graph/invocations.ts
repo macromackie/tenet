@@ -131,9 +131,17 @@ function callee(expr: Expression, scope: Scope) {
   return ref;
 }
 
-function invoke(log: Operations, scope: Scope, expression: Expression) {
+function calledExpression(expression: Expression): Expression {
   const expr = unwrap(expression);
-  const inner = expr.type === "AwaitExpression" ? unwrap(expr.argument) : expr;
+  if (expr.type === "SequenceExpression") {
+    const last = expr.expressions.at(-1);
+    if (last) return calledExpression(last);
+  }
+  return expr;
+}
+function invoke(log: Operations, scope: Scope, expression: Expression): Reference | void {
+  const expr = calledExpression(expression);
+  const inner = expr.type === "AwaitExpression" ? calledExpression(expr.argument) : expr;
   if (inner.type === "CallExpression") return factory(log, scope, inner);
   if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
     return log.invoke(expr.start, expr.id?.name ?? "anonymous", null);
@@ -203,7 +211,7 @@ function mutation(scope: Scope, call: CallExpression) {
   if (callee.type !== "MemberExpression") return;
   const method = propertyName(callee);
   if (!method) return;
-  if (/^(?:push|unshift|splice|fill)$/u.test(method))
+  if (/^(?:push|unshift|splice|fill|copyWithin|reverse|sort|pop|shift)$/u.test(method))
     return reference(callee.object, scope)?.binding;
   if (!mutatesArgument(callee.object, scope, method)) return;
   const first = call.arguments[0];

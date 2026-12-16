@@ -1,8 +1,9 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
-import { type PackageNode, type TypeScriptFacts } from "../../graph/index.ts";
+import type { TypeScriptFacts, PackageNode } from "../../graph/index.ts";
 import type { Inspection } from "../inspection.ts";
-import { workspaceIndex, type Workspace } from "./workspace.ts";
+import { workspaceIndex, type Workspace, type DependencyDemand } from "./workspace.ts";
+import { peerDemand } from "./peers.ts";
 
 type Usage = TypeScriptFacts["moduleUsage"];
 type Module = { usage: Usage; targets: Map<string, string> };
@@ -12,40 +13,39 @@ type Name = string | typeof namedOnly;
 type Demand = Map<string, Set<Name>>;
 const javascript = /\.[cm]?[jt]sx?$/u;
 
-function dependency(specifier: string) {
-  return specifier
-    .split("/")
-    .slice(0, specifier.startsWith("@") ? 2 : 1)
-    .join("/");
+function consumption(check: Inspection, evidence?: DependencyDemand) {
+  if (evidence?.gaps.size) {
+    for (const gap of evidence.gaps) check.gaps.add(gap);
+    return;
+  }
+  const consumed = new Set<string>();
+  for (const [name, kinds] of evidence?.uses ?? [])
+    if (kinds.values().some((kind) => kind !== "test")) consumed.add(name);
+  return consumed;
 }
 
-function imports(workspace: Workspace) {
-  const used = new Map<PackageNode, Set<string>>();
-  const unknown = new Set<PackageNode>();
-  for (const { owner, edges, gaps } of workspace.files.values()) {
-    if (!owner || owner.ecosystem !== "node") continue;
-    if (gaps.length) unknown.add(owner);
-    const names = used.getOrInsertComputed(owner, () => new Set());
-    for (const edge of edges)
-      if (!edge.typeOnly && !edge.erased) names.add(dependency(edge.specifier));
-  }
-  return { used, unknown };
+function unusedDependency(check: Inspection, pkg: PackageNode, name: string) {
+  check.fail(
+    pkg.manifest,
+    "Unused runtime dependency " + name + ".",
+    "The owning package has no runtime, build, type, tooling or required peer use.",
+    JSON.stringify([pkg.manifest, name]),
+  );
 }
-function dependencies(check: Inspection, workspace: Workspace) {
-  const { used, unknown } = imports(workspace);
+
+const dependencies = Effect.fnUntraced(function* (check: Inspection, workspace: Workspace) {
+  const peers = peerDemand(check);
   for (const pkg of workspace.packages) {
-    if (pkg.ecosystem !== "node" || unknown.has(pkg)) continue;
-    for (const name of pkg.manifestDependencies) {
-      if (!used.get(pkg)?.has(name))
-        check.fail(
-          pkg.manifest,
-          "Unused runtime dependency " + name + ".",
-          "The manifest installs a dependency with no production or build import.",
-          JSON.stringify([pkg.manifest, name]),
-        );
-    }
+    if (pkg.ecosystem !== "node" || !pkg.manifestDependencies.length) continue;
+    const consumed = consumption(check, workspace.demands.get(pkg));
+    if (!consumed) continue;
+    const unused = pkg.manifestDependencies.filter((name) => !consumed.has(name));
+    if (!unused.length) continue;
+    const required = yield* peers(pkg, consumed, unused);
+    if (required)
+      for (const name of unused) if (!required.has(name)) unusedDependency(check, pkg, name);
   }
-}
+});
 
 function roots(check: Inspection, workspace: Workspace) {
   const { contracts } = check.ctx.policy;
@@ -218,7 +218,7 @@ function unsupported(check: Inspection, workspace: Workspace) {
 export const zeroJunk = Effect.fnUntraced(function* (check: Inspection) {
   const workspace = yield* workspaceIndex(check);
   for (const file of workspace.files.values()) for (const gap of file.gaps) check.gaps.add(gap);
-  if (!workspace.gaps.size) dependencies(check, workspace);
+  if (!workspace.gaps.size) yield* dependencies(check, workspace);
   const { entries, external } = roots(check, workspace);
   const reached = reachable(workspace, entries);
   missingRoots(check, workspace, reached);

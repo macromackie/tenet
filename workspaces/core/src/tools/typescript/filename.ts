@@ -5,10 +5,16 @@ import type { Inspection } from "../inspection.ts";
 export const filenameGrammar = Effect.fnUntraced(function* (check: Inspection) {
   const {
     path,
-    ctx: { graph, snapshot },
+    ctx: { graph, snapshot, policy },
   } = check;
   const owner = check.resolved(yield* graph.owner(path));
-  const name = evaluateName({ path, owner, snapshot, role: "production" });
+  const name = evaluateName({
+    path,
+    owner,
+    snapshot,
+    role: "production",
+    filenameRoles: policy.config?.policy.filenameRoles,
+  });
   if (name.conforms === false)
     check.fail(
       path,

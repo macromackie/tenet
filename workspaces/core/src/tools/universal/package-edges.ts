@@ -9,6 +9,7 @@ import {
 } from "../../graph/index.ts";
 import type { Topology, TopologyNode } from "../../contracts/index.ts";
 import { type Inspection, source, under } from "../inspection.ts";
+import { workspaceFor, type DependencyDemand } from "./workspace.ts";
 import { boundary, Boundaries, imports } from "./boundaries.ts";
 
 type Nodes = Map<string, TopologyNode>;
@@ -17,6 +18,7 @@ type Workspace = {
   packages: readonly PackageNode[];
   nodes: Nodes;
   confined: Set<string>;
+  demands: ReadonlyMap<PackageNode, DependencyDemand>;
 };
 
 function covered(nodes: Nodes, pkg: PackageNode) {
@@ -108,9 +110,11 @@ function crossing(
   if (!publicEntry(target, edge))
     problems.push("Private import " + edge.specifier + " bypasses " + target.id + " exports");
   const declared = dependency(pkg, target.id);
-  if (!declared || (edge.usage === "runtime" && declared !== "runtime"))
-    problems.push("Missing " + edge.usage + " dependency " + target.id + " in " + pkg.manifest);
-  connect(ws, owner, target, edge, edge.usage, problems);
+  const runtime = edge.usage === "test" && ws.demands.get(pkg)?.runtime.has(edge.id);
+  const usage = runtime ? "runtime" : edge.usage;
+  if (!declared || (usage === "runtime" && declared !== "runtime"))
+    problems.push("Missing " + usage + " dependency " + target.id + " in " + pkg.manifest);
+  connect(ws, owner, target, edge, usage, problems);
 }
 
 function sourceEdge(ws: Workspace, pkg: PackageNode, owner: TopologyNode, edge: ImportEdge) {
@@ -159,7 +163,8 @@ export const workspace = Effect.fnUntraced(function* (
   const nodes = match(check, policy, packages, structured);
   const confined = structured ? confinedBy(policy) : new Set<string>();
 
-  const ws = { graph, packages, nodes, confined };
+  const { demands } = yield* workspaceFor(check.ctx);
+  const ws = { graph, packages, nodes, confined, demands };
   manifests(ws);
   for (const path of files) {
     if (!source.test(path)) continue;

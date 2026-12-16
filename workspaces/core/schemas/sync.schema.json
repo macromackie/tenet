@@ -89,6 +89,16 @@
         "additionalProperties": false
       }
     },
+    "filenameRoles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["schemas", "constants", "errors", "types"]
+      },
+      "minItems": 1,
+      "maxItems": 4,
+      "uniqueItems": true
+    },
     "conflicts": {
       "type": "array",
       "items": {

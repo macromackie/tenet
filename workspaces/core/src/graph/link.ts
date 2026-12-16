@@ -1,3 +1,4 @@
+import type { DataCheck } from "./data.ts";
 import { Effect } from "effect";
 import { grouped } from "./issues.ts";
 import type {
@@ -39,12 +40,20 @@ type Origin = { target: string; external: boolean; data?: boolean };
 class Origins {
   private readonly modules = new Map<string, readonly ExportOrigin[]>();
   private readonly data = new Set<string>();
+  private readonly requirements = new Map<string, DataCheck[]>();
   constructor(
     private load: Load,
     private checkData: CheckData,
     readonly gaps: Set<string>,
     readonly issues: GraphIssue[],
   ) {}
+  private index(file: string, value: Local) {
+    for (const name of value.dataExports) this.data.add(file + "#" + name);
+    const checks: readonly DataCheck[] = value.dataChecks;
+    for (const check of checks)
+      if (check.exported)
+        this.requirements.getOrInsertComputed(file + "#" + check.exported, () => []).push(check);
+  }
   rows(file: string) {
     return Effect.gen({ self: this }, function* () {
       const known = this.modules.get(file);
@@ -52,10 +61,24 @@ class Origins {
       const { value, gaps, issues } = yield* this.load(file);
       if (issues) this.issues.push(...issues);
       for (const gap of gaps) this.gaps.add(gap);
-      for (const name of value?.dataExports ?? []) this.data.add(file + "#" + name);
+      if (value && !gaps.length) this.index(file, value);
       const rows = value?.exports.filter((e) => !e.typeOnly) ?? [];
       this.modules.set(file, rows);
       return rows;
+    });
+  }
+
+  private proven(id: string, seen: Set<string>): Effect.Effect<boolean, ReadError> {
+    return Effect.gen({ self: this }, function* () {
+      if (this.data.has(id)) return true;
+      const checks = this.requirements.get(id);
+      if (!checks) return false;
+      for (const check of checks) {
+        const origins = yield* this.resolve(check.path, check.name, seen);
+        if (origins.length !== 1 || !origins[0]?.data) return false;
+      }
+      this.data.add(id);
+      return true;
     });
   }
 
@@ -85,7 +108,7 @@ class Origins {
         else if (row.sourceModule && symbol) {
           const target = canonical({ specifier: row.sourceModule, name: symbol });
           targets.push({ target, external: true });
-        } else targets.push({ target: id, external: false, data: this.data.has(id) });
+        } else targets.push({ target: id, external: false, data: yield* this.proven(id, seen) });
       }
       seen.delete(id);
       return targets;

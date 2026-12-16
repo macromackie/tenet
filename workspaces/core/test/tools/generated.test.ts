@@ -1,7 +1,18 @@
 import { expect } from "bun:test";
 import { Effect, Tracer } from "effect";
 import { SandboxLive } from "../../src/sandbox/index.ts";
-import { fixture, inventory, config, memory, open, scenario, target, write } from "./probe.ts";
+import {
+  fake,
+  output,
+  fixture,
+  inventory,
+  config,
+  memory,
+  open,
+  scenario,
+  target,
+  write,
+} from "./probe.ts";
 
 const script = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1;exit 0;fi\n';
 const files = {
@@ -60,5 +71,79 @@ scenario(
     const changed = yield* check();
     expect(changed.states[0]).toBe("fail");
     expect(changed.ids[0]).not.toBe(present.ids[0]);
+  },
+);
+
+scenario(
+  "only packages supplied by the verified installation allow a narrow compiler view",
+  function* () {
+    const root = yield* fixture({
+      "tenet.toml": config("typescript@1"),
+      ".gitignore": "node_modules/\n",
+      "app/tsconfig.json": "{}",
+      "app/a.ts": 'import "@vendor/widget";',
+      "elsewhere/other.ts": "export {}",
+      "node_modules/.bin/tsc":
+        script +
+        'if test -e ../elsewhere/other.ts; then echo "a.ts(1,1): error TS1000: broad"; exit 2; fi',
+    });
+    const run = Effect.fnUntraced(function* () {
+      const probes = yield* open(yield* inventory(root), SandboxLive);
+      const compiler = probes.menu.targets.find(
+        (t) => t.tool === "tsc" && t.targets.includes("app"),
+      );
+      if (!compiler) throw new Error("Missing compiler");
+      return (yield* probes.await(compiler.id)).receipt;
+    });
+    expect((yield* run()).diagnostics[0]?.code).toBe("TS1000");
+    write(
+      root,
+      "node_modules/@vendor/widget/package.json",
+      '{"name":"@vendor/widget","types":"index.d.ts"}',
+    );
+    write(root, "node_modules/@vendor/widget/index.d.ts", "export {}");
+    expect((yield* run()).result).toBe("pass");
+    write(root, "elsewhere/package.json", '{"name":"@vendor/widget","exports":"./missing.ts"}');
+    expect((yield* run()).diagnostics[0]?.code).toBe("TS1000");
+  },
+);
+
+scenario(
+  "inherited declarations and their imports mount without unrelated workspace sources",
+  function* () {
+    const input = yield* inventory(
+      yield* fixture({
+        "tenet.toml": config("typescript@1"),
+        "lint/base.json": '{"files":["types/strict-globals.d.ts"]}',
+        "lint/types/strict-globals.d.ts": 'declare const globalValue: import("./shared").Value;',
+        "lint/types/shared.d.ts": "export type Value = number",
+        "app/tsconfig.json": '{"extends":"../lint/base.json","include":["src"]}',
+        "app/src/a.ts": "export const value = globalValue",
+        "unknown/tsconfig.json": '{"extends":"../lint/base.json"}',
+        "unknown/a.ts": 'import "./missing"',
+        "unrelated/file.ts": "export {}",
+      }),
+    );
+    const mounted = new Map<string, string[]>();
+    const probes = yield* open(
+      input,
+      fake(({ cwd, files }) => {
+        mounted.set(
+          cwd,
+          files.map((f) => f.path),
+        );
+        return Effect.succeed(output());
+      }),
+    );
+    for (const t of probes.menu.targets) if (t.tool === "tsc") yield* probes.await(t.id);
+    expect(mounted.get("app")).toEqual([
+      "app/src/a.ts",
+      "app/tsconfig.json",
+      "lint/base.json",
+      "lint/types/shared.d.ts",
+      "lint/types/strict-globals.d.ts",
+      "unknown/tsconfig.json",
+    ]);
+    expect(mounted.get("unknown")).toContain("unrelated/file.ts");
   },
 );

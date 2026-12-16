@@ -13,6 +13,10 @@ export const policyPath = ".contracts/mail/CONTRACT.md";
 export const policy =
   '---\nid: mail\nkind: machine\nowner: team\ngoverns: ["src/mail.ts"]\n---\n## Delivery {#send}\nOnly send once.';
 export const source = "export const send=1";
+export function budget(wallMs: number) {
+  const startedMs = Date.now();
+  return { startedMs, deadlineMs: startedMs + wallMs };
+}
 export function fixture(setup?: (root: string) => void) {
   const root = mkdtempSync(join(tmpdir(), "tenet-check-"));
   mkdirSync(join(root, ".contracts/mail"), { recursive: true });
@@ -101,7 +105,7 @@ function harness(job: C.ReviewJob) {
   const send = Effect.fnUntraced(function* (cmd: C.Command, conversation = 1) {
     const op =
       conversation === 0
-        ? C.host(doc.run, cmd)
+        ? C.host(doc.run, cmd, 1)
         : C.operation(
             doc.run,
             {

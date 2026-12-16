@@ -2,7 +2,7 @@ import { expect } from "bun:test";
 import { Effect } from "effect";
 import * as C from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
-import { config, fixture, scenario, write } from "../tools/probe.ts";
+import { config, fake, fixture, memory, open, scenario, target, write } from "../tools/probe.ts";
 
 const packs = standards;
 
@@ -164,3 +164,50 @@ scenario(
     expect(guide.exampleRole).toEqual({ role: null, basis: "unknown" });
   },
 );
+
+scenario("adopted suffixes govern placement, sibling advice and filename evidence", function* () {
+  const initial = config("typescript@2");
+  const root = yield* fixture({
+    "tenet.toml": initial,
+    "src/a.types.ts": "export type A = string",
+    "src/b.types.ts": "export type B = string",
+    "src/c.types.ts": "export type C = string",
+  });
+  const { store } = memory();
+  const sandbox = fake(() => Effect.die("Unexpected native execution"));
+  const filename = "typescript@2#filename-grammar";
+  const inspect = Effect.fnUntraced(function* (fresh = false) {
+    const project = yield* C.openProject({ root, base: null }, packs);
+    const guide = yield* C.placement(project.head, "src/next.types.ts", []);
+    const plan = yield* C.plan(project, "all");
+    const probes = yield* open({ project, plan }, sandbox, store, fresh);
+    const { hit, receipt } = yield* probes.await(target(probes, filename));
+    const requirement = (row: string) =>
+      plan.claims.find((c) => c.row === row && c.cell === "head/head")?.requirement;
+    return {
+      conforms: guide.nameConforms,
+      style: guide.conventions.find((c) => c.topic === "filename")?.dominant,
+      conflicts: guide.recommendations.find((c) => c.topic === "filename")?.conflicting,
+      hit,
+      verdict: receipt.result,
+      rule: requirement(filename),
+      control: requirement("typescript@2#function-form"),
+      policy: project.head.policy.digest,
+    };
+  });
+  const before = yield* inspect();
+  expect(before).toMatchObject({ conforms: false, conflicts: 3 });
+  write(root, "tenet.toml", initial + 'filenameRoles=["types"]');
+  const after = yield* inspect();
+  expect(after).toMatchObject({ conforms: true, style: "kebab-case", conflicts: 0 });
+  expect(after.policy).not.toBe(before.policy);
+  expect(after.rule).not.toBe(before.rule);
+  expect(after.control).toBeDefined();
+  expect(after.control).toBe(before.control);
+  expect(after.verdict).toBe("pass");
+  expect((yield* inspect()).hit).toBeTrue();
+  write(root, "tenet.toml", initial + 'filenameRoles=["errors"]');
+  const changed = yield* inspect();
+  expect(changed).toMatchObject({ hit: false, verdict: "fail" });
+  expect(changed).toEqual(yield* inspect(true));
+});

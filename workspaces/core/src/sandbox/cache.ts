@@ -1,14 +1,13 @@
 import { Deferred, Effect, Exit, type Scope } from "effect";
 import type { SandboxError } from "./errors.ts";
 
-type Completion<A> = Exit.Exit<A, SandboxError>;
+type Completion<A, E> = Exit.Exit<A, E>;
 
-export function singleFlight<A>(retain: "snapshot" | "pending" = "snapshot") {
-  const flights = new Map<string, Deferred.Deferred<Completion<A>>>();
-  return function get(
-    key: string,
-    acquire: Effect.Effect<A, SandboxError>,
-  ): Effect.Effect<A, SandboxError> {
+export function singleFlight<A, E extends SandboxError = SandboxError>(
+  retain: "snapshot" | "pending" = "snapshot",
+) {
+  const flights = new Map<string, Deferred.Deferred<Completion<A, E>>>();
+  return function get(key: string, acquire: Effect.Effect<A, E>): Effect.Effect<A, E> {
     return Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const previous = flights.get(key);
@@ -18,7 +17,7 @@ export function singleFlight<A>(retain: "snapshot" | "pending" = "snapshot") {
           if (Exit.hasInterrupts(exit)) return yield* restore(get(key, acquire));
           return yield* exit;
         }
-        const gate = Deferred.makeUnsafe<Completion<A>>();
+        const gate = Deferred.makeUnsafe<Completion<A, E>>();
         flights.set(key, gate);
         const exit = yield* Effect.exit(restore(acquire));
         if (retain === "pending" || Exit.hasInterrupts(exit) || Exit.hasDies(exit))

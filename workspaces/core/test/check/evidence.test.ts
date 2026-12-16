@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { fingerprint } from "../../src/snapshot/index.ts";
 import { open } from "../../src/storage/sqlite.ts";
 import { service } from "../../src/storage/runs.ts";
-import { fixture } from "./driver.ts";
+import { fixture, budget } from "./driver.ts";
 test("UTF-16 exclusive columns reject split scalars, forged bytes and wrong anchors", () => {
   const bytes = Buffer.from("a😀b\r\nπ");
   const loc = { path: "a.ts", line: 1, column: 2, endLine: 1, endColumn: 4 };
@@ -21,7 +21,7 @@ test("strict commands and corrupt receipt objects grant no proof", async () => {
       Effect.gen(function* () {
         const store = service(yield* open(repo.root));
         const key = fingerprint("key");
-        yield* store.acquire(key, false, 500);
+        yield* store.acquire(key, false, budget(500));
         const object = yield* store.put(Buffer.from("{}"));
         const cache = probeStore({ ...store, lookupProbe: () => Effect.succeed(object) });
         expect(yield* cache.get(key)).toBeNull();

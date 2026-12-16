@@ -1,57 +1,27 @@
 import { Effect } from "effect";
 import {
-  captureSeed,
+  captureHistory,
   hunks,
   type ChangeWindow,
   type Change,
   type DiffPage,
   type HistoryChange,
-  type Snapshot,
 } from "../snapshot/index.ts";
-import { readGeneratedPatterns, roleAssignment } from "../graph/index.ts";
-import { explicitRoles } from "./config.ts";
 import type { Project } from "./project.ts";
-import { source } from "./targets.ts";
-
-type Group = "production" | "test" | "fixture" | "snapshot" | "story";
-type File = { group: Group; lines: number };
-type Endpoint = ReadonlyMap<string, File>;
-function category(path: string, role: string): Group | undefined {
-  if (role === "generated") return;
-  if (/(?:^|\/)(?:__snapshots__|goldens?)\/|\.(?:snap|golden)$/u.test(path)) return "snapshot";
-  if (/(?:^|\/)(?:fixtures|__fixtures__)\//u.test(path)) return "fixture";
-  if (role === "story" || /\.stories\./u.test(path)) return "story";
-  if (!source.test(path)) return;
-  if (role === "test" || role === "production") return role;
-  return;
-}
-
-const endpoint = Effect.fnUntraced(function* (view: Snapshot, project: Project) {
-  const roles = explicitRoles(project.head.policy.config?.roles);
-  const files = new Map<string, File>();
-  const patterns = [
-    "**/generated/**",
-    "**/__generated__/**",
-    ...(yield* readGeneratedPatterns(view)),
-  ];
-  for (const path of view.glob("**/*")) {
-    const entry = view.file(path);
-    if (!entry || entry.mode === "symlink" || !category(path, "production")) continue;
-    const bytes = yield* view.bytes(entry.hash);
-    if (bytes.includes(0)) continue;
-    const text = new TextDecoder().decode(bytes);
-    const role = roleAssignment(path, text, patterns, roles(path)[0]).role;
-    const group = category(path, role);
-    if (!group) continue;
-    const lines = text.split("\n").length - Number(text.endsWith("\n"));
-    files.set(path, { group, lines });
-  }
-  return files;
-});
+import {
+  endpoint,
+  historical,
+  transitions,
+  type TestTrends,
+  type Group,
+  type Endpoint,
+  type Transition,
+} from "./trend-report.ts";
 
 function divide(value: number, base: number) {
   return base > 0 ? value / base : null;
 }
+
 function totals(files: Endpoint, group: Group) {
   let lines = 0,
     count = 0;
@@ -63,88 +33,103 @@ function totals(files: Endpoint, group: Group) {
   return { lines, count };
 }
 
-function churn(group: Group, changes: readonly HistoryChange[], start: Endpoint, end: Endpoint) {
-  const before = totals(start, group),
-    after = totals(end, group);
+const additions = (c: Transition) => c.added ?? 0;
+const deletions = (c: Transition) => c.deleted ?? 0;
+function transferred(c: Transition) {
+  if (!c.from && (!c.before || !c.after)) return 0;
+  if (c.before) return Math.max(0, c.before.lines - deletions(c));
+  return Math.max(0, (c.after?.lines ?? 0) - additions(c));
+}
+
+function churn(group: Group, changes: readonly Transition[], start: Endpoint, end: Endpoint) {
+  const before = totals(start, group).lines,
+    after = totals(end, group).lines;
   let added = 0,
-    deleted = 0;
+    deleted = 0,
+    transfersIn = 0,
+    transfersOut = 0;
   for (const c of changes) {
-    const path = c.from ?? c.path;
-    const role = end.get(c.path)?.group ?? start.get(path)?.group;
-    if (role !== group) continue;
-    added += c.added ?? 0;
-    deleted += c.deleted ?? 0;
+    const a = c.before?.group === group;
+    const b = c.after?.group === group;
+    if (a) deleted += deletions(c);
+    if (b) added += additions(c);
+    if (a !== b) {
+      if (a) transfersOut += transferred(c);
+      else transfersIn += transferred(c);
+    }
   }
-  const net = after.lines - before.lines;
+  const net = after - before;
   return {
-    start: before.lines,
-    end: after.lines,
+    start: before,
+    end: after,
     net,
     added,
     deleted,
-    growth: divide(net, before.lines),
+    transfersIn,
+    transfersOut,
+    growth: divide(net, before),
   };
 }
 
-function fileChanges(start: Endpoint, end: Endpoint, changes: readonly HistoryChange[]) {
-  const names = new Map([...end.keys()].map((p) => [p, p]));
-  for (const c of changes) {
-    if (!c.from) continue;
-    const moved = names.get(c.path);
-    if (!moved) continue;
-    names.delete(c.path);
-    names.set(c.from, moved);
+function fileChanges(start: Endpoint, end: Endpoint, steps: readonly Transition[]) {
+  const survivors = new Set([...start].filter(([, f]) => f.group === "test").map(([path]) => path));
+  const count = survivors.size;
+  for (const c of steps) {
+    const from = c.from ?? c.path;
+    if (!survivors.delete(from)) continue;
+    if (c.after?.group === "test") survivors.add(c.path);
   }
-  let retained = 0;
-  const gaps: string[] = [];
-  for (const [path, entry] of start) {
-    const current = end.get(names.get(path) ?? path);
-    if (!current) continue;
-    if (entry.group !== current.group) gaps.push("Classification changed for " + path);
-    if (entry.group === "test" && current.group === "test") retained++;
-  }
-  const count = totals(start, "test").count;
-  const removed = count - retained;
+  const filesRemoved = count - survivors.size;
   return {
-    added: totals(end, "test").count - retained,
-    removed,
-    deletionRate: divide(removed, count),
-    gaps,
+    filesAdded: totals(end, "test").count - survivors.size,
+    filesRemoved,
+    deletionRate: divide(filesRemoved, count),
   };
+}
+
+function inconsistent(c: Transition) {
+  if (c.added === null || c.deleted === null) return true;
+  if (c.before && c.deleted > c.before.lines) return true;
+  if (c.after && c.added > c.after.lines) return true;
+  return c.before && c.after && c.before.lines - c.deleted !== c.after.lines - c.added;
 }
 
 export function measureTrend(
   start: Endpoint,
   end: Endpoint,
-  changes: readonly HistoryChange[],
+  changes: readonly Transition[],
   commits: number,
 ) {
-  const production = churn("production", changes, start, end);
-  const test = churn("test", changes, start, end);
-  const fixture = churn("fixture", changes, start, end);
-  const snapshot = churn("snapshot", changes, start, end);
-  const story = churn("story", changes, start, end);
-  const files = fileChanges(start, end, changes);
-  const gaps = files.gaps;
+  const steps = changes.some((c) => c.before === undefined)
+    ? transitions(start, end, changes, true)
+    : changes;
+  const production = churn("production", steps, start, end);
+  const test = churn("test", steps, start, end);
+  const fixture = churn("fixture", steps, start, end);
+  const snapshot = churn("snapshot", steps, start, end);
+  const story = churn("story", steps, start, end);
+  const gaps: string[] = [];
+  const groups = { production, test, fixture, snapshot, story };
+  for (const [name, c] of Object.entries(groups)) {
+    if (c.net !== c.added - c.deleted + c.transfersIn - c.transfersOut)
+      gaps.push(name + " churn does not reconcile");
+  }
+  const invalid = steps.find(inconsistent);
+  if (invalid) gaps.push("Incomplete line accounting for " + invalid.path);
+  const reconciliationComplete = !gaps.length;
   if (production.growth !== null && production.growth <= -0.25)
     gaps.push("Large production contraction");
-  if (test.net !== test.added - test.deleted)
-    gaps.push("Test churn does not reconcile with endpoint roles");
   const growthLead =
     test.growth === null || production.growth === null
       ? null
       : test.growth - Math.max(production.growth, 0);
+  const files = fileChanges(start, end, steps);
   return {
     commits,
-    production,
-    test,
-    fixture,
-    snapshot,
-    story,
+    ...groups,
     gaps,
-    filesAdded: files.added,
-    filesRemoved: files.removed,
-    deletionRate: files.deletionRate,
+    reconciliationComplete,
+    ...files,
     consolidationRatio: divide(test.deleted, test.added),
     growthLead,
   };
@@ -166,6 +151,7 @@ function reason(trend: Trend) {
 }
 
 export function maintenanceWarning(current: Trend, recent?: Trend, trailing?: Trend) {
+  if ([current, recent, trailing].some((t) => t && !t.reconciliationComplete)) return null;
   const sustained =
     recent &&
     trailing &&
@@ -179,11 +165,6 @@ export function maintenanceWarning(current: Trend, recent?: Trend, trailing?: Tr
   return `Test maintenance · ${window} · ${title} Review overlapping coverage in the largest changed suites before adding another.`;
 }
 
-function changedPath(change: Change, start: Endpoint, end: Endpoint) {
-  const path = change.after?.path ?? change.before?.path;
-  if (path && (end.has(path) || start.has(change.before?.path ?? path))) return path;
-  return;
-}
 const count = Effect.fnUntraced(function* (project: Project, change: Change) {
   let added = 0,
     deleted = 0;
@@ -197,6 +178,7 @@ const count = Effect.fnUntraced(function* (project: Project, change: Change) {
           .pipe(Effect.catch(() => project.base.snapshot.bytes(hash))),
       cursor,
     );
+    if (page.kind !== "text" || page.gaps.length) return { added: null, deleted: null };
     for (const line of page.lines) {
       if (line.op === "+") added++;
       if (line.op === "-") deleted++;
@@ -206,60 +188,86 @@ const count = Effect.fnUntraced(function* (project: Project, change: Change) {
 
   return { added, deleted };
 });
+
+function relevant(change: Change, start: Endpoint, end: Endpoint) {
+  const before = change.before?.path;
+  const path = change.after?.path ?? before;
+  if (path && (end.get(path)?.group || start.get(before ?? path)?.group)) return path;
+  return;
+}
+
 const proposed = Effect.fnUntraced(function* (project: Project, start: Endpoint, end: Endpoint) {
   const changes: HistoryChange[] = [];
   for (const change of project.revision.changes) {
-    const path = changedPath(change, start, end);
+    const path = relevant(change, start, end);
+    const from = change.before?.path;
     if (!path) continue;
     const { added, deleted } = yield* count(project, change);
-    const from = change.before?.path;
     changes.push(from && from !== path ? { path, from, added, deleted } : { path, added, deleted });
   }
-  return measureTrend(start, end, changes, 0);
+  return measureTrend(start, end, transitions(start, end, changes, true), 0);
 });
 
 export const testTrends = Effect.fn("tenet.contracts.testTrends")(function* (
   project: Project,
   history: ChangeWindow,
 ) {
-  const { revision } = project;
-  const base = yield* endpoint(revision.base, project);
-  const current = yield* proposed(project, base, yield* endpoint(revision.head, project));
-  const gaps = [...history.gaps];
-  const cache = new Map([[revision.baseSha, base]]);
-  const load = Effect.fnUntraced(function* (oid: string) {
-    const known = cache.get(oid);
-    if (known) return known;
-    const view = yield* captureSeed(revision.root, oid, history.head);
-    if (!view) return;
-    const files = yield* endpoint(view, project);
-    cache.set(oid, files);
-    return files;
-  });
-  const measure = Effect.fnUntraced(function* (limit: number) {
-    if (!history.head || history.head !== revision.headSha) return;
-    const commits = history.commits.slice(0, limit).filter((c) => c.parent !== null);
-    const start = commits.at(-1)?.parent;
-    if (!start) return;
-    const before = yield* load(start),
-      after = yield* load(history.head);
-    if (!before || !after) return;
-    return measureTrend(
-      before,
-      after,
-      commits.flatMap((c) => c.changes),
-      commits.length,
-    );
-  });
-  const recent = yield* measure(20);
-  const trailing = yield* measure(100);
-  if (!trailing) gaps.push("No comparable historical endpoints");
+  const issues = new Set<string>();
+  const base = yield* endpoint(project.revision.base, issues);
+  const head = yield* endpoint(project.revision.head, issues);
+  const current = yield* proposed(project, base.files, head.files);
+  const series = yield* historical(project, history, base, issues).pipe(
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+  const gaps = [...history.gaps, ...project.comparisonGaps, ...issues];
+  if (!series) gaps.push("No comparable historical endpoints");
+  const captureComplete =
+    !!series && !history.partial && !history.gaps.length && !project.comparisonGaps.length;
+  const classificationComplete = !issues.size;
+  const measure = (limit: number) => {
+    if (!series) return;
+    const steps = series.steps.slice(-limit);
+    const start = limit === 20 ? series.recent : series.start;
+    return measureTrend(start, series.end, steps.flat(), steps.length);
+  };
+  const recent = measure(20);
+  const trailing = measure(100);
+  const reconciliationComplete = [current, recent, trailing].every(
+    (t) => !t || t.reconciliationComplete,
+  );
+  const partial = !captureComplete || !classificationComplete || !reconciliationComplete;
   return {
     current,
     recent,
     trailing,
-    partial: history.partial,
+    partial,
     gaps,
-    warning: maintenanceWarning(current, recent, trailing),
+    captureComplete,
+    classificationComplete,
+    reconciliationComplete,
+    warning: partial ? null : maintenanceWarning(current, recent, trailing),
   };
+});
+
+export const trendReport = Effect.fn("tenet.contracts.trendReport")(function* (
+  project: Project,
+  window?: ChangeWindow,
+): Effect.fn.Return<TestTrends> {
+  const history = window ?? (yield* captureHistory(project.revision));
+  return yield* testTrends(project, history).pipe(
+    Effect.map((t) => ({ ...t, recent: t.recent ?? null, trailing: t.trailing ?? null })),
+    Effect.catch(() =>
+      Effect.succeed({
+        current: null,
+        recent: null,
+        trailing: null,
+        partial: true,
+        captureComplete: false,
+        classificationComplete: false,
+        reconciliationComplete: false,
+        warning: null,
+        gaps: [...history.gaps, "Test history unavailable"],
+      }),
+    ),
+  );
 });

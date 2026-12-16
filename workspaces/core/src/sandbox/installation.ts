@@ -132,6 +132,7 @@ export function rebase(scan: Scan, mount: Mount) {
   const links = redirects.filter(({ path }) => branches.has(dirname(relative(mount.path, path))));
   return {
     mount,
+    packageAt: (name: string) => packageAt(scan.image, name),
     projection,
     links,
     shared,
@@ -275,3 +276,17 @@ export const install = Effect.fnUntraced(function* (tree: string, images: readon
   }
   return [...directories];
 });
+
+// A package link to the checkout is a workspace dependency, even when its
+// name was absent from the discovered workspace manifests.
+function packageAt(image: Image, name: string) {
+  const root = image.mount.target;
+  const entry = join(root, name);
+  if (!image.stamps.has(entry)) return undefined;
+  const path = image.destinations.has(entry) ? image.destinations.get(entry) : entry;
+  if (!path || !inside(root, path)) return false;
+  const manifest = join(path, "package.json");
+  return (
+    image.stamps.has(manifest) && !image.destinations.has(manifest) && !image.members.has(manifest)
+  );
+}

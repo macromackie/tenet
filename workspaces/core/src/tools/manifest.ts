@@ -1,8 +1,9 @@
 import { Effect } from "effect";
-import { fingerprint } from "../snapshot/index.ts";
+import { fingerprint, type Snapshot } from "../snapshot/index.ts";
 import type { Subject, Tool } from "../contracts/index.ts";
 import {
   Result,
+  validateManifest,
   SandboxDeadlineError,
   SandboxTimeoutError,
   type SandboxError,
@@ -15,43 +16,72 @@ import {
 import { artifact, decodeStream } from "./artifacts.ts";
 import { header } from "./key.ts";
 import { declaredOutput } from "./declared.ts";
-import { nativeOutput } from "./native.ts";
+import { nativeOutput, type NativeInvocation } from "./native.ts";
 import type { ProbeStore } from "./types.ts";
 import { invalid, validate } from "./errors.ts";
 import type { Outcome, Evidence } from "./receipt.ts";
 
-import type { Invocation } from "./diagnostics.ts";
 export function gap(reason: string): Outcome {
   return { diagnostics: [], covered: [], gaps: [reason], exit: null, stdout: null, stderr: null };
 }
 
-export const prepare = Effect.fn("tenet.tools.prepare")(function* (
-  sandbox: SandboxService["Service"],
-  projectRoot: string,
-  tool: Tool | "declared",
-  inv: Invocation,
-  limits: Limits,
+const describe = Effect.fnUntraced(function* (
+  snapshot: Snapshot,
+  paths: readonly string[],
+  compiler: boolean,
 ) {
-  const { snapshot, cwd, argv, checker } = inv;
-  const files = [];
-  for (const path of inv.files) {
+  const entries = [];
+  for (const path of paths) {
     const entry = snapshot.file(path);
     if (!entry) return yield* invalid("Missing mounted file " + path);
-    files.push({ path, entry });
+    entries.push({ path, entry });
   }
-  const command: Command = { projectRoot, cwd, argv, files, limits };
-  const generated =
-    tool === "tsc" ? snapshot.manifest.members.filter((m) => m.lane === "generated") : [];
+  const files = yield* validateManifest(snapshot, entries);
+  const generated = compiler ? snapshot.manifest.members.filter((m) => m.lane === "generated") : [];
   const inputs = fingerprint(["mounts/2", files, generated]);
   const config = fingerprint([
     "configuration/2",
     files.filter((f) => /\.(?:json[c5]?|toml|lock|yaml)$/u.test(f.path)),
   ]);
-  const prepared = yield* sandbox.prepare(snapshot, command);
+  return { files, inputs, config };
+});
+
+const manifests = new WeakMap<Snapshot, WeakMap<readonly string[], ReturnType<typeof describe>>>();
+const manifest = Effect.fnUntraced(function* (
+  snapshot: Snapshot,
+  paths: readonly string[],
+  compiler: boolean,
+) {
+  if (!compiler || !Object.isFrozen(paths)) return yield* describe(snapshot, paths, compiler);
+  const index = manifests.getOrInsertComputed(snapshot, () => new WeakMap());
+  const task = index.get(paths) ?? (yield* Effect.cached(describe(snapshot, paths, true)));
+  return yield* index.getOrInsert(paths, task);
+});
+
+export const prepare = Effect.fn("tenet.tools.prepare")(function* (
+  sandbox: SandboxService["Service"],
+  projectRoot: string,
+  tool: Tool | "declared",
+  inv: NativeInvocation,
+  limits: Limits,
+) {
+  const { snapshot, cwd, argv, checker, projection } = inv;
+  const full = yield* manifest(snapshot, inv.files, tool === "tsc");
+  const candidate = projection ? yield* manifest(snapshot, projection.files, true) : null;
+  const command: Command = { projectRoot, cwd, argv, files: full.files, limits };
+  const choice =
+    candidate && projection ? { files: candidate.files, external: projection.external } : undefined;
+  const prepared = yield* sandbox.prepare(snapshot, command, choice);
+  const { inputs, config, files } = prepared.projected && candidate ? candidate : full;
   return {
     prepared,
-    header: header(tool, inputs, limits, { command, prepared, checker, config }),
-    inv,
+    header: header(tool, inputs, limits, {
+      command: { ...command, files },
+      prepared,
+      checker,
+      config,
+    }),
+    inv: prepared.projected && projection ? { ...inv, files: projection.files } : inv,
     tool,
   };
 });
@@ -67,8 +97,12 @@ function bounded(c: Capture, cap: number) {
 }
 
 function interrupted(error: SandboxError) {
-  if (error instanceof SandboxTimeoutError)
-    return { stdout: error.stdout, stderr: error.stderr, timeout: "Tool timed out" };
+  if (error instanceof SandboxTimeoutError && error.commandOutput !== false)
+    return {
+      stdout: error.stdout,
+      stderr: error.stderr,
+      timeout: error.timeout ? error.message : "Tool timed out",
+    };
   if (error instanceof SandboxDeadlineError && error.output)
     return { ...error.output, timeout: error.message };
   return;

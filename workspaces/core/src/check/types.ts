@@ -32,6 +32,8 @@ export const ChecklistRow = S.Struct({
   why: S.Array(Why),
   findings: S.Array(FindingHandle),
   gaps: S.Array(Gap),
+  startedMs: S.optionalKey(S.Natural),
+  settledMs: S.optionalKey(S.NullOr(S.Natural)),
   elapsedMs: S.Natural,
 });
 export type ChecklistRow = typeof ChecklistRow.Type;

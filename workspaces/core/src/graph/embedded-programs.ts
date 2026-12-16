@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { Span } from "./model.ts";
-import { shell, type Command } from "./commands.ts";
+import { posix } from "node:path";
+import { shellSteps, type Redirect, type Command } from "./commands.ts";
 import { GraphParseError } from "./errors.ts";
 
 export type EmbeddedProgram = {
@@ -10,8 +11,7 @@ export type EmbeddedProgram = {
   checked: boolean;
   endLine: number;
 };
-const interpreter = /\b(python[\d.]*|node|bun|ruby|perl|deno|bash|sh)\b/u;
-const marker = /<<-?\s*['"]?([\w-]+)['"]?\s*$/u;
+const interpreter = /^(?:python[\d.]*|node|bun|ruby|perl|deno|bash|zsh|sh)$/u;
 
 function substantial(body: string) {
   return (
@@ -21,29 +21,75 @@ function substantial(body: string) {
   );
 }
 
-function heredoc(lines: string[], i: number, at: Span) {
-  const line = lines[i] ?? "";
-  const delimiter = marker.exec(line)?.[1];
-  const language = interpreter.exec(line)?.[1];
-  if (!delimiter || !language || line.includes("<<<")) return;
-  let end = i + 1;
-  while (end < lines.length && lines[end]?.trim() !== delimiter) end++;
-  const body = lines.slice(i + 1, end).join("\n");
-  const checked = /\b(?:shellcheck|ruff check|deno check)\b/u.test(line);
-  const program = {
-    at: { ...at, line: at.line + i + 1 },
-    language,
-    substantial: substantial(body),
-    checked,
-    endLine: at.line + end - 1,
-  };
-  return { program, end };
+function flagWidth(bin: string, arg: string) {
+  if ((bin === "deno" || bin === "bun") && arg === "run") return 1;
+  if (/^(?:-r|--require|--import|--loader|--config|-X|-W)$/u.test(arg)) return 2;
+  if (/^(?:--input-type=.+|--experimental-[\w=-]+|--no-[\w-]+|--strict)$/u.test(arg)) return 1;
+  if (bin.startsWith("python") && /^-[uBIEOSqvx]+$/u.test(arg)) return 1;
+  if (/^(?:ba|z)?sh$/u.test(bin) && /^-[euxs]+$/u.test(arg)) return 1;
+  return 0;
+}
+
+function programArgument(argv: string[], bin: string) {
+  for (let i = 1; i < argv.length;) {
+    const arg = argv[i] ?? "";
+    if (arg === "--") return i + 1;
+    const width = flagWidth(bin, arg);
+    if (!width) return i;
+    i += width;
+  }
+  return argv.length;
+}
+function stdin(argv: string[], bin: string) {
+  if (!interpreter.test(bin)) return;
+  const first = argv[programArgument(argv, bin)];
+  if (first === "-") return bin;
+  if (!first && !/^(?:deno|bun)$/u.test(bin)) return bin;
+  return;
+}
+
+function passThrough(bin: string, argv: string[]) {
+  return bin === "cat" && (!argv[1] || argv.includes("-"));
+}
+
+type Document = Redirect["body"];
+function descriptors(input: Document, redirects: Redirect[]) {
+  const files = new Map<string, Document>([["0", input]]);
+  for (const item of redirects) {
+    const { fd, op, word, body } = item;
+    if (op === "<&" || op === ">&") files.set(fd, files.get(word));
+    else files.set(fd, body);
+  }
+  return files;
+}
+
+function heredocs(parsed: ReturnType<typeof shellSteps>, programs: EmbeddedProgram[]) {
+  let input: Document;
+  for (const { command, redirects, pipe } of parsed.steps) {
+    const { argv, at } = command;
+    const files = descriptors(input, redirects);
+    const doc = files.get("0");
+    input = undefined;
+    if (!doc) continue;
+    const bin = posix.basename(argv[0] ?? "");
+    if (pipe && !files.has("1") && passThrough(bin, argv)) input = doc;
+    if (/[\x24\x60]/u.test(bin))
+      parsed.gaps.push(at.path + ":" + at.line + " dynamic heredoc consumer");
+    const language = stdin(argv, bin);
+    if (language)
+      programs.push({
+        language,
+        at: doc.at,
+        endLine: doc.endLine,
+        substantial: substantial(doc.text),
+        checked: false,
+      });
+  }
 }
 
 export function payload(text: string, at: Span, cwd: string, ignored = false, language = "sh") {
   const programs: EmbeddedProgram[] = [];
   const lines = text.split("\n");
-  const gaps: string[] = [];
   if (!/^(?:ba|z)?sh\b/u.test(language)) {
     programs.push({
       at,
@@ -52,25 +98,21 @@ export function payload(text: string, at: Span, cwd: string, ignored = false, la
       checked: false,
       endLine: at.line + lines.length - 1,
     });
-    return { commands: [], programs, gaps };
+    return { commands: [], programs, gaps: new Array<string>() };
   }
-  for (let i = 0; i < lines.length; i++) {
-    const block = heredoc(lines, i, at);
-    if (!block) continue;
-    if (block.end === lines.length) gaps.push(at.path + ": unterminated heredoc");
-    else programs.push(block.program);
-    lines.fill("", i + 1, block.end + 1);
-    i = block.end;
-  }
-  const commands = shell(lines.join("\n"), at, cwd, ignored);
+  const parsed = shellSteps(text, at, cwd, ignored);
+  heredocs(parsed, programs);
+  const { gaps } = parsed;
+  const commands = parsed.steps.map((s) => s.command).filter((c) => c.argv.length);
   inline(commands, programs);
   return { commands, programs, gaps };
 }
 function inline(commands: Command[], programs: EmbeddedProgram[]) {
   for (const { argv, at: site } of commands) {
-    const lang = argv[0] ?? "";
-    const flag = argv.findIndex((a) => /^(-e|-c|--eval)$/u.test(a));
-    if (flag < 0 || !interpreter.test(lang)) continue;
+    const lang = posix.basename(argv[0] ?? "");
+    if (!interpreter.test(lang)) continue;
+    const flag = programArgument(argv, lang);
+    if (!/^(-e|-c|--eval)$/u.test(argv[flag] ?? "") || argv[flag - 1] === "--") continue;
     const code = argv[flag + 1] ?? "";
     programs.push({
       at: site,

@@ -198,3 +198,32 @@ scenario(
     expect(yield* Effect.flip(p.start(target(p, "oxlint")))).toBeInstanceOf(T.ToolValidationError);
   },
 );
+
+scenario("larger per-command memory limits reduce concurrent compiler admission", function* () {
+  const files: Record<string, string> = { "tenet.toml": config("typescript@1") };
+  for (let i = 0; i < 4; i++) {
+    files[i + "/tsconfig.json"] = "{}";
+    files[i + "/a.ts"] = "export {}";
+  }
+  let active = 0;
+  let peak = 0;
+  const sandbox = fake(() =>
+    Effect.gen(function* () {
+      peak = Math.max(peak, ++active);
+      yield* Effect.yieldNow;
+      active--;
+      return output();
+    }),
+  );
+  const limits = { ...S.defaults, memory: 2 * S.defaults.memory };
+  const p = yield* open(
+    yield* inventory(yield* fixture(files)),
+    sandbox,
+    memory().store,
+    false,
+    limits,
+  );
+  const compilers = p.menu.targets.filter((t) => t.tool === "tsc");
+  yield* Effect.forEach(compilers, (t) => p.await(t.id), { concurrency: "unbounded" });
+  expect(peak).toBe(2);
+});

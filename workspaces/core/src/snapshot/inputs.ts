@@ -69,9 +69,12 @@ function readBytes(repo: string, blobs: ReadonlyMap<Digest, Uint8Array>) {
   });
 }
 
+const globAll = new Bun.Glob("**/*");
 function membership(tree: Tree) {
   const paths = [...tree.keys()].sort();
+  const all = Object.freeze(paths.filter((path) => globAll.match(path)));
   return (pattern: string) => {
+    if (pattern === "**/*") return all;
     const glob = new Bun.Glob(pattern);
     return paths.filter((path) => glob.match(path));
   };
@@ -101,15 +104,16 @@ export const snapshot = Effect.fnUntraced(function* (
   const blobs = new Map<Digest, Uint8Array>();
   for (const { data, entry } of combined.values()) blobs.set(entry.hash, data);
   const frozen = manifest(items);
+  const glob = membership(tree);
   const view: Snapshot = {
     id: frozen.id,
     manifest: frozen,
     bytes: readBytes(repo, blobs),
     file: (path) => tree.get(path)?.entry ?? null,
     list: (path) => [...(children.get(path) ?? [])].sort(),
-    glob: membership(tree),
+    glob,
     projectedFile: (path) => combined.get(path)?.entry ?? null,
-    projectedGlob: membership(combined),
+    projectedGlob: combined.size === tree.size ? glob : membership(combined),
   };
   trees.set(view, { ...origin, tree, repo });
   return Object.freeze(view);

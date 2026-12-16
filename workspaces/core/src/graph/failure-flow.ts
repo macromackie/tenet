@@ -9,6 +9,7 @@ import {
 } from "./failure-tests.ts";
 import { lexicalBindings } from "./lifecycle.ts";
 import { callable } from "./function-shapes.ts";
+import { importedCallable, schemaPredicate } from "./data.ts";
 import { objectKey } from "./references.ts";
 import { unwrap } from "./typescript.ts";
 import type { Syntax } from "./typescript-facts.ts";
@@ -33,7 +34,6 @@ class FlowSummary {
   readonly parameters: object[] = [];
   readonly returnsTextFrom = new Map<number, object>();
   readonly dispatchesTextFrom = new Map<number, object>();
-  readonly calls = new Map<object, ArgumentFlow[]>();
   readonly independentReturn = {};
   constructor(readonly id: number) {}
 }
@@ -52,6 +52,7 @@ type Import = {
 
 export class FailureFlow {
   readonly imports: Import[] = [];
+  readonly structured = new FlowSummary(-1);
   readonly gaps = new Set<string>();
   readonly dispatches = new Map<string, Dispatch>();
   private readonly functions = new Map<object, FlowSummary>();
@@ -244,9 +245,8 @@ export class FailureModule {
     }
     if (fn.body && fn.body.type !== "BlockStatement") this.returned(fn.body);
   }
-
   call(node: CallExpression) {
-    const { scopes, program } = this.syntax;
+    const { scopes } = this.syntax;
     const { resolve } = this.bindings;
     this.retry.CallExpression?.(node);
     const method = textMethod(node, resolve);
@@ -260,34 +260,39 @@ export class FailureModule {
       return;
     }
     const callee = resolve(node.callee);
-    const local = callable(callee) ? this.flow.summary(callee) : undefined;
-    const binding = callee.type === "Identifier" && scopes.at(callee).lookup(callee.name);
-    const owner = this.flow.summary(this.stack.at(-1) ?? program);
+    let target = this.summary(callee);
+    const binding = importedCallable(callee, scopes, resolve);
+    const pending: ArgumentFlow[] = [];
     const label = node.callee.type === "Identifier" ? node.callee.name : "indirect call";
     const at = this.step(node, label);
-    if (local) this.flow.watch(local.independentReturn, (v) => this.flow.send(node, v));
-    let target = local;
+    if (target) this.flow.watch(target.independentReturn, (v) => this.flow.send(node, v));
     const link = (summary?: FlowSummary) => {
       target = summary;
-      for (const edge of owner.calls.get(node) ?? []) {
-        if (target) this.flow.invoke(target, edge);
+      for (const edge of pending) {
+        if (target && !(target === this.flow.structured && edge.source.text))
+          this.flow.invoke(target, edge);
         else this.flow.send(node, { ...edge.source, gap: at });
       }
-      owner.calls.delete(node);
+      pending.length = 0;
     };
     for (const [argument, arg] of node.arguments.entries()) {
       if (arg.type === "SpreadElement") break;
       this.flow.watch(this.slot(arg), (value) => {
-        const pending = owner.calls.getOrInsert(node, []);
         pending.push({ argument, source: value, at, result: node });
-        if (target || !binding || !binding.specifier || binding.typeOnly) link(target);
+        if (target || !binding?.specifier) link(target);
         else if (pending.length === 1)
           this.flow.imports.push({ at, specifier: binding.specifier, name: binding.name, link });
       });
     }
   }
+  private summary(expr: Expression) {
+    if (callable(expr)) return this.flow.summary(expr);
+    if (schemaPredicate(expr, this.syntax.scopes, this.bindings.resolve))
+      return this.flow.structured;
+    return;
+  }
   exported(name: string) {
     const expr = this.bindings.exported(name);
-    return expr && callable(expr) ? this.flow.summary(expr) : undefined;
+    return expr && this.summary(expr);
   }
 }

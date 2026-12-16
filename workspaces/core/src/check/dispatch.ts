@@ -29,7 +29,7 @@ export type Run = Inputs & {
   proofs: ProofCache;
 };
 export const commit = Effect.fn("tenet.check.commit")(function* (run: Run, cmd: Command) {
-  const reply = yield* run.session.commit(host(run.lease.run, cmd));
+  const reply = yield* run.session.commit(host(run.lease.run, cmd, yield* Clock.currentTimeMillis));
   if (!reply.ok) return yield* problem(reply.errors.join(", "));
 });
 const prepare = Effect.fnUntraced(function* (r: Run) {
@@ -42,8 +42,9 @@ const prepare = Effect.fnUntraced(function* (r: Run) {
   const archives = new Map<string, Archive | null>();
   if (r.previous) archives.set(r.previous.report.run, r.previous);
   const doc = yield* session.snapshot();
+  const claims = new Map(doc.claims.map((c) => [c.id, c]));
   for (const claim of plan.claims) {
-    const c = doc.claims.find((x) => x.id === claim.id);
+    const c = claims.get(claim.id);
     if (!c || c.state !== "pending") continue;
     if (claim.disposition === "unaffected" && claim.reason) {
       entries.push({ kind: "unaffected", claim: c.id, reason: claim.reason, proof: plan.id });

@@ -1,3 +1,4 @@
+import { budget } from "../check/driver.ts";
 import { test, expect } from "bun:test";
 import { Effect, Layer } from "effect";
 import {
@@ -42,7 +43,11 @@ const prepare = Effect.fnUntraced(function* (root: string, count: number) {
     false,
     defaults,
   );
-  const lease = yield* store.acquire(fingerprint("rubric"), false, options.limits.maxWallMs);
+  const lease = yield* store.acquire(
+    fingerprint("rubric"),
+    false,
+    budget(options.limits.maxWallMs),
+  );
   if ("joined" in lease) return yield* problem("Unexpected joined review");
   const doc = initial(lease.run, lease.identity, checklist, probes.menu);
   const job: ReviewJob = {

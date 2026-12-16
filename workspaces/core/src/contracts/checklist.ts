@@ -1,7 +1,8 @@
-import { Schema, SchemaGetter } from "effect";
+import { Option, Schema, SchemaGetter } from "effect";
 import { Digest, fingerprint } from "../snapshot/index.ts";
 import { PlanClaim, PlanRow, SubjectSet, PathSet } from "./bindings.ts";
 import { PolicyChange } from "./authority.ts";
+import { pathVectors } from "./targets.ts";
 import { authorityRule } from "./comparison.ts";
 import { distinctIds, Text, Relative } from "./validate.ts";
 
@@ -14,9 +15,10 @@ export function isAuthority(claim: PlanClaim) {
 }
 
 export function internPaths(sets: Map<Digest, PathSet>) {
+  const vectors = pathVectors();
   const ids = new Map<readonly string[], Digest>();
-  return (paths: readonly string[]) =>
-    ids.getOrInsertComputed(paths, () => {
+  return (input: readonly string[]) =>
+    ids.getOrInsertComputed(vectors(input), (paths) => {
       const id = fingerprint(["paths/1", paths]);
       sets.set(id, { id, paths });
       return id;
@@ -59,10 +61,43 @@ function belongsTo(row: PlanRow, claim?: PlanClaim) {
     (claim.row === row.id || (row.id === authorityRule && !row.removed && isAuthority(claim)))
   );
 }
-export const ChecklistPlan = Structure.check(
-  Schema.makeFilter(verifyLinks),
+const Linked = Structure.check(Schema.makeFilter(verifyLinks));
+const Checked = Linked.check(
   Schema.makeFilter(({ id, ...body }) => id === fingerprint(["tenet.plan/3", body])),
 );
+
+function freeze(value: unknown) {
+  if (value === null || typeof value !== "object") return;
+  for (const item of Object.values(value)) freeze(item);
+  Object.freeze(value);
+}
+
+// Only plans assembled here have a seal that cannot diverge from their payload.
+const inventories = new WeakSet<object>();
+export function seal(payload: Omit<ChecklistPlan, "id">): ChecklistPlan {
+  freeze(payload);
+  let digest: Digest | undefined;
+  const plan = Object.freeze({
+    ...payload,
+    // Nominations may replace this inventory before anyone needs its digest.
+    get id() {
+      return (digest ??= fingerprint(["tenet.plan/3", payload]));
+    },
+  });
+  inventories.add(plan);
+  return plan;
+}
+
+const linked = Schema.decodeUnknownOption(Linked, { onExcessProperty: "error" });
+const verified = new WeakSet<object>();
+const Inventory = Schema.declare((input): input is ChecklistPlan => {
+  if (!input || typeof input !== "object" || !inventories.has(input)) return false;
+  if (verified.has(input)) return true;
+  if (Option.isNone(linked(input))) return false;
+  verified.add(input);
+  return true;
+});
+export const ChecklistPlan = Schema.Union([Inventory, Checked]);
 
 // Historical seals bind the original plan ID. Verify it before interning the inline lists.
 const InlineClaim = Schema.Struct({
@@ -92,9 +127,9 @@ function compact(plan: typeof Inline.Type): ChecklistPlan {
   return { ...plan, schema: "tenet.plan/3", claims, paths: [...paths.values()] };
 }
 export const ArchivedPlan = Schema.Union([
-  ChecklistPlan,
+  Checked,
   Inline.pipe(
-    Schema.decodeTo(Structure.check(Schema.makeFilter(verifyLinks)), {
+    Schema.decodeTo(Linked, {
       decode: SchemaGetter.transform(compact),
       encode: SchemaGetter.forbiddenEncoding,
     }),

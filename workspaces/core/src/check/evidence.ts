@@ -21,6 +21,7 @@ export const Gap = S.Struct({
   code: S.NonEmptyString,
   reason: S.NonEmptyString,
   retry: S.NonEmptyString,
+  probe: S.optionalKey(S.Struct({ adapter: S.NonEmptyString, receipt: Digest })),
 });
 export type Gap = typeof Gap.Type;
 

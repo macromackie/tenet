@@ -41,7 +41,11 @@ function attributes(operation: Operation, exit: Exit.Exit<unknown, SandboxError>
   else if (operation === "materialize") isolation = "staging";
   else if (unavailable || (operation === "probe" && Exit.isFailure(exit)))
     isolation = "unavailable";
-  return { backend, exit_code: exitCode(value), timed_out: timeout(error), isolation };
+  const budget =
+    error instanceof SandboxTimeoutError || error instanceof SandboxDeadlineError
+      ? error.timeout
+      : undefined;
+  return { ...budget, backend, exit_code: exitCode(value), timed_out: timeout(error), isolation };
 }
 
 export function observe(operation: Operation) {

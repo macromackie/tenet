@@ -60,6 +60,6 @@ export { effectiveRequirement } from "./changes.ts";
 export { select as selectSubjects, pathsFor } from "./members.ts";
 export { automation, semanticChanges, type Automation } from "./automation.ts";
 export { testImpact, type TestDelta } from "./test-impact.ts";
-export { testTrends, measureTrend, maintenanceWarning } from "./trends.ts";
-export { trendReport, TestTrends } from "./trend-report.ts";
+export { testTrends, trendReport, measureTrend, maintenanceWarning } from "./trends.ts";
+export { TestTrends } from "./trend-report.ts";
 export { source } from "./targets.ts";

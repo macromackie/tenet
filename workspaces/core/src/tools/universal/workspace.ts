@@ -1,7 +1,13 @@
 import { Effect } from "effect";
 import { posix } from "node:path";
-import { pathsFor, type View, type Policy } from "../../contracts/index.ts";
-import { packageOwner, type Graph, type ImportEdge, type PackageNode } from "../../graph/index.ts";
+import { explicitRoles, pathsFor, type View, type Policy } from "../../contracts/index.ts";
+import {
+  roleAssignment,
+  packageOwner,
+  type Graph,
+  type ImportEdge,
+  type PackageNode,
+} from "../../graph/index.ts";
 import { type Inspection, source } from "../inspection.ts";
 
 type File = {
@@ -39,12 +45,99 @@ function crossings(files: Map<string, File>) {
   }
   return result;
 }
+type Use = "runtime" | "type" | "build" | "test" | "tooling";
+type Candidate = File & { role: string; explicit: boolean };
+export type DependencyDemand = {
+  uses: Map<string, Set<Use>>;
+  runtime: Set<string>;
+  gaps: Set<string>;
+};
+
+function packageRole(path: string, file: Candidate) {
+  if (file.build) return "build";
+  if (file.role === "test" && !file.explicit && file.owner)
+    return roleAssignment(posix.relative(file.owner.root, path)).role;
+  return file.role;
+}
+
+function executable(path: string, file: Candidate) {
+  const role = packageRole(path, file);
+  if (role === "production" || role === "build") return true;
+  if (!file.owner || file.explicit) return false;
+  return file.owner.entries.includes(path) || file.owner.bin.includes(path);
+}
+
+function executablePaths(files: Map<string, Candidate>, policy: Policy) {
+  const reached = new Set(
+    policy.contracts.flatMap((c) => [
+      ...(c.entries?.runtime ?? []),
+      ...(c.entries?.external ?? []),
+    ]),
+  );
+  for (const [path, file] of files) if (executable(path, file)) reached.add(path);
+  for (const path of reached) {
+    const file = files.get(path);
+    if (!file) continue;
+    for (const { to } of file.edges) {
+      if (!to) continue;
+      const dest = files.get(to);
+      if (dest && !dest.explicit && file.owner === dest.owner) reached.add(to);
+    }
+  }
+  return reached;
+}
+
+function record(evidence: DependencyDemand, file: Candidate, usage: Use) {
+  if (usage !== "test") for (const gap of file.gaps) evidence.gaps.add(gap);
+  for (const { id, specifier, erased, typeOnly } of file.edges) {
+    const name = specifier
+      .split("/")
+      .slice(0, specifier.startsWith("@") ? 2 : 1)
+      .join("/");
+    const kinds = evidence.uses.getOrInsertComputed(name, () => new Set());
+    const kind = usage !== "test" && (erased || typeOnly) ? "type" : usage;
+    kinds.add(kind);
+    if (kind === "runtime") evidence.runtime.add(id);
+  }
+}
+
+function demand(files: Map<string, Candidate>, policy: Policy) {
+  const reached = executablePaths(files, policy);
+  const owners = new Map<PackageNode, DependencyDemand>();
+  for (const [path, file] of files) {
+    const owner = file.owner;
+    if (!owner || owner.ecosystem !== "node") continue;
+    const evidence = owners.getOrInsertComputed(owner, () => ({
+      uses: new Map(),
+      runtime: new Set<string>(),
+      gaps: new Set<string>(),
+    }));
+    if (file.build) record(evidence, file, "build");
+    else if (reached.has(path)) record(evidence, file, "runtime");
+    else if (packageRole(path, file) === "test") record(evidence, file, "test");
+    else record(evidence, file, "tooling");
+  }
+  return owners;
+}
+
+function include(role: string, build: boolean, owner: PackageNode | null) {
+  if (build || role === "production") return true;
+  return role !== "generated" && owner?.ecosystem === "node";
+}
+function production(candidates: Map<string, Candidate>) {
+  const files = new Map<string, File>();
+  for (const [path, file] of candidates)
+    if (file.role === "production" || file.build) files.set(path, file);
+  return files;
+}
+
 const index = Effect.fnUntraced(function* (view: View) {
   const { graph, snapshot, policy } = view;
   const packages = yield* graph.packages(".");
   const gaps = new Set(packages.gaps);
   const builds = new Set(policy.contracts.flatMap((c) => c.entries?.build ?? []));
-  const files = new Map<string, File>();
+  const candidates = new Map<string, Candidate>();
+  const override = explicitRoles(policy.config?.roles);
   const tests: string[] = [];
   const subjects = yield* pathsFor(
     view,
@@ -56,24 +149,36 @@ const index = Effect.fnUntraced(function* (view: View) {
     if (role === "test") tests.push(path);
     const owner = packageOwner(packages.value, path);
     const build = builds.has(path) || path === posix.join(owner?.root ?? ".", "build.ts");
-    if (role !== "production" && !build) continue;
+    if (!include(role, build, owner)) continue;
     const result = yield* graph.imports(path);
-    files.set(path, { owner, edges: result.value, build, gaps: result.gaps });
+    candidates.set(path, {
+      owner,
+      role,
+      explicit: !!override(path).length,
+      edges: result.value,
+      build,
+      gaps: result.gaps,
+    });
   }
-  return { files, tests, packages: packages.value, gaps, crossings: crossings(files) };
+  const demands = demand(candidates, policy);
+  const files = production(candidates);
+  return { files, tests, demands, packages: packages.value, gaps, crossings: crossings(files) };
 });
 
 const indexes = new WeakMap<Graph, WeakMap<Policy, ReturnType<typeof index>>>();
-export const workspaceIndex = Effect.fnUntraced(function* (check: Inspection) {
-  const { graph, policy } = check.ctx;
+export const workspaceFor = Effect.fnUntraced(function* (view: View) {
+  const { graph, policy } = view;
   const byPolicy = indexes.getOrInsertComputed(
     graph,
     () => new WeakMap<Policy, ReturnType<typeof index>>(),
   );
   const known = byPolicy.get(policy);
-  const task = known ?? (yield* Effect.cached(index(check.ctx)));
+  const task = known ?? (yield* Effect.cached(index(view)));
   if (!known) byPolicy.set(policy, task);
-  const result = yield* task;
+  return yield* task;
+});
+export const workspaceIndex = Effect.fnUntraced(function* (check: Inspection) {
+  const result = yield* workspaceFor(check.ctx);
   for (const gap of result.gaps) check.gaps.add(gap);
   return result;
 });

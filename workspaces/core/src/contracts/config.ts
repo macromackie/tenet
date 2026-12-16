@@ -92,10 +92,19 @@ const RoleOverrides = roles.check(
     );
   }),
 );
+const FilenameRole = Schema.Literals(["schemas", "constants", "errors", "types"]);
+const FilenameRoles = Schema.Array(FilenameRole).check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(FilenameRole.literals.length),
+  Schema.isUnique(),
+);
 export const Config = Schema.Struct({
   version: Schema.Literal(1),
   pack: Schema.Struct({ use: Selection }),
-  policy: Schema.Struct({ profile: Schema.Literal("strict") }),
+  policy: Schema.Struct({
+    profile: Schema.Literal("strict"),
+    filenameRoles: Schema.optionalKey(FilenameRoles),
+  }),
   roles: Schema.optionalKey(RoleOverrides),
   hazard: Schema.Array(Hazard)
     .check(Schema.makeFilter(distinctIds))

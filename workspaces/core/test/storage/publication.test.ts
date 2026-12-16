@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { RunStore, type Lease, type Publication, problem, bytes } from "../../src/check/index.ts";
 import { Digest, fingerprint } from "../../src/snapshot/index.ts";
-import { check, fixture } from "../check/driver.ts";
+import { check, fixture, budget } from "../check/driver.ts";
 import { open, one, type Store } from "../../src/storage/sqlite.ts";
 import { openHistory, rebuildHistory } from "../../src/storage/index.ts";
 import {
@@ -98,7 +98,7 @@ const inspect = Effect.fnUntraced(function* (path: string, step: string) {
     );
     if (!row) throw Error("Lost run");
     const store = service(state);
-    const lease = yield* store.acquire(row.identity, false, 100);
+    const lease = yield* store.acquire(row.identity, false, budget(100));
     if ("joined" in lease) throw Error("Unexpected publication");
     expect(lease).toMatchObject({
       run: "R1",

@@ -7,8 +7,8 @@ import { GraphParseError, GraphInvalidError, graphError, type ReadError } from "
 import type { Language, Resolution, Lookup } from "./model.ts";
 import { Path, Text, SymbolId } from "./decode.ts";
 
-export const extractorVersion = 17;
-type Syntax = { text: string; lexical: string; parsed: ReturnType<typeof parseSync> | null };
+export const extractorVersion = 18;
+export type Syntax = { text: string; lexical: string; parsed: ReturnType<typeof parseSync> | null };
 export type ParseCache = {
   readonly size: number;
   readonly parse: (
@@ -19,7 +19,26 @@ export type ParseCache = {
   ) => Effect.Effect<Syntax, GraphParseError>;
 };
 
+function syntaxKey(path: string, hash: Digest, language: Language) {
+  const suffix = /(?:\.d)?\.[^.]+$/u.exec(path)?.[0] ?? "";
+  const sourceType = /\.[cm][jt]s$/u.test(path) ? suffix.slice(-3, -2) : "auto";
+  const key = fingerprint([extractorVersion, "0.162.0", language, suffix, sourceType, {}, hash]);
+  return { suffix, key };
+}
+
 function createCache(entries: Map<string, Syntax>): ParseCache {
+  let units = 0;
+  function retain(key: string, syntax: Syntax) {
+    entries.set(key, syntax);
+    units += syntax.text.length;
+    while (entries.size > 32 || units > 2 ** 21) {
+      const oldest = entries.entries().next();
+      if (oldest.done) break;
+      units -= oldest.value[1].text.length;
+      entries.delete(oldest.value[0]);
+    }
+    return syntax;
+  }
   return {
     get size() {
       return entries.size;
@@ -27,18 +46,14 @@ function createCache(entries: Map<string, Syntax>): ParseCache {
     parse: (path, hash, language, text) =>
       Effect.try({
         try: () => {
-          const suffix = /(?:\.d)?\.[^.]+$/u.exec(path)?.[0] ?? "";
-          const sourceType = /\.[cm][jt]s$/u.test(path) ? suffix.slice(-3, -2) : "auto";
-          const key = fingerprint([
-            extractorVersion,
-            "0.162.0",
-            language,
-            suffix,
-            sourceType,
-            {},
-            hash,
-          ]);
-          return entries.getOrInsertComputed(key, () => ({
+          const { key, suffix } = syntaxKey(path, hash, language);
+          const hit = entries.get(key);
+          if (hit) {
+            entries.delete(key);
+            entries.set(key, hit);
+            return hit;
+          }
+          return retain(key, {
             text,
             lexical:
               language === "python"
@@ -47,7 +62,7 @@ function createCache(entries: Map<string, Syntax>): ParseCache {
                   ? rustCode(text)
                   : text,
             parsed: language === "typescript" ? parseSync("file" + suffix, text) : null,
-          }));
+          });
         },
         catch: (cause) => new GraphParseError({ message: path, cause }),
       }),

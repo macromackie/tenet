@@ -148,19 +148,27 @@ function assertions(syntax: Syntax) {
 }
 
 export function typescriptQuery(parse: ParseFile, imports: Graph["imports"]) {
+  const summaries = new Map<string, Usage>();
+  const summarize = Effect.fnUntraced(function* (syntax: Syntax) {
+    const { path } = syntax.source;
+    const known = summaries.get(path);
+    if (known) return known;
+    const usage = yield* moduleUsage(syntax, parse, imports);
+    return summaries.getOrInsert(path, usage);
+  });
   return lookup("typescriptFacts", Schema.NullOr(TypeScriptFacts), function* (path) {
     const parsed = yield* parse(path);
     const coverage = grouped(parseIssues(path, parsed.gaps));
     if (!parsed.value || !parsed.program) return { value: null, ...coverage };
     const { program, source, failureTests } = parsed;
     const syntax = { program, source, scopes: syntaxScopes(program) };
-    const usage = yield* moduleUsage(syntax, parse, imports);
+    const usage = yield* summarize(syntax);
     const value = {
       path,
       functions: functionShapes(syntax),
       assertions: assertions(syntax),
       failureTests,
-      ...(yield* dispatches(syntax, usage, parse, imports)),
+      ...(yield* dispatches(syntax, usage, parse, imports, summarize)),
       moduleUsage: usage,
     };
     return { value, ...coverage };
@@ -210,6 +218,7 @@ const dispatches = Effect.fnUntraced(function* (
   usage: Usage,
   parse: ParseFile,
   imports: Graph["imports"],
+  summarize: (syntax: Syntax) => Effect.Effect<Usage, ReadError>,
 ) {
   const flow = new FailureFlow();
   const modules = new Map<string, Module>();
@@ -230,7 +239,7 @@ const dispatches = Effect.fnUntraced(function* (
     if (!parsed.value || !parsed.program || parsed.gaps.length) return;
     const { source, program } = parsed;
     const remote = { source, program, scopes: syntaxScopes(program) };
-    return add(remote, yield* moduleUsage(remote, parse, imports), false);
+    return add(remote, yield* summarize(remote), false);
   });
   flow.drain();
   for (const request of flow.imports) {

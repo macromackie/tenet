@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, fixture } from "../check/driver.ts";
+import { check, fixture, budget } from "../check/driver.ts";
 import { open } from "../../src/storage/sqlite.ts";
 import { collect } from "../../src/storage/retention.ts";
 import { service } from "../../src/storage/runs.ts";
@@ -18,7 +18,7 @@ test("tiny retention preserves latest trajectory, pins, and evidence after repla
       Effect.gen(function* () {
         const state = yield* open(repo.root);
         const store = service(state);
-        yield* store.acquire(fingerprint("gc"), false, 500);
+        yield* store.acquire(fingerprint("gc"), false, budget(500));
         yield* Effect.scoped(
           Effect.gen(function* () {
             const archived = yield* store.read("R1");
@@ -61,7 +61,7 @@ test("an audit retains its comparison without pinning every ancestor", async () 
       Effect.gen(function* () {
         const state = yield* open(repo.root);
         const store = service(state);
-        yield* store.acquire(fingerprint("gc"), false, 500);
+        yield* store.acquire(fingerprint("gc"), false, budget(500));
         collect(state, 1, 1);
         expect((yield* Effect.result(store.read(first.run)))._tag).toBe("Failure");
         for (const report of [second, third]) {

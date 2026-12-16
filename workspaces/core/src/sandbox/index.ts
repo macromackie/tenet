@@ -1,19 +1,18 @@
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Context, Effect, Layer, type Scope } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { stageCargo } from "./cargo.ts";
 import { isolated, privateBin } from "./env.ts";
 import { io, SandboxMaterializeError, type SandboxError } from "./errors.ts";
 import { invocation } from "./identity.ts";
-import { install } from "./installation.ts";
 import { manifestIndex, validateScope } from "./manifest.ts";
 import { monitor } from "./limits.ts";
 import { temporary } from "./links.ts";
-import { populate } from "./materialize.ts";
+import { materializations, type Staged } from "./materialize.ts";
 import type { Command, Identity, Result } from "./model.ts";
 import { probe } from "./preflight.ts";
-import { remainingProbeTime, runProcess } from "./process.ts";
+import { remainingProbeTime, runProcess, withinDeadline } from "./process.ts";
 import { caches, toolchain, type Cache, type Toolchain } from "./toolchain.ts";
 import type { Tool } from "./tools.ts";
 import { observe } from "./tracing.ts";
@@ -31,11 +30,28 @@ export {
   ChangedIdentityError,
   LaunchFailedError,
 } from "./errors.ts";
-export { ProbeDeadline, remainingProbeTime } from "./process.ts";
+export { ProbeDeadline, remainingProbeTime, withinDeadline, remainingFor } from "./process.ts";
 export { batchInstallations } from "./mounts.ts";
-export { Capture, defaults, Command, Identity, Limits, Result } from "./model.ts";
+export { Capture, Timeout, defaults, Command, Identity, Limits, Result } from "./model.ts";
+
+export { validateManifest } from "./manifest.ts";
+import { ancestors } from "./metadata.ts";
+type Projection = {
+  files: Command["files"];
+  external: readonly { from: string; name: string }[];
+};
+
+function installed(chain: Toolchain, { from, name }: Projection["external"][number]) {
+  for (const dir of ancestors(dirname(from))) {
+    const image = chain.images.find((i) => i.mount.path === join(dir, "node_modules"));
+    const status = image?.packageAt(name);
+    if (status !== undefined) return status;
+  }
+  return false;
+}
 
 export type Prepared = {
+  readonly projected?: boolean;
   readonly identity: Identity;
   readonly details: { workspace_root: string; executable: string; linker?: string };
   validate(): Effect.Effect<void, SandboxError>;
@@ -49,22 +65,6 @@ function withViewScope<A, E extends SandboxError>(work: Effect.Effect<A, E, Scop
     ),
   );
 }
-
-const stage = Effect.fn("tenet.sandbox.materialize")(function* (
-  view: Snapshot,
-  cmd: Command,
-  chain: Toolchain,
-) {
-  yield* Effect.annotateCurrentSpan("stage", true);
-  const tree = join(yield* temporary(), "repo");
-  yield* io(() => mkdir(tree));
-  yield* remainingProbeTime;
-  yield* populate(view, cmd, tree);
-  const directories = yield* install(tree, chain.images);
-  return { tree, directories };
-}, observe("materialize"));
-
-type Staged = Effect.Success<ReturnType<typeof stage>>;
 
 function mounted({ tool }: Toolchain, { tree, directories: installations }: Staged): Tool {
   const directories = [...tool.directories, tree, ...installations];
@@ -83,7 +83,6 @@ const workspace = Effect.fnUntraced(function* (cmd: Command, chain: Toolchain, s
   const tool = mounted(chain, staged);
   yield* privateBin(root, tool);
   const cwd = join(staged.tree, cmd.cwd);
-  yield* io(() => mkdir(cwd, { recursive: true }));
   return { dirs: { root, scratch, cwd }, tool };
 });
 
@@ -94,7 +93,7 @@ const execute = Effect.fn("tenet.sandbox.execute")(
     yield* stageCargo(join(dirs.scratch, "cargo"), chain.cargo);
     const argv = [...tool.argv, ...cmd.argv.slice(1)];
     const command = yield* isolated(dirs, tool, argv, cmd.limits.scratch);
-    const watch = yield* monitor(dirs.root, cmd.limits);
+    const watch = yield* monitor(dirs.root, cmd.limits, chain.samples);
     const result = yield* Effect.exit(runProcess(command, cmd.limits, watch));
     yield* chain.validate();
     return yield* result;
@@ -112,21 +111,36 @@ const acquire = Effect.fn("tenet.sandbox.prepare")(function* (
   view: Snapshot,
   raw: Command,
   cache: Cache,
+  reserve: ReturnType<typeof materializations>,
+  projection?: Projection,
 ): Effect.fn.Return<Prepared, SandboxError, Scope.Scope> {
-  const cmd = yield* validateScope(view, raw);
+  let cmd = yield* validateScope(view, raw);
   const chain = yield* toolchain(view, cmd, cache);
-  const { digest } = yield* manifestIndex(view, cmd.files);
+  let projected = false;
+  if (projection) {
+    const { paths } = yield* manifestIndex(view, cmd.files);
+    if (
+      projection.external.every((e) => paths.has(e.from) && installed(chain, e)) &&
+      projection.files.every((f) => paths.has(f.path))
+    ) {
+      cmd = yield* validateScope(view, { ...cmd, files: projection.files });
+      projected = true;
+    }
+  }
+  const { digest, directories } = yield* manifestIndex(view, cmd.files);
   const identity = yield* invocation(chain.identity, cmd, digest);
+  const materialize = reserve(view, cmd, chain, digest, directories.has(cmd.cwd));
   const run = Effect.fnUntraced(function* () {
     yield* remainingProbeTime;
     yield* chain.validate();
     yield* remainingProbeTime;
-    const staged = yield* stage(view, cmd, chain);
+    yield* chain.runtime;
+    const staged = yield* withinDeadline("staging", materialize);
     yield* chain.validateBindings();
     yield* cache.probes(chain.identity, preflight(cmd, chain, staged));
     return yield* execute(cmd, chain, staged);
   }, withViewScope);
-  return { identity, details: chain.details, validate: chain.validate, run };
+  return { projected, identity, details: chain.details, validate: chain.validate, run };
 });
 
 export class SandboxService extends Context.Service<
@@ -135,6 +149,7 @@ export class SandboxService extends Context.Service<
     readonly prepare: (
       view: Snapshot,
       command: Command,
+      projection?: Projection,
     ) => Effect.Effect<Prepared, SandboxError, Scope.Scope>;
   }
 >()("tenet/sandbox/Sandbox") {}
@@ -142,7 +157,9 @@ export class SandboxService extends Context.Service<
 export const SandboxLive = Layer.effect(
   SandboxService,
   Effect.gen(function* () {
-    const cache = caches(yield* Effect.scope);
-    return { prepare: (view, cmd) => acquire(view, cmd, cache) };
+    const scope = yield* Effect.scope;
+    const cache = caches(scope);
+    const reserve = materializations(scope);
+    return { prepare: (view, cmd, projection) => acquire(view, cmd, cache, reserve, projection) };
   }),
 );

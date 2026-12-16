@@ -1,8 +1,8 @@
 import { Effect } from "effect";
-import { Digest, fingerprint, type Manifest } from "../snapshot/index.ts";
+import { Digest, fingerprint, type Manifest, type Json } from "../snapshot/index.ts";
 import type { Binding, PlanClaim, PlanRow, SubjectSet, PathSet, Cell } from "./bindings.ts";
 import { ancestors, type PackId } from "./config.ts";
-import { type ChecklistPlan, internPaths, isAuthority } from "./checklist.ts";
+import { type ChecklistPlan, internPaths, isAuthority, seal } from "./checklist.ts";
 import { authorityPlan } from "./authority.ts";
 import {
   authored,
@@ -44,7 +44,10 @@ function rulePolicy(entry: StandardEntry, policy: Policy) {
   const fullPolicy = ancestors(entry.owner).includes("universal@1");
   if (fullPolicy) policyPaths.push(...policy.contracts.map((c) => c.path));
   if (allowance) policyPaths.push(".contracts/decisions.yaml");
-  const inputs = fullPolicy ? policy.digest : (policy.config?.roles ?? {});
+  const roles = policy.config?.roles ?? {};
+  let inputs: Json = fullPolicy ? policy.digest : roles;
+  if (rule.clause === "typescript@2#filename-grammar")
+    inputs = { roles, filenameRoles: policy.config?.policy.filenameRoles ?? [] };
   const requirement = fingerprint(["rule/2", digest, rule, allowance, inputs]);
   return { requirement, policyPaths };
 }
@@ -240,6 +243,7 @@ export const plan = Effect.fn("tenet.contracts.plan")(function* (
   const result = yield* assemble({
     project,
     authority,
+    scopes: new Map(),
     impact: yield* impact(project, scope, previous),
   });
   const gaps = [...project.comparisonGaps];
@@ -254,7 +258,7 @@ export const plan = Effect.fn("tenet.contracts.plan")(function* (
     changes: authority.changes,
     gaps: sorted(gaps),
   };
-  return { ...payload, id: fingerprint(["tenet.plan/3", payload]) } satisfies ChecklistPlan;
+  return seal(payload);
 }, Effect.mapError(contractsError));
 
 function applicableRatchet(policy: Policy, rule: Rule) {

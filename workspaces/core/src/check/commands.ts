@@ -102,7 +102,7 @@ export function operation(
     command,
   };
 }
-export function host(run: string, command: Command, step: Json = command, atMs = 0) {
+export function host(run: string, command: Command, atMs: number, step: Json = command) {
   return operation(
     run,
     { actor: "host", conversation: null, task: null, callId: null, step, atMs },

@@ -89,7 +89,7 @@ export const settle = Effect.fn("tenet.review.settle")(function* (
       if (!b || !matches(api, sub, signal, b.submission)) return;
       const answer = answerId(sub);
       const expired = answer === null || !b.reports.length;
-      const cmd = host(doc.run, { kind: "settleBatch", batch: b.id, answer, expired }, [
+      const cmd = host(doc.run, { kind: "settleBatch", batch: b.id, answer, expired }, api.now(), [
         "settle",
         api.taskId,
       ]);

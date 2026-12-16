@@ -5,21 +5,43 @@ import {
   SandboxExecError,
   SandboxTimeoutError,
 } from "./errors.ts";
-import { type Invocation, type Limits, Result } from "./model.ts";
+import { type Invocation, type Limits, type Timeout, type Phase, Result } from "./model.ts";
 
 export const ProbeDeadline = Context.Reference<number>("tenet/sandbox/DeadlineMs", {
   defaultValue: () => Infinity,
 });
 type Budget = Pick<Limits, "ms" | "bytes">;
-export type Monitor = (
-  pid: number,
-) => Effect.Effect<never, SandboxExecError | SandboxDeadlineError>;
+export type ProcessError = SandboxExecError | SandboxDeadlineError | SandboxTimeoutError;
+export type Monitor = (pid: number) => Effect.Effect<void, ProcessError>;
 
-export const remainingProbeTime = Effect.gen(function* () {
+function timing(phase: Phase, budgetMs: number, remaining: number): Timeout {
+  const remainingMs = Number.isFinite(remaining) ? Math.max(0, remaining) : null;
+  return { phase, reason: remaining <= budgetMs ? "deadline" : phase, budgetMs, remainingMs };
+}
+
+export const remainingFor = Effect.fnUntraced(function* (phase: Phase) {
   const remaining = Math.floor((yield* ProbeDeadline) - (yield* Clock.currentTimeMillis));
-  if (!(remaining > 0)) return yield* new SandboxDeadlineError({});
+  if (!(remaining > 0)) return yield* new SandboxDeadlineError({ timeout: timing(phase, 0, 0) });
   return remaining;
 });
+export const remainingProbeTime = remainingFor("staging");
+
+export function withinDeadline<A, E, R>(phase: Phase, task: Effect.Effect<A, E, R>) {
+  return Effect.gen(function* () {
+    const duration = yield* remainingFor(phase);
+    if (!Number.isFinite(duration)) return yield* task;
+    const timeout = timing(phase, duration, duration);
+    const value = yield* task.pipe(
+      Effect.timeoutOrElse({
+        duration,
+        orElse: () => Effect.fail(new SandboxDeadlineError({ timeout })),
+      }),
+    );
+    if ((yield* Clock.currentTimeMillis) >= (yield* ProbeDeadline))
+      return yield* new SandboxDeadlineError({ timeout });
+    return value;
+  });
+}
 
 const collect = Effect.fnUntraced(function* (
   stream: ReadableStream<Uint8Array>,
@@ -104,55 +126,74 @@ const terminate = Effect.fnUntraced(function* (child: Bun.Subprocess) {
   yield* verify.pipe(Effect.retry({ schedule: Schedule.spaced(10), times: 100 }));
 });
 
-const wait = Effect.fnUntraced(function* (child: Bun.Subprocess, ms: number, monitor?: Monitor) {
-  const leader = exited(child);
-  const guarded = monitor ? Effect.raceFirst(leader, monitor(child.pid)) : leader;
-  const outcome = yield* guarded.pipe(
-    Effect.timeoutOption(ms),
-    Effect.catchTag("SandboxDeadlineError", () => Effect.succeed(Option.none())),
-  );
-  if (Option.isSome(outcome) && child.signalCode !== null) {
-    return yield* execError(`Process killed by ${child.signalCode}`);
+// Finish every started accounting sample, even if the leader exits first.
+const monitored = Effect.fnUntraced(function* (child: Bun.Subprocess, sample: Monitor) {
+  const leader = yield* Effect.forkChild(exited(child));
+  while (true) {
+    yield* sample(child.pid);
+    const status = yield* Fiber.join(leader).pipe(Effect.timeoutOption(50));
+    if (Option.isSome(status)) return status.value;
   }
+});
+
+const wait = Effect.fnUntraced(function* (child: Bun.Subprocess, ms: number, monitor?: Monitor) {
+  const guarded = monitor ? monitored(child, monitor) : exited(child);
+  const outcome = yield* guarded.pipe(Effect.timeoutOption(ms));
+  if (Option.isSome(outcome) && child.signalCode !== null)
+    return yield* execError(`Process killed by ${child.signalCode}`);
   return outcome;
 });
 
 const encode = Schema.encodeEffect(Result);
 
-export function runProcess(invocation: Invocation, limits: Budget, monitor?: Monitor) {
+function timedOut(
+  timeout: Timeout,
+  output: Pick<Result, "stdout" | "stderr">,
+  commandOutput: boolean,
+) {
+  if (timeout.reason === "deadline")
+    return new SandboxDeadlineError(commandOutput ? { timeout, output } : { timeout });
+  const message = timeout.phase + " timed out after " + timeout.budgetMs + " ms";
+  return new SandboxTimeoutError({ message, timeout, commandOutput, ...output });
+}
+
+export function runProcess(
+  invocation: Invocation,
+  limits: Budget,
+  monitor?: Monitor,
+  phase: Phase = "execution",
+) {
   // Readers must drain while the leader runs and outlive the group that holds the pipes.
   return Effect.scopedWith((readers) =>
     Effect.gen(function* () {
-      const remaining = yield* remainingProbeTime;
+      const remaining = yield* remainingFor(phase);
       const ms = Math.min(limits.ms, remaining);
+      const end = (yield* Clock.currentTimeMillis) + ms;
       const { outcome, out, err } = yield* Effect.scoped(
         Effect.gen(function* () {
           const child = yield* Effect.acquireRelease(spawn(invocation), (proc) =>
             terminate(proc).pipe(Effect.orDie),
           );
-          const out = yield* Effect.forkIn(
-            Effect.scoped(collect(child.stdout, limits.bytes)),
-            readers,
-          );
-          const err = yield* Effect.forkIn(
-            Effect.scoped(collect(child.stderr, limits.bytes)),
-            readers,
-          );
-          const outcome = yield* wait(child, ms, monitor);
+          const read = (stream: ReadableStream<Uint8Array>) =>
+            Effect.forkIn(Effect.scoped(collect(stream, limits.bytes)), readers);
+          const out = yield* read(child.stdout);
+          const err = yield* read(child.stderr);
+          const left = end - (yield* Clock.currentTimeMillis);
+          const outcome = left > 0 ? yield* Effect.result(wait(child, left, monitor)) : null;
           return { outcome, out, err };
         }),
       );
-      const stdout = yield* Fiber.join(out);
-      const stderr = yield* Fiber.join(err);
-      const output = { stdout, stderr };
-      if (Option.isNone(outcome)) {
-        if (remaining <= limits.ms) return yield* new SandboxDeadlineError({ output });
-        return yield* new SandboxTimeoutError({
-          message: `Timed out after ${ms} ms`,
-          ...output,
-        });
+      const output = { stdout: yield* Fiber.join(out), stderr: yield* Fiber.join(err) };
+      if (outcome?._tag === "Failure") {
+        const error = outcome.failure;
+        if (error instanceof SandboxExecError || !error.timeout) return yield* error;
+        return yield* timedOut(error.timeout, output, phase === "execution");
       }
-      return yield* encode({ end: "exit", code: outcome.value, ...output }).pipe(
+      if (!outcome || Option.isNone(outcome.success)) {
+        const stage = !outcome && phase === "execution" ? "launch" : phase;
+        return yield* timedOut(timing(stage, ms, remaining), output, phase === "execution");
+      }
+      return yield* encode({ end: "exit", code: outcome.success.value, ...output }).pipe(
         Effect.mapError(execError),
       );
     }),

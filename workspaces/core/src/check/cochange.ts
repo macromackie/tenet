@@ -1,4 +1,11 @@
-import type { FileFacts } from "../graph/index.ts";
+import { posix } from "node:path";
+import {
+  stronglyConnected,
+  packageOwner,
+  type ImportEdge,
+  type PackageNode,
+  type FileFacts,
+} from "../graph/index.ts";
 import type { ChangeWindow, HistoryCommit } from "../snapshot/index.ts";
 
 type Touch = { paths: Set<string>; weight: number };
@@ -34,7 +41,7 @@ function connect(nodes: Map<string, Node>, { path, imports }: FileFacts) {
   const node = nodes.get(path);
   if (!node) return;
   for (const edge of imports) {
-    if (edge.erased || edge.typeOnly || edge.usage !== "runtime" || edge.issue) continue;
+    if (!runtime(edge)) continue;
     if (!edge.to || edge.to === path) continue;
     const target = nodes.get(edge.to);
     if (target) {
@@ -144,3 +151,128 @@ export function cochange(window: ChangeWindow, files: readonly FileFacts[]) {
   };
 }
 export type Cochange = ReturnType<typeof cochange>;
+
+function siblings(path: string, target: string) {
+  const a = posix.dirname(path).split("/");
+  const b = posix.dirname(target).split("/");
+  if (a[0] === "." || b[0] === ".") return;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  if (i === a.length || i === b.length) return;
+  return { from: a.slice(0, i + 1).join("/"), to: b.slice(0, i + 1).join("/") };
+}
+
+type Links = Map<string, Set<string>>;
+function shortest(members: string[], graph: Links) {
+  let best: string[] = [];
+  let length = Infinity;
+  const allowed = new Set(members);
+  for (const start of members) {
+    const seen = new Set([start]);
+    const queue = [{ last: start, path: [start] }];
+    for (const { last, path } of queue) {
+      if (path.length + 1 >= length) break;
+      for (const next of graph.get(last) ?? []) {
+        if (next === start) {
+          best = [...path, start];
+          length = best.length;
+          break;
+        }
+        if (!allowed.has(next) || seen.has(next)) continue;
+        seen.add(next);
+        queue.push({ last: next, path: [...path, next] });
+      }
+    }
+    if (best.length === 3) break;
+  }
+  return best;
+}
+
+function runtime(edge: ImportEdge) {
+  return !edge.erased && !edge.typeOnly && edge.usage === "runtime" && !edge.issue;
+}
+
+function productionOwners(
+  files: readonly FileFacts[],
+  packages: readonly PackageNode[],
+  builds: Set<string>,
+) {
+  const owners = new Map<string, PackageNode | null>();
+  for (const file of files) {
+    if (file.role?.role !== "production" || builds.has(file.path)) continue;
+    const owner = packageOwner(packages, file.path);
+    if (file.path !== posix.join(owner?.root ?? ".", "build.ts")) owners.set(file.path, owner);
+  }
+  return owners;
+}
+
+function runtimeGraph(
+  files: readonly FileFacts[],
+  packages: readonly PackageNode[],
+  builds: Set<string>,
+) {
+  const owners = productionOwners(files, packages, builds);
+  const graph: Links = new Map();
+  const edges = [];
+  const incoming: Links = new Map();
+  for (const { path, imports } of files) {
+    if (!owners.has(path)) continue;
+    for (const edge of imports) {
+      const { line, column, to: target } = edge;
+      if (!target || !runtime(edge)) continue;
+      if (!owners.has(target)) continue;
+      incoming.getOrInsertComputed(target, () => new Set()).add(path);
+      if (owners.get(path) !== owners.get(target)) continue;
+      const pair = siblings(path, target);
+      if (!pair) continue;
+      graph.getOrInsertComputed(pair.from, () => new Set()).add(pair.to);
+      const location = { path, line, column, endLine: line, endColumn: column };
+      edges.push({ ...pair, location, target });
+    }
+  }
+  return { graph, edges, incoming };
+}
+
+export function runtimeCycles(
+  files: readonly FileFacts[],
+  packages: readonly PackageNode[],
+  builds: Set<string>,
+  entries: Set<string>,
+) {
+  const { graph, edges: all, incoming } = runtimeGraph(files, packages, builds);
+  const cycles = [];
+  for (const members of stronglyConnected(graph.keys(), graph)) {
+    if (members.length < 2) continue;
+    const group = new Set(members);
+    const witness = shortest(members, graph);
+    const edges = all.filter((e) => group.has(e.from) && group.has(e.to));
+    const links = Map.groupBy(edges, (e) => JSON.stringify([e.from, e.to]));
+    const cuts = witness.slice(1).map((to, i) => links.get(JSON.stringify([witness[i], to])) ?? []);
+    const cut = cuts.sort((a, b) => a.length - b.length)[0]?.[0];
+    if (!cut) continue;
+    const boundary = consumersOf(members, files, entries, incoming);
+    cycles.push({ members, witness, edges, cut, ...boundary });
+  }
+  return cycles;
+}
+
+function consumersOf(
+  members: string[],
+  files: readonly FileFacts[],
+  entries: Set<string>,
+  incoming: Links,
+) {
+  const inside = (path: string) => members.some((dir) => path.startsWith(dir + "/"));
+  const consumers = new Set<string>();
+  const entryPoints = [];
+  for (const { path } of files) {
+    if (!inside(path)) continue;
+    if (
+      entries.has(path) ||
+      /^(?:index\.[cm]?[jt]sx?|__init__\.py|mod\.rs)$/u.test(posix.basename(path))
+    )
+      entryPoints.push(path);
+    for (const caller of incoming.get(path) ?? []) if (!inside(caller)) consumers.add(caller);
+  }
+  return { entryPoints, consumers: [...consumers].sort() };
+}

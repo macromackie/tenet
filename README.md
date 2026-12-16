@@ -1,4 +1,4 @@
-# Tenet 1.6.0
+# Tenet 1.7.0
 
 Tenet reviews a change against your repository’s contracts and adopted standards. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
 
@@ -87,6 +87,8 @@ Upgrading the binary preserves your selections. To adopt the rules used here, re
 use = ["universal@3", "typescript@2"]
 ```
 
+With `typescript@2`, add `filenameRoles = ["schemas", "constants", "errors", "types"]` under the existing `[policy]` table to allow those suffixes. Select only the roles you use. For example, `mail-queue.types.ts` keeps its suffix while its stem must still use kebab-case. Check a planned path with `tenet status src/mail-queue.types.ts`.
+
 Select one version per family. This pair includes 33 rules. Each `@2` pack adds six rules to its `@1` ancestor. `universal@3` adds eight more.
 
 - Five deterministic checks cover test integrity, automation reachability, static checks for automation, verification parity and failure dispatch by stable identifier.
@@ -113,9 +115,13 @@ The compiler and resolver see this input. Ordinary lint and format checks omit i
 
 `tenet status` and `tenet check --all` compare test and production growth for the proposed change and up to 20 and 100 recent commits. If test code keeps growing faster and few tests retire, look for overlapping coverage. Check for partial history before drawing conclusions. Growth alone never requires deleting a test.
 
-A whole-tree audit ranks architectural campaigns. For example, frequent edits to a shared dispatcher may suggest moving business decisions into each feature. Check the counterevidence first. A shared registration table can be the right design.
+For each group, reconcile the change in lines as `added - deleted + transfersIn - transfersOut`. A test moving into production transfers the surviving lines. A rename within tests adds no churn by itself.
 
-With model access, two judges independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Disagreements and missing evidence leave a range. Without access, campaigns still run and the rubric stays unassessed. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls.
+A whole-tree audit ranks architectural campaigns. A `runtime-cycle` shows a closed chain of imports and a candidate edge to remove. For example, frequent edits to a shared dispatcher may suggest moving business decisions into each feature. Check the counterevidence first. A shared registration table can be the right design.
+
+With model access, two judges independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Disagreements and missing evidence leave a range. Without access, campaigns still run and the rubric stays unassessed. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls. When two audits cannot be compared, read `maintenance.trendAvailability.reason`.
+
+Check time starts before discovery and runs through report preparation. Executed rows measure overlapping intervals independently. Replayed, unchanged and unaffected rows take zero execution time. Text groups recurring gaps by affected claims. Use `--json` to inspect every reason and probe receipt.
 
 ## Commands
 

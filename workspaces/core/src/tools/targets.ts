@@ -88,7 +88,7 @@ const internal = Effect.fnUntraced(function* (
       }).pipe(Effect.mapError(toolsError))
     : null;
   const inputs = fingerprint([
-    "embedded/2",
+    "embedded/3",
     prior && comparisonKey(project, prior),
     use.example ? [cell, [...use.example.files], [...use.example.gaps]] : null,
     problem,
@@ -96,7 +96,7 @@ const internal = Effect.fnUntraced(function* (
     view.snapshot.id,
     view.policy.digest,
     claim.requirement,
-    subjects,
+    claim.subjects,
     changes,
   ]);
   return {

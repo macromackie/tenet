@@ -32,7 +32,7 @@ export type RunStoreShape = {
   acquire(
     identity: Digest,
     fresh: boolean,
-    maxWallMs: number,
+    timing: Pick<Lease, "startedMs" | "deadlineMs">,
   ): Fx<Lease | { joined: CheckReport }, Scope.Scope>;
   stage(lease: Lease, objects: readonly Digest[]): Fx<void>;
   publish(lease: Lease, value: Publication): Fx<CheckReport>;

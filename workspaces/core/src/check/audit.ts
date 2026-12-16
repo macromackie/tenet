@@ -4,7 +4,7 @@ import { trendReport, type Project } from "../contracts/index.ts";
 import { opportunities } from "./opportunities.ts";
 import { rubricPlan } from "./rubric-plan.ts";
 import { auditDigest, bytes } from "./identity.ts";
-import { compareMaintenance, MaintenanceReceipt, storeMaintenance } from "./maintenance.ts";
+import { comparison, unavailable, MaintenanceReceipt, storeMaintenance } from "./maintenance.ts";
 import { parse, problem } from "./errors.ts";
 import { Judgment } from "./rubric.ts";
 import type { Archive } from "./history.ts";
@@ -42,7 +42,7 @@ export const prepareAudit = Effect.fn("tenet.check.prepareAudit")(function* (pro
     history,
     plan,
     digest,
-    summary: { campaigns: top, candidateCount, samples, testTrends, gaps },
+    summary: { campaigns: top, rankedCampaigns: ranked, candidateCount, samples, testTrends, gaps },
   };
 });
 type Audit = Effect.Success<ReturnType<typeof prepareAudit>>;
@@ -55,12 +55,20 @@ const readPrior = Effect.fnUntraced(function* (archive: Archive) {
 });
 
 const compare = Effect.fnUntraced(function* (r: Run, current: MaintenanceReceipt) {
-  const recent = r.previous ? yield* readPrior(r.previous) : null;
-  if (recent?.receipt.cohort === current.cohort) return compareMaintenance(current, [recent]);
-  if (!r.store.priorAudit) return null;
-  const archive = yield* r.store.priorAudit({ cohort: current.cohort });
-  const prior = archive ? yield* readPrior(archive) : null;
-  return prior ? compareMaintenance(current, [prior]) : null;
+  const recent = r.previous
+    ? yield* readPrior(r.previous).pipe(Effect.catch(() => Effect.succeed(null)))
+    : null;
+  if (recent?.receipt.cohort === current.cohort) return comparison(current, [recent]);
+  if (r.store.priorAudit) {
+    const archive = yield* r.store.priorAudit({ cohort: current.cohort });
+    const prior = archive ? yield* readPrior(archive) : null;
+    if (prior) return comparison(current, [prior]);
+  }
+  if (!recent && r.previous?.report.scope === "all") return unavailable("unavailable-receipt");
+  return comparison(
+    current,
+    [recent].filter((p) => p !== null),
+  );
 });
 
 export const replaySource = Effect.fnUntraced(function* (r: Run) {
@@ -133,13 +141,15 @@ export const assessAudit = Effect.fn("tenet.check.assessAudit")(function* (
   if (receipt.score.gaps && !r.coordinator.authorized) gaps.push("Rubric unassessed · no provider");
   else if (!assess) gaps.push("Rubric unassessed · no available review session");
   else if (!receipt.tasks.length) gaps.push("Rubric unassessed · no eligible subjects");
-  const trend = yield* compare(r, receipt).pipe(Effect.catch(() => Effect.succeed(null)));
+  const trend = yield* compare(r, receipt).pipe(
+    Effect.catch(() => Effect.succeed(unavailable("unavailable-receipt"))),
+  );
   const report: MaintenanceReport = {
     ...audit.summary,
     receipt: digest,
     score: receipt.score,
     gaps,
-    trend,
+    ...trend,
     results: receipt.results.map(({ criterion, subject, value, reason }) => ({
       criterion,
       subject,

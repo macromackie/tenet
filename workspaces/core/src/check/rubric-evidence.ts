@@ -29,12 +29,16 @@ export const Packet = S.Struct({
 export type Packet = typeof Packet.Type;
 export type Subject = Pick<Packet, "criterion" | "subject" | "facts" | "counterevidence"> & {
   locations: readonly Location[];
+  profile?: { role: string; owner: string; size: number };
 };
 
 const credential =
   /\b(?:authorization|(?:set-)?cookie|[\w-]*(?:token|password|secret|api[_-]?key))["']?\s*[:=]|\b(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|xox[baprs]-)|-----BEGIN [^\n]*PRIVATE KEY-----/iu;
 function safe(value: string) {
   return !credential.test(value) && value.isWellFormed();
+}
+export function eligibleSubject(subject: string) {
+  return safe(subject) && subject.length <= 2048 && !!subject.trim();
 }
 function facts(values: readonly string[]) {
   return [...new Set(values)]

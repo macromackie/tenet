@@ -79,7 +79,7 @@ function isVerified(raw: unknown): raw is Files {
   return Array.isArray(raw) && verified.has(raw);
 }
 
-const validateManifest = Effect.fnUntraced(function* (view: Snapshot, raw: unknown) {
+export const validateManifest = Effect.fnUntraced(function* (view: Snapshot, raw: unknown) {
   if (isVerified(raw)) {
     const index = verified.get(raw);
     if (index?.view !== view) return yield* invalid("Manifest belongs to another snapshot");

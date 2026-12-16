@@ -101,6 +101,7 @@
                 "type": "string",
                 "enum": [
                   "failure-ownership",
+                  "runtime-cycle",
                   "lifecycle",
                   "collision",
                   "capability",
@@ -108,6 +109,142 @@
                   "automation",
                   "policy"
                 ]
+              },
+              "cycle": {
+                "type": "object",
+                "properties": {
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "witness": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "edges": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "to": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "location": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "line": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            },
+                            "column": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            },
+                            "endLine": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            },
+                            "endColumn": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            }
+                          },
+                          "required": ["path", "line", "column", "endLine", "endColumn"],
+                          "additionalProperties": false
+                        },
+                        "target": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["from", "to", "location", "target"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "cut": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "to": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "location": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "column": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "endLine": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "endColumn": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          }
+                        },
+                        "required": ["path", "line", "column", "endLine", "endColumn"],
+                        "additionalProperties": false
+                      },
+                      "target": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": ["from", "to", "location", "target"],
+                    "additionalProperties": false
+                  },
+                  "consumers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "entryPoints": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": ["members", "witness", "edges", "cut", "consumers", "entryPoints"],
+                "additionalProperties": false
               },
               "subject": {
                 "type": "string",
@@ -340,6 +477,27 @@
             {
               "type": "object",
               "properties": {
+                "available": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "no-prior-run",
+                        "incompatible-sampler",
+                        "incompatible-cohort",
+                        "unavailable-receipt",
+                        "no-decided-subjects",
+                        "no-matched-subjects"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "run": {
                   "type": "string",
                   "pattern": "^R[1-9][0-9]*$"
@@ -509,6 +667,291 @@
             }
           ]
         },
+        "trendAvailability": {
+          "type": "object",
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "no-prior-run",
+                    "incompatible-sampler",
+                    "incompatible-cohort",
+                    "unavailable-receipt",
+                    "no-decided-subjects",
+                    "no-matched-subjects"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["available", "reason"],
+          "additionalProperties": false
+        },
+        "rankedCampaigns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "failure-ownership",
+                  "runtime-cycle",
+                  "lifecycle",
+                  "collision",
+                  "capability",
+                  "test-curation",
+                  "automation",
+                  "policy"
+                ]
+              },
+              "cycle": {
+                "type": "object",
+                "properties": {
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "witness": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "edges": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "to": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "location": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string"
+                            },
+                            "line": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            },
+                            "column": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            },
+                            "endLine": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            },
+                            "endColumn": {
+                              "type": "integer",
+                              "maximum": 9007199254740991,
+                              "exclusiveMinimum": 0
+                            }
+                          },
+                          "required": ["path", "line", "column", "endLine", "endColumn"],
+                          "additionalProperties": false
+                        },
+                        "target": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["from", "to", "location", "target"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "cut": {
+                    "type": "object",
+                    "properties": {
+                      "from": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "to": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "location": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "column": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "endLine": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          },
+                          "endColumn": {
+                            "type": "integer",
+                            "maximum": 9007199254740991,
+                            "exclusiveMinimum": 0
+                          }
+                        },
+                        "required": ["path", "line", "column", "endLine", "endColumn"],
+                        "additionalProperties": false
+                      },
+                      "target": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": ["from", "to", "location", "target"],
+                    "additionalProperties": false
+                  },
+                  "consumers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "entryPoints": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": ["members", "witness", "edges", "cut", "consumers", "entryPoints"],
+                "additionalProperties": false
+              },
+              "subject": {
+                "type": "string",
+                "minLength": 1
+              },
+              "locations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "column": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "endLine": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "endColumn": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": ["path", "line", "column", "endLine", "endColumn"],
+                  "additionalProperties": false
+                }
+              },
+              "signals": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "metric": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "value": {
+                      "type": "number"
+                    },
+                    "denominator": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["metric", "value", "denominator"],
+                  "additionalProperties": false
+                }
+              },
+              "invariant": {
+                "type": "string",
+                "minLength": 1
+              },
+              "recommendation": {
+                "type": "string",
+                "minLength": 1
+              },
+              "counterevidence": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "completion": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "subject",
+              "locations",
+              "signals",
+              "invariant",
+              "recommendation",
+              "counterevidence",
+              "completion"
+            ],
+            "additionalProperties": false
+          }
+        },
         "testTrends": {
           "type": "object",
           "properties": {
@@ -546,6 +989,16 @@
                           "maximum": 9007199254740991
                         },
                         "deleted": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -592,6 +1045,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "growth": {
                           "anyOf": [
                             {
@@ -630,6 +1093,16 @@
                           "maximum": 9007199254740991
                         },
                         "deleted": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -676,6 +1149,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "growth": {
                           "anyOf": [
                             {
@@ -714,6 +1197,16 @@
                           "maximum": 9007199254740991
                         },
                         "deleted": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -777,6 +1270,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "reconciliationComplete": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -838,6 +1334,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "growth": {
                           "anyOf": [
                             {
@@ -876,6 +1382,16 @@
                           "maximum": 9007199254740991
                         },
                         "deleted": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -922,6 +1438,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "growth": {
                           "anyOf": [
                             {
@@ -964,6 +1490,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "growth": {
                           "anyOf": [
                             {
@@ -1002,6 +1538,16 @@
                           "maximum": 9007199254740991
                         },
                         "deleted": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -1065,6 +1611,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "reconciliationComplete": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -1126,6 +1675,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "growth": {
                           "anyOf": [
                             {
@@ -1164,6 +1723,16 @@
                           "maximum": 9007199254740991
                         },
                         "deleted": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -1210,6 +1779,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "growth": {
                           "anyOf": [
                             {
@@ -1252,6 +1831,16 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "growth": {
                           "anyOf": [
                             {
@@ -1290,6 +1879,16 @@
                           "maximum": 9007199254740991
                         },
                         "deleted": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersIn": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "transfersOut": {
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
@@ -1353,6 +1952,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "reconciliationComplete": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -1377,6 +1979,15 @@
               ]
             },
             "partial": {
+              "type": "boolean"
+            },
+            "captureComplete": {
+              "type": "boolean"
+            },
+            "classificationComplete": {
+              "type": "boolean"
+            },
+            "reconciliationComplete": {
               "type": "boolean"
             },
             "gaps": {
@@ -1673,11 +2284,43 @@
                 "retry": {
                   "type": "string",
                   "minLength": 1
+                },
+                "probe": {
+                  "type": "object",
+                  "properties": {
+                    "adapter": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "receipt": {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    }
+                  },
+                  "required": ["adapter", "receipt"],
+                  "additionalProperties": false
                 }
               },
               "required": ["claim", "code", "reason", "retry"],
               "additionalProperties": false
             }
+          },
+          "startedMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "settledMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "elapsedMs": {
             "type": "integer",
@@ -1827,6 +2470,21 @@
                 "retry": {
                   "type": "string",
                   "minLength": 1
+                },
+                "probe": {
+                  "type": "object",
+                  "properties": {
+                    "adapter": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "receipt": {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    }
+                  },
+                  "required": ["adapter", "receipt"],
+                  "additionalProperties": false
                 }
               },
               "required": ["claim", "code", "reason", "retry"],
@@ -2154,6 +2812,21 @@
           "retry": {
             "type": "string",
             "minLength": 1
+          },
+          "probe": {
+            "type": "object",
+            "properties": {
+              "adapter": {
+                "type": "string",
+                "minLength": 1
+              },
+              "receipt": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              }
+            },
+            "required": ["adapter", "receipt"],
+            "additionalProperties": false
           }
         },
         "required": ["claim", "code", "reason", "retry"],

@@ -33,7 +33,7 @@ export const embedded = Effect.fn("tenet.tools.embedded")(function* ({
   const { inspect: run, paired } = builtin;
   const task = discoveries.get(view.graph)?.get(view.policy);
   const evidence = task ? yield* task : undefined;
-  const proof = evidence?.proofs.get(rule.clause);
+  const proof = evidence ? yield* evidence.observe(rule.clause) : undefined;
   const batch = ["file", "symbol", "package"].includes(rule.domain);
   const inspected = new Map<string, Inspection>();
   const inspect: Check = (check) => {

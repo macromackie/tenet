@@ -102,8 +102,9 @@ const records = Effect.fnUntraced(function* (r: Run, doc: ChecklistDoc) {
   const originals = new Map<string, Roots>();
   const claims = [];
   const entries = [];
+  const rules = new Map(r.plan.claims.map((rule) => [rule.id, rule]));
   for (const c of doc.claims) {
-    const rule = r.plan.claims.find((x) => x.id === c.id);
+    const rule = rules.get(c.id);
     if (!rule) return yield* problem("Unknown claim");
     if (!reusable(c)) {
       claims.push(c);
@@ -150,6 +151,8 @@ const finish = Effect.fnUntraced(function* (r: Run, end: End) {
   for (const t of doc.activity.targets)
     if (!doc.settledProbes.some((p) => p.target === t)) yield* receive(r, t, false);
   yield* commit(r, { kind: "meter", spend });
+  if (end === "finished" && (yield* Clock.currentTimeMillis) >= r.lease.deadlineMs)
+    end = "deadline";
   const gaps = end === "finished" ? [] : [gap(null, "Run ended early (" + end + ")", end)];
   yield* commit(r, { kind: "close", end, gaps });
 });
@@ -165,7 +168,12 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   const { doc, dependencyRoots } = yield* records(r, yield* r.session.snapshot());
   const entries = yield* r.session.close();
   const stale = yield* changedSince(r.project.revision).pipe(Effect.mapError(failure));
-  const elapsed = Math.max(0, (yield* Clock.currentTimeMillis) - r.lease.startedMs);
+  const objects = [...doc.evidence.map((e) => e.excerpt), ...(assessment?.objects ?? [])];
+  for (const p of doc.settledProbes) yield* r.store.rememberProbe(p.target, p.object);
+  yield* r.store.stage(r.lease, objects);
+  const now = yield* Clock.currentTimeMillis;
+  const elapsed = Math.max(0, now - r.lease.startedMs);
+  if (end === "finished" && now >= r.lease.deadlineMs) end = "deadline";
   const result = yield* report({
     project: r.project,
     plan: r.plan,
@@ -180,9 +188,6 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
     diagnostics: r.session.diagnostics?.(),
   });
   const origins = [...new Set(doc.claims.flatMap((c) => c.origin?.run ?? []))].sort();
-  const objects = [...doc.evidence.map((e) => e.excerpt), ...(assessment?.objects ?? [])];
-  for (const p of doc.settledProbes) yield* r.store.rememberProbe(p.target, p.object);
-  yield* r.store.stage(r.lease, objects);
   yield* Effect.annotateCurrentSpan({
     run: doc.run,
     exit: result.exit,

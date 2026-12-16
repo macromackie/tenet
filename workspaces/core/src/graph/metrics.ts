@@ -18,14 +18,18 @@ export function syntaxQueries(
   owner: Graph["owner"],
   packages: Graph["packages"],
 ) {
+  const complete = new Set<string>();
   const syntax = lookup("syntax", Schema.NullOr(FileFacts), function* (path) {
     const parsed = yield* parse(path);
     if (!parsed.value) return { value: null, ...grouped(parseIssues(path, parsed.gaps)) };
+    complete.add(path);
     return { value: parsed.value, ...grouped(parsed.issues) };
   });
   const metrics = lookup("metrics", Schema.NullOr(LocalMetrics), function* (path) {
     if (!view.file(path) && view.projectedFile(path)) return { value: null, gaps: [] };
-    const { value, issues } = yield* syntax(path);
+    const parsed = complete.has(path) ? yield* syntax(path) : yield* parse(path, true);
+    const { value } = parsed;
+    const issues = "issues" in parsed ? parsed.issues : parseIssues(path, parsed.gaps);
     if (!value) return { value: null, ...local(issues) };
     const { lines, symbols, complexity } = value;
     return { value: { path, lines, symbols, complexity }, ...local(issues) };

@@ -16,15 +16,32 @@ export function task(cwd: string, manager: string, name: string) {
 }
 
 function unquote(token: string) {
-  return token.replace(/"[^"]*"|'[^']*'/gu, (part) => part.slice(1, -1));
+  return token.replace(/"(?:\\.|[^"\\])*"|'[^']*'|\\./gu, (part) => {
+    if (part.startsWith("\\")) return part.slice(1);
+    const text = part.slice(1, -1);
+    return part.startsWith('"') ? text.replace(/\\(["\\$])/gu, "$1") : text;
+  });
+}
+
+function options(bin: string, argv: string[]) {
+  if (bin === "uv" && argv[0] === "run") argv.shift();
+  if (bin === "env") {
+    while (/^(-i|--ignore-environment|-u|--unset)$/u.test(argv[0] ?? ""))
+      argv.splice(0, /unset|-u/u.test(argv[0] ?? "") ? 2 : 1);
+  }
+  if (argv[0] === "--") argv.shift();
 }
 
 function unwrap(argv: string[]) {
-  while (/^(?:exec|env|command|npx|bunx|uv|[\w]+=[\s\S]*)$/u.test(argv[0] ?? "")) {
-    if (argv.shift() === "uv" && argv[0] === "run") argv.shift();
+  while (argv.length) {
+    const bin = argv[0] ?? "";
+    if (bin === "mise" && argv[1] === "exec" && argv.includes("--"))
+      argv.splice(0, argv.indexOf("--") + 1);
+    else if (/^(?:exec|env|command|npx|bunx|uv|[\w]+=[\s\S]*)$/u.test(bin)) {
+      argv.shift();
+      options(bin, argv);
+    } else break;
   }
-  if (argv[0] === "mise" && argv[1] === "exec" && argv.includes("--"))
-    argv.splice(0, argv.indexOf("--") + 1);
   if (argv[0] === "bun") bunFlags(argv);
   return argv;
 }
@@ -33,38 +50,96 @@ function bunFlags(argv: string[]) {
   if (argv[1] === "--bun") argv.splice(0, 2);
   else if (argv[1] === "--no-env-file") argv.splice(1, 1);
 }
-const lex = /(?:[^\s;|&'"]+|"[^"]*"|'[^']*')+|&&|\|\||[;|&]/gu;
-function directory(cwd: string, argv: string[]) {
-  return argv[0] === "cd" && argv[1] ? posix.join(cwd, argv[1]) : cwd;
+const lex =
+  /\d*(?:<<<|<<-?|<&|<>|>>|>&|>\||[<>])|&&|\|\||\|&|&>>?|[;|&]|(?:\\.|[^\s;|&'"<>\\]+|"(?:\\.|[^"\\])*"|'[^']*')+/gu;
+const redirect = /^(\d*)([<>]|<<<|<<-?|<&|<>|>>|>&|>\||&>>?)$/u;
+export type Redirect = {
+  fd: string;
+  op: string;
+  word: string;
+  body?: { text: string; at: Span; endLine: number };
+};
+type Simple = { command: Command; redirects: Redirect[]; pipe: boolean };
+
+function redirection(op: string, fd: string | undefined, operand: string) {
+  return { fd: fd || (op.startsWith("<") ? "0" : "1"), op, word: unquote(operand) };
 }
-export function shell(text: string, at: Span, dir = ".", ignored = false) {
-  const commands: Command[] = [];
-  let cwd = dir;
-  for (const [i, line] of text.split("\n").entries()) {
-    let words: string[] = [];
-    for (const token of (line + " ;").matchAll(lex)) {
-      if (token[0].startsWith("#")) break;
-      if (!/^[;|&]+$/u.test(token[0])) {
-        words.push(unquote(token[0]));
-        continue;
-      }
-      const argv = unwrap(words);
+function header(line: string) {
+  // A command substitution can wrap the whole interpreter invocation.
+  const command =
+    /^\s*(?:[\w]+=|(?:echo|printf|export)\s+(?:[\w]+=)?)?"?\$\((?!\()([^)]*<<[^)]*)$/u.exec(line);
+  return command?.[1] ?? line;
+}
+
+function* simpleCommands(line: string) {
+  const tokens = line.replace(/\$\(\([^()]*\)\)/gu, "$").matchAll(lex);
+  let words: string[] = [];
+  let redirects: Redirect[] = [];
+  for (const token of tokens) {
+    const raw = token[0];
+    if (raw.startsWith("#")) break;
+    const match = redirect.exec(raw);
+    if (match?.[2]) {
+      const op = match[2];
+      const operand = tokens.next().value?.[0];
+      if (operand !== undefined) redirects.push(redirection(op, match[1], operand));
+    } else if (/^[;|&]+$/u.test(raw)) {
+      yield { argv: unwrap(words), redirects, tail: line.slice(token.index) };
       words = [];
-      if (!argv.length) continue;
-      cwd = directory(cwd, argv);
-      const tail = line.slice(token.index);
-      const suppressed = ignored || /^\|\|\s*(?:true|:|exit\s+0)(?:\s|;|$)/u.test(tail);
-      commands.push({ at: { ...at, line: at.line + i }, cwd, argv, suppressed });
-    }
-    if (words.length)
-      commands.push({
-        at: { ...at, line: at.line + i },
-        cwd,
-        argv: unwrap(words),
-        suppressed: ignored,
-      });
+      redirects = [];
+    } else words.push(unquote(raw));
   }
-  return commands;
+  if (words.length || redirects.length) yield { argv: unwrap(words), redirects, tail: "" };
+}
+
+function consume(lines: string[], start: number, item: Redirect, at: Span, gaps: string[]) {
+  const body: string[] = [];
+  for (let i = start; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const line = item.op === "<<-" ? raw.replace(/^\t+/u, "") : raw;
+    if (line === item.word) {
+      item.body = {
+        text: body.join("\n"),
+        at: { ...at, line: at.line + start },
+        endLine: at.line + i - 1,
+      };
+      return i;
+    }
+    body.push(line);
+  }
+  gaps.push(at.path + ":" + (at.line + start - 1) + " unterminated heredoc");
+  return lines.length;
+}
+
+function step(command: Command, redirects: Redirect[], tail: string) {
+  const suppressed = command.suppressed || /^\|\|\s*(?:true|:|exit\s+0)(?:\s|;|$)/u.test(tail);
+  return { command: { ...command, suppressed }, redirects, pipe: /^\|(?!\|)/u.test(tail) };
+}
+
+export function shellSteps(text: string, at: Span, dir: string, ignored: boolean) {
+  const steps: Simple[] = [];
+  const gaps: string[] = [];
+  let cwd = dir;
+  const lines = text.split(/\r?\n/u);
+  for (let i = 0; i < lines.length; i++) {
+    const site = { ...at, line: at.line + i };
+    let line = lines[i] ?? "";
+    while (line.endsWith("\\") && i + 1 < lines.length) line = line.slice(0, -1) + lines[++i];
+    const pending: Redirect[] = [];
+    for (const { argv, redirects, tail } of simpleCommands(header(line))) {
+      pending.push(...redirects.filter((r) => /^<<-?$/u.test(r.op)));
+      if (argv[0] === "cd" && argv[1]) cwd = posix.join(cwd, argv[1]);
+      steps.push(step({ argv, cwd, at: site, suppressed: ignored }, redirects, tail));
+    }
+    for (const item of pending) i = consume(lines, i + 1, item, at, gaps);
+  }
+  return { steps, gaps };
+}
+
+export function shell(text: string, at: Span, dir = ".", ignored = false) {
+  return shellSteps(text, at, dir, ignored)
+    .steps.map((s) => s.command)
+    .filter((c) => c.argv.length);
 }
 
 function child(node: CallExpression, scopes: ReturnType<typeof syntaxScopes>) {
@@ -154,6 +229,7 @@ export function taskName({ argv, cwd }: Command) {
 function script(args: string[]) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
+    if (a === "-") return;
     if (!a || a === "run" || a === "--") continue;
     if (/^(?:--loader|--require|-r|--import|--cwd|--config)$/u.test(a)) {
       i++;

@@ -65,6 +65,14 @@ const check = Effect.fn("tenet.web.check")(function* (call: Invocation) {
   if (!run) return yield* new WebBuildError({ message: "Missing check milestone" });
   const result = yield* project.saved(run);
   const { total } = result.counts;
+  for (const row of result.rows) {
+    const skipped =
+      result.replayedFrom !== null || row.state === "unchanged" || row.state === "unaffected";
+    yield* expectThat(
+      skipped ? row.elapsedMs === 0 : row.elapsedMs > 0,
+      "Invalid timing for " + row.id,
+    );
+  }
   const settled = run + "  " + total + "/" + total + " settled";
   yield* expectThat(stderr.includes(settled), "Incorrect settled count");
   yield* expectThat(
@@ -211,6 +219,16 @@ const recheck = Effect.fn("tenet.web.recheck")(function* (failed: string) {
   };
 });
 
+function verifiedAudit({ scope, complete, maintenance }: CheckReport) {
+  return (
+    scope === "all" &&
+    complete &&
+    maintenance?.score.decided === 0 &&
+    maintenance.trendAvailability?.reason === "no-prior-run" &&
+    maintenance.testTrends.current?.reconciliationComplete === true
+  );
+}
+
 const scopes = Effect.fn("tenet.web.scopes")(function* () {
   const project = yield* Candidate;
   yield* project.git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -221,10 +239,7 @@ const scopes = Effect.fn("tenet.web.scopes")(function* () {
     "Unexpected PR comparison",
   );
   const audit = yield* report((yield* project.run(examples.audit)).stdout);
-  yield* expectThat(
-    audit.scope === "all" && audit.complete && audit.maintenance?.score.decided === 0,
-    "Incomplete repository audit",
-  );
+  yield* expectThat(verifiedAudit(audit), "Incomplete repository audit");
   const fresh = yield* report((yield* project.run(examples.fresh)).stdout);
   yield* expectThat(
     fresh.complete && !fresh.replayedFrom && fresh.probes.hits === 0,

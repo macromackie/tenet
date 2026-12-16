@@ -1,3 +1,7 @@
+import { opportunities } from "../../src/check/opportunities.ts";
+import { openProject } from "../../src/contracts/index.ts";
+import { standards } from "../../src/tools/index.ts";
+import { write } from "../tools/probe.ts";
 import { test, expect } from "bun:test";
 import { Effect } from "effect";
 import { join } from "node:path";
@@ -132,4 +136,101 @@ test("ranking merges corroboration at the owner, preserves distinct causes and c
   expect(ranked.top.map((c) => c.subject)).toEqual(["a", "b", "f", "e", "d"]);
   expect(ranked.top[1]?.signals).toHaveLength(2);
   expect(new Set(ranked.ranked.map((c) => c.id)).size).toBe(7);
+});
+
+const assess = Effect.fnUntraced(function* (root: string) {
+  const project = yield* openProject({ root, base: null }, standards);
+  return yield* opportunities(project, history([]));
+});
+
+test("a runtime campaign keeps the whole component and the shortest witness, excluding type-only returns", async () => {
+  using repo = fixture((root) => {
+    write(root, "src/a/index.ts", "import '../b/index'; import '../c/index'; import '../d/index'");
+    write(root, "src/b/index.ts", "import '../c/index'");
+    write(root, "src/c/index.ts", "import '../a/index'");
+    write(root, "src/d/index.ts", "import type {T} from '../a/index'");
+    write(root, "src/main.ts", "import './a/index'");
+  });
+  const { top, ranked } = await Effect.runPromise(Effect.scoped(assess(repo.root)));
+  expect(ranked.filter((c) => c.kind === "runtime-cycle")).toHaveLength(1);
+  const cycle = top[0]?.cycle;
+  expect(cycle?.members).toEqual(["src/a", "src/b", "src/c"]);
+  expect(cycle?.witness).toEqual(["src/a", "src/c", "src/a"]);
+  expect(cycle?.edges).toHaveLength(4);
+  expect(cycle?.consumers).toEqual(["src/main.ts"]);
+  expect(cycle?.edges).toContainEqual(cycle?.cut);
+});
+
+test("shared predicates rank once at their decision owner while independent decisions stay separate", async () => {
+  using repo = fixture((root) => {
+    write(
+      root,
+      "src/deployment-errors.ts",
+      `export function retry(s:string) {
+      if(s.includes("busy")) return true;
+      return s.startsWith("delayed")
+    }
+    export function cancel(s:string){return s.includes("closed")}`,
+    );
+    for (let i = 0; i < 5; i++)
+      write(
+        root,
+        "src/caller-" + i + ".ts",
+        `import {retry,cancel} from "./deployment-errors";
+      export function recover(error:Error) {
+        if (retry(error.message)) return 1;
+        if (cancel(error.message)) return 2;
+      }`,
+      );
+  });
+  const { ranked } = await Effect.runPromise(Effect.scoped(assess(repo.root)));
+  const failures = ranked.filter((c) => c.kind === "failure-ownership");
+  expect(failures.map((c) => c.subject).sort()).toEqual([
+    "src/deployment-errors.ts#cancel",
+    "src/deployment-errors.ts#retry",
+  ]);
+  for (const c of failures) expect(new Set(c.locations.map((l) => l.path)).size).toBe(6);
+});
+
+test("private predicate chains converge at the shared failure classifier", async () => {
+  using repo = fixture((root) => {
+    write(
+      root,
+      "src/deployment-errors.ts",
+      `function missing(s:string) { return s.includes("not found") }
+       function vault(s:string) { return s.includes("vault") && missing(s) }
+       function blocked(s:string) { return s.includes("blocked") }
+       function classify(s:string) {
+         if (vault(s)) return 1;
+         if (blocked(s)) return 2;
+         if (s.includes("busy")) return 3;
+         return 0
+       }
+       export function recover(error:Error) {return classify(error.message)}
+       export function retry(error:Error) {return classify(error.message) === 3}`,
+    );
+  });
+  const { ranked } = await Effect.runPromise(Effect.scoped(assess(repo.root)));
+  const failures = ranked.filter((c) => c.kind === "failure-ownership");
+  expect(failures.map((c) => c.subject)).toEqual(["src/deployment-errors.ts#classify"]);
+  const evidence = failures[0]?.locations ?? [];
+  expect(evidence.map((l) => l.line)).toEqual(expect.arrayContaining([1, 2, 3, 7]));
+});
+
+test("the first screen spans kinds while inventory preserves rank and all decision owners", () => {
+  const suggestions = Array.from({ length: 8 }, (...[, i]) => ({
+    ...candidate("cap" + i, i),
+    kind: "capability" as const,
+    families: ["a", "b", "c"],
+  }));
+  const cases = [
+    ...suggestions,
+    candidate("cleanup", 1),
+    { ...candidate("dispatch", 0), kind: "failure-ownership" as const, consequence: true },
+  ];
+  const { top, ranked } = rankCampaigns(cases);
+  expect(ranked).toHaveLength(10);
+  expect(top[0]?.subject).toBe("dispatch");
+  expect(new Set(top.map((c) => c.kind)).size).toBe(3);
+  expect(top).toHaveLength(5);
 });

@@ -156,16 +156,7 @@ function key(r: CriterionResult) {
   return JSON.stringify([r.criterion, r.subject]);
 }
 
-export function compareMaintenance(current: MaintenanceReceipt, newestFirst: readonly Prior[]) {
-  if (!S.is(MaintenanceReceipt)(current)) return null;
-  const prior = newestFirst.find(
-    (p) =>
-      p.scope === "all" &&
-      p.verified &&
-      p.receipt.cohort === current.cohort &&
-      S.is(MaintenanceReceipt)(p.receipt),
-  );
-  if (!prior || (!current.results.length && !prior.receipt.results.length)) return null;
+function compare(current: MaintenanceReceipt, prior: Prior) {
   const before = new Map(prior.receipt.results.map((r) => [key(r), r]));
   const matched = [],
     entrants = [],
@@ -183,5 +174,58 @@ export function compareMaintenance(current: MaintenanceReceipt, newestFirst: rea
     else matched.push(pair);
   }
   const departures = [...before.values()].map(({ criterion, subject }) => ({ criterion, subject }));
-  return { run: prior.run, seal: prior.seal, matched, entrants, departures, unresolved };
+  const available = matched.length > 0;
+  const decided = current.score.decided && prior.receipt.score.decided;
+  const reason: NonNullable<Availability["reason"]> = decided
+    ? "no-matched-subjects"
+    : "no-decided-subjects";
+  return {
+    run: prior.run,
+    seal: prior.seal,
+    matched,
+    entrants,
+    departures,
+    unresolved,
+    available,
+    reason: available ? null : reason,
+  };
+}
+
+// Storage revalidates a sealed comparison against the original report shape.
+export function compareMaintenance(current: MaintenanceReceipt, newestFirst: readonly Prior[]) {
+  const { trend } = comparison(current, newestFirst);
+  if (!trend || current.sampler === sampler) return trend;
+  const { run, seal, matched, entrants, departures, unresolved } = trend;
+  return { run, seal, matched, entrants, departures, unresolved };
+}
+
+type Availability = NonNullable<
+  import("./maintenance-report.ts").MaintenanceReport["trendAvailability"]
+>;
+export function unavailable(reason: NonNullable<Availability["reason"]>) {
+  return { trend: null, trendAvailability: { available: false, reason } };
+}
+
+export function comparison(current: MaintenanceReceipt, newestFirst: readonly Prior[]) {
+  if (!S.is(MaintenanceReceipt)(current)) return unavailable("unavailable-receipt");
+  const baseline = newestFirst.find(
+    (p) =>
+      p.scope === "all" &&
+      p.verified &&
+      p.receipt.cohort === current.cohort &&
+      S.is(MaintenanceReceipt)(p.receipt),
+  );
+  if (baseline) {
+    // A comparison link pins the previous archive. Two empty samples need no baseline.
+    if (!current.results.length && !baseline.receipt.results.length)
+      return unavailable("no-decided-subjects");
+    const trend = compare(current, baseline);
+    return { trend, trendAvailability: { available: trend.available, reason: trend.reason } };
+  }
+  const prior = newestFirst.find((p) => p.scope === "all");
+  if (!prior) return unavailable("no-prior-run");
+  if (!prior.verified || !S.is(MaintenanceReceipt)(prior.receipt))
+    return unavailable("unavailable-receipt");
+  if (prior.receipt.sampler !== current.sampler) return unavailable("incompatible-sampler");
+  return unavailable("incompatible-cohort");
 }

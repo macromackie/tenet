@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import { Effect, Fiber } from "effect";
 import { report } from "../../src/cli/render/report.ts";
+import { exampleRule } from "../../src/contracts/index.ts";
 import { delta, type ChecklistDoc } from "../../src/check/index.ts";
 import { renderer, discover } from "../../src/cli/progress.ts";
 import { clean, fit, frame, elapsed } from "../../src/cli/renderer.ts";
@@ -138,4 +139,30 @@ test("reopening explains paired snapshot and probe changes and prefers a specifi
   expect(render()).not.toContain("\x1b");
   expect(render()).not.toMatch(/head\/ordinary|probe inputs/u);
   expect(why.some((w) => w.key === probe.key)).toBeTrue();
+});
+
+test("probe summaries count distinct claims, bound examples and retain separate causes", async () => {
+  using repo = fixture("\n## Second {#two}\nKeep records.");
+  const r = await check(repo.root, script(direct).stream, { ...options, authorized: false });
+  const gaps = r.claims.flatMap(({ id: claim }) =>
+    ["one.ts", "two.ts", "three.ts", "four.ts"].map((file) => ({
+      code: "probe",
+      claim,
+      reason: file + ":1:1 dynamic member " + "x".repeat(1000),
+      retry: "Retry.",
+      probe: { adapter: exampleRule, receipt: r.plan },
+    })),
+  );
+  const extra = r.claims.map(({ id: claim }) => ({
+    code: "probe",
+    claim,
+    reason: "Missing compiler",
+    retry: "Install it.",
+  }));
+  const output = report({ result: { ...r, gaps: [...gaps, ...extra] } });
+  expect(output.match(/^GAP .*2 claims/gmu)).toHaveLength(2);
+  expect(output).toContain("one.ts");
+  expect(output).not.toContain("four.ts");
+  expect(output).not.toContain("x".repeat(201));
+  expect(output.match(/Missing compiler/gu)).toHaveLength(1);
 });

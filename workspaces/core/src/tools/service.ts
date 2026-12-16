@@ -3,10 +3,11 @@ import type { Digest } from "../snapshot/index.ts";
 import type { Project, ChecklistPlan } from "../contracts/index.ts";
 import {
   batchInstallations,
+  defaults,
   Limits,
   ProbeDeadline,
-  remainingProbeTime,
-  SandboxDeadlineError,
+  remainingFor,
+  withinDeadline,
   SandboxService,
 } from "../sandbox/index.ts";
 import { inventory, type Job } from "./targets.ts";
@@ -26,18 +27,13 @@ type Options = {
 };
 type Gate = Deferred.Deferred<ProbeReceipt, ToolsError>;
 
-const admit = Effect.fnUntraced(function* (permits: Semaphore.Semaphore) {
-  const duration = yield* remainingProbeTime;
-  const take = permits.takeScoped(1);
-  if (Number.isFinite(duration)) {
-    yield* take.pipe(
-      Effect.timeoutOrElse({
-        duration,
-        orElse: () => Effect.fail(new SandboxDeadlineError({})),
-      }),
-    );
-  } else yield* take;
-  yield* remainingProbeTime;
+const prepareEvidence = Effect.fnUntraced(function* (job: Job, receipt: ProbeReceipt) {
+  const scope = job.needs.example;
+  if (
+    scope &&
+    (receipt.gaps.length || receipt.diagnostics.length || receipt.inheritedDiagnostics?.length)
+  )
+    yield* scope.evidence(receipt.adapter, receipt.gaps.length > 0);
 });
 
 class Registry {
@@ -64,19 +60,20 @@ class Registry {
     function* (this: Registry, job: Job) {
       const { permits, store } = this.options;
       const { dependsOn } = job.target;
-      yield* remainingProbeTime;
+      yield* remainingFor("admission");
       const prior = yield* Effect.forEach(dependsOn, (key) => this.wait(key, true), {
         concurrency: "unbounded",
       });
       const receipts = prior.map((s) => s.receipt);
+      for (const receipt of receipts) yield* prepareEvidence(job, receipt);
       const failed = receipts.filter((r) => !verified(job.needs, r));
       const hit = failed.length ? null : yield* this.cache(job);
       if (hit) return hit;
       // Prepared.run validates the installation before staging and after execution.
       const run = Effect.suspend(() => job.run(job.subjects));
       const outcome = yield* job.native
-        ? Effect.scoped(Effect.andThen(admit(permits), run))
-        : Effect.andThen(remainingProbeTime, run);
+        ? Effect.scoped(Effect.andThen(withinDeadline("admission", permits.takeScoped(1)), run))
+        : withinDeadline("embedded", run);
       return yield* persist(store, job.header, prerequisites(outcome, failed));
     }.bind(this),
   );
@@ -86,7 +83,10 @@ class Registry {
       const result = yield* this.perform(job).pipe(
         Effect.provideService(ProbeDeadline, this.deadline),
         Effect.catchTag("SandboxDeadlineError", (error) =>
-          persist(this.options.store, job.header, gap(error.message)),
+          Effect.andThen(
+            Effect.annotateCurrentSpan({ ...error.timeout }),
+            persist(this.options.store, job.header, gap(error.message)),
+          ),
         ),
       );
       this.settled.set(job.target.id, result);
@@ -143,8 +143,9 @@ class Registry {
       if ((yield* Clock.currentTimeMillis) >= deadline) return yield* this.current(id);
       for (const dep of job.target.dependsOn) {
         const state = yield* this.peek(dep);
-        if (state.state !== "settled" || !verified(job.needs, state.receipt))
-          return { state: "ready" } satisfies ProbeState;
+        if (state.state !== "settled") return { state: "ready" } satisfies ProbeState;
+        yield* prepareEvidence(job, state.receipt);
+        if (!verified(job.needs, state.receipt)) return { state: "ready" } satisfies ProbeState;
       }
       const hit = yield* this.cache(job);
       if (hit && !this.gates.has(id)) this.settled.set(id, hit);
@@ -201,7 +202,9 @@ export const ProbeLive = Layer.effect(
         Effect.mapError(toolsError),
       );
       const scope = yield* Effect.scope;
-      const permits = yield* Semaphore.make(4);
+      // Raising a command's limit cannot multiply the default aggregate reservation.
+      const reserved = Math.floor((4 * defaults.memory) / limits.memory);
+      const permits = yield* Semaphore.make(Math.max(1, Math.min(4, reserved)));
       const registry = new Registry(
         { scope, store, fresh, limits, permits, jobs },
         yield* ProbeDeadline,

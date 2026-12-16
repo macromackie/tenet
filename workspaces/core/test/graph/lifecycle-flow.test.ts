@@ -266,3 +266,34 @@ scenario("a moved predicate retains its allowance and another occurrence fails",
   ]);
   expect(receipt.diagnostics[0]?.anchor).toBe(receipt.inheritedDiagnostics?.[0]?.anchor);
 });
+scenario(
+  "Schema guards use import identities while namespace helpers retain dispatch evidence",
+  function* () {
+    const result = yield* flow(
+      `
+ import {Schema as S} from "effect";
+ import * as schema from "effect/Schema";
+ import * as policy from "./policy";
+ const guard=S.is(Problem);
+ function handle(error: Error) {
+  if (guard(error) || schema.is(Other)(error) || policy.valid(error)) return;
+  if (policy.retry(error.message)) again();
+ }
+ `,
+      {
+        "policy.ts":
+          'import {is} from "effect/Schema"; export const valid=is(Problem);export function retry(reason){return reason.includes("retry");}',
+      },
+    );
+    expect(result.failureGaps).toEqual([]);
+    expect(result.failureDispatches).toMatchObject([{ path: "policy.ts", predicate: "includes" }]);
+    const shadow = yield* flow(`
+ import { Schema } from "effect";
+ function handle(error:Error,Schema:any) {
+   if (Schema.is(Problem)(error)) stop();
+   if (handlers[key](error)) stop();
+ }
+ `);
+    expect(shadow.failureGaps).toHaveLength(2);
+  },
+);

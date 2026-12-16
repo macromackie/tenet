@@ -15,10 +15,9 @@ import type { View } from "./project.ts";
 import { footprint } from "./footprint.ts";
 import { matchRole } from "./example-role.ts";
 import { example, hazardStatus, type ExampleEvidence } from "./examples.ts";
-import { rankContracts } from "./ranking.ts";
-import { evaluateName } from "./naming.ts";
+import { rankContracts, guidance } from "./ranking.ts";
 import { conventions } from "./conventions.ts";
-import { sorted, moduleAt, ownership, missingExample, type Guide } from "./guide.ts";
+import { adopted, sorted, moduleAt, ownership, missingExample, type Guide } from "./guide.ts";
 
 function proposed(snapshot: Snapshot, path: string): Snapshot {
   const hash = hashBytes(new Uint8Array());
@@ -76,14 +75,17 @@ const describe = Effect.fnUntraced(function* (
   const owner = pkg.gaps.length ? null : pkg.value;
   const module = moduleAt(policy.topology, path);
   const location = ownership(module, owner, role);
-  const name = evaluateName({ path, owner, role, snapshot: view.snapshot });
-  const { matches, localContracts, defaultContracts } = rankContracts({
-    contracts: policy.contracts,
-    path,
-  });
+  const matches = rankContracts({ contracts: policy.contracts, path });
   const contracts = matches.map((match) => match.contract);
   const architecturalRole = yield* matchRole({ view, path, owner, hypothetical });
-  const candidate = yield* example({ view, matches, path, owner, evidence, architecturalRole });
+  const { neighbors, ...candidate } = yield* example({
+    view,
+    matches,
+    path,
+    owner,
+    evidence,
+    architecturalRole,
+  });
   const reverse = yield* graph.reverse(path);
   const facts = yield* graph.facts(path);
   const gaps = [...pkg.gaps, ...reverse.gaps, ...facts.gaps];
@@ -95,17 +97,13 @@ const describe = Effect.fnUntraced(function* (
     owner: location.owner ?? localOwner(contracts),
     module: module?.name ?? null,
     role,
-    nameConforms: name.conforms,
-    nameReason: name.reason,
-    suggestedName: name.suggestion,
-    localContracts,
-    defaultContracts,
+    ...guidance(matches, neighbors),
+    adopted: adopted(policy, path, role),
     architecturalRole,
     ...(yield* conventions({ view, path, owner, role })),
     ...candidate,
     allowed: location.allowed_dependencies,
     hazards: hazardStatus(policy, path).hazards,
-    clauses: sorted(contracts.flatMap((c) => c.clauses.map((a) => a.id))),
     effects: sorted(facts.value?.effects ?? []),
     footprint: footprint(view, path, owner, contracts, reverse.value),
     gaps: sorted(gaps),
