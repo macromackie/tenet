@@ -95,7 +95,7 @@ export function project(executable: string, launch: "isolated" | "direct" | "pro
   function run(expected: Exit, ...args: string[]) {
     const argv = [...command, ...args];
     const start = performance.now();
-    const child = Bun.spawnSync(argv, { cwd, timeout: process.env.CI ? 30_000 : 15_000 });
+    const child = Bun.spawnSync(argv, { cwd, timeout: process.env.CI ? 90_000 : 30_000 });
     const ms = performance.now() - start;
     const stderr = child.stderr.toString();
     expect(

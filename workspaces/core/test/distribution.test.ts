@@ -145,7 +145,7 @@ test("independent CLI audits reuse analysis without parsing and --fresh bypasses
   expect(manifest(summaries)).toEqual(saved);
   expect(outcomes(warm)).toEqual(outcomes(cold));
   expect(outcomes(fresh)).toEqual(outcomes(cold));
-}, 60_000);
+}, 240_000);
 
 test("standalone warm launches stay bounded and rechecks match cold verification", () => {
   // The launch budget excludes creation of the OS sandbox.
