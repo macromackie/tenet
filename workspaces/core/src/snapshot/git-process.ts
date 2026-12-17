@@ -5,18 +5,45 @@ export function gitError(message: string, cause?: unknown) {
   return new SnapshotGitError({ message, cause });
 }
 
-function spawn(repo: string, args: string[], input?: Blob) {
+let developerGit: string | undefined;
+
+const executable = Effect.fnUntraced(function* (repo: string) {
+  // Only Apple's shim needs resolving. Keep Git-only paths and caller-selected tools intact.
+  if (process.platform !== "darwin" || Bun.which("git", { cwd: repo }) !== "/usr/bin/git")
+    return "git";
+  if (developerGit) return developerGit;
+  const selected = yield* invoke({
+    repo,
+    bin: "/usr/bin/xcrun",
+    args: ["-f", "git"],
+    options: { maxBytes: 4096 },
+  }).pipe(
+    Effect.timeout("5 seconds"),
+    Effect.catch(() => Effect.succeed(null)),
+  );
+  const path = selected ? new TextDecoder().decode(selected).trim() : "";
+  developerGit = /^\/(Applications|Library)\/.+\/usr\/bin\/git$/u.test(path)
+    ? path
+    : "/usr/bin/git";
+  return developerGit;
+});
+
+type Invocation = { repo: string; bin: string; args: string[]; options: Options };
+function spawn({ repo, bin, args, options: { input } }: Invocation) {
   return Effect.try({
     try: () =>
-      Bun.spawn(["git", ...args], {
+      Bun.spawn([bin, ...args], {
         cwd: repo,
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          GIT_OPTIONAL_LOCKS: "0",
-          GIT_NO_REPLACE_OBJECTS: "1",
-          GIT_NO_LAZY_FETCH: "1",
-        },
+        env:
+          bin === "/usr/bin/xcrun"
+            ? { PATH: "/usr/bin" }
+            : {
+                PATH: process.env.PATH,
+                HOME: process.env.HOME,
+                GIT_OPTIONAL_LOCKS: "0",
+                GIT_NO_REPLACE_OBJECTS: "1",
+                GIT_NO_LAZY_FETCH: "1",
+              },
         stdin: input ?? "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -60,15 +87,14 @@ const read = Effect.fnUntraced(function* (stream: ReadableStream<Uint8Array>, li
   return bytes;
 });
 
-export const run = Effect.fn("tenet.snapshot.git")(function* (
-  repo: string,
-  args: string[],
-  { input, allowMissing, maxBytes }: Options = {},
-) {
-  yield* Effect.annotateCurrentSpan({ repo, mode: args[0] });
+const invoke = Effect.fnUntraced(function* (request: Invocation) {
+  const {
+    args,
+    options: { allowMissing, maxBytes },
+  } = request;
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      const child = yield* Effect.acquireRelease(spawn(repo, args, input), release);
+      const child = yield* Effect.acquireRelease(spawn(request), release);
       const failed = (cause: unknown) => gitError(`git ${args[0]} failed`, cause);
       const [code, bytes, error] = yield* Effect.all(
         [
@@ -85,4 +111,18 @@ export const run = Effect.fn("tenet.snapshot.git")(function* (
       return bytes;
     }),
   );
+});
+
+export const run = Effect.fn("tenet.snapshot.git")(function* ({
+  repo,
+  args,
+  options = {},
+}: {
+  repo: string;
+  args: string[];
+  options?: Options;
+}) {
+  yield* Effect.annotateCurrentSpan({ repo, mode: args[0] });
+  const bin = yield* executable(repo);
+  return yield* invoke({ repo, bin, args, options });
 });

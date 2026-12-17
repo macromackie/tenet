@@ -1,3 +1,4 @@
+import { fixture, effectTest, write, committed, commit } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -5,21 +6,19 @@ import { openProject } from "../../src/contracts/index.ts";
 import { testTrends, measureTrend, maintenanceWarning } from "../../src/contracts/trends.ts";
 import { captureHistory } from "../../src/snapshot/index.ts";
 import { standards } from "../../src/tools/index.ts";
-import { commit } from "../tools/declared.ts";
-import { config, fixture, scenario, write } from "../tools/probe.ts";
+import { config } from "../tools/probe.ts";
 
 const rows = (n: number) => "// line\n".repeat(n);
 
-scenario(
+effectTest(
   "Git windows count renames once and distinguish working changes and nonproduction inputs",
   function* () {
-    const root = yield* fixture({
+    const root = yield* committed({
       "tenet.toml": config("universal@3"),
       "src/app.ts": rows(1000),
       "test/old.ts": rows(100),
       "test/remove.ts": rows(10),
     });
-    commit(root);
     renameSync(join(root, "test/old.ts"), join(root, "test/new.ts"));
     rmSync(join(root, "test/remove.ts"));
     write(root, "test/extra.ts", rows(250));
@@ -107,7 +106,7 @@ test("one advisory distinguishes persistent growth from small changes and substa
   expect(trend(100, 0, 10, 20).consolidationRatio).toBeNull();
 });
 
-scenario(
+effectTest(
   "intermediate edits, temporary tests and edited role transfers reconcile across rename chains",
   function* () {
     const root = yield* fixture({
@@ -160,11 +159,10 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "binary inputs and inconsistent churn suppress otherwise justified growth warnings",
   function* () {
-    const root = yield* fixture({ "src/app.ts": rows(100), "test/check.ts": rows(100) });
-    commit(root);
+    const root = yield* committed({ "src/app.ts": rows(100), "test/check.ts": rows(100) });
     write(root, "test/check.ts", rows(600));
     commit(root);
     const project = yield* openProject({ root, base: null }, standards);
@@ -192,11 +190,10 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "generated role changes transfer unchanged lines even when neither endpoint is generated",
   function* () {
-    const root = yield* fixture({ "src/item.ts": rows(12), "test/empty.ts": "" });
-    commit(root);
+    const root = yield* committed({ "src/item.ts": rows(12), "test/empty.ts": "" });
     write(root, ".gitattributes", "src/item.ts linguist-generated\n");
     commit(root);
     write(root, "src/item.ts", rows(16));

@@ -1,18 +1,8 @@
+import { fixture, effectTest, write } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect, Tracer } from "effect";
 import { SandboxLive } from "../../src/sandbox/index.ts";
-import {
-  fake,
-  output,
-  fixture,
-  inventory,
-  config,
-  memory,
-  open,
-  scenario,
-  target,
-  write,
-} from "./probe.ts";
+import { fake, output, inventory, config, memory, open, target } from "./probe.ts";
 
 const script = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1;exit 0;fi\n';
 const files = {
@@ -29,7 +19,7 @@ const files = {
     script + 'test ! -f generated.ts && echo \'{"diagnostics":[],"number_of_files":1}\'',
 };
 
-scenario(
+effectTest(
   "generated absence, appearance and edits change only compiler inputs, with no staging or preflight on a warm hit",
   function* () {
     const root = yield* fixture(files);
@@ -80,7 +70,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "only packages supplied by the verified installation allow a narrow compiler view",
   function* () {
     const root = yield* fixture({
@@ -114,7 +104,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "inherited declarations and their imports mount without unrelated workspace sources",
   function* () {
     const input = yield* inventory(

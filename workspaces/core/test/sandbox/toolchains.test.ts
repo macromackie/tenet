@@ -1,3 +1,4 @@
+import { scoped } from "../fixture.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -187,22 +188,18 @@ sandbox("nested dependency symlinks cannot expose host files", function* () {
 });
 
 test("cancellation evicts interrupted acquisition and a live waiter can complete", () =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const cache = singleFlight<number>();
-        const entered = yield* Deferred.make<void>();
-        const first = yield* Effect.forkScoped(
-          cache("same", Effect.andThen(Deferred.succeed(entered, undefined), Effect.never)),
-        );
-        yield* Deferred.await(entered);
-        const next = yield* Effect.forkScoped(cache("same", Effect.succeed(2)));
-        yield* Fiber.interrupt(first);
-        expect(yield* Fiber.join(next)).toBe(2);
-        expect(yield* cache("same", Effect.succeed(3))).toBe(2);
-      }),
-    ),
-  ));
+  scoped(function* () {
+    const cache = singleFlight<number>();
+    const entered = yield* Deferred.make<void>();
+    const first = yield* Effect.forkScoped(
+      cache("same", Effect.andThen(Deferred.succeed(entered, undefined), Effect.never)),
+    );
+    yield* Deferred.await(entered);
+    const next = yield* Effect.forkScoped(cache("same", Effect.succeed(2)));
+    yield* Fiber.interrupt(first);
+    expect(yield* Fiber.join(next)).toBe(2);
+    expect(yield* cache("same", Effect.succeed(3))).toBe(2);
+  }));
 
 sandbox(
   "a rustup proxy selects installed binaries without launching rustup as cargo",

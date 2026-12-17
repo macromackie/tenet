@@ -1,13 +1,15 @@
-import { emptyCounters } from "./ports.ts";
+import { hunks, type Digest } from "../snapshot/index.ts";
+import type { Location } from "../tools/index.ts";
+import type { VerificationCompleteness } from "./evidence.ts";
 import { collected, type CheckDiagnostics } from "./diagnostics.ts";
-import { Effect, Tracer } from "effect";
+import { Effect } from "effect";
 import type { Project, ChecklistPlan } from "../contracts/index.ts";
 import type { Lease } from "./history.ts";
 import { CheckReport, type ChecklistDoc, type Counts } from "./types.ts";
-import { decode, problem } from "./errors.ts";
+import { decode, problem, failure } from "./errors.ts";
 import { inventory } from "./coverage.ts";
 import { outcome } from "./rollup.ts";
-import { aggregateReportGaps } from "./report-gaps.ts";
+import { aggregateReportGaps } from "./macro-gap-sites.ts";
 export type End = CheckReport["end"];
 export function exitCode(end: End, fail: boolean, complete: boolean): CheckReport["exit"] {
   if (end === "cancelled") return 130;
@@ -58,10 +60,12 @@ type ReportInput = {
 };
 function notices(doc: ChecklistDoc, stale: boolean) {
   const advisories: string[] = [];
-  const debt = doc.settledProbes.reduce((sum, p) => sum + (p.inherited ?? 0), 0);
+  const debt = doc.findings.filter(
+    (f) => f.cell.endsWith("/head") && f.status === "existing" && !f.blocking,
+  ).length;
   if (debt)
     advisories.push(
-      `${debt} inherited rule violation${debt === 1 ? "" : "s"}. Run tenet check --all for the full backlog.`,
+      `${debt} inherited finding${debt === 1 ? "" : "s"}. Run tenet check --all for the full backlog.`,
     );
   if (stale)
     advisories.push("Checkout changed during this run. Results describe the frozen snapshot.");
@@ -116,6 +120,7 @@ export const report = Effect.fn("tenet.check.report")(function* (input: ReportIn
     );
   return yield* decode(CheckReport, {
     schema: "tenet.check/3",
+    verification: verification(input),
     run,
     id,
     previous,
@@ -139,153 +144,91 @@ export const report = Effect.fn("tenet.check.report")(function* (input: ReportIn
   });
 });
 
-type Phase = keyof import("./diagnostics.ts").PrePublicationDiagnostics;
-type Counters = ReturnType<NonNullable<import("./ports.ts").RunStoreShape["counters"]>>;
-const captureSpans = [
-  "tenet.snapshot.capture",
-  "tenet.snapshot.captureGenerated",
-  "tenet.snapshot.captureSeed",
-];
-const validation = "tenet.tools.validateReceipts";
-const lookup = "tenet.storage.lookupProbes";
-const sealing = "tenet.tools.validationFence";
-const settlement = "tenet.check.settleHits";
-
-const measured = new Set([...captureSpans, validation, lookup, sealing, settlement]);
-
-export class Phases {
-  private readonly elapsed = {
-    capture: 0,
-    analysis: 0,
-    native: 0,
-    storage: 0,
-    probes: 0,
-    finalization: 0,
-  };
-  private readonly spans = new Map<string, Tracer.Span>();
-  private since = performance.now();
-  private gitCalls = 0;
-  private parses = 0;
-  private linkedQueries = 0;
-  private historyReads = 0;
-  private physicalScans = 0;
-  private stampChecks = 0;
-  private bindings = 0;
-  bytes = 0;
-
-  constructor(bootstrap: number) {
-    this.elapsed.capture = Math.max(0, bootstrap);
+function verified({
+  c,
+  binding,
+  receipts,
+}: {
+  c: ChecklistDoc["claims"][number] | undefined;
+  binding: string;
+  receipts: Map<Digest, Digest>;
+}) {
+  if (!c?.complete || !c.settled || c.gaps.length) return false;
+  if (c.state === "unaffected") return true;
+  if (binding === "semantic") return c.evidence.length > 0;
+  return (
+    c.required.length > 0 &&
+    c.required.every((k) => {
+      const digest = receipts.get(k);
+      return digest && c.receipts.includes(digest);
+    })
+  );
+}
+export function verification({
+  plan,
+  doc,
+  end,
+  stale,
+}: Pick<ReportInput, "plan" | "doc" | "end" | "stale">): VerificationCompleteness {
+  const expected = plan.claims.map(({ id, binding }) => ({ id, binding: binding.kind }));
+  const claims = new Map(doc.claims.map((c) => [c.id, c]));
+  const receipts = new Map(doc.settledProbes.map((p) => [p.target, p.object]));
+  const valid = !!expected.length && !stale && end === "finished" && !plan.gaps.length;
+  const semantic = new Set(["provider", "turn_limit", "abandoned"]);
+  let deterministicComplete =
+    valid &&
+    doc.gaps.every((g) => semantic.has(g.code)) &&
+    doc.activity.targets.every((id) => receipts.has(id));
+  let semanticComplete = valid && !doc.gaps.length;
+  for (const { id, binding } of expected) {
+    const c = claims.get(id);
+    if (verified({ c, binding, receipts })) continue;
+    if (binding === "semantic") semanticComplete = false;
+    else deterministicComplete = false;
   }
-
-  mark(phase: Phase) {
-    const now = performance.now();
-    this.elapsed[phase] += now - this.since;
-    this.since = now;
-  }
-
-  trace(parent: Tracer.Tracer) {
-    return Tracer.make({
-      context: parent.context,
-      span: (options) => {
-        const span = parent.span(options);
-        this.observe(span);
-        return span;
-      },
-    });
-  }
-
-  private observe(span: Tracer.Span) {
-    const name = span.name;
-    if (name === "tenet.snapshot.git") this.gitCalls++;
-    if (name === "tenet.snapshot.captureHistory") this.historyReads++;
-    if (name === "tenet.graph.parse") this.parses++;
-    if (name === "tenet.graph.linked") this.linkedQueries++;
-    if (name === "tenet.sandbox.fingerprint") this.physicalScans++;
-    if (name === "tenet.sandbox.physicalValidation") this.stampChecks++;
-    if (name === "tenet.sandbox.bindings") this.bindings++;
-    if (measured.has(name)) this.spans.set(name, span);
-  }
-
-  private duration(name: string) {
-    const status = this.spans.get(name)?.status;
-    if (status?._tag !== "Ended") return 0;
-    return Number(status.endTime - status.startTime) / 1e6;
-  }
-
-  private times() {
-    const capture = captureSpans.reduce((sum, name) => sum + this.duration(name), 0);
-    const validationMs = Math.max(0, this.duration(validation) - this.duration(lookup));
-    const fence = this.duration(sealing);
-    const settle = this.duration(settlement);
-    const elapsed = { ...this.elapsed };
-    elapsed.capture += capture;
-    elapsed.analysis -= capture;
-    elapsed.storage -= validationMs + settle;
-    elapsed.native += validationMs + fence;
-    elapsed.finalization -= fence;
-    elapsed.probes += settle;
-    return (phase: Phase) => Math.max(0, Math.round(elapsed[phase]));
-  }
-
-  diagnostics(input: {
-    project: Project;
-    doc: ChecklistDoc;
-    session: CheckDiagnostics | null | undefined;
-    counters?: Counters | undefined;
-    limitations: number;
-  }): CheckDiagnostics {
-    this.mark("finalization");
-    const { project, doc, counters, limitations } = input;
-    const ms = this.times();
-    const members = project.head.snapshot.manifest.members;
-    const hits = doc.settledProbes.filter((p) => p.hit).length;
-    const { gitCalls, parses, linkedQueries, historyReads, physicalScans, stampChecks, bindings } =
-      this;
-    const {
-      archiveLoads,
-      decodes,
-      objects,
-      blake3Bytes,
-      summaryHits,
-      packWrites,
-      originChecks,
-      fsyncs,
-    } = counters ?? emptyCounters;
-    return {
-      ...(input.session ?? emptyDiagnostics),
-      prePublication: {
-        capture: {
-          elapsedMs: ms("capture"),
-          files: members.filter((m) => m.entry).length,
-          bytes: this.bytes,
-          gitCalls,
-          generatedInputs: members.filter((m) => m.lane === "generated").length,
-        },
-        analysis: { elapsedMs: ms("analysis"), parses, summaryHits, linkedQueries, historyReads },
-        native: { elapsedMs: ms("native"), physicalScans, bindings, stampChecks },
-        storage: { elapsedMs: ms("storage"), archiveLoads, decodes, objects, blake3Bytes },
-        probes: {
-          elapsedMs: ms("probes"),
-          completeHits: hits - limitations,
-          deterministicLimitationHits: limitations,
-          launches: doc.settledProbes.length - hits,
-          journalCommits: doc.operations.length,
-        },
-        finalization: { elapsedMs: ms("finalization"), packWrites, originChecks, fsyncs },
-      },
-    };
-  }
+  return { schema: "tenet.verification/1", expected, deterministicComplete, semanticComplete };
 }
 
-const emptyDiagnostics: CheckDiagnostics = {
-  phaseCount: 0,
-  phaseDurationMs: 0,
-  peakTasks: 0,
-  reports: 0,
-  compactions: 0,
-  spills: 0,
-  retrievals: 0,
-  cacheReadTokens: 0,
-  cacheWriteTokens: 0,
-  partial: true,
-};
+function firstAdded({ lines, location }: { lines: readonly number[]; location: Location }) {
+  let start = 0,
+    end = lines.length;
+  while (start < end) {
+    const mid = Math.floor((start + end) / 2);
+    if ((lines[mid] ?? Infinity) < location.line) start = mid + 1;
+    else end = mid;
+  }
+  const line = lines[start];
+  return line && line <= location.endLine ? line : undefined;
+}
+export const withAddedLines = Effect.fnUntraced(function* ({
+  project,
+  doc,
+}: Pick<ReportInput, "project" | "doc">) {
+  const { base, head, changes } = project.revision;
+  const wanted = new Set(
+    doc.findings.filter((f) => f.cell.endsWith("/head")).map((f) => f.location?.path),
+  );
+  const index = new Map<string, number[]>();
+  for (const change of changes) {
+    const after = change.after;
+    if (!after?.entry || after.lane !== "ordinary" || !wanted.has(after.path)) continue;
+    const page = yield* hunks(
+      change,
+      (hash) => (hash === after.entry?.hash ? head.bytes(hash) : base.bytes(hash)),
+      { added: true },
+    ).pipe(Effect.mapError(failure));
+    if (page.kind !== "text" || page.gaps.length) continue;
+    index.set(
+      after.path,
+      page.lines.flatMap((l) => l.new ?? []),
+    );
+  }
+  const findings = doc.findings.map((f) => {
+    const { location: l, addedLine: previous, ...rest } = f;
+    void previous;
+    const line =
+      l && f.cell.endsWith("/head") && firstAdded({ lines: index.get(l.path) ?? [], location: l });
+    return line ? { ...f, addedLine: line } : { ...rest, location: l };
+  });
+  return { ...doc, findings };
+});

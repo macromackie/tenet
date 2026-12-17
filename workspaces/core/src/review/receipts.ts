@@ -7,13 +7,16 @@ import {
   type ChecklistDoc,
   type HistoryCitation,
 } from "../check/index.ts";
-import type { ProbeReceipt } from "../tools/index.ts";
+import { observations, type ProbeReceipt } from "../tools/index.ts";
 import { Digest, hashBytes } from "../snapshot/index.ts";
 import type { History } from "./history.ts";
 import { handle } from "./handles.ts";
 import { page, result, slice } from "./protocol.ts";
 import { redact } from "./errors.ts";
 
+export function recorded(r: ProbeReceipt) {
+  return observations(r).map(({ diagnostic, basis }) => ({ ...diagnostic, basis }));
+}
 export const verifiedReceipts = Effect.fnUntraced(function* (archive: Archive, doc: ChecklistDoc) {
   const receipts = new Map<Digest, ProbeReceipt>();
   for (const { target, object } of doc.settledProbes)
@@ -48,7 +51,7 @@ export const probeLinks = Effect.fnUntraced(function* (
       available: outputs(r),
       receipt,
       tool: r.adapter,
-      diagnostics: r.diagnostics.length,
+      diagnostics: recorded(r).length,
       claims: claims.map((c) => handle(h.doc.claims, c.id)),
     });
   }
@@ -89,7 +92,7 @@ export const readReceipt = Effect.fnUntraced(function* (
   if (output && !artifacts.includes(output)) return yield* problem("Unlinked probe output");
   const details = output
     ? slice(yield* artifactText(h, output), input.cursor)
-    : page(r.diagnostics, input.cursor);
+    : page(recorded(r), input.cursor);
   const id = "H" + (viewed.size + 1);
   viewed.set(id, citation(h, receipt, output ? null : finding, output ?? receipt));
   return result({

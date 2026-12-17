@@ -16,10 +16,13 @@ export function configRoot(path: string) {
 }
 
 export function directory(cwd: string, value: string) {
+  const temporary = /^\$\(mktemp -d (\/tmp\/[\w.-]*X{3,})\)((?:\/[\w-]+)*)$/u.exec(value);
+  if (temporary) return temporary[1] + (temporary[2] ?? "");
   const root = value.replace(/^\$\{\{\s*github\.workspace\s*\}\}/u, "$GITHUB_WORKSPACE");
   const absolute = /^\$(?:GITHUB_WORKSPACE|\{GITHUB_WORKSPACE\})(?:\/|$)/u;
   const path = absolute.test(root) ? root.replace(absolute, "./") : root;
   if (!path || /^[~/]|[\x24\x60{}*?\\]/u.test(path)) return;
+  if (cwd === "$" && !absolute.test(root)) return;
   const resolved = posix.join(absolute.test(root) ? "." : cwd, path).replace(/\/$/u, "");
   if (/^(?:\.\.(?:\/|$)|\/)/u.test(resolved)) return;
   return resolved;

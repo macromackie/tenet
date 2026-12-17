@@ -44,7 +44,7 @@ export const oxlint: Adapter = {
     const options = config ? ["--config", config] : [];
     return ["oxlint", "--format", "json", "--deny-warnings", ...options, ...paths];
   },
-  parse(out, report) {
+  parse({ out, report }) {
     const data = document(out.stdout, report);
     if (!data) return;
     for (const value of data.diagnostics) {
@@ -108,7 +108,7 @@ export const oxlintExclusions = Effect.fnUntraced(
   Effect.catch(() => Effect.succeed([])),
 );
 
-export function reconcileOxlint(inv: Invocation, report: Diagnostics) {
+function reconcileOxlint(inv: Invocation, report: Diagnostics) {
   const excluded = inv.exclusions ?? [];
   const checked = report.checked;
   const missing = inv.count - (checked ?? 0);

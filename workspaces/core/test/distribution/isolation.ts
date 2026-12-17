@@ -30,12 +30,31 @@ function checkAncestors(directory: string) {
   }
 }
 
+type Launch = { argv: string[]; cwd: string; timeout: number; env?: NodeJS.ProcessEnv };
+function run({ argv, ...options }: Launch) {
+  return Bun.spawnSync(argv, options);
+}
+function gitExecutable() {
+  if (process.platform !== "darwin") return "/usr/bin/git";
+  // The Apple shim tries to rebuild xcrun's cache on every launch inside the sandbox.
+  const git = run({
+    argv: ["/usr/bin/xcrun", "-f", "git"],
+    cwd: "/",
+    timeout: 5000,
+    env: { PATH: "/usr/bin" },
+  });
+  expect(git.exitCode, git.stderr.toString()).toBe(0);
+  const path = realpathSync(git.stdout.toString().trim());
+  expect(path).toMatch(/^\/(Applications|Library)\/.+\/usr\/bin\/git$/u);
+  return path;
+}
+
 export function install(root: string) {
   checkAncestors(root);
   const executable = join(root, "tenet");
   copyFileSync(binary, executable);
   for (const name of ["home", "tmp", "git-only"]) mkdirSync(join(root, name));
-  symlinkSync("/usr/bin/git", join(root, "git-only", "git"));
+  symlinkSync(gitExecutable(), join(root, "git-only", "git"));
   return executable;
 }
 
@@ -92,11 +111,11 @@ export function project(executable: string, launch: "isolated" | "direct" | "pro
     ...(launch === "probe" ? ["TENET_RELEASE_PROBE=1"] : []),
     executable,
   ];
-  function run(expected: Exit, ...args: string[]) {
+  function execute(expected: Exit, ...args: string[]) {
     const argv = [...command, ...args];
     const start = performance.now();
     const limit = process.platform === "darwin" && process.arch === "x64" ? 180_000 : 90_000;
-    const child = Bun.spawnSync(argv, { cwd, timeout: process.env.CI ? limit : 30_000 });
+    const child = run({ argv, cwd, timeout: process.env.CI ? limit : 30_000 });
     const ms = performance.now() - start;
     const stderr = child.stderr.toString();
     expect(
@@ -110,7 +129,7 @@ export function project(executable: string, launch: "isolated" | "direct" | "pro
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, contents);
   }
-  return { cwd, command, run, write };
+  return { cwd, command, run: execute, write };
 }
 
 export type Project = ReturnType<typeof project>;

@@ -1,3 +1,4 @@
+import { recorded } from "./receipts.ts";
 import { vocabulary } from "./vocabulary.ts";
 import type { Evidence, HistoryCitation, Finding } from "../check/index.ts";
 import type { Digest } from "../snapshot/index.ts";
@@ -85,7 +86,7 @@ function probeSummary(h: History, claims: readonly Digest[], findings: Finding[]
         "Probe",
         receipt.adapter,
         receipt.result,
-        receipt.diagnostics.length + " diagnostics",
+        recorded(receipt).length + " diagnostics",
         object,
       ].join(" · "),
     );

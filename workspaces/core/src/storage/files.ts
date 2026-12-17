@@ -9,7 +9,11 @@ export function directory(path: string, create = false) {
   if (create && !stat(path)) fs.mkdirSync(path, { mode: 0o700, recursive: true });
   const info = stat(path);
   assert(info && info.isDirectory() && info.uid === process.getuid?.(), "Untrusted directory");
-  assert.equal(info.mode & 0o777, 0o700, "Private directory permissions required");
+  const mode = info.mode & 0o777;
+  assert(
+    mode === 0o700 || (!create && (mode === 0o500 || mode === 0o555)),
+    "Private directory permissions required",
+  );
   return path;
 }
 export function regular(path: string, secure = false) {
@@ -20,7 +24,7 @@ export function regular(path: string, secure = false) {
     "Missing or unsafe file",
   );
   if (secure) fs.chmodSync(path, 0o600);
-  else assert.equal(info.mode & 0o777, 0o600, "Unsafe storage permissions");
+  else assert.equal(info.mode & 0o577, 0o400, "Unsafe storage permissions");
   return info;
 }
 export function read(path: string, digest?: Digest) {
@@ -64,21 +68,29 @@ function untracked(root: string) {
     );
   else assert(!git.stdout.length, "Tracked run store");
 }
-export function prepare(root: string) {
+function storage({ root, create }: { root: string; create: boolean }) {
   const repo = fs.realpathSync(root);
   untracked(repo);
   const parent = join(repo, ".tenet");
-  if (!stat(parent)) fs.mkdirSync(parent, { mode: 0o700, recursive: true });
+  if (create && !stat(parent)) fs.mkdirSync(parent, { mode: 0o700, recursive: true });
   const metadata = stat(parent);
   assert(
     metadata?.isDirectory() && metadata.uid === process.getuid?.() && !(metadata.mode & 0o022),
     "Unsafe .tenet",
   );
-  const base = directory(join(parent, "v2"), true);
-  for (const name of ["objects", "sessions", "runs"]) directory(join(base, name), true);
+  const base = directory(join(parent, "v2"), create);
+  for (const name of ["objects", "sessions", "runs"]) directory(join(base, name), create);
   const index = join(base, "index.sqlite");
   for (const suffix of ["", "-shm", "-wal", "-journal"])
     if (stat(index + suffix)) regular(index + suffix);
+  return { base, index };
+}
+export function existing(root: string) {
+  if (!stat(join(root, ".tenet/v2/index.sqlite"))) return null;
+  return storage({ root, create: false });
+}
+export function prepare(root: string) {
+  const { base, index } = storage({ root, create: true });
   if (!stat(index)) {
     const fd = fs.openSync(
       index,

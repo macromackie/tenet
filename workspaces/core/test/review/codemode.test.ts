@@ -1,3 +1,4 @@
+import { scoped } from "../fixture.ts";
 import { expect, test, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import {
@@ -32,7 +33,7 @@ function host() {
     authorize(api) {
       return Effect.succeed({ role: "reviewer", call: api, deadlineMs: api.now() + 5000 });
     },
-    consult(api, input, parent) {
+    consult({ call: api, query: input, parent }) {
       expect(parent).toMatchObject({ callId: "outer" });
       expect(api.callId).toStartWith("outer/c");
       expect(api.taskId).not.toBe(parent.taskId);
@@ -50,7 +51,7 @@ function host() {
         ],
       });
     },
-    deliver(api, selection) {
+    deliver({ call: api, selection }) {
       expect(api.callId).toBe("outer");
       selected.push(selection);
       return Effect.succeed({ output: [{ type: "text", text: "host:" + selection.text }] });
@@ -91,33 +92,26 @@ async function run(
   path: string | null = null,
   stage: "first" | "resume" | "once" = "once",
 ) {
-  return Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { tools, extension, modelTools } = yield* reviewCodemode(f.adapter);
-        const observer = yield* reviewTelemetry(stage === "resume");
-        const registry = createRegistry();
-        registry.install(extension);
-        const model = { provider: f.pi.provider.id, modelId: f.pi.models[0].id };
-        const agent = { extensions: [extension], tools, modelTools, cwd: null, model, maxTurns: 2 };
-        yield* scopedHarness(
-          path,
-          { registry, models: f.models, telemetry: observer.telemetry },
-          (h) =>
-            durable(async () => {
-              if (stage !== "resume") {
-                const root = await h.root(ctx, { agent });
-                await root.submit({ type: "input", content: "offline", requestId: "request" }, ctx);
-              }
-              if (stage === "first") await f.waiting.promise;
-              else await h.waitForIdle(ctx);
-            }),
-        );
-        expect(observer.active()).toBe(0);
-        expect(observer.diagnostics().phaseCount).toBeGreaterThan(0);
+  return scoped(function* () {
+    const { tools, extension, modelTools } = yield* reviewCodemode(f.adapter);
+    const observer = yield* reviewTelemetry(stage === "resume");
+    const registry = createRegistry();
+    registry.install(extension);
+    const model = { provider: f.pi.provider.id, modelId: f.pi.models[0].id };
+    const agent = { extensions: [extension], tools, modelTools, cwd: null, model, maxTurns: 2 };
+    yield* scopedHarness(path, { registry, models: f.models, telemetry: observer.telemetry }, (h) =>
+      durable(async () => {
+        if (stage !== "resume") {
+          const root = await h.root(ctx, { agent });
+          await root.submit({ type: "input", content: "offline", requestId: "request" }, ctx);
+        }
+        if (stage === "first") await f.waiting.promise;
+        else await h.waitForIdle(ctx);
       }),
-    ),
-  );
+    );
+    expect(observer.active()).toBe(0);
+    expect(observer.diagnostics().phaseCount).toBeGreaterThan(0);
+  });
 }
 test("real Pi gives scripts only frozen capabilities and delivers one host-selected subspan", async () => {
   const f = fixture(`
@@ -184,33 +178,29 @@ test("admission clamps script limits and scope exit joins workers after abort an
   );
   expect(parseCodemodeSource(args.code).options).toEqual({ timeoutMs: 250, maxOutputTokens: 1024 });
   const start = { startedAt: 0, seed: 1, onCall() {} };
-  const pool = await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const pool = yield* reviewSandbox();
-        const abort = new AbortController();
-        const a = pool.start("while(true){}", { ...start, signal: abort.signal });
-        const b = pool.start("while(true){}", { ...start, timeoutMs: 50 });
-        for (let i = 2; i < 6; i++) pool.start("while(true){}", start);
-        const denied = pool.start("return 1", start);
-        expect(pool.active).toBe(6);
-        abort.abort();
-        expect(yield* Effect.promise(() => denied.result)).toMatchObject({
-          ok: false,
-          error: { kind: "sandbox" },
-        });
-        expect(yield* Effect.promise(() => a.result)).toMatchObject({
-          ok: false,
-          error: { kind: "aborted" },
-        });
-        expect(yield* Effect.promise(() => b.result)).toMatchObject({
-          ok: false,
-          error: { kind: "timeout" },
-        });
-        return pool;
-      }),
-    ),
-  );
+  const pool = await scoped(function* () {
+    const pool = yield* reviewSandbox();
+    const abort = new AbortController();
+    const a = pool.start("while(true){}", { ...start, signal: abort.signal });
+    const b = pool.start("while(true){}", { ...start, timeoutMs: 50 });
+    for (let i = 2; i < 6; i++) pool.start("while(true){}", start);
+    const denied = pool.start("return 1", start);
+    expect(pool.active).toBe(6);
+    abort.abort();
+    expect(yield* Effect.promise(() => denied.result)).toMatchObject({
+      ok: false,
+      error: { kind: "sandbox" },
+    });
+    expect(yield* Effect.promise(() => a.result)).toMatchObject({
+      ok: false,
+      error: { kind: "aborted" },
+    });
+    expect(yield* Effect.promise(() => b.result)).toMatchObject({
+      ok: false,
+      error: { kind: "timeout" },
+    });
+    return pool;
+  });
   expect(pool.active).toBe(0);
 });
 
@@ -254,29 +244,25 @@ for (const changed of [false, true]) {
 test("the VM cannot dispatch a 33rd call or consume over 256 KiB in aggregate", async () => {
   for (const bytes of [1, 140000]) {
     const received: number[] = [];
-    const result = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const pool = yield* reviewSandbox();
-          const run = pool.start(
-            `
+    const result = await scoped(function* () {
+      const pool = yield* reviewSandbox();
+      const run = pool.start(
+        `
         for(let i=0;i<33;i++) await tools.frozen_read({});
         return {key:"c1",id:"ok",start:0,end:1};
       `,
-            {
-              startedAt: 0,
-              seed: 1,
-              tools: [{ name: "frozen_read" }],
-              onCall({ id }) {
-                received.push(id);
-                run.deliver(id, id, id, { ok: true, value: "a".repeat(bytes) });
-              },
-            },
-          );
-          return yield* Effect.promise(() => run.result);
-        }),
-      ),
-    );
+        {
+          startedAt: 0,
+          seed: 1,
+          tools: [{ name: "frozen_read" }],
+          onCall({ id }) {
+            received.push(id);
+            run.deliver(id, id, id, { ok: true, value: "a".repeat(bytes) });
+          },
+        },
+      );
+      return yield* Effect.promise(() => run.result);
+    });
     expect(result).toMatchObject({ ok: false, error: { kind: "sandbox" } });
     expect(received).toHaveLength(bytes === 1 ? 32 : 2);
   }

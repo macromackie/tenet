@@ -22,7 +22,7 @@ export const oxfmt: Adapter = {
     const targets = paths.length ? paths : ["--no-error-on-unmatched-pattern", "!**/*"];
     return ["oxfmt", "--list-different", ...options, ...targets];
   },
-  parse(out, report) {
+  parse({ out, report }) {
     report.different(out.stdout, formattable);
   },
 };

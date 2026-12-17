@@ -1,7 +1,7 @@
 import { Schema as S } from "effect";
 import { SearchSpec } from "./search.ts";
 import { Digest, Path } from "../snapshot/index.ts";
-import { Cell, Side } from "../contracts/index.ts";
+import { Binding, Cell, Side } from "../contracts/index.ts";
 import { Diagnostic, Location } from "../tools/index.ts";
 export const RunHandle = S.String.check(S.isPattern(/^R[1-9][0-9]*$/u));
 export const FindingHandle = S.String.check(S.isPattern(/^F[1-9][0-9]*$/u));
@@ -24,6 +24,55 @@ export const Gap = S.Struct({
   probe: S.optionalKey(S.Struct({ adapter: S.NonEmptyString, receipt: Digest })),
 });
 export type Gap = typeof Gap.Type;
+
+export const FindingStatus = S.Literals(["new", "existing", "unknown"]);
+export type FindingStatus = typeof FindingStatus.Type;
+
+export const ComparisonEvidence = S.Struct({
+  schema: S.Literal("tenet.comparison/1"),
+  baseline: S.Literals(["base/base", "head/base"]),
+  basis: S.Literals(["absent", "worsened", "equivalent", "inconclusive"]),
+  reason: S.NonEmptyString,
+  refs: S.Array(S.NonEmptyString).check(S.isUnique()),
+}).check(S.makeFilter(({ basis, refs }) => basis === "inconclusive" || refs.length > 0));
+export type ComparisonEvidence = typeof ComparisonEvidence.Type;
+
+function containsLine({ location, line }: { location: Location | null; line: number }) {
+  return location && line >= location.line && line <= location.endLine;
+}
+export function matchesComparison(finding: {
+  cell: Cell;
+  status: FindingStatus;
+  comparison?: ComparisonEvidence;
+  location: Location | null;
+  addedLine?: number;
+}) {
+  const { comparison, status, cell, addedLine, location } = finding;
+  if (
+    addedLine !== undefined &&
+    (!cell.endsWith("/head") || !containsLine({ location, line: addedLine }))
+  )
+    return false;
+  if (!comparison) return true;
+  if (comparison.baseline !== (cell.startsWith("head/") ? "head/base" : "base/base")) return false;
+  if (comparison.basis === "inconclusive") return status === "unknown";
+  if (comparison.basis === "equivalent") return status === "existing";
+  return status === "new";
+}
+
+const ExpectedClaim = S.Struct({
+  id: Digest,
+  binding: S.Union(Binding.members.map((member) => member.fields.kind)),
+});
+export const VerificationCompleteness = S.Struct({
+  schema: S.Literal("tenet.verification/1"),
+  expected: S.Array(ExpectedClaim).check(
+    S.makeFilter((claims) => new Set(claims.map((c) => c.id)).size === claims.length),
+  ),
+  deterministicComplete: S.Boolean,
+  semanticComplete: S.Boolean,
+});
+export type VerificationCompleteness = typeof VerificationCompleteness.Type;
 
 export const Why = S.Struct({
   kind: S.NonEmptyString,

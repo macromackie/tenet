@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Effect, Metric, Tracer, Schema } from "effect";
 import { reviewTelemetry } from "../../src/review/telemetry.ts";
-import { CheckDiagnostics } from "../../src/check/index.ts";
+import { CheckDiagnostics } from "../../src/check/diagnostics.ts";
 
 const secret = "private/path-and-token";
 const phase = {

@@ -1,3 +1,5 @@
+import type { ChecklistDoc } from "./types.ts";
+
 import type { Gap } from "./evidence.ts";
 import type { Digest } from "../snapshot/index.ts";
 
@@ -12,7 +14,7 @@ function unique(known: Set<string> | undefined) {
   return;
 }
 
-export function groupSites(gaps: Gap[]) {
+function groupSites(gaps: Gap[]) {
   const groups = new Map<string, Gap[]>();
   const result: Gap[] = [];
   const byReason = new Map<string, Set<string>>();
@@ -33,4 +35,12 @@ export function groupSites(gaps: Gap[]) {
     result.push({ code, claim: null, reason: first.reason, retry });
   }
   return result;
+}
+
+export function aggregateReportGaps(doc: ChecklistDoc) {
+  return groupSites([
+    ...new Map(
+      [...doc.gaps, ...doc.claims.flatMap((c) => c.gaps)].map((g) => [JSON.stringify(g), g]),
+    ).values(),
+  ]);
 }

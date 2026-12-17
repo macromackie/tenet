@@ -1,4 +1,4 @@
-import type { SymbolRef, FunctionComplexity } from "../../graph/index.ts";
+import type { SymbolRef, LocalMetrics } from "../../graph/index.ts";
 import { ceiling } from "../ratchets.ts";
 import type { Inspection } from "../inspection.ts";
 const risk = "Oversized units make changes harder to isolate.";
@@ -12,7 +12,11 @@ export function fileSize(check: Inspection, path: string, lines: number) {
       path,
     );
 }
-export function functionSize(check: Inspection, symbol: SymbolRef, score?: FunctionComplexity) {
+export function functionSize(
+  check: Inspection,
+  symbol: SymbolRef,
+  score?: LocalMetrics["complexity"][number],
+) {
   const allowed = ceiling(check, symbol.lines, 50);
   if (allowed === null || symbol.lines <= allowed) return;
   const guidance = score?.markupLines

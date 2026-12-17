@@ -1,3 +1,4 @@
+import { scoped, fixture, effectTest, write } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { readdirSync, truncateSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +15,7 @@ import { open } from "../../src/storage/sqlite.ts";
 import { summaries } from "../../src/storage/summaries.ts";
 import { service } from "../../src/storage/runs.ts";
 import { budget } from "../check/driver.ts";
-import { fixture, scenario, write } from "../tools/probe.ts";
+
 import { SummaryFiles } from "./summary-store.ts";
 
 const traverse = Effect.fnUntraced(function* (graph: Graph, paths: readonly string[]) {
@@ -49,36 +50,32 @@ const analyze = Effect.fnUntraced(function* (view: Snapshot, cache: ReturnType<t
 test(
   "a disk generation retains every operation and local fact past 8,192 summaries",
   () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const count = 2231;
-          const root = yield* fixture({});
-          for (let i = 0; i < count; i++)
-            write(root, i + ".ts", "export const value = Number(" + i + ");");
-          const view = (yield* capture(root, null)).head;
-          const db = yield* open(root);
-          const cache = summaries(db);
-          const cold = yield* analyze(view, cache);
-          expect(cold.parses).toBeGreaterThanOrEqual(count);
-          expect(cold.exports).toBe(count);
-          const lease = yield* service(db, undefined, cache).acquire(
-            fingerprint("writer"),
-            false,
-            budget(60000),
-          );
-          expect("joined" in lease).toBeFalse();
-          const warm = summaries(db);
-          expect(yield* analyze(view, warm)).toEqual({ exports: count, parses: 0 });
-          expect(warm.hits()).toBeGreaterThan(8192);
-          expect(warm.misses()).toEqual({});
-        }),
-      ),
-    ),
+    scoped(function* () {
+      const count = 2231;
+      const root = yield* fixture({});
+      for (let i = 0; i < count; i++)
+        write(root, i + ".ts", "export const value = Number(" + i + ");");
+      const view = (yield* capture(root, null)).head;
+      const db = yield* open(root);
+      const cache = summaries(db);
+      const cold = yield* analyze(view, cache);
+      expect(cold.parses).toBeGreaterThanOrEqual(count);
+      expect(cold.exports).toBe(count);
+      const lease = yield* service(db, undefined, cache).acquire(
+        fingerprint("writer"),
+        false,
+        budget(60000),
+      );
+      expect("joined" in lease).toBeFalse();
+      const warm = summaries(db);
+      expect(yield* analyze(view, warm)).toEqual({ exports: count, parses: 0 });
+      expect(warm.hits()).toBeGreaterThan(8192);
+      expect(warm.misses()).toEqual({});
+    }),
   90000,
 );
 
-scenario(
+effectTest(
   "symbol references, implementations and operation gaps survive an independent graph",
   function* () {
     const root = yield* fixture({
@@ -117,7 +114,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "a failed shard never counts as a hit and records the affected query families",
   function* () {
     const root = yield* fixture({ "one.ts": "export const x = 1" });
@@ -146,7 +143,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "installation hints are independent of binary read order and bound to every input",
   function* () {
     const root = yield* fixture({});

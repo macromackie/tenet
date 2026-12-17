@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { Scene } from "./walkthrough/index.ts";
 import { escape } from "./render.ts";
 
-export function renderTerminal(scenes: readonly Scene[]): Effect.Effect<string> {
+export const renderTerminal: (scenes: readonly Scene[]) => Effect.Effect<string> = (scenes) => {
   return Effect.sync(() => {
     const transcript = scenes
       .map(
@@ -28,4 +28,4 @@ export function renderTerminal(scenes: readonly Scene[]): Effect.Effect<string> 
     <details open><summary>Transcript</summary><ol class="terminal">${transcript}</ol></details>
   </section>`;
   }).pipe(Effect.withSpan("tenet.web.renderTerminal"));
-}
+};

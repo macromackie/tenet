@@ -19,7 +19,7 @@ import { dispatch, seed, packet, type Run } from "./dispatch.ts";
 import { stage, finalize } from "./finalize.ts";
 import type { Lease } from "./history.ts";
 import type { Inputs } from "./dependencies.ts";
-import { Phases } from "./report.ts";
+import { Phases } from "./phases.ts";
 import type { CheckReport } from "./types.ts";
 function activityOf(
   activity: ReviewJob["initial"]["activity"],

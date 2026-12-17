@@ -13,7 +13,11 @@ export const operations = Effect.fn("tenet.tools.operations")(function* (
   path: string,
 ) {
   const { graph } = check.ctx;
-  const result = yield* graph.operations(path);
+  const query =
+    check.rule.clause === "universal@2#hazard-discovery"
+      ? graph.primitiveOperations
+      : graph.operations;
+  const result = yield* query(path);
   const file = check.resolved(result, true);
   if (!file && !result.gaps.length) check.gaps.add("Missing operation facts for " + path);
   return result;
@@ -67,7 +71,7 @@ export function allowance(check: Inspection, hazard: Hazard, scan: Scan) {
   const { path, rule } = hazard;
   if (!isHazardRuleMechanicallySupported(rule)) {
     check.gaps.add(`Unverified hazard ${hazard.id} in ${path}: no mechanical support for ${rule}`);
-    return { ops: [], call: null };
+    return;
   }
   const raw = scan.files.get(path);
 
@@ -79,8 +83,7 @@ export function allowance(check: Inspection, hazard: Hazard, scan: Scan) {
       "Stale allowance for " + rule + " in " + path,
       "The exception outlived its operation.",
     );
-  const call = checkEntry(check, hazard, scan, ops);
-  return { ops, call };
+  checkEntry(check, hazard, scan, ops);
 }
 
 function checkEntry(
@@ -100,7 +103,6 @@ function checkEntry(
       "Stale entry does not invoke " + rule + " in " + path,
       "The declared wrapper no longer guards the operation.",
     );
-  return call;
 }
 
 export function copies(

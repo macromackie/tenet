@@ -14,12 +14,12 @@ export const CampaignKind = S.Literals([
   "policy",
 ]);
 export type CampaignKind = typeof CampaignKind.Type;
-export const Signal = S.Struct({
+const Signal = S.Struct({
   metric: S.NonEmptyString,
   value: S.Finite,
   denominator: S.NullOr(S.Finite.check(S.isGreaterThan(0))),
 });
-export type Signal = typeof Signal.Type;
+type Signal = typeof Signal.Type;
 const Edge = S.Struct({
   from: S.NonEmptyString,
   to: S.NonEmptyString,

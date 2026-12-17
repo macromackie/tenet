@@ -1,8 +1,10 @@
 import { test, expect } from "bun:test";
 import { Effect, Fiber } from "effect";
+import { github } from "../../src/cli/render/github.ts";
 import { report } from "../../src/cli/render/report.ts";
 import { exampleRule } from "../../src/contracts/index.ts";
-import { delta, type ChecklistDoc } from "../../src/check/index.ts";
+import { type ChecklistDoc } from "../../src/check/index.ts";
+import { delta } from "../../src/check/invalidation.ts";
 import { renderer, discover } from "../../src/cli/progress.ts";
 import { clean, fit, frame, elapsed } from "../../src/cli/renderer.ts";
 import { direct, check, options, fixture, script } from "../review/harness.ts";
@@ -102,7 +104,7 @@ test("scoped interruption restores an interactive terminal", async () => {
 
 test("reopen summaries retain the probe reason without printing internal keys", async () => {
   using repo = fixture();
-  const r = await check(repo.root, script(direct).stream);
+  const r = await check(repo.root);
   const key = r.plan + "/predicate";
   const why = delta([{ kind: "probe", key, value: r.head }], []);
   const output = report({
@@ -115,7 +117,7 @@ test("reopen summaries retain the probe reason without printing internal keys", 
 
 test("reopening explains paired snapshot and probe changes and prefers a specific affected path", async () => {
   using repo = fixture();
-  const r = await check(repo.root, script(direct).stream);
+  const r = await check(repo.root);
   const probe = { kind: "probe", key: r.plan + "/predicate", value: r.plan };
   const snapshot = { kind: "relation", key: "head/snapshot", value: r.plan };
   const why = delta(
@@ -165,4 +167,51 @@ test("probe summaries count distinct claims, bound examples and retain separate 
   expect(output).not.toContain("four.ts");
   expect(output).not.toContain("x".repeat(201));
   expect(output.match(/Missing compiler/gu)).toHaveLength(1);
+});
+
+test("only confirmed regressions annotate the first added line within a range", async () => {
+  using repo = fixture();
+  const r = await check(repo.root, script(parallel).stream, options, []);
+  const [first] = r.findings;
+  if (!first?.location || !first.comparison) throw Error("Missing confirmed finding");
+  const span = { ...first, location: { ...first.location, endLine: 5 }, addedLine: 4 };
+  const { addedLine, ...off } = span;
+  const existing = {
+    ...span,
+    status: "existing" as const,
+    blocking: false,
+    observed: "inherited detail",
+  };
+  const unknown = { ...span, status: "unknown" as const, observed: "no evidence" };
+  const result = {
+    ...r,
+    scope: "changed" as const,
+    findings: [span, off, existing, existing, unknown],
+  };
+  const { annotations, summary } = github(result);
+  expect(annotations.trim().split("\n")).toHaveLength(1);
+  expect(annotations).toContain(",line=" + addedLine + ",title=");
+  expect(summary).toContain("Off-diff regressions");
+  expect(summary).toStartWith("### Tenet " + r.run + "\n");
+  const audit = github({
+    ...r,
+    scope: "all",
+    findings: [
+      { ...existing, blocking: true },
+      { ...existing, blocking: true },
+    ],
+  });
+  expect(audit.annotations).toBe("");
+  expect(audit.summary).toContain("2 inherited findings");
+  expect(audit.summary).not.toContain("inherited detail");
+  for (const text of [summary, report({ result })]) {
+    expect(text.match(/2 inherited/gu)).toHaveLength(1);
+    expect(text).not.toContain("inherited detail");
+  }
+  for (const f of [
+    { ...span, confirmedBy: [] },
+    { ...span, addedLine: 6 },
+    { ...span, blocking: false },
+  ])
+    expect(github({ ...r, findings: [f] }).annotations).toBe("");
 });

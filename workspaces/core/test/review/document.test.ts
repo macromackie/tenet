@@ -1,3 +1,4 @@
+import { scoped } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
@@ -10,20 +11,16 @@ import { ctx, inspect, scopedHarness } from "../../src/review/harness.ts";
 import { document, snapshot } from "../../src/review/document.ts";
 import { detached, encodeState, writeState } from "../../src/review/state.ts";
 import { ledger } from "../../src/review/ledger.ts";
-import type { ChecklistDoc } from "../../src/check/index.ts";
+import { type ChecklistDoc } from "../../src/check/index.ts";
 
 test("sealed ledger joins committed answers without retaining a second transcript", async () => {
   using repo = fixture();
-  const r = await check(repo.root, script(direct).stream);
-  const book = await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const archive = yield* (yield* openHistory(repo.root)).read(r.run);
-        if (!archive.pi) throw Error("Missing journal");
-        return yield* inspect(archive.pi, (h) => Effect.promise(() => h.snapshot(ledger, ctx)));
-      }),
-    ),
-  );
+  const r = await check(repo.root);
+  const book = await scoped(function* () {
+    const archive = yield* (yield* openHistory(repo.root)).read(r.run);
+    if (!archive.pi) throw Error("Missing journal");
+    return yield* inspect(archive.pi, (h) => Effect.promise(() => h.snapshot(ledger, ctx)));
+  });
   const tickets = Object.values(book?.requests ?? {});
   expect(tickets).toHaveLength(4);
   expect(tickets.every((t) => t.entry && t.response && t.actual)).toBeTrue();

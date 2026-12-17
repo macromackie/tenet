@@ -10,8 +10,7 @@ import { probe } from "./probe.ts";
 import type { Catalog } from "./models.ts";
 import { result } from "./protocol.ts";
 import { delegate, settle, type Agents } from "./delegate.ts";
-import { report } from "./report.ts";
-import { update_checklist } from "./update.ts";
+import { update_checklist, report } from "./update.ts";
 import type { ReviewOptions } from "./provider.ts";
 import type { Assignments, Role } from "./tracing.ts";
 type Setup = {
@@ -33,7 +32,7 @@ function invoke(c: Call, setup: Setup, name: string, raw: unknown) {
     case "delegate":
       return delegate(c, setup, raw);
     case "report":
-      return report(c, raw);
+      return report({ c, raw });
     case "finish":
     case "update":
       return update_checklist(c, raw, name === "finish");

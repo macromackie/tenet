@@ -1,14 +1,10 @@
 import { Effect } from "effect";
-import {
-  Visitor,
-  type Expression,
-  type Program,
-  type VisitorObject,
-  type ExportNamedDeclaration,
-  type ExportDefaultDeclaration,
-} from "oxc-parser";
-import type { Syntax, TypeScriptFacts } from "./typescript-facts.ts";
-import { directNames, exportName, unwrap } from "./typescript.ts";
+import { Visitor } from "oxc-parser";
+import type * as Oxc from "oxc-parser";
+import type { Syntax } from "./typescript-facts.ts";
+import type { TypeScriptFacts } from "./typescript-schema.ts";
+import { directNames, exportName } from "./ts-declarations.ts";
+import { unwrap } from "./typescript.ts";
 import { objectKey, propertyName } from "./references.ts";
 import type { Source } from "./source.ts";
 import type { Graph } from "./model.ts";
@@ -22,10 +18,10 @@ type Module = {
   path: string;
   imports: Map<string, Imported>;
   exports: Forward[];
-  values: Map<string, Expression>;
+  values: Map<string, Oxc.Expression>;
 };
 
-function imported(program: Program, source: Source) {
+function imported(program: Oxc.Program, source: Source) {
   const imports = new Map<string, Imported>();
   for (const node of program.body) {
     if (node.type !== "ImportDeclaration") continue;
@@ -48,7 +44,7 @@ function imported(program: Program, source: Source) {
   return imports;
 }
 
-function forward(module: Module, source: Source, node: ExportNamedDeclaration) {
+function forward(module: Module, source: Source, node: Oxc.ExportNamedDeclaration) {
   const type = node.exportKind === "type";
   if (node.declaration) {
     const declaration = node.declaration;
@@ -93,7 +89,7 @@ function origin(
   };
 }
 
-function defaultExport(module: Module, source: Source, node: ExportDefaultDeclaration) {
+function defaultExport(module: Module, source: Source, node: Oxc.ExportDefaultDeclaration) {
   const value = node.declaration;
   const local = value.type === "Identifier" ? value.name : "default";
   const binding = module.imports.get(local);
@@ -112,7 +108,7 @@ function defaultExport(module: Module, source: Source, node: ExportDefaultDeclar
   )
     module.values.set("default", unwrap(value));
 }
-function constants(module: Module, node: Program["body"][number]) {
+function constants(module: Module, node: Oxc.Program["body"][number]) {
   const decl = node.type === "ExportNamedDeclaration" ? node.declaration : node;
   if (decl?.type === "VariableDeclaration" && decl.kind === "const") {
     for (const item of decl.declarations) {
@@ -122,7 +118,7 @@ function constants(module: Module, node: Program["body"][number]) {
   }
 }
 
-function declarations(program: Program, source: Source) {
+export function declarations(program: Oxc.Program, source: Source) {
   const module: Module = {
     path: source.path,
     imports: imported(program, source),
@@ -148,7 +144,7 @@ function declarations(program: Program, source: Source) {
   return module;
 }
 
-function ignoredNames(ignore: WeakSet<object>): VisitorObject {
+export function ignoredNames(ignore: WeakSet<object>): Oxc.VisitorObject {
   function key(node: { key: object; computed?: boolean }) {
     if (!node.computed) ignore.add(node.key);
   }
@@ -183,10 +179,13 @@ function ignoredNames(ignore: WeakSet<object>): VisitorObject {
 function consumption({ scopes, program }: Syntax, imports: Module["imports"]) {
   const ignore = new WeakSet<object>();
   const names = new Map<string, Set<string>>();
+  const fields = new Map<string, Set<string>>();
   function use(node: { name: string }, name = "*") {
     if (ignore.has(node)) return;
     const entry = imports.get(node.name);
     if (!entry || scopes.at(node).declaringScope(node.name) !== scopes.root) return;
+    if (entry.imported === "default" && entry.specifier.endsWith(".json"))
+      fields.getOrInsertComputed(node.name, () => new Set()).add(name);
     names
       .getOrInsertComputed(node.name, () => new Set())
       .add(entry.imported === "*" ? name : entry.imported);
@@ -222,6 +221,7 @@ function consumption({ scopes, program }: Syntax, imports: Module["imports"]) {
   return [...imports.values()].map((entry) => ({
     ...entry,
     names: [...(names.get(entry.local) ?? [])].sort(),
+    ...(fields.has(entry.local) && { jsonFields: [...(fields.get(entry.local) ?? [])].sort() }),
   }));
 }
 

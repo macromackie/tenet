@@ -1,25 +1,28 @@
 import { expect } from "bun:test";
-
-export function commit(root: string) {
-  const git = (...args: string[]) => {
-    const command = Bun.spawnSync(
-      [
-        "git",
-        "-c",
-        "user.name=Tests",
-        "-c",
-        "user.email=test@example.invalid",
-        "-c",
-        "core.hooksPath=/dev/null",
-        ...args,
-      ],
-      { cwd: root },
-    );
-    expect(command.exitCode, command.stderr.toString()).toBe(0);
-    return command.stdout.toString().trim();
-  };
-  git("init", "-q");
-  git("add", "-A");
-  git("commit", "--no-gpg-sign", "-qm", "fixture");
-  return git("rev-parse", "HEAD");
+import { dirname } from "node:path";
+export function git(root: string, ...args: string[]) {
+  const result = Bun.spawnSync(
+    [
+      "git",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "core.hooksPath=/dev/null",
+      ...args,
+    ],
+    {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_CEILING_DIRECTORIES: dirname(root),
+      },
+    },
+  );
+  expect(result.exitCode, "git " + args.join(" ") + ": " + result.stderr.toString()).toBe(0);
+  return result.stdout.toString().trim();
 }

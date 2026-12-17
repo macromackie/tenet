@@ -1,23 +1,30 @@
-import { grouped } from "./issues.ts";
-import { within } from "./inputs.ts";
-import type { Resolution } from "./model.ts";
-import type { Adjacency } from "./reverse.ts";
+import { grouped } from "./errors.ts";
+import { sources, within } from "./source.ts";
+import type { Resolution, Graph, ImportEdge } from "./model.ts";
+import { Effect, Schema } from "effect";
+import type { Snapshot } from "../snapshot/index.ts";
+import { GraphIssue, Path } from "./decode.ts";
+import type { LinkedQuery } from "./cache.ts";
 
 type Vertex = { path: string; index: number; low: number; next: Iterator<string> };
 
-export function componentsOf(
-  graph: Resolution<Adjacency>,
-  root: string,
-  projection: "all" | "runtime" | "ordered",
-) {
-  const rows = graph.value.rows.filter((row) => within(root, row.path));
+export function componentsOf({
+  graph,
+  root,
+  projection,
+}: {
+  graph: Resolution<Adjacency>;
+  root: string;
+  projection: "all" | "runtime" | "ordered";
+}) {
+  const rows = graph.value.rows.filter((row) => within({ root, file: row.path }));
   const ids = new Set(rows.flatMap((row) => row.issueIds));
   const coverage = grouped((graph.issues ?? []).filter((item) => ids.has(item.id)));
   const edges = new Map(
     rows.map((row) => [row.path, projection === "all" ? row.all : row.runtime]),
   );
-  const groups = stronglyConnected(edges.keys(), edges);
-  if (projection === "ordered") return { value: dependencyOrder(groups, edges), ...coverage };
+  const groups = stronglyConnected({ nodes: edges.keys(), edges });
+  if (projection === "ordered") return { value: dependencyOrder({ groups, edges }), ...coverage };
   if (projection === "all") return { value: groups, ...coverage };
   const value = groups.filter((group) => {
     const first = group[0];
@@ -26,10 +33,13 @@ export function componentsOf(
   return { value, ...coverage };
 }
 
-export function stronglyConnected(
-  nodes: Iterable<string>,
-  edges: ReadonlyMap<string, Iterable<string>>,
-) {
+export function stronglyConnected({
+  nodes,
+  edges,
+}: {
+  nodes: Iterable<string>;
+  edges: ReadonlyMap<string, Iterable<string>>;
+}) {
   const members = new Set(nodes);
   const value: string[][] = [];
   const seen = new Map<string, Vertex>();
@@ -39,7 +49,7 @@ export function stronglyConnected(
 
   function enter(path: string) {
     const targets = edges.get(path) ?? [];
-    const vertex = { path, index: seen.size, low: seen.size, next: targets[Symbol.iterator]() };
+    const vertex = { path, index: seen.size, low: seen.size, next: Iterator.from(targets) };
     seen.set(path, vertex);
     active.add(path);
     stack.push(path);
@@ -50,7 +60,7 @@ export function stronglyConnected(
     frames.pop();
     const parent = frames.at(-1);
     if (parent) parent.low = Math.min(parent.low, vertex.low);
-    if (vertex.index === vertex.low) value.push(collect(vertex.path, stack, active));
+    if (vertex.index === vertex.low) value.push(collect({ root: vertex.path, stack, active }));
   }
 
   for (const path of members) {
@@ -74,7 +84,7 @@ export function stronglyConnected(
   return value;
 }
 
-function collect(root: string, stack: string[], active: Set<string>) {
+function collect({ root, stack, active }: { root: string; stack: string[]; active: Set<string> }) {
   const component: string[] = [];
   while (stack.length) {
     const member = stack.pop();
@@ -88,7 +98,8 @@ function collect(root: string, stack: string[], active: Set<string>) {
 
 type Component = { members: string[]; rank: number; pending: number; consumers: Set<Component> };
 
-function condense(groups: string[][], edges: Map<string, readonly string[]>) {
+type Components = { groups: string[][]; edges: Map<string, readonly string[]> };
+function condense({ groups, edges }: Components) {
   const owners = new Map<string, Component>();
   const components = groups.map((members, rank) => {
     const group = { members, rank, pending: 0, consumers: new Set<Component>() };
@@ -108,9 +119,9 @@ function condense(groups: string[][], edges: Map<string, readonly string[]>) {
   return components;
 }
 
-function dependencyOrder(groups: string[][], edges: Map<string, readonly string[]>) {
+function dependencyOrder(input: Components) {
   const ready = new ReadyQueue();
-  for (const group of condense(groups, edges)) {
+  for (const group of condense(input)) {
     if (!group.pending) ready.push(group);
   }
   const result: string[][] = [];
@@ -158,4 +169,66 @@ class ReadyQueue {
     this.heap[index] = last;
     return first;
   }
+}
+
+const Neighbors = Schema.Struct({
+  path: Path,
+  all: Schema.Array(Path),
+  runtime: Schema.Array(Path),
+  issueIds: Schema.Array(GraphIssue.fields.id),
+});
+type Neighbors = typeof Neighbors.Type;
+export const Adjacency = Schema.Struct({
+  rows: Schema.Array(Neighbors),
+  callers: Schema.Record(Path, Schema.Array(Path)),
+});
+export type Adjacency = typeof Adjacency.Type;
+const Network = Schema.Struct({ value: Adjacency, issues: Schema.Array(GraphIssue) });
+
+function production(edge: ImportEdge) {
+  return edge.usage === "runtime" && !(edge.reference && edge.path === edge.to);
+}
+
+type NetworkInput = { view: Snapshot; imports: LinkedQuery<Graph["imports"]> };
+const build = Effect.fnUntraced(function* ({ view, imports }: NetworkInput) {
+  const rows: Neighbors[] = [];
+  const callers = new Map<string, string[]>();
+  const issues: (typeof GraphIssue.Type)[] = [];
+  for (const path of sources(view)) {
+    const result = yield* imports(path);
+    const local = result.issues ?? [];
+    issues.push(...local);
+    const all = new Set<string>();
+    const runtime = new Set<string>();
+    for (const edge of result.value) {
+      for (const candidate of edge.candidates ?? []) callers.getOrInsert(candidate, []).push(path);
+      if (!edge.to) continue;
+      all.add(edge.to);
+      if (production(edge)) runtime.add(edge.to);
+    }
+    for (const target of all) callers.getOrInsertComputed(target, () => []).push(path);
+    rows.push({
+      path,
+      issueIds: local.map((item) => item.id),
+      all: [...all],
+      runtime: [...runtime],
+    });
+  }
+  return { value: { rows, callers: Object.fromEntries(callers) }, issues };
+});
+
+export const adjacency = Effect.fnUntraced(function* (input: NetworkInput) {
+  const { imports } = input;
+  const compute = build(input);
+  const result = yield* imports.analysis?.("adjacency", ".", Network, compute) ?? compute;
+  return { value: result.value, ...grouped(result.issues) };
+});
+
+type Reverse = { graph: Resolution<Adjacency>; path: string };
+export function incoming({ graph: { value, ...coverage }, path }: Reverse) {
+  const callers = new Set(Object.hasOwn(value.callers, path) ? value.callers[path] : []);
+  return {
+    value: [...callers],
+    ...grouped((coverage.issues ?? []).filter((i) => i.path === path || callers.has(i.path))),
+  };
 }

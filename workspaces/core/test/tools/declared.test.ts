@@ -1,18 +1,9 @@
+import { receiptFor, inventory, config, open, target, output, fake } from "./probe.ts";
+import { committed, effectTest, write } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { SandboxLive } from "../../src/sandbox/index.ts";
-import {
-  fixture,
-  inventory,
-  scenario,
-  config,
-  open,
-  write,
-  target,
-  output,
-  fake,
-} from "./probe.ts";
-import { commit } from "./declared.ts";
+import { check as verify } from "../check/driver.ts";
 
 const contract =
   '---\nid: api\nkind: function\nowner: team\ngoverns: ["src/**"]\nchecks: {guard: [node, check.mjs]}\n---\n## Check {#guard}\nReturn a result.\n';
@@ -22,11 +13,10 @@ const files = {
   "pkg/check.mjs": 'import {ok} from "./helper.mjs";console.log(JSON.stringify({ok}))',
   "pkg/helper.mjs": "export const ok=true",
 };
-scenario(
+effectTest(
   "base checker uses policy-side imported helper against both code sides and denies proposed replacement",
   function* () {
-    const root = yield* fixture(files);
-    commit(root);
+    const root = yield* committed(files);
     write(root, "pkg/helper.mjs", "export const ok=false");
     write(root, "pkg/src/a.ts", "export const a=2");
     const input = yield* inventory(root);
@@ -45,11 +35,10 @@ scenario(
     expect(witnessed).toContain("head/head");
   },
 );
-scenario(
+effectTest(
   "declared protocol rejects forged attestations and verifies defect location against frozen source",
   function* () {
-    const root = yield* fixture(files);
-    commit(root);
+    const root = yield* committed(files);
     const input = yield* inventory(root);
     const defect = {
       path: "pkg/src/a.ts",
@@ -67,7 +56,7 @@ scenario(
         input,
         fake(() => Effect.succeed(output(JSON.stringify(value), code))),
       );
-      return (yield* p.await(target(p, "declared"))).receipt.result;
+      return (yield* receiptFor(p, "declared")).result;
     });
     expect(yield* check({ ok: true })).toBe("pass");
     expect(yield* check({ ok: true, receipt: "forged" })).toBe("gap");
@@ -77,13 +66,12 @@ scenario(
     expect(yield* check({ ok: false, defects: [defect] }, 1)).toBe("fail");
   },
 );
-scenario("package scripts and shell commands never acquire execution permission", function* () {
+effectTest("package scripts and shell commands never acquire execution permission", function* () {
   for (const command of ["bun, run, check.mjs", "sh, check.mjs"]) {
-    const root = yield* fixture({
+    const root = yield* committed({
       ...files,
       "pkg/.contracts/api/CONTRACT.md": contract.replace("node, check.mjs", command),
     });
-    commit(root);
     let calls = 0;
     const p = yield* open(
       yield* inventory(root),
@@ -92,7 +80,7 @@ scenario("package scripts and shell commands never acquire execution permission"
         return Effect.succeed(output('{"ok":true}'));
       }),
     );
-    expect((yield* p.await(target(p, "declared"))).receipt.result).toBe("gap");
+    expect((yield* receiptFor(p, "declared")).result).toBe("gap");
     expect(calls).toBe(0);
   }
 });
@@ -111,16 +99,15 @@ removal="Replace"
 containment=["node","test.mjs"]
 failure=["node","test.mjs"]
 `;
-scenario(
+effectTest(
   "shared hazard checks attest both full role identities and retain missing coverage",
   function* () {
-    const root = yield* fixture({
+    const root = yield* committed({
       "tenet.toml": hazard,
       "unsafe/raw.ts": "// ⚠ HAZARD\nexport function raw(code:string){ return eval(code) }",
       "api.ts": 'import {raw} from "./unsafe/raw";export function use(){return raw("1")}',
       "test.mjs": "export {}",
     });
-    commit(root);
     const input = yield* inventory(root);
     const check = Effect.fnUntraced(function* (tests: string[]) {
       let count = 0;
@@ -142,5 +129,50 @@ scenario(
     const full = yield* check(["raw/containment", "raw/failure"]);
     expect(full.parent.result, JSON.stringify(full.parent)).toBe("pass");
     expect((yield* check(["raw/containment", "raw/containment"])).child.result).toBe("gap");
+  },
+);
+
+effectTest(
+  "a comparable declared defect is debt, a missing baseline does not excuse the same blocker",
+  function* () {
+    const root = yield* committed(files);
+    write(root, "pkg/src/a.ts", "\n" + files["pkg/src/a.ts"]);
+    const defect = {
+      path: "pkg/src/a.ts",
+      column: 1,
+      anchor: "a",
+      code: "bad",
+      observed: "a",
+      expected: "b",
+      consequence: "incorrect",
+      guidance: "change a",
+    };
+    for (const broken of [false, true]) {
+      let n = 0;
+      const sandbox = fake(() => {
+        const line = 2 - n++;
+        const raw =
+          broken && line === 1
+            ? "invalid"
+            : JSON.stringify({ ok: false, defects: [{ ...defect, line }] });
+        return Effect.succeed(output(raw, 1));
+      });
+      const report = yield* verify(root, {
+        sandbox,
+        scope: "changed",
+        calls: 0,
+        authorized: false,
+        fresh: true,
+      });
+      expect(n).toBe(2);
+      expect(report.exit, JSON.stringify(report.gaps)).toBe(broken ? 1 : 2);
+      expect(report.findings).toMatchObject([
+        { blocking: broken, status: broken ? "unknown" : "existing" },
+      ]);
+      expect(report.verification).toMatchObject({
+        deterministicComplete: !broken,
+        semanticComplete: false,
+      });
+    }
   },
 );

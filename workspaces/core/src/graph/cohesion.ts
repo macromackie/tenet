@@ -5,7 +5,7 @@ import type { FileFacts, Graph, GraphIssue } from "./model.ts";
 import { lookup, type LinkedQuery } from "./cache.ts";
 import { Path } from "./decode.ts";
 import { sources } from "./source.ts";
-import { grouped } from "./issues.ts";
+import { grouped } from "./errors.ts";
 
 const Cluster = Schema.Struct({
   directory: Schema.NonEmptyString,
@@ -104,7 +104,7 @@ function measure(
   };
 }
 
-export function clusters(files: readonly FileFacts[]) {
+function clusters(files: readonly FileFacts[]) {
   const links = index(files);
   const result: CapabilityCluster[] = [];
   const directories = Map.groupBy([...links.keys()].sort(), (path) => posix.dirname(path));

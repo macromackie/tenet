@@ -1,3 +1,4 @@
+import { version as parserVersion } from "oxc-parser/package.json";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -19,5 +20,5 @@ export function analysisSources() {
     hash.update(path + "\0");
     hash.update(Bun.SHA256.hash(readFileSync(resolve(root, path))));
   }
-  return hash.digest("hex");
+  return { digest: hash.digest("hex"), parserVersion };
 }

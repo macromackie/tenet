@@ -1,6 +1,6 @@
 import { Effect, Metric, Schedule } from "effect";
 import { SnapshotNotFoundError, SnapshotInvalidError, type SnapshotError } from "./errors.ts";
-import { Git } from "./git.ts";
+import { Git, resolveGitBase } from "./git.ts";
 import { hasGit, repository, workingTree } from "./walk.ts";
 import { snapshot, content, type File } from "./inputs.ts";
 import { diff, type RenameHint } from "./diff.ts";
@@ -12,7 +12,7 @@ type Provenance = { ref: string | null; refSha: string; hints: RenameHint[] };
 const origins = new WeakMap<Snapshot, Provenance>();
 
 const resolve = Effect.fnUntraced(function* (git: Git | undefined, ref: string | null) {
-  if (git) return yield* git.base(ref);
+  if (git) return yield* resolveGitBase({ root: git.root, ref });
   if (ref !== null)
     return yield* new SnapshotNotFoundError({
       message: "Cannot resolve Git base outside repository: " + ref,

@@ -30,11 +30,11 @@ export {
   ChangedIdentityError,
   LaunchFailedError,
 } from "./errors.ts";
-export { ProbeDeadline, remainingProbeTime, withinDeadline, remainingFor } from "./process.ts";
+export { ProbeDeadline, withinDeadline, remainingFor } from "./process.ts";
 import { Binaries } from "./installation-inventory.ts";
 import type { Binary } from "./identity.ts";
 export { batchInstallations, inventoryBatch } from "./mounts.ts";
-export { Capture, Timeout, defaults, Command, Identity, Limits, Result } from "./model.ts";
+export { Capture, defaults, Command, Identity, Limits, Result } from "./model.ts";
 
 export { validateManifest } from "./manifest.ts";
 import { ancestors } from "./metadata.ts";

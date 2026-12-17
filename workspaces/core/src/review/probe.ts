@@ -1,3 +1,4 @@
+import { recorded } from "./receipts.ts";
 import { Effect } from "effect";
 import { problem, decode, verifyReceipt, type Claim } from "../check/index.ts";
 import type { Digest } from "../snapshot/index.ts";
@@ -20,7 +21,7 @@ const receipt = Effect.fnUntraced(function* (c: Call, target: Digest, claim?: Cl
   if (!record) return yield* problem("Await the linked target first");
   const r = yield* verifyReceipt(c.job.store, target, record.object);
   const data = {
-    items: r.diagnostics,
+    items: recorded(r),
     target: handle(c.job.probes.menu.targets, target, "P"),
     state: "settled",
     result: r.result,

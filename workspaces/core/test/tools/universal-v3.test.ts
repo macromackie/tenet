@@ -1,3 +1,5 @@
+import { effectTest, write, committed, commit } from "../fixture.ts";
+import { config, inventory, open } from "./probe.ts";
 import { expect } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -5,28 +7,22 @@ import { Effect, Schema } from "effect";
 import { plan, selectSubjects } from "../../src/contracts/index.ts";
 import { ProbeReceipt } from "../../src/tools/index.ts";
 import { comparison, regressions } from "../../src/tools/regressions.ts";
-import { commit } from "./declared.ts";
-import { config, fake, fixture, inventory, open, output, scenario, write } from "./probe.ts";
 
 const selection = config("universal@3", "typescript@2");
 
-scenario(
+effectTest(
   "adoption separates review from probes and downgrade retains both ancestors",
   function* () {
-    const root = yield* fixture({
+    const root = yield* committed({
       "tenet.toml": config("universal@1"),
       "src/main.ts": "export {}",
     });
-    commit(root);
     write(root, "tenet.toml", selection);
     const { project } = yield* inventory(root);
     const checklist = yield* plan(project);
     expect(checklist.rows).toHaveLength(33);
     expect(checklist.changes).toEqual([]);
-    const probes = yield* open(
-      { project, plan: checklist },
-      fake(() => Effect.succeed(output())),
-    );
+    const probes = yield* open({ project, plan: checklist });
     const added = checklist.claims.filter((c) => c.row.startsWith("universal@3#"));
     const judgments = added.filter((c) => c.binding.kind === "semantic");
     expect(judgments).toHaveLength(6);
@@ -53,10 +49,9 @@ scenario(
   },
 );
 
-scenario("a paired check can report a deletion with no absolute head diagnostics", function* () {
+effectTest("a paired check can report a deletion with no absolute head diagnostics", function* () {
   const path = "src/check.test.ts";
-  const root = yield* fixture({ [path]: "test('saved', verify)" });
-  commit(root);
+  const root = yield* committed({ [path]: "test('saved', verify)" });
   rmSync(join(root, path));
   write(root, "tenet.toml", config("universal@3"));
   const { project } = yield* inventory(root);

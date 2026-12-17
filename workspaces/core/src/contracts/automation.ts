@@ -9,21 +9,16 @@ import {
   js,
   manifest,
   register,
-  traverse,
-  verificationRoots,
+  verification,
   workflowPath,
   entry,
   configured,
   discovered,
-  includes,
   runnerConfig,
-  testRun,
   type Selection,
   type TestFact,
   environmentFacts,
-  introducedConfiguration,
   type ConfigurationFact,
-  ownershipCandidates,
   type OwnershipFact,
 } from "../graph/index.ts";
 class Inventory {
@@ -126,24 +121,6 @@ const analyze = Effect.fnUntraced(function* (
   if (!path.endsWith(".toml") || manifest.test(path)) yield* register(graph, path, text);
 });
 
-function selected(state: Inventory) {
-  const { graph, selection } = state;
-  const checked = traverse(graph, verificationRoots(graph), state.imports);
-  const runs = checked.commands.flatMap((c) => testRun(c) ?? []);
-  for (const spec of [...runs, ...selection]) state.testGaps.push(...spec.gaps);
-  const selected = new Set<string>();
-  for (const path of state.tests.keys()) {
-    if (
-      !selection.every((s) => (!path.startsWith(s.cwd + "/") && s.cwd !== ".") || includes(s, path))
-    )
-      continue;
-    if (runs.length && !runs.some((s) => s.gaps.length || includes(s, path))) continue;
-    selected.add(path);
-    graph.roots.add(path);
-  }
-  return { checked, runs, selected };
-}
-
 function entryPoints({ view, graph, candidates }: Inventory) {
   graph.entries.forEach((path) => {
     if (view.snapshot.file(path)) candidates.add(path);
@@ -192,8 +169,7 @@ const collect = Effect.fn("tenet.contracts.automation")(function* (view: View) {
     );
   }
   entryPoints(state);
-  const { checked, runs, selected: active } = selected(state);
-  const live = traverse(graph, graph.roots, imports);
+  const { checked, runs, active, live } = verification(state);
   for (const file of live.reached) {
     const gaps = state.unknownImports.get(file);
     if (gaps) graph.gaps.push(...gaps);
@@ -230,8 +206,8 @@ export const semanticChanges = Effect.fn("tenet.contracts.semanticChanges")(func
 ) {
   const base = yield* automation(before),
     head = yield* automation(after);
-  const configuration = introducedConfiguration(base.config, head.config);
-  const { wrappers, duplicates } = ownershipCandidates(head.ownership, head.imports);
+  const configuration = introducedConfiguration({ before: base.config, after: head.config });
+  const { wrappers, duplicates } = ownershipCandidates(head);
   const changed = (fact: OwnershipFact) =>
     before.snapshot.file(fact.at.path)?.hash !== after.snapshot.file(fact.at.path)?.hash;
   const ownership = {
@@ -240,3 +216,46 @@ export const semanticChanges = Effect.fn("tenet.contracts.semanticChanges")(func
   };
   return { configuration, ownership, gaps: head.graph.gaps };
 });
+
+function introducedConfiguration({
+  before,
+  after,
+}: {
+  before: ConfigurationFact[];
+  after: ConfigurationFact[];
+}) {
+  const key = (f: ConfigurationFact) => JSON.stringify([f.at.path, f.kind, f.name, f.alternative]);
+  const inherited = new Map<string, number>();
+  for (const f of before) {
+    const id = key(f);
+    inherited.set(id, (inherited.get(id) ?? 0) + 1);
+  }
+  const readers = new Set(after.filter((f) => f.kind === "reader").map((f) => f.name));
+  const added = after.filter((f) => {
+    const id = key(f);
+    const count = inherited.get(id) ?? 0;
+    if (!count) return true;
+    inherited.set(id, count - 1);
+    return false;
+  });
+  const unconsumed = added.filter((f) => f.kind === "producer" && !readers.has(f.name));
+  return { added, unconsumed };
+}
+
+function ownershipCandidates({ ownership, imports }: Automation) {
+  const callers = new Map<string, Set<string>>();
+  for (const [from, targets] of imports)
+    for (const to of targets) callers.getOrInsertComputed(to, () => new Set()).add(from);
+  const declarations = new Map<string, OwnershipFact[]>();
+  const wrappers = [];
+  for (const fact of ownership) {
+    if (fact.kind === "pass-through" || fact.kind === "forwarding-module") {
+      const consumers = [...(callers.get(fact.at.path) ?? [])];
+      wrappers.push({ ...fact, consumers, singleConsumer: consumers.length === 1 });
+    } else declarations.getOrInsertComputed(fact.identity, () => []).push(fact);
+  }
+  const duplicates = [...declarations.values()].filter(
+    (group) => new Set(group.map((f) => f.at.path)).size > 1,
+  );
+  return { wrappers, duplicates };
+}

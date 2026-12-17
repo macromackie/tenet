@@ -1,19 +1,33 @@
+import { scoped } from "../fixture.ts";
 import { test, expect } from "bun:test";
-import { check, fixture, verifier } from "./driver.ts";
+import { fixture, verifier } from "./driver.ts";
 import { Effect } from "effect";
+import { parse, records, type Evidence, problem } from "../../src/check/index.ts";
+import { openHistory } from "../../src/storage/index.ts";
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 for (const red of [false, true])
   test("verified complete replay and cold parity, red=" + red, async () => {
     using repo = fixture();
     const script = { calls: 0, red };
-    const run = () => Effect.runPromise(check(repo.root, script));
+    const run = () => repo.run(script);
     const first = await run();
     expect(first.exit).toBe(red ? 1 : 0);
     expect(first.complete).toBe(true);
     expect(first.rows[0]?.elapsedMs).toBeGreaterThan(0);
     const second = await run();
     expect(second.replayedFrom).toBe("R1");
+    await scoped(function* () {
+      const history = yield* openHistory(repo.root);
+      const stored = Effect.fnUntraced(function* (run: string) {
+        const archive = yield* history.read(run);
+        const saved = yield* parse(records.plan, yield* archive.get(archive.seal.plan));
+        expect(saved.id).toBe(archive.report.plan);
+        expect(saved.attribution?.schema).toBe("tenet.impact/1");
+        return saved.attribution;
+      });
+      expect(yield* stored(second.run)).toEqual(yield* stored(first.run));
+    });
     expect(second.rows[0]?.why).toEqual([]);
     expect(second.rows[0]?.elapsedMs).toBe(0);
     expect(second.rows[0]?.state).toBe(red ? "fail" : "unchanged");
@@ -21,11 +35,11 @@ for (const red of [false, true])
     expect(second.probes.launches + second.spend.requests).toBe(0);
     expect((await run()).claims[0]?.origin?.run).toBe("R1");
     expect(script.calls).toBe(1);
-    writeFileSync(join(repo.root, "unrelated.md"), "x");
+    repo.write("unrelated.md", "x");
     const changed = await run();
     expect(changed.replayedFrom).toBeNull();
     expect(script.calls).toBe(red ? 2 : 1);
-    const fresh = await Effect.runPromise(check(repo.root, { ...script, fresh: true }));
+    const fresh = await repo.run({ ...script, fresh: true });
     expect(fresh.exit).toBe(changed.exit);
     expect(fresh.spend.requests).toBe(1);
     expect(fresh.findings).toEqual(changed.findings);
@@ -33,17 +47,14 @@ for (const red of [false, true])
 
 test("reverse caller, transitive caller, model and effort changes explain reopening", async () => {
   using repo = fixture();
-  const run = (v = verifier) => Effect.runPromise(check(repo.root, { calls: 0, verifier: v }));
+  const run = (v = verifier) => repo.run({ calls: 0, verifier: v });
   await run();
-  writeFileSync(
-    join(repo.root, "src/jobs.ts"),
-    'import {send} from "./mail"; export const job=send',
-  );
+  repo.write("src/jobs.ts", 'import {send} from "./mail"; export const job=send');
   const jobs = await run();
   expect(jobs.rows[0]?.why.map((w) => w.detail)).toContain(
     "caller added · src/jobs.ts → src/mail.ts",
   );
-  writeFileSync(join(repo.root, "src/ui.ts"), 'import {job} from "./jobs"; export const ui=job');
+  repo.write("src/ui.ts", 'import {job} from "./jobs"; export const ui=job');
   expect((await run()).claims[0]?.why.some((w) => w.key.includes("ui.ts"))).toBeTrue();
   const changed = await run({
     ...verifier,
@@ -56,8 +67,8 @@ test("embedded predicates replay a complete red without launching", async () => 
   using repo = fixture();
   const path = join(repo.root, "tenet.toml");
   writeFileSync(path, 'version=1\n[pack]\nuse=["universal@1"]\n[policy]\nprofile="strict"\n');
-  writeFileSync(join(repo.root, "src/mail.ts"), "export const x=1\n" + "// long\n".repeat(305));
-  const invoke = () => Effect.runPromise(check(repo.root, { calls: 0 }));
+  repo.write("src/mail.ts", "export const x=1\n" + "// long\n".repeat(305));
+  const invoke = () => repo.run();
   const first = await invoke();
   expect(first.probes.launches).toBeGreaterThan(0);
   expect(first.exit).toBe(1);
@@ -66,7 +77,7 @@ test("embedded predicates replay a complete red without launching", async () => 
   expect(replay.replayedFrom).toBe("R1");
   expect(replay.probes.launches).toBe(0);
   expect(replay.findings).toEqual(first.findings);
-  writeFileSync(join(repo.root, "unrelated.md"), "irrelevant");
+  repo.write("unrelated.md", "irrelevant");
   const edited = await invoke();
   expect(edited.exit).toBe(1);
   expect(edited.rows.find((r) => r.id === "universal@1#file-ceiling")?.state).toBe("fail");
@@ -76,11 +87,11 @@ test("embedded predicates replay a complete red without launching", async () => 
 
 test("adding the first implementation reopens a previously empty relation", async () => {
   using repo = fixture();
-  writeFileSync(join(repo.root, "src/mail.ts"), "export interface Mail {}");
-  const run = () => Effect.runPromise(check(repo.root, { calls: 0 }));
+  repo.write("src/mail.ts", "export interface Mail {}");
+  const run = () => repo.run();
   expect((await run()).exit).toBe(0);
-  writeFileSync(
-    join(repo.root, "src/smtp.ts"),
+  repo.write(
+    "src/smtp.ts",
     'import type {Mail} from "./mail"; export class Smtp implements Mail {}',
   );
   const r = await run();
@@ -93,7 +104,8 @@ test("adding the first implementation reopens a previously empty relation", asyn
 });
 import { openProject, plan } from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
-import { dependencies, delta, type Inputs, type Evidence } from "../../src/check/index.ts";
+import { dependencies, type Inputs } from "../../src/check/dependencies.ts";
+import { delta } from "../../src/check/invalidation.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
 const resolve = Effect.fnUntraced(function* (root: string) {
   const project = yield* openProject({ root, base: null }, standards);
@@ -161,58 +173,53 @@ test("negative search, generated absence, policy, roles, checker and seed have d
   );
   write("src/mail.ts", 'import {M} from "./model"; export type Mail=M');
   write(".gitignore", "src/model.ts\n");
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { ctx, claim, search } = yield* resolve(repo.root);
-        const before = yield* dependencies(ctx, claim, [search]);
-        expect(before.facts.some((f) => f.kind === "missing generated input")).toBeTrue();
-        write("src/model.ts", "export type M=string");
-        write("notes.txt", "send");
-        const after = yield* resolve(repo.root);
-        const project = { ...after.ctx.project, seed: ctx.project.base };
-        const changed = yield* dependencies(
-          { ...after.ctx, project },
-          { ...after.claim, binding: { kind: "embedded", rule: "changed" } },
-          [search],
-        );
-        const kinds = delta(before.facts, changed.facts).map((w) => w.kind);
-        for (const kind of ["generated input", "seen", "checker", "seed"])
-          expect(kinds).toContain(kind);
-        const head = project.head;
-        const config = head.policy.config;
-        if (!config) throw Error("Missing policy");
-        const policy = {
-          ...head.policy,
-          config: { ...config, roles: { generated: [] } },
-          contracts: head.policy.contracts.map((c) => ({
-            ...c,
-            sourceHash: fingerprint("changed Rules"),
-          })),
-        };
-        const edited = yield* dependencies(
-          { ...ctx, project: { ...project, head: { ...head, policy } } },
-          claim,
-          [search],
-        );
-        expect(delta(before.facts, edited.facts).map((w) => w.kind)).toEqual(
-          expect.arrayContaining(["roles", "policy"]),
-        );
-      }),
-    ),
-  );
+  await scoped(function* () {
+    const { ctx, claim, search } = yield* resolve(repo.root);
+    const before = yield* dependencies(ctx, claim, [search]);
+    expect(before.facts.some((f) => f.kind === "missing generated input")).toBeTrue();
+    write("src/model.ts", "export type M=string");
+    write("notes.txt", "send");
+    const after = yield* resolve(repo.root);
+    const project = { ...after.ctx.project, seed: ctx.project.base };
+    const changed = yield* dependencies(
+      { ...after.ctx, project },
+      { ...after.claim, binding: { kind: "embedded", rule: "changed" } },
+      [search],
+    );
+    const kinds = delta(before.facts, changed.facts).map((w) => w.kind);
+    for (const kind of ["generated input", "seen", "checker", "seed"])
+      expect(kinds).toContain(kind);
+    const head = project.head;
+    const config = head.policy.config;
+    if (!config) throw Error("Missing policy");
+    const policy = {
+      ...head.policy,
+      config: { ...config, roles: { generated: [] } },
+      contracts: head.policy.contracts.map((c) => ({
+        ...c,
+        sourceHash: fingerprint("changed Rules"),
+      })),
+    };
+    const edited = yield* dependencies(
+      { ...ctx, project: { ...project, head: { ...head, policy } } },
+      claim,
+      [search],
+    );
+    expect(delta(before.facts, edited.facts).map((w) => w.kind)).toEqual(
+      expect.arrayContaining(["roles", "policy"]),
+    );
+  });
 });
 
-import { problem } from "../../src/check/index.ts";
 for (const code of ["cancelled", "budget"])
   test(code + " retains the latch and cannot be replayed", async () => {
     using repo = fixture();
     const stop = problem("Stopped", code);
-    const partial = await Effect.runPromise(check(repo.root, { calls: 0, red: true, stop }));
+    const partial = await repo.run({ calls: 0, red: true, stop });
     expect(partial.findings[0]?.blocking).toBeTrue();
     expect(partial.complete).toBeFalse();
     expect(partial.exit).toBe(code === "cancelled" ? 130 : 1);
-    const next = await Effect.runPromise(check(repo.root, { calls: 0, red: true }));
+    const next = await repo.run({ calls: 0, red: true });
     expect(next.spend.requests).toBe(1);
     expect(next.replayedFrom).toBeNull();
   });

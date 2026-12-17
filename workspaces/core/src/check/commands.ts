@@ -72,7 +72,12 @@ export const Command = S.Union([
     accept: S.Array(S.NonEmptyString),
     decide: S.Array(Decision),
   }),
-  S.Struct({ kind: S.Literal("close"), end: CheckReport.fields.end, gaps: S.Array(Gap) }),
+  S.Struct({
+    kind: S.Literal("close"),
+    emptyBase: S.optionalKey(S.Boolean),
+    end: CheckReport.fields.end,
+    gaps: S.Array(Gap),
+  }),
 ]);
 export type Command = typeof Command.Type;
 export const Op = S.Struct({

@@ -6,6 +6,7 @@ export const automationReachability: RegressionCheck = {
   inspect: Effect.fnUntraced(function* (check) {
     const { graph, candidates, live } = yield* automation(check.ctx);
     for (const message of graph.gaps) check.gaps.add(message);
+    if (candidates.isSubsetOf(live.reached)) return;
     for (const message of live.unresolved.values()) check.limitation(message);
     for (const path of candidates) {
       if (live.reached.has(path)) continue;

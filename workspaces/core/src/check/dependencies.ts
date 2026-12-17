@@ -8,7 +8,7 @@ import {
   type Project,
   type View,
 } from "../contracts/index.ts";
-import { extractorVersion, type Boundary } from "../graph/index.ts";
+import { nodeMetadata, extractorVersion, type Boundary } from "../graph/index.ts";
 import type { Probes, Menu } from "../tools/index.ts";
 import type { Verifier } from "./identity.ts";
 import { seen, type Observations } from "./seen.ts";
@@ -103,7 +103,6 @@ function paths(add: Add, view: View, side: string, b: Boundary) {
     ...b.callers,
     ...b.implementations,
     ...b.candidates,
-    ...b.configs,
   ]);
   const generated = new Set(
     view.snapshot.manifest.members.filter((m) => m.lane === "generated").map((m) => m.path),
@@ -118,6 +117,7 @@ function paths(add: Add, view: View, side: string, b: Boundary) {
   for (const path of b.implementations) add("implementation", side + "/" + path, true);
   add("relation", side + "/closure", [extractorVersion, b]);
   if (b.widened !== "none") add("relation", side + "/widened", view.snapshot.id);
+  return all;
 }
 function compact(side: string, facts: Map<string, Fact>) {
   const groups = Map.groupBy(facts.values(), (fact) => fact.kind);
@@ -150,13 +150,18 @@ const relations = Effect.fnUntraced(function* (ctx: Inputs, side: "head" | "base
   const facts = new Map<string, Fact>(),
     add = writer(facts);
   const { value: b, gaps } = yield* view.graph.closure(roots).pipe(Effect.mapError(failure));
-  paths(add, view, side, b);
+  const files = paths(add, view, side, b);
+  for (const path of b.configs.filter((p) => !files.has(p))) {
+    const entry = view.snapshot.projectedFile(path);
+    const data = yield* nodeMetadata({ path, graph: view.graph }).pipe(Effect.mapError(failure));
+    add("configuration", side + "/" + path, entry && data ? [entry.mode, data.resolution] : entry);
+  }
   for (const path of new Set([...roots, ...b.imports, ...b.callers, ...b.implementations])) {
     const callers = yield* view.graph.reverse(path).pipe(Effect.mapError(failure));
     for (const caller of callers.value) add("caller", side + "/" + caller + " → " + path, true);
   }
   add("relation", side + "/gaps", gaps);
-  const result = { facts: compact(side, facts), closed: !gaps.length };
+  const result = { facts: compact(side, facts), closed: !gaps.length && b.widened === "none" };
   ctx.cache?.set(key, result);
   return result;
 });

@@ -13,14 +13,9 @@ import { openProject, plan } from "../../src/contracts/index.ts";
 import { ProbeService, ProbeLive, standards, defaults } from "../../src/tools/index.ts";
 import { SandboxLive } from "../../src/sandbox/index.ts";
 import { storageLayer } from "../../src/storage/index.ts";
-import {
-  Coordinator,
-  RunStore,
-  initial,
-  problem,
-  probeStore,
-  type ReviewJob,
-} from "../../src/check/index.ts";
+import { Coordinator, RunStore, problem, type ReviewJob } from "../../src/check/index.ts";
+import { initial } from "../../src/check/reducer.ts";
+import { probeStore } from "../../src/check/ports.ts";
 import { mailSubject, resilience, writeMail, writeTests } from "../check/mail-rubric.ts";
 import { rubricPlan } from "../../src/check/rubric-plan.ts";
 import { storeMaintenance } from "../../src/check/maintenance.ts";

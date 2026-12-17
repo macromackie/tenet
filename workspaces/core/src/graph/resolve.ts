@@ -1,11 +1,11 @@
 import { posix } from "node:path";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
-import { validateImport } from "./json.ts";
 import { nearestConfig } from "./tsconfig.ts";
-import { issue, grouped } from "./issues.ts";
+import { issue, grouped } from "./errors.ts";
 import { usage } from "./role-assignment.ts";
-import { resolvedMacro, rustTarget, type RustIndex } from "./rust-modules.ts";
+import type { RustIndex } from "./rust.ts";
+import { resolvedMacro, rustTarget } from "./rust-modules.ts";
 import type {
   GraphIssue,
   RoleAssignment,
@@ -16,6 +16,7 @@ import type {
 } from "./model.ts";
 import { javascript } from "./javascript.ts";
 import { repoPath } from "./packages.ts";
+import { contents } from "./source.ts";
 
 type Context = Pick<Graph, "packages" | "owner"> & { view: Snapshot };
 
@@ -111,7 +112,7 @@ function resolve(ctx: Resolver, edge: ImportEdge, index: RustIndex) {
       return python(ctx, edge.specifier);
     case "rust":
       return Effect.gen(function* () {
-        return rustTarget(index, edge, yield* ctx.workspace());
+        return rustTarget({ index, edge, packages: yield* ctx.workspace(), missing: ctx.missing });
       });
     case "typescript":
       return javascript(ctx, edge);
@@ -131,7 +132,7 @@ function unresolved(edge: ImportEdge, generated: GraphIssue | null) {
   if (edge.external || edge.to || edge.issue) return edge;
   if (generated) return { ...edge, issue: generated };
   const detail = "Unknown effects of unresolved import " + edge.specifier;
-  return { ...edge, issue: issue(edge, "resolution", detail) };
+  return { ...edge, issue: issue({ at: edge, kind: "resolution", detail }) };
 }
 
 export const resolveImports = Effect.fnUntraced(function* (
@@ -155,11 +156,14 @@ export const resolveImports = Effect.fnUntraced(function* (
       generated,
     );
     if (resolved.issue) issues.push(resolved.issue);
-    if (file.language === "typescript") yield* validateImport(ctx.view, resolved, ctx.gaps);
+    if (file.language === "typescript")
+      yield* validateImport({ view: ctx.view, edge: resolved, gaps: ctx.gaps });
     imports.push(resolved);
   }
   for (const gap of ctx.gaps)
-    issues.push(issue({ path: file.path, line: 1, column: 1 }, "resolution", gap));
+    issues.push(
+      issue({ at: { path: file.path, line: 1, column: 1 }, kind: "resolution", detail: gap }),
+    );
   return { value: imports, ...grouped(issues) };
 });
 
@@ -175,9 +179,14 @@ const generatedInput = Effect.fnUntraced(function* (
   if (missing) {
     const detail =
       "needs " + missing.path + ". Run the repository's generator and rerun tenet check --all.";
-    return issue(edge, "generated_input", detail, {
-      origin: "declared_generated",
-      input: missing.path,
+    return issue({
+      at: edge,
+      kind: "generated_input",
+      detail,
+      provenance: {
+        origin: "declared_generated",
+        input: missing.path,
+      },
     });
   }
   if (!edge.specifier.startsWith(".")) return null;
@@ -186,5 +195,60 @@ const generatedInput = Effect.fnUntraced(function* (
   if ((yield* role(path)).value.role !== "generated") return null;
   const detail =
     "missing generated input " + path + ". Check the generator and [roles] declaration.";
-  return issue({ path, line: 1, column: 1 }, "generated_input", detail);
+  return issue({ at: { path, line: 1, column: 1 }, kind: "generated_input", detail });
+});
+
+const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+
+type JsonInput = { view: Snapshot; path: string; gaps: string[] };
+const data = Effect.fnUntraced(function* ({ view, path, gaps }: JsonInput) {
+  const text = yield* contents({ view, path, gaps });
+  if (text === null) return;
+  return yield* decode(text).pipe(
+    Effect.catch(() => {
+      gaps.push(path + ": invalid JSON");
+      return Effect.succeed(undefined);
+    }),
+  );
+});
+
+type Validation = Pick<JsonInput, "view" | "gaps"> & { edge: ImportEdge };
+const validateImport = Effect.fnUntraced(function* ({ view, edge, gaps }: Validation) {
+  const { to, kind, specifier } = edge;
+  if (!to?.endsWith(".json")) return;
+  if (kind === "dynamic" || kind === "require") {
+    gaps.push(edge.path + ":" + edge.line + " non-static JSON import " + specifier);
+    return;
+  }
+  yield* data({ view, path: to, gaps });
+});
+
+const shared = ["slice", "includes", "indexOf", "lastIndexOf"];
+const arrayMethods = new Set([
+  ...shared,
+  "map",
+  "filter",
+  "find",
+  "some",
+  "every",
+  "reduce",
+  "forEach",
+  "join",
+  "at",
+]);
+const stringMethods = new Set([...shared, "trim", "split", "replace", "startsWith", "endsWith"]);
+// Only a method on a proven data receiver can be invoked without a code origin.
+type Receiver = Pick<JsonInput, "view" | "path"> & { symbol: string };
+export const dataMethod = Effect.fnUntraced(function* ({ view, path, symbol }: Receiver) {
+  const parts = symbol.split(".");
+  if (parts[0] === "default") parts.shift();
+  const method = parts.pop();
+  if (!method) return false;
+  let value: Schema.Json | undefined = yield* data({ view, path, gaps: [] });
+  for (const key of parts) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) return false;
+    value = Object.entries<Schema.Json>(value).find(([name]) => name === key)?.[1];
+  }
+  if (typeof value === "string") return stringMethods.has(method);
+  return Array.isArray(value) && arrayMethods.has(method);
 });

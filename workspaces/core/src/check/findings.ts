@@ -1,6 +1,6 @@
 import { fingerprint, hashBytes, type Digest } from "../snapshot/index.ts";
-import type { Diagnostic, ProbeReceipt } from "../tools/index.ts";
-import type { Proposal } from "./evidence.ts";
+import { observations, type Diagnostic, type ProbeReceipt } from "../tools/index.ts";
+import type { Proposal, ComparisonEvidence } from "./evidence.ts";
 import type { Finding } from "./types.ts";
 import type { Tx, Work } from "./coverage.ts";
 import { exact, receipts } from "./coverage.ts";
@@ -41,56 +41,96 @@ function findingId(d: Diagnostic, ordinal: number) {
 function unique<T>(a: readonly T[], b: readonly T[]) {
   return [...new Set([...a, ...b])].sort();
 }
-export function latch(
-  tx: Tx,
-  c: Work,
-  d: Diagnostic,
-  refs: readonly string[],
-  confirmedBy: string[],
-) {
+type Basis = ComparisonEvidence["basis"];
+const reasons = {
+  absent: "No matching occurrence under the same policy on the base.",
+  equivalent: "The same violation is covered by the baseline.",
+  worsened: "The change exceeds prior coverage or weakens a guarantee.",
+  inconclusive: "The available evidence cannot establish a comparable baseline.",
+};
+export function classification(input: {
+  cell: Finding["cell"];
+  basis: Basis;
+  refs: readonly string[];
+  audit: boolean;
+  confirmed: boolean;
+}): Pick<Finding, "comparison" | "status" | "blocking"> {
+  const { cell, basis, refs, audit, confirmed } = input;
+  const baseline = cell.startsWith("head/") ? "head/base" : "base/base";
+  const status = basis === "equivalent" ? "existing" : basis === "inconclusive" ? "unknown" : "new";
+  const blocking =
+    cell.endsWith("/head") && (audit || status === "new" || (status === "unknown" && confirmed));
+  return {
+    status,
+    blocking,
+    comparison: {
+      schema: "tenet.comparison/1",
+      baseline,
+      basis,
+      reason: reasons[basis],
+      refs: [...new Set(refs)],
+    },
+  };
+}
+
+type Observation = {
+  c: Work;
+  diagnostic: Diagnostic;
+  refs: readonly string[];
+  confirmedBy: string[];
+  basis: Basis;
+  confirmed: boolean;
+};
+export function latch({ tx, ...observation }: Observation & { tx: Tx }) {
   const { doc } = tx;
-  const blocking = tx.rules.get(c.id)?.blocking ?? false;
-  const id = stableId(doc.findings, d);
+  const { c, diagnostic: d, refs, confirmedBy, basis, confirmed } = observation;
+  const result = classification({
+    cell: c.cell,
+    basis,
+    refs,
+    audit: tx.plan.scope === "all",
+    confirmed,
+  });
+  const id = stableId({ tx, d, c });
   const index = doc.findings.findIndex((f) => f.fingerprint === id);
   const old = doc.findings[index];
   const { anchor, ...detail } = d;
   void anchor;
-  const rows = doc.rows.filter((r) => r.claims.includes(c.id)).map((r) => r.id);
   const f: Finding = {
     ...detail,
-    id: "F" + (doc.findings.length + 1),
+    id: old?.id ?? "F" + (doc.findings.length + 1),
     fingerprint: id,
-    rows,
+    rows: doc.rows.filter((r) => r.claims.includes(c.id)).map((r) => r.id),
     claims: [c.id],
     clauses: [c.clause],
     cell: c.cell,
     evidence: refs,
     confirmedBy,
-    status: "unknown",
-    blocking,
+    ...result,
   };
-  if (index < 0) {
+  if (old) doc.findings[index] = merge(old, f);
+  else {
     doc.findings.push(f);
     tx.ids.push(f.id);
-  } else doc.findings[index] = old ? merge(old, f) : f;
-  const handle = old?.id ?? f.id;
-  if (!c.findings.includes(handle)) c.findings.push(handle);
-  if (blocking) c.state = "fail";
+  }
+  if (!c.findings.includes(f.id)) c.findings.push(f.id);
+  if (f.blocking) c.state = "fail";
 }
+
 function merge(a: Finding, b: Finding): Finding {
+  const primary = b.blocking !== a.blocking ? b.blocking : b.status === "new" && a.status !== "new";
+  const chosen = primary ? b : a;
   return {
-    ...a,
+    ...chosen,
     ...(b.code === "typescript@2#named-options" ? { code: b.code, expected: b.expected } : {}),
     rows: unique(a.rows, b.rows),
     claims: unique(a.claims, b.claims),
     clauses: unique(a.clauses, b.clauses),
-    cell: b.blocking ? b.cell : a.cell,
     evidence: unique(a.evidence, b.evidence),
     confirmedBy: unique(a.confirmedBy, b.confirmedBy),
-    status: a.blocking !== b.blocking ? "existing" : a.status,
-    blocking: a.blocking || b.blocking,
   };
 }
+
 function link(
   tx: Tx,
   c: Work,
@@ -119,11 +159,18 @@ function link(
   c.evidence.push(id);
   c.receipts.push(object);
   c.receipts.sort();
-  for (const d of receipt.diagnostics) if (ids.has(d.subject)) latch(tx, c, d, [id], [object]);
-  recordGaps(c, receipt, object, ids);
-  if (predicate && receipts(tx, c)) {
-    predicateCoverage(tx, c);
+  if (c.cell.endsWith("/head")) {
+    const confirmed = receipt.exit !== null || receipt.disposition === "interrupted";
+    const proof = { tx, c, confirmed, refs: [id], confirmedBy: [object] };
+    for (const { diagnostic, basis } of observations(receipt)) {
+      if (!ids.has(diagnostic.subject)) continue;
+      if (basis === "inconclusive" && !receipt.gaps.length)
+        c.gaps.push(gap(c.id, "Missing comparison for " + diagnostic.code, "comparison"));
+      latch({ ...proof, diagnostic, basis });
+    }
   }
+  recordGaps(c, receipt, object, ids);
+  if (predicate && receipts(tx, c)) predicateCoverage(tx, c);
 }
 function recordGaps(c: Work, receipt: ProbeReceipt, object: Digest, ids: Set<string>) {
   const probe = { adapter: receipt.adapter, receipt: object };
@@ -151,12 +198,7 @@ export function probe(tx: Tx, target: Digest, object: Digest, r: ProbeReceipt, h
   if (!t || t.key !== r.key || !exact(r.targets, t.targets) || hashBytes(bytes(r)) !== object)
     return "Invalid receipt";
   if (tx.doc.settledProbes.some((p) => p.target === target)) return "Duplicate probe";
-  const current = tx.menu.consumers.some(
-    (u) =>
-      u.target === target && u.use === "predicate" && tx.rules.get(u.claim)?.cell === "head/head",
-  );
-  const inherited = current ? r.inheritedDiagnostics?.length : 0;
-  tx.doc.settledProbes.push({ target, object, hit, ...(inherited ? { inherited } : {}) });
+  tx.doc.settledProbes.push({ target, object, hit });
   return applyReceipt(tx, target, r, object);
 }
 function applyReceipt(tx: Tx, target: Digest, r: ProbeReceipt, object: Digest) {
@@ -178,12 +220,21 @@ function applyReceipt(tx: Tx, target: Digest, r: ProbeReceipt, object: Digest) {
   return;
 }
 
-function stableId(findings: readonly Finding[], d: Diagnostic) {
+function stableId({ tx, d, c }: { tx: Tx; d: Diagnostic; c: Work }) {
+  const { findings } = tx.doc;
+  const semantic = tx.rules.get(c.id)?.binding.kind === "semantic";
   let ordinal = 0;
   let id = findingId(d, ordinal);
   for (;;) {
     const prior = findings.find((f) => f.fingerprint === id);
-    if (!prior || fingerprint(prior.location) === fingerprint(d.location)) break;
+    if (
+      !prior ||
+      (!semantic &&
+        !prior.claims.includes(c.id) &&
+        prior.cell.endsWith("/head") === c.cell.endsWith("/head") &&
+        fingerprint(prior.location) === fingerprint(d.location))
+    )
+      break;
     id = findingId(d, ++ordinal);
   }
   return id;

@@ -1,7 +1,8 @@
+import { write } from "../fixture.ts";
 import { opportunities } from "../../src/check/opportunities.ts";
 import { openProject } from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
-import { write } from "../tools/probe.ts";
+
 import { test, expect } from "bun:test";
 import { Effect } from "effect";
 import { join } from "node:path";

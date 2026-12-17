@@ -1,10 +1,10 @@
-import { Effect } from "effect";
+import { Effect, Struct } from "effect";
 import { posix } from "node:path";
 import {
   parse,
   MaintenanceReceipt,
-  type RubricSummary,
-  type HistoryReader,
+  type StatusReport,
+  type PublishedHistoryReader,
   verifyReceipt,
   type Archive,
   type Claim,
@@ -14,7 +14,7 @@ import {
   type ChecklistPlan,
   ArchivedPlan,
   openProject,
-  governed,
+  type Project,
   type View,
   exampleRule,
   exampleClaimId,
@@ -24,16 +24,44 @@ import { standards } from "../tools/index.ts";
 export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (
   root: string,
   path: string | null,
-  store: HistoryReader | null,
+  store: PublishedHistoryReader | null,
 ) {
-  const project = yield* openProject({ root, base: null }, standards);
-  const latest = store ? yield* store.latest() : null;
+  const project = yield* openProject({ root, base: null, browse: true }, standards);
   const { head } = project;
-  const archive = latest && store ? yield* store.read(latest) : null;
-  const fresh = current(project, archive?.report);
-  const evidence = path ? yield* nominations(head, archive, fresh, path) : [];
-  const rubric = !path && store && archive ? yield* priorSummary(project, store, archive) : null;
-  return { project, head, latest, fresh, evidence, rubric };
+  const observation = yield* Effect.result(inspect({ project, path, store }));
+  if (observation._tag === "Failure")
+    return {
+      project,
+      head,
+      latest: null,
+      fresh: false,
+      evidence: [],
+      latestClaims: [],
+      rubric: null,
+      unavailable: true,
+    };
+  return { project, head, ...observation.success, unavailable: false };
+});
+
+const inspect = Effect.fnUntraced(function* ({
+  project,
+  path,
+  store,
+}: {
+  project: Project;
+  path: string | null;
+  store: PublishedHistoryReader | null;
+}) {
+  const archive = store ? yield* store.latest() : null;
+  if (!archive) return { latest: null, fresh: false, evidence: [], rubric: null, latestClaims: [] };
+  const { report } = archive;
+  const fresh = current({ project, report });
+  const evidence = yield* nominations({ head: project.head, archive, fresh });
+  const rubric = !path && store ? yield* priorSummary(project, store, archive) : null;
+  const latestClaims = fresh
+    ? report.claims.map((c) => Struct.pick(c, ["id", "row", "clause", "cell", "state", "complete"]))
+    : [];
+  return { latest: report.run, fresh, evidence, rubric, latestClaims };
 });
 
 const archivedPlan = Effect.fnUntraced(function* (archive: Archive) {
@@ -41,25 +69,35 @@ const archivedPlan = Effect.fnUntraced(function* (archive: Archive) {
   return plan.id === archive.report.plan ? plan : null;
 });
 
-const nominations = Effect.fnUntraced(function* (
-  head: View,
-  archive: Archive | null,
-  fresh: boolean,
-  target: string,
-) {
+const nominations = Effect.fnUntraced(function* ({
+  head,
+  archive,
+  fresh,
+}: {
+  head: View;
+  archive: Archive;
+  fresh: boolean;
+}) {
   const results: ExampleEvidence[] = [];
-  const currentPlan = fresh && archive ? yield* archivedPlan(archive) : null;
+  const currentPlan = fresh ? yield* archivedPlan(archive) : null;
   for (const contract of head.policy.contracts) {
-    if (!contract.example || !governed(contract)(target)) continue;
+    if (!contract.example) continue;
     const path = posix.join(contract.root, contract.example);
     const nomination = { contract: contract.id, path };
-    if (!archive || !currentPlan) {
-      const message = archive ? "The latest check is stale" : "No check recorded";
-      results.push({ ...nomination, reasons: [message] });
+    if (!currentPlan) {
+      const id = exampleClaimId("head/head", contract.id, path);
+      const prior = archive.report.claims.find((c) => c.id === id);
+      if (prior && (prior.state === "fail" || blockers(archive.report, prior).length))
+        results.push({
+          ...nomination,
+          reasons: ["The latest check is stale and reported problems with this example"],
+        });
       continue;
     }
     const reasons = yield* review(archive, currentPlan, contract.id, path);
-    results.push({ ...nomination, reasons });
+    if (!reasons) continue;
+    if (reasons.length) results.push({ ...nomination, reasons });
+    else results.push({ ...nomination, claim: exampleClaimId("head/head", contract.id, path) });
   }
   return results;
 });
@@ -107,14 +145,14 @@ const review = Effect.fnUntraced(function* (
   const { report } = archive;
   const id = exampleClaimId("head/head", contract, path);
   const row = report.rows.find((r) => r.id === exampleRule && !r.removed);
-  if (!row) return ["Canonical example verification was not enabled"];
+  if (!row) return null;
   const claim = report.claims.find((c) => c.id === id);
   const rule = plan.claims.find((c) => c.id === id);
   if (!claim || !rule || !row.claims.includes(id))
     return ["The latest check did not cover this nomination"];
   const reasons = blockers(report, claim);
   if (reasons.length) return reasons;
-  if (rule.disposition !== "review") return [rule.reason ?? "Nomination was not checked"];
+  if (rule.disposition !== "review") return null;
   if (!matches(plan, claim, contract, path))
     return ["The archived nomination does not match this contract"];
   if (!complete(claim)) return ["Incomplete canonical example verification"];
@@ -137,10 +175,9 @@ const coverage = Effect.fnUntraced(function* (archive: Archive, claim: Claim, co
   return [];
 });
 
-function current(project: import("../contracts/index.ts").Project, r?: CheckReport) {
+function current({ project, report: r }: { project: Project; report: CheckReport }) {
   const { seed, head } = project;
   return (
-    !!r &&
     !r.stale &&
     r.head === head.snapshot.id &&
     r.headSha === project.revision.headSha &&
@@ -150,8 +187,8 @@ function current(project: import("../contracts/index.ts").Project, r?: CheckRepo
 }
 
 const priorSummary = Effect.fnUntraced(function* (
-  project: import("../contracts/index.ts").Project,
-  store: HistoryReader,
+  project: Project,
+  store: PublishedHistoryReader,
   latest: Archive,
 ) {
   let candidate: Archive | null = latest;
@@ -162,7 +199,7 @@ const priorSummary = Effect.fnUntraced(function* (
     if (
       report.scope === "all" &&
       report.end === "finished" &&
-      current(project, report) &&
+      current({ project, report }) &&
       report.maintenance
     ) {
       const receipt = yield* parse(
@@ -176,7 +213,10 @@ const priorSummary = Effect.fnUntraced(function* (
   }
   return null;
 });
-function summarize(run: string, report: NonNullable<CheckReport["maintenance"]>): RubricSummary {
+function summarize(
+  run: string,
+  report: NonNullable<CheckReport["maintenance"]>,
+): NonNullable<StatusReport["rubric"]> {
   const { score, trendAvailability, results } = report;
   const tiers = results.flatMap((r) => (r.audit ? [r.audit.fast, r.audit.decision] : []));
   const unavailable = results.filter(

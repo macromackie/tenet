@@ -1,13 +1,6 @@
 import { Effect } from "effect";
-import { fingerprint, type Digest, type Snapshot } from "../snapshot/index.ts";
-import {
-  matcher,
-  searchDomain,
-  searchVersion,
-  type Match,
-  type ReviewJob,
-  type SearchSpec,
-} from "../check/index.ts";
+import { type Digest, type Snapshot } from "../snapshot/index.ts";
+import { prepareSearch, type ReviewJob, type SearchSpec } from "../check/index.ts";
 import { lines, location, selectLines, type Range, type Source } from "./ranges.ts";
 
 type Scan = { ranges: Range[]; items: { path: string }[]; gaps: string[] };
@@ -61,7 +54,13 @@ export function contents(snapshot: Snapshot, path: string) {
   );
 }
 
-function snippet(data: Source, path: string, hash: Digest, hit: Match, context: number) {
+function snippet(
+  data: Source,
+  path: string,
+  hash: Digest,
+  hit: { start: number; end: number },
+  context: number,
+) {
   const match = location(path, data, hit.start, hit.end);
   const start = Math.max(1, match.line - context),
     end = match.endLine + context;
@@ -78,16 +77,20 @@ function addMatch(result: Scan, range: Range | undefined, path: string) {
   else result.gaps.push("Withheld match in " + path);
   return 256 + (range?.text.length ?? 0);
 }
-const scan = Effect.fnUntraced(function* (
-  job: ReviewJob,
-  spec: SearchSpec,
-  find: import("../check/index.ts").Matcher,
-) {
+const scan = Effect.fnUntraced(function* ({
+  job,
+  spec,
+  query: { find, domain },
+}: {
+  job: ReviewJob;
+  spec: SearchSpec;
+  query: Effect.Success<ReturnType<typeof prepareSearch>>;
+}) {
   const snapshot = job.project[spec.side].snapshot;
   const result: Scan = { ranges: [], items: [], gaps: [] };
   let budget = 16 * 1024 * 1024,
     output = 0;
-  for (const { path, entry } of searchDomain(snapshot, spec)) {
+  for (const { path, entry } of domain()) {
     yield* Effect.yieldNow;
     if (!entry || entry.mode === "symlink") {
       result.gaps.push("Unavailable " + path);
@@ -123,7 +126,6 @@ export const search = Effect.fn("tenet.review.search")(function* (
   job: ReviewJob,
   spec: SearchSpec,
 ) {
-  const find = yield* matcher(spec);
-  const key = fingerprint([searchVersion, job.project[spec.side].snapshot.id, spec]);
-  return yield* cached(index(job).queries, key, scan(job, spec, find), 8);
+  const query = yield* prepareSearch({ snapshot: job.project[spec.side].snapshot, spec });
+  return yield* cached(index(job).queries, query.key, scan({ job, spec, query }), 8);
 });

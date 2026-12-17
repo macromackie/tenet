@@ -4,7 +4,7 @@ import {
   operation,
   problem,
   type Part,
-  type Command,
+  type Op,
   type Evidence,
   type Decision,
   type Claim,
@@ -16,7 +16,7 @@ import { durable, redact } from "./errors.ts";
 import { select, current } from "./parts.ts";
 import type { Input } from "./protocol.ts";
 
-type OperationInput = { c: Call; command: Command; request: Json; step?: string };
+type OperationInput = { c: Call; command: Op["command"]; request: Json; step?: string };
 export function op({ c, command, request, step = command.kind }: OperationInput) {
   const { api, batch } = c;
   // The reducer binds the owner task. Each actual tool invocation also has its own task ID.
@@ -71,7 +71,7 @@ const observe = Effect.fn("tenet.review.observe")(function* (input: ObservationI
     origin: null,
   };
   const step = "span/" + part.claim + "/" + span.ref + "/" + line + "/" + column;
-  const command: Command = { kind: "observe", evidence: [evidence] };
+  const command: Op["command"] = { kind: "observe", evidence: [evidence] };
   const result = yield* submit(c, op({ c, command, request: span, step }));
   const id = result.reply.ids[0];
   if (!result.reply.ok || !id)

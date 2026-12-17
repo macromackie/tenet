@@ -4,7 +4,7 @@ import { unwrap } from "./typescript.ts";
 import { objectKey, propertyName } from "./references.ts";
 import type { ModuleDeclarations as Module } from "./module-usage.ts";
 import type { ReadError } from "./errors.ts";
-import type { TypeScriptFacts } from "./typescript-facts.ts";
+import type { TypeScriptFacts } from "./typescript-schema.ts";
 
 type Load = (path: string, specifier: string) => Effect.Effect<Module | null, ReadError>;
 type Value = { module: Module; expr: Expression };

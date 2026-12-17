@@ -1,3 +1,4 @@
+import { parsedResults, check, fixture, options, pass, reply, results, script } from "./harness.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
@@ -6,7 +7,6 @@ import {
   fauxToolCall as call,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { check, fixture, options, pass, reply, results, script } from "./harness.ts";
 import { tools } from "./challenge.ts";
 import { part, type ChecklistDoc } from "../../src/check/index.ts";
 
@@ -22,7 +22,7 @@ function clauses(n: number) {
   );
 }
 function review(ctx: TranscriptContext) {
-  const responses = results(ctx).map((r) => JSON.parse(r));
+  const responses = parsedResults(ctx);
   if (responses.some((r) => r.errors?.length)) return fauxAssistantMessage("Rejected");
   if (tools(ctx).includes("delegate")) {
     const ids = [...new Set(opening(ctx).match(/\bC\d+\b/gu))];
@@ -109,7 +109,7 @@ test("full IDs and legacy decisions survive new observations but cannot overwrit
     const f = script((ctx) => {
       const c = events.find((d) => d.claims[0]?.state === "running")?.claims[0];
       if (!c) throw Error("Missing live claim");
-      const outputs = results(ctx).map((s) => JSON.parse(s));
+      const outputs = parsedResults(ctx);
       if (!outputs.length)
         return reply(
           call("read", { kind: "policy", claim: c.id }),
@@ -135,7 +135,7 @@ test("full IDs and legacy decisions survive new observations but cannot overwrit
 });
 function legacyWorker(ctx: TranscriptContext, doc: ChecklistDoc | undefined, batch: string) {
   const assigned = doc?.batches[0]?.parts[0];
-  const responses = results(ctx).map((s) => JSON.parse(s));
+  const responses = parsedResults(ctx);
   if (!assigned || !responses.length) return review(ctx);
   const decision = {
     part: assigned,
@@ -150,7 +150,7 @@ test("a legacy worker cannot report another claim or reuse another batch's obser
   using repo = fixture(clauses(2));
   const events: ChecklistDoc[] = [];
   const f = script((ctx) => {
-    const responses = results(ctx).map((s) => JSON.parse(s));
+    const responses = parsedResults(ctx);
     const doc = events.at(-1);
     if (tools(ctx).includes("delegate")) {
       if (responses.length > 2) return fauxAssistantMessage("Unresolved");

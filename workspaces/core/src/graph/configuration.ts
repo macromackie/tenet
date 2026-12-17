@@ -1,11 +1,16 @@
-import { Visitor, type Program, type MemberExpression, type Expression } from "oxc-parser";
+import { Schema as S } from "effect";
+import { Span } from "./decode.ts";
+import type { Syntax } from "./typescript-facts.ts";
+import { type VisitorObject, type MemberExpression, type Expression } from "oxc-parser";
 import { Source } from "./source.ts";
-import type { Span } from "./model.ts";
-import { syntaxScopes } from "./scopes.ts";
 
-type Kind = "reader" | "producer" | "fallback" | "legacy-alias" | "catch-default" | "dispatch";
-export type ConfigurationFact = { at: Span; kind: Kind; name: string; alternative?: string };
-
+export const Configuration = S.Struct({
+  at: Span,
+  kind: S.Literals(["reader", "producer", "fallback", "legacy-alias", "catch-default", "dispatch"]),
+  name: S.String,
+  alternative: S.optionalKey(S.String),
+});
+export type ConfigurationFact = typeof Configuration.Type;
 function key(node: MemberExpression) {
   const prop = node.property;
   if (!node.computed && prop.type === "Identifier") return prop.name;
@@ -13,7 +18,7 @@ function key(node: MemberExpression) {
   return;
 }
 
-function env(node: Expression, scopes: ReturnType<typeof syntaxScopes>) {
+function env(node: Expression, scopes: Syntax["scopes"]) {
   if (node.type !== "MemberExpression" || key(node) !== "env") return false;
   const owner = node.object;
   if (owner.type === "Identifier")
@@ -23,7 +28,7 @@ function env(node: Expression, scopes: ReturnType<typeof syntaxScopes>) {
   return owner.type === "MetaProperty" && owner.meta.name === "import";
 }
 
-function variable(node: Expression, scopes: ReturnType<typeof syntaxScopes>) {
+function variable(node: Expression, scopes: Syntax["scopes"]) {
   if (node.type === "MemberExpression" && env(node.object, scopes)) return key(node);
   return;
 }
@@ -35,12 +40,13 @@ function label(node: Expression): string | undefined {
   return;
 }
 
-export function configurationFacts(path: string, text: string, program: Program) {
-  const src = new Source(path, text);
-  const scopes = syntaxScopes(program);
-  const facts: ConfigurationFact[] = [];
+export function configurationFacts({
+  source: src,
+  scopes,
+  facts,
+}: Syntax & { facts: ConfigurationFact[] }): VisitorObject {
   const writes = new Set<number>();
-  new Visitor({
+  return {
     VariableDeclarator(node) {
       if (!node.init || !env(node.init, scopes) || node.id.type !== "ObjectPattern") return;
       for (const p of node.id.properties) {
@@ -79,8 +85,7 @@ export function configurationFacts(path: string, text: string, program: Program)
       const name = label(node.discriminant);
       if (name) facts.push({ at: src.at(node.start), kind: "dispatch", name });
     },
-  }).visit(program);
-  return facts;
+  };
 }
 
 export function environmentFacts(path: string, text: string) {
@@ -93,20 +98,4 @@ export function environmentFacts(path: string, text: string) {
     if (match[1]) facts.push({ at: source.at(match.index), kind: "reader", name: match[1] });
   }
   return facts;
-}
-
-export function introducedConfiguration(before: ConfigurationFact[], after: ConfigurationFact[]) {
-  const key = (f: ConfigurationFact) => JSON.stringify([f.at.path, f.kind, f.name, f.alternative]);
-  const inherited = new Map<string, number>();
-  for (const f of before) inherited.set(key(f), (inherited.get(key(f)) ?? 0) + 1);
-  const readers = new Set(after.filter((f) => f.kind === "reader").map((f) => f.name));
-  const added = after.filter((f) => {
-    const id = key(f);
-    const count = inherited.get(id) ?? 0;
-    if (!count) return true;
-    inherited.set(id, count - 1);
-    return false;
-  });
-  const unconsumed = added.filter((f) => f.kind === "producer" && !readers.has(f.name));
-  return { added, unconsumed };
 }

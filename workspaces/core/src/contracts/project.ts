@@ -96,14 +96,19 @@ const history = Effect.fnUntraced(function* (
   return { snapshot, graph: yield* createGraph(snapshot, cache) };
 });
 
-const open = Effect.fnUntraced(function* (
-  snapshot: Snapshot,
-  cache: ParseCache,
-  standards: readonly Standard[],
-  preview = false,
-) {
+const open = Effect.fnUntraced(function* ({
+  snapshot,
+  cache,
+  standards,
+  mode = "check",
+}: {
+  snapshot: Snapshot;
+  cache: ParseCache;
+  standards: readonly Standard[];
+  mode?: "preview" | "browse" | "check";
+}) {
   const graph = yield* createGraph(snapshot, cache);
-  const policy = yield* discover(snapshot, standards, graph, preview);
+  const policy = yield* discover({ snapshot, standards, graph, mode });
   return { snapshot, graph, policy };
 });
 
@@ -117,16 +122,27 @@ function projectError(error: ReadError): ContractsError {
 }
 
 export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
-  input: { root: string; base: string | null; missingBase?: "gap" | "error"; fresh?: boolean },
+  input: {
+    root: string;
+    base: string | null;
+    missingBase?: "gap" | "error";
+    fresh?: boolean;
+    browse?: boolean;
+  },
   standards: readonly Standard[],
 ): Effect.fn.Return<Project, ReadError, Scope.Scope> {
   const cache = yield* makeParseCache({ fresh: input.fresh ?? false });
   const revision = yield* working(input.root, input.base, input.missingBase);
-  const workingView = yield* open(revision.head, cache, standards);
+  const workingView = yield* open({
+    snapshot: revision.head,
+    cache,
+    standards,
+    mode: input.browse ? "browse" : "check",
+  });
   const comparisonGaps: string[] = [];
   if (input.base !== null && !revision.baseSha)
     comparisonGaps.push("Unavailable merge base for " + input.base);
-  const base = yield* open(revision.base, cache, standards).pipe(
+  const base = yield* open({ snapshot: revision.base, cache, standards }).pipe(
     Effect.catch((error) => {
       comparisonGaps.push("Unreadable base policy: " + error.message);
       const policy: Policy = {
@@ -161,10 +177,10 @@ export const openPreview = Effect.fn("tenet.contracts.openPreview")(function* (
 ) {
   const revision = yield* working(root, null);
   const cache = yield* makeParseCache();
-  const head = yield* open(revision.head, cache, standards, true);
+  const head = yield* open({ snapshot: revision.head, cache, standards, mode: "preview" });
   const comparisonGaps: string[] = [];
   const base = revision.baseSha
-    ? yield* open(revision.base, cache, standards, true).pipe(
+    ? yield* open({ snapshot: revision.base, cache, standards, mode: "preview" }).pipe(
         Effect.catch((error) => {
           comparisonGaps.push("Unreadable base policy: " + error.message);
           return Effect.succeed(null);

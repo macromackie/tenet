@@ -1,14 +1,11 @@
 import { posix } from "node:path";
 import { Effect, type Schema } from "effect";
-import { fingerprint } from "../snapshot/index.ts";
-import type { Snapshot } from "../snapshot/index.ts";
+import { fingerprint, type Snapshot } from "../snapshot/index.ts";
 import { describe, metadata } from "./metadata.ts";
-import { GraphInvalidError } from "./errors.ts";
-import type { GraphIssue, GraphWarning, PackageNode } from "./model.ts";
-import { grouped, issue } from "./issues.ts";
+import type { GraphIssue, GraphWarning, PackageNode, PackageKey } from "./model.ts";
+import { grouped, issue, GraphInvalidError } from "./errors.ts";
 import { classifyFileRole } from "./roles.ts";
-import { within, contents } from "./inputs.ts";
-import { ecosystemOf } from "./package-identity.ts";
+import { within, contents } from "./source.ts";
 
 export function* ancestors(path: string) {
   let dir = path;
@@ -26,7 +23,7 @@ export function config<T>(
   schema: Schema.ConstraintDecoder<T>,
 ) {
   return Effect.gen(function* () {
-    const source = yield* contents(view, path, gaps);
+    const source = yield* contents({ view, path, gaps });
     if (source === null) return null;
     return yield* metadata(path, source, schema).pipe(
       Effect.catch((error) => {
@@ -47,23 +44,16 @@ export function repoPath(path: string) {
 }
 
 function hasLocalSource(view: Snapshot, root: string) {
-  const paths = view.glob("**/{package.json,*.ts,*.tsx,*.mts,*.cts}");
-  const members = new Set(
-    paths
-      .filter((path) => posix.basename(path) === "package.json")
-      .map((path) => posix.dirname(path)),
-  );
-  for (const path of paths) {
-    if (!within(root, path) || path.endsWith(".json")) continue;
-    if (classifyFileRole(posix.relative(root, path)) !== "production") continue;
-    for (const dir of ancestors(posix.dirname(path))) {
-      if (dir === root) return true;
-      if (members.has(dir)) break;
-    }
+  for (const file of view.glob("**/*.{ts,tsx,mts,cts}")) {
+    if (!within({ root, file }) || classifyFileRole(posix.relative(root, file)) !== "production")
+      continue;
+    const owner = ancestors(posix.dirname(file)).find((dir) =>
+      view.file(posix.join(dir, "package.json")),
+    );
+    if (owner === root) return true;
   }
   return false;
 }
-
 function privateHost(view: Snapshot, root: string, workspaces: boolean) {
   if (!workspaces && !view.file(posix.join(root, "pnpm-workspace.yaml"))) return false;
   return !hasLocalSource(view, root);
@@ -78,7 +68,7 @@ const manifestNode = Effect.fnUntraced(function* (
   manifest: string,
   gaps: string[],
 ) {
-  const source = yield* contents(view, manifest, gaps);
+  const source = yield* contents({ view, path: manifest, gaps });
   if (source === null) return null;
   const data = yield* describe(manifest, source).pipe(
     Effect.catch((error) => {
@@ -96,12 +86,14 @@ const manifestNode = Effect.fnUntraced(function* (
     gaps.push(manifest + ": invalid package metadata");
     return null;
   }
-  const id = name ?? root;
+  if ("explicit" in data)
+    for (const entry of data.explicit)
+      if (!view.file(resolve(entry))) gaps.push(manifest + ": missing Cargo target " + entry);
   const node: PackageNode = {
-    id,
+    id: name ?? root,
     ecosystem: ecosystemOf(manifest),
     digest: fingerprint(source),
-    ...details(data),
+    ...details({ data, resolve }),
     root,
     manifest,
     entries: [...new Set(paths)],
@@ -133,7 +125,7 @@ function checkMembers(
       continue;
     }
     if (all.includes(pattern)) continue;
-    const missing = issue(at, "ownership", "missing workspace member " + member);
+    const missing = issue({ at, kind: "ownership", detail: "missing workspace member " + member });
     const memberRoot = posix.dirname(pattern);
     if (memberRoot === "." || !repoPath(memberRoot)) issues.push(missing);
     else issues.push({ ...missing, memberRoot });
@@ -146,7 +138,7 @@ export const discover = Effect.fnUntraced(function* (view: Snapshot, root: strin
   const issues: GraphIssue[] = [];
   const warnings: GraphWarning[] = [];
   for (const path of all) {
-    if (!within(root, path)) continue;
+    if (!within({ root, file: path })) continue;
     const gaps: string[] = [];
     const result = yield* manifestNode(view, path, gaps);
     if (result) {
@@ -159,23 +151,56 @@ export const discover = Effect.fnUntraced(function* (view: Snapshot, root: strin
     }
     for (const gap of gaps) {
       const detail = gap.startsWith(path + ": ") ? gap.slice(path.length + 2) : gap;
-      issues.push(issue({ path, line: 1, column: 1 }, "ownership", detail));
+      issues.push(issue({ at: { path, line: 1, column: 1 }, kind: "ownership", detail }));
     }
   }
   const result = { value, ...grouped(issues) };
   return warnings.length ? { ...result, warnings } : result;
 });
 
-function details(data: Effect.Success<ReturnType<typeof describe>>) {
-  const extra = "exports" in data && data.exports ? { exports: data.exports } : {};
+type Manifest = Effect.Success<ReturnType<typeof describe>>;
+function details({ data, resolve }: { data: Manifest; resolve: (entry: string) => string }) {
+  const cargo =
+    "library" in data && data.library && data.crateName
+      ? {
+          library: resolve(data.library),
+          crateName: data.crateName,
+          testTargets: data.tests.map(resolve),
+        }
+      : {};
   return {
     manifestDependencies: unique(
       "manifestDependencies" in data ? data.manifestDependencies : data.runtimeDependencies,
     ),
     virtual: "virtual" in data && data.virtual,
-    ...extra,
+    ...("exports" in data ? { exports: data.exports } : {}),
+    ...cargo,
     peerDependencies: "peerDependencies" in data ? data.peerDependencies : [],
     optionalDependencies: "optionalDependencies" in data ? data.optionalDependencies : [],
     buildDependencies: "buildDependencies" in data ? data.buildDependencies : [],
   };
+}
+
+function ecosystemOf(path: string): PackageKey["ecosystem"] {
+  if (/(?:\.rs|(?:^|\/)Cargo\.toml)$/u.test(path)) return "cargo";
+  if (/(?:\.pyi?|(?:^|\/)pyproject\.toml)$/u.test(path)) return "python";
+  return "node";
+}
+
+type PackageContext = readonly PackageNode[];
+export function packageOwner(ctx: PackageContext, path: string) {
+  const ecosystem = ecosystemOf(path);
+  let owner: PackageNode | null = null;
+  for (const pkg of ctx) {
+    if (pkg.manifest === path) return pkg;
+    if (pkg.ecosystem !== ecosystem || !within({ root: pkg.root, file: path })) continue;
+    if (!owner || owner.root === "." || pkg.root.length > owner.root.length) owner = pkg;
+  }
+  return owner;
+}
+
+export function packageMatches(ctx: PackageContext, name: string) {
+  const exact = ctx.filter((p) => p.id === name);
+  const roots = exact.length ? exact : ctx.filter((p) => p.root === name);
+  return roots.length ? roots : ctx.filter((p) => p.id.endsWith("/" + name));
 }

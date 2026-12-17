@@ -4,9 +4,9 @@ import type { RoleAssignment } from "./model.ts";
 import { testOnly } from "./rust-declarations.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { graphError, GraphInvalidError } from "./errors.ts";
-import { contents } from "./inputs.ts";
+import { contents } from "./source.ts";
 
-export type FileRole = "production" | "test" | "story" | "tooling" | "generated" | "config";
+export type FileRole = RoleAssignment["role"];
 
 const marker = /@generated\b|\bauto-generated\b|\bdo not edit\b/iu;
 const lockfiles = new Set([
@@ -62,7 +62,7 @@ export const readGeneratedPatterns = Effect.fn("tenet.graph.readGeneratedPattern
   const files = view.glob("**/.gitattributes");
   for (const file of [...files].sort((a, b) => a.split("/").length - b.split("/").length)) {
     const gaps: string[] = [];
-    const text = yield* contents(view, file, gaps);
+    const text = yield* contents({ view, path: file, gaps });
     if (text === null) return yield* new GraphInvalidError({ message: gaps.join(", ") });
     for (const line of text.split(/\r?\n/u)) {
       const pattern = generatedPattern(line, posix.dirname(file));

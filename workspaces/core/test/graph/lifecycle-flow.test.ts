@@ -1,3 +1,5 @@
+import { fixture, effectTest, write, committed } from "../fixture.ts";
+import { config, inventory, open, target } from "../tools/probe.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { hotspots } from "../../src/check/hotspots.ts";
@@ -6,18 +8,6 @@ import { plan } from "../../src/contracts/index.ts";
 import { lifecycleQuery } from "../../src/graph/lifecycle.ts";
 import { parser } from "../../src/graph/parse.ts";
 import { capture } from "../../src/snapshot/index.ts";
-import { commit } from "../tools/declared.ts";
-import {
-  config,
-  fake,
-  fixture,
-  inventory,
-  open,
-  output,
-  scenario,
-  target,
-  write,
-} from "../tools/probe.ts";
 
 const analyze = Effect.fnUntraced(function* (text: string, files: Record<string, string> = {}) {
   const root = yield* fixture({ "app.ts": text, ...files });
@@ -31,9 +21,11 @@ const analyze = Effect.fnUntraced(function* (text: string, files: Record<string,
   return { graph, operations: profiles.value };
 });
 
-scenario("same-line nested callbacks contribute once and share only captured writes", function* () {
-  const callbacks = "xs.map(x => { if (x) count++ });".repeat(82);
-  const { operations } = yield* analyze(`
+effectTest(
+  "same-line nested callbacks contribute once and share only captured writes",
+  function* () {
+    const callbacks = "xs.map(x => { if (x) count++ });".repeat(82);
+    const { operations } = yield* analyze(`
     import { Effect as E } from "effect";
     export const createData=E.fn("work")(function* () {
       let count = 0;
@@ -41,24 +33,25 @@ scenario("same-line nested callbacks contribute once and share only captured wri
       xs.map(x => xs.map(async y => {let count=0; if(x && y) count += await read()}));
       yield* E.forkScoped(task); yield* E.retry(task);
     })`);
-  const [outer, ...inner] = operations;
-  expect(outer).toMatchObject({
-    owner: "createData",
-    nestedCallables: 84,
-    inclusiveBranches: 84,
-    inclusiveAwaits: 1,
-    conditionalSteps: 1,
-    inclusiveYields: 2,
-    sharedMutableBindings: 1,
-    direct: { branches: 0, awaits: 0, parent: null },
-  });
-  expect(new Set(inner.map((f) => f.location.column)).size).toBeGreaterThan(81);
-  expect(inner.at(-1)?.direct.parent).toBe(83);
-  expect(inner.at(-2)?.sharedMutableBindings).toBe(0);
-  expect(hotspots(operations).map((item) => item.reasons)).toEqual([["hidden-lifecycle"]]);
-});
+    const [outer, ...inner] = operations;
+    expect(outer).toMatchObject({
+      owner: "createData",
+      nestedCallables: 84,
+      inclusiveBranches: 84,
+      inclusiveAwaits: 1,
+      conditionalSteps: 1,
+      inclusiveYields: 2,
+      sharedMutableBindings: 1,
+      direct: { branches: 0, awaits: 0, parent: null },
+    });
+    expect(new Set(inner.map((f) => f.location.column)).size).toBeGreaterThan(81);
+    expect(inner.at(-1)?.direct.parent).toBe(83);
+    expect(inner.at(-2)?.sharedMutableBindings).toBe(0);
+    expect(hotspots(operations).map((item) => item.reasons)).toEqual([["hidden-lifecycle"]]);
+  },
+);
 
-scenario("resolved generators own lifecycle sites and shadowed calls stay local", function* () {
+effectTest("resolved generators own lifecycle sites and shadowed calls stay local", function* () {
   const { operations } = yield* analyze(`
     import * as E from "effect/Effect";
     import {addFinalizer as clean} from "effect/Effect";
@@ -92,23 +85,26 @@ scenario("resolved generators own lifecycle sites and shadowed calls stay local"
   expect(hotspots(operations).map((c) => c.operation.owner)).toEqual(["claimImport"]);
 });
 
-scenario("growth can implicate direct private helpers without adding their branches", function* () {
-  const source = `
+effectTest(
+  "growth can implicate direct private helpers without adding their branches",
+  function* () {
+    const source = `
     function transitive(x){if(x.phase==="start") run()}
     function helper(x){if(x.phase==="stop") transitive(x)}
     export function route(x){helper(x); helper(x)}
   `;
-  const before = yield* analyze(source);
-  const after = yield* analyze(source.replace("helper(x);", 'if(x.phase==="start") helper(x);'));
-  expect(hotspots(after.operations)).toEqual([]);
-  expect(hotspots(after.operations, before.operations)).toMatchObject([
-    {
-      operation: { owner: "route", inclusiveBranches: 1 },
-      helpers: [{ owner: "helper" }],
-      reasons: ["distributed-operation"],
-    },
-  ]);
-});
+    const before = yield* analyze(source);
+    const after = yield* analyze(source.replace("helper(x);", 'if(x.phase==="start") helper(x);'));
+    expect(hotspots(after.operations)).toEqual([]);
+    expect(hotspots(after.operations, before.operations)).toMatchObject([
+      {
+        operation: { owner: "route", inclusiveBranches: 1 },
+        helpers: [{ owner: "helper" }],
+        reasons: ["distributed-operation"],
+      },
+    ]);
+  },
+);
 
 const flow = Effect.fnUntraced(function* (text: string, files: Record<string, string> = {}) {
   const { graph } = yield* analyze(text, files);
@@ -118,7 +114,7 @@ const flow = Effect.fnUntraced(function* (text: string, files: Record<string, st
   return result.value;
 });
 
-scenario(
+effectTest(
   "two helper boundaries preserve normalized text through recursion and aliases",
   function* () {
     const facts = yield* flow(`
@@ -155,7 +151,7 @@ scenario(
   },
 );
 
-scenario("returned text and predicates flow only to matching controls", function* () {
+effectTest("returned text and predicates flow only to matching controls", function* () {
   const facts = yield* flow(`
     const lower = (s) => s.trim().slice(1).replace("!", "").toUpperCase();
     const test = (s) => s ? /archived/.test(s) : false;
@@ -181,7 +177,7 @@ scenario("returned text and predicates flow only to matching controls", function
   ]);
 });
 
-scenario(
+effectTest(
   "named re-exports bind helper evidence and unresolved decisions remain uncertain",
   function* () {
     const facts = yield* flow(
@@ -203,7 +199,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "diagnostics, shadowed helpers, typed codes and unrelated messages stay clean",
   function* () {
     const facts = yield* flow(`
@@ -228,7 +224,7 @@ scenario(
   },
 );
 
-scenario("only a nested decision reaches the dense hotspot threshold", function* () {
+effectTest("only a nested decision reaches the dense hotspot threshold", function* () {
   const { operations } = yield* analyze(`
     function deep(){if(a) if(b) { ${"if(c) run();".repeat(8)} }}
     function flat(){${"if(c) run();".repeat(10)}}
@@ -241,21 +237,17 @@ scenario("only a nested decision reaches the dense hotspot threshold", function*
   ]);
 });
 
-scenario("a moved predicate retains its allowance and another occurrence fails", function* () {
+effectTest("a moved predicate retains its allowance and another occurrence fails", function* () {
   const test = 'if (e.message.trim().includes("gone")) return 1;';
   const original = `try { perform() } catch(e) { ${test} }`;
-  const root = yield* fixture({
+  const root = yield* committed({
     "tenet.toml": config("universal@3"),
     "app.js": `function run(){ ${original} }`,
     "direct.ts": 'function decide(err: Error){if (err.message.startsWith("retry")) again()}',
   });
-  commit(root);
   write(root, "app.js", "\nfunction run(){ " + original.replace(test, test + test) + " }");
   const { project } = yield* inventory(root);
-  const probes = yield* open(
-    { project, plan: yield* plan(project) },
-    fake(() => Effect.succeed(output())),
-  );
+  const probes = yield* open({ project, plan: yield* plan(project) });
   const id = target(probes, "universal@3#stable-failure-dispatch");
   const { receipt } = yield* probes.await(id);
   expect(receipt.gaps).toEqual([]);
@@ -266,7 +258,7 @@ scenario("a moved predicate retains its allowance and another occurrence fails",
   ]);
   expect(receipt.diagnostics[0]?.anchor).toBe(receipt.inheritedDiagnostics?.[0]?.anchor);
 });
-scenario(
+effectTest(
   "Schema guards use import identities while namespace helpers retain dispatch evidence",
   function* () {
     const result = yield* flow(

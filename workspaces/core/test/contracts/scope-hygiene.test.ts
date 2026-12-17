@@ -1,10 +1,12 @@
+import { committed, fixture, effectTest, write } from "../fixture.ts";
+import { inspectLegacy } from "../../src/contracts/legacy.ts";
+import { ContractConfigError, ContractValidationError } from "../../src/contracts/errors.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { status } from "../../src/cli/status.ts";
 import * as C from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
-import { commit } from "../tools/declared.ts";
-import { config, fixture, scenario, write } from "../tools/probe.ts";
+import { config } from "../tools/probe.ts";
 
 function document(id: string, governs: string[]) {
   return [
@@ -19,7 +21,7 @@ function document(id: string, governs: string[]) {
   ].join("\n");
 }
 
-scenario(
+effectTest(
   "direct pressure includes uncovered production and distinguishes equivalent scopes",
   function* () {
     const local = document("local", ["!src/skip.ts", "src/**", "src/a.ts"]);
@@ -72,7 +74,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "pressure distinguishes missing commands, dynamic registries and changed checker imports",
   function* () {
     const path = ".contracts/app/CONTRACT.md";
@@ -80,7 +82,7 @@ scenario(
       "owner: team",
       "owner: team\nchecks: {verify: 'bun checks/run.ts'}",
     );
-    const root = yield* fixture({
+    const root = yield* committed({
       [path]:
         contract +
         "\nEnforced by `mise run lint`.\nast-grep `bindings` detects drift.\nPreviously checked by `npm run old`.",
@@ -88,7 +90,6 @@ scenario(
       "checks/helper.ts": "export function run() {}",
       "checks/registry.ts": "export const registry={rules:discover()}",
     });
-    commit(root);
     write(root, "checks/helper.ts", "export function run() { return false }");
     const { head } = yield* C.openProject({ root, base: null }, []);
     const { pressure } = yield* C.health(head);
@@ -98,11 +99,11 @@ scenario(
       { contract: "app", line: 11, target: "bindings", reason: "unresolved" },
     ]);
     write(root, path, contract.replace("checks/run.ts", "checks/missing.ts"));
-    expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(C.ContractValidationError);
+    expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(ContractValidationError);
   },
 );
 
-scenario("legacy config is inspectable for migration but cannot grant coverage", function* () {
+effectTest("legacy config is inspectable for migration but cannot grant coverage", function* () {
   const root = yield* fixture({});
   write(root, "tenet.toml", "[budget]\nusd=0\n[pack]\nuse=[]");
   write(
@@ -112,13 +113,13 @@ scenario("legacy config is inspectable for migration but cannot grant coverage",
   );
   const view = yield* C.openPreview(root, []);
   expect(C.health(view.policy, view.snapshot.glob("**/*")).legacy_config).toContain("budget");
-  expect((yield* C.inspectLegacy(view)).contracts).toHaveLength(1);
+  expect((yield* inspectLegacy(view)).contracts).toHaveLength(1);
   expect(view.policy.contracts).toEqual([]);
   expect(yield* Effect.flip(C.openProject({ root, base: null }, []))).toBeInstanceOf(
-    C.ContractConfigError,
+    ContractConfigError,
   );
 });
-scenario(
+effectTest(
   "scope exclusions are order independent and conflicting roles fail discovery",
   function* () {
     const root = yield* fixture({});
@@ -136,11 +137,11 @@ scenario(
       "tenet.toml",
       'version=1\n[pack]\nuse=[]\n[policy]\nprofile="strict"\n[roles]\nproduction=["src/**"]\ntest=["**/*.ts"]',
     );
-    expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(C.ContractConfigError);
+    expect(yield* Effect.flip(C.openPreview(root, []))).toBeInstanceOf(ContractConfigError);
   },
 );
 
-scenario("migration retains conflicting legacy scope declarations as an issue", function* () {
+effectTest("migration retains conflicting legacy scope declarations as an issue", function* () {
   const root = yield* fixture({});
   const path = ".contracts/old/CONTRACT.md";
   write(
@@ -149,7 +150,7 @@ scenario("migration retains conflicting legacy scope declarations as an issue", 
     "---\nname: Old\npaths: src/**\ngoverns: test/**\n---\n## Rules\nPreserve behavior.",
   );
   const view = yield* C.openPreview(root, []);
-  const result = yield* C.inspectLegacy(view);
+  const result = yield* inspectLegacy(view);
   expect(result.issues.some((i) => i.path === path && i.message.includes("disagree"))).toBe(true);
   expect(view.policy.contracts).toHaveLength(0);
 });

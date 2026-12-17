@@ -50,8 +50,12 @@ export type CodemodeAdapter<C> = {
     api: ToolExecutionApi,
     context: Context,
   ): Fx<{ call: C; role: "reviewer"; deadlineMs: number }>;
-  consult(call: C, query: FrozenQuery, parent: typeof Parent.Type): Fx<typeof Candidates.Type>;
-  deliver(call: C, selection: FrozenSelection): Fx<ToolExecutionResult>;
+  consult(input: {
+    call: C;
+    query: FrozenQuery;
+    parent: typeof Parent.Type;
+  }): Fx<typeof Candidates.Type>;
+  deliver(input: { call: C; selection: FrozenSelection }): Fx<ToolExecutionResult>;
 };
 
 export function frozenReviewer(job: ReviewJob): CodemodeAdapter<Call> {
@@ -127,7 +131,7 @@ const nested = Effect.fnUntraced(function* <C>(
     return yield* problem("Invalid nested call");
   const { call } = yield* authorize(host, api, context);
   const input = yield* query(name, raw);
-  const candidates = yield* host.consult(call, input, parent);
+  const candidates = yield* host.consult({ call, query: input, parent });
   const response = yield* decode(Response, { ...candidates, key, claim: input.claim });
   if (Buffer.byteLength(JSON.stringify(response)) > limits.nestedBytes)
     return yield* problem("Oversized response");
@@ -213,7 +217,7 @@ const outer = Effect.fnUntraced(function* <C>(
       output: [{ type: "text" as const, text: "No evidence delivered. " + instruction }],
     };
   const { call } = yield* authorize(host, api, context);
-  return yield* host.deliver(call, chosen.value);
+  return yield* host.deliver({ call, selection: chosen.value });
 });
 
 export const reviewCodemode = Effect.fnUntraced(function* <C>(host: CodemodeAdapter<C>) {

@@ -1,7 +1,16 @@
 import { Effect } from "effect";
 import { posix } from "node:path";
-import { explicitRoles, pathsFor, type View, type Policy } from "../../contracts/index.ts";
 import {
+  automation,
+  explicitRoles,
+  pathsFor,
+  type View,
+  type Policy,
+} from "../../contracts/index.ts";
+import {
+  type Execution,
+  task,
+  resolveCommand,
   roleAssignment,
   packageOwner,
   type Graph,
@@ -147,6 +156,11 @@ const index = Effect.fnUntraced(function* (view: View) {
   const candidates = new Map<string, Candidate>();
   const override = explicitRoles(policy.config?.roles);
   const tests: string[] = [];
+  const tools: string[] = [];
+  const consumers = new Map([
+    ["test", tests],
+    ["tooling", tools],
+  ]);
   const subjects = yield* pathsFor(
     view,
     policy,
@@ -154,7 +168,7 @@ const index = Effect.fnUntraced(function* (view: View) {
   );
   for (const { role, target: path, gap } of subjects) {
     if (gap) gaps.add(gap);
-    if (role === "test") tests.push(path);
+    consumers.get(role)?.push(path);
     const owner = packageOwner(packages.value, path);
     const build = builds.has(path) || path === posix.join(owner?.root ?? ".", "build.ts");
     if (!include(role, build, owner)) continue;
@@ -171,7 +185,15 @@ const index = Effect.fnUntraced(function* (view: View) {
   }
   const demands = demand(candidates, policy);
   const files = production(candidates);
-  return { files, tests, demands, packages: packages.value, gaps, crossings: crossings(files) };
+  return {
+    files,
+    tests,
+    tools,
+    demands,
+    packages: packages.value,
+    gaps,
+    crossings: crossings(files),
+  };
 });
 
 const indexes = new WeakMap<Graph, WeakMap<Policy, ReturnType<typeof index>>>();
@@ -202,3 +224,31 @@ export function importGaps(
 }
 
 export type Workspace = Effect.Success<ReturnType<typeof workspaceIndex>>;
+
+function launched({ graph, root, path }: { graph: Execution; root: string; path: string }) {
+  const commands = graph.commands.get(task(root, "package", "build")) ?? [];
+  return commands.some((command) => !command.suppressed && resolveCommand(graph, command) === path);
+}
+
+// A package build can be the only production consumer of a static site.
+export const buildRoots = Effect.fnUntraced(function* ({
+  check,
+  workspace,
+  entries,
+}: {
+  check: Inspection;
+  workspace: Workspace;
+  entries: Set<string>;
+}) {
+  const { graph, live } = yield* automation(check.ctx);
+  const builds = workspace.tools.filter((path) => live.reached.has(path));
+  for (const [path, file] of workspace.files) {
+    if (!file.build || file.owner?.ecosystem !== "node") continue;
+    if (!launched({ graph, root: file.owner.root, path })) continue;
+    builds.push(path);
+    for (const edge of file.edges) if (edge.to) entries.add(edge.to);
+    const facts = check.resolved(yield* check.ctx.graph.automationFacts(path));
+    if (facts) for (const target of facts.bundled) entries.add(target);
+  }
+  return builds;
+});

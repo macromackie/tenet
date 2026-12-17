@@ -1,3 +1,17 @@
+import {
+  receiptFor,
+  compilerProjects,
+  capture,
+  config,
+  fake,
+  inventory,
+  memory,
+  open,
+  output,
+  target,
+  type Inventory,
+} from "./probe.ts";
+import { fixture, effectTest, write } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import * as C from "../../src/contracts/index.ts";
@@ -5,20 +19,6 @@ import * as T from "../../src/tools/index.ts";
 import * as S from "../../src/sandbox/index.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
 import { coverage } from "../../src/tools/coverage.ts";
-import {
-  capture,
-  config,
-  fake,
-  fixture,
-  inventory,
-  memory,
-  open,
-  output,
-  scenario,
-  target,
-  write,
-  type Inventory,
-} from "./probe.ts";
 
 const typescript = {
   "tenet.toml": config("typescript@1"),
@@ -60,7 +60,7 @@ function many(input: Inventory) {
   };
   return { ...input, plan: { ...body, id: fingerprint(["tenet.plan/3", body]) } };
 }
-scenario("34 consumers share a compiler launch even when the first waiter cancels", function* () {
+effectTest("34 consumers share a compiler launch even when the first waiter cancels", function* () {
   const input = many(yield* inventory(yield* fixture(typescript)));
   const started = yield* Deferred.make<void>(),
     finish = yield* Deferred.make<void>();
@@ -96,7 +96,7 @@ scenario("34 consumers share a compiler launch even when the first waiter cancel
   yield* probes.drain();
   expect(launches).toBe(1);
 });
-scenario(
+effectTest(
   "fresh, corrupt objects, missing artifacts, changed settings and changed installation miss",
   function* () {
     const root = yield* fixture(typescript);
@@ -135,7 +135,7 @@ test("coverage rejects duplicate, unknown and missing members regardless of orde
   expect(bad.covered).toEqual([]);
   expect(coverage(["a", "b"], [row("b"), row("a")]).covered).toEqual(["a", "b"]);
 });
-scenario(
+effectTest(
   "timeouts retain a complete diagnostic and redacted bounded artifacts without reuse",
   function* () {
     const input = yield* inventory(yield* fixture(typescript));
@@ -149,7 +149,7 @@ scenario(
       ...S.defaults,
       bytes: line.length,
     });
-    const { receipt } = yield* p.await(target(p, "tsc"));
+    const receipt = yield* receiptFor(p, "tsc");
     expect(receipt.result).toBe("fail");
     expect(receipt.diagnostics).toHaveLength(1);
     expect(receipt.disposition).toBe("interrupted");
@@ -161,14 +161,10 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "four independent native permits, drain waits for admitted jobs and seals new starts",
   function* () {
-    const files: Record<string, string> = { "tenet.toml": config("typescript@1") };
-    for (let i = 0; i < 6; i++) {
-      files[i + "/tsconfig.json"] = "{}";
-      files[i + "/a.ts"] = "export {}";
-    }
+    const files = compilerProjects(6);
     const full = yield* Deferred.make<void>(),
       release = yield* Deferred.make<void>();
     let active = 0,
@@ -200,12 +196,8 @@ scenario(
   },
 );
 
-scenario("larger per-command memory limits reduce concurrent compiler admission", function* () {
-  const files: Record<string, string> = { "tenet.toml": config("typescript@1") };
-  for (let i = 0; i < 4; i++) {
-    files[i + "/tsconfig.json"] = "{}";
-    files[i + "/a.ts"] = "export {}";
-  }
+effectTest("larger per-command memory limits reduce concurrent compiler admission", function* () {
+  const files = compilerProjects(4);
   let active = 0;
   let peak = 0;
   const sandbox = fake(() =>

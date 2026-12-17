@@ -1,41 +1,24 @@
-import { createGraph, makeParseCache } from "../../src/graph/index.ts";
-import { capture } from "../../src/snapshot/index.ts";
-import { test, expect, afterEach, beforeEach } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { Effect, type Scope } from "effect";
-
-let root: string;
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "tenet-foundation-"));
-});
-afterEach(() => rmSync(root, { recursive: true, force: true }));
-function write(path: string, text: string | Uint8Array) {
-  const name = join(root, path);
-  mkdirSync(dirname(name), { recursive: true });
-  writeFileSync(name, text);
-}
-function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
-  test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
-}
+import { graphAt } from "./fixture.ts";
+import { expect } from "bun:test";
+import { Effect } from "effect";
+import { scenario } from "../fixture.ts";
 
 scenario(
   "inherited aliases, re-exports and type and test edges retain their usage and callers",
-  function* () {
-    write(
+  function* ({ root, write }) {
+    yield* write(
       "base.json",
       JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@lib/*": ["lib/*"] } } }),
     );
-    write("tsconfig.json", '{"extends":"./base.json"}');
-    write("lib/api.ts", "export interface Port {run():void}");
-    write("index.ts", "export type {Port as Gateway} from '@lib/api'");
-    write(
+    yield* write("tsconfig.json", '{"extends":"./base.json"}');
+    yield* write("lib/api.ts", "export interface Port {run():void}");
+    yield* write("index.ts", "export type {Port as Gateway} from '@lib/api'");
+    yield* write(
       "src.ts",
       "import type {Gateway} from './index'; export class Client implements Gateway {run(){console.log(1)}}",
     );
-    write("test/a.ts", "import {Client} from '../src'; new Client().run()");
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    yield* write("test/a.ts", "import {Client} from '../src'; new Client().run()");
+    const graph = yield* graphAt(root);
     expect((yield* graph.imports("index.ts")).value[0]).toMatchObject({
       to: "lib/api.ts",
       usage: "type",
@@ -49,30 +32,61 @@ scenario(
     expect((yield* graph.operations("src.ts")).value?.operations.length).toBeGreaterThan(0);
   },
 );
-scenario("Rust modules and Python relative imports resolve to their owning sources", function* () {
-  write("Cargo.toml", '[package]\nname="app"\nversion="0.1.0"');
-  write("src/lib.rs", "pub mod api;");
-  write("src/api.rs", "pub fn read() {}");
-  write("pkg/pyproject.toml", '[project]\nname="pkg"\nversion="0.1.0"');
-  write("pkg/mod.py", "from .api import run\nrun()");
-  write("pkg/api.py", "def run():\n    pass\n");
-  const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
-  expect((yield* graph.owner("src/api.rs")).value?.manifest).toBe("Cargo.toml");
-  expect((yield* graph.owner("pkg/api.py")).value?.manifest).toBe("pkg/pyproject.toml");
-  expect((yield* graph.imports("src/lib.rs")).value[0]?.to).toBe("src/api.rs");
-  expect((yield* graph.imports("pkg/mod.py")).value[0]?.to).toBe("pkg/api.py");
-});
+scenario(
+  "Rust modules and Python relative imports resolve to their owning sources",
+  function* ({ root, write }) {
+    yield* write("Cargo.toml", '[package]\nname="app"\nversion="0.1.0"');
+    yield* write("src/lib.rs", "pub mod api;");
+    yield* write("src/api.rs", "pub fn read() {}");
+    yield* write("pkg/pyproject.toml", '[project]\nname="pkg"\nversion="0.1.0"');
+    yield* write("pkg/mod.py", "from .api import run\nrun()");
+    yield* write("pkg/api.py", "def run():\n    pass\n");
+    const graph = yield* graphAt(root);
+    expect((yield* graph.owner("src/api.rs")).value?.manifest).toBe("Cargo.toml");
+    expect((yield* graph.owner("pkg/api.py")).value?.manifest).toBe("pkg/pyproject.toml");
+    expect((yield* graph.imports("src/lib.rs")).value[0]?.to).toBe("src/api.rs");
+    expect((yield* graph.imports("pkg/mod.py")).value[0]?.to).toBe("pkg/api.py");
+  },
+);
 scenario(
   "components retain self-loops and dependencies precede their runtime consumers",
-  function* () {
-    write("a.ts", "import './b'");
-    write("b.ts", "import './b'");
-    write("c.ts", "import './d'");
-    write("d.ts", "import './c'");
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+  function* ({ root, write }) {
+    yield* write("a.ts", "import './b'");
+    yield* write("b.ts", "import './b'");
+    yield* write("c.ts", "import './d'");
+    yield* write("d.ts", "import './c'");
+    const graph = yield* graphAt(root);
     expect((yield* graph.runtimeComponents(".")).value).toEqual([["b.ts"], ["c.ts", "d.ts"]]);
     const order = (yield* graph.orderedComponents(".")).value.flat();
     expect(order.indexOf("b.ts")).toBeLessThan(order.indexOf("a.ts"));
     expect((yield* graph.components(".")).value).toContainEqual(["a.ts"]);
+  },
+);
+
+scenario(
+  "external JSON stays external while local data requires frozen, valid bytes",
+  function* ({ root, write }) {
+    yield* write("parser.ts", 'import {version} from "oxc-parser/package.json"; export {version}');
+    yield* write(
+      "derived.ts",
+      'import {version} from "dep/package.json"; export const text=version.trim()',
+    );
+    yield* write("forward.ts", 'export {version} from "dep/package.json"');
+    yield* write("alias.ts", 'import {version} from "./forward"; export const text=version.trim()');
+    yield* write("bad.json", "{");
+    yield* write("local.ts", 'import "./missing.json"; import "./bad.json"');
+    const graph = yield* graphAt(root);
+    expect((yield* graph.imports("parser.ts")).value[0]).toMatchObject({
+      external: true,
+      to: null,
+    });
+    expect((yield* graph.closure(["parser.ts"])).gaps).toEqual([]);
+    for (const path of ["derived.ts", "alias.ts"]) {
+      expect((yield* graph.imports(path)).gaps).toEqual([]);
+      expect((yield* graph.operations(path)).gaps.join()).toContain("Unsupported external JSON");
+    }
+    const local = yield* graph.imports("local.ts");
+    expect(local.gaps.join()).toContain("missing.json");
+    expect(local.gaps.join()).toContain("invalid JSON");
   },
 );

@@ -7,12 +7,13 @@ import { graph, publicProfile, type Profile } from "./check.ts";
 import { completedTests, obligations, reconcile } from "./check-receipt.ts";
 import { fingerprint } from "../workspaces/core/src/snapshot/index.ts";
 
+const sharedPaths = [
+  ...new Bun.Glob("workspaces/{core,web}/test/**/*.ts").scanSync("."),
+  ...new Bun.Glob("scripts/**/*.ts").scanSync("."),
+];
 test("a new core test must run exactly once even outside balanced directories", () => {
   const added = "workspaces/core/test/new/nested.spec.ts";
-  const paths = [
-    ...new Bun.Glob("workspaces/{core,web}/test/**/*.ts").scanSync("."),
-    ...new Bun.Glob("scripts/**/*.ts").scanSync("."),
-  ];
+  const paths = [...sharedPaths];
   const steps = graph([...paths, added, ".github/workflows/check.yml"].sort(), publicProfile);
   const tree = fingerprint("checkout");
   const plan = obligations({ tree, profile: "public", steps });
@@ -42,11 +43,7 @@ test("a new core test must run exactly once even outside balanced directories", 
 
 test("a successful test process cannot certify a skipped test", () => {
   const result = (count: number) =>
-    '<testsuites skipped="' +
-    count +
-    '" failures="0"><testsuite file="a.test.ts" tests="2" skipped="' +
-    count +
-    '" failures="0"/></testsuites>';
+    `<testsuites skipped="${count}" failures="0"><testsuite file="a.test.ts" tests="2" skipped="${count}" failures="0"/></testsuites>`;
   expect(completedTests(result(0))).toEqual(["a.test.ts"]);
   expect(() => completedTests(result(1))).toThrow();
 });
@@ -56,8 +53,7 @@ const workflow = ".github/workflows/check.yml";
 
 function evalSteps(workers: string, selection: string) {
   const paths = [
-    ...new Bun.Glob("workspaces/{core,web}/test/**/*.ts").scanSync("."),
-    ...new Bun.Glob("scripts/**/*.ts").scanSync("."),
+    ...sharedPaths,
     workflow,
     ".context/index.md",
     "workspaces/evals/test/warm.test.ts",
@@ -100,7 +96,7 @@ if (active.name === "factory") {
     });
   });
 
-  test("release export removes only the Factory evaluation worker setting", async () => {
+  test("release export preserves the shared suites without Factory settings or dogfood", async () => {
     using dest = mkdtempDisposableSync(join(tmpdir(), "tenet-export-"));
     const result = Bun.spawnSync([
       process.execPath,
@@ -110,9 +106,25 @@ if (active.name === "factory") {
     ]);
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     const original = await Bun.file(workflow).text();
-    const setting = '  TENET_EVAL_WORKERS: "2"\n';
-    expect(original).toContain(setting);
-    expect(await Bun.file(join(dest.path, workflow)).text()).toBe(original.replace(setting, ""));
+    const projected = await Bun.file(join(dest.path, workflow)).text();
+    expect(projected).toBe(
+      original
+        .split("\n")
+        .filter(
+          (line) => !line.startsWith("  TENET_CHECK_") && !line.startsWith("  TENET_EVAL_WORKERS:"),
+        )
+        .join("\n"),
+    );
+    expect(await Bun.file(join(dest.path, "scripts/check-dogfood.ts")).exists()).toBeFalse();
+    expect(await Bun.file(join(dest.path, "scripts/check.test.ts")).text()).not.toMatch(
+      /await import\("\.\/check-dogfood\.ts"\)/u,
+    );
+    const paths = [...new Bun.Glob("**/*.ts").scanSync(dest.path), workflow].sort();
+    const ids = graph(paths, publicProfile).map((s) => s.id);
+    const shared = evalSteps("2", "").filter(
+      (s) => !s.job.startsWith("evals-") && !["dogfood", "knowledge"].includes(s.id),
+    );
+    expect(ids).toEqual(shared.map((s) => s.id));
     expect(await Bun.file(join(dest.path, "scripts/check-profile.ts")).text()).toBe(
       "export const profile = undefined;\n",
     );

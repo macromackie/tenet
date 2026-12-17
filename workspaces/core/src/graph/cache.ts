@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from "effect";
-import { rustCode } from "./rust-declarations.ts";
-import { pythonCode } from "./python-expressions.ts";
+import { analyze, type RustSyntax } from "./rust-macros.ts";
+import { pythonCode } from "./python.ts";
 import { parseSync } from "oxc-parser";
 import { DerivedSummaryStore, fingerprint, type Digest } from "../snapshot/index.ts";
 import { freeze, grammar, parserOptions, summaries } from "./summaries.ts";
@@ -8,8 +8,12 @@ import { GraphParseError, GraphInvalidError, graphError, type ReadError } from "
 import type { Language, Resolution, Lookup } from "./model.ts";
 import { GraphIssue, GraphWarning, Path, Text, SymbolId } from "./decode.ts";
 
-export { extractorVersion } from "./summaries.ts";
-export type Syntax = { text: string; lexical: string; parsed: ReturnType<typeof parseSync> | null };
+export type Syntax = {
+  text: string;
+  lexical: string;
+  rust: RustSyntax | null;
+  parsed: ReturnType<typeof parseSync> | null;
+};
 export type ParseCache = {
   readonly size: number;
   readonly summaries?: ReturnType<typeof summaries>;
@@ -49,12 +53,11 @@ function createCache(entries: Map<string, Syntax>): ParseCache {
       }
       return yield* Effect.try({
         try: () => {
-          let lexical = text;
-          if (language === "python") lexical = pythonCode(text);
-          if (language === "rust") lexical = rustCode(text);
+          const rust = language === "rust" ? analyze(text) : null;
+          const lexical = language === "python" ? pythonCode(text) : (rust?.code ?? text);
           const parsed =
             language === "typescript" ? parseSync("file" + suffix, text, parserOptions) : null;
-          return retain(key, { text, lexical, parsed });
+          return retain(key, { text, lexical, parsed, rust });
         },
         catch: (cause) => new GraphParseError({ message: path, cause }),
       }).pipe(Effect.withSpan("tenet.graph.parse"));
@@ -100,20 +103,8 @@ const root = Schema.Union([Path, Schema.Literal(".")]);
 function input(name: string) {
   if (name === "search") return Text;
   if (name === "references" || name === "implementations") return SymbolId;
-  if (
-    [
-      "packages",
-      "owner",
-      "rustModules",
-      "rolePatterns",
-      "cohesion",
-      "adjacency",
-      "components",
-      "orderedComponents",
-      "runtimeComponents",
-    ].includes(name)
-  )
-    return root;
+  if (name === "components" || name.endsWith("Components")) return root;
+  if (["packages", "owner", "rolePatterns", "cohesion", "adjacency"].includes(name)) return root;
   return Path;
 }
 
@@ -143,12 +134,8 @@ export function lookup<T>(
       warnings: Schema.Array(GraphWarning),
     });
   const compute = Effect.fnUntraced(function* (key: string) {
-    const {
-      value,
-      issues = [],
-      gaps,
-      warnings = [],
-    } = yield* calculate(key).pipe(Effect.mapError(graphError));
+    const evaluated = yield* calculate(key).pipe(Effect.mapError(graphError));
+    const { value, issues = [], gaps, warnings = [] } = evaluated;
     if (!Schema.is(output)(value))
       return yield* new GraphInvalidError({ message: "Invalid " + name + " result for " + key });
     const result = { value, issues, gaps, warnings };

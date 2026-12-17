@@ -1,7 +1,5 @@
 import { Effect, Layer } from "effect";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { directory } from "../fixture.ts";
 import {
   fauxToolCall as call,
   fauxAssistantMessage,
@@ -25,20 +23,14 @@ import { fingerprint } from "../../src/snapshot/index.ts";
 
 export const source = "export const send=1";
 export function fixture(extra = "") {
-  const root = mkdtempSync(join(tmpdir(), "tenet-pi-"));
-  mkdirSync(join(root, ".contracts/mail"), { recursive: true });
-  writeFileSync(
-    join(root, ".contracts/mail/CONTRACT.md"),
+  const repo = directory();
+  repo.write(
+    ".contracts/mail/CONTRACT.md",
     '---\nid: mail\nkind: machine\nowner: team\ngoverns: ["mail.ts"]\n---\n## Delivery {#send}\nOnly send once.' +
       extra,
   );
-  writeFileSync(join(root, "mail.ts"), source);
-  return {
-    root,
-    [Symbol.dispose]() {
-      rmSync(root, { recursive: true, force: true });
-    },
-  };
+  repo.write("mail.ts", source);
+  return repo;
 }
 const choice = { provider: "script", modelId: "test", effort: "off" };
 export const options: ReviewOptions = {
@@ -57,18 +49,23 @@ export const options: ReviewOptions = {
     maxConcurrency: 4,
   },
 };
+export function reviewServices(root: string, stream: StreamFn, settings = options) {
+  return Layer.mergeAll(
+    ProbeLive.pipe(Layer.provide(SandboxLive)),
+    storageLayer(root, scanArchive),
+    reviewLayer(settings).pipe(Layer.provide(reviewProviderLayer({ stream }))),
+  );
+}
 export function check(
   root: string,
-  stream: StreamFn,
+  stream: StreamFn = script(direct).stream,
   settings = options,
   events: ChecklistDoc[] = [],
   fresh = false,
   scope: "all" | "changed" = "all",
 ) {
-  const env = Layer.mergeAll(
-    ProbeLive.pipe(Layer.provide(SandboxLive)),
-    storageLayer(root, scanArchive),
-    reviewLayer(settings).pipe(Layer.provide(reviewProviderLayer({ stream }))),
+  const env = Layer.merge(
+    reviewServices(root, stream, settings),
     Layer.succeed(Progress, {
       emit: (doc) =>
         Effect.sync(() => {
@@ -95,6 +92,9 @@ export function results(ctx: TranscriptContext) {
     m.role === "toolResult" ? m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])) : [],
   );
 }
+export function parsedResults(ctx: TranscriptContext) {
+  return results(ctx).map((text) => JSON.parse(text));
+}
 export function reply(...calls: ToolCall[]) {
   return fauxAssistantMessage(calls, { stopReason: "toolUse" });
 }
@@ -110,7 +110,7 @@ export function pass(claim: string, refs: string[]) {
   };
 }
 export function direct(ctx: TranscriptContext) {
-  const outputs = results(ctx).map((t) => JSON.parse(t));
+  const outputs = parsedResults(ctx);
   const [list, policy, file] = outputs;
   if (!list) return reply(call("checklist", {}));
   const claim = list.items[0].id;

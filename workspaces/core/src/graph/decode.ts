@@ -107,6 +107,9 @@ export const ImportEdge = Schema.Struct({
 
 export const PackageNode = Schema.Struct({
   ...PackageKey.fields,
+  library: Schema.optionalKey(Path),
+  crateName: Schema.optionalKey(Text),
+  testTargets: Schema.optionalKey(Schema.Array(Path)),
   virtual: Schema.Boolean,
   peerDependencies: Schema.Array(Text),
   optionalDependencies: Schema.Array(Text),
@@ -125,7 +128,7 @@ export const PackageNode = Schema.Struct({
 });
 
 const Total = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-export const OperationFacts = Schema.Struct({
+export const FunctionComplexity = Schema.Struct({
   column: Count,
   parent: Schema.NullOr(Total),
   delegatedYields: Total,
@@ -133,9 +136,7 @@ export const OperationFacts = Schema.Struct({
   decisionDepth: Total,
   switchCases: Total,
   logicalBranches: Total,
-});
-export const FunctionComplexity = Schema.Struct({
-  ...OperationFacts.fields,
+
   name: Text,
   line: Count,
   endLine: Count,
@@ -160,11 +161,8 @@ export const FileFacts = Schema.Struct({
   includes: Schema.optionalKey(Schema.Array(Expansion)),
   globalScript: Schema.optionalKey(Schema.Boolean),
   role: Schema.optionalKey(RoleAssignment),
-  complexity: Schema.Array(FunctionComplexity),
-  path: Path,
+  ...LocalMetrics.fields,
   language: Schema.Literals(["typescript", "python", "rust"]),
-  lines: Count,
-  symbols: Schema.Array(SymbolRef),
   imports: Schema.Array(ImportEdge),
   effects: Schema.Array(Text),
 }).check(
@@ -252,7 +250,9 @@ export const Local = Schema.Struct({
   exports: Schema.Array(ExportOrigin),
   operationGaps: Schema.Array(Text),
   dataExports: Schema.Array(Text),
-  dataChecks: Schema.Array(Schema.Struct({ path: Path, name: Text, gap: Text })),
+  dataChecks: Schema.Array(
+    Schema.Struct({ path: Path, name: Text, gap: Text, exported: Schema.optionalKey(Text) }),
+  ),
 }).check(
   Schema.makeFilter(({ file, sites, exports }) =>
     [...sites, ...exports].every((item) => item.path === file.path),

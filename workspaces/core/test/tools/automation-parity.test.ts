@@ -1,34 +1,22 @@
+import { committed, fixture, write, effectTest } from "../fixture.ts";
+import { headProbe, config } from "./probe.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
-import { openProject, plan } from "../../src/contracts/index.ts";
+import { openProject } from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
 import { semanticChanges } from "../../src/contracts/automation.ts";
-import { commit } from "./declared.ts";
-import { config, fixture, write, scenario, fake, open, output } from "./probe.ts";
 
 const policy = config("universal@3");
 const ci = ".github/workflows/check.yml";
 const sha = "c".repeat(40);
 const check = Effect.fnUntraced(function* (root: string, name: string) {
-  const project = yield* openProject({ root, base: null }, standards);
-  const checklist = yield* plan(project);
-  const probes = yield* open(
-    { project, plan: checklist },
-    fake(() => Effect.succeed(output())),
-  );
-  const claim = checklist.claims.find(
-    (c) => c.clause === "universal@3#" + name && c.cell === "head/head",
-  );
-  const key = probes.menu.consumers.find((c) => c.claim === claim?.id)?.target;
-  if (!key) return yield* Effect.die("Missing probe for " + name);
-  return (yield* probes.await(key)).receipt;
+  return (yield* headProbe(root, "universal@3#" + name)).receipt;
 });
 
-scenario(
+effectTest(
   "entry points reach executable dependencies but a dead cycle cannot root itself",
   function* () {
-    const root = yield* fixture({ "tenet.toml": policy, "scripts/old.sh": "echo old" });
-    commit(root);
+    const root = yield* committed({ "tenet.toml": policy, "scripts/old.sh": "echo old" });
     const files = {
       "scripts/a.mjs": 'import "./b.mjs"',
       "scripts/b.mjs": 'import "./a.mjs"',
@@ -65,10 +53,9 @@ scenario(
   },
 );
 
-scenario("static checks must run, include the target and check JavaScript", function* () {
+effectTest("static checks must run, include the target and check JavaScript", function* () {
   const rule = "automation-checks";
-  const root = yield* fixture({ "tenet.toml": policy });
-  commit(root);
+  const root = yield* committed({ "tenet.toml": policy });
   write(root, "scripts/one.mjs", "export {}");
   write(root, "scripts/two.ts", "export {}");
   write(root, "scripts/other.ts", "export {}");
@@ -88,11 +75,10 @@ scenario("static checks must run, include the target and check JavaScript", func
   expect((yield* check(root, rule)).result).toBe("pass");
 });
 
-scenario(
+effectTest(
   "shell and workflow validation leave substantial interpreter payloads unchecked",
   function* () {
-    const root = yield* fixture({ "tenet.toml": policy });
-    commit(root);
+    const root = yield* committed({ "tenet.toml": policy });
     write(root, "mise.toml", '[tasks.check]\nrun=["shellcheck scripts/*.sh","actionlint"]');
     write(root, "scripts/wrap.sh", "#!/bin/sh\npython - <<'PY'\nprint(1)\nPY");
     write(
@@ -122,14 +108,13 @@ function workflow(tasks: string[], revision = sha) {
   });
 }
 
-scenario("parallel CI must exercise each guarantee once with pinned inputs", function* () {
-  const root = yield* fixture({
+effectTest("parallel CI must exercise each guarantee once with pinned inputs", function* () {
+  const root = yield* committed({
     "tenet.toml": policy,
     "mise.toml":
       '[tasks.check]\ndepends=["unit","lint"]\n[tasks.unit]\nrun="bun test"\n[tasks.lint]\nrun="oxlint ."',
     [ci]: workflow(["check"]),
   });
-  commit(root);
   write(root, ci, workflow(["unit", "lint"]));
   const rule = "verification-parity";
   expect((yield* check(root, rule)).result).toBe("pass");
@@ -140,11 +125,10 @@ scenario("parallel CI must exercise each guarantee once with pinned inputs", fun
   expect((yield* check(root, rule)).diagnostics.map((d) => d.location?.path)).toEqual([ci, ci]);
 });
 
-scenario(
+effectTest(
   "semantic evidence locates an unconsumed switch, fallback and redundant ownership",
   function* () {
-    const root = yield* fixture({ "tenet.toml": policy, "src/a.ts": "export const LIMIT=12;" });
-    commit(root);
+    const root = yield* committed({ "tenet.toml": policy, "src/a.ts": "export const LIMIT=12;" });
     write(
       root,
       "src/b.ts",
@@ -169,15 +153,14 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "file task sharding needs execution and reconciliation even if the planner succeeds",
   function* () {
-    const root = yield* fixture({
+    const root = yield* committed({
       "tenet.toml": policy,
       "mise-tasks/check": 'exec bun scripts/check.ts "$@"',
       "scripts/check.ts": "export {}",
     });
-    commit(root);
     const rule = "verification-parity";
     const schedule = (steps: string[]) =>
       write(
@@ -197,5 +180,30 @@ scenario(
     expect((yield* check(root, rule)).result).toBe("fail");
     schedule(["--matrix", "--job core out"]);
     expect((yield* check(root, rule)).result).toBe("fail");
+  },
+);
+
+effectTest(
+  "resolved script roots and temporary directories preserve reachability evidence",
+  function* () {
+    const root = yield* fixture({
+      "tenet.toml": policy,
+      "mise-tasks/run": `root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+node scripts/live.mjs
+node "scripts/\${NAME}.mjs"
+stage=$(mktemp -d /tmp/test-XXXXXX)
+cd "$stage/project"
+node outside.js`,
+      "scripts/live.mjs": "export {}",
+    });
+    const rule = "automation-reachability";
+    const proof = yield* check(root, rule);
+    expect(proof.gaps).toEqual([]);
+    expect(proof.diagnostics).toEqual([]);
+    write(root, "scripts/unknown.mjs", "export {}");
+    expect((yield* check(root, rule)).gaps.join()).toContain("dynamic invocation");
+    write(root, "mise-tasks/run", 'cd "$UNKNOWN"\nnode scripts/live.mjs');
+    expect((yield* check(root, rule)).gaps.join()).toContain("unresolved working directory");
   },
 );

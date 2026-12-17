@@ -1,47 +1,10 @@
+import { gitScenario, scenario } from "../fixture.ts";
 import * as S from "../../src/snapshot/index.ts";
-import { test, expect, afterEach, beforeEach } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { Effect, type Scope } from "effect";
+import { expect } from "bun:test";
+import { rmSync, chmodSync, renameSync } from "node:fs";
+import { join } from "node:path";
+import { Effect } from "effect";
 
-let root: string;
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "tenet-foundation-"));
-});
-afterEach(() => rmSync(root, { recursive: true, force: true }));
-function write(path: string, text: string | Uint8Array) {
-  const name = join(root, path);
-  mkdirSync(dirname(name), { recursive: true });
-  writeFileSync(name, text);
-}
-function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
-  test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
-}
-function git(...args: string[]) {
-  const cmd = Bun.spawnSync(
-    [
-      "git",
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "core.hooksPath=/dev/null",
-      ...args,
-    ],
-    { cwd: root },
-  );
-  expect(cmd.exitCode, cmd.stderr.toString()).toBe(0);
-  return cmd.stdout.toString().trim();
-}
-function commit() {
-  git("add", "-A");
-  git("commit", "--no-gpg-sign", "-qm", "fixture");
-  return git("rev-parse", "HEAD");
-}
-
-import { chmodSync, renameSync } from "node:fs";
 function apply(before: S.Manifest, changes: readonly S.Change[], inverse = false) {
   const entries = new Map(before.members.map((m) => [m.path, m]));
   for (const c of changes) {
@@ -67,17 +30,16 @@ function verify(before: S.Snapshot, after: S.Snapshot, hints: S.RenameHint[] = [
 function reader(a: S.Snapshot, b: S.Snapshot): S.SideBytes {
   return (hash) => a.bytes(hash).pipe(Effect.catch(() => b.bytes(hash)));
 }
-scenario(
+gitScenario(
   "two dirty runs at the same HEAD preserve their original line endings after a third edit",
-  function* () {
-    git("init", "-q");
-    write("x", "committed");
-    commit();
-    write("x", "one\r\ntwo");
+  function* ({ root, write, commit }) {
+    yield* write("x", "committed");
+    yield* commit();
+    yield* write("x", "one\r\ntwo");
     const a = yield* S.capture(root, null);
-    write("x", "one\r\nthree\rfour\n");
+    yield* write("x", "one\r\nthree\rfour\n");
     const b = yield* S.capture(root, null);
-    write("x", "live text");
+    yield* write("x", "live text");
     expect(a.headSha).toBe(b.headSha);
     const [edit] = verify(a.head, b.head);
     if (!edit) return yield* Effect.die("No change");
@@ -100,17 +62,17 @@ scenario(
 );
 scenario(
   "mode-only edits, case moves, ambiguous copies and edited provenance are reversible",
-  function* () {
-    for (const path of ["a", "b"]) write(path, "duplicate");
-    write("case", "unique");
-    write("old", "old");
-    write("mode", "mode");
+  function* ({ root, write }) {
+    for (const path of ["a", "b"]) yield* write(path, "duplicate");
+    yield* write("case", "unique");
+    yield* write("old", "old");
+    yield* write("mode", "mode");
     const before = (yield* S.capture(root, null)).head;
     for (const path of ["a", "b", "old"]) rmSync(join(root, path));
     renameSync(join(root, "case"), join(root, "CASE"));
     chmodSync(join(root, "mode"), 0o755);
-    write("copy", "duplicate");
-    write("next", "edited");
+    yield* write("copy", "duplicate");
+    yield* write("next", "edited");
     const after = (yield* S.capture(root, null)).head;
     const plain = verify(before, after);
     expect(plain.map((c) => c.kind)).toEqual([
@@ -128,42 +90,47 @@ scenario(
     expect(verify(before, after, [...hints, ...hints])).toEqual(plain);
   },
 );
-scenario("binary files, paging and declared absent members survive diff and inverse", function* () {
-  const before = (yield* S.capture(root, null)).head;
-  write("a", new Uint8Array([0, 255]));
-  write("b", "line\n".repeat(1041));
-  const after = (yield* S.captureGenerated(yield* S.capture(root, null), ["out.ts"])).head;
-  const [binary, large] = verify(before, after);
-  if (!binary || !large) return yield* Effect.die("Missing changes");
-  expect((yield* S.hunks(binary, after.bytes, null)).kind).toBe("binary");
-  let page = yield* S.hunks(large, after.bytes, null);
-  let count = page.lines.length;
-  expect(page.next).toBeTruthy();
-  expect(yield* Effect.flip(S.hunks(binary, after.bytes, page.next))).toBeInstanceOf(
-    S.SnapshotInvalidError,
-  );
-  while (page.next) {
-    page = yield* S.hunks(large, after.bytes, page.next);
-    count += page.lines.length;
-  }
-  expect(count).toBe(1041);
-});
+scenario(
+  "binary files, paging and declared absent members survive diff and inverse",
+  function* ({ root, write }) {
+    const before = (yield* S.capture(root, null)).head;
+    yield* write("a", new Uint8Array([0, 255]));
+    yield* write("b", "line\n".repeat(1041));
+    const after = (yield* S.captureGenerated(yield* S.capture(root, null), ["out.ts"])).head;
+    const [binary, large] = verify(before, after);
+    if (!binary || !large) return yield* Effect.die("Missing changes");
+    expect((yield* S.hunks(binary, after.bytes, null)).kind).toBe("binary");
+    let page = yield* S.hunks(large, after.bytes, null);
+    let count = page.lines.length;
+    expect(page.next).toBeTruthy();
+    expect(yield* Effect.flip(S.hunks(binary, after.bytes, page.next))).toBeInstanceOf(
+      S.SnapshotInvalidError,
+    );
+    while (page.next) {
+      page = yield* S.hunks(large, after.bytes, page.next);
+      count += page.lines.length;
+    }
+    expect(count).toBe(1041);
+  },
+);
 
-scenario("mode markers and lane transitions leave file provenance visible", function* () {
-  git("init", "-q");
-  write("worker.ts", "export const n=1");
-  const ordinary = yield* S.capture(root, null);
-  const aux = yield* S.captureGenerated(ordinary, ["worker.ts"]);
-  expect(
-    verify(ordinary.head, aux.head)
-      .map((change) => change.kind)
-      .sort(),
-  ).toEqual(["add", "delete"]);
-  chmodSync(join(root, "worker.ts"), 0o755);
-  const next = yield* S.capture(root, null);
-  const [mode] = verify(ordinary.head, next.head);
-  if (!mode) return yield* Effect.die("Missing mode change");
-  const page = yield* S.hunks(mode, next.head.bytes, null);
-  expect(page.lines[0]).toMatchObject({ old: null, new: null });
-  expect(page.lines[0]?.text).toContain("executable");
-});
+gitScenario(
+  "mode markers and lane transitions leave file provenance visible",
+  function* ({ root, write }) {
+    yield* write("worker.ts", "export const n=1");
+    const ordinary = yield* S.capture(root, null);
+    const aux = yield* S.captureGenerated(ordinary, ["worker.ts"]);
+    expect(
+      verify(ordinary.head, aux.head)
+        .map((change) => change.kind)
+        .sort(),
+    ).toEqual(["add", "delete"]);
+    chmodSync(join(root, "worker.ts"), 0o755);
+    const next = yield* S.capture(root, null);
+    const [mode] = verify(ordinary.head, next.head);
+    if (!mode) return yield* Effect.die("Missing mode change");
+    const page = yield* S.hunks(mode, next.head.bytes, null);
+    expect(page.lines[0]).toMatchObject({ old: null, new: null });
+    expect(page.lines[0]?.text).toContain("executable");
+  },
+);

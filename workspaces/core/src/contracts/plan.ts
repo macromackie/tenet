@@ -240,11 +240,12 @@ export const plan = Effect.fn("tenet.contracts.plan")(function* (
   previous?: Manifest,
 ) {
   const authority = yield* authorityPlan(project);
+  const selection = yield* impact(project, scope, previous);
   const result = yield* assemble({
     project,
     authority,
     scopes: new Map(),
-    impact: yield* impact(project, scope, previous),
+    impact: selection,
   });
   const gaps = [...project.comparisonGaps];
   if (!result.rows.some((row) => !row.removed))
@@ -255,6 +256,7 @@ export const plan = Effect.fn("tenet.contracts.plan")(function* (
     schema: "tenet.plan/3",
     scope,
     ...result,
+    attribution: selection.attribution,
     changes: authority.changes,
     gaps: sorted(gaps),
   };

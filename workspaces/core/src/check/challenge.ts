@@ -117,7 +117,15 @@ function challenge(tx: Tx, c: Work, d: Decision, b: Batch) {
     const defect = d.defects[0];
     if (!defect || !matchesProposal(v, c.id, defect)) return "Different occurrence or mechanism";
     v.status = "confirmed";
-    latch(tx, c, defect, [...v.primary, ...d.refs], [prior.id, d.id]);
+    latch({
+      tx,
+      c,
+      diagnostic: defect,
+      refs: [...v.primary, ...d.refs],
+      confirmedBy: [prior.id, d.id],
+      basis: "inconclusive",
+      confirmed: true,
+    });
     if (!c.covered.includes(d.part.subjects)) c.covered.push(d.part.subjects);
   } else if (d.outcome === "refuted") {
     v.status = "refuted";

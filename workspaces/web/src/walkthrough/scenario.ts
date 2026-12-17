@@ -154,11 +154,18 @@ const explain = Effect.fn("tenet.web.explain")(function* (violation: Violation) 
     .split("\n")
     .filter((line) => line.startsWith(clause) || line.startsWith(target));
   yield* expectThat(lines.length === 2, "Expected clause and source citation");
+  // Probe order assigns run-local evidence numbers. Verify the live ID before excerpting the source.
+  const citation = lines.find((line) => line.startsWith(target));
+  const evidence = citation?.split(" · ").at(-1);
+  if (!evidence || !finding.evidence.includes(evidence))
+    return yield* new WebBuildError({ message: "Unexpected source evidence ID" });
   return {
     inspect: {
       note: "Where did the check find the helper?",
       command: command(lookup),
-      output: lines.join("\n"),
+      output: lines
+        .map((line) => (line === citation ? line.slice(0, -evidence.length - 3) : line))
+        .join("\n"),
     },
     followUp: yield* followUp(violation),
   };

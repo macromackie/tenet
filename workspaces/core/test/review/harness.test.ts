@@ -1,10 +1,21 @@
+import {
+  parsedResults,
+  check,
+  direct,
+  fixture,
+  options,
+  pass,
+  reply,
+  script,
+  source,
+} from "./harness.ts";
 import { Effect } from "effect";
 import { status } from "../../src/cli/status.ts";
 import { test, expect } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { duplicate, policyVote, writeMail } from "../check/mail-rubric.ts";
-import { commit } from "../tools/declared.ts";
+import { commit } from "../fixture.ts";
 import { config } from "../tools/probe.ts";
 import { standards } from "../../src/tools/index.ts";
 import { assignment, tools } from "./challenge.ts";
@@ -13,18 +24,7 @@ import {
   fauxToolCall as call,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
-import type { ChecklistDoc } from "../../src/check/index.ts";
-import {
-  check,
-  direct,
-  fixture,
-  options,
-  pass,
-  reply,
-  results,
-  script,
-  source,
-} from "./harness.ts";
+import { type ChecklistDoc } from "../../src/check/index.ts";
 
 test("Pi commits a direct decision, terminates on finish and replays with zero generation", async () => {
   using repo = fixture();
@@ -43,9 +43,9 @@ test("Pi commits a direct decision, terminates on finish and replays with zero g
 test("long frozen UTF-8 lines page without splitting a character or changing the cited columns", async () => {
   using repo = fixture();
   const text = "//" + "🌒".repeat(3000);
-  writeFileSync(join(repo.root, "mail.ts"), text);
+  repo.write("mail.ts", text);
   const f = script((ctx) => {
-    const [list, policy, first, last] = results(ctx).map((t) => JSON.parse(t));
+    const [list, policy, first, last] = parsedResults(ctx);
     if (!first) return direct(ctx);
     const claim = list.items[0].id;
     if (!last)
@@ -77,7 +77,7 @@ test("composed reviewer can cite a nested frozen selection and the coordinator c
   const seen = new Set<string>();
   const f = script((ctx) => {
     const names = offered(ctx).map((t) => t.name);
-    const [first, second] = results(ctx).map((s) => JSON.parse(s));
+    const [first, second] = parsedResults(ctx);
     if (names.includes("delegate")) {
       if (names.includes("codemode")) seen.add("root");
       if (!first) return reply(call("delegate", { role: "reviewer", claims: ["C1"] }));
@@ -117,8 +117,8 @@ test("composed reviewer can cite a nested frozen selection and the coordinator c
 
 test("verified history tools enter only linked coordinator prompts", async () => {
   using repo = fixture();
-  await check(repo.root, script(direct).stream);
-  writeFileSync(join(repo.root, "mail.ts"), source + "\n// edited");
+  await check(repo.root);
+  repo.write("mail.ts", source + "\n// edited");
   for (const fresh of [false, true]) {
     const history = new Set<string>();
     const f = script((ctx) => {
@@ -168,10 +168,7 @@ test("one denied judge stops subsequent votes for that credential", async () => 
 
 test("a missing consumer records a gap without dispatching that question", async () => {
   using repo = fixture();
-  writeFileSync(
-    join(repo.root, "mail.ts"),
-    "export function send(ok:boolean){if(ok)return 1;return 0}",
-  );
+  repo.write("mail.ts", "export function send(ok:boolean){if(ok)return 1;return 0}");
   const questions: string[] = [];
   const provider = script((ctx) => {
     if (tools(ctx).includes("delegate")) return direct(ctx);
@@ -242,15 +239,15 @@ test("whole-tree disputes survive zero-call replay and never change the checklis
   expect(provider.state.callCount).toBeGreaterThan(calls);
   expect(cold.maintenance?.score).toEqual(first.maintenance.score);
   expect(cold.exit).toBe(replay.exit);
-  writeFileSync(join(repo.root, "client.ts"), "export {}");
+  repo.write("client.ts", "export {}");
   expect((await read()).report.rubric).toBeUndefined();
 }, 30000);
 
 test("a deletion needs the frozen standard and original source on each semantic claim", async () => {
   using repo = fixture();
   const path = "mail.test.ts";
-  writeFileSync(join(repo.root, "tenet.toml"), config("universal@3"));
-  writeFileSync(join(repo.root, "package.json"), JSON.stringify({ main: "mail.ts" }));
+  repo.write("tenet.toml", config("universal@3"));
+  repo.write("package.json", JSON.stringify({ main: "mail.ts" }));
   writeFileSync(
     join(repo.root, path),
     'import {test,expect} from "bun:test";import {send} from "./mail";test("delivery",()=>expect(send).toBe(1));',
@@ -260,7 +257,7 @@ test("a deletion needs the frozen standard and original source on each semantic 
   const policies = new Map<string, { standard: string; deleted: string[]; context: string }>();
   const errors: string[] = [];
   const provider = script((ctx) => {
-    const [list, ...reads] = results(ctx).map((t) => JSON.parse(t));
+    const [list, ...reads] = parsedResults(ctx);
     if (!list) return reply(call("checklist", {}));
     const items: { id: string; row: string }[] = list.items;
     if (!reads.length)

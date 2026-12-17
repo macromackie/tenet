@@ -4,7 +4,6 @@ import { contents } from "../inspection.ts";
 import { ToolValidationError, validationError } from "../errors.ts";
 
 import { type Adapter, type Diagnostics, Position, Text } from "../diagnostics.ts";
-import type { Output } from "../diagnostics.ts";
 import type { View } from "../../contracts/index.ts";
 
 const Span = Schema.Struct({
@@ -57,7 +56,7 @@ function diagnostic(report: Diagnostics, message: typeof Diagnostic.Type, id?: s
   });
 }
 
-export function messages(out: Output, report: Diagnostics) {
+function messages({ report, out }: Parameters<Adapter["parse"]>[0]) {
   let finished = false;
   report.lines(out.stdout, (line) => {
     if (finished) return report.malformed();
@@ -79,7 +78,12 @@ export function messages(out: Output, report: Diagnostics) {
   if (!finished) report.gap ??= "Missing Cargo build status";
 }
 
-export const workspaceFlags = ["--workspace", "--all-targets", "--frozen", "--message-format=json"];
+const workspaceFlags = ["--workspace", "--all-targets", "--frozen", "--message-format=json"];
+
+export const clippy: Adapter = {
+  argv: () => ["cargo", "clippy", ...workspaceFlags, "--", "-D", "warnings"],
+  parse: messages,
+};
 
 export const cargo: Adapter = {
   argv: () => ["cargo", "check", ...workspaceFlags],

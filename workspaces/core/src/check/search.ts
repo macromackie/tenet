@@ -1,5 +1,5 @@
 import { Effect, Schema as S } from "effect";
-import { Path, type Snapshot } from "../snapshot/index.ts";
+import { fingerprint, Path, type Snapshot } from "../snapshot/index.ts";
 import { Side } from "../contracts/index.ts";
 import { problem } from "./errors.ts";
 
@@ -14,7 +14,7 @@ export const SearchSpec = S.Struct({
   context: S.optionalKey(S.Natural.check(S.isLessThanOrEqualTo(5))),
 });
 export type SearchSpec = typeof SearchSpec.Type;
-export type Match = { start: number; end: number };
+type Match = { start: number; end: number };
 export type Matcher = (text: string) => Iterable<Match>;
 
 export function searchDomain(snapshot: Snapshot, spec: SearchSpec) {
@@ -120,4 +120,19 @@ export const matcher = Effect.fnUntraced(function* (
   if (spec.mode !== "regex") return (text) => literal(text, spec.term);
   const program = yield* compile(spec.term);
   return (text) => regex(text, program);
+});
+
+export const prepareSearch = Effect.fnUntraced(function* ({
+  snapshot,
+  spec,
+}: {
+  snapshot: Snapshot;
+  spec: SearchSpec;
+}) {
+  const find = yield* matcher(spec);
+  return {
+    key: fingerprint([searchVersion, snapshot.id, spec]),
+    find,
+    domain: () => searchDomain(snapshot, spec),
+  };
 });

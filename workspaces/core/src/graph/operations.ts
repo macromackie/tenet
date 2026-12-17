@@ -1,18 +1,7 @@
-import {
-  Visitor,
-  type AssignmentExpression,
-  type MemberExpression,
-  type Expression,
-  type ParamPattern,
-  type Program,
-  type ClassBody,
-  type CallExpression,
-  type NewExpression,
-  type TaggedTemplateExpression,
-  type VisitorObject,
-} from "oxc-parser";
-import { lexicalScopes, type Binding, type Scope } from "./bindings.ts";
-import { member, propertyName, reference, valueBinding } from "./references.ts";
+import { Visitor } from "oxc-parser";
+import type * as Oxc from "oxc-parser";
+import { lexicalScopes, type Binding, type Scope } from "./scopes.ts";
+import { propertyName, reference, valueBinding } from "./references.ts";
 import { invocation, passed, superclass, transaction } from "./invocations.ts";
 import { classify } from "./primitives.ts";
 import { exportsOf } from "./exports.ts";
@@ -20,8 +9,6 @@ import { DataBindings, alias, commonJs } from "./data.ts";
 import type { ExportOrigin, FileFacts, OperationRef, Span } from "./model.ts";
 import type { Site as SiteSchema } from "./decode.ts";
 import type { Source } from "./source.ts";
-
-export { member };
 
 export function canonical(binding: Binding) {
   if (binding.specifier === null) return binding.name;
@@ -47,24 +34,40 @@ export function operation(site: Site, counts: Map<string, number>): OperationRef
   return { path, line, column, kind, target, callee, id: key + "#" + count };
 }
 
+function definedLocally(binding?: Binding | null) {
+  return binding?.local && binding.callable?.body && !binding.name.includes(".");
+}
+
 function invocationOrigin(binding?: Binding | null) {
   if (binding === null || binding?.local) return "local";
   return binding?.specifier ? "import" : "global";
 }
 
 export class Operations {
+  readonly keys = new WeakMap<Oxc.Expression, string[]>();
   readonly sites: Site[] = [];
   readonly exports: ExportOrigin[] = [];
   private readonly paths = new Map<string, string | null>();
   readonly data: DataBindings;
-  readonly callbacks = new WeakSet<ParamPattern>();
+  readonly callbacks = new WeakSet<Oxc.ParamPattern>();
 
-  constructor(
-    readonly source: Source,
-    readonly file: FileFacts,
-  ) {
+  readonly source: Source;
+  readonly file: FileFacts;
+  readonly primitive: boolean;
+  constructor({
+    source,
+    file,
+    primitive,
+  }: {
+    source: Source;
+    file: FileFacts;
+    primitive: boolean;
+  }) {
+    this.source = source;
+    this.file = file;
+    this.primitive = primitive;
     for (const edge of file.imports) this.paths.set(edge.specifier, edge.to);
-    this.data = new DataBindings(source, this.paths);
+    this.data = new DataBindings({ source, paths: this.paths, primitive });
   }
 
   markWorkspaceImports(scope: Scope) {
@@ -73,8 +76,12 @@ export class Operations {
     }
   }
 
+  workspaceImport(binding?: Binding | null): binding is Binding {
+    return !!this.origin(binding);
+  }
+
   isImportedJson(binding?: Binding | null) {
-    return this.origin(binding)?.endsWith(".json") === true;
+    return (this.origin(binding) ?? binding?.specifier)?.endsWith(".json") === true;
   }
 
   private origin(binding?: Binding | null) {
@@ -98,8 +105,9 @@ export class Operations {
       owner = fn?.name ?? "<top>";
     }
     const targetPath = this.origin(binding);
-    let symbol = null;
-    if (binding?.specifier) symbol = binding.name === "*" ? "default" : binding.name;
+    if (!targetPath && this.isImportedJson(binding))
+      this.source.gap(start, "Unsupported external JSON invocation " + target);
+    const symbol = binding?.specifier ? (binding.name === "*" ? "default" : binding.name) : null;
     this.sites.push({ ...at, owner, kind, target, callee, targetPath, symbol, factory });
   }
 
@@ -118,7 +126,10 @@ export class Operations {
       target = targetPath ? targetPath + "#" + symbol : canonical(binding);
     }
     const origin = invocationOrigin(binding);
-    const kind = targetPath ? "call" : classify({ target, origin, language: this.file.language });
+    const kind =
+      targetPath || definedLocally(binding)
+        ? "call"
+        : classify({ target, origin, language: this.file.language });
     this.record(start, forced ?? kind, target, callee, binding, factory);
   }
 
@@ -149,7 +160,7 @@ export class Operations {
   }
 }
 
-function exportPath(left: MemberExpression, scope: Scope) {
+function exportPath(left: Oxc.MemberExpression, scope: Scope) {
   const path = reference(left, scope)?.callee;
   const root = path?.split(".")[0];
   if (
@@ -162,7 +173,12 @@ function exportPath(left: MemberExpression, scope: Scope) {
   return;
 }
 
-function assignment(log: Operations, scope: Scope, node: AssignmentExpression, direct: boolean) {
+function assignment(
+  log: Operations,
+  scope: Scope,
+  node: Oxc.AssignmentExpression,
+  direct: boolean,
+) {
   const left = node.left;
   if (left.type === "Identifier") {
     scope.assign(left.name, valueBinding(node.right, scope, left.name));
@@ -176,7 +192,12 @@ function assignment(log: Operations, scope: Scope, node: AssignmentExpression, d
   if (object) assignProperty(object, left, node.right, scope);
 }
 
-function assignProperty(object: Binding, left: MemberExpression, right: Expression, scope: Scope) {
+function assignProperty(
+  object: Binding,
+  left: Oxc.MemberExpression,
+  right: Oxc.Expression,
+  scope: Scope,
+) {
   if (!object.members) return;
   const key = propertyName(left);
   const value = valueBinding(right, scope, key ?? "<computed>");
@@ -184,7 +205,7 @@ function assignProperty(object: Binding, left: MemberExpression, right: Expressi
   else object.open = true;
 }
 
-function privateFields(body: ClassBody, scope: Scope) {
+function privateFields(body: Oxc.ClassBody, scope: Scope) {
   for (const item of body.body) {
     if (item.type !== "PropertyDefinition" || item.key.type !== "PrivateIdentifier" || !item.value)
       continue;
@@ -199,12 +220,12 @@ function callSites(
   log: Operations,
   scopes: ReturnType<typeof lexicalScopes>,
   calls: (() => void)[],
-): VisitorObject {
-  function returned(expression: Expression) {
+): Oxc.VisitorObject {
+  function returned(expression: Oxc.Expression) {
     const current = scopes.scope();
     calls.push(() => passed(log, current, expression));
   }
-  function collect(node: CallExpression | NewExpression | TaggedTemplateExpression) {
+  function collect(node: Oxc.CallExpression | Oxc.NewExpression | Oxc.TaggedTemplateExpression) {
     const current = scopes.scope();
     const target = node.type === "TaggedTemplateExpression" ? node.tag : node.callee;
     current.noteCallback(target, log.callbacks);
@@ -226,7 +247,7 @@ function callSites(
   };
 }
 
-export function typescriptOperations(log: Operations, program: Program) {
+export function typescriptOperations(log: Operations, program: Oxc.Program) {
   const direct = new Set(
     program.body.flatMap((n) => (n.type === "ExpressionStatement" ? [n.expression] : [])),
   );

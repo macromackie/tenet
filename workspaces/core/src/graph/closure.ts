@@ -1,11 +1,12 @@
+import { posix } from "node:path";
 import { Effect, Schema } from "effect";
 import { fingerprint, type Snapshot, type Digest } from "../snapshot/index.ts";
 import { GraphInvalidError } from "./errors.ts";
 import { Path } from "./decode.ts";
-import { grouped } from "./issues.ts";
+import { grouped } from "./errors.ts";
 import type { Graph, GraphIssue, Boundary, Resolution, FileFacts } from "./model.ts";
-import { resolveTsConfig } from "./tsconfig.ts";
-import { sources } from "./source.ts";
+import { compilerIncludes, resolveTsConfig } from "./tsconfig.ts";
+import { sources, within } from "./source.ts";
 import { memo } from "./cache.ts";
 
 type Relations = Omit<Graph, "closure">;
@@ -52,18 +53,85 @@ const symbolRelations = Effect.fnUntraced(function* (graph: Relations, file: Fil
   return { callers, implementations, gaps, digest: fingerprint(["symbolSets/2", sets]) };
 });
 
-const configurations = Effect.fnUntraced(function* (view: Snapshot) {
-  const names =
-    /(^|\/)(?:tenet\.toml|\.gitattributes|package\.json|(?:ts|js)config[^/]*\.json|Cargo\.toml|pyproject\.toml|[^/]*\.lockb?|[^/]*-lock\.(?:yaml|json))$/u;
-  const configs = view.glob("**/*").filter((path) => names.test(path));
-  for (const path of view.glob("**/tsconfig*.json")) {
-    const info = yield* resolveTsConfig(view, path);
-    for (const file of info.inputs ?? []) configs.push(file);
+type Setting = {
+  kind: "compiler" | "policy" | "selection" | "dependency" | "verification" | "unresolved";
+  consumers: Set<string>;
+};
+const kinds: [RegExp, Setting["kind"], RegExp][] = [
+  [/^(tenet\.toml|decisions\.yaml)$/u, "policy", /.*/u],
+  [/^\.gitattributes$/u, "selection", /.*/u],
+  [/^(Cargo\.(toml|lock)|\.?rustfmt\.toml)$/u, "dependency", /\.rs$/u],
+  [/^(pyproject\.toml|uv\.lock|poetry\.lock|\.?ruff\.toml|ty\.toml)$/u, "dependency", /\.pyi?$/u],
+  [
+    /^(package\.json|bun\.lockb?|yarn\.lock|pnpm-lock\.yaml|package-lock\.json)$/u,
+    "dependency",
+    /\.[cm]?[jt]sx?$/u,
+  ],
+  [/^\.ox(fmt|lint)rc\.jsonc?$/u, "verification", /\.[cm]?[jt]sx?$/u],
+  [/(\.lockb?|-lock\.(yaml|json))$/u, "unresolved", /.*/u],
+];
+
+type ConfigScope = {
+  view: Snapshot;
+  path: string;
+  files: readonly string[];
+  index: Map<string, Setting>;
+};
+const compilerInputs = Effect.fnUntraced(function* ({ view, path, files, index }: ConfigScope) {
+  const config = yield* resolveTsConfig(view, path);
+  const root = posix.dirname(path);
+  const kind = config.gaps.length ? "unresolved" : "compiler";
+  const consumers = files.filter((file) => {
+    if (!/\.[cm]?[jt]sx?$/u.test(file)) return false;
+    if (compilerIncludes(file, path, config)) return true;
+    if (!within({ root, file })) return false;
+    return (
+      config.gaps.length > 0 ||
+      (posix.basename(path) === "tsconfig.json" && !nestedConfig({ view, file, root }))
+    );
+  });
+  for (const input of new Set([path, ...(config.inputs ?? [])])) {
+    const setting = index.getOrInsert(input, { kind, consumers: new Set() });
+    if (config.gaps.length) setting.kind = "unresolved";
+    for (const file of consumers) setting.consumers.add(file);
   }
-  return sorted(configs);
 });
-function linkedConfigs(view: Snapshot, s: State, all: readonly string[]) {
-  const configs = [...all];
+const discoverInputs = Effect.fnUntraced(function* (view: Snapshot) {
+  const index = new Map<string, Setting>();
+  const files = sources(view);
+  for (const path of view.glob("**/*")) {
+    const name = posix.basename(path);
+    const dir = posix.dirname(path);
+    if (/^(ts|js)config.*\.json$/u.test(name)) {
+      yield* compilerInputs({ view, path, files, index });
+      continue;
+    }
+    const match = kinds.find(([pattern]) => pattern.test(name));
+    if (!match) continue;
+    const [, kind, language] = match;
+    const consumers = files.filter(
+      (file) => language.test(file) && (kind === "policy" || within({ root: dir, file })),
+    );
+    index.set(path, { kind, consumers: new Set(consumers) });
+  }
+  return index;
+});
+function nestedConfig({ view, file, root }: { view: Snapshot; file: string; root: string }) {
+  for (let dir = posix.dirname(file); dir !== root && dir !== "."; dir = posix.dirname(dir))
+    if (view.file(posix.join(dir, "tsconfig.json"))) return true;
+  return false;
+}
+const indexes = new WeakMap<Snapshot, Effect.Success<ReturnType<typeof discoverInputs>>>();
+export const configurationInputs = Effect.fnUntraced(function* (view: Snapshot) {
+  const known = indexes.get(view);
+  if (known) return known;
+  return indexes.getOrInsert(view, yield* discoverInputs(view));
+});
+
+function linkedConfigs(view: Snapshot, s: State, all: ReadonlyMap<string, Setting>) {
+  const configs: string[] = [];
+  for (const [path, { consumers }] of all)
+    if (s.visited.has(path) || !s.visited.isDisjointFrom(consumers)) configs.push(path);
   for (const m of view.manifest.members) {
     if (m.lane === "generated" && (s.visited.has(m.path) || s.candidates.has(m.path)))
       configs.push(m.path);
@@ -125,7 +193,7 @@ function widening(s: State) {
 
 export function closure(view: Snapshot, graph: Relations): Graph["closure"] {
   const files = new Set(sources(view));
-  const configs = memo(() => configurations(view));
+
   const symbols = memo(
     Effect.fnUntraced(function* (path: string) {
       const { value } = yield* graph.facts(path);
@@ -156,6 +224,6 @@ export function closure(view: Snapshot, graph: Relations): Graph["closure"] {
       if (files.has(path)) yield* recordEdges(graph, s, path, incoming.get(path) ?? []);
     }
     const widened = widening(s);
-    return result(linkedConfigs(view, s, yield* configs(".")), s, widened);
+    return result(linkedConfigs(view, s, yield* configurationInputs(view)), s, widened);
   });
 }

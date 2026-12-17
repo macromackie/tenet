@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { Effect } from "effect";
 import { mapping } from "./metadata.ts";
 import { nearestConfig, type ResolvedTsConfig } from "./tsconfig.ts";
-import { issue } from "./issues.ts";
+import { issue } from "./errors.ts";
 import type { ImportEdge, PackageNode } from "./model.ts";
 import type { Resolver } from "./resolve.ts";
 
@@ -79,7 +79,7 @@ export const javascript = Effect.fnUntraced(function* (ctx: Resolver, edge: Impo
     return {
       to: null,
       external: false,
-      issue: issue(edge, "ownership", "Ambiguous workspace package " + name),
+      issue: issue({ at: edge, kind: "ownership", detail: "Ambiguous workspace package " + name }),
     };
   }
   const pkg = matches[0];

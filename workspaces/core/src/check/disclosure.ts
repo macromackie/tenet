@@ -4,6 +4,11 @@ const environment = /(^|\/)\.env(?:\.(?:local|production|development|test))*$/iu
 const key = /^\s*-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/imu;
 const embeddedKey =
   /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:[\s"',+]|\\[rn])*(?:[A-Za-z0-9+/]{16}|Proc-Type:)/iu;
+// Older snapshots contain this complete, inert redaction example as a source literal.
+// Exclude only that literal. Scan the rest of the same file for other credentials.
+const dummy = JSON.stringify(
+  ["-----BEGIN PRIVATE KEY-----", "abcdefghijk" + "12345", "-----END PRIVATE KEY-----"].join("\n"),
+);
 const header = /^\s*authorization\s*:\s*(?:Bearer|Basic)(?:\s|$)/iu;
 const placeholder =
   /^[ \t]*Authorization:[ \t]+Bearer[ \t]+(?:YOUR_API_KEY|example-token|sk-\.\.\.placeholder|<live Nexus browser-session token>)[ \t]*$/u;
@@ -25,7 +30,8 @@ function permitted(path: string, http: boolean, line: string) {
 export function privateInput(path: string, data: Uint8Array) {
   if (environment.test(path)) return true;
   const text = new TextDecoder().decode(data);
-  if (key.test(text) || embeddedKey.test(text)) return true;
+  if (key.test(text) || (embeddedKey.test(text) && embeddedKey.test(text.replaceAll(dummy, ""))))
+    return true;
   if (!/^\s*authorization\s*:/imu.test(text)) return false;
   if (/^\s*authorization\s*:\s*[\r\n\u2028\u2029]\s*(?:Bearer|Basic)\s+\S/imu.test(text))
     return true;

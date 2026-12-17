@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import { Digest, Path, hashBytes } from "../snapshot/index.ts";
 import { invalid, validationError } from "./errors.ts";
 import type { ToolsError } from "./errors.ts";
-import { checks } from "./builtins.ts";
+import { checks } from "./catalog.ts";
 const sensitive =
   /(?:\b(?:authorization|cookie|[\w-]*(?:token|password|secret|api[_-]?key))["']?\s*[:=]\s*[^\n]+|\b(?:Bearer\s+|sk-|gh[pousr]_|github_pat_|xox[baprs]-)[^\s"']+|-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*)/giu;
 const scratch = /\/(?:[^\s/]+\/)*tenet-view-[\w-]+\//gu;
@@ -55,6 +55,9 @@ export const ComputationDisposition = Schema.Literals([
   "invalid",
 ]);
 export type ComputationDisposition = typeof ComputationDisposition.Type;
+const Basis = Schema.Literals(["absent", "worsened", "equivalent", "inconclusive"]);
+export type Basis = typeof Basis.Type;
+
 const body = Schema.Struct({
   schema: Schema.Literal("tenet.probe/2"),
   key: Digest,
@@ -70,6 +73,8 @@ const body = Schema.Struct({
   // Legacy gaps have no disposition and cannot establish a deterministic limitation.
   disposition: Schema.optionalKey(ComputationDisposition),
   diagnostics: Schema.Array(Diagnostic),
+  baseline: Schema.optionalKey(Schema.Struct({ key: Digest, occurrences: Schema.Array(Digest) })),
+  comparisons: Schema.optionalKey(Schema.Array(Basis)),
   inheritedDiagnostics: Schema.optionalKey(Schema.Array(Diagnostic)),
   gaps: Schema.Array(text),
   macroSites: Schema.optionalKey(Schema.Array(Schema.Struct({ id: Digest, reason: text }))),
@@ -79,7 +84,7 @@ const body = Schema.Struct({
 function validDebt(r: typeof body.Type, targets: Set<string>) {
   if (
     r.inheritedDiagnostics &&
-    (!checks.get(r.adapter)?.regression ||
+    (!checks.has(r.adapter) ||
       r.exit !== null ||
       r.inheritedDiagnostics.some((d) => !targets.has(d.subject) || d.code !== r.adapter))
   )
@@ -102,7 +107,16 @@ function validSites(r: typeof body.Type) {
   }
   return true;
 }
+function resultOf({ diagnostics, comparisons, exit, gaps }: Outcome) {
+  if (
+    diagnostics.length &&
+    !(exit === null && gaps.length && comparisons?.every((b) => b === "inconclusive"))
+  )
+    return "fail";
+  return gaps.length ? "gap" : "pass";
+}
 function coherent(r: typeof body.Type) {
+  if (r.comparisons && r.comparisons.length !== r.diagnostics.length) return false;
   if (!validDisposition(r) || !validSites(r)) return false;
   const targets = new Set(r.targets);
   if (!validDebt(r, targets)) return false;
@@ -111,8 +125,7 @@ function coherent(r: typeof body.Type) {
     r.diagnostics.some((d) => !targets.has(d.subject))
   )
     return false;
-  if (r.diagnostics.length ? r.result !== "fail" : r.result !== (r.gaps.length ? "gap" : "pass"))
-    return false;
+  if (r.result !== resultOf(r)) return false;
   if (r.gaps.length) return true;
   return complete(r);
 }
@@ -124,6 +137,17 @@ function complete(r: typeof body.Type) {
 }
 export const ProbeReceipt = body.check(Schema.makeFilter(coherent));
 export type ProbeReceipt = typeof ProbeReceipt.Type;
+// Both forms are recorded diagnostics. Changed checks retain inherited
+// observations separately so they cannot fail an otherwise clean probe.
+export function observations(receipt: ProbeReceipt) {
+  const current = receipt.diagnostics.map((diagnostic, i) => ({
+    diagnostic,
+    basis: receipt.comparisons?.[i] ?? ("inconclusive" as const),
+  }));
+  for (const diagnostic of receipt.inheritedDiagnostics ?? [])
+    current.push({ diagnostic, basis: "equivalent" });
+  return current;
+}
 export const ProbeState = Schema.Union([
   Schema.Struct({ state: Schema.Literals(["ready", "running"]) }),
   Schema.Struct({
@@ -148,7 +172,14 @@ export type Header = Pick<
 >;
 export type Evidence = Pick<
   ProbeReceipt,
-  "covered" | "diagnostics" | "inheritedDiagnostics" | "gaps" | "disposition" | "macroSites"
+  | "covered"
+  | "diagnostics"
+  | "baseline"
+  | "comparisons"
+  | "inheritedDiagnostics"
+  | "gaps"
+  | "disposition"
+  | "macroSites"
 >;
 export type Outcome = Evidence & Pick<ProbeReceipt, "stdout" | "stderr" | "exit">;
 
@@ -190,7 +221,7 @@ export const persist = Effect.fn("tenet.tools.persist")(function* (
   outcome: Outcome,
 ) {
   const { diagnostics, gaps } = outcome;
-  const result = diagnostics.length ? "fail" : gaps.length ? "gap" : "pass";
+  const result = resultOf(outcome);
   const receipt = immutable(
     yield* Schema.encodeEffect(ProbeReceipt)({
       ...header,

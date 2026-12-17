@@ -1,11 +1,22 @@
+import {
+  parsedResults,
+  fixture,
+  check,
+  script,
+  options,
+  results,
+  reply,
+  pass,
+  source,
+} from "./harness.ts";
 import { test, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxToolCall as call, type TranscriptContext } from "@earendil-works/pi-ai";
-import { fixture, check, script, options, results, reply, pass, source } from "./harness.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
 import { locus, matchesProposal, occurrence } from "../../src/check/findings.ts";
-import type { ChecklistDoc, Proposal } from "../../src/check/index.ts";
+import { type ChecklistDoc } from "../../src/check/index.ts";
+import { type Proposal } from "../../src/check/evidence.ts";
 import { assignment, coordinator, parallel, partial, tools, worker } from "./challenge.ts";
 
 function independent(ctx: TranscriptContext) {
@@ -63,7 +74,7 @@ test("parallel reviewers share one compiler target and a fresh challenger confir
       .map((e) => e.receipt),
   ).toHaveLength(3);
   const receipts = seen
-    .flatMap((ctx) => results(ctx).map((t) => JSON.parse(t)))
+    .flatMap((ctx) => parsedResults(ctx))
     .filter((r) => r.receipt)
     .map((r) => r.receipt);
   expect(new Set(receipts).size).toBe(1);
@@ -177,10 +188,7 @@ test("compiler proofs survive receiver uncertainty and reopen consulted claims o
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
   compiler(repo.root);
   const edit = (n: number) =>
-    writeFileSync(
-      join(repo.root, "loose.ts"),
-      "export function run(client: Client){ client.deliver(" + n + ") }",
-    );
+    repo.write("loose.ts", "export function run(client: Client){ client.deliver(" + n + ") }");
   edit(1);
   const provider = script((ctx) =>
     tools(ctx).includes("delegate")
@@ -193,7 +201,7 @@ test("compiler proofs survive receiver uncertainty and reopen consulted claims o
   const mail = (r: typeof first) => r.claims.find((c) => c.clause === "mail#send");
   expect(tsc(first)?.dependencies).toBeString();
   expect(mail(first)?.dependencies).toBeString();
-  writeFileSync(join(repo.root, "notes.txt"), "unrelated");
+  repo.write("notes.txt", "unrelated");
   const warm = await run();
   expect(tsc(warm)?.state).toBe("unchanged");
   expect(mail(warm)?.state).toBe("unchanged");

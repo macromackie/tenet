@@ -5,8 +5,8 @@ import {
   type Archive,
   MaintenanceReceipt,
   type HistoryReader,
-  type RunStoreShape,
-  type PriorClaim,
+  type PublishedHistoryReader,
+  type RunStore,
   problem,
 } from "../check/index.ts";
 import { type Store, all, one, atomic, open } from "./sqlite.ts";
@@ -15,6 +15,7 @@ import { decode, published, locate } from "./report.ts";
 import { verify } from "./manifest.ts";
 import { get } from "./objects.ts";
 import { copy } from "./sessions.ts";
+import { snapshotIndex } from "./read-index.ts";
 import { summaryReader } from "./summaries.ts";
 import { latest, recovery } from "./lease.ts";
 import { rebuild, type Scanner } from "./entries.ts";
@@ -115,12 +116,12 @@ export function reader(s: Store, scanner?: Scanner): HistoryReader {
 }
 export const priors = Effect.fn("tenet.storage.priors")(function* (
   s: Store,
-  plan: Parameters<RunStoreShape["priors"]>[0],
+  plan: Parameters<(typeof RunStore.Service)["priors"]>[0],
   previous?: Archive | null,
 ) {
   return yield* io(() => {
     const ids = new Set(plan.claims.filter((c) => c.disposition !== "unaffected").map((c) => c.id));
-    const result: PriorClaim[] = [];
+    const result = [];
     for (const run of history(s)) {
       if (!ids.size) break;
       const { report, manifest, seal } = previous?.report.run === run ? previous : archive(s, run);
@@ -132,13 +133,28 @@ export const priors = Effect.fn("tenet.storage.priors")(function* (
     return result;
   });
 });
+export const publishedHistory = Effect.fn("tenet.storage.publishedHistory")(function* (
+  root: string,
+) {
+  const s = yield* snapshotIndex(root);
+  if (!s) return null;
+  return {
+    summaries: { read: summaryReader(s).read },
+    latest: () =>
+      io(() => {
+        const run = latest(s);
+        return run ? archive(s, run) : null;
+      }),
+    read: (run) => io(() => archive(s, run)),
+  } satisfies PublishedHistoryReader;
+});
 export const openHistory = Effect.fn("tenet.storage.history")(function* (
   root: string,
   scanner?: Scanner,
 ) {
   const s = yield* open(root);
   yield* recovery(s);
-  return { ...reader(s, scanner), summaries: { read: summaryReader(s).read } };
+  return reader(s, scanner);
 });
 export const rebuildHistory = Effect.fn("tenet.storage.rebuildHistory")(function* (
   root: string,
@@ -149,7 +165,7 @@ export const rebuildHistory = Effect.fn("tenet.storage.rebuildHistory")(function
   yield* read(s, run, scanner, true);
 });
 
-type AuditMatch = Parameters<NonNullable<RunStoreShape["priorAudit"]>>[0];
+type AuditMatch = Parameters<NonNullable<(typeof RunStore.Service)["priorAudit"]>>[0];
 
 function candidate(s: Store, run: string, match: AuditMatch) {
   const { report, seal } = published(s, run);

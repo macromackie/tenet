@@ -1,10 +1,9 @@
+import { fixture, effectTest, committed } from "../fixture.ts";
+import { inventory, config, open, target } from "./probe.ts";
 import { languageCoverage } from "../../src/contracts/languages.ts";
-import { commit } from "./declared.ts";
 import { expect } from "bun:test";
-import { Effect } from "effect";
 import { automation } from "../../src/contracts/index.ts";
 import { resolveCommand, roleAssignment } from "../../src/graph/index.ts";
-import { fixture, inventory, scenario, config, open, fake, output, target } from "./probe.ts";
 
 const workflow = ".github/workflows/check.yml";
 const tasks = {
@@ -32,22 +31,18 @@ jobs:
         working-directory: .
 `;
 
-scenario("workflow, job and step directories select distinct checks", function* () {
-  const root = yield* fixture({ ...tasks, [workflow]: ci });
-  commit(root);
+effectTest("workflow, job and step directories select distinct checks", function* () {
+  const root = yield* committed({ ...tasks, [workflow]: ci });
   const view = yield* inventory(root);
   const { graph } = yield* automation(view.project.head);
   expect(graph.workflows[0]?.commands.map((c) => c.cwd)).toEqual(["client", "server", "."]);
-  const probes = yield* open(
-    view,
-    fake(() => Effect.succeed(output())),
-  );
+  const probes = yield* open(view);
   const result = yield* probes.await(target(probes, "universal@3#verification-parity"));
   expect(result.receipt.gaps).toEqual([]);
   expect(result.receipt.diagnostics).toEqual([]);
 });
 
-scenario(
+effectTest(
   "mise searches ancestors, resolves task directories, and leaves dynamic cwd open",
   function* () {
     const run =
@@ -73,39 +68,44 @@ scenario(
   },
 );
 
-scenario("Bazel, OpenTofu and embedded programs stay separate from Python packages", function* () {
-  const files = {
-    "MODULE.bazel": "module(name='root')",
-    "MODULE.bazel.lock": "{}",
-    "lib/BUILD.bazel": "load('//:defs.bzl', 'run')",
-    "defs.bzl": "def run(): pass",
-    "dev/main.tf": "",
-    "prod/.terraform.lock.hcl": "",
-    "mise.toml": '[tasks.check]\nrun=["tofu -chdir=dev validate", "bazel test //..."]',
-    "src/lib.rs":
-      'fn run(){ Command::new("python3").args(["-c", r#"import json; json.load(file)"#]).status(); }',
-    "scripts/setup.sh": "python3 - <<'PY'\nprint(1)\nPY",
-  };
-  const coverage = languageCoverage(Object.keys(files));
-  expect(coverage.map((l) => l.language)).toEqual(["rust", "bazel", "opentofu"]);
-  expect(coverage.find((l) => l.language === "opentofu")?.roots).toEqual(["dev", "prod"]);
-  expect(roleAssignment("MODULE.bazel.lock").role).toBe("generated");
-  const view = yield* inventory(
-    yield* fixture({ ...files, "tenet.toml": config("universal@3", "python@1") }),
-  );
-  const { graph, builds } = yield* automation(view.project.head);
-  expect(builds.opentofu.get("dev")?.map((c) => c.argv)).toEqual([["tofu", "validate"]]);
-  expect(builds.opentofu.get("prod")).toEqual([]);
-  expect(builds.bazel.get(".")?.[0]?.argv).toEqual(["bazel", "test", "//..."]);
-  expect(graph.programs.find((p) => p.at.path.endsWith(".rs"))?.body).toContain("json.load(file)");
-  expect(graph.programs.map((p) => [p.at.path, p.substantial]).sort()).toEqual([
-    ["scripts/setup.sh", false],
-    ["src/lib.rs", true],
-  ]);
-  expect(graph.commands.get("mise:.:check")?.[0]?.cwd).toBe("dev");
-});
+effectTest(
+  "Bazel, OpenTofu and embedded programs stay separate from Python packages",
+  function* () {
+    const files = {
+      "MODULE.bazel": "module(name='root')",
+      "MODULE.bazel.lock": "{}",
+      "lib/BUILD.bazel": "load('//:defs.bzl', 'run')",
+      "defs.bzl": "def run(): pass",
+      "dev/main.tf": "",
+      "prod/.terraform.lock.hcl": "",
+      "mise.toml": '[tasks.check]\nrun=["tofu -chdir=dev validate", "bazel test //..."]',
+      "src/lib.rs":
+        'fn run(){ Command::new("python3").args(["-c", r#"import json; json.load(file)"#]).status(); }',
+      "scripts/setup.sh": "python3 - <<'PY'\nprint(1)\nPY",
+    };
+    const coverage = languageCoverage(Object.keys(files));
+    expect(coverage.map((l) => l.language)).toEqual(["rust", "bazel", "opentofu"]);
+    expect(coverage.find((l) => l.language === "opentofu")?.roots).toEqual(["dev", "prod"]);
+    expect(roleAssignment("MODULE.bazel.lock").role).toBe("generated");
+    const view = yield* inventory(
+      yield* fixture({ ...files, "tenet.toml": config("universal@3", "python@1") }),
+    );
+    const { graph, builds } = yield* automation(view.project.head);
+    expect(builds.opentofu.get("dev")?.map((c) => c.argv)).toEqual([["tofu", "validate"]]);
+    expect(builds.opentofu.get("prod")).toEqual([]);
+    expect(builds.bazel.get(".")?.[0]?.argv).toEqual(["bazel", "test", "//..."]);
+    expect(graph.programs.find((p) => p.at.path.endsWith(".rs"))?.body).toContain(
+      "json.load(file)",
+    );
+    expect(graph.programs.map((p) => [p.at.path, p.substantial]).sort()).toEqual([
+      ["scripts/setup.sh", false],
+      ["src/lib.rs", true],
+    ]);
+    expect(graph.commands.get("mise:.:check")?.[0]?.cwd).toBe("dev");
+  },
+);
 
-scenario("matrix directories expand independently of the inherited shell", function* () {
+effectTest("matrix directories expand independently of the inherited shell", function* () {
   const jobs = {
     build: {
       strategy: { matrix: { dir: ["client", "server"] } },
@@ -131,3 +131,38 @@ scenario("matrix directories expand independently of the inherited shell", funct
   expect(new Set(job?.commands.map((c) => c.context?.matrix)).size).toBe(2);
   expect(job?.programs.map((p) => p.language)).toEqual(["python", "python"]);
 });
+
+effectTest(
+  "checkout loops inherit literals and isolate directory changes and uncertainty",
+  function* () {
+    const run = [
+      'sub="src"',
+      "for tree in client server; do",
+      "  (",
+      '    cd "$tree"',
+      '    (cd "${sub}" && mise run build)',
+      "    sub=other",
+      "    mise run check",
+      "  )",
+      "done",
+      '(cd "$unknown" && mise run a && mise run b)',
+      "mise run test",
+    ].join("\n");
+    const root = yield* fixture({
+      ...tasks,
+      [workflow]: JSON.stringify({ jobs: { ci: { steps: [{ run }] } } }),
+    });
+    const { graph } = yield* automation((yield* inventory(root)).project.head);
+    const commands = graph.workflows[0]?.commands.filter((c) => c.argv[0] === "mise");
+    expect(commands?.filter((c) => !c.cwd.includes("$")).map((c) => [c.cwd, c.argv[2]])).toEqual([
+      ["client/src", "build"],
+      ["client", "check"],
+      ["server/src", "build"],
+      ["server", "check"],
+      [".", "test"],
+    ]);
+    expect(commands?.filter((c) => c.cwd === "$").map((c) => c.argv[2])).toEqual(["a", "b"]);
+    expect(graph.gaps).toHaveLength(1);
+    expect(graph.gaps[0]).toContain(workflow + ":10");
+  },
+);

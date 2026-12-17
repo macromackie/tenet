@@ -3,16 +3,11 @@ import { Schema } from "effect";
 import { join } from "node:path";
 import {
   bytes,
-  Verifier,
-  frozenDigest,
-  identity,
+  verifyInputs,
   validateSpan,
   ChecklistDoc,
-  DependencyManifest,
   Proofs,
-  Roots,
   RunManifest,
-  claimRoot,
   records,
   verifyRecord,
   type Publication,
@@ -25,7 +20,19 @@ import { immutable, type Verification } from "./verified.ts";
 import { get, pin, put, references } from "./objects.ts";
 import { locations, tree } from "./sessions.ts";
 import { decode, line, load, published } from "./report.ts";
-import { storeComparison, verifyAudit } from "./maintenance.ts";
+// Keep the compared evidence verifiable after the original run ages out of retention.
+function storeComparison({ s, report }: { s: Store; report: Publication["report"] }) {
+  const trend = report.maintenance?.trend;
+  if (!trend) return;
+  const prior = published(s, trend.run);
+  assert.equal(prior.manifest, trend.seal);
+  assert(prior.report.maintenance);
+  assert.equal(put(s, line(prior.seal)), trend.seal);
+  assert.equal(put(s, line(prior.report)), prior.seal.report);
+  const receipt = prior.report.maintenance.receipt;
+  assert.equal(put(s, get(s, receipt)), receipt);
+}
+
 import { Links, verifyLinks } from "./entries.ts";
 export function build(s: Store, lease: Lease, p: Publication) {
   const id = fence(s, lease);
@@ -39,7 +46,7 @@ export function build(s: Store, lease: Lease, p: Publication) {
       p.report.previous === previous,
     "Invalid publication",
   );
-  storeComparison(s, p.report);
+  storeComparison({ s, report: p.report });
   const document = put(s, bytes(p.doc));
   const entries = put(s, bytes(p.entries));
   const pi = tree(locations(s, id).active, true);
@@ -95,41 +102,13 @@ function inputs(
   sources: Map<Digest, Uint8Array>,
   menu: typeof records.menu.Type,
 ) {
-  const { seal: m, report: r } = data;
-  const proofs = decode(Proofs, read(m.proofs));
-  assert.deepEqual(proofs.policy, m.policy);
-  assert(
-    proofs.base === m.base &&
-      proofs.head === m.head &&
-      proofs.seed === m.seed &&
-      proofs.trust === m.trust,
-  );
-  const verifier = decode(Verifier, read(proofs.verifier));
-  assert.equal(verifier.trust, m.trust);
-  const audit = verifyAudit(read, r, proofs.verifier);
-  const request = frozenDigest(r, menu, verifier, proofs.limits, audit);
-  assert.equal(request, m.requestDigest);
-  assert(
-    [identity(request, true), identity(request, false)].includes(m.identity),
-    "Unbound request",
-  );
-  if (r.spend.requests) assert(m.pi.length, "Missing trajectory");
-  if (m.packet) read(m.packet);
-  for (const id of proofs.sources ?? []) {
+  const verified = verifyInputs({ ...data, read, decode, menu });
+  for (const id of verified.sources) {
     if (s.verified) s.verified.reader.unpack(id, read(id), sources);
     else unpack(read(id), sources);
   }
   verifySides(read, data, sources);
-  assert.equal(decode(records.policy, read(m.policy.base)).digest, r.policy.base);
-  assert.equal(decode(records.policy, read(m.policy.head)).digest, r.policy.head);
-  const roots = decode(Roots, read(m.dependencyRoots));
-  for (const ref of roots.claims) {
-    const record = decode(DependencyManifest, read(ref.record));
-    read(ref.observations);
-    assert.equal(claimRoot(record), ref.root);
-    assert.equal(record.claim, ref.id);
-  }
-  return roots;
+  return verified.roots;
 }
 function evidence(read: Read, doc: ChecklistDoc, sources: Map<Digest, Uint8Array>) {
   for (const e of doc.evidence) {

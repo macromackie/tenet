@@ -1,7 +1,7 @@
 import type { ExportNamedDeclaration, ExportDefaultDeclaration, Program } from "oxc-parser";
 import type { Operations } from "./operations.ts";
-import type { Scope, Binding } from "./bindings.ts";
-import { directNames, exportName } from "./typescript.ts";
+import type { Scope, Binding } from "./scopes.ts";
+import { directNames, exportName } from "./ts-declarations.ts";
 import { reference, valueBinding } from "./references.ts";
 
 function expose(
@@ -48,7 +48,10 @@ function namedExports(log: Operations, scope: Scope, node: ExportNamedDeclaratio
   if (node.declaration) {
     const decl = node.declaration;
     const erased =
-      type || decl.type === "TSInterfaceDeclaration" || decl.type === "TSTypeAliasDeclaration";
+      type ||
+      decl.type === "TSDeclareFunction" ||
+      decl.type === "TSInterfaceDeclaration" ||
+      decl.type === "TSTypeAliasDeclaration";
     for (const { name, start } of directNames(decl))
       expose(log, start, name, name, scope.lookup(name), erased);
   }

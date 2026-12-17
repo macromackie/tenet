@@ -1,3 +1,4 @@
+import { fixture, effectTest, write } from "../fixture.ts";
 import { expect } from "bun:test";
 import assert from "node:assert/strict";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,7 +13,7 @@ import {
   hashBytes,
   SnapshotInvalidError,
 } from "../../src/snapshot/index.ts";
-import { fixture, scenario, write } from "../tools/probe.ts";
+
 import { SummaryFiles } from "./summary-store.ts";
 
 const open = Effect.fnUntraced(function* (
@@ -51,7 +52,7 @@ const audit = Effect.fnUntraced(function* (graph: Graph) {
   };
 });
 
-scenario(
+effectTest(
   "a new graph restores immutable facts, failure provenance and parse gaps without parsing",
   function* () {
     const root = yield* fixture({
@@ -86,7 +87,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "metrics cannot answer full syntax and an unrelated edit only reparses the edited file",
   function* () {
     const root = yield* fixture({ "a.ts": 'import "./b";', "b.ts": "export const b = 1;" });
@@ -110,59 +111,65 @@ scenario(
   },
 );
 
-scenario("reverse, cycle and cohesion queries restore whole indexes with their gaps", function* () {
-  const root = yield* fixture({
-    "sync.a.ts": 'import "./sync.b"',
-    "sync.b.ts": 'import "./sync.a"',
-    "other.ts": 'import "./missing"',
-  });
-  const query = Effect.fnUntraced(function* (graph: Graph) {
-    return {
-      callers: yield* graph.reverse("sync.a.ts"),
-      cycles: yield* graph.runtimeComponents("."),
-      cohesion: yield* graph.cohesion("."),
-    };
-  });
-  const cold = yield* query((yield* open(root, new SummaryFiles(root))).graph);
-  expect(cold.callers.value).toEqual(["sync.b.ts"]);
-  expect(cold.cycles.value).toEqual([["sync.a.ts", "sync.b.ts"]]);
-  expect(cold.cohesion.value[0]?.members).toEqual(["sync.a.ts", "sync.b.ts"]);
-  expect(cold.cohesion.gaps.length).toBeGreaterThan(0);
-  const store = new SummaryFiles(root);
-  const warm = yield* open(root, store);
-  expect(JSON.stringify(yield* query(warm.graph))).toBe(JSON.stringify(cold));
-  expect(warm.calls).toEqual([]);
-  expect(store.reads.map((r) => r.schema)).toEqual(["tenet.analysis/1", "tenet.analysis/1"]);
-  expect(store.writes).toEqual([]);
-});
+effectTest(
+  "reverse, cycle and cohesion queries restore whole indexes with their gaps",
+  function* () {
+    const root = yield* fixture({
+      "sync.a.ts": 'import "./sync.b"',
+      "sync.b.ts": 'import "./sync.a"',
+      "other.ts": 'import "./missing"',
+    });
+    const query = Effect.fnUntraced(function* (graph: Graph) {
+      return {
+        callers: yield* graph.reverse("sync.a.ts"),
+        cycles: yield* graph.runtimeComponents("."),
+        cohesion: yield* graph.cohesion("."),
+      };
+    });
+    const cold = yield* query((yield* open(root, new SummaryFiles(root))).graph);
+    expect(cold.callers.value).toEqual(["sync.b.ts"]);
+    expect(cold.cycles.value).toEqual([["sync.a.ts", "sync.b.ts"]]);
+    expect(cold.cohesion.value[0]?.members).toEqual(["sync.a.ts", "sync.b.ts"]);
+    expect(cold.cohesion.gaps.length).toBeGreaterThan(0);
+    const store = new SummaryFiles(root);
+    const warm = yield* open(root, store);
+    expect(JSON.stringify(yield* query(warm.graph))).toBe(JSON.stringify(cold));
+    expect(warm.calls).toEqual([]);
+    expect(store.reads.map((r) => r.schema)).toEqual(["tenet.analysis/1", "tenet.analysis/1"]);
+    expect(store.writes).toEqual([]);
+  },
+);
 
-scenario("corrupt, substituted and schema-invalid bytes are recomputed and repaired", function* () {
-  const root = yield* fixture({ "a.ts": "export const a = 1;", "b.ts": "export const b = 2;" });
-  const store = new SummaryFiles(root);
-  const cold = yield* open(root, store);
-  const expected = yield* cold.graph.facts("a.ts");
-  yield* cold.graph.facts("b.ts");
-  const [first, second] = store.writes;
-  assert(first && second);
-  const path = store.file(first);
-  const original = readFileSync(path);
-  const body = original.subarray(first.key.length).toString();
-  const invalid = Buffer.from(body.replace('"lines":1', '"lines":2,"unknown":true'));
-  const sealed = Buffer.concat([Buffer.from(fingerprint([first, hashBytes(invalid)])), invalid]);
-  const altered = Buffer.from(original.toString().replace('"lines":1', '"lines":2'));
-  const version = { ...first, schema: "tenet.syntax/2" };
-  const other = fingerprint([version, hashBytes(Buffer.from(body))]);
-  const swapped = readFileSync(store.file(second));
-  for (const bytes of [altered, swapped, sealed, Buffer.from(other + body), Buffer.of(255)]) {
-    writeFileSync(path, bytes);
-    const recovered = yield* open(root, store);
-    expect(yield* recovered.graph.facts("a.ts")).toEqual(expected);
-    expect(recovered.calls).toEqual(["a.ts"]);
-    expect(readFileSync(path)).toEqual(original);
-  }
-});
+effectTest(
+  "corrupt, substituted and schema-invalid bytes are recomputed and repaired",
+  function* () {
+    const root = yield* fixture({ "a.ts": "export const a = 1;", "b.ts": "export const b = 2;" });
+    const store = new SummaryFiles(root);
+    const cold = yield* open(root, store);
+    const expected = yield* cold.graph.facts("a.ts");
+    yield* cold.graph.facts("b.ts");
+    const [first, second] = store.writes;
+    assert(first && second);
+    const path = store.file(first);
+    const original = readFileSync(path);
+    const body = original.subarray(first.key.length).toString();
+    const invalid = Buffer.from(body.replace('"lines":1', '"lines":2,"unknown":true'));
+    const sealed = Buffer.concat([Buffer.from(fingerprint([first, hashBytes(invalid)])), invalid]);
+    const altered = Buffer.from(original.toString().replace('"lines":1', '"lines":2'));
+    const version = { ...first, schema: "tenet.syntax/2" };
+    const other = fingerprint([version, hashBytes(Buffer.from(body))]);
+    const swapped = readFileSync(store.file(second));
+    for (const bytes of [altered, swapped, sealed, Buffer.from(other + body), Buffer.of(255)]) {
+      writeFileSync(path, bytes);
+      const recovered = yield* open(root, store);
+      expect(yield* recovered.graph.facts("a.ts")).toEqual(expected);
+      expect(recovered.calls).toEqual(["a.ts"]);
+      expect(readFileSync(path)).toEqual(original);
+    }
+  },
+);
 
-scenario("fresh, unavailable and absent stores preserve the uncached result", function* () {
+effectTest("fresh, unavailable and absent stores preserve the uncached result", function* () {
   const root = yield* fixture({ "a.ts": "export const a = 1;" });
   const store = new SummaryFiles(root);
   const expected = yield* (yield* open(root, store)).graph.facts("a.ts");

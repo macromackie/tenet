@@ -1,10 +1,14 @@
+import { scoped } from "../fixture.ts";
+import { ComparisonEvidence, VerificationCompleteness } from "../../src/check/evidence.ts";
+import { exitCode } from "../../src/check/report.ts";
 import { test, expect } from "bun:test";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import Ajv from "ajv/dist/2020.js";
 import { join } from "node:path";
-import { fixture, check, policy, policyPath } from "./driver.ts";
+import { fixture, policy, policyPath } from "./driver.ts";
 import * as C from "../../src/check/index.ts";
 import { openPreview, placement } from "../../src/contracts/index.ts";
+import { ExampleVisibility } from "../../src/contracts/policy.ts";
 import { planSync, standards } from "../../src/tools/index.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
 
@@ -48,9 +52,10 @@ async function roundtrip<A>(name: string, s: Schema.Codec<A, A>, example: A) {
 }
 test("all five wire documents match Effect and reject extra fields", async () => {
   using repo = fixture();
-  const result = await Effect.runPromise(check(repo.root, { calls: 0, red: true }));
+  const result = await repo.run({ calls: 0, red: true });
   const snapshot = fingerprint("test");
   await roundtrip("check", C.CheckReport, result);
+  await comparison(result);
   await diagnostics(result);
   await roundtrip("error", C.ErrorReport, {
     schema: "tenet.error/1",
@@ -61,6 +66,49 @@ test("all five wire documents match Effect and reject extra fields", async () =>
   await ask(snapshot);
   for (const pack of ["universal@2", "universal@3"])
     await placementReports(repo.root, snapshot, pack);
+});
+
+async function comparison(report: C.CheckReport) {
+  const [finding] = report.findings;
+  if (!finding) throw new Error("Missing confirmed finding");
+  const comparison: ComparisonEvidence = {
+    schema: "tenet.comparison/1",
+    baseline: "head/base",
+    basis: "equivalent",
+    reason: "Same occurrence under the same policy",
+    refs: finding.evidence,
+  };
+  const verification: VerificationCompleteness = {
+    schema: "tenet.verification/1",
+    expected: report.claims.map(({ id }) => ({ id, binding: "semantic" })),
+    deterministicComplete: true,
+    semanticComplete: true,
+  };
+  const existing: C.Finding = { ...finding, status: "existing" };
+  await roundtrip("check", C.CheckReport, {
+    ...report,
+    verification,
+    findings: [{ ...existing, comparison }],
+  });
+  const valid = Schema.is(C.CheckReport);
+  expect(valid({ ...report, verification, findings: [existing] })).toBeFalse();
+  for (const proof of [
+    { ...comparison, refs: [] },
+    { ...comparison, baseline: "base/base" },
+    { ...comparison, basis: "inconclusive" },
+  ]) {
+    const record = { ...existing, comparison: proof };
+    expect(valid({ ...report, verification, findings: [record] })).toBeFalse();
+  }
+  const expected = [...verification.expected, ...verification.expected];
+  expect(valid({ ...report, verification: { ...verification, expected } })).toBeFalse();
+}
+
+test("a local nomination grants no verification credit", () => {
+  const read = Schema.decodeUnknownOption(ExampleVisibility, { onExcessProperty: "error" });
+  expect(read({ state: "nominated" })._tag).toBe("Some");
+  expect(read({ state: "verified" })._tag).toBe("None");
+  expect(read({ state: "withheld", reasons: [] })._tag).toBe("None");
 });
 
 async function placementReports(
@@ -74,19 +122,18 @@ async function placementReports(
   );
   await Bun.write(
     join(root, policyPath),
-    policy.replace('governs: ["src/mail.ts"]', 'governs: ["src/**"]\nexample: src/mail.ts'),
-  );
-  const { guide, plan } = await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const view = yield* openPreview(root, standards);
-        return {
-          guide: yield* placement(view, "src/NewThing.ts", []),
-          plan: yield* planSync(view),
-        };
-      }),
+    policy.replace(
+      'governs: ["src/mail.ts"]',
+      'governs: ["src/**"]\nexample: { path: src/mail.ts, export: missing, shape: function }',
     ),
   );
+  const { guide, plan } = await scoped(function* () {
+    const view = yield* openPreview(root, standards);
+    return {
+      guide: yield* placement(view, "src/NewThing.ts", []),
+      plan: yield* planSync(view),
+    };
+  });
   expect(guide.exampleWithheld).toMatchObject([{ contract: "mail", path: "src/mail.ts" }]);
   await roundtrip("status", C.StatusReport, {
     schema: "tenet.status/3",
@@ -109,11 +156,11 @@ async function placementReports(
 }
 test("cancellation, operational failure, violation and gap precedence", () => {
   expect([
-    C.exitCode("cancelled", true, false),
-    C.exitCode("failed", true, false),
-    C.exitCode("deadline", true, false),
-    C.exitCode("budget", false, false),
-    C.exitCode("finished", false, true),
+    exitCode("cancelled", true, false),
+    exitCode("failed", true, false),
+    exitCode("deadline", true, false),
+    exitCode("budget", false, false),
+    exitCode("finished", false, true),
   ]).toEqual([130, 3, 1, 2, 0]);
 });
 

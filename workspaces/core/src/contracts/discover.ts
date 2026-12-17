@@ -75,7 +75,7 @@ const includeImports = Effect.fn("tenet.contracts.includeImports")(function* (
   }
 });
 
-const validateExample = Effect.fn("tenet.contracts.validateExample")(function* (
+export const validateExample = Effect.fn("tenet.contracts.validateExample")(function* (
   contract: Contract,
   snapshot: Snapshot,
   owner: Graph["owner"],
@@ -176,11 +176,9 @@ const topologyHash = Effect.fnUntraced(function* (snapshot: Snapshot, file: stri
     return yield* invalid("Missing canonical topology " + file);
   return entry.hash;
 });
-const documents = Effect.fnUntraced(function* (
-  snapshot: Snapshot,
-  graph: Graph,
-  allowLegacy: boolean,
-) {
+type Discovery = { snapshot: Snapshot; graph: Graph; mode: Mode };
+const documents = Effect.fnUntraced(function* ({ snapshot, graph, mode }: Discovery) {
+  const allowLegacy = mode === "preview";
   const paths = snapshot.glob("**/.contracts/**/CONTRACT.md");
   const parsed: Contract[] = [];
   const entries = new Map<string, string>();
@@ -198,6 +196,7 @@ const documents = Effect.fnUntraced(function* (
     } else parsed.push(bound);
   }
   const contracts = yield* resolve(parsed.sort((a, b) => compare(a.id, b.id)));
+  if (mode === "browse") return contracts;
   for (const contract of contracts)
     yield* validateExample(contract, snapshot, graph.owner).pipe(
       Effect.mapError((error) => Object.assign(error, { path: contract.path })),
@@ -220,14 +219,14 @@ const adopted = Effect.fnUntraced(function* (
   return packs;
 });
 
+type Mode = "check" | "preview" | "browse";
 export const discover = Effect.fn("tenet.contracts.discover")(function* (
-  snapshot: Snapshot,
-  standards: readonly Standard[],
-  graph: Graph,
-  preview = false,
+  input: Discovery & { standards: readonly Standard[] },
 ) {
+  const { snapshot, graph, mode, standards } = input;
+  const preview = mode === "preview";
   const settings = yield* configuration(snapshot, preview);
-  const contracts = yield* documents(snapshot, graph, preview);
+  const contracts = yield* documents(input);
   const packs = yield* adopted(settings.config?.pack.use ?? [], standards);
   const policy = {
     ...settings,

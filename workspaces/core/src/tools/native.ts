@@ -3,24 +3,20 @@ import { posix } from "node:path";
 import { invalid, toolsError } from "./errors.ts";
 import { compilerProjection, executionTargets, explicitRoles } from "../contracts/index.ts";
 import type * as C from "../contracts/index.ts";
-import { type Adapter, Diagnostics } from "./diagnostics.ts";
+import { Diagnostics } from "./diagnostics.ts";
 import { under } from "./inspection.ts";
-import { oxlint, oxlintExclusions, checkOxlintCoverage } from "./typescript/oxlint.ts";
-import { oxfmt, formattable, formatterGuidance } from "./typescript/oxfmt.ts";
-import { projectFiles, tsc, type External } from "./typescript/tsc.ts";
-import { ruff } from "./python/ruff.ts";
-import { ty } from "./python/ty.ts";
-import { clippy } from "./rust/clippy.ts";
+import { oxlintExclusions, checkOxlintCoverage } from "./typescript/oxlint.ts";
+import { formattable, formatterGuidance } from "./typescript/oxfmt.ts";
+import { projectFiles, type External } from "./typescript/tsc.ts";
 import { formatterSelection } from "./rust/formatter-selection.ts";
-import { rustfmt } from "./rust/rustfmt.ts";
-import { cargo, cargoProject, cargoFiles } from "./rust/cargo.ts";
+import { cargoProject, cargoFiles } from "./rust/cargo.ts";
 
 import type { Output, Failure } from "./diagnostics.ts";
 import type { Invocation } from "./diagnostics.ts";
 import type { Diagnostic } from "./receipt.ts";
 import { coverage } from "./coverage.ts";
 
-const adapters: Record<C.Tool, Adapter> = { oxlint, oxfmt, tsc, ruff, ty, clippy, rustfmt, cargo };
+import { adapters } from "./catalog.ts";
 
 const compilerInputs = new WeakMap<readonly string[], readonly string[]>();
 function inputsFor(tool: C.Tool, files: readonly string[], cwd: string) {
@@ -153,7 +149,16 @@ function attribute(
   if (!files.has(path)) return null;
   if (owner !== undefined && !path.startsWith(under(owner, ""))) return null;
   const location = { path, line, column, endLine: line, endColumn: column };
-  return { subject: member.id, code, location, anchor, observed, expected, consequence, guidance };
+  return {
+    subject: member.id,
+    code,
+    location,
+    anchor: f.severity + ":" + anchor,
+    observed,
+    expected,
+    consequence,
+    guidance,
+  };
 }
 
 export function nativeOutput(
@@ -204,7 +209,7 @@ function localize(raw: string, owner: string | undefined, inv: Invocation, files
 
 function parse(tool: C.Tool, out: Output, inv: Invocation) {
   const report = new Diagnostics(tool);
-  adapters[tool].parse(out, report);
+  adapters[tool].parse({ out, report });
   if (out.code === null) return report;
   if (tool === "oxlint") checkOxlintCoverage(inv, report);
 

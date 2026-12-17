@@ -1,7 +1,9 @@
+import { Command } from "../../src/check/commands.ts";
+import { silent } from "../../src/check/ports.ts";
+import { commit, directory } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect, Layer } from "effect";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as C from "../../src/check/index.ts";
 import { ProbeLive, defaults } from "../../src/tools/index.ts";
@@ -18,38 +20,16 @@ export function budget(wallMs: number) {
   return { startedMs, deadlineMs: startedMs + wallMs };
 }
 export function fixture(setup?: (root: string) => void) {
-  const root = mkdtempSync(join(tmpdir(), "tenet-check-"));
-  mkdirSync(join(root, ".contracts/mail"), { recursive: true });
-  mkdirSync(join(root, "src"));
-  writeFileSync(join(root, policyPath), policy);
-  writeFileSync(join(root, "src/mail.ts"), source);
+  const repo = directory();
+  const { root } = repo;
+  repo.write(policyPath, policy);
+  repo.write("src/mail.ts", source);
   setup?.(root);
-  for (const args of [
-    ["init", "-q"],
-    ["add", "."],
-    ["commit", "--no-gpg-sign", "-qm", "base"],
-  ]) {
-    const r = Bun.spawnSync(
-      [
-        "git",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=check@example.invalid",
-        ...args,
-      ],
-      { cwd: root },
-    );
-    expect(r.exitCode, r.stderr.toString()).toBe(0);
+  commit(root);
+  function run(script: Script = { calls: 0 }) {
+    return Effect.runPromise(check(root, script));
   }
-  return {
-    root,
-    [Symbol.dispose]() {
-      rmSync(root, { recursive: true, force: true });
-    },
-  };
+  return { ...repo, run };
 }
 const key = fingerprint("fixture");
 const choice = { provider: "script", modelId: "test", effort: "high" };
@@ -102,7 +82,7 @@ function harness(job: C.ReviewJob) {
       doc = next.doc;
       return next.reply;
     });
-  const send = Effect.fnUntraced(function* (cmd: C.Command, conversation = 1) {
+  const send = Effect.fnUntraced(function* (cmd: Command, conversation = 1) {
     const op =
       conversation === 0
         ? C.host(doc.run, cmd, 1)
@@ -258,7 +238,7 @@ export function check(root: string, script: Script, storage = storageLayer(root)
   const layers = Layer.mergeAll(
     coordinator,
     storage,
-    C.silent,
+    silent,
     ProbeLive.pipe(Layer.provide(script.sandbox ?? SandboxLive)),
   );
   return C.driver({

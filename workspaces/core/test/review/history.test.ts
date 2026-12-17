@@ -1,7 +1,16 @@
+import {
+  reviewServices,
+  parsedResults,
+  check,
+  fixture,
+  direct,
+  script,
+  reply,
+  results,
+} from "./harness.ts";
+import { scoped, commit } from "../fixture.ts";
 import { test, expect } from "bun:test";
 import { Effect, Layer } from "effect";
-import { join } from "node:path";
-import { mkdirSync, writeFileSync } from "node:fs";
 import {
   createModels,
   fauxProvider,
@@ -10,8 +19,9 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { createRegistry, defineExtension, type ToolRegistration } from "@earendil-works/pi-durable";
-import { Coordinator, driver, silent, type ReviewJob } from "../../src/check/index.ts";
-import { reviewLayer, reviewProviderLayer, scanArchive } from "../../src/review/index.ts";
+import { Coordinator, driver, type ReviewJob } from "../../src/check/index.ts";
+import { silent } from "../../src/check/ports.ts";
+import { scanArchive } from "../../src/review/index.ts";
 import { priorTools } from "../../src/review/prior.ts";
 import { load } from "../../src/review/history.ts";
 import { links } from "../../src/review/archive-links.ts";
@@ -19,10 +29,9 @@ import { claims } from "../../src/review/handles.ts";
 import { seed, snapshot } from "../../src/review/document.ts";
 import { ctx, scopedHarness } from "../../src/review/harness.ts";
 import { durable } from "../../src/review/errors.ts";
-import { openHistory, storageLayer } from "../../src/storage/index.ts";
-import { SandboxLive } from "../../src/sandbox/index.ts";
-import { ProbeLive, defaults } from "../../src/tools/index.ts";
-import { check, fixture, direct, options, script, reply, results } from "./harness.ts";
+import { openHistory } from "../../src/storage/index.ts";
+
+import { defaults } from "../../src/tools/index.ts";
 import { parallel, worker, coordinator, tools } from "./challenge.ts";
 import { run } from "./ask-fixture.ts";
 
@@ -71,34 +80,28 @@ test("quoted packages and relative paths grant neither citation nor location aut
 
 test("a result requires its original task, call, conversation, run and delivered text", async () => {
   using repo = fixture();
-  const r = await check(repo.root, script(direct).stream);
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* openHistory(repo.root, scanArchive);
-        const archive = yield* store.read(r.run);
-        const h = yield* load(archive);
-        const d = h.doc.deliveries?.find((d) => d.refs.length);
-        if (!d) throw Error("No delivered page");
-        const rows = [...h.index.values()];
-        const linked = (page: typeof d) =>
-          links({ ...h.doc, deliveries: [page] }, rows, {}).filter((l) => l.observation);
-        expect(linked(d)).toHaveLength(d.refs.length);
-        for (const change of [
-          { task: 0 },
-          { call: "foreign" },
-          { conversation: 0 },
-          { run: "R100" },
-          { text: r.head },
-        ])
-          expect(linked({ ...d, ...change })).toHaveLength(0);
-        expect((yield* Effect.result(load({ ...archive, links: [] })))._tag).toBe("Failure");
-        expect((yield* Effect.result(load({ ...archive, missing: ["expired"] })))._tag).toBe(
-          "Failure",
-        );
-      }),
-    ),
-  );
+  const r = await check(repo.root);
+  await scoped(function* () {
+    const store = yield* openHistory(repo.root, scanArchive);
+    const archive = yield* store.read(r.run);
+    const h = yield* load(archive);
+    const d = h.doc.deliveries?.find((d) => d.refs.length);
+    if (!d) throw Error("No delivered page");
+    const rows = [...h.index.values()];
+    const linked = (page: typeof d) =>
+      links({ ...h.doc, deliveries: [page] }, rows, {}).filter((l) => l.observation);
+    expect(linked(d)).toHaveLength(d.refs.length);
+    for (const change of [
+      { task: 0 },
+      { call: "foreign" },
+      { conversation: 0 },
+      { run: "R100" },
+      { text: r.head },
+    ])
+      expect(linked({ ...d, ...change })).toHaveLength(0);
+    expect((yield* Effect.result(load({ ...archive, links: [] })))._tag).toBe("Failure");
+    expect((yield* Effect.result(load({ ...archive, missing: ["expired"] })))._tag).toBe("Failure");
+  });
 });
 
 const exercise = Effect.fnUntraced(function* (job: ReviewJob, list: ToolRegistration[]) {
@@ -153,12 +156,7 @@ function inspectJob(
   step: Parameters<typeof script>[0] = direct,
 ) {
   const stream = script(step).stream;
-  const env = Layer.mergeAll(
-    ProbeLive.pipe(Layer.provide(SandboxLive)),
-    storageLayer(root, scanArchive),
-    silent,
-    reviewLayer(options).pipe(Layer.provide(reviewProviderLayer({ stream }))),
-  );
+  const env = Layer.merge(reviewServices(root, stream), silent);
   return Effect.runPromise(
     Effect.gen(function* () {
       const coordinator = yield* Coordinator;
@@ -175,9 +173,9 @@ function inspectJob(
 
 test("coordinator history follows a pinned original and is absent from fresh checks", async () => {
   using repo = fixture();
-  await check(repo.root, script(direct).stream);
-  await check(repo.root, script(direct).stream);
-  writeFileSync(join(repo.root, "mail.ts"), "// reminder\nexport const send=1");
+  await check(repo.root);
+  await check(repo.root);
+  repo.write("mail.ts", "// reminder\nexport const send=1");
   const r = await inspectJob(repo.root, false, exercise);
   expect(r.exit).toBe(0);
   const cold = await inspectJob(repo.root, true, (job, list) => {
@@ -190,12 +188,11 @@ test("coordinator history follows a pinned original and is absent from fresh che
 
 test("overlap hints preserve C handles and separate unrelated investigations", async () => {
   using repo = fixture("\n## Delivery {#other}\nNo retries.");
-  mkdirSync(join(repo.root, ".contracts/billing"));
-  writeFileSync(
-    join(repo.root, ".contracts/billing/CONTRACT.md"),
+  repo.write(
+    ".contracts/billing/CONTRACT.md",
     '---\nid: billing\nkind: machine\nowner: team\ngoverns: ["price.ts"]\n---\n## Prices {#cost}\nPositive.',
   );
-  writeFileSync(join(repo.root, "price.ts"), "export const price=2");
+  repo.write("price.ts", "export const price=2");
   await inspectJob(repo.root, true, (job) => {
     const open = claims(job, job.initial);
     const mail = open.filter((c) => c.rule.row === "mail");
@@ -206,31 +203,9 @@ test("overlap hints preserve C handles and separate unrelated investigations", a
   });
 });
 
-function baseline(root: string) {
-  for (const args of [
-    ["init", "-q"],
-    ["add", "."],
-    ["commit", "--no-gpg-sign", "-qm", "base"],
-  ]) {
-    const git = Bun.spawnSync(
-      [
-        "git",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=test@example.invalid",
-        ...args,
-      ],
-      { cwd: root },
-    );
-    expect(git.exitCode, git.stderr.toString()).toBe(0);
-  }
-}
 test("a comment gets an evidenced scoped pass and a behavior edit gets a fresh challenge", async () => {
   using repo = fixture();
-  baseline(repo.root);
+  commit(repo.root);
   const assignments = new Set<string>();
   const runScope = (scope: "changed" | "all", fresh: boolean) =>
     inspectJob(
@@ -249,13 +224,12 @@ test("a comment gets an evidenced scoped pass and a behavior edit gets a fresh c
         return worker(ctx, "source");
       },
     );
-  const file = join(repo.root, "mail.ts");
-  writeFileSync(file, "export const send=1 // no retries");
+  repo.write("mail.ts", "export const send=1 // no retries");
   const comment = await runScope("changed", true);
   expect(comment.counts.pass).toBe(1);
   expect(comment.counts.unaffected).toBe(0);
   expect(assignments).toEqual(new Set(["changed"]));
-  writeFileSync(file, "export const send=0");
+  repo.write("mail.ts", "export const send=0");
   const behavior = await runScope("changed", false);
   expect(behavior.exit).toBe(1);
   expect(behavior.findings[0]?.observed).toBe("twice");
@@ -266,10 +240,10 @@ test("a comment gets an evidenced scoped pass and a behavior edit gets a fresh c
 
 test("a search hit beyond the delivered preview grants an artifact citation only", async () => {
   using repo = fixture();
-  writeFileSync(join(repo.root, "mail.ts"), "//" + "x".repeat(14000) + "archiveTail");
-  const r = await check(repo.root, script(direct).stream);
+  repo.write("mail.ts", "//" + "x".repeat(14000) + "archiveTail");
+  const r = await check(repo.root);
   const response = script((ctx) => {
-    const [search, read] = results(ctx).map((s) => JSON.parse(s));
+    const [search, read] = parsedResults(ctx);
     if (!search) return reply(call("history_search", { run: r.run, term: "archiveTail" }));
     const hit = search.items[0];
     if (hit?.source !== "available artifact" || hit.location)

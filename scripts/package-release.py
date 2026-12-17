@@ -4,11 +4,11 @@ import gzip
 import hashlib
 import json
 import math
-from pathlib import Path
 import re
 import sys
 import tarfile
 import tomllib
+from pathlib import Path
 
 TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64")
 PACKS = {"universal@1", "universal@2", "universal@3", "typescript@1", "typescript@2", "python@1", "rust@1"}
@@ -124,10 +124,13 @@ def package(target, binary, metadata, out, compare):
     item.size = actual["bytes"]
     item.mode = 0o755
     item.mtime = item.uid = item.gid = 0
-    with binary.open("rb") as stream, archive.open("wb") as raw:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=6) as gz:
-            with tarfile.open(fileobj=gz, mode="w|", format=tarfile.USTAR_FORMAT) as tar:
-                tar.addfile(item, stream)
+    with (
+        binary.open("rb") as stream,
+        archive.open("wb") as raw,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=6) as gz,
+        tarfile.open(fileobj=gz, mode="w|", format=tarfile.USTAR_FORMAT) as tar,
+    ):
+        tar.addfile(item, stream)
     with archive.open("rb") as stream:
         digest = sha256(stream)
     Path(f"{archive}.sha256").write_text(checksum(archive, digest))

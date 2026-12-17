@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { Progress, driver, problem } from "../check/index.ts";
 import { storageLayer } from "../storage/index.ts";
-import { reviewLayer, reviewProviderLayer, scanArchive } from "../review/index.ts";
+import { qualifyRuntime, reviewLayer, reviewProviderLayer, scanArchive } from "../review/index.ts";
 import { ProbeLive, defaults } from "../tools/index.ts";
 import { SandboxLive } from "../sandbox/index.ts";
 import type { Command, Services } from "./definitions.ts";
@@ -20,6 +20,7 @@ export const check = Effect.fn("tenet.cli.verify")(function* (
   progress: Renderer,
   startedMs: number,
 ) {
+  yield* qualifyRuntime();
   const options = services.options ?? (yield* reviewOptions());
   const layers = Layer.mergeAll(
     ProbeLive.pipe(Layer.provide(services.sandbox ?? SandboxLive)),

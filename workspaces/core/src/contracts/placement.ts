@@ -12,6 +12,8 @@ import { contractsError } from "./errors.ts";
 import { decode, compare } from "./validate.ts";
 import { GovernedFile } from "./pressure.ts";
 import type { View } from "./project.ts";
+import type { ExampleVisibility } from "./policy.ts";
+import { inventory } from "./inventory.ts";
 import { footprint } from "./footprint.ts";
 import { matchRole } from "./example-role.ts";
 import { example, hazardStatus, type ExampleEvidence } from "./examples.ts";
@@ -47,28 +49,51 @@ function proposed(snapshot: Snapshot, path: string): Snapshot {
   };
 }
 
-export const placement = Effect.fn("tenet.contracts.placement")(
-  function* (view: View, raw: string, evidence: readonly ExampleEvidence[]) {
-    const path = yield* decode(Path, raw);
+type Request = {
+  view: View;
+  path: string | null;
+  evidence: readonly ExampleEvidence[];
+  unavailable: boolean;
+};
+
+const browse = Effect.fn("tenet.contracts.browse")(
+  function* (input: Request) {
+    const { view } = input;
+    const path = input.path === null ? null : yield* decode(Path, input.path);
+    const { inventory: catalog, examples } = yield* inventory(input);
+    if (!path) return { inventory: catalog, guide: null, edits: [] };
     const hypothetical = !view.snapshot.projectedFile(path);
     const snapshot = hypothetical ? proposed(view.snapshot, path) : view.snapshot;
     const graph = hypothetical ? yield* createGraph(snapshot, yield* makeParseCache()) : view.graph;
-    return yield* describe(
-      { policy: view.policy, graph, snapshot },
+    const result = yield* describe({
+      view: { policy: view.policy, graph, snapshot },
       path,
       hypothetical,
-      hypothetical ? evidence.filter((p) => p.path !== path) : evidence,
-    );
+      visibility: examples,
+    });
+    return { inventory: catalog, ...result };
   },
   Effect.scoped,
   Effect.mapError(contractsError),
 );
-const describe = Effect.fnUntraced(function* (
-  view: View,
-  path: string,
-  hypothetical: boolean,
-  evidence: readonly ExampleEvidence[],
+
+const locate = Effect.fn("tenet.contracts.placement")(function* (
+  ...[view, path, evidence]: [view: View, path: string, evidence: readonly ExampleEvidence[]]
 ) {
+  const result = yield* browse({ view, path, evidence, unavailable: false });
+  if (!result.guide) return yield* Effect.die("Missing path guide");
+  return result.guide;
+});
+export const placement = Object.assign(locate, { browse });
+
+type Target = {
+  view: View;
+  path: string;
+  hypothetical: boolean;
+  visibility: ReadonlyMap<string, ExampleVisibility>;
+};
+
+const describe = Effect.fnUntraced(function* ({ view, path, hypothetical, visibility }: Target) {
   const { policy, graph } = view;
   const pkg = yield* graph.owner(path);
   const assignment = yield* graph.role(path);
@@ -86,7 +111,7 @@ const describe = Effect.fnUntraced(function* (
     matches,
     path,
     owner,
-    evidence,
+    visibility,
     architecturalRole,
   });
   const reverse = yield* graph.reverse(path);
@@ -94,7 +119,8 @@ const describe = Effect.fnUntraced(function* (
   const gaps = [...pkg.gaps, ...assignment.gaps, ...reverse.gaps, ...facts.gaps];
   gaps.push(...exampleGaps({ path, architecturalRole, ...candidate }));
   if (module && !module.declared) gaps.push("Undeclared module " + module.name);
-  return {
+  const related = yield* footprint({ view, path, owner, contracts, reverse: reverse.value });
+  const guide = {
     path,
     hypothetical,
     owner: policyWeight.owner,
@@ -109,9 +135,10 @@ const describe = Effect.fnUntraced(function* (
     allowed: location.allowed_dependencies,
     hazards: hazardStatus(policy, path).hazards,
     effects: sorted(facts.value?.effects ?? []),
-    footprint: footprint(view, path, owner, contracts, reverse.value),
+    footprint: related.footprint,
     gaps: sorted(gaps),
   } satisfies Guide;
+  return { guide, edits: related.edits };
 });
 
 function exampleGaps({

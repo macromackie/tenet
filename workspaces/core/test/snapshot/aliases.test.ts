@@ -1,3 +1,4 @@
+import { fixture, effectTest, write } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { privateInput } from "../../src/check/disclosure.ts";
 import { mkdirSync, symlinkSync, unlinkSync } from "node:fs";
@@ -11,9 +12,8 @@ import {
   SnapshotInvalidError,
 } from "../../src/snapshot/index.ts";
 import { validateManifest } from "../../src/sandbox/index.ts";
-import { fixture, scenario, write } from "../tools/probe.ts";
 
-scenario(
+effectTest(
   "explicit alias reads follow frozen directories but discovery and mounts stay canonical",
   function* () {
     const root = yield* fixture({ "skills/a/SKILL.md": "doc", "skills/a/script.ts": "export {}" });
@@ -49,7 +49,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "reject escape, dangling, authority duplication, redirect and containment cycles",
   function* () {
     for (const links of [
@@ -86,7 +86,7 @@ scenario(
   },
 );
 
-scenario("Bazel output symlinks never hide ordinary untracked files", function* () {
+effectTest("Bazel output symlinks never hide ordinary untracked files", function* () {
   const root = yield* fixture({});
   symlinkSync("/tmp/foreign", join(root, "bazel-bin"));
   write(root, "bazel-rules.ts", "source");

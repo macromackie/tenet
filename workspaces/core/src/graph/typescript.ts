@@ -1,12 +1,14 @@
 import { Effect } from "effect";
 import { GraphParseError } from "./errors.ts";
-import { parseSync, Visitor, type Expression, type Program, type VisitorObject } from "oxc-parser";
+import { Visitor } from "oxc-parser";
+import type * as Oxc from "oxc-parser";
 import type { Source } from "./source.ts";
 import { dynamicImports } from "./dynamic.ts";
 import { declarations } from "./ts-declarations.ts";
-export { bindings, exportName, directNames } from "./patterns.ts";
+import type { Scope } from "./scopes.ts";
+import type { Syntax } from "./typescript-facts.ts";
 
-function imports(s: Source): VisitorObject {
+function imports(s: Source): Oxc.VisitorObject {
   return {
     ImportDeclaration(node) {
       const types = node.specifiers.every(
@@ -38,23 +40,18 @@ function imports(s: Source): VisitorObject {
       s.edge(node.start, node.source.value, "reexport", erased, erased);
     },
     TSImportType(node) {
-      s.edge(node.start, node.source.value, "static", true);
+      s.edge(node.start, node.source.value, "static", true, true);
     },
     TSImportEqualsDeclaration(node) {
-      if (node.moduleReference.type === "TSExternalModuleReference") {
-        s.edge(
-          node.start,
-          node.moduleReference.expression.value,
-          "require",
-          node.importKind === "type",
-          node.importKind === "type",
-        );
-      }
+      const ref = node.moduleReference;
+      if (ref.type !== "TSExternalModuleReference") return;
+      const erased = node.importKind === "type";
+      s.edge(node.start, ref.expression.value, "require", erased, erased);
     },
   };
 }
 
-function calls(s: Source): VisitorObject {
+function calls(s: Source): Oxc.VisitorObject {
   return {
     ...dynamicImports(s),
     CallExpression(node) {
@@ -75,7 +72,7 @@ function calls(s: Source): VisitorObject {
   };
 }
 
-function globalScript(path: string, program: Program) {
+function globalScript(path: string, program: Oxc.Program) {
   if (!program.body.length || /\.[cm][jt]s$/u.test(path)) return false;
   const external = program.body.some(
     (node) =>
@@ -91,22 +88,24 @@ function globalScript(path: string, program: Program) {
   );
 }
 
-export function typescript(s: Source, parsed?: ReturnType<typeof parseSync>) {
+type Extraction = {
+  source: Source;
+  parsed: ReturnType<typeof Oxc.parseSync>;
+  metricsOnly: boolean;
+};
+export function typescript({ source: s, parsed, metricsOnly }: Extraction) {
   return Effect.try({
-    try: () => extract(s, parsed ?? parseSync(s.path, s.text)),
+    try: () => {
+      const { program, errors } = parsed;
+      for (const error of errors) s.gap(error.labels[0]?.start ?? 0, "Oxc: " + error.message);
+      new Visitor(declarations(s, program)).visit(program);
+      if (!metricsOnly) new Visitor({ ...imports(s), ...calls(s) }).visit(program);
+      return { program, globalScript: !metricsOnly && globalScript(s.path, program) };
+    },
     catch: (cause) => new GraphParseError({ message: s.path, cause }),
   });
 }
-
-function extract(s: Source, parsed: ReturnType<typeof parseSync>) {
-  const { program, errors } = parsed;
-  for (const error of errors) s.gap(error.labels[0]?.start ?? 0, "Oxc: " + error.message);
-  new Visitor(declarations(s, program)).visit(program);
-  new Visitor({ ...imports(s), ...calls(s) }).visit(program);
-  return { program, errors, globalScript: globalScript(s.path, program) };
-}
-
-export function unwrap(node: Expression): Expression {
+export function unwrap(node: Oxc.Expression): Oxc.Expression {
   switch (node.type) {
     case "SequenceExpression": {
       const last = node.expressions.at(-1);
@@ -122,4 +121,75 @@ export function unwrap(node: Expression): Expression {
     default:
       return node;
   }
+}
+
+type TypeAt = { type: Oxc.TSType | undefined; scope: Scope };
+function resolve({ type, scope }: TypeAt) {
+  const seen = new Set<Oxc.TSType>();
+  while (type?.type === "TSTypeReference" && type.typeName.type === "Identifier") {
+    const alias = scope.typeAlias(type.typeName.name);
+    if (!alias || seen.has(alias)) break;
+    seen.add(alias);
+    type = alias;
+  }
+  return type;
+}
+
+function flags({ type, scope }: TypeAt) {
+  const resolved = resolve({ type, scope });
+  const types = resolved?.type === "TSUnionType" ? resolved.types : [resolved];
+  const members = types
+    .map((t) => resolve({ type: t, scope }))
+    .filter((t) => t && t.type !== "TSUndefinedKeyword" && t.type !== "TSNullKeyword");
+  const boolean =
+    members.length > 0 &&
+    members.every(
+      (t) =>
+        t?.type === "TSBooleanKeyword" ||
+        (t?.type === "TSLiteralType" &&
+          t.literal.type === "Literal" &&
+          typeof t.literal.value === "boolean"),
+    );
+  return {
+    boolean,
+    literalUnion: members.length > 1 && members.every((t) => t?.type === "TSLiteralType"),
+  };
+}
+
+function booleanDefault(node: Oxc.ParamPattern) {
+  const right = node.type === "AssignmentPattern" ? node.right : null;
+  return right?.type === "Literal" && typeof right.value === "boolean";
+}
+type Parameter = { param: Oxc.ParamPattern; scope: Scope; syntax: Syntax };
+export function parameter({ param, scope, syntax }: Parameter) {
+  const input = param.type === "TSParameterProperty" ? param.parameter : param;
+  const base = input.type === "AssignmentPattern" ? input.left : input;
+  const value = base.type === "RestElement" ? base.argument : base;
+  const name = value.type === "Identifier" ? value.name : null;
+  const type = base.typeAnnotation?.typeAnnotation;
+  const { literalUnion, boolean: typed } = flags({ type, scope });
+  const hasDefault = input.type === "AssignmentPattern";
+  const boolean = typed || booleanDefault(input);
+  const optionLike =
+    boolean ||
+    (literalUnion && /^(?:mode|lock|retry|strategy|policy|flag|format|order)$/iu.test(name ?? ""));
+  return {
+    ...syntax.source.at(param.start),
+    name,
+    destructured: value.type !== "Identifier",
+    rest: base.type === "RestElement",
+    optional: !!base.optional,
+    hasDefault,
+    boolean,
+    literalUnion,
+    optionLike,
+  };
+}
+
+export function context(node: Oxc.ParamPattern | undefined) {
+  if (node?.type !== "Identifier" || !/^(?:ctx|context)$/u.test(node.name)) return false;
+  const type = node.typeAnnotation?.typeAnnotation;
+  if (type?.type !== "TSTypeReference") return false;
+  const id = type.typeName.type === "TSQualifiedName" ? type.typeName.right : type.typeName;
+  return id.type === "Identifier" && /(?:Context|ContextType|Ctx)$/u.test(id.name);
 }

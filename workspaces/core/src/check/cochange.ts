@@ -241,7 +241,7 @@ export function runtimeCycles(
 ) {
   const { graph, edges: all, incoming } = runtimeGraph(files, packages, builds);
   const cycles = [];
-  for (const members of stronglyConnected(graph.keys(), graph)) {
+  for (const members of stronglyConnected({ nodes: graph.keys(), edges: graph })) {
     if (members.length < 2) continue;
     const group = new Set(members);
     const witness = shortest(members, graph);

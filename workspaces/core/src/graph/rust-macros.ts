@@ -2,7 +2,7 @@ import type { GraphIssue } from "./model.ts";
 import type { Source } from "./source.ts";
 import { mask, substitute, tokenize, usePaths, type Range } from "./rust-tokens.ts";
 import { budget, invocation, trees, type Trees, type Invocation } from "./rust-token-trees.ts";
-import { argumentsOf, supported } from "./rust-macro-arguments.ts";
+import { argumentsOf, supported } from "./rust-tokens.ts";
 
 type Names = Map<number, Map<string, string>>;
 function imports(tree: Trees, code: string) {
@@ -87,7 +87,8 @@ function dispatch(
   return;
 }
 
-function analyze(text: string) {
+export type RustSyntax = ReturnType<typeof analyze>;
+export function analyze(text: string) {
   const lex = tokenize(text);
   const tree = trees(lex.tokens);
   const code = mask(lex.code, definitions(tree));
@@ -106,7 +107,7 @@ function analyze(text: string) {
     }
     const binding = resolve(tree, names, call);
     const name = dispatch(call, text, binding, check(call), problems);
-    if (!name || !argumentsOf(tree, call, name, hidden, types)) {
+    if (!name || !argumentsOf({ tree, call, name, hidden, types })) {
       if (!name) hidden.push(call);
       i = call.last ?? tree.tokens.length;
     }
@@ -118,17 +119,22 @@ export function rustCode(text: string) {
   return analyze(text).code;
 }
 
-export function rustExecution(text: string) {
-  const { code, types } = analyze(text);
+export function rustExecution({ code, types }: RustSyntax) {
   return mask(code, types);
 }
 
-export function macros(
-  source: Source,
-  moduleAt: (offset: number) => { module: string[]; top: boolean },
-) {
+type ModuleAt = (offset: number) => { module: string[]; top: boolean };
+export function macros({
+  source,
+  syntax,
+  moduleAt,
+}: {
+  source: Source;
+  syntax: RustSyntax;
+  moduleAt: ModuleAt;
+}) {
   const includes: { module: string[]; issue: GraphIssue }[] = [];
-  const { problems, types } = analyze(source.text);
+  const { problems, types } = syntax;
   for (const { call, detail, generated, binding } of problems) {
     const { start, end, path } = call;
     const { module, top } = moduleAt(start);

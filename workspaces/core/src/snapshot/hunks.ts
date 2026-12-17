@@ -116,9 +116,24 @@ function mode(change: Change): Line[] {
   if (!before || !after || before === after) return [];
   return [{ op: " ", old: null, new: null, text: "mode " + before + " → " + after, eol: "none" }];
 }
+// A bounded LCS can emit a replacement for a large window. Only lines absent
+// from the old window are safe annotation coordinates in that fallback.
+function additions({ a, b }: { a: string[]; b: string[] }) {
+  const span = window(a, b);
+  if (!span) return [];
+  const { start, n, m } = span;
+  if ((n - start + 1) * (m - start + 1) <= 1_000_000)
+    return changes(a, b).filter((l) => l.op === "+");
+  const old = new Set(a.slice(start, n));
+  const added: Line[] = [];
+  for (const [index, raw] of b.slice(start, m).entries())
+    if (!old.has(raw)) added.push(line(raw, "+", 0, start + index));
+  return added;
+}
+
 const pageSize = 200;
-function offset(cursor: string | null, token: (start: number) => string) {
-  if (cursor === null) return 0;
+function offset(cursor: string | null | { added: true }, token: (start: number) => string) {
+  if (typeof cursor !== "string") return 0;
   const start = Number(cursor.split(".")[0]);
   if (!Number.isSafeInteger(start) || start <= 0 || start % pageSize || cursor !== token(start))
     return null;
@@ -127,7 +142,7 @@ function offset(cursor: string | null, token: (start: number) => string) {
 export const hunks = Effect.fn("tenet.snapshot.hunks")(function* (
   change: Change,
   read: SideBytes,
-  cursor: string | null,
+  cursor: string | null | { added: true },
 ): Effect.fn.Return<DiffPage, SnapshotError> {
   const token = (offset: number) => offset + "." + fingerprint(["hunks/2", change, offset]);
   const start = offset(cursor, token);
@@ -140,9 +155,16 @@ export const hunks = Effect.fn("tenet.snapshot.hunks")(function* (
     return { kind: "missing", lines: [], next: null, gaps: [left ?? "Missing object"] };
   if (left === null || right === null)
     return { kind: "binary", lines: mode(change), next: null, gaps: [] };
+  if (cursor && typeof cursor === "object")
+    return {
+      kind: "text",
+      lines: additions({ a: split(left), b: split(right) }),
+      next: null,
+      gaps: [],
+    };
   const all = changes(split(left), split(right));
   all.unshift(...mode(change));
-  if (start && start >= all.length)
+  if (start >= Math.max(1, all.length))
     return yield* new SnapshotInvalidError({ message: "Expired diff cursor" });
   const end = start + pageSize;
   return {

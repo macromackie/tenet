@@ -1,4 +1,4 @@
-import type { ChecklistDoc, ChecklistRow } from "../check/index.ts";
+import type { ChecklistDoc } from "../check/index.ts";
 export function clean(s: string) {
   return Bun.stripANSI(s)
     .replace(/[\p{Cc}\p{Cf}]/gu, " ")
@@ -25,7 +25,7 @@ export function elapsed(ms: number) {
     (Math.floor(ms / 100) % 10)
   );
 }
-export function counts(rows: readonly ChecklistRow[]) {
+export function counts(rows: ChecklistDoc["rows"]) {
   const count = { unchanged: 0, passed: 0, failed: 0, checking: 0, unaffected: 0, inconclusive: 0 };
   for (const r of rows) {
     if (r.state === "fail") count.failed++;

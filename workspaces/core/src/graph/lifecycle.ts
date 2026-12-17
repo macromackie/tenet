@@ -1,17 +1,10 @@
 import { Schema } from "effect";
-import {
-  Visitor,
-  type AssignmentExpression,
-  type AssignmentTargetMaybeDefault,
-  type Expression,
-  type CallExpression,
-  type IdentifierReference,
-  type VisitorObject,
-} from "oxc-parser";
+import { Visitor } from "oxc-parser";
+import type * as Oxc from "oxc-parser";
 import { lookup } from "./cache.ts";
 import { type Span, type LifecycleSite, OperationProfile } from "./decode.ts";
 import { callable, effectBody, effectName } from "./function-shapes.ts";
-import { grouped, parseIssues } from "./issues.ts";
+import { grouped, parseIssues } from "./errors.ts";
 import type { ParseFile } from "./parse.ts";
 import { propertyName } from "./references.ts";
 import { syntaxScopes, type Scope } from "./scopes.ts";
@@ -19,7 +12,7 @@ import { unwrap } from "./typescript.ts";
 import type { Syntax } from "./typescript-facts.ts";
 
 export { OperationProfile };
-export type LifecycleSite = typeof LifecycleSite.Type;
+type LifecycleSite = typeof LifecycleSite.Type;
 export type OperationProfile = typeof OperationProfile.Type;
 
 const patterns: [LifecycleSite["kind"], RegExp][] = [
@@ -35,10 +28,10 @@ const patterns: [LifecycleSite["kind"], RegExp][] = [
   ["timeout", /^timeout(?:Option|OrElse|Fail)?$/u],
 ];
 
-type Id = Pick<IdentifierReference, "name">;
+type Id = Pick<Oxc.IdentifierReference, "name">;
 export function lexicalBindings({ scopes, program }: Syntax) {
   const names = new Map<Scope, Map<string, object>>();
-  const constants = new Map<object, Expression>();
+  const constants = new Map<object, Oxc.Expression>();
   const mutable = new Set<object>();
   function key(id: Id) {
     const scope = scopes.at(id).declaringScope(id.name) ?? scopes.root;
@@ -66,7 +59,7 @@ export function lexicalBindings({ scopes, program }: Syntax) {
     if (init) return resolve(init);
     return scopes.root.lookup(name)?.callable;
   }
-  function resolve(value: Expression) {
+  function resolve(value: Oxc.Expression) {
     let expr = unwrap(value);
     const seen = new Set<object>();
     while (expr.type === "Identifier" && !seen.has(expr)) {
@@ -116,17 +109,17 @@ function merge(parent: Profile, child: Profile) {
   for (const [key, at] of child.privateHelpers) parent.privateHelpers.set(key, at);
 }
 
-function root(expr: Expression) {
+function root(expr: Oxc.Expression) {
   let id = unwrap(expr);
   while (id.type === "MemberExpression") id = unwrap(id.object);
   return id;
 }
 
-function writes(record: (id: IdentifierReference) => void): VisitorObject {
-  function target(item: AssignmentTargetMaybeDefault) {
+function writes(record: (id: Oxc.IdentifierReference) => void): Oxc.VisitorObject {
+  function target(item: Oxc.AssignmentTargetMaybeDefault) {
     write(item.type === "AssignmentPattern" ? item.left : item);
   }
-  function write(left: AssignmentExpression["left"]): void {
+  function write(left: Oxc.AssignmentExpression["left"]): void {
     if (left.type === "ArrayPattern") {
       for (const item of left.elements) {
         if (item) target(item.type === "RestElement" ? item.argument : item);
@@ -152,8 +145,8 @@ function writes(record: (id: IdentifierReference) => void): VisitorObject {
   };
 }
 
-function transitions(current: () => Profile | undefined): VisitorObject {
-  function note(expr: Expression) {
+function transitions(current: () => Profile | undefined): Oxc.VisitorObject {
+  function note(expr: Oxc.Expression) {
     const value = unwrap(expr);
     if (value.type === "Identifier") current()?.transitions.push(value.name);
     if (value.type === "MemberExpression") {
@@ -171,7 +164,7 @@ function transitions(current: () => Profile | undefined): VisitorObject {
   };
 }
 
-function scopeReads(syntax: Syntax, current: () => Profile | undefined): VisitorObject {
+function scopeReads(syntax: Syntax, current: () => Profile | undefined): Oxc.VisitorObject {
   return {
     YieldExpression({ delegate, argument }) {
       if (!delegate || !argument) return;
@@ -200,7 +193,7 @@ function operations(syntax: Syntax, profiles: Profile[]) {
   const exit = () => {
     stack.pop();
   };
-  function captured(id: IdentifierReference) {
+  function captured(id: Oxc.IdentifierReference) {
     const frame = stack.at(-1);
     const scope = scopes.at(id).declaringScope(id.name);
     if (!scope || !frame) return;
@@ -236,8 +229,8 @@ function operations(syntax: Syntax, profiles: Profile[]) {
 function call(
   syntax: Syntax,
   profile: Profile,
-  node: CallExpression,
-  callee: Expression,
+  node: Oxc.CallExpression,
+  callee: Oxc.Expression,
   scope: Scope,
 ) {
   const { source, scopes } = syntax;
@@ -259,7 +252,7 @@ export function lifecycleQuery(parse: ParseFile) {
     Schema.Array(OperationProfile),
     function* (path) {
       const parsed = yield* parse(path);
-      const coverage = grouped(parseIssues(path, parsed.gaps));
+      const coverage = grouped(parseIssues({ path, gaps: parsed.gaps }));
       if (!parsed.value || !parsed.program) return { value: [], ...coverage };
       const { program, source } = parsed;
       const profiles = parsed.value.complexity.map((score) => initial(path, score));

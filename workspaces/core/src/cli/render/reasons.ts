@@ -1,6 +1,7 @@
-import type { CheckReport, Why } from "../../check/index.ts";
+import type { CheckReport } from "../../check/index.ts";
 import { clean } from "../renderer.ts";
 
+type Why = CheckReport["rows"][number]["why"][number];
 function change(w: Why) {
   if (!w.before && w.after) return "added";
   if (w.before && !w.after) return "removed";
@@ -63,12 +64,16 @@ function otherCause(changes: readonly Why[]) {
   return;
 }
 export function reasons(r: CheckReport, lines: string[]) {
+  const groups = new Map<string, string[]>();
   for (const row of r.rows) {
-    if (row.state === "unchanged")
-      lines.push(clean("✓ unchanged" + (row.since ? " since " + row.since : "") + "  " + row.id));
-    else if (r.previous && !r.replayedFrom && row.state !== "unaffected") {
+    if (row.state === "unchanged") {
+      const reason = "✓ unchanged" + (row.since ? " since " + row.since : "");
+      lines.push(clean(reason + "  " + row.id));
+    } else if (r.previous && !r.replayedFrom && row.state !== "unaffected") {
       const summary = cause(row.why);
-      if (summary) lines.push(clean(row.id + "  Reopened because " + summary + "."));
+      if (summary)
+        groups.getOrInsertComputed("Reopened because " + summary + ".", () => []).push(row.id);
     }
   }
+  for (const [reason, ids] of groups) lines.push(clean(reason + "  " + ids.join(", ")));
 }

@@ -1,64 +1,52 @@
 import { Effect } from "effect";
 import { DerivedSummaryStore } from "../snapshot/index.ts";
-import { type Guide, type View, health, placement, trendReport } from "../contracts/index.ts";
-import { type HistoryReader, StatusReport, decode } from "../check/index.ts";
-import { history } from "./repository.ts";
+import { health, placement, trendReport } from "../contracts/index.ts";
+import { StatusReport, decode } from "../check/index.ts";
+import { published } from "./repository.ts";
 import { workingTree } from "./working-tree.ts";
-export const status = Effect.fn("tenet.cli.status")(function* (
-  root: string,
-  path: string | null,
-  human: boolean,
-) {
-  const store = yield* history(root);
-  const work = inspect(root, path, human, store);
-  if (!store) return yield* work;
-  return yield* work.pipe(Effect.provideService(DerivedSummaryStore, store.summaries));
-});
 
-const inspect = Effect.fnUntraced(function* (
-  root: string,
-  path: string | null,
-  human: boolean,
-  store: HistoryReader | null,
+export const status = Effect.fn("tenet.cli.status")(function* (
+  ...[root, path]: [root: string, path: string | null, human: boolean]
 ) {
-  const { project, head, latest, fresh, evidence, rubric } = yield* workingTree(root, path, store);
-  const guide = path ? yield* placement(head, path, evidence) : null;
+  const opened = yield* published(root);
+  const store = opened._tag === "Success" ? opened.success : null;
+  const work = workingTree(root, path, store);
+  const tree = yield* store
+    ? work.pipe(Effect.provideService(DerivedSummaryStore, store.summaries))
+    : work;
+  const { project, head, evidence, latest, latestClaims, fresh, rubric } = tree;
+  const unavailable = tree.unavailable || opened._tag === "Failure";
+  const details = yield* placement.browse({ view: head, path, evidence, unavailable });
   const standards = head.policy.config?.pack.use ?? [];
-  const next = [];
-  if (!standards.length) next.push("Preview standards with tenet sync --dry-run.");
-  if (!fresh) next.push("Run tenet check to review current changes.");
-  else next.push("Inspect the latest result with tenet ask " + latest + ".");
-  const details = guide
-    ? {
-        health: {
-          languages: [],
-          scopes: [],
-          unmatched_includes: [],
-          ineffective_exclusions: [],
-          empty_scopes: [],
-        },
-      }
-    : { health: yield* health(head), testTrends: yield* trendReport(project) };
+  const next = advice({ unavailable, standards, fresh, latest });
+  const scope = path ? health(head.policy, head.snapshot.glob("**/*")) : yield* health(head);
   const report = yield* decode(StatusReport, {
     schema: "tenet.status/3",
     ...(rubric ? { rubric } : {}),
+    ...(path ? {} : { testTrends: yield* trendReport(project) }),
     snapshot: head.snapshot.id,
     latest,
+    latestClaims,
     fresh,
-    guide,
+    health: scope,
     ...details,
     standards,
     next,
     exit: 0,
   });
-  const generated = yield* generatedFiles(head, human ? guide : null);
-  return { report, generated };
+  return { report, generated: undefined };
 });
-const generatedFiles = Effect.fnUntraced(function* (head: View, guide: Guide | null) {
-  const generated = new Set<string>();
-  for (const file of guide?.footprint ?? []) {
-    if (/(^|\/)\.contracts\//u.test(file)) continue;
-    if ((yield* head.graph.role(file)).value.role === "generated") generated.add(file);
-  }
-  return generated;
-});
+
+function advice({
+  unavailable,
+  standards,
+  fresh,
+  latest,
+}: Pick<StatusReport, "standards" | "fresh" | "latest"> & { unavailable: boolean }) {
+  const next = [];
+  if (unavailable) next.push("Check history unavailable.");
+  if (!standards.length) next.push("Preview standards with tenet sync --dry-run.");
+  if (!fresh) next.push("Run tenet check to review current changes.");
+  else next.push("Inspect the latest result with tenet ask " + latest + ".");
+  return next;
+}

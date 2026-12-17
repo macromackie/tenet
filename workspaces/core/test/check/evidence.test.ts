@@ -1,5 +1,8 @@
+import { scoped } from "../fixture.ts";
 import { expect, test } from "bun:test";
-import { validateSpan, validateCommand, probeStore } from "../../src/check/index.ts";
+import { validateSpan } from "../../src/check/index.ts";
+import { validateCommand } from "../../src/check/commands.ts";
+import { probeStore } from "../../src/check/ports.ts";
 import { Effect } from "effect";
 import { fingerprint } from "../../src/snapshot/index.ts";
 import { open } from "../../src/storage/sqlite.ts";
@@ -16,19 +19,15 @@ test("UTF-16 exclusive columns reject split scalars, forged bytes and wrong anch
 });
 test("strict commands and corrupt receipt objects grant no proof", async () => {
   using repo = fixture();
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const store = service(yield* open(repo.root));
-        const key = fingerprint("key");
-        yield* store.acquire(key, false, budget(500));
-        const object = yield* store.put(Buffer.from("{}"));
-        const cache = probeStore({ ...store, lookupProbe: () => Effect.succeed(object) });
-        expect(yield* cache.get(key)).toBeNull();
-        expect(
-          (yield* Effect.result(validateCommand({ kind: "begin", parts: [], forged: true })))._tag,
-        ).toBe("Failure");
-      }),
-    ),
-  );
+  await scoped(function* () {
+    const store = service(yield* open(repo.root));
+    const key = fingerprint("key");
+    yield* store.acquire(key, false, budget(500));
+    const object = yield* store.put(Buffer.from("{}"));
+    const cache = probeStore({ ...store, lookupProbe: () => Effect.succeed(object) });
+    expect(yield* cache.get(key)).toBeNull();
+    expect(
+      (yield* Effect.result(validateCommand({ kind: "begin", parts: [], forged: true })))._tag,
+    ).toBe("Failure");
+  });
 });

@@ -1,9 +1,7 @@
 import { expect, test } from "bun:test";
-import { join } from "node:path";
-import { writeFileSync } from "node:fs";
 import { fauxToolCall as call } from "@earendil-works/pi-ai";
 import { hashBytes } from "../../src/snapshot/index.ts";
-import type { ChecklistDoc } from "../../src/check/index.ts";
+import { type ChecklistDoc } from "../../src/check/index.ts";
 import { redact } from "../../src/review/errors.ts";
 import { check, fixture, options, pass, reply, results, script } from "./harness.ts";
 
@@ -54,7 +52,7 @@ test("numbered reads preserve citable safe neighbors and withhold sensitive rang
     'const clientSecret = "part" +',
     '  "' + credential + '";',
   ];
-  writeFileSync(join(repo.root, "mail.ts"), lines.join("\n"));
+  repo.write("mail.ts", lines.join("\n"));
   const claim = "C1";
   const delivered: string[] = [];
   const f = script((ctx) => {

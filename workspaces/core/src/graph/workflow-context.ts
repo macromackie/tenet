@@ -31,7 +31,7 @@ const Job = Schema.Struct({
   strategy: Schema.optionalKey(Schema.Struct({ matrix: Schema.optionalKey(Schema.Unknown) })),
 });
 const Workflow = Schema.Struct({ defaults, jobs: Schema.Record(Schema.String, Job) });
-export type Action = { at: Span; uses: string; inputs: Readonly<Record<string, unknown>> };
+type Action = { at: Span; uses: string; inputs: Readonly<Record<string, unknown>> };
 export type WorkflowFacts = {
   path: string;
   actions: Action[];
@@ -81,7 +81,7 @@ function runStep(
   defaults: Defaults,
   at: Span,
 ) {
-  if (!step.run || job.if === false || step.if === false) return;
+  if (!step.run || [job, step].some((s) => s.if === false)) return;
   const ignored = [job, step].some((s) => s["continue-on-error"] === true);
   const { dir, shell } = inherited(step, job, defaults);
   for (const row of matrix(job)) {
@@ -90,12 +90,17 @@ function runStep(
         /\$\{\{\s*matrix\.([\w-]+)\s*\}\}/gu,
         (match, key: string) => row[key] ?? match,
       );
-    const cwd = directory(".", expand(dir));
-    if (!cwd || expand(shell).includes("$")) {
+    const location = expand(dir);
+    const temp = /^\$\{\{\s*runner\.temp\s*\}\}(?=\/|$)/u;
+    const cwd = temp.test(location)
+      ? directory("$RUNNER_TEMP", location.replace(temp, "."))
+      : directory(".", location);
+    const interpreter = expand(shell);
+    if (!cwd || interpreter.includes("$")) {
       result.gaps.push(at.path + ":" + at.line + " unresolved working directory or shell");
-      continue;
+      if (interpreter.includes("$")) continue;
     }
-    const block = payload(expand(step.run), at, cwd, ignored, expand(shell));
+    const block = payload(expand(step.run), at, cwd ?? "$", ignored, interpreter);
     const execution = context(id, job, step, row);
     for (const command of block.commands) result.commands.push({ ...command, context: execution });
     result.programs.push(...block.programs);

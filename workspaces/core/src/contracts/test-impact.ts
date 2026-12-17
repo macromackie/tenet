@@ -1,30 +1,12 @@
 import { Effect } from "effect";
 import { fingerprint, type Change } from "../snapshot/index.ts";
-import type { Span, Assertion, TestFact } from "../graph/index.ts";
+import type { Span, TestFact } from "../graph/index.ts";
 import type { View } from "./project.ts";
 import { automation, type Automation } from "./automation.ts";
 
+type Assertion = TestFact["assertions"][number];
 type Pair<T> = { before: T; after: T };
 type Loss = { before: Assertion; survivor: Assertion | null; absent: boolean };
-export type TestDelta = {
-  added: number;
-  removed: number;
-  assertionsAdded: number;
-  assertionsRemoved: number;
-  disabled: Span[];
-  weakened: Pair<Assertion>[];
-  lost: Loss[];
-  deleted: { at: Span; absent: boolean; survivors: Span[] }[];
-  moved: Pair<Span>[];
-  consolidated: Pair<Span>[];
-  snapshotsChanged: string[];
-  fixturesChanged: string[];
-  selectionChanged: string[];
-  omitted: string[];
-  retries: Span[];
-  gaps: string[];
-};
-
 function casesOf(data: Automation) {
   return [...data.tests.values()].flat().filter((t) => !t.suite);
 }
@@ -195,5 +177,5 @@ export const testImpact = Effect.fn("tenet.contracts.testImpact")(function* (
     selectionChanged,
     omitted: selection(base, head),
     gaps: [...base.testGaps, ...head.testGaps],
-  } satisfies TestDelta;
+  };
 });

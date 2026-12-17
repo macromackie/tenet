@@ -16,7 +16,7 @@ import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { type Digest, hashBytes, isDigest } from "../snapshot/index.ts";
 import { directory, regular, read, stat } from "./files.ts";
 
-export const maxPayload = 8 * 1024 ** 2;
+const maxPayload = 8 * 1024 ** 2;
 export const maxRecords = 131072;
 const maxShard = maxPayload + 65536;
 const groupSize = 128;

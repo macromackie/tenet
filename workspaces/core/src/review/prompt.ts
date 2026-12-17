@@ -1,4 +1,3 @@
-import "./markdown.d.ts";
 import {
   createRegistry,
   defineExtension,
@@ -10,24 +9,14 @@ import { reviewCodemode, frozenReviewer } from "./codemode.ts";
 import { priorTools } from "./prior.ts";
 import { compact, policy } from "./compaction.ts";
 import { continuation, rootTurns } from "./continuation.ts";
-import { fingerprint } from "../snapshot/index.ts";
 import type { ReviewJob, Choice } from "../check/index.ts";
 import { type ReviewOptions } from "./provider.ts";
 import { type Agents } from "./delegate.ts";
 import { type Role } from "./tracing.ts";
 import { tools } from "./tools.ts";
-import { thinking, type Catalog } from "./models.ts";
-import { declarations } from "./declarations.ts";
-import coordinator from "./skills/coordinate.md" with { type: "text" };
-import reviewer from "./skills/review.md" with { type: "text" };
-import challenger from "./skills/challenge.md" with { type: "text" };
-import ask from "./skills/ask.md" with { type: "text" };
-import rubric from "./skills/rubric.md" with { type: "text" };
+import { thinking, catalog, type Catalog } from "./models.ts";
+import { skills, roles } from "./instructions.ts";
 import { rubricTask } from "./rubric-task.ts";
-const skills = { coordinator, reviewer, challenger, ask, rubric };
-const roles = ["coordinator", "reviewer", "challenger"] as const;
-export const skillDigest = fingerprint(skills);
-export const toolDigest = fingerprint(["protocol/2", JSON.stringify(roles.map(declarations))]);
 function model({ provider, modelId, effort }: Choice) {
   return { model: { provider, modelId }, thinkingLevel: thinking({ provider, modelId, effort }) };
 }
@@ -55,7 +44,7 @@ function judges(assignments: Catalog["assignments"], options: ReviewOptions, dea
     assignments,
     (tier) => ({
       ...model(tier === "fast" ? options.fast : options.coordinator),
-      instructions: rubric,
+      instructions: skills.rubric,
       tools: [],
       modelTools: [],
       extensions: [],
@@ -66,11 +55,14 @@ function judges(assignments: Catalog["assignments"], options: ReviewOptions, dea
     deadline,
   );
 }
-export const agents = Effect.fnUntraced(function* (
-  job: ReviewJob,
-  options: ReviewOptions,
-  { assignments, models }: Catalog,
-) {
+export const agents = Effect.fnUntraced(function* ({
+  job,
+  options,
+}: {
+  job: ReviewJob;
+  options: ReviewOptions;
+}) {
+  const { assignments, models } = catalog();
   const services = yield* Effect.context<never>();
   const prior = yield* priorTools(job);
   const code = yield* reviewCodemode(frozenReviewer(job));
@@ -104,7 +96,7 @@ export const agents = Effect.fnUntraced(function* (
       ),
     );
   }
-  return { agent, registry, task };
+  return { agent, registry, task, models, assignments };
 });
 export function answerAgent(choice: Choice, list: ToolRegistration[]) {
   const registry = createRegistry();

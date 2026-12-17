@@ -1,6 +1,4 @@
 import { Schema as S } from "effect";
-import type { Committed } from "./assessment.ts";
-import { Packet } from "./rubric-evidence.ts";
 
 const points = S.NullOr(S.Natural.check(S.isLessThanOrEqualTo(10000)));
 export const Score = S.Struct({
@@ -16,11 +14,6 @@ export const Score = S.Struct({
 });
 type Vote = { readonly kind: "judgment"; readonly value: 0 | 1 } | { readonly kind: "gap" };
 type Result = { readonly value: 0 | 1 | null; readonly reason: string };
-
-export function qualifyVote(packet: Packet, vote: typeof Committed.Type) {
-  if (vote.rejection && vote.answer.kind !== "gap") return;
-  return { ...vote, ...Packet.qualify(packet, vote.answer) };
-}
 
 export function settle(fast?: Vote, decision?: Vote): Result {
   if (fast?.kind !== "judgment" || decision?.kind !== "judgment")

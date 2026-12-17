@@ -1,19 +1,20 @@
+import { graphAt } from "./fixture.ts";
+import { fixture, effectTest, write } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { createGraph, makeParseCache } from "../../src/graph/index.ts";
 import { capture } from "../../src/snapshot/index.ts";
-import { fixture, scenario, write } from "../tools/probe.ts";
 
 const operations = Effect.fnUntraced(function* (
   source: string,
   files: Record<string, string> = {},
 ) {
   const root = yield* fixture({ "app.ts": source, ...files });
-  const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+  const graph = yield* graphAt(root);
   return yield* graph.operations("app.ts");
 });
 
-scenario(
+effectTest(
   "nested literal exports preserve data through wrappers, aliases and spreads",
   function* () {
     const result = yield* operations(`
@@ -30,7 +31,7 @@ scenario(
   },
 );
 
-scenario("computed keys and imported status literals resolve through a barrel", function* () {
+effectTest("computed keys and imported status literals resolve through a barrel", function* () {
   const result = yield* operations(
     `
     import { HttpStatusCode } from "./records";
@@ -50,7 +51,7 @@ scenario("computed keys and imported status literals resolve through a barrel", 
   expect(result.value?.exports.map((row) => row.exportedName)).toContain("FAMILY_STATUS.forbidden");
 });
 
-scenario("plain indexed reads and fixed capture positions need no callable origin", function* () {
+effectTest("plain indexed reads and fixed capture positions need no callable origin", function* () {
   const result = yield* operations(`
     import { Option } from "effect";
     const TABLE = { ok: "ready", fail: "failed" } as const;
@@ -67,7 +68,7 @@ scenario("plain indexed reads and fixed capture positions need no callable origi
   expect(result.gaps).toEqual([]);
 });
 
-scenario("indexed data arguments and property reads need no callable origin", function* () {
+effectTest("indexed data arguments and property reads need no callable origin", function* () {
   const result = yield* operations(`
     import { catalog, pathParams } from "@exo/protocol";
     import { Schema } from "effect";
@@ -85,7 +86,7 @@ scenario("indexed data arguments and property reads need no callable origin", fu
   expect(result.gaps).toEqual([]);
 });
 
-scenario("dynamic calls and module exports still require a callable origin", function* () {
+effectTest("dynamic calls and module exports still require a callable origin", function* () {
   const result = yield* operations(`import * as mod from "node:fs";
     export function run(handlers, name, drivers, k) {
       handlers[name]();
@@ -104,7 +105,7 @@ scenario("dynamic calls and module exports still require a callable origin", fun
   expect(lines("dynamic member binding")).toEqual([3, 4, 5, 6, 8, 11]);
 });
 
-scenario("only callback positions require a callable origin for parameter lookups", function* () {
+effectTest("only callback positions require a callable origin for parameter lookups", function* () {
   const result = yield* operations(`export function visit(items, handlers, key) {
     const item = items[key];
     const fn = handlers[key];
@@ -115,7 +116,7 @@ scenario("only callback positions require a callable origin for parameter lookup
   expect(result.gaps.map((gap) => gap.split(":")[1])).toEqual(["3", "5"]);
 });
 
-scenario("a method name alone cannot prove an indexed receiver is inert", function* () {
+effectTest("a method name alone cannot prove an indexed receiver is inert", function* () {
   const result = yield* operations(`export function read(objects, key, words: readonly string[]) {
     const labels = { ok: "ready", fail: "failed" };
     const label = labels[key];
@@ -129,13 +130,13 @@ scenario("a method name alone cannot prove an indexed receiver is inert", functi
   ).toEqual(["5"]);
 });
 
-scenario("a warm parse rechecks the imported values behind an unchanged lookup", function* () {
+effectTest("a warm parse rechecks the imported values behind an unchanged lookup", function* () {
   const root = yield* fixture({
     "app.ts": 'import { table } from "./table"; export const label = table[key]; label.trim();',
     "table.ts": 'export const table = { ready: "ready" };',
   });
   const cache = yield* makeParseCache();
-  const before = yield* createGraph((yield* capture(root, null)).head, cache);
+  const before = yield* graphAt(root, cache);
   expect((yield* before.operations("app.ts")).gaps).toEqual([]);
   write(root, "table.ts", "export const table = { ready: fetch };");
   const { head } = yield* capture(root, null);
@@ -147,7 +148,7 @@ scenario("a warm parse rechecks the imported values behind an unchanged lookup",
   expect(changed).toEqual(yield* fresh.operations("app.ts"));
 });
 
-scenario("dynamic dispatch keeps known hazards and respects lexical aliases", function* () {
+effectTest("dynamic dispatch keeps known hazards and respects lexical aliases", function* () {
   const result = yield* operations(`const handlers = { run: eval, send: fetch };
     handlers[name](input);
     function later() { action(); }
@@ -165,7 +166,7 @@ scenario("dynamic dispatch keeps known hazards and respects lexical aliases", fu
   expect(result.gaps.map((gap) => gap.split(":")[1])).toEqual(["2", "4", "5"]);
 });
 
-scenario("dynamic calls, constructors, tags and callable arguments retain gaps", function* () {
+effectTest("dynamic calls, constructors, tags and callable arguments retain gaps", function* () {
   const result = yield* operations(`export function run(handlers, name) {
     const fn = handlers[name];
     const alias = fn;
@@ -190,7 +191,7 @@ scenario("dynamic calls, constructors, tags and callable arguments retain gaps",
     ).toBeTrue();
 });
 
-scenario("exports cannot hide unknown values, functions or hazardous imports", function* () {
+effectTest("exports cannot hide unknown values, functions or hazardous imports", function* () {
   const result = yield* operations(
     `
     import * as fs from "node:fs";
@@ -229,7 +230,7 @@ scenario("exports cannot hide unknown values, functions or hazardous imports", f
   );
 });
 
-scenario("mutation and cycles invalidate a data table even through an alias", function* () {
+effectTest("mutation and cycles invalidate a data table even through an alias", function* () {
   const result = yield* operations(`
     const data = { ready: true };
     const alias = data;
@@ -247,7 +248,7 @@ scenario("mutation and cycles invalidate a data table even through an alias", fu
   expect(result.gaps.join()).toContain("unresolved aggregate export list");
   expect(result.gaps.join()).toContain("unresolved aggregate export table");
 });
-scenario(
+effectTest(
   "transitive aggregate proofs follow immutable values and reject unsafe leaves",
   function* () {
     const app = 'import {catalog} from "./catalog"; export const names={catalog};';
@@ -267,7 +268,7 @@ scenario(
   },
 );
 
-scenario("static CommonJS and bound imports retain their operation identity", function* () {
+effectTest("static CommonJS and bound imports retain their operation identity", function* () {
   const evidence = yield* operations(
     `
  export {}; const {launch}=require("./wrapper.cjs");

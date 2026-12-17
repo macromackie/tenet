@@ -2,6 +2,7 @@ import type { ChecklistDoc } from "../../check/index.ts";
 import type { Format, IO } from "../definitions.ts";
 import { write } from "../io.ts";
 import { report } from "./report.ts";
+export { github } from "./github.ts";
 import { actions } from "./github.ts";
 import { json, type Report } from "./json.ts";
 import { text } from "./text.ts";

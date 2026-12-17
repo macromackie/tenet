@@ -1,6 +1,10 @@
+import { Command } from "../../src/check/commands.ts";
+import { Proposal } from "../../src/check/evidence.ts";
+import { initial } from "../../src/check/reducer.ts";
 import { test, expect } from "bun:test";
-import type { ChecklistPlan, PlanClaim, SubjectSet } from "../../src/contracts/index.ts";
-import type { Menu } from "../../src/tools/index.ts";
+import { type ChecklistPlan, type PlanClaim } from "../../src/contracts/index.ts";
+import { type SubjectSet } from "../../src/contracts/bindings.ts";
+import { type Menu } from "../../src/tools/index.ts";
 import { fingerprint, hashBytes } from "../../src/snapshot/index.ts";
 import * as C from "../../src/check/index.ts";
 function subjects(paths: string[]): SubjectSet {
@@ -48,11 +52,11 @@ const plan: ChecklistPlan = {
   rows: [{ id: "mail", kind: "contract", owner: "team", removed: false, claims: [id] }],
 };
 const menu: Menu = { targets: [], consumers: [], digest: id };
-const doc = C.initial("R1", id, plan, menu);
+const doc = initial("R1", id, plan, menu);
 const p: C.Part = { claim: id, attempt: 0, version: 0, subjects: both.id };
 const begin = C.host("R1", { kind: "begin", parts: [p] }, 1);
 const running = C.reduce(plan, menu, doc, begin).doc;
-function act(doc: C.ChecklistDoc, cmd: C.Command, conversation = 1) {
+function act(doc: C.ChecklistDoc, cmd: Command, conversation = 1) {
   const op = C.operation(
     "R1",
     {
@@ -158,7 +162,7 @@ function observed(d: C.ChecklistDoc, conversation: number) {
   );
   return C.reduce(plan, menu, d, op);
 }
-function legacyProposal({ locus, ...proposal }: C.Proposal) {
+function legacyProposal({ locus, ...proposal }: Proposal) {
   void locus;
   return proposal;
 }

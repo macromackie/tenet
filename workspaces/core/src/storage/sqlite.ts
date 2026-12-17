@@ -68,6 +68,26 @@ export function fence(s: Store, lease = s.lease) {
   assert(found, "Expired writer lease");
   return lease.id;
 }
+const version = Schema.Struct({ user_version: Schema.Natural });
+export function validateIndex(s: Store) {
+  s.db.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY");
+  assert.equal(one(s, version, "PRAGMA user_version")?.user_version, 2, "Invalid storage version");
+  const definitions = all(
+    s,
+    Schema.Struct({ sql: Schema.String }),
+    "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'",
+  );
+  const expected = schema
+    .replaceAll(" IF NOT EXISTS", "")
+    .split(";")
+    .map((sql) => sql.trim())
+    .filter((sql) => sql.startsWith("CREATE"));
+  assert.deepEqual(
+    definitions.map((row) => row.sql).sort(),
+    expected.sort(),
+    "Invalid storage schema",
+  );
+}
 export const open = Effect.fn("tenet.storage.open")(function* (root: string) {
   const base = yield* io(() => prepare(root));
   const file = join(base, "index.sqlite");
@@ -80,13 +100,9 @@ export const open = Effect.fn("tenet.storage.open")(function* (root: string) {
     db.exec(
       "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;",
     );
-    const version = one(
-      state,
-      Schema.Struct({ user_version: Schema.Natural }),
-      "PRAGMA user_version",
-    )?.user_version;
-    assert(version === 0 || version === 2, "Invalid storage version");
-    if (version === 0) atomic(state, () => db.exec(schema));
+    const format = one(state, version, "PRAGMA user_version")?.user_version;
+    assert(format === 0 || format === 2, "Invalid storage version");
+    if (format === 0) atomic(state, () => db.exec(schema));
     for (const suffix of ["", "-wal", "-shm"]) if (stat(file + suffix)) regular(file + suffix);
   });
   return state;

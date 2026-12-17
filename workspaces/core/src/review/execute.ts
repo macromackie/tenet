@@ -17,7 +17,15 @@ type Runtime = Catalog & {
   options: ReviewOptions;
   source: ReviewProvider;
 };
-const submit = Effect.fnUntraced(function* (h: Harness, root: Conversation, content: string) {
+const submit = Effect.fnUntraced(function* ({
+  h,
+  root,
+  content,
+}: {
+  h: Harness;
+  root: Conversation;
+  content: string;
+}) {
   const requestId = "tenet-root";
   const id = yield* durable(() =>
     h.commit(async (tx) => {
@@ -42,7 +50,15 @@ const submit = Effect.fnUntraced(function* (h: Harness, root: Conversation, cont
     }, ctx),
   );
 });
-export function execute(r: Runtime, job: ReviewJob, content: string) {
+export function execute({
+  runtime: r,
+  job,
+  content,
+}: {
+  runtime: Runtime;
+  job: ReviewJob;
+  content: string;
+}) {
   return Effect.gen(function* () {
     const { h, budget, assignments } = r;
     const doc = yield* snapshot(h);
@@ -65,7 +81,7 @@ export function execute(r: Runtime, job: ReviewJob, content: string) {
         ctx,
       ),
     );
-    yield* submit(h, root, stored);
+    yield* submit({ h, root, content: stored });
     if ((yield* snapshot(h)).phase === "open")
       return yield* problem("Coordinator abandoned review without finishing", "abandoned");
   }).pipe(
@@ -73,3 +89,25 @@ export function execute(r: Runtime, job: ReviewJob, content: string) {
     Effect.withSpan("tenet.review.execute"),
   );
 }
+
+export const stop = Effect.fn("tenet.review.stop")(function* ({
+  h,
+  budget,
+}: {
+  h: Harness;
+  budget: Budget;
+}) {
+  budget.stopped = true;
+  const status = yield* durable(() => h.inspect(ctx));
+  if (status.submissions.length || status.tasks.length) {
+    const root = yield* durable(() => h.conversation(ROOT_CONVERSATION_ID, ctx));
+    if (root) yield* durable(() => root.abort(ctx, { background: true }));
+    yield* durable(() => h.waitForIdle(ctx));
+  }
+  yield* budget.drain();
+  if (budget.failure?.code === "journal") return yield* budget.failure;
+  budget.counts = yield* budget.reconcile();
+  const spend = yield* budget.spend(yield* durable(() => h.usage(ctx)));
+  yield* Effect.annotateCurrentSpan({ cost_usd: spend.usd, tokens: spend.tokens });
+  return spend;
+});

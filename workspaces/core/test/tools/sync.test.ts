@@ -1,14 +1,14 @@
+import { fixture, effectTest, write, committed, commit } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
-import { commit } from "./declared.ts";
 import { existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { openPreview } from "../../src/contracts/index.ts";
 import { planSync, applySync, standards, ToolSyncError } from "../../src/tools/index.ts";
-import { fixture, scenario, write, config } from "./probe.ts";
+import { config } from "./probe.ts";
 const settings = '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}';
 const preview = (root: string) => Effect.flatMap(openPreview(root, standards), (v) => planSync(v));
-scenario(
+effectTest(
   "dry run and consecutive syncs preserve policy, native settings, and immutable plan",
   function* () {
     const root = yield* fixture({ "tsconfig.json": settings, "a.ts": "export const n=1" });
@@ -29,7 +29,7 @@ scenario(
     expect(readFileSync(join(root, "tsconfig.json"), "utf8")).toBe(settings);
   },
 );
-scenario("sync keeps independent upgrades, comments and explicit roles", function* () {
+effectTest("sync keeps independent upgrades, comments and explicit roles", function* () {
   const text =
     config("typescript@2", "universal@2") +
     'filenameRoles=["schemas"]\n# Keep this\n[roles]\ntest=["spec/**"]\n';
@@ -49,7 +49,7 @@ scenario("sync keeps independent upgrades, comments and explicit roles", functio
   expect(yield* applySync(root, expanded)).toBe("updated");
   expect((yield* preview(root)).changed).toBe(false);
 });
-scenario("conflicts and concurrent edits prevent adoption", function* () {
+effectTest("conflicts and concurrent edits prevent adoption", function* () {
   const root = yield* fixture({ "a.ts": "export {}", "tsconfig.json": "{}" });
   const plan = yield* preview(root);
   expect(plan.blocking_conflicts.length).toBeGreaterThan(0);
@@ -76,7 +76,7 @@ function mailPolicy(...patterns: string[]) {
   ].join("\n");
 }
 
-scenario(
+effectTest(
   "preview isolates widening and narrowing from additions, deletions and moves",
   function* () {
     const original = config("universal@1");
@@ -126,14 +126,13 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "an unreadable Git policy leaves a comparison gap without blocking a repaired preview",
   function* () {
-    const root = yield* fixture({
+    const root = yield* committed({
       [policyPath]: mailPolicy("!src/**"),
       "src/current.ts": "export {}",
     });
-    commit(root);
     write(root, policyPath, mailPolicy("src/**"));
     const plan = yield* preview(root);
     expect(plan.scopePreview.changes).toEqual([]);

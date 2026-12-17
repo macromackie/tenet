@@ -1,20 +1,20 @@
-import { Effect } from "effect";
+import { Effect, Struct } from "effect";
 import { matchRole, type RoleMatch } from "./example-role.ts";
 import { invalid } from "./errors.ts";
 import { compare } from "./validate.ts";
 import { specificity, type rankContracts } from "./ranking.ts";
 import { moduleAt, sorted, type Guide } from "./guide.ts";
-import { hazardousOperation } from "./hazards.ts";
+
 import { fingerprint, type Digest } from "../snapshot/index.ts";
 import { plan as inventory } from "./plan.ts";
 import { intern } from "./members.ts";
-import { internPaths, type ChecklistPlan } from "./checklist.ts";
+import { internPaths, seal } from "./checklist.ts";
 import type { Cell, PlanClaim, Subject } from "./bindings.ts";
 import type { View } from "./project.ts";
 import { governed } from "./scope.ts";
 import { posix } from "node:path";
 import type { ExportOrigin, FileFacts, FileOperations, PackageNode } from "../graph/index.ts";
-import type { Contract, Policy } from "./policy.ts";
+import type { Contract, Policy, ExampleVisibility } from "./policy.ts";
 
 const kinds = ["machine", "boundary", "package"];
 
@@ -130,27 +130,22 @@ export const plan = Effect.fn("tenet.contracts.nominations")(function* (
   }));
   const used = new Set(claims.map((c) => c.subjects));
   const referenced = new Set(claims.flatMap((c) => [c.governed, c.impact]));
-  const payload: Omit<ChecklistPlan, "id"> = {
-    schema: body.schema,
-    scope: body.scope,
-    gaps: body.gaps,
-    changes: body.changes,
+  return seal({
+    ...Struct.omit(body, ["id"]),
     rows,
     claims,
     paths: [...paths.values()].filter((set) => referenced.has(set.id)),
     sets: [...sets.values()].filter((s) => used.has(s.id)).sort(byId),
-  };
-  return { ...payload, id: fingerprint(["tenet.plan/3", payload]) };
+  });
 });
 function byId(a: { id: string }, b: { id: string }) {
   return compare(a.id, b.id);
 }
 
-export type ExampleEvidence = {
-  contract: string;
-  path: string;
-  reasons: readonly string[];
-};
+export type ExampleEvidence = { contract: string; path: string } & (
+  | { claim: Digest }
+  | { reasons: readonly string[] }
+);
 
 type Search = {
   view: View;
@@ -158,7 +153,7 @@ type Search = {
   owner: PackageNode | null;
   architecturalRole: RoleMatch;
   matches: ReturnType<typeof rankContracts>;
-  evidence: readonly ExampleEvidence[];
+  visibility: ReadonlyMap<string, ExampleVisibility>;
 };
 
 function capability(policy: Policy, path: string) {
@@ -204,57 +199,43 @@ function preferred(choices: Choice[]): Pick<Guide, "example" | "exampleRole" | "
   };
 }
 
+function affinity({ wanted, role }: { wanted: RoleMatch["role"]; role: RoleMatch["role"] }) {
+  if (!wanted || !role) return "structural";
+  return wanted === role ? "match" : "conflict";
+}
+
 export const example = Effect.fnUntraced(function* (search: Search) {
-  const { view, owner } = search;
+  const { view, owner, visibility } = search;
   const wanted = search.architecturalRole.role;
   const choices: Choice[] = [];
   const exampleWithheld = [];
   for (const choice of candidates(search)) {
     const { target, rank } = choice;
     const contract = rank.contract.id;
-    const blockers = yield* suitability({ ...search, contract: rank.contract, path: target });
-    if (blockers.length) {
-      exampleWithheld.push({ contract, path: target, reasons: blockers });
+    const result = visibility.get(contract);
+    if (!result) continue;
+    if (result.state === "withheld") {
+      exampleWithheld.push({ contract, path: target, reasons: result.reasons });
+      continue;
+    }
+    const candidate = yield* view.graph.owner(target);
+    if (candidate.gaps.length || candidate.value?.manifest !== owner?.manifest) {
+      exampleWithheld.push({
+        contract,
+        path: target,
+        reasons: ["Example belongs to a different package"],
+      });
       continue;
     }
     const role = yield* matchRole({ view, owner, path: target, nomination: rank.contract });
-    if (wanted && role.role && wanted !== role.role) {
+    const fit = affinity({ wanted, role: role.role });
+    if (fit === "conflict") {
       const reasons = ["Expected " + wanted + " example, found " + role.role];
       exampleWithheld.push({ contract, path: target, reasons });
       continue;
     }
-    choices.push({ ...choice, role, matched: Boolean(wanted && role.role) });
+    if (result.state === "verified") choices.push({ ...choice, role, matched: fit === "match" });
   }
   const neighbors = new Set(choices.filter((c) => !c.distance).map((c) => c.rank.contract.id));
   return { ...preferred(choices), exampleWithheld, neighbors };
-});
-const suitability = Effect.fnUntraced(function* ({
-  view,
-  owner,
-  evidence,
-  contract,
-  path,
-}: Search & { contract: Contract }) {
-  const proof = evidence.find((e) => e.contract === contract.id && e.path === path);
-  if (!proof) return ["No current check covers this nomination"];
-  if (proof.reasons.length) return proof.reasons;
-  const candidate = yield* view.graph.owner(path);
-  if (candidate.gaps.length) return candidate.gaps;
-  if (candidate.value?.manifest !== owner?.manifest)
-    return ["Example belongs to a different package"];
-  if (hazardStatus(view.policy, path).hazards.length) return ["Hazardous example"];
-  return yield* inspectExport(view, contract, path);
-});
-
-const inspectExport = Effect.fnUntraced(function* (view: View, contract: Contract, path: string) {
-  const facts = yield* view.graph.facts(path);
-  const operations = yield* view.graph.operations(path);
-  if (facts.gaps.length || operations.gaps.length) return [...facts.gaps, ...operations.gaps];
-  const file = operations.value;
-  if (!file || !evaluateExampleShape(contract, facts.value, file))
-    return ["Example lacks the required public export"];
-  const hazards = view.policy.config?.hazard ?? [];
-  return file.operations.some((operation) => hazardousOperation({ hazards, operation, file }))
-    ? ["Example contains a hazardous operation"]
-    : [];
 });

@@ -1,8 +1,14 @@
-import { macros, rustCode } from "./rust-macros.ts";
+import { macros, rustCode, type RustSyntax } from "./rust-macros.ts";
 import { locals, trees, valueAt, type Trees } from "./rust-token-trees.ts";
-import { usePaths, identifier, substitute, tokenize, type Range } from "./rust-tokens.ts";
+import {
+  usePaths,
+  rustString,
+  identifier,
+  substitute,
+  tokenize,
+  type Range,
+} from "./rust-tokens.ts";
 import type { Source } from "./source.ts";
-export { rustCode, usePaths };
 function delimiters(s: Source, code: string) {
   const stack: number[] = [];
   const ends = new Map<number, number>();
@@ -63,7 +69,7 @@ export function testOnly(text: string) {
 function scope(blocks: Block[], offset: number) {
   const parents = blocks.filter((b) => b.start <= offset && offset < b.end);
   const module = parents.filter((b) => b.shape === "mod").map((b) => b.name);
-  return { module, test: parents.some((b) => b.test) };
+  return { module, test: parents.some((b) => b.test), top: parents.length === module.length };
 }
 
 function declarations(s: Source, code: string) {
@@ -102,14 +108,13 @@ function declarations(s: Source, code: string) {
   return blocks;
 }
 
-export function rust(s: Source, code: string) {
+export function rust({ source: s, syntax }: { source: Source; syntax: RustSyntax }) {
+  const { code } = syntax;
   const blocks = declarations(s, code);
-  const { includes, types } = macros(s, (offset) => {
-    const parents = blocks.filter((b) => b.start <= offset && offset < b.end);
-    return {
-      top: parents.every((b) => b.shape === "mod"),
-      module: parents.filter((b) => b.shape === "mod").map((b) => b.name),
-    };
+  const { includes, types } = macros({
+    source: s,
+    syntax,
+    moduleAt: (offset) => scope(blocks, offset),
   });
   references(s, code, blocks, types);
   for (const item of code.matchAll(/\b\w+(?=\s*(?:::|\())/gu)) s.effect(item[0]);
@@ -139,8 +144,11 @@ function modulePath(s: Source, code: string, start: number, shape: string) {
   if (/\bcfg_attr\b|\bcfg\s*\((?!\s*test\s*\))/u.test(attrs[0]))
     s.issue(start, "Conditional Rust module selection");
   if (!/\bpath\s*=/u.test(attrs[0])) return {};
-  const path = /#\s*\[\s*path\s*=\s*"([^"\\]+)"\s*\]/u.exec(s.text.slice(attrs.index, start))?.[1];
-  if (path && !path.startsWith("/")) return { modulePath: path };
+  const raw = /#\s*\[\s*path\s*=\s*((?:r#*)?".*?"#*)\s*\]/su.exec(
+    s.text.slice(attrs.index, start),
+  )?.[1];
+  const path = raw && rustString(raw);
+  if (path && !/^\/|[\0\\]/u.test(path)) return { modulePath: path };
   s.issue(start, "Unsupported Rust module path attribute");
   return {};
 }

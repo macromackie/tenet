@@ -111,12 +111,12 @@ function supported(doc: ChecklistDoc, c: Claim, rule: PlanClaim, plan: Inputs["p
     )
   )
     return false;
-  if (c.state === "fail" || (c.findings.length && !rule.blocking)) {
+  if (c.state === "fail" || c.findings.length) {
     return c.findings.some((id) =>
       doc.findings.some(
         (f) =>
           f.id === id &&
-          f.blocking === rule.blocking &&
+          f.blocking === (c.state === "fail") &&
           f.claims.includes(c.id) &&
           f.confirmedBy.length > 0 &&
           f.confirmedBy.every(
@@ -152,6 +152,7 @@ export const validatePrior = Effect.fn("tenet.check.validatePrior")(
     const { doc, roots } = yield* proof(archive, ctx);
     if (!doc.claims.some((v) => v.id === c.id && fingerprint(v) === fingerprint(c)))
       return open("Inconsistent prior");
+    if (c.findings.length) return open("Reconcile prior findings against the current baseline");
     if (!c.dependencies) return open("Previous " + c.state + " requires review");
     const why = yield* compare(ctx, c, doc, roots);
     if (
@@ -177,6 +178,7 @@ export const validatePrior = Effect.fn("tenet.check.validatePrior")(
 function replayable(ctx: ReplayInputs, a: Archive) {
   const { report: r, seal } = a;
   if (
+    !r.verification ||
     ctx.fresh ||
     seal.requestDigest !== ctx.requestDigest ||
     r.stale ||

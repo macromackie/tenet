@@ -59,7 +59,7 @@ export const Committed = S.Struct({
   rejection: S.optionalKey(S.Union([RubricReason, GroundingFailure])),
   spend: S.optionalKey(Spend),
 });
-export const Unavailable = S.Struct({
+const Unavailable = S.Struct({
   task: Digest,
   reason: RubricReason,
   spend: S.optionalKey(Spend),

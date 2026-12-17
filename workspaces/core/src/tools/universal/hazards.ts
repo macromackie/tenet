@@ -78,13 +78,9 @@ export const hazards = Effect.fn("tenet.tools.hazards")(function* (check: Inspec
   const result = yield* scan(check, declarations);
   const { files } = result;
   const index = forwarding(files.values());
-  const matches = [];
-  const calls = [];
   for (const hazard of declarations) {
     yield* validate(check, hazard);
-    const { ops, call } = allowance(check, hazard, result);
-    matches.push(...ops);
-    if (call) calls.push({ hazard: hazard.id, ...call });
+    allowance(check, hazard, result);
     const raw = files.get(hazard.path);
     if (raw) leaks(check, raw, index);
   }

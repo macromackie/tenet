@@ -1,9 +1,8 @@
-import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { parsedResults, check, fixture, options, pass, reply, results, script } from "./harness.ts";
+import { scoped } from "../fixture.ts";
+import { expect, test, spyOn } from "bun:test";
 import { Effect, Schema } from "effect";
-import { fauxToolCall as call } from "@earendil-works/pi-ai";
-import { check, fixture, options, pass, reply, results, script } from "./harness.ts";
+import { fauxToolCall as call, fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { type ChecklistDoc, decode } from "../../src/check/index.ts";
 import { parameters } from "../../src/review/declarations.ts";
 import { Report } from "../../src/review/protocol.ts";
@@ -31,7 +30,7 @@ const source = "\uFEFF//" + '"\\😀'.repeat(2700) + "\r\nexport const send=1";
 
 test("a spill preserves escaped source, UTF-16 continuation and sealed model bytes", async () => {
   using repo = fixture();
-  writeFileSync(join(repo.root, "mail.ts"), source);
+  repo.write("mail.ts", source);
   const events: ChecklistDoc[] = [];
   let outputs: string[] = [];
   const f = script((ctx) => {
@@ -58,21 +57,17 @@ test("a spill preserves escaped source, UTF-16 continuation and sealed model byt
   verifyBytes(doc, raw(first.text));
   const digest = hashBytes(Buffer.from(outputs[2] ?? ""));
   expect(doc?.deliveries?.some((d) => d.text === digest)).toBeTrue();
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const archive = yield* (yield* openHistory(repo.root)).read(report.run);
-        expect(new TextDecoder().decode(yield* archive.get(digest))).toBe(outputs[2] ?? "");
-        expect(archive.links.find((l) => l.observation === last.refs[0])?.delivery).toBe(digest);
-      }),
-    ),
-  );
+  await scoped(function* () {
+    const archive = yield* (yield* openHistory(repo.root)).read(report.run);
+    expect(new TextDecoder().decode(yield* archive.get(digest))).toBe(outputs[2] ?? "");
+    expect(archive.links.find((l) => l.observation === last.refs[0])?.delivery).toBe(digest);
+  });
   expect((await check(repo.root, f.stream)).replayedFrom).toBe(report.run);
 });
 
 test("a final page, corrupt handle, changed query or forged continuation grants no clearance", async () => {
   using repo = fixture();
-  writeFileSync(join(repo.root, "mail.ts"), source);
+  repo.write("mail.ts", source);
   let outputs: string[] = [];
   const f = script((ctx) => {
     outputs = results(ctx);
@@ -107,7 +102,7 @@ test("numbered labels never become quoted bytes", async () => {
   using repo = fixture();
   const events: ChecklistDoc[] = [];
   const f = script((ctx) => {
-    const [policy, file, bad] = results(ctx).map((s) => JSON.parse(s));
+    const [policy, file, bad] = parsedResults(ctx);
     if (!file) return read();
     const citation = {
       ref: file.refs[0],
@@ -129,10 +124,8 @@ test("numbered labels never become quoted bytes", async () => {
 });
 
 import { batch } from "../../src/review/challenge.ts";
-import { spyOn } from "bun:test";
 import * as delegates from "../../src/review/delegate.ts";
 import { deliverDelegate, readToolResult } from "../../src/review/delivery.ts";
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 
 test("a delegate spill can be replayed and filtered without rerunning settlement", async () => {
   using repo = fixture();
@@ -172,7 +165,7 @@ test("a delegate spill can be replayed and filtered without rerunning settlement
 
 test("result access rejects a foreign conversation, corrupt manifest and cancellation", async () => {
   using repo = fixture();
-  writeFileSync(join(repo.root, "mail.ts"), source);
+  repo.write("mail.ts", source);
   const failures: string[] = [];
   const mock = spyOn(delegates, "delegate").mockImplementation((c) =>
     Effect.gen(function* () {

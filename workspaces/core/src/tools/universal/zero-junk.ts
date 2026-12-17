@@ -1,8 +1,14 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
-import type { TypeScriptFacts, PackageNode } from "../../graph/index.ts";
+import { type TypeScriptFacts, type PackageNode } from "../../graph/index.ts";
 import type { Inspection } from "../inspection.ts";
-import { importGaps, workspaceIndex, type Workspace, type DependencyDemand } from "./workspace.ts";
+import {
+  buildRoots,
+  importGaps,
+  workspaceIndex,
+  type Workspace,
+  type DependencyDemand,
+} from "./workspace.ts";
 import { peerDemand } from "./peers.ts";
 
 type Usage = TypeScriptFacts["moduleUsage"];
@@ -127,14 +133,19 @@ const modules = Effect.fnUntraced(function* (
 });
 
 // Tests can consume an export, but never supply production roots or runtime dependencies.
-const testDemand = Effect.fnUntraced(function* (
-  check: Inspection,
-  tests: string[],
-  files: Modules,
-  demand: Demand,
-) {
+const additionalDemand = Effect.fnUntraced(function* ({
+  check,
+  paths,
+  files,
+  demand,
+}: {
+  check: Inspection;
+  paths: string[];
+  files: Modules;
+  demand: Demand;
+}) {
   const { graph } = check.ctx;
-  for (const path of tests) {
+  for (const path of paths) {
     if (!javascript.test(path)) continue;
     const targets = new Map<string, string>();
     for (const edge of (yield* graph.imports(path)).value) {
@@ -220,17 +231,25 @@ export const zeroJunk = Effect.fnUntraced(function* (check: Inspection) {
   for (const file of workspace.files.values()) importGaps(check, file);
   if (!workspace.gaps.size) yield* dependencies(check, workspace);
   const { entries, external } = roots(check, workspace);
+  const builds = yield* buildRoots({ check, workspace, entries });
   const reached = reachable(workspace, entries);
   missingRoots(check, workspace, reached);
-  if (!check.gaps.size) yield* inspectSources(check, workspace, reached, external);
+  if (!check.gaps.size) yield* inspectSources({ check, workspace, reached, external, builds });
   unsupported(check, workspace);
 });
-const inspectSources = Effect.fnUntraced(function* (
-  check: Inspection,
-  workspace: Workspace,
-  reached: Set<string>,
-  external: Set<string>,
-) {
+const inspectSources = Effect.fnUntraced(function* ({
+  check,
+  workspace,
+  reached,
+  external,
+  builds,
+}: {
+  check: Inspection;
+  workspace: Workspace;
+  reached: Set<string>;
+  external: Set<string>;
+  builds: string[];
+}) {
   for (const [path, file] of workspace.files) {
     if (javascript.test(path) && !file.build && !reached.has(path))
       check.fail(
@@ -243,6 +262,6 @@ const inspectSources = Effect.fnUntraced(function* (
   const demand: Demand = new Map();
   for (const path of external) request(demand, path, "*");
   const files = yield* modules(check, workspace, reached, demand);
-  yield* testDemand(check, workspace.tests, files, demand);
+  yield* additionalDemand({ check, paths: [...workspace.tests, ...builds], files, demand });
   if (!check.gaps.size) unusedExports(check, files, demand);
 });

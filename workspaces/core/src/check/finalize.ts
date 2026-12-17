@@ -8,7 +8,7 @@ import { problem, failure, parse } from "./errors.ts";
 import type { RunStoreShape } from "./ports.ts";
 import type { Claim, ChecklistDoc } from "./types.ts";
 import { observations } from "./seen.ts";
-import { report, type End } from "./report.ts";
+import { report, withAddedLines, type End } from "./report.ts";
 import { disclosure, privateInput } from "./disclosure.ts";
 import { gap } from "./plan.ts";
 export const Proofs = Schema.Struct({
@@ -165,7 +165,9 @@ const finish = Effect.fnUntraced(function* (r: Run, end: End) {
   if (end === "finished" && (yield* Clock.currentTimeMillis) >= r.lease.deadlineMs)
     end = "deadline";
   const gaps = end === "finished" ? [] : [gap(null, "Run ended early (" + end + ")", end)];
-  yield* commit(r, { kind: "close", end, gaps });
+  const emptyBase =
+    !r.project.comparisonGaps.length && !r.project.base.snapshot.manifest.members.length;
+  yield* commit(r, { kind: "close", end, gaps, emptyBase });
 });
 export const finalize = Effect.fn("tenet.check.publish")(function* (
   r: Run,
@@ -176,7 +178,8 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   assessment?: import("./audit.ts").Assessment,
 ) {
   yield* finish(r, end);
-  const { doc, dependencyRoots } = yield* records(r, yield* r.session.snapshot());
+  const snapshot = yield* withAddedLines({ project: r.project, doc: yield* r.session.snapshot() });
+  const { doc, dependencyRoots } = yield* records(r, snapshot);
   const entries = yield* r.session.close();
   const stale = yield* changedSince(r.project.revision).pipe(Effect.mapError(failure));
   const objects = yield* stageEvidence(r, doc, assessment);

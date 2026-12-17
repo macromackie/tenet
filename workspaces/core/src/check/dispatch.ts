@@ -28,7 +28,7 @@ export type Run = Inputs & {
   requestDigest: Digest;
   joins: () => number;
   proofs: ProofCache;
-  phases: import("./report.ts").Phases;
+  phases: import("./phases.ts").Phases;
 };
 export const commit = Effect.fn("tenet.check.commit")(function* (run: Run, cmd: Command) {
   const reply = yield* run.session.commit(host(run.lease.run, cmd, yield* Clock.currentTimeMillis));

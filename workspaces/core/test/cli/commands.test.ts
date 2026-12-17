@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect } from "bun:test";
 import { Clock, Effect, Schema } from "effect";
@@ -97,8 +97,8 @@ test("retired options, duplicate flags, partial and ambiguous requests fail befo
 });
 test("status and check reject a stale ceiling approval and point to sync --dry-run", async () => {
   using repo = fixture();
-  writeFileSync(
-    join(repo.root, ".contracts/decisions.yaml"),
+  repo.write(
+    ".contracts/decisions.yaml",
     `decisions: []
 ceiling_ratchet:
   id: debt

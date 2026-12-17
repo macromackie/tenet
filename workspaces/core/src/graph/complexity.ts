@@ -1,19 +1,12 @@
-import {
-  Visitor,
-  type Program,
-  type VisitorObject,
-  type CatchClause,
-  type Expression,
-  type Function as FunctionNode,
-  type ArrowFunctionExpression,
-} from "oxc-parser";
+import { Visitor } from "oxc-parser";
+import type * as Oxc from "oxc-parser";
 import type { FunctionComplexity as Score } from "./decode.ts";
 import type { Source } from "./source.ts";
 import { failureChecks } from "./failure-tests.ts";
 type Checks = ReturnType<typeof failureChecks>;
 
-export type FunctionComplexity = typeof Score.Type;
-type FunctionLike = FunctionNode | ArrowFunctionExpression;
+type FunctionComplexity = typeof Score.Type;
+type FunctionLike = Oxc.Function | Oxc.ArrowFunctionExpression;
 
 function score(source: Source, node: FunctionLike, parent: number | null) {
   const { line, column } = source.at(node.start);
@@ -44,7 +37,7 @@ function score(source: Source, node: FunctionLike, parent: number | null) {
 type Handler = { name: string | undefined; discriminated: boolean };
 class Frame {
   readonly handlers: Handler[] = [];
-  readonly conditions: Expression[] = [];
+  readonly conditions: Oxc.Expression[] = [];
   retry = false;
   depth = 0;
   readonly markup = new Set<number>();
@@ -66,7 +59,7 @@ class Frame {
     this.result.decisionDepth = Math.max(this.result.decisionDepth, this.depth - this.logicalDepth);
   }
 
-  enterCatch(node: CatchClause) {
+  enterCatch(node: Oxc.CatchClause) {
     this.branch();
     const name = node.param?.type === "Identifier" ? node.param.name : undefined;
     this.handlers.push({ name, discriminated: false });
@@ -83,13 +76,13 @@ class Frame {
   }
 }
 
-function conditions(current: () => Frame | undefined, checks: Checks): VisitorObject {
-  function enter(test: Expression, discriminant = false) {
+function conditions(current: () => Frame | undefined, checks: Checks): Oxc.VisitorObject {
+  function enter(test: Oxc.Expression, discriminant = false) {
     checks.test(test, current()?.result, discriminant);
     current()?.conditions.push(test);
   }
   const exit = () => current()?.conditions.pop();
-  function branch(node: { test: Expression }) {
+  function branch(node: { test: Oxc.Expression }) {
     current()?.branch();
     enter(node.test);
   }
@@ -133,7 +126,7 @@ function conditions(current: () => Frame | undefined, checks: Checks): VisitorOb
   };
 }
 
-function hygiene(current: () => Frame | undefined, checks: Checks): VisitorObject {
+function hygiene(current: () => Frame | undefined, checks: Checks): Oxc.VisitorObject {
   return {
     CatchClause(node) {
       checks.visitor.CatchClause(node);
@@ -174,7 +167,7 @@ function hygiene(current: () => Frame | undefined, checks: Checks): VisitorObjec
   };
 }
 
-function flow(current: () => Frame | undefined, checks: Checks): VisitorObject {
+function flow(current: () => Frame | undefined, checks: Checks): Oxc.VisitorObject {
   function branch() {
     current()?.branch();
   }
@@ -198,7 +191,7 @@ function flow(current: () => Frame | undefined, checks: Checks): VisitorObject {
   };
 }
 
-export function measure(source: Source, program: Program) {
+export function measure(source: Source, program: Oxc.Program) {
   const checks = failureChecks(source);
   const frames: Frame[] = [];
   const results: FunctionComplexity[] = [];

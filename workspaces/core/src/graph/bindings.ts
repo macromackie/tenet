@@ -1,22 +1,16 @@
-import {
-  type BindingPattern,
-  type VariableDeclarator,
-  type ObjectPattern,
-  type Expression,
-  type SpreadElement,
-  Visitor,
-  type Program,
-  type ExportDefaultDeclaration,
-  type ImportDeclaration,
-  type ExportNamedDeclaration,
-  type ExportAllDeclaration,
-} from "oxc-parser";
+import { Visitor } from "oxc-parser";
+import type * as Oxc from "oxc-parser";
 import type { FileFacts, SymbolRef } from "./model.ts";
 import type { Source } from "./source.ts";
 import type { Result } from "./symbols.ts";
-import { exportName } from "./typescript.ts";
+import { exportName } from "./ts-declarations.ts";
 
-export type Unit = { file: FileFacts; source: Source; program: Program | null };
+export type Unit = {
+  lexical: string;
+  file: FileFacts;
+  source: Source;
+  program: Oxc.Program | null;
+};
 export type Names = Map<string, Set<string>>;
 
 function origin(file: FileFacts, specifier: string, names: Names) {
@@ -47,14 +41,14 @@ export function reexports(unit: Unit, names: Names, gaps: string[]) {
     if (remote.has(name)) exposed.add(alias);
     else if ([...remote].some((key) => key.startsWith(name + "."))) unsupported();
   }
-  function forwardNamed(node: ExportNamedDeclaration) {
+  function forwardNamed(node: Oxc.ExportNamedDeclaration) {
     const remote = node.source ? origin(unit.file, node.source.value, names) : local;
     if (!remote) return;
     for (const spec of node.specifiers) {
       forward(remote, exportName(spec.local), exportName(spec.exported));
     }
   }
-  function forwardAll(node: ExportAllDeclaration) {
+  function forwardAll(node: Oxc.ExportAllDeclaration) {
     const remote = origin(unit.file, node.source.value, names);
     if (!remote) return;
     if (node.exported) return unsupported();
@@ -70,7 +64,7 @@ export function reexports(unit: Unit, names: Names, gaps: string[]) {
   return exposed;
 }
 
-function defaultName(node: ExportDefaultDeclaration) {
+function defaultName(node: Oxc.ExportDefaultDeclaration) {
   const decl = node.declaration;
   if (decl.type === "Identifier") return decl.name;
   if ("id" in decl) return decl.id?.name;
@@ -93,7 +87,7 @@ export function publicNames(unit: Unit, name: string) {
 }
 
 function bindImport(
-  node: ImportDeclaration | ExportNamedDeclaration,
+  node: Oxc.ImportDeclaration | Oxc.ExportNamedDeclaration,
   remote: Set<string>,
   local: Set<string>,
   refs: Set<number>,
@@ -117,7 +111,7 @@ function bindImport(
   }
 }
 
-export function request(node: Expression | null): string | null {
+export function request(node: Oxc.Expression | null): string | null {
   if (!node) return null;
   if (node.type === "AwaitExpression") return request(node.argument);
   if (node.type === "ImportExpression") return literal(node.source);
@@ -130,13 +124,13 @@ export function request(node: Expression | null): string | null {
   return literal(node.arguments[0]);
 }
 
-function literal(arg: Expression | SpreadElement | undefined) {
+function literal(arg: Oxc.Expression | Oxc.SpreadElement | undefined) {
   if (arg?.type === "Literal" && typeof arg.value === "string") return arg.value;
   return null;
 }
 
 function bindPattern(
-  pattern: BindingPattern,
+  pattern: Oxc.BindingPattern,
   remote: Set<string>,
   local: Set<string>,
   refs: Set<number>,
@@ -151,7 +145,7 @@ function bindPattern(
 }
 
 function destructure(
-  pattern: ObjectPattern,
+  pattern: Oxc.ObjectPattern,
   remote: Set<string>,
   local: Set<string>,
   refs: Set<number>,
@@ -169,7 +163,7 @@ function destructure(
 function occurrenceIndex(unit: Unit) {
   const identifiers = new Map<string, number[]>();
   const methods = new Map<string, number[]>();
-  const imports: VariableDeclarator[] = [];
+  const imports: Oxc.VariableDeclarator[] = [];
   const bases = new Map<string, SymbolRef[]>();
   const direct: { specifier: string; name: string; start: number }[] = [];
   const ignored = new Set<number>();
@@ -254,5 +248,3 @@ function memberSites(
     if (origin(unit.file, specifier, names)?.has(name)) refs.add(start);
   }
 }
-
-export { Scope, lexicalScopes, type Binding } from "./scopes.ts";

@@ -148,12 +148,16 @@ const read = Effect.fnUntraced(function* (root: string, head: string) {
     head,
     "--",
   ];
-  const data = yield* run(root, args, { maxBytes: 8 * 1024 * 1024 });
+  const data = yield* run({ repo: root, args, options: { maxBytes: 8 * 1024 * 1024 } });
   const commits = parse(yield* decode(data), head);
   if (!commits?.length) return yield* gitError("Invalid Git history");
   const gaps: string[] = [];
   if (commits.at(-1)?.parent === null) {
-    const shallow = yield* run(root, ["rev-parse", "--is-shallow-repository"], { maxBytes: 16 });
+    const shallow = yield* run({
+      repo: root,
+      args: ["rev-parse", "--is-shallow-repository"],
+      options: { maxBytes: 16 },
+    });
     if ((yield* decode(shallow)).trim() === "true") {
       // Git presents the shallow boundary as a root, counting the entire tree as added.
       commits.pop();
@@ -188,7 +192,11 @@ const blobs = Effect.fn("tenet.snapshot.historyBlobs")(function* (
   if (!ids.size) return values;
   if (![...ids].every(validOid)) return yield* gitError("Invalid historical blob ID");
   const input = new Blob([[...ids].join("\n"), "\n"]);
-  const data = yield* run(root, ["cat-file", "--batch"], { input, maxBytes: 128 * 1024 * 1024 });
+  const data = yield* run({
+    repo: root,
+    args: ["cat-file", "--batch"],
+    options: { input, maxBytes: 128 * 1024 * 1024 },
+  });
   let offset = 0;
   for (const oid of ids) {
     const lf = data.indexOf(10, offset);

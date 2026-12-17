@@ -1,14 +1,29 @@
-import { Schema as S } from "effect";
+import { Schema as S, Struct } from "effect";
+import { posix } from "node:path";
 import { MaintenanceReport, RubricSummary } from "./maintenance-report.ts";
 import { CheckDiagnostics } from "./diagnostics.ts";
 import { Consultation, Delivery } from "./consultations.ts";
-import { Digest } from "../snapshot/index.ts";
-import { Path } from "../snapshot/index.ts";
-import { Cell, Side, PlanRow, Health, Guide, TestTrends } from "../contracts/index.ts";
-import { Location, SyncPlan } from "../tools/index.ts";
+import { Digest, Path } from "../snapshot/index.ts";
+import {
+  Cell,
+  Side,
+  PlanRow,
+  SyncPlan,
+  Health,
+  Guide,
+  TestTrends,
+  ContractInventory,
+  exampleClaimId,
+  exampleRule,
+} from "../contracts/index.ts";
+import { Location } from "../tools/index.ts";
 import {
   RunHandle,
   FindingHandle,
+  FindingStatus,
+  ComparisonEvidence,
+  matchesComparison,
+  VerificationCompleteness,
   State,
   Gap,
   Why,
@@ -94,9 +109,11 @@ export const Finding = S.Struct({
   guidance: S.NonEmptyString,
   evidence: S.Array(S.NonEmptyString),
   confirmedBy: S.Array(S.NonEmptyString),
-  status: S.Literals(["new", "existing", "unknown"]),
+  status: FindingStatus,
+  comparison: S.optionalKey(ComparisonEvidence),
+  addedLine: S.optionalKey(Location.fields.line),
   blocking: S.Boolean,
-});
+}).check(S.makeFilter(matchesComparison));
 export type Finding = typeof Finding.Type;
 
 export const ChecklistDoc = S.Struct({
@@ -149,6 +166,7 @@ export type Counts = typeof Counts.Type;
 
 export const CheckReport = S.Struct({
   schema: S.Literal("tenet.check/3"),
+  verification: S.optionalKey(VerificationCompleteness),
   diagnostics: S.optionalKey(CheckDiagnostics),
   maintenance: S.optionalKey(MaintenanceReport),
   run: RunHandle,
@@ -183,7 +201,12 @@ export const CheckReport = S.Struct({
   spend: Spend,
   elapsedMs: S.Natural,
   exit: S.Literals([0, 1, 2, 3, 130]),
-});
+}).check(
+  S.makeFilter(
+    ({ verification, findings }) =>
+      !verification || findings.every((f) => f.status === "unknown" || !!f.comparison),
+  ),
+);
 export type CheckReport = typeof CheckReport.Type;
 
 export const AskReport = S.Struct({
@@ -213,8 +236,22 @@ export const SyncReport = S.Struct({
 });
 export type SyncReport = typeof SyncReport.Type;
 
+const LatestClaim = S.Struct(
+  Struct.pick(Claim.fields, ["id", "row", "clause", "cell", "state", "complete"]),
+);
+function verifiedExample(claim?: typeof LatestClaim.Type) {
+  return (
+    claim?.complete &&
+    claim.row === exampleRule &&
+    claim.cell === "head/head" &&
+    (claim.state === "pass" || claim.state === "unchanged")
+  );
+}
 export const StatusReport = S.Struct({
   schema: S.Literal("tenet.status/3"),
+  inventory: S.optionalKey(ContractInventory),
+  latestClaims: S.optionalKey(S.Array(LatestClaim)),
+  edits: S.optionalKey(S.Array(S.Struct({ path: Path, reason: S.NonEmptyString }))),
   rubric: S.optionalKey(RubricSummary),
   snapshot: Digest,
   latest: S.NullOr(RunHandle),
@@ -225,7 +262,20 @@ export const StatusReport = S.Struct({
   standards: S.Array(S.NonEmptyString),
   next: S.Array(S.NonEmptyString),
   exit: S.Literals([0, 2]),
-});
+}).check(
+  S.makeFilter(({ inventory, latest, fresh, latestClaims = [] }) => {
+    if (!inventory) return true;
+    const claims = new Map(latestClaims.map((c) => [c.id, c]));
+    if (claims.size !== latestClaims.length) return false;
+    return inventory.contracts.every(({ id, root, example }) => {
+      if (example?.visibility.state !== "verified") return true;
+      const key = exampleClaimId("head/head", id, posix.join(root, example.spec.path));
+      return (
+        !!latest && fresh && key === example.visibility.claim && verifiedExample(claims.get(key))
+      );
+    });
+  }),
+);
 export type StatusReport = typeof StatusReport.Type;
 
 export const ErrorReport = S.Struct({

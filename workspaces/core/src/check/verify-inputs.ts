@@ -1,29 +1,22 @@
 import { strict as assert } from "node:assert";
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { type Digest, fingerprint } from "../snapshot/index.ts";
-import {
-  auditDigest,
-  MaintenanceReceipt,
-  RubricPacket,
-  RubricTask,
-  Judgment,
-  settle,
-  Verifier,
-  CheckReport,
-  RunManifest,
-  compareMaintenance,
-} from "../check/index.ts";
-import { decode, published, line } from "./report.ts";
-import { get, put } from "./objects.ts";
-import type { Store } from "./sqlite.ts";
+import type { Menu } from "../tools/index.ts";
+import { auditDigest, Verifier, identity, frozenDigest } from "./identity.ts";
+import { MaintenanceReceipt, compareMaintenance } from "./maintenance.ts";
+import { Packet } from "./rubric-evidence.ts";
+import { RubricTask, Judgment } from "./assessment.ts";
+import { tierAudit, projectResult, type RubricAudit } from "./rubric-audit.ts";
+import { settle } from "./score.ts";
+import { RunManifest, records } from "./history.ts";
+import { CheckReport } from "./types.ts";
+import { DependencyManifest, Roots, claimRoot } from "./dependencies.ts";
+import { Proofs } from "./finalize.ts";
 
 type Read = (id: Digest) => Uint8Array;
-const Descriptor = Schema.Struct({
-  criterion: RubricTask.fields.criterion,
-  subject: RubricTask.fields.subject,
-  packet: RubricTask.fields.packet,
-  tier: RubricTask.fields.tier,
-});
+type Decoder = <A>(schema: Schema.ConstraintDecoder<A>, raw: Uint8Array) => A;
+type Archive = { read: Read; decode: Decoder; report: CheckReport; seal: RunManifest; menu: Menu };
+const Descriptor = Schema.Struct(Struct.omit(RubricTask.fields, ["id"]));
 
 const Samples = Schema.Array(
   Schema.Struct({
@@ -49,19 +42,19 @@ function verifyTiers({
 }: {
   tasks: (typeof Descriptor.Type)[];
   verifier: Verifier;
-  packet: RubricPacket;
+  packet: Packet;
   judgments: Judgment[];
-  audit: import("../check/index.ts").RubricAudit;
+  audit: RubricAudit;
   disputed: boolean;
 }) {
   for (const task of tasks) {
     const id = fingerprint(task);
-    const tier: import("../check/index.ts").RubricTierAudit = audit[task.tier];
+    const tier = audit[task.tier];
     const vote = judgments.find((j) => j.task === id);
     assert.equal(tier.task, id);
     if (vote && "answer" in vote) {
       assert(!vote.rejection || vote.answer.kind === "gap");
-      assert(RubricPacket.supports(packet, vote.answer));
+      assert(Packet.supports(packet, vote.answer));
     }
     assert(vote || !("value" in tier));
     const input: Judgment = vote ?? {
@@ -71,7 +64,7 @@ function verifyTiers({
     };
     assert.deepEqual(
       tier,
-      MaintenanceReceipt.tierAudit({
+      tierAudit({
         task: { ...task, id },
         verifier,
         packet,
@@ -82,7 +75,7 @@ function verifyTiers({
     );
   }
 }
-function votesFor(judgments: Judgment[], pair: Digest[]) {
+function votesFor({ judgments, pair }: { judgments: Judgment[]; pair: Digest[] }) {
   const votes = new Map(
     judgments.map((j) => {
       assert("answer" in j);
@@ -94,34 +87,40 @@ function votesFor(judgments: Judgment[], pair: Digest[]) {
   return votes;
 }
 
-function verifyReferences(votes: ReturnType<typeof votesFor>, packet: RubricPacket) {
-  for (const answer of votes.values()) {
-    if (answer.kind === "judgment")
-      assert(answer.refs.every((ref) => packet.excerpts.some((e) => e.ref === ref)));
-  }
+function verifyReferences({
+  votes,
+  packet,
+}: {
+  votes: ReturnType<typeof votesFor>;
+  packet: Packet;
+}) {
+  const known = new Set<string>(packet.excerpts.map((e) => e.ref));
+  for (const answer of votes.values())
+    if (answer.kind === "judgment") assert(answer.refs.every((ref) => known.has(ref)));
 }
-function verifyResults(read: Read, receipt: MaintenanceReceipt, samples: Digest) {
+type Results = { archive: Archive; receipt: MaintenanceReceipt; samples: Digest };
+function verifyResults({ archive: { read, decode }, receipt, samples }: Results) {
   const current = MaintenanceReceipt.compatible(receipt);
   const selection = current ? decode(Samples, read(samples)) : [];
   const verifier = decode(Verifier, read(receipt.verifier));
   for (const [index, result] of receipt.results.entries()) {
     const pair = receipt.tasks.slice(2 * index, 2 * index + 2);
     const judgments = result.judgments.map((id) => decode(Judgment, read(id)));
-    const votes = votesFor(judgments, pair);
+    const votes = votesFor({ judgments, pair });
     const tasks = pair.map((id) => decode(Descriptor, read(id)));
     const [fast, decision] = tasks;
     assert(fast && decision);
     assert.equal(fast.tier, "fast");
     assert.equal(decision.tier, "decision");
     assert.equal(fast.packet, decision.packet);
-    const packet = decode(RubricPacket, read(fast.packet));
+    const packet = decode(Packet, read(fast.packet));
     assert.equal(packet.snapshot, receipt.snapshot);
     assert.equal(packet.rubric, receipt.rubric);
     for (const item of [...tasks, packet]) {
       assert.equal(item.criterion, result.criterion);
       assert.equal(item.subject, result.subject);
     }
-    verifyReferences(votes, packet);
+    verifyReferences({ votes, packet });
     const [left, right] = pair.map((id) => votes.get(id));
     const outcome = settle(left, right);
     if (current) {
@@ -150,20 +149,8 @@ function verifyResults(read: Read, receipt: MaintenanceReceipt, samples: Digest)
   }
 }
 
-// Keep the compared evidence verifiable after the original run ages out of retention.
-export function storeComparison(s: Store, report: CheckReport) {
-  const trend = report.maintenance?.trend;
-  if (!trend) return;
-  const prior = published(s, trend.run);
-  assert.equal(prior.manifest, trend.seal);
-  assert(prior.report.maintenance);
-  assert.equal(put(s, line(prior.seal)), trend.seal);
-  assert.equal(put(s, line(prior.report)), prior.seal.report);
-  const receipt = prior.report.maintenance.receipt;
-  assert.equal(put(s, get(s, receipt)), receipt);
-}
-
-export function verifyAudit(read: Read, report: CheckReport, verifier: Digest) {
+function verifyAudit({ archive, verifier }: { archive: Archive; verifier: Digest }) {
+  const { read, decode, report } = archive;
   const summary = report.maintenance;
   if (!summary) return;
   assert.equal(report.scope, "all");
@@ -173,16 +160,14 @@ export function verifyAudit(read: Read, report: CheckReport, verifier: Digest) {
   assert.equal(receipt.verifier, verifier);
   assert.deepEqual(receipt.score, summary.score);
   assert.deepEqual(
-    receipt.results.map((result) =>
-      MaintenanceReceipt.projectResult(result, !!report.replayedFrom),
-    ),
+    receipt.results.map((result) => projectResult(result, !!report.replayedFrom)),
     summary.results,
   );
   assert.equal(fingerprint(receipt), summary.receipt);
   assert(receipt.history);
   read(receipt.history);
   read(summary.samples);
-  verifyResults(read, receipt, summary.samples);
+  verifyResults({ archive, receipt, samples: summary.samples });
   if (summary.trend) {
     const { run, seal } = summary.trend;
     const prior = decode(RunManifest, read(seal));
@@ -199,4 +184,37 @@ export function verifyAudit(read: Read, report: CheckReport, verifier: Digest) {
     );
   }
   return auditDigest(receipt, summary.samples);
+}
+
+export function verifyInputs(archive: Archive) {
+  const { read, decode, seal: m, report: r, menu } = archive;
+  const proofs = decode(Proofs, read(m.proofs));
+  assert.deepEqual(proofs.policy, m.policy);
+  assert(
+    proofs.base === m.base &&
+      proofs.head === m.head &&
+      proofs.seed === m.seed &&
+      proofs.trust === m.trust,
+  );
+  const verifier = decode(Verifier, read(proofs.verifier));
+  assert.equal(verifier.trust, m.trust);
+  const audit = verifyAudit({ archive, verifier: proofs.verifier });
+  const request = frozenDigest(r, menu, verifier, proofs.limits, audit);
+  assert.equal(request, m.requestDigest);
+  assert(
+    [identity(request, true), identity(request, false)].includes(m.identity),
+    "Unbound request",
+  );
+  if (r.spend.requests) assert(m.pi.length, "Missing trajectory");
+  if (m.packet) read(m.packet);
+  assert.equal(decode(records.policy, read(m.policy.base)).digest, r.policy.base);
+  assert.equal(decode(records.policy, read(m.policy.head)).digest, r.policy.head);
+  const roots = decode(Roots, read(m.dependencyRoots));
+  for (const ref of roots.claims) {
+    const record = decode(DependencyManifest, read(ref.record));
+    read(ref.observations);
+    assert.equal(claimRoot(record), ref.root);
+    assert.equal(record.claim, ref.id);
+  }
+  return { roots, sources: proofs.sources ?? [] };
 }

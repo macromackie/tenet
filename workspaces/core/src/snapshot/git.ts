@@ -65,42 +65,42 @@ function unpack(refs: BlobRef[], data: Uint8Array) {
 function resolve(repo: string, ref: string) {
   return Effect.gen(function* () {
     const args = ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`];
-    const text = yield* decode(yield* run(repo, args, { allowMissing: true }));
+    const text = yield* decode(yield* run({ repo, args, options: { allowMissing: true } }));
     const oid = text.trim();
     if (oid && !validOid(oid)) return yield* gitError("Invalid Git revision");
     return oid;
   });
 }
 
+export const resolveGitBase = Effect.fnUntraced(function* ({
+  root,
+  ref,
+}: {
+  root: string;
+  ref: string | null;
+}) {
+  const head = yield* resolve(root, "HEAD");
+  if (ref === null) return { head, base: head, refSha: head };
+  const commit = yield* resolve(root, ref);
+  if (!ref || !commit || !head)
+    return yield* new SnapshotNotFoundError({ message: `Cannot resolve Git base: ${ref}` });
+  const text = yield* decode(
+    yield* run({ repo: root, args: ["merge-base", commit, head], options: { allowMissing: true } }),
+  );
+  const base = text.trim();
+  if (base && !validOid(base)) return yield* gitError("Invalid Git merge base");
+  return { head, base, refSha: commit };
+});
+
 export class Git {
   constructor(readonly root: string) {}
 
-  base(ref: string | null) {
-    return Effect.gen({ self: this }, function* () {
-      const head = yield* resolve(this.root, "HEAD");
-      if (ref === null) return { head, base: head, refSha: head };
-      const commit = yield* resolve(this.root, ref);
-      if (!ref || !commit || !head)
-        return yield* new SnapshotNotFoundError({ message: `Cannot resolve Git base: ${ref}` });
-      const text = yield* decode(
-        yield* run(this.root, ["merge-base", commit, head], { allowMissing: true }),
-      );
-      const base = text.trim();
-      if (base && !validOid(base)) return yield* gitError("Invalid Git merge base");
-      return { head, base, refSha: commit };
-    });
-  }
-
   paths() {
     return Effect.gen({ self: this }, function* () {
-      const data = yield* run(this.root, [
-        "ls-files",
-        "-z",
-        "-t",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-      ]);
+      const data = yield* run({
+        repo: this.root,
+        args: ["ls-files", "-z", "-t", "--cached", "--others", "--exclude-standard"],
+      });
       const tracked = new Set<string>();
       const paths = new Set<string>();
       for (const row of (yield* decode(data)).split("\0")) {
@@ -118,14 +118,10 @@ export class Git {
 
   stagedDeletions() {
     return Effect.gen({ self: this }, function* () {
-      const data = yield* run(this.root, [
-        "diff",
-        "--cached",
-        "--name-only",
-        "--diff-filter=D",
-        "--no-renames",
-        "-z",
-      ]);
+      const data = yield* run({
+        repo: this.root,
+        args: ["diff", "--cached", "--name-only", "--diff-filter=D", "--no-renames", "-z"],
+      });
       return new Set((yield* decode(data)).split("\0"));
     });
   }
@@ -137,11 +133,15 @@ export class Git {
       if (!commit) return null;
       if (commit !== oid) return yield* gitError("Expected a commit, not a tag");
       const common = yield* decode(
-        yield* run(this.root, ["merge-base", oid, base], { allowMissing: true }),
+        yield* run({
+          repo: this.root,
+          args: ["merge-base", oid, base],
+          options: { allowMissing: true },
+        }),
       );
       if (common.trim() !== oid) {
         const shallow = yield* decode(
-          yield* run(this.root, ["rev-parse", "--is-shallow-repository"]),
+          yield* run({ repo: this.root, args: ["rev-parse", "--is-shallow-repository"] }),
         );
         if (shallow.trim() === "true") return null;
         return yield* gitError("Ceiling seed is not an ancestor of the comparison base");
@@ -152,11 +152,16 @@ export class Git {
 
   tree(commit: string) {
     return Effect.gen({ self: this }, function* () {
-      const output = yield* decode(yield* run(this.root, ["ls-tree", "-rz", commit]));
+      const output = yield* decode(
+        yield* run({ repo: this.root, args: ["ls-tree", "-rz", commit] }),
+      );
       const refs = yield* inventory(output);
       if (!refs.length) return new Map<string, File>();
       const input = new Blob([refs.map(({ oid }) => oid).join("\n"), "\n"]);
-      return yield* unpack(refs, yield* run(this.root, ["cat-file", "--batch"], { input }));
+      return yield* unpack(
+        refs,
+        yield* run({ repo: this.root, args: ["cat-file", "--batch"], options: { input } }),
+      );
     });
   }
 
@@ -173,7 +178,7 @@ export class Git {
         commit,
         "--",
       ];
-      const rows = (yield* decode(yield* run(this.root, args))).split("\0");
+      const rows = (yield* decode(yield* run({ repo: this.root, args }))).split("\0");
       const moves = new Map<string, string>();
       for (let i = 0; i < rows.length - 1; i += 3) {
         const from = rows[i + 1];

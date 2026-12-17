@@ -1,3 +1,5 @@
+import type { Graph } from "./model.ts";
+import { fingerprint } from "../snapshot/index.ts";
 import { Effect, Schema } from "effect";
 import { Text } from "./decode.ts";
 import { GraphDecodeError, GraphParseError } from "./errors.ts";
@@ -15,15 +17,10 @@ const Dependencies = {
 
 const DependencyMap = Schema.Struct(Dependencies);
 function dependencies(data: typeof DependencyMap.Type) {
-  const tables = [
-    data.dependencies,
-    data.devDependencies,
-    data.peerDependencies,
-    data.optionalDependencies,
-    data["dev-dependencies"],
-    data["build-dependencies"],
-  ];
-  return tables.flatMap((table) => Object.keys(table ?? {}));
+  const entries = Object.entries(data);
+  return entries
+    .filter(([key]) => Object.hasOwn(Dependencies, key))
+    .flatMap(([, table]) => Object.keys(table));
 }
 type Target = string | null | readonly Target[] | { readonly [key: string]: Target };
 const Target: Schema.Codec<Target> = Schema.suspend(() =>
@@ -49,12 +46,16 @@ const NodePackage = Schema.Struct({
   types: Schema.optionalKey(Target),
 });
 const Workspace = Schema.Struct({ ...Dependencies, members: Schema.optionalKey(List) });
-const Location = Schema.Struct({ path: Schema.optionalKey(Text) });
+const Location = Schema.Struct({ path: Schema.optionalKey(Text), name: Schema.optionalKey(Text) });
+const Targets = Schema.optionalKey(Schema.Array(Location));
 const CargoPackage = Schema.Struct({
   ...Dependencies,
   package: Schema.optionalKey(Schema.Struct({ name: Schema.optionalKey(Text) })),
   workspace: Schema.optionalKey(Workspace),
-  bin: Schema.optionalKey(Schema.Array(Location)),
+  bin: Targets,
+  example: Targets,
+  test: Targets,
+  bench: Targets,
   lib: Schema.optionalKey(Location),
 });
 const Poetry = Schema.Struct({ ...Dependencies, name: Schema.optionalKey(Text) });
@@ -69,29 +70,26 @@ const PythonPackage = Schema.Struct({
 });
 
 function nodePackage(data: typeof NodePackage.Type) {
-  const workspace = data.workspaces ?? [];
-  const members: readonly string[] = Array.isArray(workspace)
-    ? workspace
-    : ("packages" in workspace && workspace.packages) || [];
+  const members = targets(data.workspaces);
   const entries =
     data.exports === undefined
       ? [data.main, data.module, data.types].flatMap(targets)
       : targets(data.exports);
+  const exports = publicExports(data.exports);
+  const manifestDependencies = Object.keys(data.dependencies ?? {});
+  const peerDependencies = Object.keys(data.peerDependencies ?? {});
+  const optionalDependencies = Object.keys(data.optionalDependencies ?? {});
   return {
     name: data.name,
-    exports: publicExports(data.exports),
+    ...(exports && { exports }),
     bin: targets(data.bin),
-    manifestDependencies: Object.keys(data.dependencies ?? {}),
-    peerDependencies: Object.keys(data.peerDependencies ?? {}),
-    optionalDependencies: Object.keys(data.optionalDependencies ?? {}),
+    manifestDependencies,
+    peerDependencies,
+    optionalDependencies,
     members,
     entries,
     dependencies: dependencies(data),
-    runtimeDependencies: [
-      data.dependencies,
-      data.peerDependencies,
-      data.optionalDependencies,
-    ].flatMap((table) => Object.keys(table ?? {})),
+    runtimeDependencies: [...manifestDependencies, ...peerDependencies, ...optionalDependencies],
     devDependencies: Object.keys(data.devDependencies ?? {}),
     private: data.private === true,
     workspaces: data.workspaces !== undefined,
@@ -106,19 +104,24 @@ function tomlDependencies(data: typeof DependencyMap.Type, extra: readonly strin
   };
 }
 
-function cargoTargets(data: typeof CargoPackage.Type, name?: string) {
-  const entries = targets(data.lib?.path ?? (name ? "src/lib.rs" : undefined));
-  for (const bin of data.bin ?? []) entries.push(...targets(bin.path));
-  if (name) entries.push("src/main.rs");
-  return entries;
+function cargoTargets(data: typeof CargoPackage.Type) {
+  const all = [data.bin, data.example, data.test, data.bench].flatMap((group) => group ?? []);
+  return {
+    crateName: data.lib?.name ?? data.package?.name,
+    tests: (data.test ?? []).flatMap((t) => targets(t.path)),
+    explicit: [...targets(data.lib?.path), ...all.flatMap((t) => targets(t.path))],
+  };
 }
-
 function cargoPackage(data: typeof CargoPackage.Type) {
   const name = data.package?.name;
-  const entries = cargoTargets(data, name);
+  const library = data.lib?.path ?? (name ? "src/lib.rs" : undefined);
+  const declared = cargoTargets(data);
+  const entries = [...targets(library), ...declared.explicit, ...(name ? ["src/main.rs"] : [])];
   return {
     name,
     members: data.workspace?.members ?? [],
+    library,
+    ...declared,
     virtual: !data.package && !!data.workspace,
     buildDependencies: Object.keys(data["build-dependencies"] ?? {}),
     entries,
@@ -219,3 +222,34 @@ export function exportPaths(value: Target | undefined, subpath: string) {
   if (!isMapping(value) || !Object.keys(value).some((key) => key.startsWith("."))) return null;
   return mapping(value, subpath ? "./" + subpath : ".") ?? [];
 }
+
+const ObjectData = Schema.Record(Schema.String, Schema.Json);
+function withoutVersion(data: typeof ObjectData.Type) {
+  const copy = { ...data };
+  if (typeof copy.version === "string") delete copy.version;
+  return copy;
+}
+export const nodeMetadata = Effect.fnUntraced(function* ({
+  path,
+  graph,
+}: {
+  path: string;
+  graph: Graph;
+}) {
+  if (!/(^|\/)(package\.json|bun\.lock)$/u.test(path)) return;
+  const { value: text } = yield* graph.source(path);
+  if (!text) return;
+  const lock = path.endsWith("bun.lock");
+  const data = yield* metadata(path, text, ObjectData, lock).pipe(Effect.orElseSucceed(() => null));
+  if (!data) return;
+  if (!lock) return { data, resolution: fingerprint(withoutVersion(data)) };
+  const workspaces = Schema.decodeUnknownOption(Schema.Record(Schema.String, ObjectData))(
+    data.workspaces,
+  );
+  if (workspaces._tag === "None") return { data, resolution: fingerprint(data) };
+  const entries = Object.entries(workspaces.value).map(([name, info]) => [
+    name,
+    withoutVersion(info),
+  ]);
+  return { data, resolution: fingerprint({ ...data, workspaces: Object.fromEntries(entries) }) };
+});

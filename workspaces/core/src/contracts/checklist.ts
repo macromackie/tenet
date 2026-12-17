@@ -1,6 +1,6 @@
 import { Option, Schema, SchemaGetter } from "effect";
 import { Digest, fingerprint } from "../snapshot/index.ts";
-import { PlanClaim, PlanRow, SubjectSet, PathSet } from "./bindings.ts";
+import { AttributedImpact, PlanClaim, PlanRow, SubjectSet, PathSet } from "./bindings.ts";
 import { PolicyChange } from "./authority.ts";
 import { pathVectors } from "./targets.ts";
 import { authorityRule } from "./comparison.ts";
@@ -32,6 +32,7 @@ const Structure = Schema.Struct({
   rows: Schema.Array(PlanRow).check(Schema.makeFilter(distinctIds)),
   claims: Schema.Array(PlanClaim).check(Schema.makeFilter(distinctIds)),
   paths: Schema.Array(PathSet).check(Schema.makeFilter(distinctIds)),
+  attribution: Schema.optionalKey(AttributedImpact),
   sets: Schema.Array(SubjectSet).check(Schema.makeFilter(distinctIds)),
   changes: Schema.Array(PolicyChange),
   gaps: Schema.Array(Text),

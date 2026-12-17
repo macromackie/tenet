@@ -25,7 +25,7 @@ export const contents = Effect.fnUntraced(function* (snapshot: Snapshot, entry: 
 });
 
 export type Check = (check: Inspection) => Effect.Effect<void, ReadError>;
-export type Pair = {
+type Pair = {
   base: C.View;
   members: readonly C.Subject[];
   changes: readonly Change[];
@@ -34,6 +34,13 @@ export type RegressionCheck = {
   inspect: Check;
   paired?: (head: Inspection, prior: Pair) => Effect.Effect<void, ReadError>;
 };
+
+export type Builtin = RegressionCheck & {
+  mode?: "authority" | "ceiling";
+  example?: boolean;
+  local?: boolean;
+};
+export type Rules = Record<string, [C.Rule["domain"], string, Check | Builtin | "semantic"]>;
 
 class CoverageGaps extends Set<string> {
   missing = false;
@@ -49,6 +56,7 @@ class CoverageGaps extends Set<string> {
 }
 
 export class Inspection {
+  size?: number;
   readonly identities = new Map<Diagnostic, readonly string[]>();
   readonly failures: Diagnostic[] = [];
   readonly gaps = new CoverageGaps();

@@ -1,3 +1,4 @@
+import { scoped } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { join } from "node:path";
@@ -139,31 +140,27 @@ test("another export is not a decision consumer and adjacent assertions retain s
       ].join("\n"),
     );
   });
-  const plan = await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { head } = yield* openProject({ root: repo.root, base: null }, []);
-        const path = "src/mail.test.ts";
-        const assertions = (yield* head.graph.testFacts(path)).value.flatMap((t) => t.assertions);
-        const locations = assertions.map((a) => at(a.at));
-        const common = { facts: [], counterevidence: [] };
-        return yield* rubricPlan(
-          head.snapshot,
-          [
-            {
-              ...common,
-              criterion: "decision-owner",
-              subject: "src/mail.ts#send",
-              locations: [start("src/mail.ts")],
-            },
-            { ...common, criterion: "durable-test", subject: path, locations },
-          ],
-          [],
-          head,
-        );
-      }),
-    ),
-  );
+  const plan = await scoped(function* () {
+    const { head } = yield* openProject({ root: repo.root, base: null }, []);
+    const path = "src/mail.test.ts";
+    const assertions = (yield* head.graph.testFacts(path)).value.flatMap((t) => t.assertions);
+    const locations = assertions.map((a) => at(a.at));
+    const common = { facts: [], counterevidence: [] };
+    return yield* rubricPlan(
+      head.snapshot,
+      [
+        {
+          ...common,
+          criterion: "decision-owner",
+          subject: "src/mail.ts#send",
+          locations: [start("src/mail.ts")],
+        },
+        { ...common, criterion: "durable-test", subject: path, locations },
+      ],
+      [],
+      head,
+    );
+  });
   const [owner, tests] = plan.packets;
   if (!owner || !tests) throw new Error("Missing sample");
   expect(Packet.missing(owner)).toEqual(["consumer"]);

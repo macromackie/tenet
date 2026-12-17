@@ -1,60 +1,24 @@
-export type { Project, View } from "./project.ts";
+export { openProject, openPreview, type Project, type View } from "./project.ts";
+export type { ContractsError } from "./errors.ts";
+export { parseConfig, explicitRoles } from "./config.ts";
 export {
-  semanticStandard,
-  Cell,
-  Side,
-  Binding,
-  PlanClaim,
-  PlanRow,
-  Subject,
-  SubjectSet,
-} from "./bindings.ts";
-export { ChecklistPlan, ArchivedPlan } from "./checklist.ts";
-export { assessArguments, assessForm } from "./dialect.ts";
-export { Recommendation, Convention } from "./conventions.ts";
-export { ArchitecturalRole, RoleMatch } from "./example-role.ts";
-export { Guide, missingExample } from "./guide.ts";
-export { Range } from "./policy.ts";
-export {
-  type ContractsError,
-  ContractConfigError,
-  ContractParseError,
-  ContractValidationError,
-  ContractDecisionError,
-  ContractSnapshotError,
-} from "./errors.ts";
+  ContractInventory,
+  Tool,
+  Rule,
+  Standard,
+  Policy,
+  Topology,
+  TopologyNode,
+} from "./policy.ts";
 export { Argv } from "./validate.ts";
-export { Config, PackId, parseConfig, explicitRoles, inspectConfig } from "./config.ts";
-export {
-  Hazard,
-  hazardousOperation,
-  matchesHazard,
-  isHazardRuleMechanicallySupported,
-} from "./hazards.ts";
-export { Contract, Tool, Rule, Standard, Policy, Topology, TopologyNode } from "./policy.ts";
-export { Migration, migrationSummary, inspectLegacy, type LegacyInventory } from "./legacy.ts";
+export { SyncPlan, proposeSync } from "./sync.ts";
+
+export { semanticStandard, Cell, Side, Binding, PlanClaim, PlanRow, Subject } from "./bindings.ts";
+export { ChecklistPlan, ArchivedPlan } from "./checklist.ts";
+export { PolicyChange } from "./authority.ts";
+export { select as selectSubjects, pathsFor } from "./members.ts";
 export { governed } from "./scope.ts";
-export { roleAuthority } from "./decisions.ts";
-export { parseContract } from "./markdown.ts";
-export { openProject, openPreview } from "./project.ts";
-export { checkerIssues } from "./checker-lookup.ts";
-export { enforcementClaims } from "./enforcement.ts";
-export { evaluateName } from "./naming.ts";
-export { placement } from "./placement.ts";
-export { calculateRatchet } from "./ratchet.ts";
-export { AdoptionPreview, adoptionPreview } from "./adoption.ts";
-export { LanguageCoverage } from "./languages.ts";
-export {
-  BindingIssue,
-  Distribution,
-  EqualScope,
-  PolicyContributor,
-  GovernedFile,
-  Pressure,
-} from "./pressure.ts";
-export { Health, health } from "./health.ts";
-export { ScopeDelta, ScopePreview, scopeDelta } from "./scope-delta.ts";
-export { applies, executionTargets, compilerProjection } from "./targets.ts";
+export { source, applies, executionTargets, compilerProjection } from "./targets.ts";
 export {
   plan,
   exampleClaimId,
@@ -62,11 +26,22 @@ export {
   evaluateExampleShape,
   type ExampleEvidence,
 } from "./examples.ts";
-export { PolicyChange } from "./authority.ts";
-export { effectiveRequirement } from "./changes.ts";
-export { select as selectSubjects, pathsFor } from "./members.ts";
+export { checkerIssues } from "./checker-lookup.ts";
+
+export { assessArguments, assessForm } from "./dialect.ts";
+export { Guide, missingExample } from "./guide.ts";
+export {
+  Hazard,
+  hazardousOperation,
+  matchesHazard,
+  isHazardRuleMechanicallySupported,
+} from "./hazards.ts";
+export { evaluateName } from "./naming.ts";
+export { placement } from "./placement.ts";
 export { automation, semanticChanges, type Automation } from "./automation.ts";
-export { testImpact, type TestDelta } from "./test-impact.ts";
-export { testTrends, trendReport, measureTrend, maintenanceWarning } from "./trends.ts";
-export { SuiteContributor, TestTrends } from "./trend-report.ts";
-export { source } from "./targets.ts";
+export { testImpact } from "./test-impact.ts";
+
+export { Health, health } from "./health.ts";
+export { calculateRatchet } from "./ratchet.ts";
+export { trendReport } from "./trends.ts";
+export { TestTrends } from "./trend-report.ts";

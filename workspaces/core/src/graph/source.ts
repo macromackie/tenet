@@ -1,25 +1,14 @@
-import { fingerprint, type Snapshot } from "../snapshot/index.ts";
-import { issue } from "./issues.ts";
-import { within } from "./inputs.ts";
+import { fingerprint, type Snapshot, type Entry } from "../snapshot/index.ts";
+import { issue, GraphDecodeError } from "./errors.ts";
 import type { GraphIssue, ImportEdge, Span, SymbolRef } from "./model.ts";
+import { Effect } from "effect";
 
 export function sources(view: Snapshot, root = ".") {
   const files = view.projectedGlob("**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,py,rs}");
-  return files.filter((file) => within(root, file));
+  return files.filter((file) => within({ root, file }));
 }
 
-type SymbolInput = Pick<
-  SymbolRef,
-  | "name"
-  | "shape"
-  | "exported"
-  | "erased"
-  | "module"
-  | "inline"
-  | "modulePath"
-  | "role"
-  | "role_reason"
-> & {
+type SymbolInput = Omit<SymbolRef, keyof Span | "id" | "lines" | "semanticKey"> & {
   range: { start: number; end: number };
   binding?: string;
 };
@@ -171,9 +160,14 @@ export class Source {
     origin?: GraphIssue["origin"],
     macro?: GraphIssue["macro"],
   ) {
-    const cause = issue(this.at(start), kind, detail, {
-      ...(origin && { origin }),
-      ...(macro && { macro }),
+    const cause = issue({
+      at: this.at(start),
+      kind,
+      detail,
+      provenance: {
+        ...(origin && { origin }),
+        ...(macro && { macro }),
+      },
     });
     this.linkedIssues.push(cause);
     return cause;
@@ -204,3 +198,38 @@ const indicators = {
   sqlite: ["sqlite", "sqlite3", "better-sqlite3", "rusqlite"],
   eval: ["eval", "exec", "Function"],
 };
+
+export function within({ root, file }: { root: string; file: string }) {
+  return root === "." || file === root || file.startsWith(root + "/");
+}
+
+type Read = { view: Snapshot; path: string; gaps: string[]; entry?: Entry | null };
+export const contents = Effect.fnUntraced(function* ({
+  view,
+  path,
+  gaps,
+  entry = view.projectedFile(path),
+}: Read) {
+  if (!entry) {
+    gaps.push(path + ": file missing");
+    return null;
+  }
+  if (entry.mode === "symlink") {
+    gaps.push(path + ": unsupported symlink");
+    return null;
+  }
+  const bytes = yield* view.bytes(entry.hash);
+  if (bytes.includes(0)) {
+    gaps.push(path + ": binary content");
+    return null;
+  }
+  return yield* Effect.try({
+    try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+    catch: (cause) => new GraphDecodeError({ message: path + ": invalid UTF-8", cause }),
+  }).pipe(
+    Effect.catch((error) => {
+      gaps.push(error.message);
+      return Effect.succeed(null);
+    }),
+  );
+});

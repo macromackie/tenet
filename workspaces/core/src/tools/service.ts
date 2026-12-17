@@ -63,7 +63,7 @@ class Registry {
       const raw = batch ? batch.get(header.key) : yield* store.get(header.key);
       const hit = yield* lookup(raw, header, job.native, limits.bytes);
       if (!hit) return null;
-      const checked = yield* Effect.result(job.validate());
+      const checked = yield* Effect.result(job.validate(hit.receipt));
       return checked._tag === "Success" ? hit : null;
     }.bind(this),
   );
@@ -106,7 +106,7 @@ class Registry {
         for (const dep of job.target.dependsOn) required.add(dep);
         if (!job.native || !job.available) continue;
         const result = this.settled.get(id);
-        if (!result || result.receipt.exit !== null) yield* job.validate();
+        if (!result || result.receipt.exit !== null) yield* job.validate(result?.receipt);
       }
     }.bind(this),
     batchInstallations,

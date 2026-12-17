@@ -4,7 +4,7 @@ import { Effect, FileSystem } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { deepStrictEqual, ok } from "node:assert";
 import { join } from "node:path";
-import { capture, changedSince } from "../workspaces/core/src/snapshot/index.ts";
+import { capture, changedSince, type Revision } from "../workspaces/core/src/snapshot/index.ts";
 import { profile as factory } from "./check-profile.ts";
 import {
   completedTests,
@@ -15,7 +15,15 @@ import {
   VerificationError,
 } from "./check-receipt.ts";
 
-type Job = "static" | "standalone" | "review" | "integration" | "web" | "evals-warm" | "evals-rest";
+type Job =
+  | "static"
+  | "standalone"
+  | "review"
+  | "integration"
+  | "web"
+  | "evals-warm"
+  | "evals-rest"
+  | "dogfood";
 type Command = readonly [string, ...string[]];
 type Tests = { files: string[]; workers?: number; timeout?: number; concurrency?: number };
 export type Suite = {
@@ -23,8 +31,17 @@ export type Suite = {
   job: Job;
   stage?: 1 | 2;
 } & ({ command: Command } | Tests);
-type Discovery = { paths: readonly string[]; tests: string[]; selection: string };
-export type Profile = { name: "factory" | "public"; suites: (source: Discovery) => Suite[] };
+type Discovery = {
+  paths: readonly string[];
+  tests: string[];
+  selection: string;
+  binding: string | undefined;
+};
+export type Profile = {
+  bind?: (revision: Revision) => Effect.Effect<string, Error>;
+  name: "factory" | "public";
+  suites: (source: Discovery) => Suite[];
+};
 export const publicProfile: Profile = { name: "public", suites: () => [] };
 const profile: Profile = factory ?? publicProfile;
 
@@ -132,11 +149,16 @@ function step(suite: Suite) {
 }
 type Step = ReturnType<typeof step>;
 
-export function graph(paths: readonly string[], projection: Profile, selection = "") {
+export function graph(
+  paths: readonly string[],
+  projection: Profile,
+  selection = "",
+  binding?: string,
+) {
   const tests = paths.filter((p) =>
     /^(?:workspaces\/[^/]+\/test\/|scripts\/).*[._](?:test|spec)\.[cm]?[jt]sx?$/u.test(p),
   );
-  const suites = definitions({ tests, paths, selection }, projection);
+  const suites = definitions({ tests, paths, selection, binding }, projection);
   const covered = suites.flatMap((s) => ("files" in s ? s.files : []));
   const required = tests.filter(
     (path) =>
@@ -224,7 +246,9 @@ function request(args: string[]) {
 const main = Effect.fn("check.main")(function* (args: string[]) {
   const { mode, job, selection, directory: destination } = request(args);
   const revision = yield* capture(".", null);
-  const steps = graph(revision.head.glob("**/*"), profile, selection);
+  const binding =
+    profile.bind && ["", "dogfood"].includes(selection) ? yield* profile.bind(revision) : undefined;
+  const steps = graph(revision.head.glob("**/*"), profile, selection, binding);
   if (mode === "--matrix") {
     console.log(JSON.stringify([...new Set(steps.map((s) => s.job))]));
     return;
@@ -243,7 +267,7 @@ const main = Effect.fn("check.main")(function* (args: string[]) {
   const fs = yield* FileSystem.FileSystem;
   const directory = destination ?? (yield* fs.makeTempDirectoryScoped({ prefix: "tenet-check-" }));
   if (mode !== "--reconcile") {
-    if (job && ["integration", "web", "evals-rest"].includes(job)) {
+    if (job && ["integration", "web", "evals-rest", "dogfood"].includes(job)) {
       const build = steps.find((s) => s.id === "build");
       ok(build);
       yield* launch(build.argv);

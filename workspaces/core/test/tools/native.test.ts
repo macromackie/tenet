@@ -1,19 +1,20 @@
-import { ToolReadError } from "../../src/tools/index.ts";
-import { expect, test } from "bun:test";
-import { Effect } from "effect";
 import {
+  receiptFor,
+  passing,
   config,
   fake,
-  fixture,
   inventory,
   memory,
   open,
   output,
-  scenario,
   target,
 } from "./probe.ts";
+import { scoped, fixture, effectTest } from "../fixture.ts";
+import { ToolReadError } from "../../src/tools/index.ts";
+import { expect, test } from "bun:test";
+import { Effect } from "effect";
 import { nativeOutput } from "../../src/tools/native.ts";
-import type { Subject, Tool } from "../../src/contracts/index.ts";
+import { type Subject, type Tool } from "../../src/contracts/index.ts";
 
 const files = {
   "tenet.toml": config("typescript@1", "python@1", "rust@1"),
@@ -47,7 +48,7 @@ const commands: Record<Tool, string> = {
   rustfmt: "rustfmt --check --files-with-diff",
 };
 const tools: Tool[] = ["tsc", "oxfmt", "oxlint", "ruff", "ty", "cargo", "clippy", "rustfmt"];
-scenario(
+effectTest(
   "all eight adapters use check-only commands and workspace selection with inherited editions",
   function* () {
     const view = yield* inventory(yield* fixture(files));
@@ -81,7 +82,7 @@ scenario(
     expect(calls.join()).toContain("--edition 2018");
   },
 );
-scenario(
+effectTest(
   "Cargo diagnostic ownership follows package IDs and incomplete crates remain open",
   function* () {
     const view = yield* inventory(yield* fixture(files));
@@ -98,14 +99,14 @@ scenario(
       view,
       fake(() => Effect.succeed(output(JSON.stringify(record), 101))),
     );
-    const r = (yield* p.await(target(p, "cargo"))).receipt;
+    const r = yield* receiptFor(p, "cargo");
     expect(r.diagnostics.map((d) => d.subject)).toEqual(["b"]);
     expect(r.diagnostics[0]?.location?.path).toBe("b/src/lib.rs");
     expect(r.gaps.length).toBeGreaterThan(0);
     expect(r.result).toBe("fail");
   },
 );
-scenario("all adapters leave malformed and unattributed results open", function* () {
+effectTest("all adapters leave malformed and unattributed results open", function* () {
   const { project } = yield* inventory(yield* fixture(files));
   const member: Subject = {
     id: ".",
@@ -137,23 +138,19 @@ scenario("all adapters leave malformed and unattributed results open", function*
   expect(unknown.gaps.length).toBeGreaterThan(0);
 });
 test.each([126, 127])("launch error %i cannot masquerade as a tool finding", async (code) => {
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const view = yield* inventory(yield* fixture(files));
-        const p = yield* open(
-          view,
-          fake(() => Effect.succeed(output("a.ts(1,1): error TS1000: invalid", code))),
-        );
-        const { receipt } = yield* p.await(target(p, "tsc"));
-        expect(receipt.result).toBe("gap");
-        expect(receipt.diagnostics).toHaveLength(0);
-      }),
-    ),
-  );
+  await scoped(function* () {
+    const view = yield* inventory(yield* fixture(files));
+    const p = yield* open(
+      view,
+      fake(() => Effect.succeed(output("a.ts(1,1): error TS1000: invalid", code))),
+    );
+    const receipt = yield* receiptFor(p, "tsc");
+    expect(receipt.result).toBe("gap");
+    expect(receipt.diagnostics).toHaveLength(0);
+  });
 });
 
-scenario(
+effectTest(
   "34 behavior reviews reference one compiler finding only within their governed package",
   function* () {
     const clauses = Array.from(
@@ -198,24 +195,20 @@ scenario(
     expect(calls).toBe(1);
   },
 );
-scenario(
+effectTest(
   "a failed artifact write settles every waiter and cannot leave a running probe",
   function* () {
     const view = yield* inventory(yield* fixture(files));
     const failure = new ToolReadError({ message: "Store unavailable" });
     const store = { ...memory().store, put: () => Effect.fail(failure) };
-    const p = yield* open(
-      view,
-      fake(() => Effect.succeed(output())),
-      store,
-    );
+    const p = yield* open(view, passing, store);
     const id = target(p, "tsc");
     for (const read of [p.await(id), p.peek(id), p.start(id), p.drain()])
       expect(yield* Effect.flip(read)).toBe(failure);
   },
 );
 
-scenario(
+effectTest(
   "Oxlint counts only authored files and names config matches without granting coverage",
   function* () {
     const view = yield* inventory(
@@ -235,7 +228,7 @@ scenario(
       fake(() => Effect.succeed(output('{"diagnostics":[],"number_of_files":2}'))),
       cache.store,
     );
-    const { receipt } = yield* probes.await(target(probes, "oxlint"));
+    const receipt = yield* receiptFor(probes, "oxlint");
     expect(receipt.result).toBe("gap");
     expect(cache.index.size).toBe(0);
     const reason = receipt.gaps.join();
@@ -255,7 +248,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "formatter guidance selects the reported file under its own root and config",
   function* () {
     const view = yield* inventory(

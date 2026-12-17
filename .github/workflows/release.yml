@@ -154,6 +154,15 @@ jobs:
     timeout-minutes: 15
     environment: release
     steps:
+      - name: Check public release credentials
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          HAS_RELEASE_TOKEN: ${{ secrets.TENET_PUBLIC_RELEASE_TOKEN != '' }}
+        run: |
+          if [[ "$HAS_RELEASE_TOKEN" != true ]]; then
+            echo "::error::Set TENET_PUBLIC_RELEASE_TOKEN in the release environment to draft a release in macromackie/tenet."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

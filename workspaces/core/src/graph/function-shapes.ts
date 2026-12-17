@@ -1,23 +1,14 @@
-import {
-  Visitor,
-  type Function as Fn,
-  type ArrowFunctionExpression,
-  type TSType,
-  type Expression,
-  type CallExpression,
-  type VariableDeclaration,
-  type VisitorObject,
-} from "oxc-parser";
-import type { Syntax, TypeScriptFacts } from "./typescript-facts.ts";
+import type * as Oxc from "oxc-parser";
+import type { Syntax } from "./typescript-facts.ts";
+import type { TypeScriptFacts } from "./typescript-schema.ts";
 import type { Scope } from "./scopes.ts";
 import { visibility, keyName } from "./ts-declarations.ts";
 import { reference, propertyName } from "./references.ts";
-import { parameter, context } from "./parameters.ts";
-import { unwrap } from "./typescript.ts";
+import { parameter, context, unwrap } from "./typescript.ts";
 
 type Shape = TypeScriptFacts["functions"][number];
-type Implementation = Fn | ArrowFunctionExpression;
-export function callable(expr: Expression): expr is Implementation {
+type Implementation = Oxc.Function | Oxc.ArrowFunctionExpression;
+export function callable(expr: Oxc.Expression): expr is Implementation {
   return (
     expr.type === "FunctionDeclaration" ||
     expr.type === "FunctionExpression" ||
@@ -46,7 +37,7 @@ function returned(node: Implementation) {
     : undefined;
 }
 
-function binary(expr: Expression | undefined, params: Shape["parameters"]) {
+function binary(expr: Oxc.Expression | undefined, params: Shape["parameters"]) {
   if (params.length !== 2 || expr?.type !== "BinaryExpression") return false;
   const { left, right } = expr;
   if (left.type !== "Identifier" || right.type !== "Identifier" || left.name === right.name)
@@ -54,7 +45,7 @@ function binary(expr: Expression | undefined, params: Shape["parameters"]) {
   return params.every((p) => p.name === left.name || p.name === right.name);
 }
 
-export function effectName(expr: Expression, scope: Scope) {
+export function effectName(expr: Oxc.Expression, scope: Scope) {
   const binding = reference(expr, scope)?.binding;
   if (!binding || binding.typeOnly) return;
   if (binding.specifier === "effect/Effect") return binding.name;
@@ -63,7 +54,7 @@ export function effectName(expr: Expression, scope: Scope) {
   return;
 }
 
-function effectType(type: TSType | undefined, scope: Scope) {
+function effectType(type: Oxc.TSType | undefined, scope: Scope) {
   if (type?.type !== "TSTypeReference") return false;
   const id = type.typeName;
   if (id.type === "Identifier") {
@@ -102,7 +93,7 @@ function returnsEffect(fn: Implementation, scope: Scope) {
 function shape(syntax: Syntax, node: Implementation, site: Site): Shape {
   const scope = syntax.scopes.at(node);
   const params = node.params.filter((p) => p.type !== "Identifier" || p.name !== "this");
-  const parameters = params.map((p) => parameter(p, scope, syntax));
+  const parameters = params.map((p) => parameter({ param: p, scope, syntax }));
   const result = returned(node);
   const callback = site.form === "callback";
   return {
@@ -127,7 +118,7 @@ function shape(syntax: Syntax, node: Implementation, site: Site): Shape {
   };
 }
 
-export function effectBody(call: CallExpression, scope: Scope) {
+export function effectBody(call: Oxc.CallExpression, scope: Scope) {
   const callee = unwrap(call.callee);
   const name = effectName(callee.type === "CallExpression" ? callee.callee : callee, scope);
   if (name !== "fn" && name !== "fnUntraced" && name !== "gen") return;
@@ -139,7 +130,7 @@ export function effectBody(call: CallExpression, scope: Scope) {
 }
 
 type Sites = Map<Implementation, Site>;
-function assign(sites: Sites, expr: Expression, scope: Scope, site: Omit<Site, "form">) {
+function assign(sites: Sites, expr: Oxc.Expression, scope: Scope, site: Omit<Site, "form">) {
   const value = unwrap(expr);
   if (value.type === "FunctionExpression" || value.type === "ArrowFunctionExpression") {
     sites.set(value, { ...site, form: value.type === "FunctionExpression" ? "function" : "arrow" });
@@ -156,7 +147,7 @@ function externalType(scope: Scope, name: string) {
   return !!specifier && !specifier.startsWith(".") && !specifier.startsWith("/");
 }
 function variables(syntax: Syntax, sites: Sites, visible: ReturnType<typeof visibility>) {
-  return (node: VariableDeclaration) => {
+  return (node: Oxc.VariableDeclaration) => {
     for (const item of node.declarations) {
       if (!item.init || item.id.type !== "Identifier") continue;
       const { name, typeAnnotation } = item.id;
@@ -171,7 +162,7 @@ function variables(syntax: Syntax, sites: Sites, visible: ReturnType<typeof visi
         typed: !!type,
         external,
         topLevel: visible.top.has(node.start),
-        exported: visible.exported(node.start, name),
+        exported: visible.exported({ start: node.start, name }),
       });
     }
   };
@@ -180,7 +171,7 @@ function variables(syntax: Syntax, sites: Sites, visible: ReturnType<typeof visi
 type Comparators = Map<Scope, Set<string>>;
 function markComparator(
   syntax: Syntax,
-  arg: CallExpression["arguments"][number] | undefined,
+  arg: Oxc.CallExpression["arguments"][number] | undefined,
   comparators: Comparators,
 ) {
   if (arg?.type !== "Identifier") return;
@@ -188,7 +179,7 @@ function markComparator(
   if (scope) comparators.getOrInsertComputed(scope, () => new Set()).add(arg.name);
 }
 
-function members(syntax: Syntax, sites: Sites, comparators: Comparators): VisitorObject {
+function members(syntax: Syntax, sites: Sites, comparators: Comparators): Oxc.VisitorObject {
   return {
     AssignmentExpression(node) {
       if (node.operator === "=" && node.left.type === "Identifier")
@@ -239,7 +230,7 @@ export function functionShapes(syntax: Syntax) {
   const visible = visibility(program);
   const sites: Sites = new Map();
   const comparators: Comparators = new Map();
-  new Visitor({
+  const visitor: Oxc.VisitorObject = {
     ...members(syntax, sites, comparators),
     VariableDeclaration: variables(syntax, sites, visible),
     FunctionDeclaration(node) {
@@ -248,7 +239,7 @@ export function functionShapes(syntax: Syntax) {
         name,
         form: "declaration",
         topLevel: visible.top.has(node.start),
-        exported: visible.exported(node.start, name),
+        exported: visible.exported({ start: node.start, name }),
       });
     },
     ExportDefaultDeclaration(node) {
@@ -261,18 +252,21 @@ export function functionShapes(syntax: Syntax) {
         return;
       assign(sites, value, scopes.root, { name: "default", exported: true, topLevel: true });
     },
-  }).visit(program);
-  const result: Shape[] = [];
-  for (const [node, site] of sites) {
-    if (!node.body) continue;
-    const parent = scopes.at(node).parent;
-    if (
-      parent &&
-      comparators.get(parent)?.has(site.name) &&
-      !["method", "constructor"].includes(site.form)
-    )
-      site.comparator = true;
-    result.push(shape(syntax, node, site));
+  };
+  function collect() {
+    const result: Shape[] = [];
+    for (const [node, site] of sites) {
+      if (!node.body) continue;
+      const parent = scopes.at(node).parent;
+      if (
+        parent &&
+        comparators.get(parent)?.has(site.name) &&
+        !["method", "constructor"].includes(site.form)
+      )
+        site.comparator = true;
+      result.push(shape(syntax, node, site));
+    }
+    return result;
   }
-  return result;
+  return { visitor, collect };
 }

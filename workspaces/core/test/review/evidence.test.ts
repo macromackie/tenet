@@ -1,12 +1,12 @@
+import { parsedResults, check, fixture, pass, reply, script } from "./harness.ts";
 import { expect, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall as call } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
-import { ChecklistDoc, parse, records, Roots, verifyRecord } from "../../src/check/index.ts";
+import { Roots } from "../../src/check/dependencies.ts";
+import { ChecklistDoc, parse, records, verifyRecord } from "../../src/check/index.ts";
 import { ChecklistPlan } from "../../src/contracts/index.ts";
 import { openHistory } from "../../src/storage/index.ts";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { check, fixture, pass, reply, results, script } from "./harness.ts";
+import { privateInput } from "../../src/check/disclosure.ts";
 import { redact } from "../../src/review/errors.ts";
 
 test("an empty previous diff, a policy echo and an empty search cannot prove behavior", async () => {
@@ -14,7 +14,7 @@ test("an empty previous diff, a policy echo and an empty search cannot prove beh
   const idle = script(() => fauxAssistantMessage("Waiting"));
   await check(repo.root, idle.stream);
   const f = script((ctx) => {
-    const seen = results(ctx).map((s) => JSON.parse(s));
+    const seen = parsedResults(ctx);
     const claim = "C1";
     if (!seen.length)
       return reply(
@@ -54,7 +54,7 @@ const verifyPairs = Effect.fnUntraced(function* (root: string, run: string) {
 test("scoped search binds negative results without invalidating unrelated changes", async () => {
   using repo = fixture();
   const f = script((ctx) => {
-    const seen = results(ctx).map((s) => JSON.parse(s));
+    const seen = parsedResults(ctx);
     const claim = "C1";
     if (!seen.length)
       return reply(
@@ -75,9 +75,9 @@ test("scoped search binds negative results without invalidating unrelated change
   });
   const run = () => check(repo.root, f.stream);
   expect((await run()).exit).toBe(0);
-  writeFileSync(join(repo.root, "unused.txt"), "retry");
+  repo.write("unused.txt", "retry");
   expect((await run()).counts.unchanged).toBe(1);
-  writeFileSync(join(repo.root, "notes.txt"), "retry");
+  repo.write("notes.txt", "retry");
   const warm = await run();
   expect(warm.counts.pass).toBe(1);
   expect(warm.exit).toBe((await check(repo.root, f.stream, undefined, [], true)).exit);
@@ -107,7 +107,19 @@ test("OAuth test code stays readable while credential values are withheld", () =
     "const secret = 'sk-abcdefghijk12345';",
     'const password = "test the abcdefghijk12345";',
     "Cookie: session=abcdefghijk12345; SameSite=Lax",
-    "-----BEGIN PRIVATE KEY-----\nabcdefghijk12345\n-----END PRIVATE KEY-----",
+    ["-----BEGIN PRIVATE KEY-----", "abcdefghijk" + "12345", "-----END PRIVATE KEY-----"].join(
+      "\n",
+    ),
   ])
     expect(redact(value)).not.toContain("abcdefghijk12345");
+});
+
+test("a quoted dummy PEM in a frozen revision cannot mask a second credential", () => {
+  const block = (body: string) =>
+    JSON.stringify(["-----BEGIN PRIVATE KEY-----", body, "-----END PRIVATE KEY-----"].join("\n"));
+  const dummy = block("abcdefghijk12345");
+  const inspect = (value: string) => privateInput("fixture.ts", Buffer.from(value));
+  expect(inspect(dummy)).toBeFalse();
+  expect(inspect(dummy + ", " + block("Z".repeat(16)))).toBeTrue();
+  expect(inspect(block("abcdefghijk12345" + "Z".repeat(32)))).toBeTrue();
 });

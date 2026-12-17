@@ -1,34 +1,32 @@
-import {
-  Visitor,
-  type CallExpression,
-  type Expression,
-  type Program,
-  type Statement,
-} from "oxc-parser";
+import { Schema as S } from "effect";
+import { Span } from "./decode.ts";
+import type { Syntax } from "./typescript-facts.ts";
+import { Visitor, type CallExpression, type Expression, type Statement } from "oxc-parser";
 import { fingerprint } from "../snapshot/index.ts";
 import { binding, runnerBindings } from "./test-selection.ts";
 import { Source } from "./source.ts";
-import type { Span } from "./model.ts";
+
 import { unwrap } from "./typescript.ts";
 
-export type Assertion = {
-  at: Span;
-  matcher: string;
-  actual: string;
-  identity: string;
-  precision: number | null;
-  snapshot: boolean;
-};
-export type TestFact = {
-  at: Span;
-  name: string;
-  suite: boolean;
-  control: string | null;
-  assertions: Assertion[];
-  violations: { at: Span; reason: string }[];
-  retry: number;
-};
+const Assertion = S.Struct({
+  at: Span,
+  matcher: S.String,
+  actual: S.String,
+  identity: S.String,
+  precision: S.NullOr(S.Number),
+  snapshot: S.Boolean,
+});
+export const Test = S.Struct({
+  at: Span,
+  name: S.String,
+  suite: S.Boolean,
+  control: S.NullOr(S.String),
+  assertions: S.mutable(S.Array(Assertion)),
+  violations: S.mutable(S.Array(S.Struct({ at: Span, reason: S.String }))),
+  retry: S.Number,
+});
 
+export type TestFact = { -readonly [K in keyof typeof Test.Type]: (typeof Test.Type)[K] };
 type Scopes = ReturnType<typeof runnerBindings>;
 type Argument = CallExpression["arguments"][number];
 function literal(arg?: Argument) {
@@ -222,8 +220,8 @@ function visit(node: CallExpression, ctx: Context) {
   } else if (frame) record(node, name, ctx, frame);
 }
 
-export function testFacts(path: string, text: string, program: Program) {
-  const src = new Source(path, text);
+export function testFacts({ source, program }: Pick<Syntax, "source" | "program">) {
+  const src = new Source(source.path, source.text);
   const swallowed = new WeakMap<object, { test: TestFact; start: number }>();
   const ctx: Context = { src, scopes: runnerBindings(program), frames: [], tests: [] };
   new Visitor({

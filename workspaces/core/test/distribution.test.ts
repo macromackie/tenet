@@ -13,9 +13,10 @@ import {
   project,
   report,
   recovery,
+  type Project,
 } from "./distribution/isolation.ts";
 import { latency } from "./distribution/latency.ts";
-import { commit } from "./tools/declared.ts";
+import { commit } from "./fixture.ts";
 
 const root = realpathSync(mkdtempSync("/tmp/tenet-standalone-"));
 let installed: string;
@@ -91,8 +92,28 @@ test("cold verification recovers after removal of all local history", () => {
   recovery(project(installed));
 }, 90_000);
 
+function timedAudit({ run }: Project, name: "cold" | "warm" | "fresh") {
+  const flags = name === "fresh" ? ["--fresh"] : [];
+  const { stdout, ms } = run(2, "check", "--all", "--json", ...flags);
+  const result = report(stdout);
+  console.error(
+    `[distribution] ${name} audit ${ms.toFixed(1)} ms`,
+    JSON.stringify(result.diagnostics?.prePublication),
+  );
+  return result;
+}
+
 function analysis(r: ReturnType<typeof report>) {
   return r.diagnostics?.prePublication?.analysis;
+}
+
+function phase<T>(name: string, action: () => T) {
+  const start = performance.now();
+  try {
+    return action();
+  } finally {
+    console.error(`[distribution] ${name} ${(performance.now() - start).toFixed(1)} ms`);
+  }
 }
 
 function outcomes(r: ReturnType<typeof report>) {
@@ -111,40 +132,44 @@ function outcomes(r: ReturnType<typeof report>) {
 }
 
 test("independent CLI audits reuse analysis without parsing and --fresh bypasses summaries", () => {
-  const { cwd, run, write } = project(installed);
-  run(0, "sync");
-  write("src/index.ts", 'import {send} from "./mail"; send()');
-  write("src/mail.ts", "export function send() { return true }");
-  write(
-    ".contracts/mail/CONTRACT.md",
-    [
-      "---",
-      "id: mail",
-      "kind: function",
-      "owner: team",
-      'governs: ["src/mail.ts"]',
-      "---",
-      "## Delivery {#delivery}",
-      "Send once.",
-    ].join("\n"),
-  );
-  commit(cwd);
-  const audit = (...flags: string[]) => report(run(2, "check", "--all", "--json", ...flags).stdout);
+  const repo = phase("fixture creation", () => project(installed));
+  const { cwd, run, write } = repo;
+  phase("sync", () => run(0, "sync"));
+  phase("fixture files", () => {
+    write("src/index.ts", 'import {send} from "./mail"; send()');
+    write("src/mail.ts", "export function send() { return true }");
+    write(
+      ".contracts/mail/CONTRACT.md",
+      [
+        "---",
+        "id: mail",
+        "kind: function",
+        "owner: team",
+        'governs: ["src/mail.ts"]',
+        "---",
+        "## Delivery {#delivery}",
+        "Send once.",
+      ].join("\n"),
+    );
+  });
+  phase("Git setup and commit", () => commit(cwd));
   const summaries = join(cwd, ".tenet/v2/summaries");
-  const cold = audit();
+  const cold = timedAudit(repo, "cold");
   expect(analysis(cold)?.parses).toBeGreaterThan(0);
-  expect(manifest(summaries).size).toBeGreaterThan(0);
-  const warm = audit();
+  expect(phase("cold summaries", () => manifest(summaries)).size).toBeGreaterThan(0);
+  const warm = timedAudit(repo, "warm");
   expect(warm.replayedFrom).toBeNull();
   expect(analysis(warm)?.summaryHits).toBeGreaterThan(0);
   expect(analysis(warm)?.parses).toBe(0);
-  const saved = manifest(summaries);
-  const fresh = audit("--fresh");
-  expect(analysis(fresh)?.summaryHits).toBe(0);
-  expect(analysis(fresh)?.parses).toBeGreaterThan(0);
-  expect(manifest(summaries)).toEqual(saved);
-  expect(outcomes(warm)).toEqual(outcomes(cold));
-  expect(outcomes(fresh)).toEqual(outcomes(cold));
+  const saved = phase("warm summaries", () => manifest(summaries));
+  const fresh = timedAudit(repo, "fresh");
+  phase("summary verification", () => {
+    expect(analysis(fresh)?.summaryHits).toBe(0);
+    expect(analysis(fresh)?.parses).toBeGreaterThan(0);
+    expect(manifest(summaries)).toEqual(saved);
+    expect(outcomes(warm)).toEqual(outcomes(cold));
+    expect(outcomes(fresh)).toEqual(outcomes(cold));
+  });
 }, 420_000);
 
 test("standalone warm launches stay bounded and rechecks match cold verification", () => {

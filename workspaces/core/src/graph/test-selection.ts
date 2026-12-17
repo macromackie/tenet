@@ -4,9 +4,10 @@ import { Visitor, type Expression, type Program, type ObjectExpression } from "o
 import { metadata } from "./metadata.ts";
 import { matches, type Command } from "./commands.ts";
 import type { Span } from "./model.ts";
+import { Span as Location } from "./decode.ts";
 
-import { syntaxScopes } from "./scopes.ts";
-type Scopes = ReturnType<typeof syntaxScopes>;
+import { freshScopes } from "./scopes.ts";
+type Scopes = ReturnType<typeof freshScopes>;
 const runners = /^(?:bun:test|vitest|@jest\/globals|node:test|mocha|@playwright\/test)$/u;
 const asserts = /^(?:node:)?assert(?:\/strict)?$/u;
 
@@ -40,7 +41,8 @@ function assertionName(name: string) {
 }
 
 export function runnerBindings(program: Program) {
-  const scopes = syntaxScopes(program);
+  // Runner aliases are local to this query. Shared syntax scopes stay read-only.
+  const scopes = freshScopes(program);
   new Visitor({
     VariableDeclaration(node) {
       if (node.kind !== "const") return;
@@ -59,20 +61,24 @@ export function runnerBindings(program: Program) {
 export const discovered = /(?:^|\/)(?:__tests__\/.*|[^/]+[._-](?:test|spec))\.[cm]?[jt]sx?$/u;
 export const runnerConfig =
   /(?:^|\/)(?:(?:vitest|jest|playwright)\.config\.[cm]?[jt]s|bunfig\.toml|package\.json)$/u;
+const patterns = Schema.Array(Schema.String);
+const Strings = Schema.mutable(patterns);
+export const Selection = Schema.Struct({
+  at: Location,
+  cwd: Schema.String,
+  include: Strings,
+  exclude: Strings,
+  retry: Schema.Finite,
+  focus: Schema.Boolean,
+  gaps: Strings,
+});
 export type Selection = {
-  at: Span;
-  cwd: string;
-  include: string[];
-  exclude: string[];
-  retry: number;
-  focus: boolean;
-  gaps: string[];
+  -readonly [K in keyof typeof Selection.Type]: (typeof Selection.Type)[K];
 };
 function selection(at: Span, cwd: string): Selection {
   return { at, cwd, include: [], exclude: [], retry: 0, focus: false, gaps: [] };
 }
 
-const patterns = Schema.Array(Schema.String);
 const packageConfig = Schema.Struct({
   jest: Schema.optionalKey(
     Schema.Struct({

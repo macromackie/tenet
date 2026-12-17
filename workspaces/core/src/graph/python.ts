@@ -1,9 +1,8 @@
-import { Scope } from "./bindings.ts";
-import { member, type Operations } from "./operations.ts";
+import { indexedData } from "./python-data.ts";
+import { Scope } from "./scopes.ts";
+import type { Operations } from "./operations.ts";
+import { member } from "./references.ts";
 import type { Source } from "./source.ts";
-
-import { pythonCode, openMode } from "./python-expressions.ts";
-export { pythonCode };
 
 function imports(s: Source, start: number, line: string) {
   const match = /^(?:from\s+([\w.]+)\s+)?import\s+(.+)$/u.exec(line);
@@ -148,7 +147,7 @@ function pythonCalls(log: Operations, scope: Scope, line: string, offset: number
     const binding = dotted(scope, callee);
     const mode =
       callee === "open" && binding === undefined
-        ? openMode(log, code, start, start + match[0].length)
+        ? openMode({ log, code, start, args: start + match[0].length })
         : undefined;
     if (callee === "getattr") log.source.gap(start, "dynamic Python attribute");
     log.invoke(start, callee, binding, mode);
@@ -188,20 +187,25 @@ function functionScopes(root: Scope) {
   };
 }
 
-function bindAssignment(log: Operations, scope: Scope, line: string, start: number) {
+function assigned({ scope, path }: { scope: Scope; path: string }) {
+  return /^\w+(?:\.\w+)*$/u.test(path) ? (dotted(scope, path) ?? null) : null;
+}
+type Assignment = { log: Operations; scope: Scope; line: string; start: number; code: string };
+function bindAssignment({ log, scope, line, start, code }: Assignment) {
   const assignment = /^(\w+)\s*=(?!=)\s*(.*)$/u.exec(line);
   if (!assignment?.[1]) return;
   const name = assignment[1];
   const value = assignment[2]?.trim() ?? "";
   const path = value.replace(/\s/gu, "");
-  const binding = /^\w+(?:\.\w+)*$/u.test(path) ? (dotted(scope, path) ?? null) : null;
-  if (/\w+\s*\[/u.test(value)) log.source.gap(start, "dynamic Python binding");
+  const binding = assigned({ scope, path });
+  if (/\w+\s*\[/u.test(value) && !indexedData({ log, start, name, value, code, scope }))
+    log.source.gap(start, "dynamic Python binding");
   scope.names.set(name, binding);
   if (!scope.parent && !name.startsWith("_")) log.expose(log.source.at(start), name, name, binding);
 }
 
 export function pythonOperations(log: Operations) {
-  const code = pythonCode(log.source.text, log.source);
+  const code = pythonCode(log.source);
   const root = moduleScope(log, code);
   const context = functionScopes(root);
   for (const [i, line] of code.split(/\r\n?|\n/u).entries()) {
@@ -218,7 +222,78 @@ export function pythonOperations(log: Operations) {
     for (const part of line.matchAll(/[^;]+/gu)) {
       const start = offset + part.index;
       pythonCalls(log, scope, part[0], start, code);
-      bindAssignment(log, scope, part[0].trim(), start + part[0].search(/\S/u));
+      bindAssignment({
+        log,
+        scope,
+        line: part[0].trim(),
+        start: start + part[0].search(/\S/u),
+        code,
+      });
     }
   }
+}
+
+export function pythonCode(input: string | Source) {
+  const text = typeof input === "string" ? input : input.text;
+  const source = typeof input === "string" ? undefined : input;
+  return text.replace(
+    /#[^\r\n]*|"""(?:\\[\s\S]|[^\\])*?(?:"""|$)|'''(?:\\[\s\S]|[^\\])*?(?:'''|$)|"(?:\\[\s\S]|[^"\\\r\n])*"?|'(?:\\[\s\S]|[^'\\\r\n])*'?/gu,
+    (token: string, offset: number) => {
+      if (token.startsWith("#")) return " ".repeat(token.length);
+      const prefix = text.slice(Math.max(0, offset - 3), offset);
+      if (/\b(?:fr?|rf)$/iu.test(prefix)) return interpolation({ token, offset, source });
+      // Keep a multiline string in one logical statement, even when its contents are dedented.
+      return token.replace(/[^\r\n]/g, "_").replace(/_(?=\r\n?|\n)/gu, "\\");
+    },
+  );
+}
+
+type Interpolation = { token: string; offset: number; source: Source | undefined };
+function interpolation({ token, offset, source }: Interpolation) {
+  const masked = token.replace(/[^\n\r]/g, " ").split("");
+  const fields = /\{\{|\}\}|\{([^{}]*)\}|[{}]/gu;
+  for (const field of token.matchAll(fields)) {
+    const expr = field[1];
+    if (expr === undefined) {
+      if (field[0].length === 1)
+        source?.gap(offset + field.index, "unsupported Python interpolation");
+      continue;
+    }
+    if (expr.includes(":"))
+      source?.gap(offset + field.index, "unsupported Python format specifier");
+    const code = pythonCode(expr);
+    for (let i = 0; i < code.length; i++) masked[field.index + 1 + i] = code.charAt(i);
+  }
+  return masked.join("");
+}
+
+function* argumentsOf({ code, start }: { code: string; start: number }) {
+  let depth = 0;
+  let arg = start;
+  for (let i = start; i < code.length; i++) {
+    const c = code.charAt(i);
+    if ("([{".includes(c)) depth++;
+    if (")]}".includes(c)) depth--;
+    if (depth < 0 || (depth === 0 && c === ",")) {
+      yield { start: arg, end: i };
+      if (depth < 0) return;
+      arg = i + 1;
+    }
+  }
+}
+
+type OpenCall = { log: Operations; code: string; start: number; args: number };
+function openMode({ log, code, start, args }: OpenCall) {
+  let index = 0;
+  for (const arg of argumentsOf({ code, start: args })) {
+    const text = log.source.text.slice(arg.start, arg.end).trim();
+    const pos = index++;
+    if (text.startsWith("*")) log.source.gap(start, "dynamic Python open arguments");
+    const keyword = /^mode\s*=\s*/u.exec(text);
+    if (!keyword && (pos !== 1 || /^\w+\s*=/u.test(text))) continue;
+    const mode = text.slice(keyword?.[0].length ?? 0);
+    if (!/^["'][rwaxtb+]+["']$/u.test(mode)) log.source.gap(start, "dynamic Python open mode");
+    return /[wax+]/u.test(mode) ? "fs-write" : "call";
+  }
+  return "call";
 }

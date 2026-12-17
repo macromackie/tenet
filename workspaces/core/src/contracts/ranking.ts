@@ -46,6 +46,13 @@ const generic = new Set([
   "main",
   "service",
 ]);
+export function titleOf(contract: Contract) {
+  const title = contract.sections.find((s) => s.kind === "title");
+  if (!title) return contract.id;
+  const line = contract.source.split(/\r\n?|\n/u)[title.range.startLine - 1];
+  return line?.replace(/^\s*#\s+/u, "").trim() || contract.id;
+}
+
 function relevance(path: string, contract: Contract) {
   const stem = posix.basename(path).split(".")[0] ?? "";
   const tokens = words(stem);
@@ -57,9 +64,7 @@ function relevance(path: string, contract: Contract) {
       Number(matches(folder)) + tokens.reduce((n, t, i) => n + (matches(t) ? (i ? 2 : 4) : 0), 0)
     );
   }
-  const titles = contract.sections.filter((s) => s.kind === "title");
-  const lines = contract.source.split(/\r\n?|\n/u);
-  const title = titles.map((s) => lines[s.range.startLine - 1]).join(" ");
+  const title = titleOf(contract);
   const clauses = contract.clauses
     .map(({ id, text }) => ({
       id,
@@ -118,9 +123,8 @@ export function guidance(matches: Rank[], neighbors: ReadonlySet<string>) {
   const nearby = (r: Rank) => neighbors.has(r.contract.id);
   const ordered = matches.toSorted(
     (a, b) =>
-      Number(b.exact) - Number(a.exact) ||
-      (a.exact ? 0 : b.affinity - a.affinity) ||
       specificity(a, b) ||
+      b.affinity - a.affinity ||
       Number(nearby(b)) - Number(nearby(a)) ||
       compare(a.contract.id, b.contract.id),
   );

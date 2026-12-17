@@ -14,8 +14,7 @@ export const RubricEvidenceRole = S.Literals([
   "production",
 ]);
 export type RubricEvidenceRole = typeof RubricEvidenceRole.Type;
-export const RubricEvidenceRef = S.Struct({ ref: Digest, role: RubricEvidenceRole });
-export type RubricEvidenceRef = typeof RubricEvidenceRef.Type;
+const RubricEvidenceRef = S.Struct({ ref: Digest, role: RubricEvidenceRole });
 
 const text = S.NonEmptyString.check(S.isMaxLength(2048));
 export const GroundingFailure = S.Literals([
@@ -47,7 +46,7 @@ const provenance = {
   prompt: Digest,
   spend: S.optionalKey(Spend),
 };
-export const RubricTierAudit = S.Union([
+const RubricTierAudit = S.Union([
   S.Struct({
     ...provenance,
     provider: text,
@@ -75,7 +74,7 @@ export const RubricTierAudit = S.Union([
     rationale: S.optionalKey(text),
   }),
 ]).annotate({ identifier: "RubricTierAudit" });
-export type RubricTierAudit = typeof RubricTierAudit.Type;
+type RubricTierAudit = typeof RubricTierAudit.Type;
 
 export const RubricAudit = S.Struct({
   rubric: Digest,

@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { strict as assert } from "node:assert";
 import { Digest } from "../snapshot/index.ts";
-import type { RunStoreShape } from "../check/index.ts";
+import type { RunStore } from "../check/index.ts";
 import { fence, one, atomic, type Store } from "./sqlite.ts";
 import { pack } from "./pack.ts";
 import { get, put, pin } from "./objects.ts";
@@ -15,6 +15,7 @@ import { acquire } from "./lease.ts";
 import { collect } from "./retention.ts";
 import { io } from "./errors.ts";
 import type { Scanner } from "./entries.ts";
+type RunStoreShape = typeof RunStore.Service;
 type SummaryCache = ReturnType<typeof summaries>;
 export function service(s: Store, scanner?: Scanner, cache?: SummaryCache): RunStoreShape {
   const sources = new Map<Digest, Uint8Array>();

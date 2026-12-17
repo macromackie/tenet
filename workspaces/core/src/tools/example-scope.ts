@@ -6,7 +6,7 @@ import { posix } from "node:path";
 import * as G from "../graph/index.ts";
 import { Inspection, source, staticCoverage } from "./inspection.ts";
 import { invalid, toolsError, validate } from "./errors.ts";
-import { checks } from "./builtins.ts";
+import { checks } from "./catalog.ts";
 
 const javascript = /\.[cm]?[jt]sx?$/u;
 
@@ -66,7 +66,13 @@ function observations(view: C.View) {
   const observe = Effect.fnUntraced(function* (clause: string) {
     const builtin = checks.get(clause);
     const rule = rules.find((r) => r.clause === clause);
-    if (rule?.domain !== "repository" || !builtin?.regression || builtin.example === false) return;
+    if (
+      rule?.domain !== "repository" ||
+      !builtin ||
+      builtin.mode === "authority" ||
+      builtin.example === false
+    )
+      return;
     const cached = tasks.get(clause);
     if (cached) return yield* cached;
     const check = new Inspection(view, repository, rule, []);
@@ -106,7 +112,7 @@ const gapOrigins = Effect.fnUntraced(function* (
   for (const gap of hazards?.gaps ?? []) {
     const file = /^(.+):\d+:\d+ /u.exec(gap)?.[1];
     if (!file || !view.snapshot.file(file)) continue;
-    const ops = yield* view.graph.operations(file);
+    const ops = yield* view.graph.primitiveOperations(file);
     if (ops.gaps.includes(gap) && !ops.issues.some((i) => i.kind === "ownership"))
       attributed.set(gap, file);
   }
@@ -217,11 +223,16 @@ function recordModules(view: C.View, file: string, modules: Set<string>) {
   }
 }
 
+function exampleOperations(view: C.View) {
+  return view.policy.config?.hazard?.length
+    ? view.graph.operations
+    : view.graph.primitiveOperations;
+}
 const fileFacts = Effect.fnUntraced(function* (view: C.View, file: string) {
   const { graph } = view;
   const owner = yield* graph.owner(file);
   const imports = yield* graph.imports(file);
-  const ops = yield* graph.operations(file);
+  const ops = yield* exampleOperations(view)(file);
   const gaps = [...owner.gaps, ...imports.gaps, ...ops.gaps];
   if (!ops.value) gaps.push("Missing operation facts for " + file);
   const targets: string[] = [];
@@ -272,6 +283,7 @@ export const exampleScope = Effect.fnUntraced(function* (
     modules,
     gaps,
     javascriptOnly,
+    deferred: yield* view.graph.deferred({ path, files }),
     unavailable,
     ...checks,
     ...evidence,

@@ -1,9 +1,10 @@
+import { receiptFor, config, fake, inventory, open, output } from "./probe.ts";
+import { fixture, effectTest } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { runtimeFolderComponents } from "../../src/tools/index.ts";
 import { parseConfig } from "../../src/contracts/index.ts";
 import { payload } from "../../src/graph/embedded-programs.ts";
-import { config, fake, fixture, inventory, open, output, scenario, target } from "./probe.ts";
 
 const inspect = Effect.fnUntraced(function* (
   files: Record<string, string>,
@@ -14,7 +15,7 @@ const inspect = Effect.fnUntraced(function* (
     Effect.succeed(output(JSON.stringify({ diagnostics: [], number_of_files: count }))),
   );
   const probes = yield* open(yield* inventory(yield* fixture(files)), sandbox);
-  return (yield* probes.await(target(probes, rule))).receipt;
+  return yield* receiptFor(probes, rule);
 });
 const universal = config("universal@2");
 const junk = "universal@2#zero-junk";
@@ -22,7 +23,32 @@ function manifest(name: string, ...deps: string[]) {
   return JSON.stringify({ name, dependencies: Object.fromEntries(deps.map((dep) => [dep, "1"])) });
 }
 
-scenario("manifest demand belongs to the executable package even in a test tree", function* () {
+effectTest(
+  "declared package builds consume imports and browser entry points, not idle exports",
+  function* () {
+    const files = {
+      "tenet.toml": universal,
+      "web/package.json": JSON.stringify({
+        name: "web",
+        scripts: { build: "bun --no-env-file build.ts" },
+      }),
+      "web/build.ts":
+        'import {join} from "node:path"; import {render} from "./src/site"; render();Bun.build({entrypoints:[join(import.meta.dir,"src/client.ts")]});',
+      "scripts/unused.ts": 'import {stale} from "../web/src/site";stale();',
+      "web/src/site.ts": "export function render(){}; export function stale(){}",
+      "web/src/client.ts": "export {}; document.title='Hello';",
+    };
+    const report = yield* inspect(files, junk);
+    expect(report.gaps).toEqual([]);
+    expect(report.diagnostics.map((d) => d.observed)).toEqual([
+      "Unconsumed export stale in web/src/site.ts.",
+    ]);
+    const inactive = yield* inspect({ ...files, "web/package.json": manifest("web") }, junk);
+    expect(inactive.gaps.join()).toContain("No production entry for web/package.json");
+  },
+);
+
+effectTest("manifest demand belongs to the executable package even in a test tree", function* () {
   const receipt = yield* inspect(
     {
       "tenet.toml": universal,
@@ -56,7 +82,7 @@ scenario("manifest demand belongs to the executable package even in a test tree"
   ]);
 });
 
-scenario("only compatible required peers of consumed installations justify demand", function* () {
+effectTest("only compatible required peers of consumed installations justify demand", function* () {
   const files = {
     "tenet.toml": universal,
     "package.json": manifest("app", "client", "@db/driver", "extra", "stale", "other"),
@@ -89,6 +115,13 @@ scenario("only compatible required peers of consumed installations justify deman
 
 const site = { path: "task.sh", line: 1, column: 1 };
 const body = "node scripts/decoy.js\nif true; then echo ok; fi";
+test("quoted filters span lines without inventing commands or hiding the next one", () => {
+  const result = payload("jq -r '\n  .id | tostring\n' input.json\nbun test src", site, ".");
+  expect(result.commands.map((c) => [c.at.line, c.argv[0]])).toEqual([
+    [1, "jq"],
+    [4, "bun"],
+  ]);
+});
 test("heredoc redirects consume data without creating commands or programs", () => {
   for (const line of [
     "cat > bun.lock <<EOF",
@@ -137,7 +170,7 @@ test("interpreter stdin follows wrappers, descriptors, pipelines and ordered bod
 });
 
 const typescript = config("typescript@2");
-scenario(
+effectTest(
   "filename roles require adoption and retain kebab stems, routes and collision checks",
   function* () {
     const files = {
@@ -169,7 +202,7 @@ scenario(
   },
 );
 
-scenario("Oxlint distinguishes intentional skips from unexplained omissions", function* () {
+effectTest("Oxlint distinguishes intentional skips from unexplained omissions", function* () {
   const files = {
     "tenet.toml": typescript,
     ".oxlintrc.json": '{"ignorePatterns":["licenses/*.js","**/*.stories.tsx"]}',
@@ -184,7 +217,7 @@ scenario("Oxlint distinguishes intentional skips from unexplained omissions", fu
   expect(missing.gaps.join()).toContain("1 unexplained");
 });
 
-scenario(
+effectTest(
   "a shortest cycle preserves all runtime contributors across its full component",
   function* () {
     const { project } = yield* inventory(
@@ -212,7 +245,7 @@ scenario(
   },
 );
 
-scenario("package-relative value use still requires runtime declarations", function* () {
+effectTest("package-relative value use still requires runtime declarations", function* () {
   const rule = "universal@1#module-dag";
   const files = {
     "tenet.toml": universal,
@@ -231,7 +264,7 @@ scenario("package-relative value use still requires runtime declarations", funct
   expect(runtime.diagnostics[0]?.observed).toContain("Missing runtime dependency client");
 });
 
-scenario(
+effectTest(
   "npm installation metadata binds peers to the consumer and preserves unknown versions",
   function* () {
     const files = {

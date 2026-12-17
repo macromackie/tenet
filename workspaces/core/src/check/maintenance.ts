@@ -6,8 +6,8 @@ import { criteria, CriterionResult, Judgment, rubric } from "./rubric.ts";
 import { previousSampler, sampler, tasksFor, type RubricPlan } from "./rubric-plan.ts";
 import { Judgment as Outcome } from "./assessment.ts";
 import { Packet } from "./rubric-evidence.ts";
-import { projectResult, tierAudit, type RubricReason } from "./rubric-audit.ts";
-import { Score, score, maintenanceScore, qualifyVote, settle } from "./score.ts";
+import { tierAudit, type RubricReason } from "./rubric-audit.ts";
+import { Score, score, maintenanceScore, settle } from "./score.ts";
 import type { Assess, RunStoreShape } from "./ports.ts";
 
 const receipt = S.Struct({
@@ -48,8 +48,6 @@ function compatible(r: typeof receipt.Type) {
 }
 export const MaintenanceReceipt = Object.assign(receipt.check(S.makeFilter(consistent)), {
   compatible,
-  projectResult,
-  tierAudit,
 });
 export type MaintenanceReceipt = typeof MaintenanceReceipt.Type;
 export const decodeReceipt = (raw: unknown) => decode(MaintenanceReceipt, raw);
@@ -73,6 +71,11 @@ function validatePlan(plan: RubricPlan, snapshot: Digest) {
   );
 }
 
+function qualifyVote({ packet, j }: { packet: Packet; j: Extract<Outcome, { answer: unknown }> }) {
+  if (j.rejection && j.answer.kind !== "gap") return;
+  const vote = { ...j, ...Packet.qualify(packet, j.answer) };
+  return S.is(Judgment)(vote) ? vote : undefined;
+}
 const validated = Effect.fnUntraced(function* (plan: RubricPlan, raw: readonly unknown[]) {
   const answers = new Map<Digest, Outcome>();
   const conversations = new Set<number>();
@@ -89,8 +92,8 @@ const validated = Effect.fnUntraced(function* (plan: RubricPlan, raw: readonly u
     }
     if (conversations.has(j.conversation) || submissions.has(j.submission) || entries.has(j.entry))
       return yield* problem("Repeated rubric judgment");
-    const vote = qualifyVote(packet, j);
-    if (!vote || !S.is(Judgment)(vote)) return yield* problem("Invalid rubric judgment");
+    const vote = qualifyVote({ packet, j });
+    if (!vote) return yield* problem("Invalid rubric judgment");
     conversations.add(j.conversation);
     submissions.add(j.submission);
     entries.add(j.entry);
@@ -155,7 +158,7 @@ export const maintenance = Effect.fn("tenet.check.maintenance")(function* (
   return { receipt, judgments: [...answers.values()].filter((j) => "answer" in j) };
 });
 
-export const storePlan = Effect.fn("tenet.check.rubric.store")(function* (
+const storePlan = Effect.fn("tenet.check.rubric.store")(function* (
   store: Pick<RunStoreShape, "put">,
   plan: RubricPlan,
 ) {

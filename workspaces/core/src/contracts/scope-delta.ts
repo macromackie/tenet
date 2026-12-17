@@ -6,7 +6,7 @@ import type { View } from "./project.ts";
 import { memberships, pathsOf } from "./stale.ts";
 import { compare, Text } from "./validate.ts";
 
-export const ScopeDelta = Schema.Struct({
+const ScopeDelta = Schema.Struct({
   contract: Text,
   before: Schema.Natural,
   after: Schema.Natural,
@@ -17,7 +17,7 @@ export const ScopeDelta = Schema.Struct({
   examples: Schema.Array(Path),
   crossedWorkspaces: Schema.Array(Text),
 });
-export type ScopeDelta = typeof ScopeDelta.Type;
+type ScopeDelta = typeof ScopeDelta.Type;
 
 export const ScopePreview = Schema.Struct({
   base: Schema.NullOr(Text),

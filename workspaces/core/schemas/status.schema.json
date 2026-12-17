@@ -6,6 +6,505 @@
       "type": "string",
       "enum": ["tenet.status/3"]
     },
+    "inventory": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "string",
+          "enum": ["tenet.inventory/1"]
+        },
+        "contracts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[^#\\s]+$"
+              },
+              "path": {
+                "type": "string"
+              },
+              "sourceHash": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              "shared": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "startByte": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "endByte": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "startLine": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    },
+                    "endLine": {
+                      "type": "integer",
+                      "maximum": 9007199254740991,
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": ["startByte", "endByte", "startLine", "endLine"],
+                  "additionalProperties": false
+                }
+              },
+              "root": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [""]
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
+              },
+              "owner": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["function", "machine", "boundary", "package"]
+              },
+              "title": {
+                "type": "string"
+              },
+              "matched": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "patterns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "glob": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": ["include", "exclude"]
+                    },
+                    "matches": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["glob", "kind", "matches"],
+                  "additionalProperties": false
+                }
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "range": {
+                      "type": "object",
+                      "properties": {
+                        "startByte": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "endByte": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "startLine": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        },
+                        "endLine": {
+                          "type": "integer",
+                          "maximum": 9007199254740991,
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": ["startByte", "endByte", "startLine", "endLine"],
+                      "additionalProperties": false
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+                    },
+                    "parents": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+                      }
+                    },
+                    "command": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "implementation": {
+                      "type": "string",
+                      "pattern": "^b3:[0-9a-f]{64}$"
+                    },
+                    "checkFiles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "replaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+                      },
+                      "uniqueItems": true
+                    },
+                    "heading": {
+                      "type": "string"
+                    },
+                    "comparison": {
+                      "type": "string",
+                      "enum": ["regression", "authority", "ceiling"]
+                    }
+                  },
+                  "required": ["range", "id", "parents", "command", "heading", "comparison"],
+                  "additionalProperties": false
+                },
+                "minItems": 1
+              },
+              "example": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "spec": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "export": {
+                                "type": "string"
+                              },
+                              "shape": {
+                                "type": "string",
+                                "enum": [
+                                  "function",
+                                  "machine",
+                                  "boundary",
+                                  "package",
+                                  "class",
+                                  "interface",
+                                  "type",
+                                  "const"
+                                ]
+                              },
+                              "role": {
+                                "type": "string",
+                                "enum": [
+                                  "handler",
+                                  "store",
+                                  "component",
+                                  "command",
+                                  "machine",
+                                  "boundary",
+                                  "function",
+                                  "package"
+                                ]
+                              }
+                            },
+                            "required": ["path", "export", "shape"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "export": {
+                                "type": "null"
+                              },
+                              "shape": {
+                                "type": "null"
+                              }
+                            },
+                            "required": ["path", "export", "shape"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "visibility": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": ["verified"]
+                              },
+                              "claim": {
+                                "type": "string",
+                                "pattern": "^b3:[0-9a-f]{64}$"
+                              }
+                            },
+                            "required": ["state", "claim"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": ["nominated"]
+                              }
+                            },
+                            "required": ["state"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "enum": ["withheld"]
+                              },
+                              "reasons": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "minItems": 1
+                              }
+                            },
+                            "required": ["state", "reasons"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["spec", "visibility"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "sourceHash",
+              "shared",
+              "root",
+              "owner",
+              "kind",
+              "title",
+              "matched",
+              "patterns",
+              "clauses",
+              "example"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "enum": [
+                  "universal@1",
+                  "universal@2",
+                  "universal@3",
+                  "typescript@1",
+                  "typescript@2",
+                  "python@1",
+                  "rust@1"
+                ]
+              },
+              "digest": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              "parents": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "universal@1",
+                    "universal@2",
+                    "universal@3",
+                    "typescript@1",
+                    "typescript@2",
+                    "python@1",
+                    "rust@1"
+                  ]
+                },
+                "uniqueItems": true
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "object",
+                      "properties": {
+                        "clause": {
+                          "type": "string",
+                          "pattern": "^[^#\\s]+#[a-z0-9][a-z0-9-]*$"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "domain": {
+                          "type": "string",
+                          "enum": [
+                            "file",
+                            "symbol",
+                            "edge",
+                            "component",
+                            "package",
+                            "contract",
+                            "repository"
+                          ]
+                        },
+                        "scope": {
+                          "type": "string"
+                        },
+                        "tool": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "oxlint",
+                                "oxfmt",
+                                "tsc",
+                                "ruff",
+                                "ty",
+                                "clippy",
+                                "rustfmt",
+                                "cargo"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "binding": {
+                          "type": "string",
+                          "enum": ["semantic"]
+                        }
+                      },
+                      "required": ["clause", "text", "domain", "scope", "tool"],
+                      "additionalProperties": false
+                    },
+                    "comparison": {
+                      "type": "string",
+                      "enum": ["regression", "authority", "ceiling"]
+                    }
+                  },
+                  "required": ["rule", "comparison"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["id", "digest", "parents", "rules"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["schema", "contracts", "packs"],
+      "additionalProperties": false
+    },
+    "latestClaims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^b3:[0-9a-f]{64}$"
+          },
+          "row": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clause": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cell": {
+            "type": "string",
+            "enum": ["base/base", "base/head", "head/base", "head/head"]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "pass",
+              "fail",
+              "inconclusive",
+              "unchanged",
+              "unaffected"
+            ]
+          },
+          "complete": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id", "row", "clause", "cell", "state", "complete"],
+        "additionalProperties": false
+      }
+    },
+    "edits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["path", "reason"],
+        "additionalProperties": false
+      }
+    },
     "rubric": {
       "type": "object",
       "properties": {

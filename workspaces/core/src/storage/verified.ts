@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { Effect } from "effect";
 import type { Digest } from "../snapshot/index.ts";
-import type { Archive, ChecklistDoc, EntryLink, Roots, records } from "../check/index.ts";
+import type { Archive, ChecklistDoc, EntryLink, verifyInputs, records } from "../check/index.ts";
 import { ObjectReader } from "./object-reader.ts";
 import type { load } from "./report.ts";
 import type { Store } from "./sqlite.ts";
@@ -9,7 +9,7 @@ import { io } from "./errors.ts";
 
 export type Verification = {
   doc: ChecklistDoc;
-  roots: Roots;
+  roots: ReturnType<typeof verifyInputs>["roots"];
   links: readonly EntryLink[];
   pi: string;
   sources: Map<Digest, Uint8Array>;

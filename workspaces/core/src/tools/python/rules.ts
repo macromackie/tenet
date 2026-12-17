@@ -1,9 +1,8 @@
-import { Effect } from "effect";
-import type { Inspection } from "../inspection.ts";
+import { type Adapter, Position, Text } from "../diagnostics.ts";
+import { Effect, Schema } from "effect";
+import type { Rules, Inspection } from "../inspection.ts";
 
-export const packageBoundaries = Effect.fn("tenet.tools.packageBoundaries")(function* (
-  check: Inspection,
-) {
+const packageBoundaries = Effect.fn("tenet.tools.packageBoundaries")(function* (check: Inspection) {
   const {
     path,
     ctx: { graph },
@@ -27,3 +26,63 @@ export const packageBoundaries = Effect.fn("tenet.tools.packageBoundaries")(func
       );
   }
 });
+
+export const python1 = {
+  "package-boundaries": [
+    "file",
+    "Keep relative and private imports inside their Python package.",
+    packageBoundaries,
+  ],
+} satisfies Rules;
+const Rows = Schema.fromJsonString(Schema.Array(Schema.Unknown));
+const Diagnostic = Schema.Struct({
+  filename: Text,
+  location: Schema.Struct({ row: Position, column: Position }),
+  code: Text,
+  message: Text,
+});
+
+const ruff: Adapter = {
+  argv: (paths) => ["ruff", "check", "--output-format", "json", "--no-fix", ...paths],
+  parse({ out, report }) {
+    for (const value of report.read(Rows, out.stdout) ?? []) {
+      const row = report.read(Diagnostic, value);
+      if (row)
+        report.add({
+          path: row.filename,
+          line: row.location.row,
+          column: row.location.column,
+          code: row.code,
+          message: row.message,
+        });
+    }
+  },
+};
+
+const ty: Adapter = {
+  argv: (paths) => ["ty", "check", "--output-format", "concise", ...paths],
+  parse({ out, report }) {
+    if (!out.stdout.trim() && !out.stderr.trim()) report.malformed();
+    report.lines(out.stdout + "\n" + out.stderr, (line) => {
+      if (
+        line === "All checks passed!" ||
+        (/^Found \d+ diagnostics?$/u.test(line) && report.failures.length)
+      )
+        return;
+      const match =
+        /^(.+):(\d+):(\d+):\s*(?:(error|warning)(?:\[|:?\s+))?([\w-]+)\]?:?\s+(.+)$/u.exec(line);
+      if (!match) return report.malformed();
+      const [, path, row, column, level, code, message] = match;
+      report.add({
+        path,
+        line: Number(row),
+        column: Number(column),
+        code,
+        message,
+        severity: level === "warning" ? "warning" : "error",
+      });
+    });
+  },
+};
+
+export const adapters = { ruff, ty };

@@ -64,7 +64,7 @@ export const rebuild = Effect.fn("tenet.storage.rebuild")(function* (
   });
 });
 
-export function verifyPage(doc: ChecklistDoc, l: EntryLink) {
+function verifyPage(doc: ChecklistDoc, l: EntryLink) {
   assert.equal(l.run, doc.run);
   const delivery = doc.deliveries?.find(
     (d) =>

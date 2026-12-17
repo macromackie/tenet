@@ -47,7 +47,7 @@ const suiteLines = S.Struct({
   transfersIn: S.Natural,
   transfersOut: S.Natural,
 }).annotate({ identifier: "SuiteLines" });
-export const SuiteContributor = S.Struct({
+const SuiteContributor = S.Struct({
   suite: Text,
   owner: S.NullOr(Text),
   paths: S.Array(Relative).check(S.isMaxLength(3), S.isUnique()),
@@ -58,7 +58,6 @@ export const SuiteContributor = S.Struct({
   fixture: suiteLines,
   snapshot: suiteLines,
 });
-export type SuiteContributor = typeof SuiteContributor.Type;
 export const TestTrends = S.Struct({
   drilldown: S.optionalKey(
     S.Struct({

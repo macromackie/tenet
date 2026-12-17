@@ -225,7 +225,13 @@ const Selection = S.Struct({
   text: S.NonEmptyString,
 });
 type Selection = typeof Selection.Type;
-export const deliver = Effect.fn("tenet.review.select")(function* (c: Call, selection: Selection) {
+export const deliver = Effect.fn("tenet.review.select")(function* ({
+  call: c,
+  selection,
+}: {
+  call: Call;
+  selection: Selection;
+}) {
   const input = yield* decode(Selection, selection);
   const q = nested(c, input);
   if (!q || c.batch?.role !== "reviewer") return yield* problem("Missing consultation");

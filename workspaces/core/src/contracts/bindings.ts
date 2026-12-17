@@ -2,12 +2,46 @@ import { Schema } from "effect";
 import { Digest, fingerprint } from "../snapshot/index.ts";
 import { Tool } from "./policy.ts";
 import { RatchetContext } from "./ratchet.ts";
-import { Argv, Text, Relative, distinctIds } from "./validate.ts";
+import { Argv, Text, Relative, Root, distinctIds } from "./validate.ts";
 
 export const Side = Schema.Literals(["base", "head"]);
 export type Side = typeof Side.Type;
 export const Cell = Schema.Literals(["base/base", "base/head", "head/base", "head/head"]);
 export type Cell = typeof Cell.Type;
+
+const Paths = Schema.Array(Relative).check(Schema.isUnique());
+export const ConfigurationImpact = Schema.Struct({
+  side: Side,
+  path: Relative,
+  kind: Schema.Literals([
+    "identity",
+    "entry-point",
+    "dependency",
+    "compiler",
+    "version",
+    "policy",
+    "selection",
+    "verification",
+    "unresolved",
+  ]),
+  consumers: Paths,
+  reason: Text,
+  widened: Schema.NullOr(
+    Schema.Struct({
+      scope: Schema.Literals(["package", "workspace", "repo"]),
+      root: Root,
+    }),
+  ),
+});
+export type ConfigurationImpact = typeof ConfigurationImpact.Type;
+
+export const AttributedImpact = Schema.Struct({
+  schema: Schema.Literal("tenet.impact/1"),
+  affected: Paths,
+  dependencies: Paths,
+  configuration: Schema.Array(ConfigurationImpact),
+});
+export type AttributedImpact = typeof AttributedImpact.Type;
 
 export const Binding = Schema.Union([
   Schema.Struct({

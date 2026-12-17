@@ -1,37 +1,37 @@
+import { write, commit } from "../fixture.ts";
 import { test, expect } from "bun:test";
 import { join } from "node:path";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Effect, Schema } from "effect";
-import { config, write } from "../tools/probe.ts";
-import { commit } from "../tools/declared.ts";
+import { config } from "../tools/probe.ts";
 import { reviewOptions } from "../../src/cli/review.ts";
 import { main } from "../../src/cli/program.ts";
 import { github } from "../../src/cli/render/github.ts";
 import { CheckReport } from "../../src/check/index.ts";
 import { fixture, options, script, direct } from "../review/harness.ts";
 import { parallel, coordinator, worker, tools } from "../review/challenge.ts";
-import type { Services } from "../../src/cli/index.ts";
+import { type Services } from "../../src/cli/index.ts";
 
+const offlineOptions = { ...options, authorized: false };
+const checked = Schema.decodeUnknownSync(Schema.fromJsonString(CheckReport));
 function command(root: string, services: Services = {}) {
   return async (...args: string[]) => {
-    const out: string[] = [],
-      err: string[] = [],
-      order: string[] = [];
-    function cwd() {
-      order.push("cwd");
-      return root;
-    }
-    function error(s: string) {
-      order.push(s);
-      err.push(s);
-    }
-    const exit = await Effect.runPromise(
-      main(args, "2", { cwd, out: (s) => out.push(s), err: error }, services),
-    );
-    expect(out.length, err.join("")).toBe(1);
+    const out: string[] = [];
+    const order: string[] = [];
+    const io = {
+      cwd: () => {
+        order.push("cwd");
+        return root;
+      },
+      out: (s: string) => out.push(s),
+      err: (s: string) => order.push(s),
+    };
+    const exit = await Effect.runPromise(main(args, "2", io, services));
+    const stderr = order.filter((event) => event !== "cwd").join("");
+    expect(out.length, stderr).toBe(1);
     const stdout = out.join("");
     if (args.includes("--json")) expect(stdout.split("\n")).toHaveLength(2);
-    return { exit, stdout, stderr: err.join(""), order };
+    return { exit, stdout, stderr, order };
   };
 }
 test("offline placement, history miss, preview and idempotent sync have separate write boundaries", async () => {
@@ -45,8 +45,8 @@ test("offline placement, history miss, preview and idempotent sync have separate
   });
   expect((await run("ask", "R98", "--json")).exit).toBe(3);
   expect((await run("sync", "--dry-run", "--json")).exit).toBe(1);
-  writeFileSync(
-    join(repo.root, "tsconfig.json"),
+  repo.write(
+    "tsconfig.json",
     JSON.stringify({ compilerOptions: { strict: true, noUncheckedIndexedAccess: true } }),
   );
   expect((await run("sync", "--dry-run", "--json")).exit).toBe(0);
@@ -58,18 +58,14 @@ test("offline placement, history miss, preview and idempotent sync have separate
 test("offline gaps group by reason in text and retain every claim in JSON", async () => {
   using repo = fixture("\n## Second {#two}\nKeep records.\n## Third {#three}\nKeep results.");
   const f = script(direct);
-  const offline = command(repo.root, {
-    options: { ...options, authorized: false },
-    provider: { stream: f.stream },
-  });
+  const offline = command(repo.root, { options: offlineOptions, provider: { stream: f.stream } });
   const gap = await offline("check", "--all");
   expect(gap.order[0]).toContain("discovering");
   expect(gap.exit).toBe(2);
   expect(gap.stdout).toMatch(/^GAP .*3 claims/mu);
   const providers = /^GAP .*No provider API key configured .*OPENROUTER_API_KEY/gmu;
   expect(gap.stdout.match(providers)).toHaveLength(1);
-  const json = await offline("check", "--all", "--json");
-  const report = Schema.decodeUnknownSync(CheckReport)(JSON.parse(json.stdout));
+  const report = checked((await offline("check", "--all", "--json")).stdout);
   expect(report.claims).toHaveLength(3);
   expect(report.gaps.map((g) => g.claim).sort()).toEqual(report.claims.map((c) => c.id).sort());
   expect(f.state.callCount).toBe(0);
@@ -77,10 +73,7 @@ test("offline gaps group by reason in text and retain every claim in JSON", asyn
 test("unconfigured coverage is a gap, a direct pass exits 0 and fresh bypasses replay", async () => {
   using repo = fixture();
   const f = script(direct);
-  const disabled = command(repo.root, {
-    options: { ...options, authorized: false },
-    provider: { stream: f.stream },
-  });
+  const disabled = command(repo.root, { options: offlineOptions, provider: { stream: f.stream } });
 
   expect((await disabled("check", "--all")).exit).toBe(2);
   const run = command(repo.root, { options, provider: { stream: f.stream } });
@@ -98,7 +91,7 @@ test("confirmed red seals exact JSON, replays without generation, and stays addr
   expect(red.stderr).toContain("B1 completed");
   expect(red.stderr).toContain("settled");
   expect(red.stderr).not.toContain("\x1b");
-  const r = Schema.decodeUnknownSync(CheckReport)(JSON.parse(red.stdout));
+  const r = checked(red.stdout);
   expect(red.stdout).toBe(
     readFileSync(join(repo.root, ".tenet/v2/runs", r.id, "report.json"), "utf8"),
   );
@@ -109,7 +102,7 @@ test("confirmed red seals exact JSON, replays without generation, and stays addr
     expect(replay.stdout).toContain(s);
   expect(replay.stdout).toContain("mail.ts:1–1");
   expect(replay.stdout).toContain("confirmed by W1, W2");
-  writeFileSync(join(repo.root, "mail.ts"), "export const fixed = 1");
+  repo.write("mail.ts", "export const fixed = 1");
   expect((await run("ask", "R1/F1", "--json")).exit).toBe(0);
   expect(f.state.callCount).toBe(calls);
   const findings = r.findings.map((f) => ({
@@ -146,7 +139,7 @@ async function outcome(root: string, revision: number) {
   );
   const run = command(root, { options, provider: { stream: f.stream } });
   const value = await run("check", "--all", "--json");
-  const report = Schema.decodeUnknownSync(CheckReport)(JSON.parse(value.stdout));
+  const report = checked(value.stdout);
   const codes = report.findings.map((x) => x.code).sort();
   expect(codes).toEqual(["cancel", "send"].slice(0, Math.max(0, 2 - revision)));
   expect(value.exit).toBe(revision < 2 ? 1 : 0);
@@ -179,14 +172,14 @@ test("stale publication keeps the frozen verdict and withholds obsolete annotati
   let edited = false;
   const f = script((ctx) => {
     if (!edited) {
-      writeFileSync(join(repo.root, "mail.ts"), "export const fixed=1");
+      repo.write("mail.ts", "export const fixed=1");
       edited = true;
     }
     return parallel(ctx);
   });
   const run = command(repo.root, { options, provider: { stream: f.stream } });
   const red = await run("check", "--all", "--json");
-  const report = Schema.decodeUnknownSync(CheckReport)(JSON.parse(red.stdout));
+  const report = checked(red.stdout);
   expect(red.exit).toBe(1);
   expect(report.stale).toBeTrue();
   expect(github(report).annotations).toBe("");
@@ -205,14 +198,12 @@ test("placement groups related paths by role and preserves every path in JSON", 
   for (const path of ["client.ts", "routes.ts"])
     writeFileSync(join(repo.root, path), 'import {send} from "./mail"; export const n=send');
   const human = await run("status", "mail.ts");
-  expect(human.stdout).toContain("Local contracts\n  a\n  b\n  c\n  d\n  mail");
-  expect(human.stdout).toContain("Valid · guidance");
-  expect(human.stdout).toContain("No verified canonical example");
-  expect(human.stdout).toContain("Consumers and manifests (1)  client.ts");
-  expect(human.stdout).toContain("Generated files (1)  routes.ts");
-  const json = await run("status", "mail.ts", "--json");
-  expect(JSON.parse(json.stdout).guide.footprint).toHaveLength(7);
-  expect(JSON.parse(json.stdout).guide.clauses).toHaveLength(5);
+  const { guide, edits } = JSON.parse((await run("status", "mail.ts", "--json")).stdout);
+  expect(guide.footprint).toHaveLength(7);
+  expect(guide.clauses).toHaveLength(5);
+  for (const id of guide.clauses) expect(human.stdout).toContain(id);
+  expect(edits).toContainEqual({ path: "routes.ts", reason: "generated consumer" });
+  expect(human.stdout).toContain("client.ts · consumer");
 });
 
 test("Pi receives Terra medium for coordination and challenges, low for fast reviewers", async () => {
@@ -248,10 +239,7 @@ function nominate(root: string, id: string, path: string, glob: string) {
   write(root, "pkg/.contracts/" + id + "/CONTRACT.md", policy);
 }
 
-test("status endorses a current nomination despite another's inherited transitive hazard", async () => {
-  using repo = fixture();
-  const root = repo.root;
-  const run = command(root, { options: { ...options, authorized: false } });
+function examples(root: string) {
   nominate(root, "local", "index.ts", '"*.ts"');
   nominate(root, "unsafe-call", "bad.ts", '"**/*.ts"');
   write(root, "pkg/index.ts", "export function run() {}");
@@ -265,17 +253,26 @@ test("status endorses a current nomination despite another's inherited transitiv
   write(root, "other.ts", "export function load(name:string) {return import(name)}");
   commit(root);
   write(root, "pkg/index.ts", "export function run() {return 1}");
+}
+
+test("status separates verified examples from transitive hazards", async () => {
+  using repo = fixture();
+  const { root } = repo;
+  examples(root);
+  const run = command(root, { options: offlineOptions });
   const status = async () => JSON.parse((await run("status", "pkg/NewThing.ts", "--json")).stdout);
-  expect((await status()).guide.example).toBeNull();
+  const before = (await status()).guide;
+  expect(before.example).toBeNull();
+  expect(before.exampleWithheld).toMatchObject([{ path: "pkg/bad.ts" }]);
   async function check(...flags: string[]) {
-    const result = await run("check", "--json", ...flags);
-    const report = Schema.decodeUnknownSync(CheckReport)(JSON.parse(result.stdout));
+    const report = checked((await run("check", "--json", ...flags)).stdout);
     return report.rows.find((r) => r.id === "universal@1#canonical-examples");
   }
   const row = await check();
   expect(row?.state).toBe("inconclusive");
   expect(row?.claims).toHaveLength(2);
-  const { guide } = await status();
+  const { guide, inventory } = await status();
+  expect(inventory.contracts[0].example.visibility.state).toBe("verified");
   expect(guide.example).toBe("pkg/index.ts");
   expect(guide.exampleWithheld).toMatchObject([{ path: "pkg/bad.ts" }]);
   const reasons = guide.exampleWithheld[0].reasons.join();

@@ -5,7 +5,6 @@ import { decode } from "./errors.ts";
 import { RubricAudit } from "./rubric-audit.ts";
 
 export { CriterionId } from "./assessment.ts";
-export type Tier = wire.RubricTask["tier"];
 export const mapping = {
   "failure-ownership": ["decision-owner"],
   lifecycle: ["lifecycle-owner"],
@@ -83,8 +82,7 @@ function supported(a: wire.Answer) {
   if (a.kind === "gap") return true;
   return valid(a.counterexample) && a.refs.every(valid);
 }
-export const Answer = wire.Answer.check(S.makeFilter(supported));
-export type Answer = typeof Answer.Type;
+const Answer = wire.Answer.check(S.makeFilter(supported));
 export const Judgment = S.Struct({ ...wire.Committed.fields, answer: Answer });
 export type Judgment = typeof Judgment.Type;
 export const CriterionResult = S.Struct({

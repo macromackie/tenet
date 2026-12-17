@@ -1,12 +1,10 @@
+import { parsedResults, check, direct, fixture, options, script, reply } from "./harness.ts";
 import { estimate } from "../../src/review/estimate.ts";
 import { allowance, headroom } from "../../src/review/charges.ts";
 import { emptySpend } from "../../src/check/index.ts";
 
 import { expect, test } from "bun:test";
 import { coordinator, tools, worker } from "./challenge.ts";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { check, direct, fixture, options, script, reply, results } from "./harness.ts";
 import {
   fauxAssistantMessage,
   fauxToolCall,
@@ -68,7 +66,7 @@ test("pending reservations wait for sibling settlement and preserve final reconc
       "",
     ),
   );
-  writeFileSync(join(repo.root, "mail.ts"), "export const send=1\n//" + "x".repeat(8000));
+  repo.write("mail.ts", "export const send=1\n//" + "x".repeat(8000));
   const f = script((ctx) =>
     tools(ctx).includes("delegate") ? coordinator(ctx) : worker(ctx, false),
   );
@@ -116,7 +114,7 @@ test("a worker reaching its call allowance cannot consume the coordinator's last
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
   const f = script((ctx) => {
     if (tools(ctx).includes("delegate")) {
-      const pages = results(ctx).map((s) => JSON.parse(s));
+      const pages = parsedResults(ctx);
       if (pages.length < 3) return coordinator(ctx);
       const accept = pages.slice(1).flatMap((d) => d.refs);
       return reply(

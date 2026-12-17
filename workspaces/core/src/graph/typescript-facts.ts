@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
-import { Visitor, type Expression, type Program, type TSType } from "oxc-parser";
+import { Visitor, type Program, type TSType } from "oxc-parser";
 import { lookup } from "./cache.ts";
 import { TypeScriptFacts, Local, Links, Assertion } from "./typescript-schema.ts";
-import { grouped, parseIssues } from "./issues.ts";
+import { grouped, parseIssues } from "./errors.ts";
 import type { Graph } from "./model.ts";
 import type { ParseFile } from "./parse.ts";
 import type { Source } from "./source.ts";
@@ -14,7 +14,6 @@ import { FailureFlow, FailureModule } from "./failure-flow.ts";
 import { decisions, failureType, predicates } from "./failure-tests.ts";
 import type { ReadError } from "./errors.ts";
 
-export { TypeScriptFacts };
 export type Syntax = { program: Program; source: Source; scopes: ReturnType<typeof syntaxScopes> };
 
 function constant(type: TSType) {
@@ -25,7 +24,7 @@ function constant(type: TSType) {
   );
 }
 
-function validated(expr: Expression, { scopes }: Syntax) {
+function validated(expr: import("oxc-parser").Expression, { scopes }: Syntax) {
   if (expr.type !== "CallExpression" || expr.arguments.length === 0) return false;
   const factory = expr.callee;
   if (factory.type !== "CallExpression" || !factory.arguments.length) return false;
@@ -35,13 +34,22 @@ function validated(expr: Expression, { scopes }: Syntax) {
   return binding.specifier === "effect/Schema" && /^decode(?:Unknown)?Sync$/u.test(binding.name);
 }
 
-function assertions(syntax: Syntax) {
+function declarationsOf(syntax: Syntax) {
+  const shapes = functionShapes(syntax);
   const { source, program } = syntax;
   const results: (typeof Assertion.Type)[] = [];
   function add(
-    node: { start: number; expression: Expression },
-    kind: (typeof Assertion.Type)["kind"],
+    node:
+      | import("oxc-parser").TSAsExpression
+      | import("oxc-parser").TSTypeAssertion
+      | import("oxc-parser").TSNonNullExpression,
   ) {
+    const kind =
+      node.type === "TSAsExpression"
+        ? "as"
+        : node.type === "TSTypeAssertion"
+          ? "angle"
+          : "non-null";
     results.push({
       ...source.at(node.start),
       kind,
@@ -50,17 +58,18 @@ function assertions(syntax: Syntax) {
     });
   }
   new Visitor({
+    ...shapes.visitor,
     TSAsExpression(node) {
-      if (!constant(node.typeAnnotation)) add(node, "as");
+      if (!constant(node.typeAnnotation)) add(node);
     },
     TSTypeAssertion(node) {
-      add(node, "angle");
+      add(node);
     },
     TSNonNullExpression(node) {
-      add(node, "non-null");
+      add(node);
     },
   }).visit(program);
-  return results;
+  return { functions: shapes.collect(), assertions: results };
 }
 
 export function typescriptQuery(parse: ParseFile, imports: Graph["imports"]) {
@@ -81,7 +90,7 @@ export function typescriptQuery(parse: ParseFile, imports: Graph["imports"]) {
     const load = yield* Effect.cached(loadModule(parse, path));
     const compute = localFacts(load, links);
     const result = yield* parse.local?.("typescriptLocal", path, Declarations, compute) ?? compute;
-    const coverage = grouped(parseIssues(path, result.gaps));
+    const coverage = grouped(parseIssues({ path, gaps: result.gaps }));
     if (!result.value) return { value: null, ...coverage };
     const { isolated, ...declarations } = result.value;
     if (isolated) return { value: { ...declarations, ...isolated }, ...coverage };
@@ -117,8 +126,7 @@ const localFacts = Effect.fnUntraced(function* (
   const isolated = imports.length ? null : yield* links(syntax);
   const value = {
     path: syntax.source.path,
-    functions: functionShapes(syntax),
-    assertions: assertions(syntax),
+    ...declarationsOf(syntax),
     failureTests,
     isolated,
   };

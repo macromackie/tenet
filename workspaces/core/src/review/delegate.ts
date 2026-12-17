@@ -11,7 +11,15 @@ import {
 
 import type { Context } from "@earendil-works/chord/context";
 import { fingerprint } from "../snapshot/index.ts";
-import { decode, host, problem, reduce, type ReviewJob, type CheckError } from "../check/index.ts";
+import {
+  decode,
+  host,
+  problem,
+  reduce,
+  type ReviewJob,
+  type ChecklistDoc,
+  type CheckError,
+} from "../check/index.ts";
 import { document, detached, apply, type Call } from "./document.ts";
 import { writeState } from "./state.ts";
 import { deliverDelegate } from "./delivery.ts";
@@ -206,8 +214,8 @@ function compact(
   job: ReviewJob,
   child: {
     batch: string;
-    reports: readonly import("../check/index.ts").Decision[];
-    proposals: readonly import("../check/index.ts").Proposal[];
+    reports: ChecklistDoc["decisions"];
+    proposals: ChecklistDoc["proposals"];
     expired: boolean;
     reason: unknown;
   },

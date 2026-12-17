@@ -6,6 +6,41 @@
       "type": "string",
       "enum": ["tenet.check/3"]
     },
+    "verification": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "type": "string",
+          "enum": ["tenet.verification/1"]
+        },
+        "expected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              "binding": {
+                "type": "string",
+                "enum": ["semantic", "embedded", "declared", "native"]
+              }
+            },
+            "required": ["id", "binding"],
+            "additionalProperties": false
+          }
+        },
+        "deterministicComplete": {
+          "type": "boolean"
+        },
+        "semanticComplete": {
+          "type": "boolean"
+        }
+      },
+      "required": ["schema", "expected", "deterministicComplete", "semanticComplete"],
+      "additionalProperties": false
+    },
     "diagnostics": {
       "type": "object",
       "properties": {
@@ -3085,6 +3120,42 @@
           "status": {
             "type": "string",
             "enum": ["new", "existing", "unknown"]
+          },
+          "comparison": {
+            "type": "object",
+            "properties": {
+              "schema": {
+                "type": "string",
+                "enum": ["tenet.comparison/1"]
+              },
+              "baseline": {
+                "type": "string",
+                "enum": ["base/base", "head/base"]
+              },
+              "basis": {
+                "type": "string",
+                "enum": ["absent", "worsened", "equivalent", "inconclusive"]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              }
+            },
+            "required": ["schema", "baseline", "basis", "reason", "refs"],
+            "additionalProperties": false
+          },
+          "addedLine": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
           },
           "blocking": {
             "type": "boolean"

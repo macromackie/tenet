@@ -1,18 +1,9 @@
+import { receiptFor, config, inventory, open } from "../tools/probe.ts";
+import { fixture, effectTest, write } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { openProject, placement } from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
-import {
-  config,
-  fake,
-  fixture,
-  inventory,
-  open,
-  output,
-  scenario,
-  target,
-  write,
-} from "../tools/probe.ts";
 
 const contract =
   '---\nid: rules\nkind: package\nowner: team\ntopology: package-boundaries.json\ngoverns: ["**/*.ts","**/*.rs"]\n---\n## Imports {#edges}\nRespect package permissions.';
@@ -51,14 +42,11 @@ const files = {
 };
 const inspect = Effect.fnUntraced(function* (root: string) {
   const input = yield* inventory(root);
-  const probes = yield* open(
-    input,
-    fake(() => Effect.succeed(output())),
-  );
-  return (yield* probes.await(target(probes, "universal@1#module-dag"))).receipt;
+  const probes = yield* open(input);
+  return yield* receiptFor(probes, "universal@1#module-dag");
 });
 
-scenario(
+effectTest(
   "manifest identity keeps same-named crates distinct and test permission depends on both role and source",
   function* () {
     const root = yield* fixture({ ...files, "app/test/run.ts": 'import "lib"' });
@@ -84,7 +72,7 @@ scenario(
   },
 );
 
-scenario("invalid or ambiguous declarations fail before they can grant permission", function* () {
+effectTest("invalid or ambiguous declarations fail before they can grant permission", function* () {
   const root = yield* fixture(files);
   const read = () => openProject({ root, base: null }, standards);
   for (const document of [
@@ -115,7 +103,7 @@ scenario("invalid or ambiguous declarations fail before they can grant permissio
   expect((yield* read()).head.policy.topology).toBeNull();
 });
 
-scenario("legacy layers and manifest-keyed policies bind independently", function* () {
+effectTest("legacy layers and manifest-keyed policies bind independently", function* () {
   const root = yield* fixture(files);
   for (const document of [
     { app: { layer: 2, lane: "node" }, lib: { layer: 1, lane: "shared" } },

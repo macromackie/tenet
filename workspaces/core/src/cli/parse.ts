@@ -14,7 +14,8 @@ function validArg(value?: string): value is string {
 function validBase(value?: string): value is string {
   return validArg(value) && !value.startsWith("-");
 }
-const decode = Effect.fnUntraced(function* (spec: CommandSpec, args: readonly string[]) {
+type Input = { spec: CommandSpec; args: readonly string[] };
+const decode = Effect.fnUntraced(function* ({ spec, args }: Input) {
   const flags = new Set<string>(),
     operands: string[] = [];
   let base: string | null = null;
@@ -45,44 +46,46 @@ function target(value: string) {
   if (/^R\d/u.test(value)) return /^R[1-9]\d*(?:\/F[1-9]\d*)?$/u.test(value);
   return /^[^#\s]+(?:#[a-z0-9][a-z0-9-]*)?$/u.test(value);
 }
-function validAsk(first: string | undefined, operands: string[]): first is string {
+function validAsk(operands: string[]): operands is [string] | [string, string] {
+  const [first] = operands;
   return !!first && target(first) && operands.length <= 2;
 }
 const command = Effect.fnUntraced(function* (
-  spec: CommandSpec,
-  args: readonly string[],
+  input: Input,
 ): Effect.fn.Return<Command, CliUsageError> {
-  const { flags, operands, base } = yield* decode(spec, args);
+  const { spec } = input;
+  const { flags, operands, base } = yield* decode(input);
   const format = flags.has("--json") ? "json" : "text";
   const cmd = spec.name;
   const [first, second] = operands;
   if (cmd === "ask") {
-    if (!validAsk(first, operands))
+    if (!validAsk(operands))
       return yield* usage("Expected an ask target and at most one quoted question.");
-    return { cmd, format, target: first, question: second ?? null };
+    return { cmd, format, target: operands[0], question: second ?? null };
   }
   if (cmd === "status" && !second) return { cmd, path: operands.at(0) || null, format };
   if (first) return yield* usage("Usage: tenet " + spec.usage);
   if (cmd === "sync") return { cmd, format, dryRun: flags.has("--dry-run") };
   return {
     cmd: "check",
-    format: output(flags, format),
+    format: checkFormat(flags),
     scope: scope(flags),
     fresh: flags.has("--fresh"),
     base,
   };
 });
-export function parse(args: readonly string[]): Effect.Effect<Action, CliUsageError> {
+export const parse: (args: readonly string[]) => Effect.Effect<Action, CliUsageError> = (args) => {
   const immediate = bootstrap(args);
   if (immediate) return Effect.succeed(immediate);
   const [name = globals.bare, ...rest] = args;
   const spec = commands.find((s) => s.name === name);
   if (!spec) return Effect.fail(usage("Unknown command. Try tenet --help."));
-  return command(spec, rest);
-}
+  return command({ spec, args: rest });
+};
 
-function output(flags: Set<string>, format: "text" | "json") {
-  return flags.has("--github") ? "github" : format;
+function checkFormat(flags: Set<string>) {
+  if (flags.has("--github")) return "github" as const;
+  return flags.has("--json") ? ("json" as const) : ("text" as const);
 }
 
 function scope(flags: Set<string>) {

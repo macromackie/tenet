@@ -19,7 +19,7 @@ export const Position = Schema.Int.check(Schema.isGreaterThan(0));
 
 export type Adapter = {
   argv(paths: string[], config: string | null): C.Argv;
-  parse(out: Output, report: Diagnostics): void;
+  parse(input: { out: Output; report: Diagnostics }): void;
 };
 
 type DiagnosticInput = {

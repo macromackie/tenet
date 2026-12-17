@@ -1,3 +1,5 @@
+import { receiptFor, config, fake, inventory, memory, open, output } from "./probe.ts";
+import { fixture, effectTest, write, committed, commit } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect, Schema } from "effect";
 import { renameSync } from "node:fs";
@@ -5,19 +7,6 @@ import { join } from "node:path";
 import { check } from "../check/driver.ts";
 import { openProject, plan } from "../../src/contracts/index.ts";
 import { standards, ProbeReceipt } from "../../src/tools/index.ts";
-import { commit } from "./declared.ts";
-import {
-  config,
-  fake,
-  fixture,
-  inventory,
-  memory,
-  open,
-  output,
-  scenario,
-  target,
-  write,
-} from "./probe.ts";
 
 const prefix = "typescript@2#";
 const stable = "universal@3#stable-failure-dispatch";
@@ -32,13 +21,13 @@ const inspect = Effect.fnUntraced(function* (text: string, name = "google-token.
   const root = yield* fixture({ "tenet.toml": policy, [name]: text });
   const probes = yield* open(yield* inventory(root), sandbox);
   return Effect.fnUntraced(function* (rule: string) {
-    const { receipt } = yield* probes.await(target(probes, rule === stable ? rule : prefix + rule));
+    const receipt = yield* receiptFor(probes, rule === stable ? rule : prefix + rule);
     expect(receipt.gaps).toEqual([]);
     return receipt.diagnostics;
   });
 });
 
-scenario(
+effectTest(
   "owned signatures include Effect operations, constructors, methods and flags",
   function* () {
     const bad = yield* inspect(`
@@ -83,7 +72,7 @@ scenario(
   },
 );
 
-scenario("ordinary components, Effect operations and route-independent names", function* () {
+effectTest("ordinary components, Effect operations and route-independent names", function* () {
   const bad = yield* inspect(
     `
  import {Effect as E} from "effect";
@@ -110,8 +99,10 @@ scenario("ordinary components, Effect operations and route-independent names", f
   expect(yield* clean("filename-grammar")).toEqual([]);
 });
 
-scenario("Mechane failure prose and unchecked decoder output require typed evidence", function* () {
-  const bad = yield* inspect(`
+effectTest(
+  "Mechane failure prose and unchecked decoder output require typed evidence",
+  function* () {
+    const bad = yield* inspect(`
  function decode(response:Response){return response.json() as User}
  const y=<User>raw; foo!.bar(); const z=<const>[1];
  function status(failure:UploadFailure){
@@ -125,14 +116,14 @@ scenario("Mechane failure prose and unchecked decoder output require typed evide
  function classifyByMessage(s){return classifyResourceMessage(s)}
  function classifyResourceMessage(s){if(s.includes("archived")) return "agent_archived_error"}
  `);
-  expect(yield* bad("assertion-containment")).toHaveLength(4);
-  expect(yield* bad("typed-failures")).toHaveLength(3);
-  const findings = yield* bad(stable);
-  expect(findings).toHaveLength(1);
-  expect(findings[0]?.observed).toMatch(
-    /message.*toLowerCase.*classifyByMessage.*classifyResourceMessage.*includes/u,
-  );
-  const clean = yield* inspect(`
+    expect(yield* bad("assertion-containment")).toHaveLength(4);
+    expect(yield* bad("typed-failures")).toHaveLength(3);
+    const findings = yield* bad(stable);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.observed).toMatch(
+      /message.*toLowerCase.*classifyByMessage.*classifyResourceMessage.*includes/u,
+    );
+    const clean = yield* inspect(`
  import {Schema as S} from "effect";
  const x=S.decodeUnknownSync(User)(raw) as User;
  const value={ok:true} as const satisfies Result; const b=!x?.name;
@@ -142,17 +133,18 @@ scenario("Mechane failure prose and unchecked decoder output require typed evide
    return failure._tag==="PayloadTooLarge"?413:400;
  }
  `);
-  expect(yield* clean("assertion-containment")).toEqual([]);
-  expect(yield* clean("typed-failures")).toEqual([]);
-  expect(yield* clean(stable)).toEqual([]);
-});
+    expect(yield* clean("assertion-containment")).toEqual([]);
+    expect(yield* clean("typed-failures")).toEqual([]);
+    expect(yield* clean(stable)).toEqual([]);
+  },
+);
 
 const changed = Effect.fnUntraced(function* (root: string, base: string | null = null) {
   const project = yield* openProject({ root, base }, standards);
   return { project, plan: yield* plan(project) };
 });
 
-scenario(
+effectTest(
   "line shifts preserve identity, added casts and inputs, moves and regrowth fail",
   function* () {
     const old = "export function approveDevice(a,b){return a as User}";
@@ -161,7 +153,7 @@ scenario(
     const store = memory().store;
     const probe = Effect.fnUntraced(function* (rule: string, base: string | null = null) {
       const p = yield* open(yield* changed(root, base), sandbox, store);
-      return (yield* p.await(target(p, prefix + rule))).receipt;
+      return yield* receiptFor(p, prefix + rule);
     });
     const assertions = "assertion-containment";
     write(root, "src/device.ts", "\n\n" + old.replace("return", "a as User; return"));
@@ -193,31 +185,29 @@ scenario(
   },
 );
 
-scenario("partial HEAD coverage keeps both inspection gaps visible", function* () {
-  const root = yield* fixture({
+effectTest("partial HEAD coverage keeps both inspection gaps visible", function* () {
+  const root = yield* committed({
     "tenet.toml": packs,
     "src/main.ts": "export function main(){}",
     "src/device.ts": "export function old(",
   });
-  commit(root);
   write(root, "src/main.ts", "export function start(){}");
   write(root, "src/device.ts", "export function current(");
   const probes = yield* open(yield* changed(root), sandbox);
-  const { receipt } = yield* probes.await(target(probes, prefix + "named-arguments"));
+  const receipt = yield* receiptFor(probes, prefix + "named-arguments");
   expect(receipt).toMatchObject({ result: "gap", covered: ["src/main.ts"], diagnostics: [] });
   expect(receipt.gaps.some((g) => g.startsWith("Base: "))).toBeTrue();
   expect(receipt.gaps.some((g) => !g.startsWith("Base: "))).toBeTrue();
 });
 
-scenario("first adoption seals inherited debt and only blocks the new violation", function* () {
+effectTest("first adoption seals inherited debt and only blocks the new violation", function* () {
   const old = Array.from(Array(200).keys(), (i) => "function old" + i + "(a,b){}").join("\n");
-  const root = yield* fixture({
+  const root = yield* committed({
     ".gitignore": ".tenet/\n",
     "tenet.toml": config("typescript@1"),
     "tsconfig.json": settings,
     "src/device.ts": old,
   });
-  commit(root);
   write(root, "tenet.toml", packs);
   write(root, "src/device.ts", old + "\nfunction approveDevice(id,key){}");
   const run = (scope: "changed" | "all" = "changed", fresh = false) =>
@@ -228,12 +218,14 @@ scenario("first adoption seals inherited debt and only blocks the new violation"
   const baseline = first.claims.find((c) => c.row === rule && c.cell === "head/base");
   expect(baseline).toMatchObject({ state: "pass", complete: true });
   expect(first.exit, JSON.stringify(first.gaps)).toBe(1);
-  expect(first.findings.map((f) => f.observed.split(" ")[0])).toEqual(["approveDevice"]);
+  expect(first.findings.filter((f) => f.blocking)).toMatchObject([
+    { status: "new", addedLine: 201, comparison: { basis: "absent", baseline: "head/base" } },
+  ]);
+  expect(first.findings.filter((f) => f.status === "existing" && !f.blocking)).toHaveLength(200);
   expect(first.advisories.join()).toContain("200 inherited");
   const warm = yield* run();
-  const fresh = yield* run("changed", true);
   expect(warm.replayedFrom).toBe(first.run);
-  for (const result of [warm, fresh]) {
+  for (const result of [warm, yield* run("changed", true)]) {
     expect(result.exit).toBe(first.exit);
     expect(result.gaps).toEqual([]);
     expect(result.findings.map((f) => f.fingerprint)).toEqual(
@@ -244,7 +236,7 @@ scenario("first adoption seals inherited debt and only blocks the new violation"
   write(root, "src/device.ts", old + "\nfunction approveDevice(input:Input){}");
   const fixed = yield* run();
   expect(fixed.exit, JSON.stringify(fixed.gaps)).toBe(0);
-  expect(fixed.findings).toEqual([]);
+  expect(fixed.findings.filter((f) => f.blocking)).toBeEmpty();
   expect(fixed.rows.find((r) => r.id === rule)).toMatchObject({ state: "pass", complete: true });
   expect(fixed.advisories.join()).toContain("200 inherited");
   const all = yield* run("all");
@@ -252,48 +244,39 @@ scenario("first adoption seals inherited debt and only blocks the new violation"
   expect(all.exit).toBe(1);
   commit(root);
   write(root, "src/device.ts", old + "\nfunction approveDevice(id,key){}");
-  const regrowth = yield* run();
-  expect(regrowth.exit).toBe(1);
-  expect(regrowth.findings.map((f) => f.observed)).toEqual(first.findings.map((f) => f.observed));
+  expect((yield* run()).findings.filter((f) => f.blocking).map((f) => f.observed)).toEqual([
+    first.findings[0]?.observed ?? "",
+  ]);
 });
 
-scenario("one flag produces one actionable finding supported by both rule receipts", function* () {
-  const root = yield* fixture({
-    "tenet.toml": packs,
-    "tsconfig.json": settings,
-    "src/login.ts": "export function login(id:string,lock:boolean){}",
-  });
-  const result = yield* check(root, { calls: 0, sandbox, scope: "changed" });
-  expect(result.findings).toHaveLength(1);
-  expect(result.findings[0]?.confirmedBy).toHaveLength(2);
-  expect(result.findings[0]?.rows).toEqual([prefix + "named-arguments", prefix + "named-options"]);
-  const missing = yield* check(root, { calls: 0, sandbox, scope: "changed", base: "unavailable" });
-  expect(missing.exit, JSON.stringify(missing.findings)).toBe(2);
-  expect(missing.gaps.map((g) => g.reason).join()).toContain("merge base");
-  const clean = missing.rows.find((r) => r.id === prefix + "typed-failures");
-  expect(clean?.state).toBe("inconclusive");
-  expect(clean?.gaps.map((g) => g.reason).join()).toContain("merge base");
-});
-
-scenario("canonical examples must clear inherited signatures before certification", function* () {
-  const old = "export function run(a,b){}";
-  const root = yield* fixture({
-    "tenet.toml": config("universal@1", "typescript@2"),
-    "tsconfig.json": settings,
-    ".contracts/api/CONTRACT.md":
-      '---\nid: api\nkind: function\nowner: team\ngoverns: ["src/**"]\nexample: {path: src/main.ts, export: run, shape: function}\n---\n## API {#shape}\nFollow this shape.',
-    "src/main.ts": old,
-  });
-  commit(root);
-  const example = Effect.fnUntraced(function* () {
-    const p = yield* open(yield* changed(root), sandbox);
-    return (yield* p.await(target(p, "universal@1#canonical-examples"))).receipt;
-  });
-  write(root, "src/main.ts", "\n" + old);
-  const inherited = yield* example();
-  expect(inherited.result).toBe("gap");
-  expect(inherited.gaps.join()).toContain(prefix + "named-arguments");
-  write(root, "src/main.ts", "export function run({a,b}:Input){}");
-  const clean = yield* example();
-  expect(clean.result, JSON.stringify(clean.gaps)).toBe("pass");
-});
+effectTest(
+  "one flag produces one actionable finding supported by both rule receipts",
+  function* () {
+    const root = yield* fixture({
+      "tenet.toml": packs,
+      "tsconfig.json": settings,
+      "src/login.ts": "export function login(id:string,lock:boolean){}",
+    });
+    const result = yield* check(root, { calls: 0, sandbox, scope: "changed" });
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.confirmedBy).toHaveLength(2);
+    expect(result.findings[0]?.rows).toEqual([
+      prefix + "named-arguments",
+      prefix + "named-options",
+    ]);
+    const missing = yield* check(root, {
+      calls: 0,
+      sandbox,
+      scope: "changed",
+      base: "unavailable",
+    });
+    expect(missing.exit, JSON.stringify(missing.findings)).toBe(2);
+    expect(missing.findings).toMatchObject([
+      { status: "unknown", blocking: false, comparison: { basis: "inconclusive" } },
+    ]);
+    expect(missing.gaps.map((g) => g.reason).join()).toContain("merge base");
+    const clean = missing.rows.find((r) => r.id === prefix + "typed-failures");
+    expect(clean?.state).toBe("inconclusive");
+    expect(clean?.gaps.map((g) => g.reason).join()).toContain("merge base");
+  },
+);

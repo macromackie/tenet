@@ -2,21 +2,84 @@ import type { StatusReport, AskReport, SyncReport } from "../../check/index.ts";
 import { missingExample } from "../../contracts/index.ts";
 import { rebindWarnings } from "../sync.ts";
 import { pressure, scopeChange, summary, trends, weight } from "./maintenance.ts";
-import { clean } from "../renderer.ts";
-function status(r: StatusReport, generated: ReadonlySet<string>) {
-  if (r.guide) return guide(r.guide, generated);
-  const advice = [...pressure(r.health.pressure), ...trends(r.testTrends)];
-  if (r.rubric) advice.push("", ...summary(r.rubric));
-  const lines = [
-    "Tenet · " + (r.latest ? r.latest + (r.fresh ? " current" : " stale") : "no recorded check"),
-    "Standards  " + (r.standards.join(", ") || "none"),
-    "Contracts  " + r.health.scopes.length,
-  ];
+import { posix } from "node:path";
+import { clean, fit } from "../renderer.ts";
+type EffectiveContract = NonNullable<StatusReport["inventory"]>["contracts"][number];
+function status(r: StatusReport) {
+  const { inventory, guide, latest } = r;
+  const evidence = latest ? latest + (r.fresh ? " current" : " stale") : "no verified check";
+  const lines = ["Tenet · " + evidence];
+  if (guide) {
+    const doc = inventory?.contracts.find((c) => c.path === guide.path);
+    lines.push(...(doc ? detail(doc) : placement({ r, g: guide })));
+    return [...lines, "", ...r.next];
+  }
+  lines.push(...overview(r));
   for (const path of r.health.empty_scopes) lines.push("Empty scope  " + path);
   for (const miss of r.health.unmatched_includes) lines.push("Unmatched  " + miss.glob);
   for (const language of r.health.languages) lines.push(language.language + "  " + language.status);
-  return [...lines, ...advice, "", ...r.next];
+  lines.push(...pressure(r.health.pressure), ...trends(r.testTrends));
+  if (r.rubric) lines.push("", ...summary(r.rubric));
+  return [...lines, "", ...r.next];
 }
+
+function overview({ inventory, standards }: StatusReport) {
+  const lines = [];
+  const docs = inventory?.contracts ?? [];
+  const packs = inventory?.packs ?? [];
+  const clauses = docs.reduce((n, c) => n + c.clauses.length, 0);
+  const rules = packs.reduce((n, p) => n + p.rules.length, 0);
+  lines.push(
+    docs.length + " authored contracts · " + clauses + " clauses",
+    rules + " standard rules · " + (standards.join(" · ") || "none adopted"),
+  );
+  if (docs.length) lines.push("", "Authored contracts");
+  const width = Math.max(0, ...docs.map((d) => d.id.length));
+  for (const doc of docs) {
+    const summary = fit([doc.title, doc.clauses[0]?.heading].join(" · "), 72);
+    lines.push(
+      "  " + doc.id.padEnd(width) + "  " + String(doc.clauses.length).padStart(2) + "  " + summary,
+    );
+  }
+  if (docs[0]) lines.push("", "Inspect  tenet status " + docs[0].path);
+  return [...lines, ...standardsList(packs)];
+}
+
+function standardsList(packs: NonNullable<StatusReport["inventory"]>["packs"]) {
+  const lines = [];
+  for (const pack of packs) {
+    const parents = pack.parents.length ? " · includes " + pack.parents.join(", ") : "";
+    lines.push("", pack.id + parents);
+    for (const { rule } of pack.rules) {
+      const mechanism = rule.binding ?? rule.tool ?? "embedded";
+      lines.push("  " + rule.clause + " · " + mechanism + " · " + fit(rule.text, 72));
+    }
+  }
+  return lines;
+}
+
+function detail(doc: EffectiveContract) {
+  const lines = [
+    doc.id + " · " + doc.title,
+    "Owner  " + doc.owner + " · " + doc.kind,
+    "Scope  " + doc.matched + " files under " + (doc.root || "."),
+  ];
+  for (const p of doc.patterns) lines.push("  " + p.glob + "  (" + p.matches + ")");
+  lines.push("", "Enforcement");
+  for (const c of doc.clauses) {
+    const parents = c.parents.map((id) => "implements " + id);
+    const binding = ["semantic review", ...parents];
+    if (c.command) binding.push("declared " + JSON.stringify(c.command));
+    lines.push(
+      "  " + c.id + " · " + c.heading + "  L" + c.range.startLine + "–" + c.range.endLine,
+      "    " + binding.join(" · "),
+    );
+    if (c.checkFiles?.length) lines.push("    Inputs  " + c.checkFiles.join(", "));
+    if (c.replaces?.length) lines.push("    Replaces  " + c.replaces.join(", "));
+  }
+  return [...lines, "", ...example({ doc }), "Source  " + doc.path];
+}
+
 type Guide = NonNullable<StatusReport["guide"]>;
 
 function name(g: Guide) {
@@ -38,14 +101,16 @@ function nearby({ styles, dominant, samples }: Guide["conventions"][number]) {
   return "Mixed · " + styles.map(({ style, count }) => count + " " + style).join(", ");
 }
 
-function example(g: Guide) {
-  if (g.example) {
-    const role = g.exampleMatch === "role" ? g.exampleRole?.role : "structural match";
-    return g.example + " · verified " + (role ?? "example");
-  }
-  const first = g.exampleWithheld[0];
-  if (!first) return "No verified canonical example";
-  return "Withheld · " + first.path + " (" + first.reasons[0] + ")";
+function example({ doc, guide }: { doc: EffectiveContract; guide?: Guide }) {
+  if (!doc.example) return [];
+  const { spec, visibility } = doc.example;
+  const path = posix.join(doc.root, spec.path);
+  const blocked = guide?.exampleWithheld.find((e) => e.contract === doc.id);
+  const reasons = blocked?.reasons ?? (visibility.state === "withheld" ? visibility.reasons : []);
+  if (reasons.length) return ["Withheld · " + path + " (" + reasons.join(", ") + ")"];
+  const target = [path, spec.export, spec.shape].filter(Boolean).join(" · ");
+  const credit = visibility.state === "verified" ? "Verified" : "Nominated · verification pending";
+  return ["Example  " + target + " · " + doc.id + " · " + credit];
 }
 
 function guidance(g: Guide) {
@@ -68,7 +133,7 @@ function guidance(g: Guide) {
   );
   group(
     lines,
-    "Semantic review pending",
+    "Semantic rules",
     others.filter((r) => r.binding).map((r) => r.clause),
   );
   if (g.conventions.length || g.recommendations.some((r) => r.eligible))
@@ -80,45 +145,37 @@ function guidance(g: Guide) {
   return lines;
 }
 
-function guide(g: Guide, generated: ReadonlySet<string>) {
+function placement({ r, g }: { r: StatusReport; g: Guide }) {
+  const docs = r.inventory?.contracts ?? [];
+
   const lines = [
     g.path + (g.hypothetical ? " (planned)" : ""),
     "Owner  " +
-      (g.owner ?? "unassigned") +
-      " · " +
-      g.role +
-      (g.architecturalRole.role ? " · " + g.architecturalRole.role : ""),
+      [g.owner ?? "unassigned", g.role, g.architecturalRole.role].filter(Boolean).join(" · "),
     ...name(g),
-    ...guidance(g),
-    "",
-    "Local contracts",
   ];
-  for (const id of g.localContracts) lines.push("  " + id);
-  if (!g.localContracts.length) lines.push("  None");
+  const ids = new Set(g.clauses.map((id) => id.split("#")[0]));
+  for (const doc of docs) if (ids.has(doc.id)) lines.push(...example({ doc, guide: g }));
   if (g.policyWeight) lines.push(...weight(g.policyWeight));
-  const count = g.defaultContracts.length;
-  const noun = count === 1 ? "contract" : "contracts";
-  lines.push(
-    "",
-    `Defaults  ${count} broader ${noun} · details in --json`,
-    "Example  " + example(g),
-  );
-  group(lines, "Clauses", g.clauses);
+  lines.push("", "Expected edits");
+  for (const edit of r.edits ?? []) lines.push("  " + edit.path + " · " + edit.reason);
+  lines.push(...applicable({ r, g }), ...guidance(g));
   group(lines, "Imports", g.allowed);
   group(lines, "Hazards", g.hazards);
   group(lines, "Effects", g.effects);
-  const related = g.footprint.filter((path) => !/(^|\/)\.contracts\//u.test(path));
-  group(
-    lines,
-    "Consumers and manifests",
-    related.filter((path) => !generated.has(path)),
-  );
-  group(
-    lines,
-    "Generated files",
-    related.filter((path) => generated.has(path)),
-  );
   lines.push(...g.gaps.filter((gap) => gap !== missingExample(g.path)));
+  return lines;
+}
+function applicable({ r, g }: { r: StatusReport; g: Guide }) {
+  if (!g.clauses.length) return [];
+  const docs = r.inventory?.contracts ?? [];
+  const headings = new Map(docs.flatMap((d) => d.clauses.map((c) => [c.id, c.heading])));
+  const lines = ["", "Applicable clauses · most specific first"];
+  for (const id of g.clauses) {
+    const evidence = r.latestClaims?.filter((c) => c.clause === id && c.cell === "head/head") ?? [];
+    const states = evidence.map((c) => c.state + (c.complete ? "" : " (partial)"));
+    lines.push(["  " + id, headings.get(id), ...states].filter(Boolean).join(" · "));
+  }
   return lines;
 }
 function group(lines: string[], label: string, items: readonly string[]) {
@@ -197,14 +254,9 @@ function ask(r: AskReport) {
   return [...lines, ...r.missing];
 }
 export function text(
-  r: StatusReport | SyncReport | AskReport,
-  generated: ReadonlySet<string> = new Set(),
+  ...[r]: [r: StatusReport | SyncReport | AskReport, generated?: ReadonlySet<string>]
 ) {
   const lines =
-    r.schema === "tenet.status/3"
-      ? status(r, generated)
-      : r.schema === "tenet.sync/3"
-        ? sync(r)
-        : ask(r);
+    r.schema === "tenet.status/3" ? status(r) : r.schema === "tenet.sync/3" ? sync(r) : ask(r);
   return lines.map(clean).join("\n") + "\n";
 }

@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { Text } from "./decode.ts";
 import { graphError, type ReadError } from "./errors.ts";
-import { contents } from "./inputs.ts";
+import { contents } from "./source.ts";
 import { metadata, Exports, exportPaths, targets } from "./metadata.ts";
 import { ancestors, config, repoPath } from "./packages.ts";
 
@@ -165,7 +165,7 @@ class Configs {
       if (known) return known;
       if (stack.has(path)) return empty([path + ": cyclic tsconfig inheritance"]);
       const gaps: string[] = [];
-      const text = yield* contents(this.view, path, gaps);
+      const text = yield* contents({ view: this.view, path, gaps });
       if (text === null) return empty(gaps);
       const data = yield* metadata(path, text, Config, true).pipe(
         Effect.catch(() => Effect.succeed(null)),

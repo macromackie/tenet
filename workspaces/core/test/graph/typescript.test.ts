@@ -1,27 +1,21 @@
+import { cachedGraph } from "./fixture.ts";
+import { effectTest } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect, Schema } from "effect";
-import { createGraph, makeParseCache, TypeScriptFacts } from "../../src/graph/index.ts";
-import { capture } from "../../src/snapshot/index.ts";
-import { fixture, scenario } from "../tools/probe.ts";
+import { TypeScriptFacts } from "../../src/graph/index.ts";
 
-const project = Effect.fnUntraced(function* (files: Record<string, string>) {
-  const root = yield* fixture(files);
-  const cache = yield* makeParseCache();
-  const graph = yield* createGraph((yield* capture(root, null)).head, cache);
-  return { graph, cache };
-});
 const facts = Effect.fnUntraced(function* (text: string, files: Record<string, string> = {}) {
-  const { graph } = yield* project({ "app.ts": text, ...files });
+  const { graph } = yield* cachedGraph({ "app.ts": text, ...files });
   const { value, gaps } = yield* graph.typescriptFacts("app.ts");
   expect(gaps).toEqual([]);
   if (!value) return yield* Effect.die("Missing TypeScript facts");
   return value;
 });
 
-scenario(
+effectTest(
   "facts reuse the parse, freeze spans, and distinguish invalid inputs from unsupported files",
   function* () {
-    const { graph, cache } = yield* project({
+    const { graph, cache } = yield* cachedGraph({
       "app.ts": "const a = '🙂'; const b = value as Box;",
       "other.rs": "fn foo() {}",
       "bad.ts": "const = ;",
@@ -43,7 +37,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "owned parameter facts separate positional flags from domain objects and context pairs",
   function* () {
     const { functions } = yield* facts(`
@@ -92,7 +86,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "imported Effect bodies are owned while ordinary callbacks and shadowed wrappers are not",
   function* () {
     const { functions } = yield* facts(`
@@ -128,7 +122,7 @@ scenario(
   },
 );
 
-scenario("only unchecked assertions and non-null expressions need containment", function* () {
+effectTest("only unchecked assertions and non-null expressions need containment", function* () {
   const { assertions } = yield* facts(`
     const x=response.json() as User; const y=<User>raw; const z=obj!.value;
     const good={ok:true} as const satisfies Result; const b=!x?.value; class C { field!:number }
@@ -136,8 +130,8 @@ scenario("only unchecked assertions and non-null expressions need containment", 
   expect(assertions.map((a) => a.kind)).toEqual(["as", "angle", "non-null"]);
 });
 
-scenario("typed failure tests and complexity count the same control decisions", function* () {
-  const { graph } = yield* project({
+effectTest("typed failure tests and complexity count the same control decisions", function* () {
+  const { graph } = yield* cachedGraph({
     "app.ts": `
     function classify(failure: UploadFailure, mail: Notification){
       if(failure.reason.includes("exceeds the allowed size"))return 1;
@@ -175,7 +169,7 @@ scenario("typed failure tests and complexity count the same control decisions", 
   expect(metrics.value?.complexity.map((f) => f.messageSwitches)).toEqual([8, 1, 0, 0]);
 });
 
-scenario(
+effectTest(
   "imports record consumed names and retain forwarding without inventing consumers",
   function* () {
     const { moduleUsage } = yield* facts(`
@@ -204,7 +198,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "registries follow imports and aliases, preserving empty and indeterminate rule sets",
   function* () {
     const { moduleUsage } = yield* facts(
@@ -228,7 +222,7 @@ scenario(
   },
 );
 
-scenario("comparator and callback exceptions follow lexical bindings", function* () {
+effectTest("comparator and callback exceptions follow lexical bindings", function* () {
   const { functions } = yield* facts(`
     import type {Handler} from "sdk";
     function order(a,b){return rank(a)-rank(b)}
@@ -249,7 +243,7 @@ scenario("comparator and callback exceptions follow lexical bindings", function*
   });
 });
 
-scenario(
+effectTest(
   "a forwarded registry keeps its static rules and a cycle proves no rule names",
   function* () {
     const { moduleUsage } = yield* facts(
@@ -270,30 +264,33 @@ scenario(
   },
 );
 
-scenario("local measurements separate structural decisions and delegated suspension", function* () {
-  const { graph } = yield* project({
-    "app.ts": `function* run(x){ yield 1; yield* start(); if (x && a && b) yield* next() }
+effectTest(
+  "local measurements separate structural decisions and delegated suspension",
+  function* () {
+    const { graph } = yield* cachedGraph({
+      "app.ts": `function* run(x){ yield 1; yield* start(); if (x && a && b) yield* next() }
 const list = [() => 1, () => 2];
 async function route(x){switch(x){case 1: await a(); break; default: await b()}}`,
-  });
-  const scores = (yield* graph.metrics("app.ts")).value?.complexity;
-  expect(scores?.[0]).toMatchObject({
-    branches: 3,
-    maxDepth: 3,
-    weightedNesting: 6,
-    logicalBranches: 2,
-    decisionDepth: 1,
-    delegatedYields: 2,
-    delegatedYieldsInBranches: 1,
-    awaits: 0,
-    parent: null,
-  });
-  expect(scores?.slice(1, 3).map((s) => s.column)).toEqual([15, 24]);
-  expect(scores?.[3]).toMatchObject({
-    switchCases: 2,
-    branches: 2,
-    awaitsInBranches: 2,
-    decisionDepth: 1,
-    delegatedYields: 0,
-  });
-});
+    });
+    const scores = (yield* graph.metrics("app.ts")).value?.complexity;
+    expect(scores?.[0]).toMatchObject({
+      branches: 3,
+      maxDepth: 3,
+      weightedNesting: 6,
+      logicalBranches: 2,
+      decisionDepth: 1,
+      delegatedYields: 2,
+      delegatedYieldsInBranches: 1,
+      awaits: 0,
+      parent: null,
+    });
+    expect(scores?.slice(1, 3).map((s) => s.column)).toEqual([15, 24]);
+    expect(scores?.[3]).toMatchObject({
+      switchCases: 2,
+      branches: 2,
+      awaitsInBranches: 2,
+      decisionDepth: 1,
+      delegatedYields: 0,
+    });
+  },
+);

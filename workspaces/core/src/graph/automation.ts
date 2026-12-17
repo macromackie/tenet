@@ -1,9 +1,11 @@
+import { includes, testRun, type Selection } from "./test-selection.ts";
+import type { TestFact } from "./test-facts.ts";
 import { workflow, type WorkflowFacts } from "./workflow-context.ts";
 import { configRoot, configPath, discoverTask, fileTask } from "./mise-discovery.ts";
 import { posix } from "node:path";
 import { Effect, Schema } from "effect";
 import { metadata } from "./metadata.ts";
-import { entry, taskName, shell, task, type Command } from "./commands.ts";
+import { shell, task, type Command } from "./commands.ts";
 import { payload, rustPrograms, type EmbeddedProgram } from "./embedded-programs.ts";
 
 const strings = Schema.Array(Schema.String);
@@ -24,7 +26,6 @@ const Mise = Schema.Struct({
 });
 
 export const workflowPath = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
-export { fileTask };
 export const manifest =
   /(?:^|\/)(?:package\.json|\.?mise\.toml|(?:\.config\/mise|\.mise)\/config\.toml)$/u;
 export const js = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
@@ -162,11 +163,7 @@ export function resolveCommand(graph: Execution, cmd: Command) {
   return entry(cmd)?.path;
 }
 
-export function traverse(
-  graph: Execution,
-  roots: Iterable<string>,
-  imports: Map<string, string[]>,
-) {
+function traverse(graph: Execution, roots: Iterable<string>, imports: Map<string, string[]>) {
   const reached = new Set(roots);
   const commands: Command[] = [];
   const unresolved = new Map<string, string>();
@@ -189,14 +186,80 @@ export function traverse(
   return { reached, commands, unresolved };
 }
 
-export function verificationRoots(graph: Execution) {
+function verificationRoots(graph: Execution) {
   const roots = new Set(graph.workflows.map((w) => w.path));
+  const fallback = new Set<string>();
+  let explicit = false;
   for (const [key, target] of graph.tasks) {
-    if (/:(?:check|verify|ci)$/u.test(key)) roots.add(target);
+    if (/:(?:check|verify|ci)$/u.test(key)) {
+      explicit = true;
+      roots.add(target);
+    } else if (/:(?:test|lint|typecheck|static|shellcheck)$/u.test(key)) fallback.add(target);
   }
-  if (![...graph.tasks.keys()].some((name) => /:(?:check|verify|ci)$/u.test(name))) {
-    for (const [key, target] of graph.tasks)
-      if (/:(?:test|lint|typecheck|static|shellcheck)$/u.test(key)) roots.add(target);
+  return explicit ? roots : new Set([...roots, ...fallback]);
+}
+
+type Inventory = {
+  graph: Execution;
+  imports: Map<string, string[]>;
+  tests: ReadonlyMap<string, readonly TestFact[]>;
+  selection: Selection[];
+  testGaps: string[];
+};
+export function verification({ graph, imports, tests, selection, testGaps }: Inventory) {
+  const checked = traverse(graph, verificationRoots(graph), imports);
+  const runs = checked.commands.flatMap((c) => testRun(c) ?? []);
+  for (const spec of [...runs, ...selection]) testGaps.push(...spec.gaps);
+  const active = new Set<string>();
+  for (const path of tests.keys()) {
+    const selected = selection.every(
+      (s) => (s.cwd !== "." && !path.startsWith(s.cwd + "/")) || includes(s, path),
+    );
+    if (!selected) continue;
+    if (runs.length && !runs.some((s) => s.gaps.length || includes(s, path))) continue;
+    active.add(path);
+    graph.roots.add(path);
   }
-  return roots;
+  return { checked, runs, active, live: traverse(graph, graph.roots, imports) };
+}
+
+function taskName({ argv, cwd }: Command) {
+  const [bin, sub, id] = argv;
+  if (!bin || !sub) return;
+  if (bin === "bun" && sub === "test") return;
+  const name = sub === "run" ? (id ?? "$") : sub;
+  if (bin === "mise") return task(cwd, bin, name);
+  if (!/^(?:bun|npm|pnpm|yarn)$/u.test(bin)) return;
+  return task(cwd, "package", name);
+}
+
+function script(args: string[]) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "-") return;
+    if (!a || a === "run" || a === "--") continue;
+    if (/^(?:--loader|--require|-r|--import|--cwd|--config)$/u.test(a)) {
+      i++;
+      continue;
+    }
+    if (!a.startsWith("-")) return a;
+  }
+  return;
+}
+export function entry({ argv, cwd }: Command) {
+  const [bin, ...args] = argv;
+  if (!bin || cwd === "$") return;
+  const interpreter = /^(?:bun|node|deno|tsx|ts-node|python[\d.]*|bash|sh|zsh|source|\.)$/u.test(
+    bin,
+  );
+  let file: string | undefined = bin;
+  if (interpreter) {
+    if (args.some((a) => /^(?:-[ec]|--eval)$/u.test(a))) return;
+    file = script(args);
+  }
+  if (!file) return;
+  if (!interpreter && !/^(?:\.?\.?\/|[\w.-]+\/|\$)/u.test(file)) return;
+  const path = posix.join(cwd, file);
+  if (/[\x24`*?]/u.test(path)) return { dynamic: path };
+  return { path };
 }

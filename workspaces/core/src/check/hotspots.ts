@@ -1,7 +1,7 @@
 import type { Candidate } from "./campaigns.ts";
 import type { Span, OperationProfile, TypeScriptFacts } from "../graph/index.ts";
 
-export const hotspotThresholds = {
+const hotspotThresholds = {
   version: 1,
   dense: { branches: 10, depth: 3 },
   workflow: { steps: 6, depth: 2 },

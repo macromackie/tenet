@@ -2,6 +2,8 @@
 actionlint = "1.7.12"
 bun = "1.4.5"
 python = "3.12.11"
+ruff = "0.17.1"
+shellcheck = "0.11.0"
 
 [tasks.typecheck]
 run = [
@@ -10,7 +12,11 @@ run = [
 ]
 
 [tasks.lint]
-run = "bun --bun oxlint --deny-warnings"
+run = [
+  "bun --bun oxlint --deny-warnings",
+  "shellcheck mise-tasks/* scripts/*.sh",
+  "ruff check --no-cache scripts",
+]
 
 [tasks.format]
 run = "bun --bun oxfmt --check"

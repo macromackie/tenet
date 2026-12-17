@@ -1,15 +1,10 @@
-import type {
-  Class,
-  Expression,
-  CallExpression,
-  NewExpression,
-  TaggedTemplateExpression,
-} from "oxc-parser";
+import type * as Oxc from "oxc-parser";
+import { primitiveDispatch, projectedCall } from "./dispatch-keys.ts";
+import { sensitive, bindProperties } from "./data.ts";
 import type { Operations } from "./operations.ts";
-import type { Scope, Binding } from "./bindings.ts";
+import type { Scope, Binding } from "./scopes.ts";
 import {
   driverBinding,
-  bindProperties,
   valueBinding,
   type Reference,
   reference,
@@ -29,13 +24,13 @@ function effectBinding(log: Operations, binding: Binding | null | undefined) {
   return module === "effect" ? binding.name : module.slice(7) + "." + binding.name;
 }
 
-function factoryCallee(call: CallExpression) {
+function factoryCallee(call: Oxc.CallExpression) {
   let callee = unwrap(call.callee);
   while (callee.type === "CallExpression") callee = unwrap(callee.callee);
   return callee;
 }
 
-function effectClass(log: Operations, scope: Scope, expr: Expression) {
+function effectClass(log: Operations, scope: Scope, expr: Oxc.Expression) {
   const base = unwrap(expr);
   if (base.type !== "CallExpression") return false;
   const callee = factoryCallee(base);
@@ -45,13 +40,13 @@ function effectClass(log: Operations, scope: Scope, expr: Expression) {
   );
 }
 
-export function superclass(log: Operations, scope: Scope, node: Class) {
+export function superclass(log: Operations, scope: Scope, node: Oxc.Class) {
   if (!node.superClass || effectClass(log, scope, node.superClass)) return;
   const base = reference(node.superClass, scope);
   if (!base || base.binding?.dynamic) log.source.gap(node.superClass.start, "dynamic superclass");
 }
 
-function validator(call: CallExpression, scope: Scope) {
+function validator(call: Oxc.CallExpression, scope: Scope) {
   const callee = unwrap(call.callee);
   if (callee.type !== "MemberExpression" || propertyName(callee) !== "compile") return false;
   const ctor = unwrap(callee.object);
@@ -63,19 +58,23 @@ function validator(call: CallExpression, scope: Scope) {
 function ordinaryHelper(binding: Binding | null | undefined) {
   if (!binding || binding.dynamic || binding.unknownCallable || binding.typeOnly) return false;
   if (/(?:^|\.)(?:eval|Function|require|import)$/u.test(binding.name)) return false;
-  return binding.callable || binding.specifier;
+  return binding.callable || binding.specifier || binding.factory;
 }
 
-function factory(log: Operations, scope: Scope, call: CallExpression) {
+function localFactory(binding: Binding) {
+  return binding.local && binding.factory;
+}
+
+function factory(log: Operations, scope: Scope, call: Oxc.CallExpression) {
   const callee = factoryCallee(call);
   const ref = reference(callee, scope);
   const binding = ref?.binding;
+  const table = dispatchTable(scope, callee);
+  if (table?.members.values().every(localFactory))
+    return log.invoke(call.start, table.binding.name + "()", null);
   if (ordinaryHelper(binding) || validator(call, scope)) {
     const name = ref?.callee ?? staticMethod(callee);
-    if (
-      binding?.specifier &&
-      log.file.imports.some((e) => e.specifier === binding.specifier && e.to)
-    )
+    if (log.workspaceImport(binding))
       return log.invoke(call.start, binding.name + "()", binding, undefined, true);
     return log.invoke(call.start, name + "()", null);
   }
@@ -90,19 +89,19 @@ function dispatchEntry(
   suffix: string[],
 ) {
   const binding = suffix.reduce(member, entry);
-  if (unresolved(binding) || (!suffix.length && entry.local && !entry.callable))
+  if (unresolved(binding) || (!suffix.length && entry.local && !entry.callable && !entry.factory))
     return log.source.gap(start, "unresolved dispatch target");
   log.invoke(start, [name, ...suffix].join("."), binding);
 }
 
-function dispatchTable(scope: Scope, expr: Expression) {
+function dispatchTable(scope: Scope, expr: Oxc.Expression) {
   const binding = reference(expr, scope)?.binding;
   const table = binding?.index?.receiver;
   if (binding && table?.members?.size && !table.open) return { binding, members: table.members };
   return;
 }
 
-function dispatch(log: Operations, scope: Scope, expr: Expression) {
+function dispatch(log: Operations, scope: Scope, expr: Oxc.Expression) {
   const suffix: string[] = [];
   let current = expr;
   while (current.type === "MemberExpression") {
@@ -110,8 +109,11 @@ function dispatch(log: Operations, scope: Scope, expr: Expression) {
     if (key === null) {
       const table = dispatchTable(scope, current);
       if (!table) return false;
-      if (suffix.length) log.data.checkIndex(table.binding, current.start);
-      else log.source.gap(current.start, "dynamic member binding");
+      if (suffix.length) {
+        if (!log.primitive || suffix.some(sensitive))
+          log.data.checkIndex(table.binding, current.start);
+      } else if (!table.members.values().every(localFactory))
+        log.source.gap(current.start, "dynamic member binding");
       for (const [name, entry] of table.members)
         dispatchEntry(log, expr.start, name, entry, suffix);
       return true;
@@ -122,7 +124,7 @@ function dispatch(log: Operations, scope: Scope, expr: Expression) {
   return false;
 }
 
-function callee(expr: Expression, scope: Scope) {
+function callee(expr: Oxc.Expression, scope: Scope) {
   let ref = reference(expr, scope);
   if (expr.type === "MemberExpression" && /^(?:call|apply)$/u.test(propertyName(expr) ?? "")) {
     const base = reference(expr.object, scope);
@@ -131,7 +133,7 @@ function callee(expr: Expression, scope: Scope) {
   return ref;
 }
 
-function calledExpression(expression: Expression): Expression {
+function calledExpression(expression: Oxc.Expression): Oxc.Expression {
   const expr = unwrap(expression);
   if (expr.type === "SequenceExpression") {
     const last = expr.expressions.at(-1);
@@ -139,10 +141,15 @@ function calledExpression(expression: Expression): Expression {
   }
   return expr;
 }
-function invoke(log: Operations, scope: Scope, expression: Expression): Reference | void {
+function invoke(log: Operations, scope: Scope, expression: Oxc.Expression): Reference | void {
   const expr = calledExpression(expression);
   const inner = expr.type === "AwaitExpression" ? calledExpression(expr.argument) : expr;
   if (inner.type === "CallExpression") return factory(log, scope, inner);
+  return invokeTarget({ log, expr, scope, expression });
+}
+type Target = { log: Operations; expr: Oxc.Expression; scope: Scope; expression: Oxc.Expression };
+function invokeTarget({ log, expr, scope, expression }: Target): Reference | void {
+  if (primitiveDispatch({ log, expr, scope })) return;
   if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
     return log.invoke(expr.start, expr.id?.name ?? "anonymous", null);
   if (dispatch(log, scope, expr)) return;
@@ -157,11 +164,12 @@ function invoke(log: Operations, scope: Scope, expression: Expression): Referenc
   return log.source.gap(expression.start, "unsupported dynamic callee");
 }
 
-function invokeReference(log: Operations, expr: Expression, ref: Reference) {
+function invokeReference(log: Operations, expr: Oxc.Expression, ref: Reference) {
   const binding = ref.binding;
   if (binding?.index?.projected) {
     if (!log.data.checkIndex(binding, binding.index.start, expr.start)) return;
   } else if (binding && unresolved(binding)) {
+    if (projectedCall({ log, binding })) return log.invoke(expr.start, ref.callee, binding);
     if (binding.index) log.source.gap(binding.index.start, "dynamic member binding");
     const reason = binding.unknownCallable ? "private field" : "dynamic member";
     return log.source.gap(expr.start, "unsupported dynamic callee (" + reason + ")");
@@ -169,7 +177,12 @@ function invokeReference(log: Operations, expr: Expression, ref: Reference) {
   log.invoke(expr.start, ref.callee, binding);
 }
 
-export function passed(log: Operations, scope: Scope, expression: Expression, callback = false) {
+export function passed(
+  log: Operations,
+  scope: Scope,
+  expression: Oxc.Expression,
+  callback = false,
+) {
   const expr = unwrap(expression);
   if (expr.type === "ConditionalExpression") {
     passed(log, scope, expr.consequent, callback);
@@ -206,7 +219,7 @@ function callbackPosition(name: string, index: number) {
   );
 }
 
-function mutation(scope: Scope, call: CallExpression) {
+function mutation(scope: Scope, call: Oxc.CallExpression) {
   const callee = unwrap(call.callee);
   if (callee.type !== "MemberExpression") return;
   const method = propertyName(callee);
@@ -219,7 +232,7 @@ function mutation(scope: Scope, call: CallExpression) {
   return;
 }
 
-function mutatesArgument(object: Expression, scope: Scope, method: string) {
+function mutatesArgument(object: Oxc.Expression, scope: Scope, method: string) {
   if (object.type !== "Identifier" || scope.lookup(object.name) !== undefined) return false;
   if (object.name === "Reflect") return /^(?:defineProperty|set|setPrototypeOf)$/u.test(method);
   return (
@@ -231,7 +244,7 @@ function mutatesArgument(object: Expression, scope: Scope, method: string) {
 export function invocation(
   log: Operations,
   scope: Scope,
-  node: CallExpression | NewExpression | TaggedTemplateExpression,
+  node: Oxc.CallExpression | Oxc.NewExpression | Oxc.TaggedTemplateExpression,
 ) {
   if (node.type === "TaggedTemplateExpression") {
     invoke(log, scope, node.tag);
@@ -253,7 +266,7 @@ export function invocation(
 }
 
 export function transaction(
-  node: CallExpression,
+  node: Oxc.CallExpression,
   scope: Scope,
   functions: ReturnType<typeof lexicalScopes>["functions"],
 ) {
@@ -266,10 +279,10 @@ export function transaction(
   const binding = transactionBinding(node, scope);
   if (!binding) return;
   if (param.type === "Identifier") inner.names.set(param.name, binding);
-  if (param.type === "ObjectPattern") bindProperties(inner, param, binding);
+  if (param.type === "ObjectPattern") bindProperties({ scope: inner, pattern: param, binding });
 }
 
-function transactionBinding(node: CallExpression, scope: Scope) {
+function transactionBinding(node: Oxc.CallExpression, scope: Scope) {
   const name = "<transaction>";
   const method = valueBinding(node.callee, scope, name);
   if (!method || !/\.(?:savepoint|begin)$/u.test(method.name)) return;

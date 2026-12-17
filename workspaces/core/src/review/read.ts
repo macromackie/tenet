@@ -149,7 +149,15 @@ const inspect = Effect.fnUntraced(function* (c: Call, input: Input) {
     : common;
   return { query: details, result: yield* logical({ ...data, items: info.items }, info.gaps) };
 });
-export const consultFrozen = Effect.fnUntraced(function* (c: Call, input: Input, parent: Parent) {
+export const consultFrozen = Effect.fnUntraced(function* ({
+  call: c,
+  query: input,
+  parent,
+}: {
+  call: Call;
+  query: Input;
+  parent: Parent;
+}) {
   if (input.kind !== "file" && input.kind !== "graph" && input.kind !== "search")
     return yield* problem("Not available in scripts");
   const { query, result } = yield* inspect(c, input);

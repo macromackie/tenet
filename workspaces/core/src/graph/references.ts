@@ -1,12 +1,7 @@
-import type {
-  Expression,
-  MemberExpression,
-  ObjectExpression,
-  ObjectPattern,
-  ArrayExpression,
-  ObjectProperty,
-} from "oxc-parser";
-import { request, type Binding, type Scope } from "./bindings.ts";
+import type * as Oxc from "oxc-parser";
+import { effectFunction } from "./effect-functions.ts";
+import { request } from "./bindings.ts";
+import type { Binding, Scope } from "./scopes.ts";
 import { local, functionBinding, database } from "./scopes.ts";
 import { unwrap } from "./typescript.ts";
 
@@ -42,7 +37,7 @@ export function member(binding: Binding, property: string): Binding {
   return result;
 }
 
-export function propertyName(expr: MemberExpression) {
+export function propertyName(expr: Oxc.MemberExpression) {
   const key = expr.property;
   if (key.type === "PrivateIdentifier") return "#" + key.name;
   if (!expr.computed && key.type === "Identifier") return key.name;
@@ -51,24 +46,39 @@ export function propertyName(expr: MemberExpression) {
   return null;
 }
 
-function constantKey(key: ObjectProperty["key"], scope: Scope) {
+function constantKey(key: Oxc.ObjectProperty["key"], scope: Scope) {
   if (key.type === "Identifier") return scope.lookup(key.name)?.scalar?.key;
   if (key.type === "MemberExpression") return reference(key, scope)?.binding?.scalar?.key;
   return;
 }
 
-function indexKey(expr: MemberExpression, scope: Scope, base: Reference | null) {
+function symbolKey({ expr, scope }: { expr: Oxc.MemberExpression; scope: Scope }) {
+  if (
+    expr.property.type === "MemberExpression" &&
+    expr.property.object.type === "Identifier" &&
+    expr.property.object.name === "Symbol" &&
+    scope.lookup("Symbol") === undefined
+  ) {
+    const name = propertyName(expr.property);
+    if (name === "iterator" || name === "asyncIterator") return "Symbol." + name;
+  }
+  return;
+}
+
+function indexKey(expr: Oxc.MemberExpression, scope: Scope, base: Reference | null) {
   const key = propertyName(expr);
   if (key !== null) return key;
+  const symbol = symbolKey({ expr, scope });
+  if (symbol) return symbol;
   const value = constantKey(expr.property, scope);
   if (value === undefined) return null;
   if (typeof value === "number" || base?.binding?.members?.has(value)) return String(value);
   return null;
 }
 
-function unboundIndex(expr: MemberExpression, base: Reference | null, property: string) {
+function unboundIndex(expr: Oxc.MemberExpression, base: Reference | null, property: string) {
   if (base?.binding?.members?.has(property)) return false;
-  if (propertyName(expr) === null) return true;
+  if (propertyName(expr) === null) return !property.startsWith("Symbol.");
   return (
     expr.computed && expr.property.type === "Literal" && typeof expr.property.value === "number"
   );
@@ -83,7 +93,7 @@ function externalReceiver(base: Reference | null) {
 }
 
 function indexed(
-  expr: MemberExpression,
+  expr: Oxc.MemberExpression,
   base: Reference | null,
   property: string | null,
 ): Reference {
@@ -97,7 +107,7 @@ function indexed(
 
 function privateReference(
   scope: Scope,
-  expr: MemberExpression,
+  expr: Oxc.MemberExpression,
   base: Reference | null,
   property: string,
 ) {
@@ -108,19 +118,21 @@ function privateReference(
   return { callee, binding };
 }
 
-function lookup(expr: MemberExpression, scope: Scope) {
+function lookup(expr: Oxc.MemberExpression, scope: Scope) {
   const base = reference(expr.object, scope);
   const property = indexKey(expr, scope, base);
   if (property === null) return indexed(expr, base, null);
   if (expr.property.type === "PrivateIdentifier")
     return privateReference(scope, expr, base, property);
   if (unboundIndex(expr, base, property)) return indexed(expr, base, property);
+  if (!base && property.startsWith("Symbol.") && propertyName(expr) === null)
+    return { callee: "." + property, binding: null };
   if (!base || !property) return null;
   const binding = base.binding && member(base.binding, property);
   return { callee: base.callee + "." + property, binding };
 }
 
-export function reference(node: Expression, scope: Scope): Reference | null {
+export function reference(node: Oxc.Expression, scope: Scope): Reference | null {
   const expr = unwrap(node);
   if (expr.type === "Identifier") return { callee: expr.name, binding: scope.lookup(expr.name) };
   if (expr.type === "ThisExpression") return { callee: "this", binding: null };
@@ -133,7 +145,7 @@ export function reference(node: Expression, scope: Scope): Reference | null {
   return produced(expr, scope);
 }
 
-function choice(scope: Scope, left: Expression, right: Expression): Reference | null {
+function choice(scope: Scope, left: Oxc.Expression, right: Oxc.Expression): Reference | null {
   const index = reference(left, scope)?.binding?.index ?? reference(right, scope)?.binding?.index;
   if (!index) return null;
   const binding = {
@@ -144,7 +156,7 @@ function choice(scope: Scope, left: Expression, right: Expression): Reference | 
   return { callee: binding.name, binding };
 }
 
-function produced(expr: Expression, scope: Scope): Reference | null {
+function produced(expr: Oxc.Expression, scope: Scope): Reference | null {
   const specifier =
     expr.type === "CallExpression" && scope.lookup("require") !== undefined ? null : request(expr);
   if (specifier) return { callee: specifier, binding: { specifier, name: "*" } };
@@ -176,16 +188,20 @@ function alias(ref: Reference | null) {
   return ref.binding ?? null;
 }
 
-export function valueBinding(value: Expression, scope: Scope, name: string): Binding | null {
+export function valueBinding(value: Oxc.Expression, scope: Scope, name: string): Binding | null {
   const expr = unwrap(value);
   if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
     return functionBinding(name, expr);
+  if (expr.type === "CallExpression") {
+    const result = effectFunction({ expr, scope, name });
+    if (result) return result;
+  }
   const scalar = scalarValue(expr, scope);
   if (scalar) return { ...local(name), scalar };
   return alias(reference(expr, scope));
 }
 
-function signedNumber(expr: Expression): Binding["scalar"] {
+function signedNumber(expr: Oxc.Expression): Binding["scalar"] {
   if (expr.type !== "UnaryExpression" || !/^[+-]$/u.test(expr.operator)) return;
   const value = unwrap(expr.argument);
   if (value.type === "Literal" && typeof value.value === "number")
@@ -193,7 +209,7 @@ function signedNumber(expr: Expression): Binding["scalar"] {
   return;
 }
 
-function scalarValue(expr: Expression, scope: Scope): Binding["scalar"] {
+function scalarValue(expr: Oxc.Expression, scope: Scope): Binding["scalar"] {
   if (expr.type === "Literal") {
     const value = expr.value;
     if (typeof value === "string" || typeof value === "number") return { key: value };
@@ -213,7 +229,7 @@ function scalarValue(expr: Expression, scope: Scope): Binding["scalar"] {
   return signedNumber(expr);
 }
 
-function arrayBinding(expr: ArrayExpression, scope: Scope): Binding {
+function arrayBinding(expr: Oxc.ArrayExpression, scope: Scope): Binding {
   const members = new Map<string, Binding>();
   const binding = { ...local("<array>"), members, open: false };
   for (const item of expr.elements) {
@@ -233,11 +249,11 @@ function spread(members: Map<string, Binding>, source?: Binding | null) {
   return source?.members && !source.open;
 }
 
-function entry(value: Expression, scope: Scope, name: string): Binding {
+function entry(value: Oxc.Expression, scope: Scope, name: string): Binding {
   return valueBinding(value, scope, name) ?? { ...local(name), dynamic: true };
 }
 
-function aggregate(expr: ObjectExpression | ArrayExpression, scope: Scope): Binding {
+function aggregate(expr: Oxc.ObjectExpression | Oxc.ArrayExpression, scope: Scope): Binding {
   if (expr.type === "ArrayExpression") return arrayBinding(expr, scope);
   const members = new Map<string, Binding>();
   const binding = { ...local("<literal>"), members, open: false };
@@ -258,40 +274,22 @@ function aggregate(expr: ObjectExpression | ArrayExpression, scope: Scope): Bind
   return binding;
 }
 
-export function objectKey(prop: Pick<ObjectProperty, "key" | "computed">) {
+export function objectKey(prop: Pick<Oxc.ObjectProperty, "key" | "computed">) {
   const key = prop.key;
   let name = key.type === "Literal" ? String(key.value) : null;
   if (!prop.computed && key.type === "Identifier") name = key.name;
   return name;
 }
 
-export function staticMethod(expr: Expression) {
+export function staticMethod(expr: Oxc.Expression) {
   const inner = unwrap(expr);
   if (inner.type !== "MemberExpression") return null;
   const name = propertyName(inner);
   if (!name) return null;
-  let current: Expression = unwrap(inner.object);
+  let current: Oxc.Expression = unwrap(inner.object);
   while (current.type === "MemberExpression") {
     if (propertyName(current) === null) return null;
     current = unwrap(current.object);
   }
   return name;
-}
-
-export function bindProperties(
-  scope: Scope,
-  pattern: ObjectPattern,
-  binding: Binding,
-  unsupported?: (start: number) => void,
-) {
-  for (const prop of pattern.properties) {
-    if (prop.type === "Property" && prop.value.type === "Identifier") {
-      const key = objectKey(prop);
-      if (key) {
-        scope.names.set(prop.value.name, member(binding, key));
-        continue;
-      }
-    }
-    unsupported?.(prop.start);
-  }
 }

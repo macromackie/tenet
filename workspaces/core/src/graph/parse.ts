@@ -1,18 +1,19 @@
-import { decodeContents } from "./inputs.ts";
-import { Effect } from "effect";
-import { Visitor, type Program } from "oxc-parser";
-import { type Syntax, type ParseCache, type QuerySummary } from "./cache.ts";
+import { Effect, Schema } from "effect";
+import type { Program } from "oxc-parser";
+import { type Syntax, type ParseCache, type QuerySummary, lookup } from "./cache.ts";
 import type { Snapshot } from "../snapshot/index.ts";
-import { parseIssues } from "./issues.ts";
+import { parseIssues, grouped } from "./errors.ts";
 import { isLockfile, roleAssignment } from "./roles.ts";
-import { Source } from "./source.ts";
+import { Source, contents } from "./source.ts";
 import { measure } from "./complexity.ts";
-import type { Language } from "./model.ts";
-import { GraphParseError } from "./errors.ts";
-import { declarations } from "./ts-declarations.ts";
+import type { Language, Graph, GraphIssue } from "./model.ts";
 import { typescript } from "./typescript.ts";
 import { python } from "./python.ts";
-import { rust } from "./rust.ts";
+import { rust } from "./rust-declarations.ts";
+import { FileFacts, LocalMetrics, ImportEdge } from "./decode.ts";
+import { resolveImports } from "./resolve.ts";
+import { assigned, roleQuery } from "./role-assignment.ts";
+import { rustModules } from "./rust.ts";
 
 function languageOf(path: string): Language | null {
   if (path.endsWith(".py")) return "python";
@@ -45,32 +46,19 @@ export function parser(view: Snapshot, cache: ParseCache) {
   return Object.assign(parse, { local, linked });
 }
 
-function localDeclarations(source: Source, parsed: NonNullable<Syntax["parsed"]>) {
-  return Effect.try({
-    try: () => {
-      const { program, errors } = parsed;
-      for (const error of errors) source.gap(error.labels[0]?.start ?? 0, "Oxc: " + error.message);
-      new Visitor(declarations(source, program)).visit(program);
-      return { program, globalScript: false };
-    },
-    catch: (cause) => new GraphParseError({ message: source.path, cause }),
-  });
-}
-
 const extract = Effect.fnUntraced(function* (
   source: Source,
   language: Language,
-  { lexical, parsed }: Syntax,
+  { lexical, parsed, rust: analysis }: Syntax,
   metricsOnly: boolean,
 ) {
   const { path, text } = source;
   let program: Program | undefined;
   let globalScript = false;
   if (parsed) {
-    const analyze = metricsOnly ? localDeclarations : typescript;
-    ({ program, globalScript } = yield* analyze(source, parsed));
+    ({ program, globalScript } = yield* typescript({ source, parsed, metricsOnly }));
   } else if (language === "python") python(source, lexical);
-  const includes = language === "rust" ? rust(source, lexical) : [];
+  const includes = analysis ? rust({ source, syntax: analysis }) : [];
   const { complexity, failureTests } = program
     ? measure(source, program)
     : { complexity: [], failureTests: [] };
@@ -78,6 +66,8 @@ const extract = Effect.fnUntraced(function* (
   const lines = Math.max(1, starts.length - Number(starts.at(-1) === text.length));
   return {
     source,
+    lexical,
+    rust: analysis,
     program,
     failureTests,
     value: {
@@ -92,7 +82,7 @@ const extract = Effect.fnUntraced(function* (
       ...(includes.length ? { includes } : {}),
       role: roleAssignment(path, text),
     },
-    issues: [...parseIssues(path, source.gaps), ...source.linkedIssues],
+    issues: [...parseIssues({ path, gaps: source.gaps }), ...source.linkedIssues],
     gaps: source.gaps,
   };
 });
@@ -102,7 +92,7 @@ const loadSyntax = Effect.fnUntraced(function* (view: Snapshot, cache: ParseCach
   const entry = view.projectedFile(path);
   if (!entry) return { value: null, gaps: [path + ": file missing"] };
   if (isLockfile(path) && entry.mode !== "symlink") return { value: null, gaps };
-  const text = yield* decodeContents(view, entry, path, gaps);
+  const text = yield* contents({ view, entry, path, gaps });
   if (text === null) return { value: null, gaps };
   const language = languageOf(path);
   if (!language) return { value: null, gaps: [path + ": unsupported language"] };
@@ -115,3 +105,96 @@ const loadSyntax = Effect.fnUntraced(function* (view: Snapshot, cache: ParseCach
   const syntax = yield* cache.parse(path, entry.hash, language, text);
   return { syntax, language };
 });
+
+function local(issues: readonly GraphIssue[]) {
+  return grouped(issues.filter((i) => i.kind === "parse"));
+}
+type Local = { view: Snapshot; parse: ParseFile };
+function localQueries({ view, parse }: Local) {
+  const complete = new Set<string>();
+  const full = lookup(
+    "syntax",
+    Schema.NullOr(FileFacts),
+    function* (path) {
+      const parsed = yield* parse(path);
+      if (!parsed.value)
+        return { value: null, ...grouped(parseIssues({ path, gaps: parsed.gaps })) };
+      return { value: parsed.value, ...grouped(parsed.issues) };
+    },
+    parse.local,
+  );
+  const syntax = Effect.fnUntraced(function* (path: string) {
+    const result = yield* full(path);
+    if (result.value) complete.add(path);
+    return result;
+  });
+  const metrics = lookup(
+    "metrics",
+    Schema.NullOr(LocalMetrics),
+    function* (path) {
+      if (!view.file(path) && view.projectedFile(path)) return { value: null, gaps: [] };
+      const parsed = complete.has(path) ? yield* syntax(path) : yield* parse(path, true);
+      const { value } = parsed;
+      const issues = "issues" in parsed ? parsed.issues : parseIssues({ path, gaps: parsed.gaps });
+      if (!value) return { value: null, ...local(issues) };
+      const { lines, symbols, complexity } = value;
+      return { value: { path, lines, symbols, complexity }, ...local(issues) };
+    },
+    parse.local,
+  );
+  return { syntax, metrics };
+}
+
+type SyntaxContext = Local & Pick<Graph, "owner" | "packages">;
+export function syntaxQueries({ view, parse, owner, packages }: SyntaxContext) {
+  const { syntax, metrics } = localQueries({ view, parse });
+  const rust = rustModules({ view, syntax, packages });
+  const role = roleQuery({ view, rust });
+  const imports = lookup(
+    "imports",
+    Schema.Array(ImportEdge),
+    function* (path) {
+      const { value, issues } = yield* syntax(path);
+      if (!value) return { value: [], ...grouped(issues) };
+      const index = value.language === "rust" ? yield* rust(".") : [];
+      const assignment = yield* role(path);
+      return yield* resolveImports(
+        { view, owner, packages },
+        value,
+        issues,
+        assignment.value,
+        index,
+        role,
+      );
+    },
+    parse.linked,
+  );
+  const { facts, linked } = factQueries({ syntax, role, imports });
+  // Aggregate queries use the same snapshot and policy binding as their input query.
+  return {
+    metrics,
+    role,
+    rust,
+    facts,
+    imports: Object.assign(imports, { analysis: parse.linked }),
+    linked: Object.assign(linked, { analysis: parse.linked }),
+  };
+}
+
+type Queries = Pick<Graph, "role" | "imports"> & { syntax: Graph["facts"] };
+function factQueries({ syntax, role, imports }: Queries) {
+  const facts = lookup("facts", Schema.NullOr(FileFacts), function* (path) {
+    const { value, issues } = yield* syntax(path);
+    if (!value) return { value: null, ...local(issues) };
+    const assignment = (yield* role(path)).value;
+    const symbols = value.symbols.map((symbol) => assigned(symbol, assignment));
+    return { value: { ...value, role: assignment, symbols }, ...local(issues) };
+  });
+  const linked = lookup("linked", Schema.NullOr(FileFacts), function* (path) {
+    const parsed = yield* facts(path);
+    if (!parsed.value) return parsed;
+    const { value: edges, ...coverage } = yield* imports(path);
+    return { value: { ...parsed.value, imports: edges }, ...coverage };
+  });
+  return { facts, linked };
+}

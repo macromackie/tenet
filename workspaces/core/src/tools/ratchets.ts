@@ -6,7 +6,10 @@ export function ceiling(check: Inspection, actual: number, nominal: 300 | 50) {
     check.gaps.add("Unexpected role for " + check.item.id);
     return null;
   }
-  if (!ratchet) return nominal;
+  if (!ratchet) {
+    check.size = actual;
+    return nominal;
+  }
   const evidence = ratchet.evidence;
   if (
     evidence.actual !== actual ||

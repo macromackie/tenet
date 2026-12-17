@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type * as C from "../contracts/index.ts";
-import { checks } from "./builtins.ts";
+import { checks } from "./catalog.ts";
 import { discoveries } from "./example-scope.ts";
 import type { Inspection, Check } from "./inspection.ts";
 import { invalid, toolsError } from "./errors.ts";
@@ -33,7 +33,7 @@ export const embedded = Effect.fn("tenet.tools.embedded")(function* ({
   subjects: readonly C.Subject[];
   changes: readonly C.PolicyChange[];
   problem: string | null;
-  prior: Comparison | null;
+  prior: Comparison;
 }) {
   const builtin = checks.get(rule.clause);
   if (!builtin) return yield* invalid("No embedded check " + rule.clause);
@@ -53,7 +53,7 @@ export const embedded = Effect.fn("tenet.tools.embedded")(function* ({
   if (result.gaps.length && inspected.size) evidence?.local.set(rule.clause, inspected);
   const outcome = finish(result, problem);
   const { macroSites: known, ...receipt } = outcome;
-  const sites = yield* identifySites(view, prior?.base, outcome.gaps, known);
+  const sites = yield* identifySites(view, prior.base, outcome.gaps, known);
   return sites.length ? { ...receipt, macroSites: sites } : receipt;
 }, Effect.mapError(toolsError));
 function finish(

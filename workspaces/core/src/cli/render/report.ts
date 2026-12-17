@@ -4,6 +4,31 @@ import { reasons } from "./reasons.ts";
 import type { CheckReport, ChecklistDoc } from "../../check/index.ts";
 import { elapsed, counts, clean, fit } from "../renderer.ts";
 import { finding } from "./findings.ts";
+export function heading(r: CheckReport) {
+  if (r.exit === 1) return r.scope === "all" ? "Violations found" : "Changes requested";
+  if (r.exit !== 0) return "Verification incomplete";
+  return r.scope === "all" ? "Audit passed" : "No new violations";
+}
+
+export function inherited({ r, f }: { r: CheckReport; f: CheckReport["findings"][number] }) {
+  return r.scope === "changed" && f.status === "existing" && !f.blocking;
+}
+export function overview(r: CheckReport) {
+  const base = r.baseSha?.slice(0, 10) ?? r.base.slice(3, 13);
+  const head = r.head.slice(3, 13) + "…";
+  const scope = r.scope === "all" ? "Audit" : "Changes";
+  const lines = [
+    scope + " · " + base + " → " + head + " · " + (r.complete ? "complete" : "incomplete"),
+  ];
+  const debt = r.findings.filter(
+    (f) => f.status === "existing" && !f.blocking && f.cell.endsWith("/head"),
+  ).length;
+  const inherited = r.advisories.some((a) => /^\d+ inherited findings?\b/u.test(a));
+  if (debt && !inherited) lines.push(debt + " inherited findings · tenet check --all");
+  if (r.stale && !r.advisories.some((a) => a.includes("Checkout changed")))
+    lines.push("Checkout changed during this run.");
+  return [...lines, ...r.advisories.map(clean)];
+}
 export function report({
   result: r,
   doc,
@@ -12,12 +37,14 @@ export function report({
   doc?: ChecklistDoc | undefined;
 }) {
   const sealed = doc?.run === r.run && doc.phase === "closed" ? doc : undefined;
-  const lines = [
-    r.scope + " · " + (r.baseSha ?? r.base) + " → " + r.head,
-    ...r.advisories.map(clean),
-  ];
+  const lines = ["Tenet · " + heading(r), ...overview(r)];
   if (r.replayedFrom) lines.push("Verified replay of " + r.replayedFrom);
-  for (const f of r.findings) lines.push("", finding(r.run, f, sealed));
+  const visible = r.findings.filter((f) => !inherited({ r, f }));
+  const limit = r.scope === "all" ? visible.length : 12;
+  for (const f of visible.sort((a, b) => Number(b.blocking) - Number(a.blocking)).slice(0, limit))
+    lines.push("", finding(r.run, f, sealed));
+  if (visible.length > limit)
+    lines.push("", visible.length - limit + " more findings · tenet ask " + r.run);
   lines.push(...gapLines(r));
   reasons(r, lines);
   if (r.maintenance) {
@@ -28,15 +55,7 @@ export function report({
     lines.push(...maintenance({ ...r.maintenance, gaps }).map(clean));
   }
   lines.push("", r.counts.total + " rows   " + counts(r.rows));
-  lines.push(
-    [
-      r.run,
-      elapsed(r.elapsedMs),
-      cost(r.spend),
-      r.complete ? "complete" : "incomplete",
-      "exit " + r.exit,
-    ].join("   "),
-  );
+  lines.push([r.run, elapsed(r.elapsedMs), cost(r.spend), "exit " + r.exit].join("   "));
   return lines.join("\n").replace(/b3:([a-f0-9]{10})[a-f0-9]{54}/gu, "$1…") + "\n";
 }
 
@@ -59,7 +78,7 @@ function cost({
 
 type Gap = CheckReport["gaps"][number];
 
-function heading(key: string, labels: Set<string>) {
+function gapTitle({ key, labels }: { key: string; labels: Set<string> }) {
   if (key === "provider") return "Provider unavailable";
   if (key === exampleRule) return "Canonical examples unverified";
   return [...labels].slice(0, 3).join(", ");
@@ -80,7 +99,7 @@ function claimCount(claims: Set<string> | undefined, gaps: Gap[]) {
   return count ? " · " + count + (count === 1 ? " claim" : " claims") : "";
 }
 
-function gapLines(r: CheckReport) {
+export function gapLines(r: CheckReport) {
   const sites = siteClaims(r);
   const rows = new Map<string, string>(r.claims.map((c) => [c.id, c.row]));
   const clauses = new Map(r.claims.map((c) => [c.id, c.clause]));
@@ -104,7 +123,7 @@ function gapLines(r: CheckReport) {
     const labels = new Set(
       claims ? [...claims].map((id) => rows.get(id) ?? "") : gaps.map((g) => clause(g) || g.code),
     );
-    const title = claims ? "Rust macro expansion" : heading(key, labels);
+    const title = claims ? "Rust macro expansion" : gapTitle({ key, labels });
     const retry = key === "provider" ? "" : " " + first.retry;
     if (reasons.size === 1) {
       lines.push(

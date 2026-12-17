@@ -1,157 +1,10 @@
-import { sameRoot } from "./rust-tokens.ts";
-import { supported } from "./rust-macro-arguments.ts";
-import { posix } from "node:path";
-import { Effect, Schema } from "effect";
-import type { Snapshot } from "../snapshot/index.ts";
-import { GraphIssue, Path, Text } from "./decode.ts";
-import type { FileFacts, Graph, ImportEdge, Lookup, PackageNode, Resolution } from "./model.ts";
-import { issue } from "./issues.ts";
-import { lookup } from "./cache.ts";
-
-const Names = Schema.Array(Text);
-const Module = Schema.Struct({
-  target: Path,
-  path: Path,
-  route: Names,
-  inline: Names,
-  test: Schema.Boolean,
-  symbols: Names,
-  aliases: Schema.Record(Text, Text),
-  expansion: Schema.optionalKey(GraphIssue),
-});
-type Module = typeof Module.Type;
-export type RustIndex = readonly Module[];
-type Location = Pick<Module, "target" | "path" | "route" | "test">;
-
-function same(a: readonly string[], b: readonly string[]) {
-  return a.length === b.length && a.every((part, i) => part === b[i]);
-}
-
-function directory(path: string, target: string) {
-  if (target === path || posix.basename(path) === "mod.rs") return posix.dirname(path);
-  return path.slice(0, -3);
-}
-
-function children(files: Set<string>, dir: string, name: string) {
-  const path = posix.join(dir, name);
-  return [path + ".rs", posix.join(path, "mod.rs")].filter((file) => files.has(file));
-}
-
-function aliasesIn(file: FileFacts, inline: string[]) {
-  const aliases = new Map<string, string>();
-  for (const edge of file.imports) {
-    if (edge.declaration || edge.reference || !same(edge.module ?? [], inline)) continue;
-    const local = edge.alias ?? edge.specifier.split("::").at(-1);
-    if (local && local !== "*") aliases.set(local, edge.specifier);
-  }
-  return Object.fromEntries(aliases);
-}
-
-function moduleRow(location: Location, file: FileFacts, inline: string[], test: boolean): Module {
-  const symbols = file.symbols
-    .filter((s) => s.shape !== "mod" && same(s.module ?? [], inline))
-    .map((s) => s.name);
-  const row = {
-    ...location,
-    inline,
-    test,
-    route: [...location.route, ...inline],
-    symbols,
-    aliases: aliasesIn(file, inline),
-  };
-  const expansion = file.includes?.find((item) => same(item.module, inline))?.issue;
-  return expansion ? { ...row, expansion } : row;
-}
-
-function moduleFiles(
-  files: Set<string>,
-  dir: string,
-  path: string,
-  scope: readonly string[],
-  symbol: FileFacts["symbols"][number],
-) {
-  if (!symbol.modulePath) return children(files, dir, symbol.name);
-  const base = scope.length ? dir : posix.dirname(path);
-  return [posix.join(base, symbol.modulePath)].filter((p) => files.has(p));
-}
-
-function append(
-  rows: Module[],
-  queue: Location[],
-  files: Set<string>,
-  next: Location,
-  parsed: Resolution<FileFacts | null>,
-) {
-  const file = parsed.value;
-  if (!file) return;
-  const test = next.test || file.role?.role === "test";
-  rows.push(moduleRow(next, file, [], test));
-  for (const symbol of file.symbols) {
-    if (symbol.shape !== "mod") continue;
-    const scope = symbol.module ?? [];
-    const inline = [...scope, symbol.name];
-    const childTest = test || symbol.role === "test";
-    if (symbol.inline) rows.push(moduleRow(next, file, inline, childTest));
-    else {
-      const dir = posix.join(directory(next.path, next.target), ...scope);
-      const paths = moduleFiles(files, dir, next.path, scope, symbol);
-      for (const path of paths) {
-        queue.push({
-          path,
-          target: next.target,
-          route: [...next.route, ...inline],
-          test: childTest,
-        });
-      }
-    }
-  }
-}
-
-function targets(pkg: PackageNode | undefined, files: Set<string>) {
-  const dir = pkg?.root ?? ".";
-  const paths = pkg?.entries ?? ["src/lib.rs", "src/main.rs", "lib.rs", "main.rs"];
-  const extra = /^(?:src\/bin|tests|examples|benches)\/[^/]+(?:\/main)?\.rs$|^build\.rs$/u;
-  const found = paths.filter((path) => files.has(path));
-  for (const path of files) if (extra.test(posix.relative(dir, path))) found.push(path);
-  return [...new Set(found)];
-}
-
-export function rustModules(view: Snapshot, syntax: Graph["facts"], packages: Graph["packages"]) {
-  return lookup("rustModules", Schema.Array(Module), function* (manifest) {
-    const pkg = (yield* packages(".")).value.find((p) => p.manifest === manifest);
-    const files = new Set(view.glob("**/*.rs"));
-    const rows: Module[] = [];
-    const queue: Location[] = targets(pkg, files).map((path) => ({
-      path,
-      target: path,
-      route: [],
-      test: false,
-    }));
-    const seen = new Set<string>();
-    for (const next of queue) {
-      const key = JSON.stringify([next.target, next.path]);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      append(rows, queue, files, next, yield* syntax(next.path));
-    }
-    return { value: rows, gaps: [] };
-  });
-}
-
-export const crateIndex = Effect.fnUntraced(function* (
-  path: string,
-  owner: Graph["owner"],
-  modules: Lookup<RustIndex>,
-) {
-  const manifest = (yield* owner(path)).value?.manifest ?? ".";
-  return (yield* modules(manifest)).value;
-});
-
-type Target = { to: string | null; external: boolean; issue?: typeof GraphIssue.Type };
+import { issue } from "./errors.ts";
+import type { GraphIssue, ImportEdge, PackageNode } from "./model.ts";
+import { same, type RustIndex, type Module } from "./rust.ts";
+import { sameRoot, supported } from "./rust-tokens.ts";
+type Target = { to: string | null; external: boolean; issue?: GraphIssue; origin?: Module };
 const missing = { to: null, external: false };
-function uncertain(cause: typeof GraphIssue.Type): Target {
-  return { ...missing, issue: cause };
-}
+const external = { to: null, external: true };
 
 function ancestry(owner: Module, parts: string[]) {
   const route = [...owner.route];
@@ -167,105 +20,135 @@ function ancestry(owner: Module, parts: string[]) {
   return route;
 }
 
-function follow(
-  index: RustIndex,
-  owner: Module,
-  parts: string[],
-  edge: ImportEdge,
-  depth = 0,
-): Target {
-  if (depth > 32) return uncertain(issue(edge, "resolution", "Cyclic Rust alias"));
-  const route = ancestry(owner, parts);
-  if (!route) return missing;
-  let current = index.find((m) => m.target === owner.target && same(m.route, route));
-  if (!current) return missing;
-  while (parts.length) {
-    const part = parts.shift();
-    if (!part || part === "*") break;
-    const sub = index.filter((m) => m.target === owner.target && same(m.route, [...route, part]));
-    if (sub.length > 1) return uncertain(issue(edge, "ownership", "Ambiguous Rust module " + part));
-    if (sub[0]) {
-      current = sub[0];
+type Query = { owner: Module; parts: string[]; depth: number; glob?: boolean };
+class Resolve {
+  budget = 4096;
+  constructor(readonly edge: ImportEdge) {}
+  error(message: string): Target {
+    return {
+      ...missing,
+      issue: issue({ at: this.edge, kind: "ownership", detail: message }),
+    };
+  }
+  unique(results: Target[]): Target {
+    const failed = results.find((r) => r.issue);
+    if (failed) return failed;
+    if (new Set(results.map((r) => r.to)).size > 1) return this.error("Ambiguous Rust target");
+    return results[0] ?? missing;
+  }
+  follow({ owner, parts, depth, glob }: Query): Target {
+    if (Math.min(--this.budget, 32 - depth) < 0)
+      return this.error("Cyclic or excessive Rust re-export expansion");
+    const route = ancestry(owner, parts);
+    if (!route) return missing;
+    const { modules } = owner.target;
+    let current = modules.get(route.join("::"))?.[0];
+    if (!current) return missing;
+    for (const [i, part] of parts.entries()) {
+      if (part === "*") break;
       route.push(part);
-      continue;
+      const sub = modules.get(route.join("::")) ?? [];
+      if (sub.length > 1) return this.error("Ambiguous Rust module " + part);
+      if (!sub[0])
+        return this.suffix({ owner: current, parts: parts.slice(i), depth, glob: !!glob });
+      current = sub[0];
     }
-    return suffix(index, current, part, parts, edge, depth);
+    return { to: current.path, external: false, origin: current };
   }
-  return { to: current.path, external: false };
-}
-
-function wildcard(
-  index: RustIndex,
-  owners: Module[],
-  edge: ImportEdge,
-  parts: string[],
-  first: string,
-  stars: readonly string[],
-): Target {
-  const matches = new Set<string>();
-  for (const owner of owners) {
-    if (owner.symbols.includes(first)) continue;
+  suffix({ owner, parts, depth, glob }: Query): Target {
+    const [part = "", ...rest] = parts;
+    if (this.edge.declaration) return missing;
+    if (owner.symbols.has(part) && (!glob || owner.symbols.get(part)))
+      return { to: owner.path, external: false, origin: owner };
+    const alias = owner.aliases.get(part);
+    if (alias && !sameRoot(part, alias)) {
+      return this.alias({ owner, parts: [...alias.split("::"), ...rest], depth });
+    }
+    if (owner.expansion) return { ...missing, issue: owner.expansion };
+    return this.wildcard({ owner, parts, depth, glob: true });
+  }
+  alias({ owner, parts, depth }: Query): Target {
+    const local = ["crate", "self", "super"].includes(parts[0] ?? "");
+    const found = this.follow({ owner, parts, depth: depth + 1 });
+    if (found !== missing || local) return found;
+    return this.edge.reference ? external : { to: owner.path, external: false };
+  }
+  wildcard({ owner, parts, depth, glob }: Query): Target {
+    const stars = glob ? owner.stars : (this.edge.wildcards ?? []);
+    const matches: Target[] = [];
     for (const star of stars) {
-      const found = follow(index, owner, [...star.split("::"), ...parts], edge);
+      const found = this.follow({
+        owner,
+        parts: [...star.split("::"), ...parts],
+        depth: depth + 1,
+        glob: !!glob,
+      });
       if (found.issue) return found;
-      if (found.to) matches.add(found.to);
+      if (found.to) matches.push(found);
     }
+    if (new Set(matches.map((t) => t.origin ?? t.to)).size > 1)
+      return this.error("Ambiguous Rust wildcard " + parts[0]);
+    return matches[0] ?? (glob ? missing : external);
   }
-  if (matches.size > 1)
-    return uncertain(issue(edge, "resolution", "Ambiguous Rust wildcard " + first));
-  const [to] = matches;
-  return { to: to ?? null, external: !to };
 }
-export function rustTarget(
-  index: RustIndex,
-  edge: ImportEdge,
-  packages: readonly PackageNode[],
-): Target {
+
+type Request = {
+  index: RustIndex;
+  edge: ImportEdge;
+  packages: readonly PackageNode[];
+  missing: Set<string>;
+};
+export function rustTarget(input: Request) {
+  const { to, external, issue } = lookup(input);
+  return issue ? { to, external, issue } : { to, external };
+}
+function lookup({ index, edge, packages, missing: absent }: Request): Target {
   const parts = edge.specifier.replace(/^::/u, "").split("::");
-  const first = String(parts[0]);
-  const internal = edge.declaration || ["crate", "self", "super"].includes(first);
-  const owners = index.filter((m) => m.path === edge.path && same(m.inline, edge.module ?? []));
-  if (edge.wildcards) return wildcard(index, owners, edge, parts, first, edge.wildcards);
-  const candidates = owners.map((owner) => follow(index, owner, [...parts], edge));
-  if (new Set(candidates.map((t) => t.to)).size > 1)
-    return uncertain(issue(edge, "ownership", "Ambiguous Rust target"));
-  const [target = missing]: Target[] = candidates;
-  if (target.to || target.issue) return target;
-  if (internal) return target;
-  const pkg = packages.find((p) => p.ecosystem === "cargo" && p.id.replaceAll("-", "_") === first);
-  if (pkg?.entries[0]) return { to: pkg.entries[0], external: false };
-  return { to: null, external: true };
+  const first = parts[0] ?? "";
+  const owners = index.filter(
+    (m) => m.path === edge.path && same({ a: m.inline, b: edge.module ?? [] }),
+  );
+  const resolve = new Resolve(edge);
+  if (edge.declaration)
+    for (const mod of owners) for (const p of mod.candidates.get(first) ?? []) absent.add(p);
+  const found = resolve.unique(
+    owners.map((owner) =>
+      edge.wildcards
+        ? resolve.wildcard({ owner, parts, depth: 0 })
+        : resolve.follow({ owner, parts: [...parts], depth: 0 }),
+    ),
+  );
+  if (found !== missing || edge.declaration || ["crate", "self", "super"].includes(first))
+    return found;
+  return crate({ index, resolve, packages, parts, absent });
 }
-
-function importedAlias(edge: ImportEdge, current: Module) {
-  return edge.reference ? { to: null, external: true } : { to: current.path, external: false };
-}
-
-function suffix(
-  index: RustIndex,
-  current: Module,
-  part: string,
-  parts: string[],
-  edge: ImportEdge,
-  depth: number,
-): Target {
-  if (current.symbols.includes(part)) return { to: current.path, external: false };
-  const alias = Object.hasOwn(current.aliases, part) ? current.aliases[part] : undefined;
-  if (alias && !sameRoot(part, alias)) {
-    const resolved = follow(index, current, [...alias.split("::"), ...parts], edge, depth + 1);
-    if (!resolved.to && !resolved.issue && !/^(?:crate|self|super)::/u.test(alias))
-      return importedAlias(edge, current);
-    return resolved;
+type Crate = Pick<Request, "index" | "packages"> & {
+  resolve: Resolve;
+  parts: string[];
+  absent: Set<string>;
+};
+function crate({ index, resolve, packages, parts, absent }: Crate): Target {
+  const first = parts[0];
+  const crates = packages.filter(
+    (p) => p.ecosystem === "cargo" && (p.crateName ?? p.id).replaceAll("-", "_") === first,
+  );
+  if (!crates.length) return external;
+  const [pkg] = crates;
+  if (!pkg || crates.length !== 1) return resolve.error("Ambiguous Rust crate " + first);
+  const lib = index.find((m) => m.target.pkg === pkg && m.path === pkg.library && !m.route.length);
+  if (!lib) {
+    if (pkg.library) absent.add(pkg.library);
+    return missing;
   }
-  if (current.expansion && !edge.declaration) return uncertain(current.expansion);
-  return missing;
+  return resolve.follow({ owner: lib, parts: parts.slice(1), depth: 0 });
 }
 
-export function resolvedMacro(index: RustIndex, item: typeof GraphIssue.Type) {
-  const macro = item.macro;
-  if (!macro?.binding) return false;
-  const owners = index.filter((m) => m.path === item.path && same(m.inline, macro.module ?? []));
-  const binding = macro.binding;
+export function resolvedMacro(index: RustIndex, item: GraphIssue) {
+  const binding = item.macro?.binding;
+  if (!binding) return false;
+  const owners = index.filter(
+    (m) => m.path === item.path && same({ a: m.inline, b: item.macro?.module ?? [] }),
+  );
   return (
     owners.length > 0 &&
     owners.every((owner) => {
@@ -273,12 +156,8 @@ export function resolvedMacro(index: RustIndex, item: typeof GraphIssue.Type) {
       const route = ancestry(owner, parts);
       const name = parts.pop();
       if (!name || !route) return false;
-      const targets = index.filter(
-        (m) => m.target === owner.target && same(m.route, [...route, ...parts]),
-      );
-      const [target] = targets;
-      if (!target || targets.length !== 1 || !Object.hasOwn(target.aliases, name)) return false;
-      return !!supported(target.aliases[name] ?? "");
+      const targets = owner.target.modules.get([...route, ...parts].join("::")) ?? [];
+      return targets.length === 1 && !!supported(targets[0]?.aliases.get(name) ?? "");
     })
   );
 }

@@ -1,60 +1,22 @@
+import { gitScenario, scenario } from "../fixture.ts";
 import * as S from "../../src/snapshot/index.ts";
-import { test, expect, afterEach, beforeEach } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { Effect, type Scope } from "effect";
-
-let root: string;
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "tenet-foundation-"));
-});
-afterEach(() => rmSync(root, { recursive: true, force: true }));
-function write(path: string, text: string | Uint8Array) {
-  const name = join(root, path);
-  mkdirSync(dirname(name), { recursive: true });
-  writeFileSync(name, text);
-}
-function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
-  test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
-}
-function git(...args: string[]) {
-  const cmd = Bun.spawnSync(
-    [
-      "git",
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "core.hooksPath=/dev/null",
-      ...args,
-    ],
-    { cwd: root },
-  );
-  expect(cmd.exitCode, cmd.stderr.toString()).toBe(0);
-  return cmd.stdout.toString().trim();
-}
-function commit() {
-  git("add", "-A");
-  git("commit", "--no-gpg-sign", "-qm", "fixture");
-  return git("rev-parse", "HEAD");
-}
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { Effect } from "effect";
 
 import { symlinkSync, truncateSync } from "node:fs";
-scenario(
+gitScenario(
   "Git captures the working bytes over staged changes and defends the frozen objects",
-  function* () {
-    git("init", "-q");
-    write("dir/a.ts", "first");
+  function* ({ git, root, write, commit }) {
+    yield* write("dir/a.ts", "first");
     const unborn = yield* S.capture(root, null);
     expect(unborn.changes.map((c) => c.kind)).toEqual(["add"]);
-    const seed = commit();
-    write("dir/a.ts", "second");
-    git("add", ".");
-    write("dir/a.ts", "third");
-    write("untracked", "fourth");
-    write(".tenet/v2/private", "excluded");
+    const seed = yield* commit();
+    yield* write("dir/a.ts", "second");
+    yield* git("add", ".");
+    yield* write("dir/a.ts", "third");
+    yield* write("untracked", "fourth");
+    yield* write(".tenet/v2/private", "excluded");
     const r = yield* S.capture(root, null);
     expect(r.headSha).toBe(seed);
     expect(r.head.list(".")).toEqual(["dir", "untracked"]);
@@ -66,9 +28,9 @@ scenario(
     bytes.fill(0);
     expect(new TextDecoder().decode(yield* r.head.bytes(hash))).toBe("third");
     expect(yield* S.changedSince(r)).toBe(false);
-    write("untracked", "fifth");
+    yield* write("untracked", "fifth");
     expect(yield* S.changedSince(r)).toBe(true);
-    const later = commit();
+    const later = yield* commit();
     expect((yield* S.capture(root, seed)).baseSha).toBe(seed);
     expect((yield* S.captureSeed(root, seed, later))?.id).toBe(r.base.id);
     expect((yield* Effect.flip(S.captureSeed(root, later, seed))).message).toContain("ancestor");
@@ -77,15 +39,14 @@ scenario(
   },
 );
 
-scenario(
+gitScenario(
   "declared absence, ignored bytes and tracked deletions retain independent provenance",
-  function* () {
-    git("init", "-q");
-    write(".gitignore", "out/\n");
-    write("tracked.ts", "tracked");
-    write("removed.ts", "removed");
-    commit();
-    git("rm", "-q", "removed.ts");
+  function* ({ git, root, write, commit }) {
+    yield* write(".gitignore", "out/\n");
+    yield* write("tracked.ts", "tracked");
+    yield* write("removed.ts", "removed");
+    yield* commit();
+    yield* git("rm", "-q", "removed.ts");
     const paths = ["out/code.ts", "tracked.ts", "removed.ts"];
     const r = yield* S.captureGenerated(yield* S.capture(root, null), paths);
     expect(r.head.manifest.members.filter((m) => m.lane === "generated")).toEqual([
@@ -95,23 +56,23 @@ scenario(
       true,
     );
     expect(r.head.file("tracked.ts")).toBeTruthy();
-    write("out/code.ts", "export const a=1");
+    yield* write("out/code.ts", "export const a=1");
     expect(yield* S.changedSince(r)).toBe(true);
     const next = yield* S.captureGenerated(yield* S.capture(root, null), paths);
     expect(next.base.projectedFile("out/code.ts")).toBeNull();
     expect(next.head.glob("**/*.ts")).toEqual(["tracked.ts"]);
     expect(next.head.projectedGlob("**/*.ts")).toEqual(["out/code.ts", "tracked.ts"]);
     expect(yield* S.changedSince(next)).toBe(false);
-    write("out/code.ts", "export const a=2");
+    yield* write("out/code.ts", "export const a=2");
     expect(yield* S.changedSince(next)).toBe(true);
   },
 );
 
 scenario(
   "a generated declaration cannot grant traversal, alias, symlink or oversized reads",
-  function* () {
-    write(".gitignore", "out/\n");
-    write("out/big.ts", "");
+  function* ({ root, write }) {
+    yield* write(".gitignore", "out/\n");
+    yield* write("out/big.ts", "");
     truncateSync(join(root, "out/big.ts"), 16 * 1024 ** 2 + 1);
     symlinkSync(root, join(root, "out/link"));
     const r = yield* S.capture(root, null);
@@ -147,11 +108,11 @@ test("canonical hashes distinguish array order and reject non-finite numbers", (
 
 scenario(
   "a frozen checker substitution verifies the source and leaves both snapshots intact",
-  function* () {
-    write("checker.ts", "before");
+  function* ({ root, write }) {
+    yield* write("checker.ts", "before");
     const a = (yield* S.capture(root, null)).head;
-    write("checker.ts", "after");
-    write("input.ts", "new");
+    yield* write("checker.ts", "after");
+    yield* write("input.ts", "new");
     const b = (yield* S.capture(root, null)).head;
     const path = "checker.ts";
     const c = yield* S.project(b, [{ path, entry: a.file(path), from: a }]);
@@ -163,36 +124,40 @@ scenario(
     ).toBeInstanceOf(S.SnapshotInvalidError);
   },
 );
-scenario("publication notices a moved Git ref even when working bytes match", function* () {
-  git("init", "-q");
-  write("main.ts", "export const main=1");
-  commit();
-  const prior = yield* S.capture(root, null);
-  git("commit", "--allow-empty", "--no-gpg-sign", "-qm", "move");
-  expect(yield* S.changedSince(prior)).toBe(true);
-});
-scenario("a generated declaration cannot be combined with a newer working tree", function* () {
-  write(".gitignore", "output/\n");
-  write("tenet.toml", '[roles]\ngenerated=["output/code.ts"]');
-  const revision = yield* S.capture(root, null);
-  write("tenet.toml", "[roles]\ngenerated=[]");
-  write("output/code.ts", "export const value=2");
-  expect(yield* Effect.flip(S.captureGenerated(revision, ["output/code.ts"]))).toBeInstanceOf(
-    S.SnapshotInvalidError,
-  );
-});
+gitScenario(
+  "publication notices a moved Git ref even when working bytes match",
+  function* ({ git, root, write, commit }) {
+    yield* write("main.ts", "export const main=1");
+    yield* commit();
+    const prior = yield* S.capture(root, null);
+    yield* git("commit", "--allow-empty", "--no-gpg-sign", "-qm", "move");
+    expect(yield* S.changedSince(prior)).toBe(true);
+  },
+);
 scenario(
+  "a generated declaration cannot be combined with a newer working tree",
+  function* ({ root, write }) {
+    yield* write(".gitignore", "output/\n");
+    yield* write("tenet.toml", '[roles]\ngenerated=["output/code.ts"]');
+    const revision = yield* S.capture(root, null);
+    yield* write("tenet.toml", "[roles]\ngenerated=[]");
+    yield* write("output/code.ts", "export const value=2");
+    expect(yield* Effect.flip(S.captureGenerated(revision, ["output/code.ts"]))).toBeInstanceOf(
+      S.SnapshotInvalidError,
+    );
+  },
+);
+gitScenario(
   "index rename provenance expires even when the unstaged working bytes remain identical",
-  function* () {
-    git("init", "-q");
-    write("previous.ts", "export const before=1\n");
-    commit();
-    git("mv", "previous.ts", "next.ts");
-    write("next.ts", "export const edited=true\n");
+  function* ({ git, root, write, commit }) {
+    yield* write("previous.ts", "export const before=1\n");
+    yield* commit();
+    yield* git("mv", "previous.ts", "next.ts");
+    yield* write("next.ts", "export const edited=true\n");
     const revision = yield* S.capture(root, null);
     expect(revision.changes).toHaveLength(1);
     expect(revision.changes[0]).toMatchObject({ kind: "rename", match: "hint" });
-    git("add", "next.ts");
+    yield* git("add", "next.ts");
     expect(yield* S.changedSince(revision)).toBe(true);
     const next = yield* S.capture(root, null);
     expect(next.head.id).toBe(revision.head.id);
@@ -203,23 +168,23 @@ scenario(
 
 scenario(
   "history follows the captured first parent and omits synthetic shallow churn",
-  function* () {
+  function* ({ root, write, git, commit }) {
     const empty = yield* S.captureHistory(yield* S.capture(root, null));
     expect(empty.partial).toBeTrue();
-    git("init", "-q", "-b", "main");
+    yield* git("init", "-q", "-b", "main");
     expect((yield* S.captureHistory(yield* S.capture(root, null))).commits).toEqual([]);
-    write("old\tname", "data\n");
-    const seed = commit();
-    git("switch", "-qc", "topic");
-    git("mv", "old\tname", "new\nname");
-    write("binary", new Uint8Array([0, 1]));
-    commit();
-    git("switch", "-q", "main");
-    git("merge", "--no-gpg-sign", "--no-ff", "-qm", "merge", "topic");
+    yield* write("old\tname", "data\n");
+    const seed = yield* commit();
+    yield* git("switch", "-qc", "topic");
+    yield* git("mv", "old\tname", "new\nname");
+    yield* write("binary", new Uint8Array([0, 1]));
+    yield* commit();
+    yield* git("switch", "-q", "main");
+    yield* git("merge", "--no-gpg-sign", "--no-ff", "-qm", "merge", "topic");
     const revision = yield* S.capture(root, null);
     if (!revision.headSha) return yield* Effect.die("Missing merge commit");
-    write("later", "excluded");
-    commit();
+    yield* write("later", "excluded");
+    yield* commit();
     const history = yield* S.captureHistory(revision);
     expect(history.partial).toBeFalse();
     expect(history.commits.map((c) => c.oid)).toEqual([revision.headSha, seed]);
@@ -227,7 +192,7 @@ scenario(
       { path: "binary", added: null, deleted: null },
       { path: "new\nname", from: "old\tname", added: 0, deleted: 0 },
     ]);
-    git("clone", "-q", "--depth=2", "--no-local", ".", "shallow");
+    yield* git("clone", "-q", "--depth=2", "--no-local", ".", "shallow");
     const shallow = yield* S.captureHistory(yield* S.capture(join(root, "shallow"), null));
     expect(shallow.partial).toBeTrue();
     expect(shallow.commits.map((c) => c.parent)).toEqual([revision.headSha]);

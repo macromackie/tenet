@@ -7,26 +7,25 @@ import type { View } from "./project.ts";
 import { pathsOf, type Membership } from "./stale.ts";
 import { compare, Relative, Text } from "./validate.ts";
 
-export const Distribution = Schema.Struct({
+const Distribution = Schema.Struct({
   files: Schema.Natural,
   median: Schema.NullOr(Schema.Number),
   p95: Schema.NullOr(Schema.Natural),
   max: Schema.NullOr(Schema.Natural),
 });
-export type Distribution = typeof Distribution.Type;
+type Distribution = typeof Distribution.Type;
 
 const contribution = Schema.Struct({
   contract: Text,
   owner: Text,
   documentWords: Schema.Natural,
 });
-export const PolicyContributor = Schema.Struct({
+const PolicyContributor = Schema.Struct({
   ...contribution.fields,
   productionFiles: Schema.Natural,
   productionExposure: Schema.Natural,
   exposureShare: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
 });
-export type PolicyContributor = typeof PolicyContributor.Type;
 
 const fileSchema = Schema.Struct({
   path: Relative,
@@ -39,7 +38,7 @@ const fileSchema = Schema.Struct({
 export type GovernedFile = typeof fileSchema.Type;
 export const GovernedFile = Object.assign(fileSchema, { measure });
 
-export const EqualScope = Schema.Struct({
+const EqualScope = Schema.Struct({
   contracts: Schema.Array(Text),
   files: Schema.Natural,
   samePatterns: Schema.Boolean,
@@ -50,15 +49,14 @@ export const EqualScope = Schema.Struct({
     Schema.Array(Schema.Array(Text).check(Schema.isMinLength(2), Schema.isUnique())),
   ),
 });
-export type EqualScope = typeof EqualScope.Type;
 
-export const BindingIssue = Schema.Struct({
+const BindingIssue = Schema.Struct({
   contract: Text,
   line: Schema.Natural,
   target: Text,
   reason: Schema.Literals(["missing", "changed", "unresolved"]),
 });
-export type BindingIssue = typeof BindingIssue.Type;
+type BindingIssue = typeof BindingIssue.Type;
 
 export const Pressure = Schema.Struct({
   contractsPerFile: Distribution,

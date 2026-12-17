@@ -8,16 +8,14 @@ import type { ParseFile } from "./parse.ts";
 import { lexicalScopes } from "./scopes.ts";
 import { typescriptMatches, publicNames, reexports, type Unit, type Names } from "./bindings.ts";
 import type { Graph, Span, SymbolRef } from "./model.ts";
-import { contents } from "./inputs.ts";
+import { contents } from "./source.ts";
 import { Source, sources } from "./source.ts";
-import { pythonCode } from "./python.ts";
-import { rustCode } from "./rust.ts";
 
 const searchText = Effect.fnUntraced(function* (view: Snapshot, term: string) {
   const gaps: string[] = [];
   const value: Span[] = [];
   for (const path of view.projectedGlob("**/*")) {
-    const text = yield* contents(view, path, gaps);
+    const text = yield* contents({ view, path, gaps });
     if (text === null) continue;
     let index = text.indexOf(term);
     if (index === -1) continue;
@@ -32,9 +30,7 @@ const searchText = Effect.fnUntraced(function* (view: Snapshot, term: string) {
 
 export type Result = { refs: Span[]; matches: SymbolRef[]; gaps: string[] };
 function structuralMatches(unit: Unit, symbol: SymbolRef, result: Result) {
-  const { source, file } = unit;
-  const python = file.language === "python";
-  const code = python ? pythonCode(source.text) : rustCode(source.text);
+  const { source, file, lexical: code } = unit;
   const names = new Set([symbol.name]);
   for (const match of code.matchAll(/\b(\w+)\s+as\s+(\w+)/gu)) {
     if (match[1] === symbol.name && match[2]) names.add(match[2]);
@@ -44,17 +40,12 @@ function structuralMatches(unit: Unit, symbol: SymbolRef, result: Result) {
       if (names.has(match[0])) result.refs.push(source.at(match.index));
     }
   }
-  structuralImplementations(unit, code, python, names, result);
+  structuralImplementations({ unit, names, result });
 }
-
-function structuralImplementations(
-  unit: Unit,
-  code: string,
-  python: boolean,
-  names: Set<string>,
-  result: Result,
-) {
-  const { source, file } = unit;
+type Implementations = { unit: Unit; names: Set<string>; result: Result };
+function structuralImplementations({ unit, names, result }: Implementations) {
+  const { source, file, lexical: code } = unit;
+  const python = file.language === "python";
   const pattern = python
     ? /\bclass\s+\w+\s*\(([^)]*)\)/gu
     : /\bimpl(?:<[^>]+>)?\s+([^{}]+?)\s+for\b/gu;
@@ -112,7 +103,12 @@ const index = Effect.fnUntraced(function* (
     if (!file) continue;
     const parsed = yield* parse(path);
     if (!parsed.value) continue;
-    const unit = { file, source: parsed.source, program: parsed.program ?? null };
+    const unit = {
+      file,
+      lexical: parsed.lexical,
+      source: parsed.source,
+      program: parsed.program ?? null,
+    };
     units.set(path, unit);
     for (const symbol of file.symbols) definitions.set(symbol.id, symbol);
     for (const edge of file.imports) {

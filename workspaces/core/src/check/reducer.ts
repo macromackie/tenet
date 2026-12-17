@@ -10,6 +10,7 @@ import { Op, type Command } from "./commands.ts";
 import { draft, inventory, live, pending, type Work, type Tx } from "./coverage.ts";
 import { rollup } from "./rollup.ts";
 import { assign, report, settleBatch, update } from "./challenge.ts";
+import { reconcileBehavior } from "./behavior.ts";
 import { probe } from "./findings.ts";
 import { initial, gap } from "./plan.ts";
 export { initial };
@@ -256,6 +257,7 @@ function recordGap(tx: Tx, cmd: Extract<Command, { kind: "gap" }>) {
 function close(tx: Tx, cmd: Extract<Command, { kind: "close" }>) {
   const { doc } = tx;
   doc.phase = "closed";
+  reconcileBehavior(tx);
   doc.gaps.push(...cmd.gaps);
   if (doc.activity.targets.some((k) => !doc.settledProbes.some((p) => p.target === k)))
     doc.gaps.push(gap(null, "Outstanding required probes"));

@@ -89,6 +89,9 @@ const defect = Schema.Struct({
   severity: Schema.optionalKey(Schema.Literals(["error", "warning", "info"])),
   message: Schema.optionalKey(Text),
 });
+function anchorOf({ severity = "error", anchor }: typeof defect.Type) {
+  return severity + ":" + anchor;
+}
 const tests = Schema.optionalKey(Schema.Array(Text).check(Schema.isUnique()));
 const attestation = Schema.fromJsonString(
   Schema.Union([
@@ -129,14 +132,14 @@ export const declaredOutput = Effect.fn("tenet.tools.declaredOutput")(function* 
     const location = yield* verified(inv, d);
     const matches = subjects.filter((m) => m.target === location.path || m.path === location.path);
     if (!matches.length) return yield* invalid("Diagnostic outside governed subjects");
-    const { anchor, code, observed, expected, consequence, guidance } = d;
+    const { code, observed, expected, consequence, guidance } = d;
     for (const m of matches) {
       if (m.role === "hazard" && !tests.has(m.id)) continue;
       diagnostics.push({
         subject: m.id,
         location,
         code,
-        anchor,
+        anchor: anchorOf(d),
         observed,
         expected,
         consequence,

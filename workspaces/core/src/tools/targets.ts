@@ -7,9 +7,9 @@ import {
   type View,
 } from "../contracts/index.ts";
 import { type SandboxService, type Limits } from "../sandbox/index.ts";
-import { directoryAliases, fingerprint, type Digest } from "../snapshot/index.ts";
-import { invalid, validate, toolsError, type ToolsError } from "./errors.ts";
-import { type Header, type Outcome, immutable } from "./receipt.ts";
+import { fingerprint, type Digest } from "../snapshot/index.ts";
+import { invalid, validate, type ToolsError } from "./errors.ts";
+import { type Header, type Outcome, type ProbeReceipt, immutable } from "./receipt.ts";
 import { dependent, header } from "./key.ts";
 import { type Consumer, type ProbeTarget, type ProbeStore, Menu } from "./types.ts";
 import {
@@ -23,10 +23,10 @@ import { containment, focused, hazardInvocation } from "./hazards.ts";
 import { declaredInvocation } from "./declared.ts";
 import { nativeInvocation } from "./native.ts";
 import type { Invocation } from "./diagnostics.ts";
-import { failureReason, unavailable, launch, prepare } from "./manifest.ts";
-import { comparison, comparisonKey } from "./regressions.ts";
-import { standards } from "./catalog.ts";
-import { checks } from "./builtins.ts";
+import { externalWork, mount } from "./external.ts";
+import { failureReason, unavailable, prepare } from "./manifest.ts";
+import { comparison } from "./regressions.ts";
+import { checks } from "./catalog.ts";
 import { embedded } from "./embedded.ts";
 import { exampleScope } from "./example-scope.ts";
 
@@ -41,7 +41,7 @@ type Work = {
   header: Omit<Header, "targets">;
   native: boolean;
   available: boolean;
-  validate: () => Effect.Effect<void, ToolsError>;
+  validate: (receipt?: ProbeReceipt) => Effect.Effect<void, ToolsError>;
   run: (subjects: readonly Subject[]) => Effect.Effect<Outcome, ToolsError>;
 };
 type Group = Work & { adapter: string; uses: Use[]; subjects: Map<string, Subject> };
@@ -74,27 +74,25 @@ const internal = Effect.fnUntraced(function* (
   const problem = use.problem ?? null;
   const { project, plan } = ctx;
   const { cell } = claim;
-  const rule = standards.flatMap((p) => p.rules).find((r) => r.clause === name);
-  if (!rule) return yield* invalid("No embedded rule " + name);
   const builtin = checks.get(name);
-  const prior = builtin?.regression
-    ? yield* comparison({
-        project,
-        scope: plan.scope,
-        cell,
-        subjects,
-        rule,
-        paired: !!builtin.paired,
-      }).pipe(Effect.mapError(toolsError))
-    : null;
+  if (!builtin) return yield* invalid("Missing implementation " + name);
+  const { rule } = builtin;
+  const prior = yield* comparison({
+    project,
+    scope: plan.scope,
+    cell,
+    subjects,
+    rule,
+    paired: !!builtin.paired,
+    local: builtin.local,
+    mode: builtin.mode,
+  });
   const inputs = fingerprint([
-    "embedded/4",
-    project.comparisonGaps,
-    prior && comparisonKey(project, prior),
+    "embedded/5",
+    prior.key,
     use.example ? [cell, [...use.example.files], [...use.example.gaps]] : null,
     problem,
     name,
-    view.snapshot.id,
     view.policy.digest,
     claim.requirement,
     claim.subjects,
@@ -124,12 +122,7 @@ const external = Effect.fnUntraced(function* (
 ) {
   const { binding } = use.claim;
   const tool = binding.kind === "native" ? binding.tool : "declared";
-  const root = ctx.project.revision.root;
-  const task = Effect.flatMap(invocation, (inv) => {
-    const links = tool === "declared" ? directoryAliases(inv.snapshot, inv.cwd) : [];
-    const inputs = links.length ? { ...inv, files: [...inv.files, ...links].sort() } : inv;
-    return prepare(ctx.sandbox, root, tool, inputs, ctx.limits);
-  });
+  const task = Effect.flatMap(invocation, (inv) => mount({ ctx, inv, tool }));
   const key = JSON.stringify([use.claim.cell, tool, use.subjects[0]?.target]);
   const result = yield* Effect.result(
     tool === "declared"
@@ -155,13 +148,7 @@ const external = Effect.fnUntraced(function* (
   const exec = result.success;
   add(
     groups,
-    {
-      header: exec.header,
-      native: true,
-      available: true,
-      validate: () => exec.prepared.validate().pipe(Effect.mapError((e) => invalid(e.message))),
-      run: (subjects) => launch(exec, subjects, ctx.store, ctx.limits),
-    },
+    yield* externalWork({ ctx, exec, use }),
     exec.inv.sources ? { ...use, sources: exec.inv.sources } : use,
   );
 });

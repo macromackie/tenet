@@ -1,4 +1,5 @@
 #!/bin/sh
 set -eu
 unset OPENROUTER_API_KEY ANTHROPIC_API_KEY OPENAI_API_KEY
+unset TENET_PUBLIC_RELEASE_TOKEN GH_TOKEN GITHUB_TOKEN
 exec bun --no-env-file scripts/check.ts "$@"

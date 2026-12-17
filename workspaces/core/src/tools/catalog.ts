@@ -2,17 +2,38 @@ import { implementationDigest } from "./implementation.ts" with { type: "macro" 
 import { fingerprint } from "../snapshot/index.ts";
 import type * as C from "../contracts/index.ts";
 
+import type { Rules, Builtin } from "./inspection.ts";
+import type { Adapter } from "./diagnostics.ts";
+import { universal3 } from "./universal/automation.ts";
+import { universal1, universal2 } from "./universal/rules.ts";
+import { typescript1, typescript2, adapters as ts } from "./typescript/rules.ts";
+import { python1, adapters as python } from "./python/rules.ts";
+import { rust1, adapters as rust } from "./rust/rules.ts";
+
 export const implementation = fingerprint(["implementation/2", implementationDigest()]);
+export const adapters: Record<C.Tool, Adapter> = { ...ts, ...python, ...rust };
+type Registered = Builtin & { rule: C.Rule };
+const dispatch = new Map<string, Registered>();
+export const checks: ReadonlyMap<string, Registered> = dispatch;
 
-type Specification = [string, C.Rule["domain"], string, "semantic"?];
-
-function standard(id: C.PackId, embedded: Specification[], tools: C.Tool[]): C.Standard {
+type Pack = { id: C.Standard["id"]; rules: Rules; native?: Partial<typeof adapters> };
+function standard({ id, rules: definitions, native }: Pack): C.Standard {
   const rules: C.Rule[] = [];
-  for (const [name, domain, text, binding] of embedded) {
-    const rule = { clause: id + "#" + name, domain, scope: domain, text, tool: null };
-    rules.push(binding ? { ...rule, binding } : rule);
+  const modes = [];
+  for (const [name, [domain, text, check]] of Object.entries(definitions)) {
+    const clause = id + "#" + name;
+    const rule = { clause, domain, scope: domain, text, tool: null };
+    if (check === "semantic") {
+      rules.push({ ...rule, binding: check });
+      continue;
+    }
+    const builtin: Builtin = typeof check === "function" ? { inspect: check } : check;
+    dispatch.set(clause, Object.freeze({ ...builtin, rule }));
+    rules.push(rule);
+    modes.push([clause, builtin.mode ?? "regression", !!builtin.paired, builtin.example !== false]);
   }
-  for (const tool of tools) {
+  for (const tool in native) {
+    if (!isTool(tool)) continue;
     rules.push({
       clause: id + "#" + tool,
       domain: "package",
@@ -22,167 +43,21 @@ function standard(id: C.PackId, embedded: Specification[], tools: C.Tool[]): C.S
     });
   }
   for (const rule of rules) Object.freeze(rule);
-  return Object.freeze({
-    id,
-    rules: Object.freeze(rules),
-    digest: fingerprint(["pack/2", implementation, id, rules]),
-  });
+  const metadata = fingerprint(["metadata/1", id, rules, modes]);
+  const digest = fingerprint(["pack/3", metadata, implementation]);
+  return Object.freeze({ id, rules: Object.freeze(rules), digest });
 }
 
-export const standards: readonly C.Standard[] = Object.freeze([
-  standard(
-    "universal@1",
-    [
-      [
-        "module-dag",
-        "repository",
-        "Import only declared dependencies through their public entries and keep modules acyclic.",
-      ],
-      ["acyclic-components", "component", "Break runtime import cycles, including self-imports."],
-      ["file-ceiling", "file", "Keep production sources at or below 300 lines."],
-      ["function-ceiling", "symbol", "Keep functions and methods at or below 50 lines."],
-      [
-        "hazard-containment",
-        "repository",
-        "Declare each marked hazard and isolate it behind one safe entry.",
-      ],
-      ["canonical-examples", "contract", "Validate each nominated canonical example."],
-      ["no-orphan-helpers", "repository", "Place helpers and types with their owning module."],
-      [
-        "policy-authority",
-        "repository",
-        "Restore the base guarantee or record a decision from the base owner and migrate all projections and checks.",
-      ],
-    ],
-    [],
-  ),
-  standard(
-    "typescript@1",
-    [
-      [
-        "explicit-exports",
-        "file",
-        "Name public exports explicitly at package and module boundaries.",
-      ],
-      [
-        "strict-tsconfig",
-        "package",
-        "Enable strict and noUncheckedIndexedAccess in tsconfig.json.",
-      ],
-    ],
-    ["oxlint", "oxfmt", "tsc"],
-  ),
-  standard(
-    "universal@2",
-    [
-      ["folder-dag", "repository", "Break runtime cycles between sibling folders."],
-      ["public-entries", "repository", "Import through the target folder's public entry."],
-      [
-        "zero-junk",
-        "repository",
-        "Keep production files reachable, runtime dependencies used and exports consumed.",
-      ],
-      [
-        "hazard-discovery",
-        "repository",
-        "Quarantine raw SQL, child processes and eval in declared hazard owners.",
-      ],
-      [
-        "verifiable-enforcement",
-        "contract",
-        "Back each enforcement claim with a verifiable checker.",
-      ],
-      [
-        "canonical-example-coverage",
-        "contract",
-        "Nominate a canonical example for each nontrivial production scope.",
-      ],
-    ],
-    [],
-  ),
-  standard(
-    "universal@3",
-    [
-      [
-        "test-integrity",
-        "repository",
-        "Preserve active verification. Do not silently disable, focus, bypass or vacate an existing check.",
-      ],
-      [
-        "durable-tests",
-        "repository",
-        "Retain tests that protect consequential, distinct behavior. Preserve existing guarantees when replacing, weakening or removing checks.",
-        "semantic",
-      ],
-      [
-        "automation-reachability",
-        "repository",
-        "Keep executable automation reachable from a maintained entry point, discovery mechanism or documented operational command.",
-      ],
-      [
-        "automation-checks",
-        "repository",
-        "Include executable automation and substantial embedded programs in the applicable static verification path.",
-      ],
-      [
-        "verification-parity",
-        "repository",
-        "Derive verification from one authoritative task graph. Preserve its selected guarantees and pin reproducibility-critical inputs.",
-      ],
-      [
-        "configuration-lifecycle",
-        "repository",
-        "Give each configuration switch and compatibility path a concrete consumer and owner. Give temporary alternatives an observable removal condition.",
-        "semantic",
-      ],
-      [
-        "behavior-ownership",
-        "repository",
-        "Keep each behavior with one responsible owner. Additional layers must preserve a distinct boundary, guarantee or lifecycle responsibility.",
-        "semantic",
-      ],
-      [
-        "stable-failure-dispatch",
-        "repository",
-        "Select consequential failure behavior using typed failures or stable identifiers, including through normalization and helper calls.",
-      ],
-    ],
-    [],
-  ),
-  standard(
-    "typescript@2",
-    [
-      ["named-arguments", "file", "Group independent inputs in one named object parameter."],
-      ["named-options", "file", "Pass flags as named options in an object parameter."],
-      [
-        "function-form",
-        "file",
-        "Use named function declarations for ordinary functions and Effect.fn for Effect operations.",
-      ],
-      ["filename-grammar", "file", "Use kebab-case for source files and directories."],
-      [
-        "assertion-containment",
-        "file",
-        "Validate unknown values before use and contain unchecked assertions.",
-      ],
-      ["typed-failures", "file", "Branch on typed failures or stable error codes."],
-    ],
-    [],
-  ),
-  standard(
-    "python@1",
-    [
-      [
-        "package-boundaries",
-        "file",
-        "Keep relative and private imports inside their Python package.",
-      ],
-    ],
-    ["ruff", "ty"],
-  ),
-  standard(
-    "rust@1",
-    [["unsafe-containment", "file", "Restrict unsafe blocks and functions to declared hazards."]],
-    ["clippy", "rustfmt", "cargo"],
-  ),
+function isTool(name: string): name is C.Tool {
+  return Object.hasOwn(adapters, name);
+}
+
+export const standards = Object.freeze([
+  standard({ id: "universal@1", rules: universal1 }),
+  standard({ id: "typescript@1", rules: typescript1, native: ts }),
+  standard({ id: "universal@2", rules: universal2 }),
+  standard({ id: "universal@3", rules: universal3 }),
+  standard({ id: "typescript@2", rules: typescript2 }),
+  standard({ id: "python@1", rules: python1, native: python }),
+  standard({ id: "rust@1", rules: rust1, native: rust }),
 ]);

@@ -1,5 +1,5 @@
-import { rustExecution } from "./rust-macros.ts";
-import { tokenize, type Token } from "./rust-tokens.ts";
+import { rustExecution, analyze } from "./rust-macros.ts";
+import { rustString, tokenize, type Token } from "./rust-tokens.ts";
 import { Source } from "./source.ts";
 import { trees } from "./rust-token-trees.ts";
 
@@ -133,15 +133,7 @@ function inline(commands: Command[], programs: EmbeddedProgram[]) {
 
 function literal(text: string, token: Token | undefined) {
   if (!token || token.value !== "") return;
-  const raw = text.slice(token.start, token.end);
-  const m = /^r(#*)"(.*)"\1$/su.exec(raw);
-  if (m) return m[2];
-  if (!raw.startsWith('"')) return;
-  return raw
-    .slice(1, -1)
-    .replace(/\\\r?\n\s*/gu, "")
-    .replace(/\\n/gu, "\n")
-    .replace(/\\"/gu, '"');
+  return rustString(text.slice(token.start, token.end));
 }
 
 function argumentMethod(tokens: Token[], i: number) {
@@ -194,7 +186,7 @@ export function rustPrograms(path: string, text: string) {
   const gaps: string[] = [];
   const programs: EmbeddedProgram[] = [];
   const { tokens, ends, parents } = trees(tokenize(text).tokens);
-  const code = rustExecution(text);
+  const code = rustExecution(analyze(text));
   const values = new Map<string, string>();
   for (const [i, token] of tokens.entries()) {
     if (code[token.start] === " ") continue;

@@ -1,10 +1,8 @@
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { test, expect } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { check, fixture, options, script, results } from "./harness.ts";
 import { coordinator, tools, worker } from "./challenge.ts";
-import type { ChecklistDoc } from "../../src/check/index.ts";
+import { type ChecklistDoc } from "../../src/check/index.ts";
 const childRoot = process.env.TENET_TEST_CRASH;
 if (childRoot)
   test("parked process fixture", async () => {
@@ -62,7 +60,7 @@ test("process death during a parked delegate preserves root, task, committed obs
 test("an edit after process death requires a different run", async () => {
   using repo = fixture();
   await crash(repo.root);
-  writeFileSync(join(repo.root, "mail.ts"), "export const send=2");
+  repo.write("mail.ts", "export const send=2");
   const f = script((ctx) =>
     tools(ctx).includes("delegate") ? coordinator(ctx) : worker(ctx, false),
   );

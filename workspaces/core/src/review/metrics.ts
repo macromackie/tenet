@@ -1,7 +1,7 @@
 import { Effect, Exit, Metric, type Context } from "effect";
 import { DURABLE_TELEMETRY_SCHEMA } from "@earendil-works/pi-durable";
 import type { SpanAttributes, TelemetryMetrics } from "@earendil-works/pi-telemetry";
-import type { Spend, CheckDiagnostics } from "../check/index.ts";
+import type { CheckReport } from "../check/index.ts";
 
 const reports = Metric.counter("pi.durable.reports");
 const tasks = Metric.gauge("pi.durable.tasks.active");
@@ -115,7 +115,7 @@ export class ReviewMetrics implements TelemetryMetrics {
   get active() {
     return [...this.current.values()].reduce((a, b) => a + b, 0);
   }
-  snapshot(): CheckDiagnostics {
+  snapshot() {
     return Object.freeze({
       ...this.data,
       phaseDurationMs: Math.round(this.data.phaseDurationMs),
@@ -184,7 +184,7 @@ export class ReviewMetrics implements TelemetryMetrics {
   }
 }
 
-export function spendAttributes(spend: Required<Spend>) {
+export function spendAttributes(spend: Required<CheckReport["spend"]>) {
   return {
     "tenet.actual.usd": spend.actualUsd,
     "tenet.actual.tokens": spend.actualTokens,

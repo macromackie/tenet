@@ -21,7 +21,7 @@ export const examples = Effect.fn("tenet.tools.examples")(function* (check: Insp
 
 const validateExample = Effect.fn("tenet.tools.validateExample")(function* (
   check: Inspection,
-  contract: C.Contract,
+  contract: C.Policy["contracts"][number],
 ) {
   const { example, root } = contract;
   if (!example) return;
@@ -36,7 +36,7 @@ const validateExample = Effect.fn("tenet.tools.validateExample")(function* (
 
 const validateSource = Effect.fn("tenet.tools.validateSource")(function* (
   check: Inspection,
-  contract: C.Contract,
+  contract: C.Policy["contracts"][number],
   path: string,
 ) {
   const { snapshot, graph } = check.ctx;
@@ -55,3 +55,17 @@ const validateSource = Effect.fn("tenet.tools.validateSource")(function* (
   if (op) return check.fail(op, "Hazardous example contains " + op.target + " in " + path, risk);
   if (!gaps.length) return path;
 });
+
+export const canonicalExampleCoverage = Effect.fn("tenet.tools.canonicalExampleCoverage")(
+  (check: Inspection) =>
+    Effect.sync(() => {
+      const { item } = check;
+      if (!item.nominated)
+        check.fail(
+          item.path ?? item.target,
+          "No canonical example for " + item.target + ".",
+          "Contributors have no nominated implementation to follow.",
+          item.id,
+        );
+    }),
+);

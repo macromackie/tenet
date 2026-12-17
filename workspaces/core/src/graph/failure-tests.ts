@@ -1,15 +1,4 @@
-import type {
-  ArrowFunctionExpression,
-  Function as Fn,
-  Expression,
-  CallExpression,
-  BinaryExpression,
-  PrivateInExpression,
-  ParamPattern,
-  VisitorObject,
-  TSType,
-  VariableDeclaration,
-} from "oxc-parser";
+import type * as Oxc from "oxc-parser";
 import { lexicalScopes, local, type Scope, type Binding } from "./scopes.ts";
 import { propertyName, objectKey } from "./references.ts";
 import { unwrap } from "./typescript.ts";
@@ -19,10 +8,10 @@ import type { Span } from "./model.ts";
 type Origin = "failure" | "text" | "regex";
 type Owner = { messageSwitches: number };
 export type Test = Span & { predicate: string; identity: string };
-export type Implementation = Fn | ArrowFunctionExpression;
+export type Implementation = Oxc.Function | Oxc.ArrowFunctionExpression;
 const conventional = /^(?:err|error|failure|exception)$/iu;
 
-export function failureType(type: TSType): boolean {
+export function failureType(type: Oxc.TSType): boolean {
   if (type.type === "TSUnionType") return type.types.some(failureType);
   if (type.type !== "TSTypeReference") return false;
   const name = type.typeName;
@@ -30,7 +19,7 @@ export function failureType(type: TSType): boolean {
   return id.type === "Identifier" && /(?:Error|Failure|Exception)$/u.test(id.name);
 }
 
-export function parameter(param: ParamPattern): boolean {
+export function parameter(param: Oxc.ParamPattern): boolean {
   if (param.type === "AssignmentPattern") return parameter(param.left);
   if (param.type === "TSParameterProperty") return parameter(param.parameter);
   const type = param.typeAnnotation?.typeAnnotation;
@@ -42,7 +31,7 @@ export function parameter(param: ParamPattern): boolean {
   );
 }
 
-function regex(expr: Expression) {
+function regex(expr: Oxc.Expression) {
   if (expr.type === "Literal" && "regex" in expr) return true;
   if (
     expr.type === "NewExpression" &&
@@ -59,7 +48,7 @@ const regexPredicate = /^(?:test|exec)$/u;
 class Provenance {
   private origins = new WeakMap<Binding, Origin>();
 
-  bind(scope: Scope, param: ParamPattern, origin: Origin): void {
+  bind(scope: Scope, param: Oxc.ParamPattern, origin: Origin): void {
     if (param.type === "AssignmentPattern") return this.bind(scope, param.left, origin);
     if (param.type === "TSParameterProperty") return this.bind(scope, param.parameter, origin);
     if (param.type === "Identifier") {
@@ -74,7 +63,7 @@ class Provenance {
     }
   }
 
-  origin(node: Expression, scope: Scope): Origin | undefined {
+  origin(node: Oxc.Expression, scope: Scope): Origin | undefined {
     const expr = unwrap(node);
     if (expr.type === "Identifier") {
       const binding = scope.lookup(expr.name);
@@ -91,7 +80,7 @@ class Provenance {
     return undefined;
   }
 
-  variables(node: VariableDeclaration, scope: Scope) {
+  variables(node: Oxc.VariableDeclaration, scope: Scope) {
     for (const decl of node.declarations) {
       const origin = node.kind === "const" && decl.init && this.origin(decl.init, scope);
       scope.shadow(decl.id);
@@ -101,7 +90,7 @@ class Provenance {
     }
   }
 
-  method(node: CallExpression, scope: Scope) {
+  method(node: Oxc.CallExpression, scope: Scope) {
     const callee = unwrap(node.callee);
     if (callee.type !== "MemberExpression") return;
     const method = propertyName(callee) ?? "";
@@ -114,19 +103,19 @@ class Provenance {
   }
 }
 
-function string(node: Expression) {
+function string(node: Oxc.Expression) {
   return (
     (node.type === "Literal" && typeof node.value === "string") || node.type === "TemplateLiteral"
   );
 }
 
-function predicate(expr: Expression, scope: Scope, origins: Provenance) {
+function predicate(expr: Oxc.Expression, scope: Scope, origins: Provenance) {
   if (expr.type === "CallExpression") return origins.method(expr, scope);
   if (expr.type !== "BinaryExpression" || !/^[!=]==?$/u.test(expr.operator)) return;
   return comparison(expr, scope, origins);
 }
 function comparison(
-  expr: BinaryExpression | PrivateInExpression,
+  expr: Oxc.BinaryExpression | Oxc.PrivateInExpression,
   scope: Scope,
   origins: Provenance,
 ) {
@@ -139,8 +128,8 @@ function comparison(
   return;
 }
 
-export function retryContexts(retries: WeakSet<Implementation>): VisitorObject {
-  function mark(name: string, expr: Expression) {
+export function retryContexts(retries: WeakSet<Implementation>): Oxc.VisitorObject {
+  function mark(name: string, expr: Oxc.Expression) {
     if (!/^(?:retry|retryIf|retryWhile|retryUntil|shouldRetry|while|until)$/iu.test(name)) return;
     if (expr.type === "ArrowFunctionExpression" || expr.type === "FunctionExpression")
       retries.add(expr);
@@ -171,10 +160,10 @@ export function failureChecks(source: Source) {
   const retries = new WeakSet<Implementation>();
   const scopes = lexicalScopes();
   const { scope, fn, exit } = scopes;
-  const visited = new WeakSet<Expression>();
+  const visited = new WeakSet<Oxc.Expression>();
   const results = new Map<number, Test>();
   const pending: (() => void)[] = [];
-  function test(node: Expression, owner?: Owner, discriminant = false): void {
+  function test(node: Oxc.Expression, owner?: Owner, discriminant = false): void {
     const expr = unwrap(node);
     if (visited.has(expr)) return;
     visited.add(expr);
@@ -228,11 +217,13 @@ function bindings(
       visitor.CatchClause?.(node);
       if (node.param) origins.bind(scope(), node.param, "failure");
     },
-  } satisfies VisitorObject;
+  } satisfies Oxc.VisitorObject;
 }
 
-export function decisions(test: (node: Expression, discriminant?: boolean) => void): VisitorObject {
-  function condition(node: { test: Expression | null }) {
+export function decisions(
+  test: (node: Oxc.Expression, discriminant?: boolean) => void,
+): Oxc.VisitorObject {
+  function condition(node: { test: Oxc.Expression | null }) {
     if (node.test) test(node.test);
   }
   return {
@@ -251,7 +242,10 @@ export function decisions(test: (node: Expression, discriminant?: boolean) => vo
 const transforms =
   /^(?:to(?:Locale)?(?:Lower|Upper)Case|trim(?:End|Start|Left|Right)?|slice|substr|substring|replace(?:All)?|normalize|padStart|padEnd|toString)$/u;
 
-export function textMethod(node: CallExpression, resolve: (value: Expression) => Expression) {
+export function textMethod(
+  node: Oxc.CallExpression,
+  resolve: (value: Oxc.Expression) => Oxc.Expression,
+) {
   const callee = unwrap(node.callee);
   if (callee.type !== "MemberExpression") return;
   const name = propertyName(callee) ?? "";
@@ -265,8 +259,8 @@ export function textMethod(node: CallExpression, resolve: (value: Expression) =>
 }
 
 export function predicates(
-  compare: (value: Expression, node: Expression, kind?: string) => void,
-): VisitorObject {
+  compare: (value: Oxc.Expression, node: Oxc.Expression, kind?: string) => void,
+): Oxc.VisitorObject {
   return {
     UnaryExpression(node) {
       if (node.operator === "!") compare(node.argument, node);

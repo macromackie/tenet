@@ -1,5 +1,5 @@
+import { parsedResults, pass, reply, source } from "./harness.ts";
 import { fauxToolCall as call, type TranscriptContext } from "@earendil-works/pi-ai";
-import { pass, reply, results, source } from "./harness.ts";
 
 export function tools(ctx: TranscriptContext) {
   return ctx.messages.flatMap((m) =>
@@ -16,7 +16,7 @@ export function assignment(ctx: TranscriptContext) {
   return JSON.parse(text);
 }
 export function coordinator(ctx: TranscriptContext) {
-  const [list, ...delegated] = results(ctx).map((s) => JSON.parse(s));
+  const [list, ...delegated] = parsedResults(ctx);
   if (!list) return reply(call("checklist", {}));
   if (!delegated.length) {
     const work = list.items.filter(
@@ -53,7 +53,7 @@ function pendingCompiler(
 export function worker(ctx: TranscriptContext, red: boolean | "source", consult = true) {
   const { batch, work } = assignment(ctx);
   const [{ claim, subjects }] = work;
-  const outputs = results(ctx).map((s) => JSON.parse(s));
+  const outputs = parsedResults(ctx);
   const compiler = pendingCompiler(work[0].tools, consult, outputs.length);
   if (compiler) return reply(call("probe", { target: compiler.id, wait: true }));
   const [policy, file] = outputs.filter((r) => r.location);
@@ -86,7 +86,7 @@ export function parallel(ctx: TranscriptContext) {
   return tools(ctx).includes("delegate") ? coordinator(ctx) : worker(ctx, true);
 }
 export function partial(ctx: TranscriptContext) {
-  const responses = results(ctx).map((t) => JSON.parse(t));
+  const responses = parsedResults(ctx);
   if (tools(ctx).includes("delegate")) {
     const [list, delegate] = responses;
     if (!list) return reply(call("checklist", {}));

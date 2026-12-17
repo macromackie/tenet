@@ -12,7 +12,7 @@ import type { Digest } from "../snapshot/index.ts";
 import { reusable, type ProbeReceipt, type Outcome, type Diagnostic } from "./receipt.ts";
 import { containment } from "./hazards.ts";
 import { missingEntry, type ExampleScope } from "./example-scope.ts";
-import { checks } from "./builtins.ts";
+import { checks } from "./catalog.ts";
 import { invalid, type ToolsError } from "./errors.ts";
 
 export type Use = {
@@ -136,7 +136,7 @@ const graphRules = new Set([
 ]);
 
 function unrelatedGap(scope: ExampleScope, rule: string, gap: string) {
-  if (checks.get(rule)?.regression && gap.startsWith("Base: ")) return true;
+  if (checks.has(rule) && gap.startsWith("Base: ")) return true;
   if (!graphRules.has(rule)) return false;
   if (rule === "universal@2#zero-junk") {
     const owner = missingEntry(gap);
@@ -172,10 +172,15 @@ function boundary(scope: ExampleScope, d: Diagnostic, path: string) {
 }
 const native = Schema.is(Tool);
 function relevant(scope: ExampleScope, adapter: string, d: Diagnostic) {
-  const path = d.location?.path;
-  if (!path) return true;
+  if (!d.location) return true;
+  const { path } = d.location;
+  if (adapter === "universal@2#hazard-discovery" && scope.deferred(d.location)) return false;
   if (graphRules.has(adapter) || adapter === "universal@1#no-orphan-helpers")
     return boundary(scope, d, path);
+  return fileRelevant({ adapter, path, scope });
+}
+type FileCheck = { adapter: string; path: string; scope: ExampleScope };
+function fileRelevant({ adapter, path, scope }: FileCheck) {
   if (adapter === "oxfmt" || adapter === "oxlint") return path === scope.path;
   if (native(adapter)) return path === scope.path || !/\.(?:[cm]?[jt]sx?|pyi?|rs)$/u.test(path);
   return true;

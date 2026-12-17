@@ -1,19 +1,14 @@
 import { Effect } from "effect";
 import { automation, type Automation } from "../../contracts/index.ts";
-import {
-  resolveCommand,
-  task,
-  type Command,
-  type Action,
-  type WorkflowFacts,
-} from "../../graph/index.ts";
+import { resolveCommand, task, type Command } from "../../graph/index.ts";
 import type { Inspection, RegressionCheck } from "../inspection.ts";
 import { fingerprint } from "../../snapshot/index.ts";
 
+type WorkflowFacts = Automation["graph"]["workflows"][number];
 const reproducibility = "Identical revisions can execute different code.";
 const parity = "CI can succeed without exercising the local verification guarantees.";
 const pinned = /^v?\d+\.\d+\.\d+(?:-[\w.]+)?$/u;
-function pins(check: Inspection, { at, uses, inputs }: Action) {
+function pins(check: Inspection, { at, uses, inputs }: WorkflowFacts["actions"][number]) {
   if (!uses.startsWith("./") && !/(?:@[a-f\d]{40}|@sha256:[a-f\d]{64})$/iu.test(uses))
     check.fail(at, "Action lacks an immutable revision", reproducibility, uses.split("@")[0]);
   for (const [key, value] of Object.entries(inputs)) {

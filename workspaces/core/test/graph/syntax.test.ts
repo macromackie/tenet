@@ -1,32 +1,18 @@
+import { graphAt } from "./fixture.ts";
 import { createGraph, makeParseCache, stronglyConnected } from "../../src/graph/index.ts";
 import { capture } from "../../src/snapshot/index.ts";
-import { test, expect, afterEach, beforeEach } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { Effect, type Scope } from "effect";
-
-let root: string;
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "tenet-foundation-"));
-});
-afterEach(() => rmSync(root, { recursive: true, force: true }));
-function write(path: string, text: string | Uint8Array) {
-  const name = join(root, path);
-  mkdirSync(dirname(name), { recursive: true });
-  writeFileSync(name, text);
-}
-function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
-  test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
-}
+import { expect, test } from "bun:test";
+import { Effect } from "effect";
+import { scenario } from "../fixture.ts";
 
 scenario(
   "one parse binds independent symbol IDs, roles and positions across paths and views",
-  function* () {
+  function* ({ root, write }) {
     const text = "export const emoji = '😃'; export function run(){ return emoji }";
-    for (const path of ["src/mod.ts", "test/mod.ts", "x.tsx", "x.js", "x.d.ts"]) write(path, text);
+    for (const path of ["src/mod.ts", "test/mod.ts", "x.tsx", "x.js", "x.d.ts"])
+      yield* write(path, text);
     const cache = yield* makeParseCache();
-    const graph = yield* createGraph((yield* capture(root, null)).head, cache);
+    const graph = yield* graphAt(root, cache);
     const [a, b] = yield* Effect.all([graph.facts("src/mod.ts"), graph.facts("test/mod.ts")], {
       concurrency: 2,
     });
@@ -41,8 +27,8 @@ scenario(
     expect(right.path).toBe("test/mod.ts");
     for (const path of ["x.tsx", "x.js", "x.d.ts"]) yield* graph.metrics(path);
     expect(cache.size).toBe(4);
-    write("other.ts", text);
-    const next = yield* createGraph((yield* capture(root, null)).head, cache);
+    yield* write("other.ts", text);
+    const next = yield* graphAt(root, cache);
     expect((yield* next.facts("other.ts")).value).toMatchObject({ path: "other.ts" });
     expect(cache.size).toBe(4);
     expect(yield* Effect.flip(graph.source("../invalid"))).toMatchObject({
@@ -53,11 +39,11 @@ scenario(
 
 scenario(
   "literal search returns every frozen occurrence after 1,000 and local sizes survive a missing import",
-  function* () {
-    write("a.ts", "import './generated/out';\nexport function name(){\n return 1\n}\n");
-    write("log", "needle\n".repeat(1023));
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
-    write("log", "changed");
+  function* ({ root, write }) {
+    yield* write("a.ts", "import './generated/out';\nexport function name(){\n return 1\n}\n");
+    yield* write("log", "needle\n".repeat(1023));
+    const graph = yield* graphAt(root);
+    yield* write("log", "changed");
     expect((yield* graph.search("needle")).value.at(-1)).toEqual({
       path: "log",
       line: 1023,
@@ -73,16 +59,16 @@ scenario(
 
 scenario(
   "metrics count physical source lines and inclusive function spans at both ceilings",
-  function* () {
+  function* ({ root, write }) {
     for (const extra of [0, 1])
-      write(
+      yield* write(
         "limit" + extra + ".ts",
         "export function run(){\n" +
           "  // body\n".repeat(48 + extra) +
           "}\n" +
           "// outside\n".repeat(250),
       );
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    const graph = yield* graphAt(root);
     for (const extra of [0, 1]) {
       const metrics = yield* graph.metrics("limit" + extra + ".ts");
       expect(metrics.value?.lines).toBe(300 + extra);
@@ -91,11 +77,13 @@ scenario(
   },
 );
 
-scenario("postgres factories and transaction scopes preserve raw SQL provenance", function* () {
-  write("driver.ts", 'export { default as connect } from "postgres"');
-  write(
-    "database.ts",
-    `
+scenario(
+  "postgres factories and transaction scopes preserve raw SQL provenance",
+  function* ({ root, write }) {
+    yield* write("driver.ts", 'export { default as connect } from "postgres"');
+    yield* write(
+      "database.ts",
+      `
 import postgres from "postgres";
 import {connect} from "./driver";
 import {SQL} from "bun";
@@ -119,19 +107,20 @@ postgres.unsafe(statement);
 prisma.$queryRawUnsafe(statement);
 prisma.$executeRaw(statement);
 `,
-  );
-  const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
-  const { value, gaps } = yield* graph.operations("database.ts");
-  expect(value?.operations.filter((o) => o.kind === "raw-sql").map((o) => o.line)).toEqual([
-    7, 12, 14, 17, 18, 20, 21, 22, 23,
-  ]);
-  expect(gaps).toEqual([]);
-});
+    );
+    const graph = yield* graphAt(root);
+    const { value, gaps } = yield* graph.operations("database.ts");
+    expect(value?.operations.filter((o) => o.kind === "raw-sql").map((o) => o.line)).toEqual([
+      7, 12, 14, 17, 18, 20, 21, 22, 23,
+    ]);
+    expect(gaps).toEqual([]);
+  },
+);
 
 scenario(
   "conventional sql.unsafe excludes shadowed objects and parameterized queries",
-  function* () {
-    write(
+  function* ({ root, write }) {
+    yield* write(
       "ordinary.ts",
       `sql.unsafe(text);
     { const sql = {unsafe(){},raw(){}}; sql.unsafe(text); sql.raw(text); }
@@ -142,7 +131,7 @@ scenario(
     const driver = { begin(fn) {} }; driver.begin(sql => sql.unsafe(text));
   `,
     );
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    const graph = yield* graphAt(root);
     const { value } = yield* graph.operations("ordinary.ts");
     expect(value?.operations.filter((o) => o.kind !== "call").map((o) => [o.line, o.kind])).toEqual(
       [[1, "raw-sql"]],
@@ -156,7 +145,7 @@ test("folder components include isolated nodes and exclude edges outside the pro
     ["web", ["services", "other"]],
     ["other", ["web"]],
   ]);
-  expect(stronglyConnected(["web", "services", "alone"], edges)).toEqual([
+  expect(stronglyConnected({ nodes: ["web", "services", "alone"], edges })).toEqual([
     ["alone"],
     ["services", "web"],
   ]);
@@ -164,8 +153,8 @@ test("folder components include isolated nodes and exclude edges outside the pro
 
 scenario(
   "manifest dependencies exclude peers and optional packages while preserving existing resolution",
-  function* () {
-    write(
+  function* ({ root, write }) {
+    yield* write(
       "app/package.json",
       JSON.stringify({
         name: "app",
@@ -178,9 +167,9 @@ scenario(
         devDependencies: { dev: "1" },
       }),
     );
-    write("cli/package.json", '{"bin":"main.js"}');
-    write("broken/package.json", '{"bin":{"run":42}}');
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    yield* write("cli/package.json", '{"bin":"main.js"}');
+    yield* write("broken/package.json", '{"bin":{"run":42}}');
+    const graph = yield* graphAt(root);
     const { value, gaps } = yield* graph.packages(".");
     expect(value.find((p) => p.id === "app")).toMatchObject({
       private: true,
@@ -197,8 +186,8 @@ scenario(
 
 scenario(
   "raw driver methods require provenance, including typed and destructured receivers",
-  function* () {
-    write(
+  function* ({ root, write }) {
+    yield* write(
       "db.ts",
       `import pg from "postgres";
 import knex from "knex";
@@ -214,7 +203,7 @@ pg.exec(text);
 sqlite.exec(text); db.raw(text); SQL.unsafe(text); other.unsafe(text);
 `,
     );
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    const graph = yield* graphAt(root);
     const { value } = yield* graph.operations("db.ts");
     expect(value?.operations.filter((o) => o.kind === "raw-sql").map((o) => o.line)).toEqual([
       5, 6, 7, 8, 10, 11,
@@ -224,13 +213,13 @@ sqlite.exec(text); db.raw(text); SQL.unsafe(text); other.unsafe(text);
 
 scenario(
   "a path alias can re-export a postgres constructor without promoting a local lookalike",
-  function* () {
-    write("tsconfig.json", '{"compilerOptions":{"paths":{"@db":["./driver.ts"]}}}');
-    write(
+  function* ({ root, write }) {
+    yield* write("tsconfig.json", '{"compilerOptions":{"paths":{"@db":["./driver.ts"]}}}');
+    yield* write(
       "driver.ts",
       'export {default as open} from "postgres"; export function other(){return {unsafe(){}}}',
     );
-    write(
+    yield* write(
       "app.ts",
       `import {open,other} from "@db";
     const sql=open(url);
@@ -238,7 +227,7 @@ scenario(
     other().unsafe(statement);
   `,
     );
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+    const graph = yield* graphAt(root);
     const { value } = yield* graph.operations("app.ts");
     expect(value?.operations.filter((o) => o.kind === "raw-sql").map((o) => o.target)).toEqual([
       "postgres.unsafe",
@@ -246,18 +235,53 @@ scenario(
   },
 );
 
-scenario("evicting syntax preserves compact facts and later AST queries", function* () {
-  for (let i = 0; i < 80; i++)
-    write(i + ".ts", "export function f(){ return " + i + " as number }");
-  const view = (yield* capture(root, null)).head;
-  const cache = yield* makeParseCache();
-  const graph = yield* createGraph(view, cache);
-  const first = yield* graph.facts("0.ts");
-  for (const path of view.glob("**/*")) yield* graph.metrics(path);
-  expect(cache.size).toBe(32);
-  expect(yield* graph.facts("0.ts")).toBe(first);
-  expect((yield* graph.typescriptFacts("0.ts")).value?.assertions).toHaveLength(1);
-  const fresh = yield* createGraph(view, yield* makeParseCache());
-  expect(yield* graph.metrics("0.ts")).toEqual(yield* fresh.metrics("0.ts"));
-  expect(yield* graph.typescriptFacts("0.ts")).toEqual(yield* fresh.typescriptFacts("0.ts"));
-});
+scenario(
+  "evicting syntax preserves compact facts and later AST queries",
+  function* ({ root, write }) {
+    for (let i = 0; i < 80; i++)
+      yield* write(i + ".ts", "export function f(){ return " + i + " as number }");
+    const view = (yield* capture(root, null)).head;
+    const cache = yield* makeParseCache();
+    const graph = yield* createGraph(view, cache);
+    const first = yield* graph.facts("0.ts");
+    for (const path of view.glob("**/*")) yield* graph.metrics(path);
+    expect(cache.size).toBe(32);
+    expect(yield* graph.facts("0.ts")).toBe(first);
+    expect((yield* graph.typescriptFacts("0.ts")).value?.assertions).toHaveLength(1);
+    const fresh = yield* createGraph(view, yield* makeParseCache());
+    expect(yield* graph.metrics("0.ts")).toEqual(yield* fresh.metrics("0.ts"));
+    expect(yield* graph.typescriptFacts("0.ts")).toEqual(yield* fresh.typescriptFacts("0.ts"));
+  },
+);
+
+scenario(
+  "overloads have one runtime target and local classifiers do not execute SQL",
+  function* ({ root, write }) {
+    yield* write(
+      "app.ts",
+      `
+    import { health } from "./health";
+    import doc from "./manual.md" with {type:"text"};
+    export const data={doc};
+    function rawSql(target: string) { return target === "sql"; }
+    rawSql(health("ok"));
+    database.rawSql("select 1");
+  `,
+    );
+    yield* write("manual.md", "hello");
+    yield* write(
+      "health.ts",
+      `
+      export function health(value: string): string;
+      export function health(value: number): string;
+      export function health(value: string | number) { return String(value); }
+    `,
+    );
+    const graph = yield* graphAt(root);
+    const result = yield* graph.operations("app.ts");
+    expect(result.gaps).toEqual([]);
+    expect(
+      result.value?.operations.filter((op) => op.kind === "raw-sql").map((op) => op.callee),
+    ).toEqual(["database.rawSql"]);
+  },
+);

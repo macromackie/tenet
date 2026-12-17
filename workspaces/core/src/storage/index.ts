@@ -6,7 +6,7 @@ import { summaries } from "./summaries.ts";
 import { open } from "./sqlite.ts";
 import { recovery } from "./lease.ts";
 import type { Scanner } from "./entries.ts";
-export { openHistory, rebuildHistory } from "./history.ts";
+export { publishedHistory, openHistory, rebuildHistory } from "./history.ts";
 export function storageLayer(root: string, scanner?: Scanner, { fresh = false } = {}) {
   return Layer.effectContext(
     Effect.gen(function* () {

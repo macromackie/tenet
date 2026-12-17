@@ -1,17 +1,12 @@
-import type {
-  AssignmentExpression,
-  Expression,
-  VariableDeclarator,
-  ArrayPattern,
-} from "oxc-parser";
-import { bindProperties, member, propertyName, valueBinding } from "./references.ts";
+import type * as Oxc from "oxc-parser";
+import { objectKey, member, propertyName, valueBinding } from "./references.ts";
 import { unwrap } from "./typescript.ts";
 import type { Operations } from "./operations.ts";
 import type { Binding, Scope } from "./scopes.ts";
 import type { Local } from "./decode.ts";
 import type { Source } from "./source.ts";
 
-export type DataCheck = (typeof Local.Type)["dataChecks"][number] & { exported?: string };
+export type DataCheck = (typeof Local.Type)["dataChecks"][number];
 type Gap = { start: number; message: string };
 
 function mayCarryOperation(binding: Binding) {
@@ -49,10 +44,24 @@ export class DataBindings {
   readonly dataExports: string[] = [];
   readonly dataChecks: DataCheck[] = [];
 
-  constructor(
-    private readonly source: Source,
-    private readonly paths: Map<string, string | null>,
-  ) {}
+  private readonly source: Source;
+  private readonly paths: Map<string, string | null>;
+  // This mode is available only after the frozen project proves that all
+  // primitive uses are accounted for at their invocation sites.
+  private readonly primitive: boolean;
+  constructor({
+    source,
+    paths,
+    primitive,
+  }: {
+    source: Source;
+    paths: Map<string, string | null>;
+    primitive: boolean;
+  }) {
+    this.source = source;
+    this.paths = paths;
+    this.primitive = primitive;
+  }
 
   exported(name: string, binding: Binding) {
     const imports = new Set<Binding>();
@@ -61,6 +70,7 @@ export class DataBindings {
 
   checkExport(start: number, name: string, binding: Binding) {
     if (!binding.members && !binding.dynamic && !binding.open) return;
+    if (this.primitive && binding.members && !binding.index) return;
     const message = "unresolved aggregate export " + name;
     if (binding.index && !binding.local) {
       const gap = {
@@ -75,13 +85,18 @@ export class DataBindings {
     if (!binding.index && !binding.members) return;
     const values = new Set([binding]);
     for (const value of values) {
-      if (value.index && (callback || (!value.index.projected && mayCarryOperation(value))))
+      if (value.index && (callback || this.needsProof(value)))
         this.checkIndex(value, value.index.start);
       if (value.members) for (const child of value.members.values()) values.add(child);
     }
   }
 
+  private needsProof(value: Binding) {
+    return !this.primitive && !value.index?.projected && mayCarryOperation(value);
+  }
+
   checkIndex(binding: Binding, start: number, callee?: number) {
+    if (this.primitive && binding.index?.projected && !sensitive(binding.name)) return true;
     const gaps = [{ start, message: "dynamic member binding" }];
     if (callee !== undefined)
       gaps.push({ start: callee, message: "unsupported dynamic callee (dynamic member)" });
@@ -114,18 +129,24 @@ export class DataBindings {
   }
 }
 
-function frozen(callee: Expression, scope: Scope) {
+export function sensitive(name: string) {
+  return /(?:^|\.)(?:raw|exec(?:Sync)?|unsafe|eval|Function|spawn(?:Sync)?|execFile(?:Sync)?|fork|\$?(?:query|execute)Raw(?:Unsafe)?|rawQuery|rawSql)$/u.test(
+    name,
+  );
+}
+
+function frozen(callee: Oxc.Expression, scope: Scope) {
   return (
     callee.type === "Identifier" && callee.name === "Object" && scope.lookup("Object") === undefined
   );
 }
 
-function boundFunction(receiver: Expression, scope: Scope, name: string) {
+function boundFunction(receiver: Oxc.Expression, scope: Scope, name: string) {
   const fn = valueBinding(receiver, scope, name);
   if (fn?.specifier || fn?.callable) return fn;
   return null;
 }
-function initializer(value: Expression, scope: Scope, name: string) {
+function initializer(value: Oxc.Expression, scope: Scope, name: string) {
   const expr = unwrap(value);
   if (expr.type === "CallExpression") {
     const callee = unwrap(expr.callee);
@@ -140,7 +161,7 @@ function initializer(value: Expression, scope: Scope, name: string) {
   return valueBinding(expr, scope, name);
 }
 
-export function alias(log: Operations, node: VariableDeclarator, scope: Scope) {
+export function alias(log: Operations, node: Oxc.VariableDeclarator, scope: Scope) {
   if (!node.init) return;
   const binding = initializer(
     node.init,
@@ -157,24 +178,27 @@ export function alias(log: Operations, node: VariableDeclarator, scope: Scope) {
   if (node.id.type === "ArrayPattern") return bindElements(scope, node.id, binding);
   if (node.id.type !== "ObjectPattern")
     return log.source.gap(node.start, "unsupported import binding");
-  bindProperties(scope, node.id, binding, (start) =>
-    log.source.gap(start, "unsupported import binding"),
-  );
+  bindProperties({
+    scope,
+    pattern: node.id,
+    binding,
+    unsupported: (start) => log.source.gap(start, "unsupported import binding"),
+  });
 }
 
-function bindElements(scope: Scope, pattern: ArrayPattern, binding: Binding) {
+function bindElements(scope: Scope, pattern: Oxc.ArrayPattern, binding: Binding) {
   for (const [i, element] of pattern.elements.entries()) {
     if (element?.type === "Identifier") scope.names.set(element.name, member(binding, String(i)));
   }
 }
 
 type Scopes = ReturnType<typeof import("./scopes.ts").syntaxScopes>;
-type Resolver = (node: Expression) => Expression;
+type Resolver = (node: Oxc.Expression) => Oxc.Expression;
 function namespace(binding: Binding) {
   return binding.name === "*" || binding.specifier === "effect";
 }
 export function importedCallable(
-  expr: Expression,
+  expr: Oxc.Expression,
   scopes: Scopes,
   resolve: Resolver,
 ): Binding | undefined {
@@ -192,7 +216,7 @@ export function importedCallable(
   return;
 }
 
-export function schemaPredicate(expr: Expression, scopes: Scopes, resolve: Resolver) {
+export function schemaPredicate(expr: Oxc.Expression, scopes: Scopes, resolve: Resolver) {
   if (expr.type !== "CallExpression" || expr.arguments.length !== 1) return false;
   const ref = importedCallable(expr.callee, scopes, resolve);
   return (
@@ -214,7 +238,7 @@ function exposeProperties(log: Operations, start: number, members: Map<string, B
 export function commonJs(
   log: Operations,
   scope: Scope,
-  node: AssignmentExpression,
+  node: Oxc.AssignmentExpression,
   path: string,
   direct: boolean,
 ) {
@@ -227,4 +251,37 @@ export function commonJs(
   log.expose(at, binding.name, name, binding);
   if (name === "default" && binding.members) exposeProperties(log, node.start, binding.members);
   else log.data.checkExport(node.start, name, binding);
+}
+function patternTarget(value: Oxc.BindingProperty["value"]) {
+  if (
+    value.type === "AssignmentPattern" &&
+    value.right.type === "ArrayExpression" &&
+    !value.right.elements.length
+  )
+    return value.left;
+  return value;
+}
+
+type Pattern = {
+  scope: Scope;
+  pattern: Oxc.ObjectPattern;
+  binding: Binding;
+  unsupported?: (start: number) => void;
+};
+export function bindProperties({ scope, pattern, binding, unsupported }: Pattern) {
+  for (const prop of pattern.properties) {
+    if (prop.type === "RestElement" && prop.argument.type === "Identifier") {
+      scope.names.set(prop.argument.name, binding);
+      continue;
+    }
+    if (prop.type === "Property") {
+      const target = patternTarget(prop.value);
+      const key = objectKey(prop);
+      if (key && target.type === "Identifier") {
+        scope.names.set(target.name, member(binding, key));
+        continue;
+      }
+    }
+    unsupported?.(prop.start);
+  }
 }

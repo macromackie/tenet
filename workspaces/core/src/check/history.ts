@@ -110,7 +110,7 @@ export type Archive = {
 import { ArchivedPlan, type ChecklistPlan, Policy } from "../contracts/index.ts";
 import { Menu, ProbeReceipt } from "../tools/index.ts";
 import { fingerprint } from "../snapshot/index.ts";
-import { consistent, totals, exitCode } from "./report.ts";
+import { consistent, totals, exitCode, verification } from "./report.ts";
 import { Roots, rowRoots } from "./dependencies.ts";
 import { exact, covered, supportedPass } from "./coverage.ts";
 export const records = { plan: ArchivedPlan, policy: Policy, menu: Menu, receipt: ProbeReceipt };
@@ -219,7 +219,8 @@ function proofKind(
       (f) => f.blocking && f.claims.includes(c.id) && c.findings.includes(f.id),
     );
   if (c.origin) return c.state === "unchanged";
-  if (c.findings.length) return doc.findings.some((f) => !f.blocking && f.claims.includes(c.id));
+  if (c.findings.length)
+    return doc.findings.some((f) => f.claims.includes(c.id) && c.findings.includes(f.id));
   if (rule.binding.kind !== "semantic") return c.receipts.length > 0;
   return supportedPass(doc, plan, rule, c);
 }
@@ -249,5 +250,11 @@ function independent(doc: ChecklistDoc, v: ChecklistDoc["proposals"][number]) {
 }
 
 function samePlan(doc: ChecklistDoc, r: CheckReport, plan: ChecklistPlan) {
+  if (
+    r.verification &&
+    fingerprint(r.verification) !==
+      fingerprint(verification({ plan, doc, end: r.end, stale: r.stale }))
+  )
+    return false;
   return r.run === doc.run && r.plan === plan.id && r.scope === plan.scope;
 }

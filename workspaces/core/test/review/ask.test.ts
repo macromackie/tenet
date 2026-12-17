@@ -1,3 +1,14 @@
+import {
+  parsedResults,
+  fixture,
+  options,
+  results,
+  reply,
+  script,
+  check,
+  direct,
+  pass,
+} from "./harness.ts";
 import { test, expect } from "bun:test";
 import { Effect } from "effect";
 import { join } from "node:path";
@@ -11,8 +22,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { ask, scanArchive, reviewProviderLayer, type StreamFn } from "../../src/review/index.ts";
 import { openHistory, rebuildHistory } from "../../src/storage/index.ts";
-import { fixture, options, results, reply, script, check, direct, pass } from "./harness.ts";
-import type { HistoryReader } from "../../src/check/index.ts";
+import { type HistoryReader } from "../../src/check/index.ts";
 import { coordinator, parallel, partial, tools } from "./challenge.ts";
 import { run } from "./ask-fixture.ts";
 
@@ -30,7 +40,7 @@ function afterCompaction(ctx: TranscriptContext, assignment?: Assignment) {
     batch,
     work: [{ claim }],
   } = assignment;
-  const out = results(ctx).map((x) => JSON.parse(x));
+  const out = parsedResults(ctx);
   const policy = out.find((r) => r.location?.path?.endsWith("CONTRACT.md"));
   if (!policy) return reply(call("read", { kind: "policy", claim }));
   const file = out.find((r) => r.location?.path === "mail.ts");
@@ -97,7 +107,7 @@ test("uncited pre-compaction child output remains addressable through a reset fo
   const observed: string[][] = [];
   const f = script((ctx) => {
     observed.push(tools(ctx));
-    const [search, read] = results(ctx).map((s) => JSON.parse(s));
+    const [search, read] = parsedResults(ctx);
     if (!search) return reply(call("history_search", { run: r.run, term: "archivedMarker" }));
     const { entry, conversation } = search.items[0];
     if (!read) return reply(call("history_read", { run: r.run, conversation, entry }));
@@ -122,7 +132,7 @@ test("uncited pre-compaction child output remains addressable through a reset fo
 
 test("failed and interrupted answer forks release their own copy and preserve every original byte", async () => {
   using repo = fixture();
-  const r = await check(repo.root, script(direct).stream);
+  const r = await check(repo.root);
   const before = sealed(repo.root);
   for (const cancel of [true, false]) {
     const controller = new AbortController();
@@ -193,7 +203,7 @@ test("finding answers cite the sealed record and actual reads, and reject invent
     prompt = "";
   const f = script((ctx) => {
     prompt ||= JSON.stringify(ctx.messages.filter((m) => m.role === "user"));
-    const [list, read] = results(ctx).map((s) => JSON.parse(s));
+    const [list, read] = parsedResults(ctx);
     if (!list) return reply(call("history_list", { run: r.run, row: "mail" }));
     const { entry, conversation } = list.items.find(
       (i: { worker: string; artifact: string | null }) => i.worker === "W1" && !i.artifact,
@@ -226,18 +236,15 @@ test("finding answers cite the sealed record and actual reads, and reject invent
 
 test("a native finding can answer directly from its verified diagnostic without a worker entry", async () => {
   using repo = fixture();
-  writeFileSync(
-    join(repo.root, "tenet.toml"),
-    'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"',
-  );
-  writeFileSync(join(repo.root, "index.ts"), "const internal = 1;\nexport {};\n");
+  repo.write("tenet.toml", 'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"');
+  repo.write("index.ts", "const internal = 1;\nexport {};\n");
   const r = await check(repo.root, script(direct).stream, { ...options, authorized: false });
   const finding = r.findings.find((f) => f.clauses.includes("typescript@1#explicit-exports"));
   if (!finding) throw Error("Missing native diagnostic");
   const target = r.run + "/" + finding.id;
   const before = sealed(repo.root);
   const f = script((ctx) => {
-    const [list, read] = results(ctx).map((s) => JSON.parse(s));
+    const [list, read] = parsedResults(ctx);
     if (!list)
       return reply(call("history_list", { run: r.run, row: "typescript@1#explicit-exports" }));
     const link = list.items.find((i: { kind: string }) => i.kind === "probe");

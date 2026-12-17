@@ -6,8 +6,8 @@ import { type Inspection } from "../inspection.ts";
 import type { View } from "../../contracts/index.ts";
 import { importGaps, workspaceFor, workspaceIndex, type Workspace } from "./workspace.ts";
 
-export type RuntimeFolderEdge = { from: string; to: string; target: string; edge: ImportEdge };
-export type RuntimeFolderComponent = {
+type RuntimeFolderEdge = { from: string; to: string; target: string; edge: ImportEdge };
+type RuntimeFolderComponent = {
   readonly members: readonly string[];
   readonly witness: readonly string[];
   readonly edges: readonly RuntimeFolderEdge[];
@@ -81,7 +81,7 @@ export const runtimeFolderComponents = Effect.fn("tenet.tools.runtimeFolderCompo
 function cycles(workspace: Workspace) {
   const edges = connections(workspace);
   const graph = new Map([...edges].map(([dir, targets]) => [dir, targets.keys()]));
-  return stronglyConnected(graph.keys(), graph)
+  return stronglyConnected({ nodes: graph.keys(), edges: graph })
     .filter((group) => group.length > 1)
     .map((group) => component(group, edges));
 }

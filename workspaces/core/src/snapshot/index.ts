@@ -1,3 +1,6 @@
+import type { DerivedSummaryStoreShape } from "./summaries.ts";
+
+export type DerivedSummaryReader = Pick<DerivedSummaryStoreShape, "read">;
 export {
   SnapshotNotFoundError,
   SnapshotInvalidError,
@@ -14,7 +17,7 @@ export {
   type Revision,
 } from "./model.ts";
 export { Manifest } from "./manifest.ts";
-export { GitOid } from "./git.ts";
+export { GitOid, resolveGitBase } from "./git.ts";
 export { capture, captureSeed, changedSince } from "./capture.ts";
 export { captureGenerated } from "./capture.ts";
 export { GeneratedPath, FilePath, Directory } from "./paths.ts";

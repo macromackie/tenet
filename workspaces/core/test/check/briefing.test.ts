@@ -1,14 +1,15 @@
+import { scoped } from "../fixture.ts";
 import { test, expect } from "bun:test";
 import { Effect } from "effect";
-import { brief } from "../../src/check/index.ts";
-import { check, fixture, source } from "./driver.ts";
-import type { Change } from "../../src/snapshot/index.ts";
+import { brief } from "../../src/check/briefing.ts";
+import { fixture, source } from "./driver.ts";
+import { type Change } from "../../src/snapshot/index.ts";
 function size(text: string) {
   return Buffer.byteLength(JSON.stringify(text));
 }
 test("20 revisions rebuild independent bounded sections and retain the original worker pointer", async () => {
   using repo = fixture();
-  const prior = await Effect.runPromise(check(repo.root, { calls: 0, red: true }));
+  const prior = await repo.run({ calls: 0, red: true });
   const pointer = {
     run: "R1",
     finding: "F1",
@@ -75,41 +76,35 @@ function verify(packet: string, i: number) {
   expect(packet.match(/cursor/g)).toHaveLength(3);
 }
 
-import { join } from "node:path";
-import { writeFileSync } from "node:fs";
 import { openHistory } from "../../src/storage/index.ts";
 test("twenty successive dirty snapshots keep original observations and reopen a recurrence", async () => {
   using repo = fixture();
-  const run = (red: boolean) => Effect.runPromise(check(repo.root, { calls: 0, red }));
+  const run = (red: boolean) => repo.run({ calls: 0, red });
   const first = await run(true);
   for (let n = 1; n <= 20; n++) {
     const recurrence = n === 20;
-    writeFileSync(join(repo.root, "src/mail.ts"), recurrence ? source : source + " + " + n);
-    writeFileSync(join(repo.root, "revision.md"), String(n));
+    repo.write("src/mail.ts", recurrence ? source : source + " + " + n);
+    repo.write("revision.md", String(n));
     const result = await run(recurrence);
     expect(result.previous).toBe("R" + n);
     expect(result.exit).toBe(recurrence ? 1 : 0);
     expect(result.spend.requests).toBe(1);
     if (recurrence) expect(result.findings[0]?.fingerprint).toBe(first.findings[0]?.fingerprint);
   }
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* openHistory(repo.root);
-        const original = yield* store.read("R1");
-        expect(original.links[0]?.entry).toBe(7);
-        for (let n = 2; n <= 21; n++) {
-          const a = yield* store.read("R" + n);
-          if (!a.seal.packet) throw Error("Missing submitted packet");
-          const content = new TextDecoder().decode(yield* a.get(a.seal.packet));
-          expect(size(content)).toBeLessThanOrEqual(4000);
-          expect(content).toContain("src/mail.ts");
-          expect(content).not.toContain("SECRET_FIX");
-          expect(content.match(/Verified history/g)).toHaveLength(1);
-        }
-      }),
-    ),
-  );
+  await scoped(function* () {
+    const store = yield* openHistory(repo.root);
+    const original = yield* store.read("R1");
+    expect(original.links[0]?.entry).toBe(7);
+    for (let n = 2; n <= 21; n++) {
+      const a = yield* store.read("R" + n);
+      if (!a.seal.packet) throw Error("Missing submitted packet");
+      const content = new TextDecoder().decode(yield* a.get(a.seal.packet));
+      expect(size(content)).toBeLessThanOrEqual(4000);
+      expect(content).toContain("src/mail.ts");
+      expect(content).not.toContain("SECRET_FIX");
+      expect(content.match(/Verified history/g)).toHaveLength(1);
+    }
+  });
 }, 30000);
 
 test("fresh changed and whole-tree assignments expose scope without prior hints", async () => {

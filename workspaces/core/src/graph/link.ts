@@ -1,6 +1,6 @@
 import type { DataCheck } from "./data.ts";
 import { Effect } from "effect";
-import { grouped } from "./issues.ts";
+import { grouped } from "./errors.ts";
 import type {
   GraphIssue,
   ExportOrigin,
@@ -49,7 +49,7 @@ class Origins {
   ) {}
   private index(file: string, value: Local) {
     for (const name of value.dataExports) this.data.add(file + "#" + name);
-    const checks: readonly DataCheck[] = value.dataChecks;
+    const checks = value.dataChecks;
     for (const check of checks)
       if (check.exported)
         this.requirements.getOrInsertComputed(file + "#" + check.exported, () => []).push(check);
@@ -106,6 +106,10 @@ class Origins {
         if (row.sourcePath && symbol)
           targets.push(...(yield* this.resolve(row.sourcePath, symbol, seen)));
         else if (row.sourceModule && symbol) {
+          if (row.sourceModule.endsWith(".json"))
+            this.gaps.add(
+              "Unsupported external JSON invocation " + row.sourceModule + "#" + symbol,
+            );
           const target = canonical({ specifier: row.sourceModule, name: symbol });
           targets.push({ target, external: true });
         } else targets.push({ target: id, external: false, data: yield* this.proven(id, seen) });

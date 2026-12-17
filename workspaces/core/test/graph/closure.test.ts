@@ -1,32 +1,20 @@
+import { graphAt } from "./fixture.ts";
+import { gitScenario, scenario } from "../fixture.ts";
+import { AttributedImpact } from "../../src/contracts/bindings.ts";
+import { impact } from "../../src/contracts/impact.ts";
+import * as C from "../../src/contracts/index.ts";
+import { Effect, Schema } from "effect";
 import { createGraph, makeParseCache } from "../../src/graph/index.ts";
-import { capture } from "../../src/snapshot/index.ts";
-import { test, expect, afterEach, beforeEach } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
-import { Effect, type Scope } from "effect";
-
-let root: string;
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "tenet-foundation-"));
-});
-afterEach(() => rmSync(root, { recursive: true, force: true }));
-function write(path: string, text: string | Uint8Array) {
-  const name = join(root, path);
-  mkdirSync(dirname(name), { recursive: true });
-  writeFileSync(name, text);
-}
-function scenario(name: string, run: () => Effect.fn.Return<void, unknown, Scope.Scope>) {
-  test(name, () => Effect.runPromise(Effect.scoped(Effect.gen(run))));
-}
+import { capture, captureGenerated } from "../../src/snapshot/index.ts";
+import { expect } from "bun:test";
 
 scenario(
   "a shared library does not connect a test edit to another app's dynamic import",
-  function* () {
-    write("lib.ts", "export const x=1");
-    write("platform/test.ts", "import {x} from '../lib'; export const y=x");
-    write("web/load.ts", "import {x} from '../lib'; export const z=import(x)");
-    const graph = yield* createGraph((yield* capture(root, null)).head, yield* makeParseCache());
+  function* ({ root, write }) {
+    yield* write("lib.ts", "export const x=1");
+    yield* write("platform/test.ts", "import {x} from '../lib'; export const y=x");
+    yield* write("web/load.ts", "import {x} from '../lib'; export const z=import(x)");
+    const graph = yield* graphAt(root);
     const { value, gaps } = yield* graph.closure(["platform/test.ts"]);
     expect(value.imports).toContain("lib.ts");
     expect(value.callers).not.toContain("web/load.ts");
@@ -35,20 +23,19 @@ scenario(
   },
 );
 
-import { captureGenerated } from "../../src/snapshot/index.ts";
 scenario(
   "an empty implementation set expires on the first implementation and reaches indirect callers",
-  function* () {
-    write("api.ts", "export interface Api {}");
-    write("tsconfig.json", "{}");
+  function* ({ root, write }) {
+    yield* write("api.ts", "export interface Api {}");
+    yield* write("tsconfig.json", "{}");
     const cache = yield* makeParseCache();
-    const before = yield* createGraph((yield* capture(root, null)).head, cache);
+    const before = yield* graphAt(root, cache);
     const empty = (yield* before.closure(["api.ts"])).value;
     expect(empty.implementations).toEqual([]);
-    write("impl.ts", "import type {Api} from './api';export class Impl implements Api {}");
-    write("caller.js", "import {Impl} from './impl'; export const start=()=>new Impl()");
-    write("entry.ts", "import {start} from './caller'; start()");
-    const after = yield* createGraph((yield* capture(root, null)).head, cache);
+    yield* write("impl.ts", "import type {Api} from './api';export class Impl implements Api {}");
+    yield* write("caller.js", "import {Impl} from './impl'; export const start=()=>new Impl()");
+    yield* write("entry.ts", "import {start} from './caller'; start()");
+    const after = yield* graphAt(root, cache);
     const boundary = (yield* after.closure(["api.ts"])).value;
     expect(boundary.symbolSets).not.toBe(empty.symbolSets);
     expect(boundary.implementations).toContain("impl.ts");
@@ -58,9 +45,9 @@ scenario(
 );
 scenario(
   "unresolved dynamic reach widens while preserving the resolver gap and generated absence",
-  function* () {
-    write("app.ts", "import './output'; import(name)");
-    write("other.ts", "export const value=0");
+  function* ({ root, write }) {
+    yield* write("app.ts", "import './output'; import(name)");
+    yield* write("other.ts", "export const value=0");
     const revision = yield* captureGenerated(yield* capture(root, null), ["output.ts"]);
     const graph = yield* createGraph(revision.head, yield* makeParseCache());
     const { value, gaps } = yield* graph.closure(["app.ts"]);
@@ -72,22 +59,145 @@ scenario(
 );
 scenario(
   "auxiliary modules resolve from frozen bytes without entering package or size inventory",
-  function* () {
-    write(".gitignore", "out/\n");
-    write("package.json", '{"name":"app"}');
-    write("main.ts", "import {value} from './out/model'; export const x=value");
-    write("out/model.ts", "export const value=17");
+  function* ({ root, write }) {
+    yield* write(".gitignore", "out/\n");
+    yield* write("package.json", '{"name":"app"}');
+    yield* write("main.ts", "import {value} from './out/model'; export const x=value");
+    yield* write("out/model.ts", "export const value=17");
     const revision = yield* captureGenerated(yield* capture(root, null), [
       "out/model.ts",
       "out/absent.ts",
     ]);
     const graph = yield* createGraph(revision.head, yield* makeParseCache());
-    write("out/model.ts", "export const value=18");
+    yield* write("out/model.ts", "export const value=18");
     expect((yield* graph.imports("main.ts")).value[0]?.to).toBe("out/model.ts");
     expect((yield* graph.source("out/model.ts")).value).toContain("17");
     expect((yield* graph.owner("out/model.ts")).value).toBeNull();
     expect((yield* graph.owner("out/absent.ts")).value).toBeNull();
     expect((yield* graph.metrics("out/model.ts")).value).toBeNull();
     expect((yield* graph.closure(["main.ts"])).value.configs).toContain("out/model.ts");
+  },
+);
+
+gitScenario(
+  "workspace versions reach readers, dependency changes reach importers and test edits keep upstream evidence separate",
+  function* ({ root, write, commit }) {
+    for (const area of ["cli", "lib", "test", "other"]) {
+      yield* write(
+        ".contracts/" + area + "/CONTRACT.md",
+        `---\nid: ${area}\nkind: machine\nowner: team\ngoverns: ["${area}/**"]\n---\n## Answer {#answer}\nReturn the result.`,
+      );
+    }
+    const pkg = (version: string) =>
+      JSON.stringify({ name: "app", version, dependencies: { driver: "^1" } });
+    const lock = (version: string, driver: string) =>
+      JSON.stringify({
+        workspaces: { "": { version } },
+        packages: { driver: ["driver@" + driver, "", {}] },
+      });
+    yield* write("package.json", pkg("1"));
+    yield* write("bun.lock", lock("1", "1"));
+    yield* write("cli/main.ts", 'import {version} from "../package.json"; console.log(version)');
+    yield* write("lib/db.ts", 'import "driver"; export const n=1');
+    yield* write("test/a.ts", 'import "../lib/db";export const ok=true');
+    yield* write("other/no.py", "pass");
+    yield* commit();
+    yield* write("package.json", pkg("2"));
+    yield* write("bun.lock", lock("2", "1"));
+    yield* write("test/a.ts", 'import "../lib/db";export const ok=false');
+    const project = yield* C.openProject({ root, base: null }, []);
+    const { attribution } = yield* impact(project, "changed");
+    expect(Schema.is(AttributedImpact)(attribution)).toBeTrue();
+    expect(attribution.configuration.map((c) => c.kind)).toEqual(Array(4).fill("version"));
+    expect(attribution.dependencies).toContain("lib/db.ts");
+    const reviews = Effect.fnUntraced(function* () {
+      const plan = yield* C.plan(yield* C.openProject({ root, base: null }, []));
+      return plan.claims
+        .filter((c) => c.disposition === "review")
+        .map((c) => c.row)
+        .sort();
+    });
+    expect(yield* reviews()).toEqual(["cli", "test"]);
+    yield* commit();
+    yield* write("bun.lock", lock("2", "2"));
+    expect(yield* reviews()).toEqual(["lib", "test"]);
+    yield* commit();
+    yield* write("new.ts", 'import "./lib/db"');
+    expect(yield* reviews()).toContain("lib");
+  },
+);
+
+gitScenario(
+  "inherited compiler settings reach the configured project and missing candidates expire",
+  function* ({ root, write, commit }) {
+    yield* write("shared.json", '{"compilerOptions":{"strict":false}}');
+    yield* write("client/tsconfig.json", '{"extends":"../shared.json"}');
+    yield* write("client/main.ts", 'import {n} from "./lib";export {n}');
+    yield* write("client/lib/index.ts", "export const n=1");
+    yield* write("server/main.ts", "export const n=2");
+    yield* write("server/tsconfig.json", "{}");
+    yield* commit();
+    yield* write("shared.json", '{"compilerOptions":{"strict":true}}');
+    const project = yield* C.openProject({ root, base: null }, []);
+    const change = yield* impact(project, "changed");
+    expect(change.paths.has("client/main.ts")).toBeTrue();
+    expect(change.paths.has("server/main.ts")).toBeFalse();
+    expect(change.attribution.configuration.map((c) => c.kind)).toEqual(["compiler", "compiler"]);
+    expect(change.attribution.dependencies).toContain("client/lib.ts");
+    yield* commit();
+    yield* write("client/lib.ts", "export const n=3");
+    const replacement = yield* C.openProject({ root, base: null }, []);
+    expect((yield* impact(replacement, "changed")).paths.has("client/main.ts")).toBeTrue();
+    expect((yield* replacement.base.graph.imports("client/main.ts")).value[0]?.to).toBe(
+      "client/lib/index.ts",
+    );
+    expect((yield* replacement.head.graph.imports("client/main.ts")).value[0]?.to).toBe(
+      "client/lib.ts",
+    );
+  },
+);
+
+gitScenario(
+  "invalid manifest inputs retain package uncertainty and unrelated languages stay separate",
+  function* ({ root, write, commit }) {
+    yield* write("pkg/package.json", '{"name":"app","version":"1"}');
+    yield* write("pkg/main.ts", "export const n=1");
+    yield* write("pkg/service.py", "pass");
+    yield* write("other/app.ts", "export {}");
+    yield* commit();
+    yield* write("pkg/package.json", "{");
+    const change = yield* impact(yield* C.openProject({ root, base: null }, []), "changed");
+    const unresolved = change.attribution.configuration.find((c) => c.path === "pkg/package.json");
+    expect(unresolved?.widened).toEqual({ scope: "package", root: "pkg" });
+    expect(unresolved?.kind).toBe("unresolved");
+    expect(change.paths.has("pkg/main.ts")).toBeTrue();
+    expect(change.paths.has("pkg/service.py")).toBeFalse();
+    expect(change.paths.has("other/app.ts")).toBeFalse();
+  },
+);
+
+gitScenario(
+  "version edits distinguish manifest fields and keep uncertain reads",
+  function* ({ root, write, commit }) {
+    yield* write("package.json", '{"name":"app","version":"1"}');
+    yield* write("name.ts", 'import pkg from "./package.json"; export const id=pkg.name');
+    yield* write("direct.ts", 'import {name} from "./package.json"; export const id=name');
+    yield* write("version.ts", 'import pkg from "./package.json"; export const tag=pkg.version');
+    yield* write("dynamic.ts", 'import pkg from "./package.json"; export const tag=pkg[key]');
+    yield* write("whole.ts", 'import pkg from "./package.json";export const all=pkg');
+    yield* commit();
+    yield* write("package.json", '{"name":"app","version":"2"}');
+    const change = yield* impact(yield* C.openProject({ root, base: null }, []), "changed");
+    expect(change.attribution.affected).toEqual([
+      "dynamic.ts",
+      "package.json",
+      "version.ts",
+      "whole.ts",
+    ]);
+    expect(change.attribution.configuration[0]?.consumers).toEqual([
+      "dynamic.ts",
+      "version.ts",
+      "whole.ts",
+    ]);
   },
 );

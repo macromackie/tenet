@@ -55,6 +55,7 @@ const ImportUsage = Schema.Struct({
   typeOnly: Schema.Boolean,
   // An empty list means no direct reads. A bare namespace read consumes "*".
   names: Schema.Array(Schema.String),
+  jsonFields: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 const ExportUsage = Schema.Struct({
   ...Span.fields,

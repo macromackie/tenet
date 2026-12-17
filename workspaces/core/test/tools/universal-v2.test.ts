@@ -1,25 +1,19 @@
+import { fixture, effectTest, write, committed, commit } from "../fixture.ts";
+import { passing, headProbe, config, inventory, open } from "./probe.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { openProject, plan } from "../../src/contracts/index.ts";
-import { standards } from "../../src/tools/index.ts";
+
 import { check as runCheck } from "../check/driver.ts";
-import { commit } from "./declared.ts";
-import { config, fake, fixture, inventory, open, output, scenario, write } from "./probe.ts";
 
 const pack = config("universal@2");
-const sandbox = fake(() => Effect.succeed(output()));
-type Scope = "all" | "changed";
-const check = Effect.fnUntraced(function* (root: string, rule: string, scope: Scope = "all") {
-  const project = yield* openProject({ root, base: null }, standards);
-  const checklist = yield* plan(project, scope);
-  const probes = yield* open({ project, plan: checklist }, sandbox);
-  const name = "universal@2#" + rule;
-  const claim = checklist.claims.find((c) => c.clause === name && c.cell === "head/head");
-  const id = probes.menu.consumers.find((c) => c.claim === claim?.id)?.target;
-  if (!id) return yield* Effect.die("Missing head/head probe for " + name);
-  return (yield* probes.await(id)).receipt;
+const check = Effect.fnUntraced(function* (
+  root: string,
+  rule: string,
+  scope: "all" | "changed" = "all",
+) {
+  return (yield* headProbe(root, "universal@2#" + rule, scope)).receipt;
 });
 
 const contractPath = ".contracts/app/CONTRACT.md";
@@ -28,7 +22,7 @@ function contract(text = "", meta = "") {
   return `${header}\n${meta}\n---\n# App\n${text}\n## Check {#check}\nStay small.`;
 }
 
-scenario(
+effectTest(
   "folder SCCs include reciprocal siblings without a file cycle and expose real witnesses",
   function* () {
     const root = yield* fixture({
@@ -56,7 +50,7 @@ scenario(
   },
 );
 
-scenario("type, dynamic, runtime and forwarding edges use a real public entry", function* () {
+effectTest("type, dynamic, runtime and forwarding edges use a real public entry", function* () {
   const bad =
     'import type {A} from "../a/model";import "../a/model";export {x} from "../a/model";void import("../a/model");';
   const root = yield* fixture({
@@ -74,7 +68,7 @@ scenario("type, dynamic, runtime and forwarding edges use a real public entry", 
   expect((yield* check(root, "public-entries")).result).toBe("pass");
 });
 
-scenario(
+effectTest(
   "zero junk traces actual demand through aliases, stars and defaults, including deletion",
   function* () {
     const manifest = JSON.stringify({
@@ -127,25 +121,28 @@ scenario(
   },
 );
 
-scenario("unknown roots or dynamic loading cannot justify deleting production code", function* () {
-  const root = yield* fixture({ "tenet.toml": pack, "src/lib.ts": "export const value=1" });
-  const rule = "zero-junk";
-  expect((yield* check(root, rule)).result).toBe("gap");
-  write(root, "src/main.ts", "export function load(path:string){return import(path)}");
-  expect((yield* check(root, rule)).result).toBe("gap");
-  write(root, "src/main.ts", 'export {}; void import("./lib")');
-  expect((yield* check(root, rule)).result).toBe("pass");
-  write(root, "src/main.ts", 'export * from "./lib"');
-  write(root, "package.json", '{"name":"app","exports":"./src/main.ts"}');
-  write(root, "src/lib.ts", "export default 1; export const value=1");
-  const unused = (yield* check(root, rule)).diagnostics;
-  expect(unused.map((d) => d.observed)).toEqual(["Unconsumed export default in src/lib.ts."]);
-  write(root, "src/lib.ts", "export const value=1");
-  write(root, "src/lib.py", "def f(): pass");
-  expect((yield* check(root, rule)).result).toBe("gap");
-});
+effectTest(
+  "unknown roots or dynamic loading cannot justify deleting production code",
+  function* () {
+    const root = yield* fixture({ "tenet.toml": pack, "src/lib.ts": "export const value=1" });
+    const rule = "zero-junk";
+    expect((yield* check(root, rule)).result).toBe("gap");
+    write(root, "src/main.ts", "export function load(path:string){return import(path)}");
+    expect((yield* check(root, rule)).result).toBe("gap");
+    write(root, "src/main.ts", 'export {}; void import("./lib")');
+    expect((yield* check(root, rule)).result).toBe("pass");
+    write(root, "src/main.ts", 'export * from "./lib"');
+    write(root, "package.json", '{"name":"app","exports":"./src/main.ts"}');
+    write(root, "src/lib.ts", "export default 1; export const value=1");
+    const unused = (yield* check(root, rule)).diagnostics;
+    expect(unused.map((d) => d.observed)).toEqual(["Unconsumed export default in src/lib.ts."]);
+    write(root, "src/lib.ts", "export const value=1");
+    write(root, "src/lib.py", "def f(): pass");
+    expect((yield* check(root, rule)).result).toBe("gap");
+  },
+);
 
-scenario("Exo raw SQL, subprocesses and eval are discovered without declarations", function* () {
+effectTest("Exo raw SQL, subprocesses and eval are discovered without declarations", function* () {
   const root = yield* fixture({
     "tenet.toml": pack,
     "src/db.ts":
@@ -174,7 +171,7 @@ scenario("Exo raw SQL, subprocesses and eval are discovered without declarations
   ).toEqual(["src/copy.ts"]);
 });
 
-scenario(
+effectTest(
   "Mechane Contract 019 passes over a dynamic base only when HEAD proves enforcement",
   function* () {
     const rule = "verifiable-enforcement";
@@ -189,7 +186,7 @@ scenario(
       [registry]: empty,
     });
     const row = Effect.fnUntraced(function* () {
-      const report = yield* runCheck(root, { calls: 0, scope: "changed", sandbox });
+      const report = yield* runCheck(root, { calls: 0, scope: "changed", sandbox: passing });
       return report.rows.find((r) => r.id === "universal@2#" + rule);
     });
     const bad = yield* check(root, rule);
@@ -218,7 +215,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "command, file and ast-grep claims use frozen declarations without running scripts",
   function* () {
     const text =
@@ -243,12 +240,12 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "coverage starts at three production files and accepts a nomination in the same capability",
   function* () {
     const rule = "canonical-example-coverage";
     const meta = "entries: {capabilities: [src/mail]}";
-    const root = yield* fixture({
+    const root = yield* committed({
       "tenet.toml": pack,
       "package.json": '{"name":"app"}',
       [contractPath]: contract("", meta),
@@ -256,7 +253,6 @@ scenario(
       "src/mail/b.ts": "export {}",
       "src/mail/c.test.ts": "export {}",
     });
-    commit(root);
     write(root, "src/mail/c.ts", "export {}");
     expect((yield* check(root, rule, "changed")).diagnostics).toHaveLength(1);
     write(
@@ -268,7 +264,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "additive pack versions preserve each native target and downgrade loses authority",
   function* () {
     const root = yield* fixture({
@@ -282,14 +278,14 @@ scenario(
     const current = yield* inventory(root);
     expect(current.plan.rows).toHaveLength(25);
     expect(current.plan.changes).toEqual([]);
-    const probes = yield* open(current, sandbox);
+    const probes = yield* open(current);
     for (const tool of ["tsc", "oxfmt", "oxlint"])
       expect(probes.menu.targets.filter((t) => t.tool === tool)).toHaveLength(1);
     commit(root);
     write(root, "tenet.toml", config("typescript@1", "universal@1"));
     const downgrade = yield* inventory(root);
     expect(downgrade.plan.rows.filter((r) => r.removed)).toHaveLength(12);
-    const p = yield* open(downgrade, sandbox);
+    const p = yield* open(downgrade);
     const failures = [];
     for (const t of p.menu.targets.filter((t) => t.tool === "universal@1#policy-authority"))
       failures.push(...(yield* p.await(t.id)).receipt.diagnostics);

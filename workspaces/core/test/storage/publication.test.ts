@@ -1,3 +1,4 @@
+import { scoped } from "../fixture.ts";
 import { test, expect } from "bun:test";
 import { Effect, Layer, Schema } from "effect";
 import { join } from "node:path";
@@ -124,59 +125,51 @@ for (const step of ["receipt", "intent", "files", "pi", "rename", "sql", "publis
   });
 test("offline entry rebuild requires a matching scanner and preserves both tool calls", async () => {
   using repo = fixture();
-  await Effect.runPromise(check(repo.root, { calls: 0, red: true }));
-  await Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const s = yield* open(repo.root);
-        const history = yield* openHistory(repo.root);
-        const archive = yield* history.read("R1");
-        expect((yield* history.resolve("R1/F1")).finding).toBe("F1");
-        expect((yield* history.resolve("mail#send")).run).toBe("R1");
-        s.db.exec("DELETE FROM entries");
-        expect((yield* Effect.result(rebuildHistory(repo.root, "R1")))._tag).toBe("Failure");
-        const forged = archive.links.map((l) => ({ ...l, task: 99, call: "foreign" }));
-        const refused = yield* Effect.result(
-          rebuildHistory(repo.root, "R1", () => Effect.succeed(forged)),
-        );
-        expect(refused._tag).toBe("Failure");
-        yield* rebuildHistory(repo.root, "R1", () => Effect.succeed(archive.links));
-        expect(s.db.query("SELECT call FROM entry_calls ORDER BY ordinal").all()).toEqual([
-          { call: "a" },
-          { call: "b" },
-        ]);
-        const copy = yield* history.copy(archive);
-        if (!copy || !archive.pi) throw Error("Missing archive");
-        const original = join(archive.pi, "log.jsonl");
-        const raw = readFileSync(original);
-        writeFileSync(join(copy, "log.jsonl"), "changed");
-        expect(readFileSync(original)).toEqual(raw);
-        expect(statSync(original).mode & 0o777).toBe(0o600);
-      }),
-    ),
-  );
+  await repo.run({ calls: 0, red: true });
+  await scoped(function* () {
+    const s = yield* open(repo.root);
+    const history = yield* openHistory(repo.root);
+    const archive = yield* history.read("R1");
+    expect((yield* history.resolve("R1/F1")).finding).toBe("F1");
+    expect((yield* history.resolve("mail#send")).run).toBe("R1");
+    s.db.exec("DELETE FROM entries");
+    expect((yield* Effect.result(rebuildHistory(repo.root, "R1")))._tag).toBe("Failure");
+    const forged = archive.links.map((l) => ({ ...l, task: 99, call: "foreign" }));
+    const refused = yield* Effect.result(
+      rebuildHistory(repo.root, "R1", () => Effect.succeed(forged)),
+    );
+    expect(refused._tag).toBe("Failure");
+    yield* rebuildHistory(repo.root, "R1", () => Effect.succeed(archive.links));
+    expect(s.db.query("SELECT call FROM entry_calls ORDER BY ordinal").all()).toEqual([
+      { call: "a" },
+      { call: "b" },
+    ]);
+    const copy = yield* history.copy(archive);
+    if (!copy || !archive.pi) throw Error("Missing archive");
+    const original = join(archive.pi, "log.jsonl");
+    const raw = readFileSync(original);
+    writeFileSync(join(copy, "log.jsonl"), "changed");
+    expect(readFileSync(original)).toEqual(raw);
+    expect(statSync(original).mode & 0o777).toBe(0o600);
+  });
 });
 for (const target of ["object", "links", "report", "session"])
   test("corrupt " + target + " cannot be served", async () => {
     using repo = fixture();
-    const report = await Effect.runPromise(check(repo.root, { calls: 0 }));
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const history = yield* openHistory(repo.root);
-          const a = yield* history.read("R1");
-          const base = join(repo.root, ".tenet/v2");
-          const files: Record<string, string> = {
-            object: join(base, "objects", a.seal.document.slice(3)),
-            links: join(base, "objects", a.seal.entries.slice(3)),
-            report: join(base, "runs", report.id, "report.json"),
-            session: join(base, "runs", report.id, "pi/log.jsonl"),
-          };
-          const file = files[target];
-          if (!file) throw Error("missing file");
-          writeFileSync(file, "tampered");
-          expect((yield* Effect.result(history.read("R1")))._tag).toBe("Failure");
-        }),
-      ),
-    );
+    const report = await repo.run();
+    await scoped(function* () {
+      const history = yield* openHistory(repo.root);
+      const a = yield* history.read("R1");
+      const base = join(repo.root, ".tenet/v2");
+      const files: Record<string, string> = {
+        object: join(base, "objects", a.seal.document.slice(3)),
+        links: join(base, "objects", a.seal.entries.slice(3)),
+        report: join(base, "runs", report.id, "report.json"),
+        session: join(base, "runs", report.id, "pi/log.jsonl"),
+      };
+      const file = files[target];
+      if (!file) throw Error("missing file");
+      writeFileSync(file, "tampered");
+      expect((yield* Effect.result(history.read("R1")))._tag).toBe("Failure");
+    });
   });

@@ -2,7 +2,7 @@ import type { CheckDiagnostics } from "./diagnostics.ts";
 import type { RubricTask, Judgment } from "./assessment.ts";
 import { Effect, Context, Layer, type Scope } from "effect";
 import type { Project, ChecklistPlan } from "../contracts/index.ts";
-import { Digest, hashBytes } from "../snapshot/index.ts";
+import { Digest, hashBytes, type DerivedSummaryReader } from "../snapshot/index.ts";
 import {
   type Probes,
   type ProbeStore,
@@ -58,6 +58,11 @@ export type RunStoreShape = {
   packet?(lease: Lease, value?: Digest): Fx<Digest | null>;
 };
 export type HistoryReader = Pick<RunStoreShape, "read" | "resolve" | "latest" | "copy">;
+export type PublishedHistoryReader = {
+  readonly summaries: DerivedSummaryReader;
+  latest(): Fx<Archive | null, Scope.Scope>;
+  read(run: string): Fx<Archive, Scope.Scope>;
+};
 type Settled = Extract<ProbeState, { state: "settled" }>;
 type ProgressShape = { emit(doc: ChecklistDoc): Fx<void> };
 export type ReviewJob = {

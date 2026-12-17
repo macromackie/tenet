@@ -1,6 +1,6 @@
 import { Schema, type Effect } from "effect";
 import { Digest } from "../snapshot/index.ts";
-import type { TypeScriptFacts } from "./typescript-facts.ts";
+import type { TypeScriptFacts } from "./typescript-schema.ts";
 import * as D from "./decode.ts";
 import type { GraphError } from "./errors.ts";
 export const Boundary = Schema.Struct({
@@ -15,36 +15,24 @@ export const Boundary = Schema.Struct({
   widened: Schema.Literals(["none", "package", "repo"]),
 });
 export type Boundary = typeof Boundary.Type;
-export const LocalMetrics = D.LocalMetrics;
-export type LocalMetrics = typeof LocalMetrics.Type;
+export type LocalMetrics = typeof D.LocalMetrics.Type;
 export const GraphIssue = D.GraphIssue;
 export type GraphIssue = typeof D.GraphIssue.Type;
 export const GraphWarning = D.GraphWarning;
 export type GraphWarning = typeof D.GraphWarning.Type;
-export const RoleAssignment = D.RoleAssignment;
-export type RoleAssignment = typeof RoleAssignment.Type;
-export const EdgeUsage = D.EdgeUsage;
-export type EdgeUsage = typeof EdgeUsage.Type;
-export const PackageKey = D.PackageKey;
-export type PackageKey = typeof PackageKey.Type;
+export type RoleAssignment = typeof D.RoleAssignment.Type;
+export type EdgeUsage = typeof D.EdgeUsage.Type;
+export type PackageKey = typeof D.PackageKey.Type;
 
-export const FileFacts = D.FileFacts;
-export type FileFacts = typeof FileFacts.Type;
+export type FileFacts = typeof D.FileFacts.Type;
 export type Language = FileFacts["language"];
-export const FileOperations = D.FileOperations;
-export type FileOperations = typeof FileOperations.Type;
-export const OperationRef = D.OperationRef;
-export type OperationRef = typeof OperationRef.Type;
-export const ExportOrigin = D.ExportOrigin;
-export type ExportOrigin = typeof ExportOrigin.Type;
-export const Span = D.Span;
-export type Span = typeof Span.Type;
-export const SymbolRef = D.SymbolRef;
-export type SymbolRef = typeof SymbolRef.Type;
-export const ImportEdge = D.ImportEdge;
-export type ImportEdge = typeof ImportEdge.Type;
-export const PackageNode = D.PackageNode;
-export type PackageNode = typeof PackageNode.Type;
+export type FileOperations = typeof D.FileOperations.Type;
+export type OperationRef = typeof D.OperationRef.Type;
+export type ExportOrigin = typeof D.ExportOrigin.Type;
+export type Span = typeof D.Span.Type;
+export type SymbolRef = typeof D.SymbolRef.Type;
+export type ImportEdge = typeof D.ImportEdge.Type;
+export type PackageNode = typeof D.PackageNode.Type;
 
 /** A nonempty gap list means the value supplies only partial evidence. */
 export type Resolution<T> = {
@@ -73,6 +61,8 @@ export type Graph = {
   facts: Lookup<FileFacts | null>;
   typescriptFacts: Lookup<TypeScriptFacts | null>;
   operations: Lookup<FileOperations | null>;
+  deferred: ReturnType<typeof import("./deferred-query.ts").deferredQuery>;
+  primitiveOperations: Lookup<FileOperations | null>;
   owner: Lookup<PackageNode | null>;
   packages: Lookup<readonly PackageNode[]>;
   imports: Lookup<readonly ImportEdge[]>;

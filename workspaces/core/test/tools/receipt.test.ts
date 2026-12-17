@@ -1,17 +1,10 @@
+import { receiptFor, config, fake, inventory, memory, open, output, target } from "./probe.ts";
+import { write, fixture, effectTest, committed } from "../fixture.ts";
+import { plan } from "../../src/contracts/index.ts";
+
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { MissingToolError } from "../../src/sandbox/index.ts";
-import {
-  config,
-  fake,
-  fixture,
-  inventory,
-  memory,
-  open,
-  output,
-  scenario,
-  target,
-} from "./probe.ts";
 
 const files = {
   "tenet.toml": config("universal@1", "typescript@1"),
@@ -30,7 +23,7 @@ const files = {
   "a.ts": "export function run(){return 1}",
 };
 
-scenario(
+effectTest(
   "canonical coverage binds the consumed receipt even when the compiler target is unchanged",
   function* () {
     const cache = memory();
@@ -64,7 +57,7 @@ scenario(
   },
 );
 
-scenario(
+effectTest(
   "missing tools and malformed output cannot enter the reusable receipt index",
   function* () {
     const input = yield* inventory(yield* fixture(files));
@@ -85,3 +78,33 @@ scenario(
     }
   },
 );
+
+effectTest("canonical examples must clear inherited signatures before certification", function* () {
+  const old = "export function run(a,b){}";
+  const root = yield* committed({
+    "tenet.toml": config("universal@1", "typescript@2"),
+    "tsconfig.json": files["tsconfig.json"],
+    ".contracts/api/CONTRACT.md":
+      '---\nid: api\nkind: function\nowner: team\ngoverns: ["src/**"]\nexample: {path: src/main.ts, export: run, shape: function}\n---\n## API {#shape}\nFollow this shape.',
+    "src/main.ts": old,
+  });
+  const example = Effect.fnUntraced(function* () {
+    const { project } = yield* inventory(root);
+    const p = yield* open(
+      { project, plan: yield* plan(project) },
+      fake(({ argv }) =>
+        Effect.succeed(
+          output(argv[0] === "oxlint" ? '{"diagnostics":[],"number_of_files":1}' : ""),
+        ),
+      ),
+    );
+    return yield* receiptFor(p, "universal@1#canonical-examples");
+  });
+  write(root, "src/main.ts", "\n" + old);
+  const inherited = yield* example();
+  expect(inherited.result).toBe("gap");
+  expect(inherited.gaps.join()).toContain("typescript@2#named-arguments");
+  write(root, "src/main.ts", "export function run({a,b}:Input){}");
+  const clean = yield* example();
+  expect(clean.result, JSON.stringify(clean.gaps)).toBe("pass");
+});

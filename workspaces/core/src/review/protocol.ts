@@ -3,14 +3,14 @@ import { copyJson } from "@earendil-works/chord/json";
 import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import { Digest, Path } from "../snapshot/index.ts";
 import { Side } from "../contracts/index.ts";
-import { Decision, Part, State, SearchSpec } from "../check/index.ts";
+import { Decision, Part, Claim, SearchSpec } from "../check/index.ts";
 import { redact } from "./errors.ts";
 const text = S.NonEmptyString;
 const position = S.Natural.check(S.isGreaterThan(0));
 const cursor = S.optionalKey(S.Natural);
 export const Page = S.Struct({
   after: S.optionalKey(S.Natural),
-  state: S.optionalKey(State),
+  state: S.optionalKey(Claim.fields.state),
   cursor,
 });
 export const ClaimRef = S.Union([S.String.check(S.isPattern(/^C[1-9]\d*$/u)), Digest]);

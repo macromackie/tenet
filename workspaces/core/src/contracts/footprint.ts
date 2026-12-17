@@ -1,29 +1,62 @@
+import { Effect } from "effect";
 import type { Contract } from "./policy.ts";
 import type { View } from "./project.ts";
 import type { PackageNode } from "../graph/index.ts";
-import { moduleAt, sorted } from "./guide.ts";
+import { moduleAt } from "./guide.ts";
 
-export function footprint(
-  view: View,
-  path: string,
-  owner: PackageNode | null,
-  contracts: readonly Contract[],
-  reverse: readonly string[],
-): string[] {
-  const files = [...reverse, ...contracts.map((contract) => contract.path)];
-  for (const contract of contracts) files.push(...declaredFiles(contract));
+type Context = {
+  view: View;
+  path: string;
+  owner: PackageNode | null;
+  contracts: readonly Contract[];
+  reverse: readonly string[];
+};
+
+export const footprint = Effect.fnUntraced(function* ({
+  view,
+  path,
+  owner,
+  contracts,
+  reverse,
+}: Context) {
+  const reasons = new Map<string, string>();
+  for (const file of reverse) {
+    const { role } = (yield* view.graph.role(file)).value;
+    let reason = "consumer";
+    if (role === "test") reason = "verification";
+    if (role === "generated") reason = "generated consumer";
+    reasons.set(file, reason);
+  }
   if (owner) {
-    files.push(owner.manifest);
+    reasons.set(owner.manifest, "package manifest");
     const { topology } = view.policy;
     const module = moduleAt(topology, path)?.name;
     for (const entry of owner.entries) {
-      if (moduleAt(topology, entry)?.name === module) files.push(entry);
+      if (moduleAt(topology, entry)?.name === module) reasons.set(entry, "public entry");
     }
   }
-  return sorted(files.filter((file) => file !== path));
-}
+  entries({ contracts, reasons });
+  reasons.delete(path);
+  const footprint = [...reasons.keys()].sort();
+  const edits = [
+    { path, reason: "implementation" },
+    ...Array.from(reasons, ([path, reason]) => ({ path, reason })),
+  ];
+  return { footprint, edits };
+});
 
-function declaredFiles({ entries }: Contract) {
-  if (!entries) return [];
-  return [...(entries.runtime ?? []), ...(entries.external ?? []), ...(entries.build ?? [])];
+function entries({
+  contracts,
+  reasons,
+}: {
+  contracts: readonly Contract[];
+  reasons: Map<string, string>;
+}) {
+  for (const contract of contracts) {
+    reasons.set(contract.path, "governing contract");
+    for (const file of contract.clauses.flatMap((c) => c.checkFiles ?? []))
+      reasons.set(file, "declared check");
+    for (const kind of ["runtime", "external", "build"] as const)
+      for (const file of contract.entries?.[kind] ?? []) reasons.set(file, kind + " entry");
+  }
 }

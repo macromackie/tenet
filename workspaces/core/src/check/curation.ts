@@ -5,18 +5,18 @@ import {
   type Side,
   type Project,
   testImpact,
-  type TestDelta,
   type Automation,
 } from "../contracts/index.ts";
 import { Effect } from "effect";
 
 import type { Span } from "../graph/index.ts";
 
+type TestDelta = Effect.Success<ReturnType<typeof testImpact>>;
 function location(at: Span) {
   return at.path + ":" + at.line;
 }
 
-export function formatCuration(delta: TestDelta) {
+function formatCuration(delta: TestDelta) {
   const lines = [
     "Test curation",
     `Tests +${delta.added} / −${delta.removed} · Assertions +${delta.assertionsAdded} / −${delta.assertionsRemoved}`,

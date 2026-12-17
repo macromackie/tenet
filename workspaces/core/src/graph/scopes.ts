@@ -1,17 +1,7 @@
-import { Visitor, type Program } from "oxc-parser";
-import type {
-  Function as FunctionNode,
-  ArrowFunctionExpression,
-  Expression,
-  Class,
-  ClassBody,
-  AssignmentExpression,
-  ImportDeclaration,
-  ParamPattern,
-  TSType,
-  VisitorObject,
-} from "oxc-parser";
-import { bindings as patternNames, exportName, unwrap } from "./typescript.ts";
+import { Visitor } from "oxc-parser";
+import type * as Oxc from "oxc-parser";
+import { bindings as patternNames, exportName } from "./ts-declarations.ts";
+import { unwrap } from "./typescript.ts";
 
 export type Binding = {
   specifier: string | null;
@@ -21,7 +11,7 @@ export type Binding = {
   driver?: Binding;
   workspace?: boolean;
   local?: boolean;
-  callable?: FunctionNode | ArrowFunctionExpression;
+  callable?: Oxc.Function | Oxc.ArrowFunctionExpression;
   dynamic?: boolean;
   scalar?: { key?: string | number };
   scalarElements?: boolean;
@@ -35,11 +25,14 @@ export function local(name: string): Binding {
   return { name, specifier: null, local: true };
 }
 
-export function functionBinding(name: string, fn: FunctionNode | ArrowFunctionExpression): Binding {
+export function functionBinding(
+  name: string,
+  fn: Oxc.Function | Oxc.ArrowFunctionExpression,
+): Binding {
   const body = fn.body;
   const binding: Binding = { ...local(name), callable: fn };
   if (!body || fn.generator) return binding;
-  let result: Expression | null = body.type === "BlockStatement" ? null : body;
+  let result: Oxc.Expression | null = body.type === "BlockStatement" ? null : body;
   if (body.type === "BlockStatement") {
     const last = body.body.at(-1);
     if (
@@ -70,7 +63,7 @@ export function database(binding?: Binding | null) {
   );
 }
 
-function databaseType(current: Scope, type?: TSType) {
+function databaseType(current: Scope, type?: Oxc.TSType) {
   if (type?.type === "TSUnionType") {
     const values = type.types.filter(
       (t) => t.type !== "TSNullKeyword" && t.type !== "TSUndefinedKeyword",
@@ -86,7 +79,7 @@ function databaseType(current: Scope, type?: TSType) {
   return namespace && { ...namespace, name: name.right.name };
 }
 
-function readonlyScalars(type?: TSType) {
+function readonlyScalars(type?: Oxc.TSType) {
   if (type?.type !== "TSTypeOperator" || type.operator !== "readonly") return false;
   const array = type.typeAnnotation;
   if (array.type !== "TSArrayType") return false;
@@ -106,12 +99,12 @@ export class Scope {
   privateMember(name: string): PrivateMember | undefined {
     return this.privateNames.get(name) ?? this.parent?.privateMember(name);
   }
-  markWritten(left: AssignmentExpression["left"]) {
+  markWritten(left: Oxc.AssignmentExpression["left"]) {
     if (left.type !== "MemberExpression" || left.property.type !== "PrivateIdentifier") return;
     const field = this.privateMember("#" + left.property.name);
     if (field) field.written = true;
   }
-  declarePrivate(body: ClassBody) {
+  declarePrivate(body: Oxc.ClassBody) {
     for (const item of body.body) {
       if (!("key" in item) || item.key.type !== "PrivateIdentifier") continue;
       const name = "#" + item.key.name;
@@ -132,16 +125,16 @@ export class Scope {
   declaringScope(name: string): Scope | undefined {
     return this.names.has(name) ? this : this.parent?.declaringScope(name);
   }
-  readonly aliases = new Map<string, TSType>();
-  typeAlias(name: string): TSType | undefined {
+  readonly aliases = new Map<string, Oxc.TSType>();
+  typeAlias(name: string): Oxc.TSType | undefined {
     return this.aliases.get(name) ?? this.parent?.typeAlias(name);
   }
   readonly names = new Map<string, Binding | null>();
-  private parameters?: readonly ParamPattern[];
+  parameters?: readonly Oxc.ParamPattern[];
   readonly usedBeforeBinding = new Map<string, boolean>();
   constructor(readonly parent?: Scope) {}
 
-  bindParameters(params: readonly ParamPattern[]) {
+  bindParameters(params: readonly Oxc.ParamPattern[]) {
     this.parameters = params;
     for (const param of params) {
       this.shadow(param);
@@ -154,7 +147,7 @@ export class Scope {
     }
   }
 
-  noteCallback(expression: Expression, callbacks: WeakSet<ParamPattern>) {
+  noteCallback(expression: Oxc.Expression, callbacks: WeakSet<Oxc.ParamPattern>) {
     const target = unwrap(expression);
     if (target.type !== "Identifier") return;
     const parameters = this.declaringScope(target.name)?.parameters;
@@ -162,7 +155,7 @@ export class Scope {
     if (param) callbacks.add(param);
   }
 
-  noteUse(expr: Expression, callable: boolean) {
+  noteUse(expr: Oxc.Expression, callable: boolean) {
     if (expr.type !== "Identifier") return;
     const owner = this.declaringScope(expr.name);
     if (owner?.names.get(expr.name) === null && !owner.usedBeforeBinding.get(expr.name))
@@ -179,15 +172,22 @@ export class Scope {
     this.names.set(name, binding);
   }
 
-  shadow(pattern: ParamPattern): void {
+  shadow(pattern: Oxc.ParamPattern): void {
     if (pattern.type === "RestElement") return this.shadow(pattern.argument);
     if (pattern.type === "TSParameterProperty") return this.shadow(pattern.parameter);
     for (const name of patternNames(pattern)) this.names.set(name, null);
   }
 }
 
-function imports(current: Scope, node: ImportDeclaration) {
+function imports(current: Scope, node: Oxc.ImportDeclaration) {
+  const text = node.attributes.some(
+    (a) => a.key.type === "Identifier" && a.key.name === "type" && a.value.value === "text",
+  );
   for (const spec of node.specifiers) {
+    if (text && node.importKind !== "type" && spec.type === "ImportDefaultSpecifier") {
+      current.names.set(spec.local.name, { ...local(spec.local.name), scalar: {} });
+      continue;
+    }
     let name = spec.type === "ImportDefaultSpecifier" ? "default" : "*";
     if (spec.type === "ImportSpecifier") name = exportName(spec.imported);
     const typeOnly =
@@ -196,7 +196,7 @@ function imports(current: Scope, node: ImportDeclaration) {
   }
 }
 
-function importVisitor(scope: () => Scope): VisitorObject {
+function importVisitor(scope: () => Scope): Oxc.VisitorObject {
   return {
     TSImportEqualsDeclaration(node) {
       if (node.moduleReference.type === "TSExternalModuleReference")
@@ -212,8 +212,8 @@ function importVisitor(scope: () => Scope): VisitorObject {
   };
 }
 
-export function lexicalScopes(onClass?: (node: Class, scope: Scope) => void) {
-  const functions = new WeakMap<FunctionNode | ArrowFunctionExpression, Scope>();
+export function lexicalScopes(onClass?: (node: Oxc.Class, scope: Scope) => void) {
+  const functions = new WeakMap<Oxc.Function | Oxc.ArrowFunctionExpression, Scope>();
   let current = new Scope();
   function enter() {
     current = new Scope(current);
@@ -221,7 +221,7 @@ export function lexicalScopes(onClass?: (node: Class, scope: Scope) => void) {
   function exit() {
     if (current.parent) current = current.parent;
   }
-  function fn(node: FunctionNode | ArrowFunctionExpression) {
+  function fn(node: Oxc.Function | Oxc.ArrowFunctionExpression) {
     if (node.type === "FunctionDeclaration" && node.id)
       current.names.set(node.id.name, functionBinding(node.id.name, node));
     enter();
@@ -229,13 +229,13 @@ export function lexicalScopes(onClass?: (node: Class, scope: Scope) => void) {
     functions.set(node, current);
     current.bindParameters(node.params);
   }
-  function klass(node: Class) {
+  function klass(node: Oxc.Class) {
     if (node.type === "ClassDeclaration" && node.id) current.shadow(node.id);
     enter();
     if (node.id) current.shadow(node.id);
     onClass?.(node, current);
   }
-  const visitor: VisitorObject = {
+  const visitor: Oxc.VisitorObject = {
     ClassBody(node) {
       enter();
       current.declarePrivate(node);
@@ -263,14 +263,18 @@ export function lexicalScopes(onClass?: (node: Class, scope: Scope) => void) {
   return { visitor, functions, fn, exit, scope: () => current };
 }
 
-export function syntaxScopes(program: Program) {
+const scopesByProgram = new WeakMap<Oxc.Program, ReturnType<typeof freshScopes>>();
+export function syntaxScopes(program: Oxc.Program) {
+  return scopesByProgram.getOrInsertComputed(program, freshScopes);
+}
+export function freshScopes(program: Oxc.Program) {
   const { visitor, scope, fn } = lexicalScopes();
   const root = scope();
   const scopes = new WeakMap<object, Scope>();
   const remember = (node: object) => {
     scopes.set(node, scope());
   };
-  function functionScope(node: FunctionNode | ArrowFunctionExpression) {
+  function functionScope(node: Oxc.Function | Oxc.ArrowFunctionExpression) {
     fn(node);
     remember(node);
   }

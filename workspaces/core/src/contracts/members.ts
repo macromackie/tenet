@@ -232,8 +232,7 @@ export const selection = Effect.fnUntraced(function* (
 ) {
   const change = ctx.impact;
   if (change.empty && !force) return { paths: [], members: [] };
-  const broad =
-    force || change.full || change.settings.length || change.removed.length || includesExample(ctx);
+  const broad = force || change.full || change.removed.length || includesExample(ctx);
   const paths = localRule(rule) ? change.ordinary : change.consumers;
   return yield* select(ctx.project, cell, rule, broad ? undefined : paths);
 });

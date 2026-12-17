@@ -1,10 +1,11 @@
-import { test, expect } from "bun:test";
+import { parsedResults, check, fixture, pass, options, reply, results, script } from "./harness.ts";
+import { test, expect, spyOn } from "bun:test";
 import { join } from "node:path";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { Effect } from "effect";
-import { fauxToolCall as call } from "@earendil-works/pi-ai";
-import { matcher, SearchSpec, decode, type ChecklistDoc } from "../../src/check/index.ts";
-import { check, fixture, pass, options, reply, results, script } from "./harness.ts";
+import { fauxToolCall as call, fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { SearchSpec, decode, type ChecklistDoc } from "../../src/check/index.ts";
+import { matcher } from "../../src/check/search.ts";
 
 const claim = "C1",
   side = "head";
@@ -29,8 +30,8 @@ test("bounded regex rejects executable syntax and advances past empty scalar mat
 
 test("frozen regex proof binds the actual hit, with independently bounded context", async () => {
   using repo = fixture();
-  writeFileSync(
-    join(repo.root, "mail.ts"),
+  repo.write(
+    "mail.ts",
     "// omitted\r\n// before\r\n/*😀*/ const send42=1\r\n// after\r\n// omitted",
   );
   let pages: string[] = [];
@@ -69,7 +70,7 @@ test("frozen regex proof binds the actual hit, with independently bounded contex
 test("unreturned glob members invalidate on addition, hidden edits and deletion with fresh parity", async () => {
   using repo = fixture();
   const f = script((ctx) => {
-    const [policy, file] = results(ctx).map((s) => JSON.parse(s));
+    const [policy, file] = parsedResults(ctx);
     if (!file)
       return reply(
         call("read", { claim, kind: "policy" }),
@@ -88,14 +89,12 @@ test("unreturned glob members invalidate on addition, hidden edits and deletion 
     expect(warm.counts.pass).toBe(1);
     expect(warm.exit).toBe((await run(true)).exit);
   }
-  writeFileSync(join(repo.root, "unrelated.md"), "retry");
+  repo.write("unrelated.md", "retry");
   expect((await run()).counts.unchanged).toBe(1);
 }, 30000);
 
-import { spyOn } from "bun:test";
 import * as delegates from "../../src/review/delegate.ts";
 import { search } from "../../src/review/search-index.ts";
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 
 test("concurrent queries and subsequent pages share one frozen scan", async () => {
   using repo = fixture();

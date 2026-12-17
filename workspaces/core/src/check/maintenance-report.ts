@@ -33,13 +33,12 @@ const Trend = S.Struct({
   departures: S.Array(Subject),
   unresolved: S.Array(Pair),
 });
-export const RubricResult = S.Struct({
+const RubricResult = S.Struct({
   ...Subject.fields,
   value: vote,
   reason: S.NonEmptyString,
   audit: S.optionalKey(RubricAudit),
 });
-export type RubricResult = typeof RubricResult.Type;
 export const RubricSummary = S.Struct({
   run: RunHandle,
   score: Score,

@@ -1,18 +1,15 @@
-import type { MaintenanceReport, RubricSummary } from "../../check/index.ts";
-import type {
-  GovernedFile,
-  Distribution,
-  Pressure,
-  ScopePreview,
-  TestTrends,
-} from "../../contracts/index.ts";
+import type { CheckReport, StatusReport, SyncReport } from "../../check/index.ts";
 
-function load(label: string, { median, p95, max }: Distribution) {
+type MaintenanceReport = NonNullable<CheckReport["maintenance"]>;
+type Pressure = SyncReport["health"]["pressure"];
+type TestTrends = NonNullable<StatusReport["testTrends"]>;
+
+function load(label: string, { median, p95, max }: Pressure["contractsPerFile"]) {
   return (
     label + "  median " + (median ?? "—") + " · p95 " + (p95 ?? "—") + " · max " + (max ?? "—")
   );
 }
-export function weight(file: GovernedFile) {
+export function weight(file: NonNullable<Pressure["heaviestFiles"]>[number]) {
   const top = file.contributors.map((c) => c.contract + " (" + c.documentWords + ")").join(", ");
   return [
     `Policy weight  ${quantity(file.words, "word")} · ${quantity(file.contracts, "contract")} · ${quantity(file.clauses, "clause")}`,
@@ -79,7 +76,7 @@ function heaviest(p: Pressure) {
   return lines;
 }
 
-export function scopeChange(preview: ScopePreview) {
+export function scopeChange(preview: SyncReport["scopePreview"]) {
   const lines = ["", "Scope change"];
   if (!preview.changes.length && !preview.gaps.length) lines.push("  No changes");
   for (const c of preview.changes.slice(0, 5)) {
@@ -170,7 +167,7 @@ export function summary({
   unattempted,
   reason,
   trendAvailability,
-}: RubricSummary) {
+}: NonNullable<StatusReport["rubric"]>) {
   const lines = [
     `Maintainability rubric · ${run}`,
     `  ${score.decided}/${score.planned} decided · ${unavailable} unavailable · ${unattempted} tasks unattempted`,

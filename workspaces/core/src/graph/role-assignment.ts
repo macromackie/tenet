@@ -1,18 +1,12 @@
 import { Schema } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { Role, RoleAssignment, Text } from "./decode.ts";
-import type {
-  Graph,
-  ImportEdge,
-  Lookup,
-  RoleAssignment as Assignment,
-  SymbolRef,
-} from "./model.ts";
-import { contents } from "./inputs.ts";
+import type { ImportEdge, RoleAssignment as Assignment, SymbolRef } from "./model.ts";
+import { contents } from "./source.ts";
 import { config } from "./packages.ts";
 import { lookup } from "./cache.ts";
 import { readGeneratedPatterns, roleAssignment } from "./roles.ts";
-import { crateIndex, type RustIndex } from "./rust-modules.ts";
+import type { RustModules } from "./rust.ts";
 
 const Roles = Schema.Record(Text, Schema.Array(Text));
 const Settings = Schema.Struct({ roles: Schema.optionalKey(Roles) });
@@ -38,7 +32,7 @@ function explicit(path: string, settings: Settings) {
   return rules.find(({ glob }) => glob.match(path))?.role;
 }
 
-export function roleQuery(view: Snapshot, rust: Lookup<RustIndex>, owner: Graph["owner"]) {
+export function roleQuery({ view, rust }: { view: Snapshot; rust: RustModules }) {
   const patterns = lookup("rolePatterns", Patterns, function* () {
     const gaps: string[] = [];
     const generated = [
@@ -55,10 +49,10 @@ export function roleQuery(view: Snapshot, rust: Lookup<RustIndex>, owner: Graph[
     const matched = roleAssignment(path, "", settings.generated, explicit(path, settings));
     if (matched.source === "explicit" || matched.source === "generated")
       return { value: matched, gaps };
-    const text = yield* contents(view, path, []);
+    const text = yield* contents({ view, path, gaps: [] });
     const local = text === null ? matched : roleAssignment(path, text);
     if (local.role !== "production" || !path.endsWith(".rs")) return { value: local, gaps };
-    const index = yield* crateIndex(path, owner, rust);
+    const index = yield* rust(".");
     const entries = index.filter((row) => row.path === path && !row.inline.length);
     if (entries.length && entries.every((row) => row.test))
       return {

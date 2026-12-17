@@ -1,9 +1,10 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { Digest } from "../snapshot/index.ts";
 import { Config, PackId } from "./config.ts";
 import { CeilingRatchet, Decision, DecisionRecord } from "./decisions.ts";
 import { Entries, ExampleSpec, Kind } from "./frontmatter.ts";
 import { Governs } from "./scope.ts";
+import { ScopeHealth } from "./stale.ts";
 import { Argv, ClauseId, ContractId, distinctIds, Relative, Root, Text } from "./validate.ts";
 
 export const Tool = Schema.Literals([
@@ -88,6 +89,48 @@ export const Contract = Schema.Struct({
   clauses: Schema.Array(Clause).check(Schema.isMinLength(1), Schema.makeFilter(distinctIds)),
 }).check(Schema.makeFilter(({ id, clauses }) => clauses.every((c) => c.id.startsWith(id + "#"))));
 export type Contract = typeof Contract.Type;
+
+export const ExampleVisibility = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("verified"), claim: Digest }),
+  Schema.Struct({ state: Schema.Literal("nominated") }),
+  Schema.Struct({
+    state: Schema.Literal("withheld"),
+    reasons: Schema.Array(Text).check(Schema.isMinLength(1)),
+  }),
+]);
+export type ExampleVisibility = typeof ExampleVisibility.Type;
+
+const Comparison = Schema.Literals(["regression", "authority", "ceiling"]);
+const EffectiveClause = Schema.Struct({
+  ...Struct.omit(Clause.fields, ["text"]),
+  heading: Text,
+  comparison: Comparison,
+});
+export const EffectiveContract = Schema.Struct({
+  ...Struct.pick(Contract.fields, ["id", "path", "root", "owner", "kind", "shared", "sourceHash"]),
+  title: Text,
+  matched: ScopeHealth.fields.matched,
+  patterns: ScopeHealth.fields.patterns,
+  clauses: Schema.Array(EffectiveClause).check(
+    Schema.isMinLength(1),
+    Schema.makeFilter(distinctIds),
+  ),
+  example: Schema.NullOr(Schema.Struct({ spec: ExampleSpec, visibility: ExampleVisibility })),
+});
+export type EffectiveContract = typeof EffectiveContract.Type;
+
+const EffectivePack = Schema.Struct({
+  id: PackId,
+  digest: Digest,
+  parents: Schema.Array(PackId).check(Schema.isUnique()),
+  rules: Schema.Array(Schema.Struct({ rule: Rule, comparison: Comparison })),
+});
+export const ContractInventory = Schema.Struct({
+  schema: Schema.Literal("tenet.inventory/1"),
+  contracts: Schema.Array(EffectiveContract).check(Schema.makeFilter(distinctIds)),
+  packs: Schema.Array(EffectivePack).check(Schema.makeFilter(distinctIds)),
+});
+export type ContractInventory = typeof ContractInventory.Type;
 
 const Names = Schema.Array(Text).check(Schema.isUnique());
 const Directory = Schema.Union([Schema.Literal("."), Relative]);

@@ -1,17 +1,8 @@
+import { receiptFor, config, fake, inventory, open, output, target } from "./probe.ts";
+import { fixture, effectTest, write } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { type Command, SandboxLive } from "../../src/sandbox/index.ts";
-import {
-  config,
-  fake,
-  fixture,
-  inventory,
-  open,
-  output,
-  scenario,
-  target,
-  write,
-} from "./probe.ts";
 
 const files = {
   "tenet.toml": config("rust@1"),
@@ -24,7 +15,7 @@ const files = {
 const formatter =
   '[tasks.format]\ndir="{{ config_root }}"\nrun="cargo +nightly-2026-10-27 fmt --all -- --check"';
 
-scenario(
+effectTest(
   "only rustfmt follows the explicit formatter pin and a changed pin invalidates evidence",
   function* () {
     const root = yield* fixture({ ...files, "mise.toml": formatter });
@@ -34,7 +25,7 @@ scenario(
       return Effect.succeed(output());
     });
     const probes = yield* open(yield* inventory(root), sandbox);
-    const fmt = (yield* probes.await(target(probes, "rustfmt"))).receipt;
+    const fmt = yield* receiptFor(probes, "rustfmt");
     yield* probes.await(target(probes, "cargo"));
     expect(fmt.result).toBe("pass");
     const command = commands.find((c) => c.argv[0] === "rustfmt");
@@ -51,51 +42,42 @@ scenario(
     expect(commands.find((c) => c.argv[0] === "cargo")?.formatter).toBeUndefined();
     write(root, "mise.toml", formatter.replace("10-27", "10-28"));
     const changed = yield* open(yield* inventory(root), sandbox);
-    expect((yield* changed.await(target(changed, "rustfmt"))).receipt.key).not.toBe(fmt.key);
+    expect((yield* receiptFor(changed, "rustfmt")).key).not.toBe(fmt.key);
   },
 );
 
-scenario("conflicting task pins cannot fall back to the compiler", function* () {
-  const root = yield* fixture({
-    ...files,
-    "mise.toml": formatter + '\n[tasks.check]\nrun="rustfmt +stable --check src/lib.rs"',
-  });
-  const probes = yield* open(
-    yield* inventory(root),
-    fake(() => Effect.succeed(output())),
-  );
-  const receipt = (yield* probes.await(target(probes, "rustfmt"))).receipt;
-  expect(receipt.result).toBe("gap");
-  expect(receipt.gaps.join()).toContain("Conflicting rustfmt");
-});
-
-scenario(
-  "a nearer toolchain takes precedence over an ambiguous mise installation list",
-  function* () {
-    const root = yield* fixture({
+const multiple = '[tools]\nrust=["stable", "nightly"]';
+const conflicts = [
+  {
+    name: "conflicting task pins cannot fall back to the compiler",
+    expected: "Conflicting rustfmt",
+    files: {
       ...files,
-      "lib/rust-toolchain": "nightly-1990-01-02",
-      "mise.toml": '[tools]\nrust=["stable", "nightly"]',
-    });
-    const probes = yield* open(yield* inventory(root), SandboxLive);
-    const receipt = (yield* probes.await(target(probes, "rustfmt"))).receipt;
-    expect(receipt.result).toBe("gap");
-    expect(receipt.gaps.join()).toContain("nightly-1990-01-02");
+      "mise.toml": formatter + '\n[tasks.check]\nrun="rustfmt +stable --check src/lib.rs"',
+    },
   },
-);
-
-scenario("multiple installed versions do not establish a formatter default", function* () {
-  const root = yield* fixture({
-    "tenet.toml": config("rust@1"),
-    "Cargo.toml": '[package]\nname="lib"\nversion="0.1.0"\nedition="2021"',
-    "src/lib.rs": files["lib/src/lib.rs"],
-    "mise.toml": '[tools]\nrust=["stable", "nightly"]',
+  {
+    name: "a nearer toolchain takes precedence over an ambiguous mise installation list",
+    expected: "nightly-1990-01-02",
+    sandbox: SandboxLive,
+    files: { ...files, "lib/rust-toolchain": "nightly-1990-01-02", "mise.toml": multiple },
+  },
+  {
+    name: "multiple installed versions do not establish a formatter default",
+    expected: "Unresolved Rust default",
+    files: {
+      "tenet.toml": files["tenet.toml"],
+      "Cargo.toml": '[package]\nname="lib"\nversion="0.1.0"\nedition="2021"',
+      "src/lib.rs": files["lib/src/lib.rs"],
+      "mise.toml": multiple,
+    },
+  },
+];
+for (const c of conflicts)
+  effectTest(c.name, function* () {
+    const root = yield* fixture(c.files);
+    const probes = yield* open(yield* inventory(root), c.sandbox);
+    const receipt = yield* receiptFor(probes, "rustfmt");
+    expect(receipt.result).toBe("gap");
+    expect(receipt.gaps.join()).toContain(c.expected);
   });
-  const probes = yield* open(
-    yield* inventory(root),
-    fake(() => Effect.succeed(output())),
-  );
-  const receipt = (yield* probes.await(target(probes, "rustfmt"))).receipt;
-  expect(receipt.result).toBe("gap");
-  expect(receipt.gaps.join()).toContain("Unresolved Rust default");
-});

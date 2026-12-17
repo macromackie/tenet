@@ -1,41 +1,46 @@
-import type {
-  Program,
-  VisitorObject,
-  MethodDefinition,
-  TSMethodSignature,
-  Class,
-  Function as FunctionNode,
-  CallExpression,
-} from "oxc-parser";
+import type * as Oxc from "oxc-parser";
 import type { Source } from "./source.ts";
-import { bindings, exportName } from "./patterns.ts";
 
-export function visibility(program: Program) {
+const modules = new WeakMap<Oxc.Program, ReturnType<typeof scanModule>>();
+export function visibility(program: Oxc.Program) {
+  return modules.getOrInsertComputed(program, scanModule);
+}
+function implementation(node: Oxc.Statement) {
+  const decl = node.type === "ExportNamedDeclaration" ? node.declaration : node;
+  if (decl?.type === "FunctionDeclaration" && decl.body) return decl.id?.name;
+  return;
+}
+function scanModule(program: Oxc.Program) {
+  const implemented = new Set<string>();
   const named = new Set<string>();
   const direct = new Set<number>();
   const top = new Set<number>();
   for (const node of program.body) {
+    const name = implementation(node);
+    if (name !== undefined) implemented.add(name);
     top.add(node.start);
-    if (node.type === "ExportDefaultDeclaration") {
-      direct.add(node.declaration.start);
-      top.add(node.declaration.start);
-      if (node.declaration.type === "Identifier") named.add(node.declaration.name);
-    }
-    if (node.type !== "ExportNamedDeclaration" || node.source) continue;
+    if (node.type !== "ExportDefaultDeclaration" && node.type !== "ExportNamedDeclaration")
+      continue;
     if (node.declaration) {
       direct.add(node.declaration.start);
       top.add(node.declaration.start);
     }
+    if (node.type === "ExportDefaultDeclaration") {
+      if (node.declaration.type === "Identifier") named.add(node.declaration.name);
+      continue;
+    }
+    if (node.source) continue;
     for (const spec of node.specifiers) named.add(exportName(spec.local));
   }
   return {
     top,
-    exported: (start: number, name: string) =>
+    implemented,
+    exported: ({ start, name }: { start: number; name: string }) =>
       direct.has(start) || (top.has(start) && named.has(name)),
   };
 }
 
-export function keyName(key: MethodDefinition["key"]) {
+export function keyName(key: Oxc.MethodDefinition["key"]) {
   if (key.type === "PrivateIdentifier") return "#" + key.name;
   if (key.type === "Identifier") return key.name;
   if (key.type === "Literal") return String(key.value);
@@ -47,14 +52,14 @@ function context(s: Source, start: number, site: string) {
   return owner === "<top>" ? site : owner + " → " + site;
 }
 
-function siteName(s: Source, callee: CallExpression["callee"]) {
+function siteName(s: Source, callee: Oxc.CallExpression["callee"]) {
   const expr = s.text.slice(callee.start, callee.end).replace(/\s+/gu, "");
   return /^[\w$.?]+$/u.test(expr) ? expr : (/\.([\w$]+)$/u.exec(expr)?.[1] ?? "call");
 }
 
 function callback(
   s: Source,
-  node: CallExpression,
+  node: Oxc.CallExpression,
   names: Map<number, string>,
   sites: Map<number, string>,
 ) {
@@ -69,7 +74,11 @@ function callback(
   }
 }
 
-function properties(s: Source, covered: Set<number>, names: Map<number, string>): VisitorObject {
+function properties(
+  s: Source,
+  covered: Set<number>,
+  names: Map<number, string>,
+): Oxc.VisitorObject {
   return {
     Property(node) {
       const fn = node.value;
@@ -99,7 +108,7 @@ function properties(s: Source, covered: Set<number>, names: Map<number, string>)
   };
 }
 
-function expressions(s: Source, covered: Set<number>): VisitorObject {
+function expressions(s: Source, covered: Set<number>): Oxc.VisitorObject {
   const names = new Map<number, string>();
   const sites = new Map<number, string>();
   function collect(node: { start: number; end: number }, name?: string) {
@@ -142,7 +151,7 @@ function variables(
   s: Source,
   visible: ReturnType<typeof visibility>,
   covered: Set<number>,
-): VisitorObject {
+): Oxc.VisitorObject {
   return {
     VariableDeclaration(node) {
       if (!visible.top.has(node.start)) return;
@@ -157,13 +166,13 @@ function variables(
           s.symbol({
             name,
             shape: "function",
-            exported: visible.exported(node.start, name),
+            exported: visible.exported({ start: node.start, name }),
             range: fn,
           });
           continue;
         }
         for (const name of bindings(item.id)) {
-          const exported = visible.exported(node.start, name);
+          const exported = visible.exported({ start: node.start, name });
           s.symbol({
             name,
             shape: node.kind,
@@ -177,34 +186,25 @@ function variables(
   };
 }
 
-function implementations(program: Program) {
-  const implemented = new Set<string>();
-  for (const statement of program.body) {
-    const decl = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-    if (decl?.type === "FunctionDeclaration" && decl.id && decl.body) implemented.add(decl.id.name);
-  }
-  return implemented;
-}
-
 type Range = { start: number; end: number };
-export function declarations(s: Source, program: Program): VisitorObject {
+export function declarations(s: Source, program: Oxc.Program): Oxc.VisitorObject {
   const visible = visibility(program);
   const covered = new Set<number>();
   const publicMethods = new Set<number>();
-  const implemented = implementations(program);
+
   function declare(node: Range, name: string, shape: string, erased = false) {
-    const exported = visible.exported(node.start, name);
+    const exported = visible.exported({ start: node.start, name });
     return s.symbol({ name, shape, exported, range: node, erased });
   }
-  function fn(node: FunctionNode) {
+  function fn(node: Oxc.Function) {
     const name = node.id?.name ?? "default";
-    declare(node, name, "function", !node.body && !implemented.has(name));
+    declare(node, name, "function", !node.body && !visible.implemented.has(name));
   }
-  function klass(node: Class) {
+  function klass(node: Oxc.Class) {
     const symbol = declare(node, node.id?.name ?? "default", "class", node.declare);
     if (symbol.exported) for (const member of node.body.body) publicMethods.add(member.start);
   }
-  function method(node: MethodDefinition | TSMethodSignature) {
+  function method(node: Oxc.MethodDefinition | Oxc.TSMethodSignature) {
     if ("value" in node) covered.add(node.value.start);
     const name = keyName(node.key) || context(s, node.start, "computed member");
     if (node.computed) s.issue(node.start, "unsupported computed method");
@@ -235,4 +235,29 @@ export function declarations(s: Source, program: Program): VisitorObject {
     ...variables(s, visible, covered),
     ...expressions(s, covered),
   };
+}
+
+export function exportName(node: Oxc.ModuleExportName) {
+  return node.type === "Identifier" ? node.name : node.value;
+}
+
+export function bindings(pattern: Oxc.BindingPattern): string[] {
+  if (pattern.type === "Identifier") return [pattern.name];
+  if (pattern.type === "AssignmentPattern") return bindings(pattern.left);
+  const items = pattern.type === "ArrayPattern" ? pattern.elements : pattern.properties;
+  return items.flatMap((item) => {
+    if (!item) return [];
+    if (item.type === "RestElement") return bindings(item.argument);
+    return bindings(item.type === "Property" ? item.value : item);
+  });
+}
+
+export function directNames(node: Oxc.Declaration) {
+  if (node.type === "VariableDeclaration") {
+    return node.declarations.flatMap((item) =>
+      bindings(item.id).map((name) => ({ name, start: item.id.start })),
+    );
+  }
+  if ("id" in node && node.id?.type === "Identifier") return [node.id];
+  return [];
 }

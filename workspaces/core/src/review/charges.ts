@@ -1,10 +1,10 @@
 import type { UsageState } from "@earendil-works/pi-durable";
-import { emptySpend, type Spend } from "../check/index.ts";
+import { emptySpend, type CheckReport } from "../check/index.ts";
 import { tokens, type Ledger } from "./ledger.ts";
 import type { ReviewOptions } from "./provider.ts";
 import { framing, type Estimate } from "./estimate.ts";
 
-export function charges(book: Ledger, usage?: UsageState): Required<Spend> {
+export function charges(book: Ledger, usage?: UsageState): Required<CheckReport["spend"]> {
   const total = { ...emptySpend, actualTokens: 0, actualUsd: 0, reservedTokens: 0, reservedUsd: 0 };
   total.compactions = book.compactions;
   const buckets = new Map<string, { usd: number; tokens: number }>();
@@ -58,7 +58,7 @@ export function headroom(role: string, root: Estimate, challenge: Estimate) {
 }
 export function allowance(
   limits: ReviewOptions["limits"],
-  total: Spend,
+  total: CheckReport["spend"],
   estimate: Estimate,
   reserve: ReturnType<typeof headroom>,
 ) {
