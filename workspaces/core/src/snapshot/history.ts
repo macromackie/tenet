@@ -15,7 +15,7 @@ export type HistoryChange = {
   readonly added: number | null;
   readonly deleted: number | null;
 };
-type BlobChange = { path: string; oid: string | null };
+type BlobChange = { path: string; oid: string | null; symlink?: boolean };
 export type HistoryCommit = {
   readonly entries?: readonly BlobChange[];
   readonly oid: string;
@@ -78,8 +78,8 @@ function raw(row: string, fields: Iterator<string, undefined>) {
   if (!match || !validOid(match[2]) || !validOid(match[3])) return;
   const path = rawPath(fields, match[4]?.startsWith("R"));
   if (typeof path !== "string") return path;
-  const oid = match[1] === "000000" || match[1] === "120000" ? null : match[3];
-  return { path, oid };
+  const oid = match[1] === "000000" ? null : match[3];
+  return match[1] === "120000" ? { path, oid, symlink: true } : { path, oid };
 }
 
 function rawPath(fields: Iterator<string, undefined>, rename = false) {

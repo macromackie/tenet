@@ -5,7 +5,7 @@ import { validateImport } from "./json.ts";
 import { nearestConfig } from "./tsconfig.ts";
 import { issue, grouped } from "./issues.ts";
 import { usage } from "./role-assignment.ts";
-import { rustTarget, type RustIndex } from "./rust-modules.ts";
+import { resolvedMacro, rustTarget, type RustIndex } from "./rust-modules.ts";
 import type {
   GraphIssue,
   RoleAssignment,
@@ -142,7 +142,7 @@ export const resolveImports = Effect.fnUntraced(function* (
   index: RustIndex,
   role: Graph["role"],
 ) {
-  const issues = [...initial];
+  const issues = initial.filter((item) => !resolvedMacro(index, item));
   const ctx = new Resolver(context, file, issues);
   yield* globalScope(ctx);
   const imports: ImportEdge[] = [];

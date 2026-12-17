@@ -51,10 +51,23 @@ export function uniquePath(raw: string, seen: Set<string>) {
 export function linkTarget(path: string, bytes: Uint8Array) {
   return Effect.gen(function* () {
     const text = yield* decode(bytes);
-    if (!text || posix.isAbsolute(text) || posix.normalize(text) !== text.replace(/^\.\//u, "")) {
+    if (
+      !text ||
+      /[\p{Cc}\\]|^[A-Za-z]:/u.test(text) ||
+      posix.isAbsolute(text) ||
+      posix.normalize(text) !== text.replace(/^\.\//u, "")
+    ) {
       return yield* new SnapshotInvalidError({ message: `Unsupported symlink: ${path}` });
     }
-    return yield* filePath(posix.join(posix.dirname(path), text)).pipe(Effect.mapError(invalid));
+    const parts = path.split("/").slice(0, -1);
+    for (const part of text.split("/")) {
+      if (part === "." || !part) continue;
+      if (part !== "..") parts.push(part);
+      else if (!parts.pop())
+        return yield* new SnapshotInvalidError({ message: "Escaping symlink: " + path });
+    }
+    const target = yield* filePath(parts.join("/")).pipe(Effect.mapError(invalid));
+    return { target, directoryOnly: text.endsWith("/") };
   });
 }
 

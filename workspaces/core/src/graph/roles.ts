@@ -18,6 +18,8 @@ const lockfiles = new Set([
   "Cargo.lock",
   "uv.lock",
   "mise.lock",
+  "MODULE.bazel.lock",
+  ".terraform.lock.hcl",
 ]);
 
 export function isLockfile(path: string) {
@@ -78,6 +80,7 @@ function generatedPath(path: string, patterns: readonly string[]) {
 const rules: readonly [RegExp, FileRole][] = [
   [/(?:^|\/)(?:tests?|testing|__tests__|fixtures|smoke)\/|\.(?:test|spec)\.[^/]+$/u, "test"],
   [/(?:_tests?|\.test)\.rs$/u, "test"],
+  [/(?:^|\/)(?:BUILD(?:\.bazel)?|MODULE\.bazel)$|\.(?:bzl|tf)$/u, "config"],
   [/(?:^|\/)build\.rs$/u, "tooling"],
   [/^(?:(?:apps|packages)\/[^/]+\/)?dev\.[cm]?[jt]s$/u, "tooling"],
   [/(?:^|\/)\.storybook\/|\.stor(?:y|ies)\.[^/]+$/u, "story"],
@@ -133,6 +136,8 @@ export function detectLanguageManifests(files: readonly string[]) {
     python: new Set<string>(),
     rust: new Set<string>(),
     go: new Set<string>(),
+    bazel: new Set<string>(),
+    opentofu: new Set<string>(),
   };
   for (const path of files) {
     const name = posix.basename(path);
@@ -140,6 +145,8 @@ export function detectLanguageManifests(files: readonly string[]) {
     if (/^(?:package|tsconfig.*)\.json$/u.test(name)) roots.typescript.add(root);
     if (/^(?:pyproject\.toml|setup\.py|requirements.*\.txt)$/u.test(name)) roots.python.add(root);
     if (name === "Cargo.toml") roots.rust.add(root);
+    if (/^(?:MODULE\.bazel(?:\.lock)?|BUILD(?:\.bazel)?)$/u.test(name)) roots.bazel.add(root);
+    if (name.endsWith(".tf") || name === ".terraform.lock.hcl") roots.opentofu.add(root);
     if (name === "go.mod") roots.go.add(root);
   }
   return {
@@ -147,5 +154,7 @@ export function detectLanguageManifests(files: readonly string[]) {
     python: [...roots.python].sort(),
     rust: [...roots.rust].sort(),
     go: [...roots.go].sort(),
+    bazel: [...roots.bazel].sort(),
+    opentofu: [...roots.opentofu].sort(),
   };
 }

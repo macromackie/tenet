@@ -5,9 +5,16 @@ export function issue(
   { path, line, column }: Span,
   kind: GraphIssue["kind"],
   detail: string,
-  provenance: Pick<GraphIssue, "origin" | "input"> = {},
+  provenance: Pick<GraphIssue, "origin" | "input" | "macro"> = {},
 ): GraphIssue {
-  const id = fingerprint([kind, path, line, column, detail]);
+  const id = fingerprint([
+    kind,
+    path,
+    line,
+    column,
+    detail,
+    ...(provenance.macro ? [provenance.macro] : []),
+  ]);
   return { id, kind, path, line, column, detail, ...provenance };
 }
 

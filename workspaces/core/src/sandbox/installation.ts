@@ -6,6 +6,7 @@ import { changed, io, materializeError } from "./errors.ts";
 
 import { inside, temporary } from "./links.ts";
 import { remainingProbeTime } from "./process.ts";
+import { hints } from "./installation-inventory.ts";
 import { validation, volatile } from "./stamps.ts";
 import { fingerprint, type Image, type Mount } from "./fingerprint.ts";
 
@@ -37,6 +38,8 @@ export const freeze = Effect.fn("tenet.sandbox.fingerprint")(function* (
   modules: boolean,
   scope: Scope.Scope,
   concurrency = 4,
+  binding?: string,
+  defer?: Set<Effect.Effect<void, import("./errors.ts").SandboxError>>,
 ) {
   const image: Image = {
     root,
@@ -49,8 +52,12 @@ export const freeze = Effect.fn("tenet.sandbox.fingerprint")(function* (
     stamps: new Map(),
     destinations: new Map(),
   };
-  const digest = yield* fingerprint(image, concurrency);
+  const cache = yield* hints(binding);
+  const digest = yield* fingerprint(image, concurrency, cache);
   const checks = yield* validation(target, image.stamps, image.members, scope, image.destinations);
+  if (cache) checks.validate = Effect.andThen(checks.validate, yield* Effect.cached(cache.save()));
+  if (defer) defer.add(checks.validate);
+  else yield* checks.validate;
   const storage = yield* Scope.fork(scope, "sequential");
   const stage = scopedFlight<string>(scope);
   const shared = stage(target, stageOnce(image, checks.validate).pipe(Scope.provide(storage)));

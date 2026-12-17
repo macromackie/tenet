@@ -3,6 +3,7 @@ import type { Digest } from "../snapshot/index.ts";
 import type { Project, ChecklistPlan } from "../contracts/index.ts";
 import {
   batchInstallations,
+  inventoryBatch,
   defaults,
   Limits,
   ProbeDeadline,
@@ -264,10 +265,10 @@ export const ProbeLive = Layer.effect(
       raw: Limits,
     ) {
       const limits = yield* validate(Limits, raw);
-      const { menu, jobs } = yield* inventory({ sandbox, project, plan, store, limits }).pipe(
-        batchInstallations,
-        Effect.mapError(toolsError),
-      );
+      const { menu, jobs } = yield* inventoryBatch(
+        inventory({ sandbox, project, plan, store, limits }),
+        fresh,
+      ).pipe(Effect.mapError(toolsError));
       const scope = yield* Effect.scope;
       // Raising a command's limit cannot multiply the default aggregate reservation.
       const reserved = Math.floor((4 * defaults.memory) / limits.memory);

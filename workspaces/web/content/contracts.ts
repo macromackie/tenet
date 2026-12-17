@@ -14,12 +14,12 @@ The mail provider owns its retry logic.`;
 export function contracts() {
   return `<p>Add a semantic rule in <code>.contracts/delivery/CONTRACT.md</code>.</p>
     ${block(contract)}
-    <p>Link parent guarantees with <code>Implements</code>. Globs start beside <code>.contracts/</code>. Exclusions like <code>!**/*.test.ts</code> subtract from all includes. Bind package maps with <code>topology: dependencies.json</code>.</p>
+    <p>Link parent guarantees with <code>Implements</code>. Globs start beside <code>.contracts/</code>. Exclusions like <code>!**/*.test.ts</code> subtract from all includes. Bind package maps with <code>topology: dependencies.json</code>. In mixed npm/Cargo maps, identify packages by manifest. Only matching test sources can use test-only imports.</p>
     <h2>Generated inputs</h2>
     <p>Lockfiles default to generated. List ignored compiler inputs in tenet.toml and generate them before checking. Lint and format skip them. Narrowing production coverage requires root approval of both role digests.</p>
     ${block('[roles]\ngenerated = ["apps/web/src/routeTree.gen.ts"]')}
-    <h2>Adopt rules in 1.8.0</h2>
-    <p>Upgrades preserve selections. Choose one version per family in tenet.toml.</p>
+    <h2>Adopt rules</h2>
+    <p>Upgrades preserve selections. Choose one version per family.</p>
     ${block('[pack]\nuse = ["universal@3", "typescript@2"]')}
     <p>These 33 rules cover test integrity, automation, stable error handling and ownership. Audit inherited debt with <a href="/check">check --all</a>.</p>
     <h2>Filename suffixes</h2>

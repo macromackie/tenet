@@ -1,38 +1,42 @@
-import { Scope } from "./bindings.ts";
+import { parameters } from "./rust-token-trees.ts";
+import { Scope, type Binding } from "./bindings.ts";
 import { member, type Operations } from "./operations.ts";
-import { usePaths, rustCode } from "./rust-declarations.ts";
+import { rustExecution } from "./rust-macros.ts";
 export { rust, rustCode } from "./rust-declarations.ts";
 
-function rustBindings(log: Operations, code: string) {
+function symbolScope(log: Operations) {
   const root = new Scope();
   for (const symbol of log.file.symbols) {
     if (symbol.exported)
       log.expose(symbol, symbol.name, symbol.name, null, symbol.shape === "type");
     if (symbol.shape === "mod") root.names.set(symbol.name, { specifier: symbol.name, name: "*" });
   }
-  for (const match of code.matchAll(/\b(pub\s+)?use\s+([^;]+);/gu)) {
-    const start = match.index + (match[1]?.length ?? 0);
-    usePaths(log.source, start, match[2] ?? "", (specifier, alias) => {
-      const name = specifier.split("::").at(-1) ?? specifier;
-      const local = alias ?? name;
-      const binding = { specifier, name };
-      if (name === "*") log.source.gap(start, "unsupported Rust wildcard binding");
-      else root.names.set(local, binding);
-      if (match[1]) log.expose(log.source.at(start), name, local, binding);
-    });
-  }
   return root;
 }
 
-function rustScopes(root: Scope, code: string) {
-  const params = new Map<number, string[]>();
-  for (const header of code.matchAll(/\bfn\s+\w+[^;{(]*\(([^;{}]*)\)[^;{)]*\{/gu)) {
-    const names = (header[1] ?? "").matchAll(/\b(\w+)\s*:(?!:)/gu);
-    params.set(
-      header.index + header[0].length - 1,
-      Array.from(names, (m) => m[1] ?? ""),
-    );
+function rustBindings(log: Operations) {
+  const root = symbolScope(log);
+  const references = new Map<number, Binding>();
+  for (const edge of log.file.imports) {
+    if (edge.declaration) continue;
+    const specifier = edge.specifier;
+    const name = specifier.slice(specifier.lastIndexOf(":") + 1);
+    const local = edge.alias ?? name;
+    const binding = { specifier, name };
+    if (edge.reference) {
+      const offset = (log.source.starts[edge.line - 1] ?? 0) + edge.column - 1;
+      references.set(offset, binding);
+      continue;
+    }
+    if (edge.module?.length) continue;
+    if (name !== "*") root.names.set(local, binding);
+    if (edge.kind === "reexport") log.expose(edge, name, local, binding);
   }
+  return { root, references };
+}
+
+function rustScopes(root: Scope, code: string) {
+  const params = parameters(code);
   let scope = root;
   return (token: RegExpExecArray) => {
     if (token[0] === "{") {
@@ -45,12 +49,13 @@ function rustScopes(root: Scope, code: string) {
   };
 }
 
-function rustCall(log: Operations, scope: Scope, start: number, path: string) {
+function rustCall(log: Operations, scope: Scope, start: number, path: string, reference?: Binding) {
   const callee = path.replace(/\s/gu, "").replaceAll("::", ".");
   if (/^(?:if|while|for|match|return|pub|fn|let|as|in)$/u.test(callee)) return;
   const [name = "", ...rest] = callee.split(".");
   let binding = scope.lookup(name);
-  if (binding && rest.length) binding = member(binding, rest.join("."));
+  if (binding !== null && reference && !path.includes(".")) binding = reference;
+  else if (binding && rest.length) binding = member(binding, rest.join("."));
   log.invoke(start, callee, binding);
 }
 
@@ -95,8 +100,9 @@ function bindPath(scope: Scope, name: string, path: string) {
 }
 
 export function rustOperations(log: Operations) {
-  const code = genericPaths(log, rustCode(log.source.text));
-  const context = rustScopes(rustBindings(log, code), code);
+  const code = genericPaths(log, rustExecution(log.source.text));
+  const { root, references } = rustBindings(log);
+  const context = rustScopes(root, code);
   const tokens =
     /\bunsafe\s*(?=\{|(?:extern\s+)?fn\s+\w)|\b(?:fn|struct|enum)\s+\w+|\b(\w+(?:\s*(?:::|\.)\s*\w+)*)\s*\(|[{}]|\blet\s+(?:mut\s+)?(\w+)/gu;
   for (const match of code.matchAll(tokens)) {
@@ -107,7 +113,7 @@ export function rustOperations(log: Operations) {
       log.record(match.index, "unsafe-block", block ? "unsafe" : "unsafe fn", null);
       continue;
     }
-    if (match[1]) rustCall(log, scope, match.index, match[1]);
+    if (match[1]) rustCall(log, scope, match.index, match[1], references.get(match.index));
   }
   for (const dynamic of code.matchAll(/(?:\]|\))\s*\(|\b(?:dyn\s+Fn|asm!)\b/gu))
     log.source.gap(dynamic.index, "unsupported dynamic Rust invocation");

@@ -73,7 +73,8 @@ export function usage(edge: ImportEdge, assignment: Assignment) {
   const role = assignment.role;
   if (role === "test" || role === "story") return "test";
   if (role === "config" || role === "tooling") return "build";
-  if (assignment.source === "explicit") return edge.erased ? "type" : "runtime";
+  if (assignment.source === "explicit" && !edge.path.endsWith(".rs"))
+    return edge.erased ? "type" : "runtime";
   return edge.usage;
 }
 

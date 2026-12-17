@@ -1,3 +1,4 @@
+import { directory, effectiveDirectory } from "./mise-discovery.ts";
 import { posix } from "node:path";
 import { Visitor, type CallExpression, type Program } from "oxc-parser";
 import type { Span } from "./model.ts";
@@ -9,6 +10,7 @@ export type Command = {
   cwd: string;
   argv: string[];
   suppressed: boolean;
+  context?: { job: string; matrix: string; predicate: string; artifacts: string; runner: string };
 };
 
 export function task(cwd: string, manager: string, name: string) {
@@ -116,6 +118,19 @@ function step(command: Command, redirects: Redirect[], tail: string) {
   return { command: { ...command, suppressed }, redirects, pipe: /^\|(?!\|)/u.test(tail) };
 }
 
+function logicalLine(lines: string[], i: number) {
+  let line = lines[i] ?? "";
+  while (line.endsWith("\\") && i + 1 < lines.length) line = line.slice(0, -1) + lines[++i];
+  if (/^\s*\w+=\(/u.test(line)) {
+    while (!/\)\s*$/u.test(lines[i] ?? "") && i + 1 < lines.length) i++;
+    return { line: "", end: i };
+  }
+  return { line, end: i };
+}
+function changeDirectory(cwd: string, argv: string[]) {
+  if (argv[0] !== "cd") return cwd;
+  return directory(cwd, argv[1] ?? "") ?? "$";
+}
 export function shellSteps(text: string, at: Span, dir: string, ignored: boolean) {
   const steps: Simple[] = [];
   const gaps: string[] = [];
@@ -123,13 +138,24 @@ export function shellSteps(text: string, at: Span, dir: string, ignored: boolean
   const lines = text.split(/\r?\n/u);
   for (let i = 0; i < lines.length; i++) {
     const site = { ...at, line: at.line + i };
-    let line = lines[i] ?? "";
-    while (line.endsWith("\\") && i + 1 < lines.length) line = line.slice(0, -1) + lines[++i];
+    const { line, end } = logicalLine(lines, i);
+    i = end;
     const pending: Redirect[] = [];
     for (const { argv, redirects, tail } of simpleCommands(header(line))) {
       pending.push(...redirects.filter((r) => /^<<-?$/u.test(r.op)));
-      if (argv[0] === "cd" && argv[1]) cwd = posix.join(cwd, argv[1]);
-      steps.push(step({ argv, cwd, at: site, suppressed: ignored }, redirects, tail));
+      cwd = changeDirectory(cwd, argv);
+      const effective = effectiveDirectory(argv, cwd);
+      if (!effective || effective === "$") {
+        gaps.push(at.path + ":" + site.line + " unresolved working directory");
+        continue;
+      }
+      steps.push(
+        step(
+          { argv: unwrap(argv), cwd: effective, at: site, suppressed: ignored },
+          redirects,
+          tail,
+        ),
+      );
     }
     for (const item of pending) i = consume(lines, i + 1, item, at, gaps);
   }

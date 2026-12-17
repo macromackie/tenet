@@ -20,7 +20,13 @@ export function report({
   for (const f of r.findings) lines.push("", finding(r.run, f, sealed));
   lines.push(...gapLines(r));
   reasons(r, lines);
-  if (r.maintenance) lines.push(...maintenance(r.maintenance).map(clean));
+  if (r.maintenance) {
+    const shown = new Set(
+      r.gaps.filter((g) => g.code.startsWith("macro_expansion/")).map((g) => g.reason),
+    );
+    const gaps = r.maintenance.gaps.filter((reason) => !shown.has(reason));
+    lines.push(...maintenance({ ...r.maintenance, gaps }).map(clean));
+  }
   lines.push("", r.counts.total + " rows   " + counts(r.rows));
   lines.push(
     [
@@ -59,25 +65,46 @@ function heading(key: string, labels: Set<string>) {
   return [...labels].slice(0, 3).join(", ");
 }
 
+function siteClaims(r: CheckReport) {
+  const sites = new Map<string, Set<string>>();
+  for (const claim of r.claims) {
+    for (const gap of claim.gaps)
+      if (gap.code.startsWith("macro_expansion/"))
+        sites.getOrInsertComputed(gap.code, () => new Set()).add(claim.id);
+  }
+  return sites;
+}
+
+function claimCount(claims: Set<string> | undefined, gaps: Gap[]) {
+  const count = claims?.size ?? new Set(gaps.map((g) => g.claim).filter(Boolean)).size;
+  return count ? " · " + count + (count === 1 ? " claim" : " claims") : "";
+}
+
 function gapLines(r: CheckReport) {
+  const sites = siteClaims(r);
+  const rows = new Map<string, string>(r.claims.map((c) => [c.id, c.row]));
   const clauses = new Map(r.claims.map((c) => [c.id, c.clause]));
   const clause = (g: Gap) => g.claim && clauses.get(g.claim);
   const byAdapter = Map.groupBy(r.gaps, (g) => g.probe?.adapter);
+  const frequent = (adapter: string) => (byAdapter.get(adapter)?.length ?? 0) > 3;
   const groups = Map.groupBy(r.gaps, (g) => {
+    if (g.code.startsWith("macro_expansion/")) return g.code;
     if (g.code === "provider") return "provider";
     if (g.code === "probe" && (g.probe?.adapter ?? clause(g)) === exampleRule) return exampleRule;
-    if (g.probe && (byAdapter.get(g.probe.adapter)?.length ?? 0) > 3) return g.probe.adapter;
+    if (g.probe && frequent(g.probe.adapter)) return g.probe.adapter;
     return JSON.stringify([g.code, g.reason, g.retry]);
   });
   const lines: string[] = [];
   for (const [key, gaps] of groups) {
     const first = gaps[0];
     if (!first) continue;
-    const count = new Set(gaps.map((g) => g.claim).filter(Boolean)).size;
-    const affected = count ? " · " + count + (count === 1 ? " claim" : " claims") : "";
+    const claims = sites.get(key);
+    const affected = claimCount(claims, gaps);
     const reasons = new Set(gaps.map((g) => g.reason));
-    const labels = new Set(gaps.map((g) => clause(g) || g.code));
-    const title = heading(key, labels);
+    const labels = new Set(
+      claims ? [...claims].map((id) => rows.get(id) ?? "") : gaps.map((g) => clause(g) || g.code),
+    );
+    const title = claims ? "Rust macro expansion" : heading(key, labels);
     const retry = key === "provider" ? "" : " " + first.retry;
     if (reasons.size === 1) {
       lines.push(
@@ -88,6 +115,7 @@ function gapLines(r: CheckReport) {
       for (const reason of [...reasons].slice(0, 3)) lines.push("  " + fit(reason, 200));
       lines.push("  See --json for all occurrences." + clean(retry));
     }
+    if (claims) lines.push("  Affected rows · " + [...labels].map(clean).join(", "));
   }
   return lines;
 }

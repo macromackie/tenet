@@ -1,5 +1,5 @@
 import { realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { isAbsolute, relative } from "node:path";
 import { Context, Effect, Schema, type Scope } from "effect";
 import { FilePath } from "../snapshot/index.ts";
 import { changed, invalid } from "./errors.ts";
@@ -8,12 +8,14 @@ import { inside } from "./links.ts";
 import { hash } from "./identity.ts";
 import { freeze, rebase, type Installation, type Scan } from "./installation.ts";
 import { mountPaths } from "./manifest.ts";
-import { ancestors, type Metadata } from "./metadata.ts";
+import { type Metadata } from "./metadata.ts";
 import type { Command } from "./model.ts";
-import { destination, installationStamp, stamp, unchanged } from "./stamps.ts";
+import { inventory, Fresh } from "./installation-inventory.ts";
+import { destination, unchanged } from "./stamps.ts";
 
 type PhysicalCheck = Installation["validate"];
 type Checks = {
+  discover: ReturnType<typeof inventory>;
   inventory: Set<PhysicalCheck>;
   receipts: Map<PhysicalCheck, PhysicalCheck>;
 };
@@ -23,10 +25,10 @@ const InventoryChecks = Context.Reference<Checks | undefined>("tenet/sandbox/Inv
 
 // One inventory can prepare dozens of commands against the same installation.
 // Validate each physical tree once before returning any of their identities.
-export function batchInstallations<A, E, R>(inventory: Effect.Effect<A, E, R>) {
+export function batchInstallations<A, E, R>(work: Effect.Effect<A, E, R>) {
   return Effect.gen(function* () {
-    const checks: Checks = { inventory: new Set(), receipts: new Map() };
-    const result = yield* Effect.provideService(inventory, InventoryChecks, checks);
+    const checks: Checks = { discover: inventory(), inventory: new Set(), receipts: new Map() };
+    const result = yield* Effect.provideService(work, InventoryChecks, checks);
     for (const validate of checks.inventory) yield* validate;
     return result;
   });
@@ -77,24 +79,8 @@ export const normalizeRoot = Effect.fnUntraced(function* (cmd: Command, cache: P
   return { ...cmd, projectRoot: yield* directory(path, cache) };
 });
 
-function discover(cmd: Command, data: Metadata, root: string, observed: Observations) {
-  const dirs = new Set(ancestors(cmd.cwd));
-  for (const [path] of data.hashes)
-    if (/(?:package\.json|pnpm-workspace\.yaml|bun\.lock|pnpm-lock\.yaml)$/u.test(path))
-      dirs.add(dirname(path));
-  const links = [];
-  for (const dir of dirs) {
-    const path = join(dir, "node_modules"),
-      target = join(root, path);
-    const status = installationStamp(target);
-    if (status !== "absent") links.push({ path, target });
-    observed.stamps.set(target, status);
-    for (const name of ["bun.lock", "pnpm-lock.yaml", "package.json", "pnpm-workspace.yaml"]) {
-      const file = join(root, dir, name);
-      observed.stamps.set(file, stamp(file));
-    }
-  }
-  return links;
+export function inventoryBatch<A, E, R>(work: Effect.Effect<A, E, R>, fresh: boolean) {
+  return batchInstallations(work).pipe(Effect.provideService(Fresh, fresh));
 }
 
 function compare(a: string, b: string) {
@@ -126,6 +112,12 @@ const canonical = Effect.fnUntraced(function* (
   return [...unique].sort(([a, x], [b, y]) => compare(a, b) || compare(x, y));
 });
 
+function nodeModules(root: string, target: string, path: string) {
+  return (
+    relative(root, target).split("/").includes("node_modules") ||
+    path.split("/").includes("node_modules")
+  );
+}
 export const mounts = Effect.fnUntraced(function* (
   cmd: Command,
   original: string | undefined,
@@ -139,17 +131,25 @@ export const mounts = Effect.fnUntraced(function* (
   if (!root || !original) return { images, ...observed };
   observed.destinations.set(original, root);
   const links = [...(cmd.readOnlyLinks ?? [])];
+  const batch = yield* InventoryChecks;
+  const discover = batch?.discover ?? inventory();
   if (auto)
     links.push(
-      ...(yield* Effect.try({ try: () => discover(cmd, data, root, observed), catch: invalid })),
+      ...(yield* Effect.try({
+        try: () => discover(cmd.cwd, data, root, observed.stamps),
+        catch: invalid,
+      })),
     );
   yield* remember(cache, observed.stamps);
-  for (const [path, target] of yield* canonical(cmd, root, links, cache, observed)) {
-    const modules =
-      relative(root, target).split("/").includes("node_modules") ||
-      path.split("/").includes("node_modules");
+  const mapped = yield* canonical(cmd, root, links, cache, observed);
+  const inputs = hash([data.hashes, mapped]);
+  for (const [path, target] of mapped) {
+    const modules = nodeModules(root, target, path);
     const key = hash(["scan/3", root, target, modules ? "node-volatile/1" : "nested/1"]);
-    const scan = yield* cache.scans(key, freeze(root, target, modules, cache.scope));
+    const scan = yield* cache.scans(
+      key,
+      freeze(root, target, modules, cache.scope, 4, hash([key, inputs]), batch?.inventory),
+    );
     images.push(rebase(scan, { path, target }));
   }
   return { images, ...observed };

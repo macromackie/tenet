@@ -122,6 +122,15 @@ function multipleModules(files: Set<string>) {
   return false;
 }
 
+function included(policy: Topology, files: Set<string>) {
+  const exclusions =
+    policy.boundaries?.flatMap((scope) =>
+      scope.exclusions.map((e) => new Bun.Glob(under(scope.root, e.pattern))),
+    ) ?? [];
+  const keep = (path: string) => !exclusions.some((glob) => glob.match(path));
+  if (exclusions.length) for (const file of files) if (!keep(file)) files.delete(file);
+  return keep;
+}
 export const topology = Effect.fn("tenet.tools.topology")(function* (check: Inspection) {
   const {
     snapshot,
@@ -140,7 +149,13 @@ export const topology = Effect.fn("tenet.tools.topology")(function* (check: Insp
         check.gaps.add("No module or package topology table declared for multi-package repository");
       return;
     }
-    yield* workspace(boundaries, policy, files, packages);
+    const keep = included(policy, files);
+    yield* workspace(
+      boundaries,
+      policy,
+      files,
+      packages.filter((pkg) => keep(pkg.manifest)),
+    );
   }
   boundaries.cycles();
 });

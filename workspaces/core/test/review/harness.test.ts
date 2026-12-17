@@ -3,6 +3,7 @@ import { status } from "../../src/cli/status.ts";
 import { test, expect } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { duplicate, policyVote, writeMail } from "../check/mail-rubric.ts";
 import { commit } from "../tools/declared.ts";
 import { config } from "../tools/probe.ts";
 import { standards } from "../../src/tools/index.ts";
@@ -133,8 +134,7 @@ test("verified history tools enter only linked coordinator prompts", async () =>
 }, 15000);
 
 function sender(root: string) {
-  writeFileSync(join(root, "mail.ts"), "export function send(ok:boolean){if(ok)return 1;return 0}");
-  writeFileSync(join(root, "client.ts"), "import {send} from './mail'; send(false)");
+  writeMail(root, true);
   commit(root);
 }
 test("one denied judge stops subsequent votes for that credential", async () => {
@@ -186,6 +186,21 @@ test("a missing consumer records a gap without dispatching that question", async
   expect(decision?.audit?.fast).toMatchObject({ state: "gap", reason: "missing-evidence" });
 }, 20000);
 
+function auditReason(criterion: string, value: number) {
+  if (criterion === "policy-relevance") return policyVote;
+  if (criterion === "capability-boundary")
+    return {
+      reason: "The exported `send` operation accepts the prior delivery state.",
+      counterexample: "The client invokes `send(true)` without importing private helpers.",
+    };
+  if (!value) return duplicate;
+  return {
+    reason: "Only `send` decides whether to suppress a repeat delivery.",
+    counterexample:
+      "The fallback in `send(true) || 1` changes the reported count without sending again.",
+  };
+}
+
 test("whole-tree disputes survive zero-call replay and never change the checklist", async () => {
   using repo = fixture();
   sender(repo.root);
@@ -193,15 +208,10 @@ test("whole-tree disputes survive zero-call replay and never change the checklis
   const provider = script((...[ctx, , , model]) => {
     if (tools(ctx).includes("delegate")) return direct(ctx);
     const packet = assignment(ctx);
-    return fauxAssistantMessage(
-      JSON.stringify({
-        kind: "judgment",
-        value: Number(model.id === "quick"),
-        refs: [packet.excerpts[0].ref, packet.excerpts[1].ref],
-        reason: "The branch in `send` selects the sender",
-        counterexample: "No fallback path",
-      }),
-    );
+    const refs = [packet.excerpts[0].ref, packet.excerpts[1].ref];
+    const value = packet.criterion === "decision-owner" && model.id !== "quick" ? 0 : 1;
+    const explanation = auditReason(packet.criterion, value);
+    return fauxAssistantMessage(JSON.stringify({ kind: "judgment", value, refs, ...explanation }));
   });
   const audit = (fresh = false) => check(repo.root, provider.stream, settings, [], fresh);
   const first = await audit();
@@ -224,7 +234,7 @@ test("whole-tree disputes survive zero-call replay and never change the checklis
   const owner = replay.maintenance?.results.find((r) => r.criterion === "decision-owner");
   expect(owner?.audit?.decision).toMatchObject({
     state: "replayed",
-    rationale: "The branch in `send` selects the sender",
+    rationale: duplicate.reason,
     reason: "disagreement",
   });
   expect(provider.state.callCount).toBe(calls);

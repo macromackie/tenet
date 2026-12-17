@@ -18,6 +18,12 @@ export const RubricEvidenceRef = S.Struct({ ref: Digest, role: RubricEvidenceRol
 export type RubricEvidenceRef = typeof RubricEvidenceRef.Type;
 
 const text = S.NonEmptyString.check(S.isMaxLength(2048));
+export const GroundingFailure = S.Literals([
+  "placeholder-text",
+  "ungrounded-explanation",
+  "peer-only-evidence",
+  "unmatched-quote",
+]);
 export const RubricReason = S.Literals([
   "no-provider",
   "authentication",
@@ -124,6 +130,8 @@ export function tierAudit({
   }
   const { answer, rejection } = result;
   if (answer.kind === "gap") {
+    if (S.is(GroundingFailure)(rejection))
+      return { ...common, state: "rejected", reason: "unsupported-answer", rationale: rejection };
     if (rejection) return { ...common, state: "rejected", reason: rejection };
     return { ...common, state: "gap", reason: "abstained", rationale: answer.reason };
   }

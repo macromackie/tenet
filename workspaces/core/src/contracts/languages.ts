@@ -20,6 +20,8 @@ const languages: {
   { language: "typescript", pack: "typescript@1", extension: /\.(?:[cm]?[jt]s|[jt]sx)$/u },
   { language: "python", pack: "python@1", extension: /\.pyi?$/u },
   { language: "rust", pack: "rust@1", extension: /\.rs$/u },
+  { language: "bazel", pack: null, extension: /\.bzl$/u },
+  { language: "opentofu", pack: null, extension: /\.tf$/u },
   { language: "go", pack: null, extension: /\.go$/u },
 ];
 

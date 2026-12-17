@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { graph, publicProfile } from "./check.ts";
+import { mkdtempDisposableSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { profile } from "./check-profile.ts";
+import { graph, publicProfile, type Profile } from "./check.ts";
 import { completedTests, obligations, reconcile } from "./check-receipt.ts";
 import { fingerprint } from "../workspaces/core/src/snapshot/index.ts";
 
@@ -46,3 +50,75 @@ test("a successful test process cannot certify a skipped test", () => {
   expect(completedTests(result(0))).toEqual(["a.test.ts"]);
   expect(() => completedTests(result(1))).toThrow();
 });
+
+const active: Profile = profile ?? publicProfile;
+const workflow = ".github/workflows/check.yml";
+
+function evalSteps(workers: string, selection: string) {
+  const paths = [
+    ...new Bun.Glob("workspaces/{core,web}/test/**/*.ts").scanSync("."),
+    ...new Bun.Glob("scripts/**/*.ts").scanSync("."),
+    workflow,
+    ".context/index.md",
+    "workspaces/evals/test/warm.test.ts",
+    "workspaces/evals/test/warm-zero-parse.test.ts",
+    "workspaces/evals/test/rubric-grounding.test.ts",
+    "workspaces/evals/test/example.heavy.test.ts",
+  ];
+  const { CI, TENET_EVAL_WORKERS } = process.env;
+  try {
+    process.env.CI = "true";
+    process.env.TENET_EVAL_WORKERS = workers;
+    return graph(paths.sort(), active, selection);
+  } finally {
+    if (CI === undefined) delete process.env.CI;
+    else process.env.CI = CI;
+    if (TENET_EVAL_WORKERS === undefined) delete process.env.TENET_EVAL_WORKERS;
+    else process.env.TENET_EVAL_WORKERS = TENET_EVAL_WORKERS;
+  }
+}
+
+if (active.name === "factory") {
+  test("CI caps evals at two workers and runs the warm suites serially", () => {
+    const steps = evalSteps("4", "");
+    expect(steps.find((step) => step.id === "evals-warm")).toMatchObject({
+      concurrency: 1,
+      selected: [
+        "workspaces/evals/test/warm-zero-parse.test.ts",
+        "workspaces/evals/test/warm.test.ts",
+      ],
+    });
+    expect(steps.find((step) => step.id === "evals-rest")).toMatchObject({
+      workers: 2,
+      timeout: 30000,
+      selected: ["workspaces/evals/test/rubric-grounding.test.ts"],
+    });
+    expect(evalSteps("", "evals").find((s) => s.id === "evals")).toMatchObject({ workers: 2 });
+    expect(evalSteps("1", "evals-full").find((s) => s.id === "evals-full")).toMatchObject({
+      workers: 1,
+      timeout: 60000,
+    });
+  });
+
+  test("release export removes only the Factory evaluation worker setting", async () => {
+    using dest = mkdtempDisposableSync(join(tmpdir(), "tenet-export-"));
+    const result = Bun.spawnSync([
+      process.execPath,
+      "scripts/export-release.ts",
+      "--out",
+      dest.path,
+    ]);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const original = await Bun.file(workflow).text();
+    const setting = '  TENET_EVAL_WORKERS: "2"\n';
+    expect(original).toContain(setting);
+    expect(await Bun.file(join(dest.path, workflow)).text()).toBe(original.replace(setting, ""));
+    expect(await Bun.file(join(dest.path, "scripts/check-profile.ts")).text()).toBe(
+      "export const profile = undefined;\n",
+    );
+  });
+} else {
+  test("the public workflow has no evaluation workers", async () => {
+    expect(await Bun.file(workflow).text()).not.toContain("TENET_EVAL_WORKERS");
+  });
+}

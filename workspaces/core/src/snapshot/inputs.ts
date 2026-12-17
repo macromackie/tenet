@@ -2,7 +2,8 @@ import { Effect, Schema } from "effect";
 import { hashBytes, type Digest } from "./digest.ts";
 import { SnapshotInvalidError, SnapshotMissingBlobError } from "./errors.ts";
 import { type Entry, type Member, Path, type Snapshot } from "./model.ts";
-import { linkTarget } from "./paths.ts";
+import { aliases } from "./aliases.ts";
+import { canonical, register, listing, explicitMatches, type Alias } from "./resolve-alias.ts";
 import { manifest } from "./manifest.ts";
 
 export type File = { entry: Entry; data: Uint8Array };
@@ -45,18 +46,6 @@ function directories(tree: Tree) {
   });
 }
 
-function validateLinks(tree: Tree) {
-  return Effect.gen(function* () {
-    for (const [path, { entry, data }] of tree) {
-      if (entry.mode !== "symlink") continue;
-      const target = tree.get(yield* linkTarget(path, data));
-      if (!target || target.entry.mode === "symlink") {
-        return yield* new SnapshotInvalidError({ message: `Unsupported symlink: ${path}` });
-      }
-    }
-  });
-}
-
 function readBytes(repo: string, blobs: ReadonlyMap<Digest, Uint8Array>) {
   return Effect.fn("tenet.snapshot.bytes")(function* (hash: Digest) {
     yield* Effect.annotateCurrentSpan({ repo, hash, mode: "bytes" });
@@ -70,13 +59,15 @@ function readBytes(repo: string, blobs: ReadonlyMap<Digest, Uint8Array>) {
 }
 
 const globAll = new Bun.Glob("**/*");
-function membership(tree: Tree) {
-  const paths = [...tree.keys()].sort();
+function membership(tree: Tree, links: ReadonlyMap<string, Alias>) {
+  const paths = [...tree.keys()].filter((p) => !links.get(p)?.directory).sort();
   const all = Object.freeze(paths.filter((path) => globAll.match(path)));
   return (pattern: string) => {
     if (pattern === "**/*") return all;
     const glob = new Bun.Glob(pattern);
-    return paths.filter((path) => glob.match(path));
+    const ordinary = paths.filter((path) => glob.match(path));
+    const visible = explicitMatches(links, paths, pattern, glob);
+    return visible.length ? ordinary.concat(visible).sort() : ordinary;
   };
 }
 
@@ -99,21 +90,23 @@ export const snapshot = Effect.fnUntraced(function* (
   origin: Origin = {},
 ) {
   const children = yield* directories(tree);
-  yield* validateLinks(tree);
+  const links = yield* aliases(tree, children, origin.declarations);
   const { combined, items } = yield* projectMembers(tree, origin);
   const blobs = new Map<Digest, Uint8Array>();
   for (const { data, entry } of combined.values()) blobs.set(entry.hash, data);
   const frozen = manifest(items);
-  const glob = membership(tree);
+  register(frozen, links);
+  const glob = membership(tree, links);
   const view: Snapshot = {
     id: frozen.id,
     manifest: frozen,
     bytes: readBytes(repo, blobs),
-    file: (path) => tree.get(path)?.entry ?? null,
-    list: (path) => [...(children.get(path) ?? [])].sort(),
+    file: (path) => (tree.get(path) ?? tree.get(canonical(path, links)))?.entry ?? null,
+    list: (path) => listing(children, links, path),
     glob,
-    projectedFile: (path) => combined.get(path)?.entry ?? null,
-    projectedGlob: combined.size === tree.size ? glob : membership(combined),
+    projectedFile: (path) =>
+      (combined.get(path) ?? tree.get(canonical(path, links)))?.entry ?? null,
+    projectedGlob: combined.size === tree.size ? glob : membership(combined, links),
   };
   trees.set(view, { ...origin, tree, repo });
   return Object.freeze(view);
@@ -151,5 +144,5 @@ export const project = Effect.fn("tenet.snapshot.project")(function* (
       return yield* new SnapshotMissingBlobError({ message: "Corrupt substitution: " + path });
     tree.set(path, item);
   }
-  return yield* snapshot(original.repo, tree, { auxiliary: original.auxiliary ?? new Map() });
+  return yield* snapshot(original.repo, tree, original);
 });

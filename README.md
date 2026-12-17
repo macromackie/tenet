@@ -1,4 +1,4 @@
-# Tenet 1.8.0
+# Tenet 1.9.0
 
 Tenet reviews a change against your repository’s contracts and adopted standards. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
 
@@ -121,7 +121,7 @@ Growth warnings list up to three suites by added test lines. Reconcile the chang
 
 A whole-tree audit ranks architectural campaigns. A `runtime-cycle` shows a closed chain of imports and a candidate edge to remove. For example, frequent edits to a shared dispatcher may suggest moving business decisions into each feature. Check the counterevidence first. A shared registration table can be the right design.
 
-With model access, two judges independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Disagreements and missing evidence leave a range. Without access, campaigns still run and the rubric stays unassessed. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls. When two audits cannot be compared, read `maintenance.trendAvailability.reason`.
+With model access, two judges independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Each judge must explain the subject and the effect on a cited consumer, test or implementation. Disagreements and unsupported answers leave a range. Without access, campaigns still run and the rubric stays unassessed. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls. When two audits cannot be compared, read `maintenance.trendAvailability.reason`.
 
 Use the audit run ID with `ask --json` to inspect both judges’ evidence references and reasons. A denied credential stops further requests on that credential. In a check report, `spend.actualUsd` measures usage and `spend.reservedUsd` records the full amount reserved. Only unresolved reservations count toward the budget alongside measured usage.
 

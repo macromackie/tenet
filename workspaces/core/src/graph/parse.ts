@@ -39,7 +39,8 @@ export function parser(view: Snapshot, cache: ParseCache) {
   const summaries = cache.summaries;
   const local = summaries?.local(view, languageOf);
   const linked: QuerySummary | undefined = summaries
-    ? (name, key, schema, compute) => summaries.analysis([view.id, name, key], schema, compute)
+    ? (name, key, schema, compute) =>
+        summaries.analysis([view.id, name, key], schema, compute, name)
     : undefined;
   return Object.assign(parse, { local, linked });
 }

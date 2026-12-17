@@ -10,7 +10,15 @@ export function sources(view: Snapshot, root = ".") {
 
 type SymbolInput = Pick<
   SymbolRef,
-  "name" | "shape" | "exported" | "erased" | "module" | "inline" | "role" | "role_reason"
+  | "name"
+  | "shape"
+  | "exported"
+  | "erased"
+  | "module"
+  | "inline"
+  | "modulePath"
+  | "role"
+  | "role_reason"
 > & {
   range: { start: number; end: number };
   binding?: string;
@@ -122,7 +130,10 @@ export class Source {
     kind: ImportEdge["kind"] = "static",
     typeOnly = false,
     erased = false,
-    context: Pick<ImportEdge, "alias" | "declaration" | "module" | "sideEffectOnly"> & {
+    context: Pick<
+      ImportEdge,
+      "alias" | "declaration" | "module" | "sideEffectOnly" | "reference" | "wildcards"
+    > & {
       usage?: ImportEdge["usage"];
     } = {},
   ) {
@@ -142,7 +153,7 @@ export class Source {
       usage: erased ? "type" : "runtime",
       ...context,
     });
-    if (!erased) this.effect(specifier);
+    if (!erased && context.usage !== "structural") this.effect(specifier);
   }
 
   effect(name: string) {
@@ -158,8 +169,12 @@ export class Source {
     detail: string,
     kind: GraphIssue["kind"] = "resolution",
     origin?: GraphIssue["origin"],
+    macro?: GraphIssue["macro"],
   ) {
-    const cause = issue(this.at(start), kind, detail, origin ? { origin } : {});
+    const cause = issue(this.at(start), kind, detail, {
+      ...(origin && { origin }),
+      ...(macro && { macro }),
+    });
     this.linkedIssues.push(cause);
     return cause;
   }

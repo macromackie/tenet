@@ -38,6 +38,15 @@ export const GraphWarning = Schema.Struct({
 export const GraphIssue = Schema.Struct({
   ...Span.fields,
   id: Digest,
+  macro: Schema.optionalKey(
+    Schema.Struct({
+      start: Schema.Natural,
+      end: Schema.Natural,
+      path: Text,
+      binding: Schema.optionalKey(Text),
+      module: Schema.optionalKey(Schema.Array(Text)),
+    }),
+  ),
   detail: Text,
   origin: Schema.optionalKey(
     Schema.Literals(["declared_generated", "cargo_out_dir", "argv_bundle", "file_url"]),
@@ -53,7 +62,7 @@ export const GraphIssue = Schema.Struct({
     "ownership",
   ]),
 });
-export const EdgeUsage = Schema.Literals(["runtime", "type", "test", "build"]);
+export const EdgeUsage = Schema.Literals(["runtime", "type", "test", "build", "structural"]);
 export const PackageKey = Schema.Struct({
   ecosystem: Schema.Literals(["node", "cargo", "python"]),
   manifest: Path,
@@ -69,6 +78,7 @@ export const SymbolRef = Schema.Struct({
   role_reason: Schema.optionalKey(Text),
   semanticKey: Schema.optionalKey(Text),
   module: Schema.optionalKey(Schema.Array(Text)),
+  modulePath: Schema.optionalKey(Text),
   inline: Schema.optionalKey(Schema.Boolean),
   lines: Count,
   exported: Schema.Boolean,
@@ -83,6 +93,8 @@ export const ImportEdge = Schema.Struct({
   usage: EdgeUsage,
   module: Schema.optionalKey(Schema.Array(Text)),
   alias: Schema.optionalKey(Text),
+  reference: Schema.optionalKey(Schema.Boolean),
+  wildcards: Schema.optionalKey(Schema.Array(Text)),
   declaration: Schema.optionalKey(Schema.Boolean),
   sideEffectOnly: Schema.optionalKey(Schema.Literal(true)),
   issue: Schema.optionalKey(GraphIssue),

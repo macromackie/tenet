@@ -1,13 +1,10 @@
+import { workflow, type WorkflowFacts } from "./workflow-context.ts";
+import { configRoot, configPath, discoverTask, fileTask } from "./mise-discovery.ts";
 import { posix } from "node:path";
 import { Effect, Schema } from "effect";
 import { metadata } from "./metadata.ts";
 import { entry, taskName, shell, task, type Command } from "./commands.ts";
-import {
-  payload,
-  workflow,
-  type EmbeddedProgram,
-  type WorkflowFacts,
-} from "./embedded-programs.ts";
+import { payload, rustPrograms, type EmbeddedProgram } from "./embedded-programs.ts";
 
 const strings = Schema.Array(Schema.String);
 const table = Schema.Record(Schema.String, Schema.String);
@@ -27,8 +24,9 @@ const Mise = Schema.Struct({
 });
 
 export const workflowPath = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
-export const fileTask = /(?:^|\/)(?:mise-tasks|\.mise\/tasks|\.config\/mise\/tasks)\/(.+)$/u;
-export const manifest = /(?:^|\/)(?:package\.json|\.?mise\.toml|\.config\/mise\/config\.toml)$/u;
+export { fileTask };
+export const manifest =
+  /(?:^|\/)(?:package\.json|\.?mise\.toml|(?:\.config\/mise|\.mise)\/config\.toml)$/u;
 export const js = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 const location = (path: string) => ({ path, line: 1, column: 1 });
 
@@ -40,6 +38,7 @@ export class Execution {
   readonly workflows: WorkflowFacts[] = [];
   readonly programs: EmbeddedProgram[] = [];
   readonly gaps: string[] = [];
+  readonly searched = new Set<string>();
   readonly tools = new Map<string, unknown>();
 
   add(key: string, block: ReturnType<typeof payload>) {
@@ -98,22 +97,36 @@ function array(value?: string | readonly string[]) {
   return typeof value === "string" ? [value] : (value ?? []);
 }
 
+function relativeRoot(dir: string, cwd: string) {
+  return posix.relative(dir, cwd) || ".";
+}
 function tasks(graph: Execution, path: string, data: typeof Mise.Type) {
-  const cwd = posix.dirname(path.replace(".config/mise/config.toml", "mise.toml"));
+  const cwd = configRoot(path);
   for (const [key, value] of Object.entries(data.tools ?? {})) graph.tools.set(key, value);
   for (const [name, raw] of Object.entries(data.tasks ?? {})) {
     const key = task(cwd, "mise", name);
     graph.register(key);
     const spec = typeof raw === "string" ? { run: raw } : raw;
-    const dir = posix.join(cwd, spec.dir ?? ".");
+    const dir = configPath(cwd, spec.dir ?? ".");
+    if (!dir) {
+      graph.gaps.push(path + ": unresolved task directory for " + name);
+      continue;
+    }
+    const base = relativeRoot(dir, cwd);
     for (const dep of array(spec.depends))
       graph.add(key, payload("mise run " + dep, location(path), cwd));
-    for (const command of array(spec.run)) graph.add(key, payload(command, location(path), dir));
+    for (const command of array(spec.run))
+      graph.add(
+        key,
+        payload(command.replaceAll(/\{\{\s*config_root\s*\}\}/gu, base), location(path), dir),
+      );
   }
 }
 
 export const register = Effect.fnUntraced(function* (graph: Execution, path: string, text: string) {
-  if (workflowPath.test(path)) {
+  if (path.endsWith(".rs")) {
+    if (text.includes("python")) graph.add(path, rustPrograms(path, text));
+  } else if (workflowPath.test(path)) {
     const job = yield* workflow(path, text);
     graph.workflows.push(job);
     graph.roots.add(path);
@@ -126,7 +139,7 @@ export const register = Effect.fnUntraced(function* (graph: Execution, path: str
     graph.manual(path, text);
   } else {
     graph.file(path);
-    graph.add(path, payload(text, location(path), "."));
+    graph.add(path, payload(text, location(path), fileTask.test(path) ? configRoot(path) : "."));
   }
 });
 
@@ -140,6 +153,10 @@ export function executable(path: string, executableBit: boolean) {
 
 export function resolveCommand(graph: Execution, cmd: Command) {
   const name = taskName(cmd);
+  if (name && cmd.argv[0] === "mise") {
+    const id = name.slice(task(cmd.cwd, "mise", "").length);
+    return discoverTask(graph.tasks, graph.searched, cmd.cwd, id);
+  }
   const target = name && graph.tasks.get(name);
   if (target) return target;
   return entry(cmd)?.path;

@@ -148,42 +148,39 @@ function related(
 
 export function symbolQueries(view: Snapshot, parse: ParseFile, linked: Graph["linked"]) {
   const inventory = memo(() => index(view, parse, linked));
-  const resolve = memo(
-    Effect.fnUntraced(function* (id: string) {
-      const data = yield* inventory(".");
-      const symbol = data.definitions.get(id);
-      const unit = symbol && data.units.get(symbol.path);
-      const result: Result = { matches: [], refs: [], gaps: [] };
-      if (!unit || !symbol) {
-        result.gaps.push("unknown symbol " + id);
-        return result;
-      }
-      if (privateReferences(unit, symbol, result)) return result;
-      if (symbol.shape === "method")
-        result.gaps.push(id + ": method receivers require type information");
-      related(unit, symbol, data, result);
-      result.gaps = [...new Set(result.gaps)];
+  const compute = Effect.fnUntraced(function* (id: string) {
+    const data = yield* inventory(".");
+    const symbol = data.definitions.get(id);
+    const unit = symbol && data.units.get(symbol.path);
+    const result: Result = { matches: [], refs: [], gaps: [] };
+    if (!unit || !symbol) {
+      result.gaps.push("unknown symbol " + id);
       return result;
-    }),
-  );
-  const references = lookup(
-    "references",
-    Schema.Array(D.Span),
-    function* (id) {
-      const { refs, gaps } = yield* resolve(id);
-      return { value: refs, gaps };
-    },
-    parse.linked,
-  );
-  const implementations = lookup(
-    "implementations",
-    Schema.Array(D.SymbolRef),
-    function* (id) {
-      const { matches, gaps } = yield* resolve(id);
-      return { value: matches, gaps };
-    },
-    parse.linked,
-  );
+    }
+    if (privateReferences(unit, symbol, result)) return result;
+    if (symbol.shape === "method")
+      result.gaps.push(id + ": method receivers require type information");
+    related(unit, symbol, data, result);
+    result.gaps = [...new Set(result.gaps)];
+    return result;
+  });
+  const result = Schema.Struct({
+    refs: Schema.Array(D.Span),
+    matches: Schema.Array(D.SymbolRef),
+    gaps: Schema.Array(Schema.String),
+  });
+  const resolve = memo((id) => {
+    const query = compute(id);
+    return parse.linked?.("symbolMatches", id, result, query) ?? query;
+  });
+  const references = lookup("references", Schema.Array(D.Span), function* (id) {
+    const { refs, gaps } = yield* resolve(id);
+    return { value: refs, gaps };
+  });
+  const implementations = lookup("implementations", Schema.Array(D.SymbolRef), function* (id) {
+    const { matches, gaps } = yield* resolve(id);
+    return { value: matches, gaps };
+  });
   const search = lookup("search", Schema.Array(D.Span), function* (term) {
     return yield* searchText(view, term);
   });

@@ -7,7 +7,7 @@ import {
   type View,
 } from "../contracts/index.ts";
 import { type SandboxService, type Limits } from "../sandbox/index.ts";
-import { fingerprint, type Digest } from "../snapshot/index.ts";
+import { directoryAliases, fingerprint, type Digest } from "../snapshot/index.ts";
 import { invalid, validate, toolsError, type ToolsError } from "./errors.ts";
 import { type Header, type Outcome, immutable } from "./receipt.ts";
 import { dependent, header } from "./key.ts";
@@ -109,8 +109,15 @@ const internal = Effect.fnUntraced(function* (
   };
 });
 
+type Execution = Effect.Effect<
+  Effect.Success<ReturnType<typeof prepare>>,
+  ToolsError | Effect.Error<ReturnType<typeof prepare>>,
+  Scope.Scope
+>;
+type Inventory = Context & { native: Map<string, Execution> };
+
 const external = Effect.fnUntraced(function* (
-  ctx: Context,
+  ctx: Inventory,
   groups: Map<Digest, Group>,
   use: Use,
   invocation: Effect.Effect<Invocation, ToolsError>,
@@ -118,8 +125,16 @@ const external = Effect.fnUntraced(function* (
   const { binding } = use.claim;
   const tool = binding.kind === "native" ? binding.tool : "declared";
   const root = ctx.project.revision.root;
+  const task = Effect.flatMap(invocation, (inv) => {
+    const links = tool === "declared" ? directoryAliases(inv.snapshot, inv.cwd) : [];
+    const inputs = links.length ? { ...inv, files: [...inv.files, ...links].sort() } : inv;
+    return prepare(ctx.sandbox, root, tool, inputs, ctx.limits);
+  });
+  const key = JSON.stringify([use.claim.cell, tool, use.subjects[0]?.target]);
   const result = yield* Effect.result(
-    Effect.flatMap(invocation, (inv) => prepare(ctx.sandbox, root, tool, inv, ctx.limits)),
+    tool === "declared"
+      ? task
+      : ctx.native.getOrInsert(key, ctx.native.get(key) ?? (yield* Effect.cached(task))),
   );
   if (result._tag === "Failure") {
     const reason = failureReason(result.failure);
@@ -158,7 +173,7 @@ function views(project: Project, cell: Use["claim"]["cell"]) {
   return { policy, view };
 }
 
-const collect = Effect.fnUntraced(function* (ctx: Context, groups: Map<Digest, Group>, use: Use) {
+const collect = Effect.fnUntraced(function* (ctx: Inventory, groups: Map<Digest, Group>, use: Use) {
   const { project } = ctx;
   const { claim, subjects } = use;
   const { cell, binding } = claim;
@@ -270,7 +285,8 @@ export const inventory = Effect.fn("tenet.tools.inventory")(function* (
 ): Effect.fn.Return<{ menu: Menu; jobs: Map<Digest, Job> }, ToolsError, Scope.Scope> {
   const plan = yield* validate(ChecklistPlan, ctx.plan);
   const groups = new Map<Digest, Group>();
-  for (const use of yield* predicates(plan)) yield* collect({ ...ctx, plan }, groups, use);
+  const inventory: Inventory = { ...ctx, plan, native: new Map() };
+  for (const use of yield* predicates(plan)) yield* collect(inventory, groups, use);
   const jobs = new Map<Digest, Job>(),
     consumers: Consumer[] = [];
   if (!assemble(groups, jobs, consumers, reviewIndex(plan)))

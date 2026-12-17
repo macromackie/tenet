@@ -11,6 +11,7 @@ import { projectFiles, tsc, type External } from "./typescript/tsc.ts";
 import { ruff } from "./python/ruff.ts";
 import { ty } from "./python/ty.ts";
 import { clippy } from "./rust/clippy.ts";
+import { formatterSelection } from "./rust/formatter-selection.ts";
 import { rustfmt } from "./rust/rustfmt.ts";
 import { cargo, cargoProject, cargoFiles } from "./rust/cargo.ts";
 
@@ -69,6 +70,7 @@ const formatterPaths = Effect.fnUntraced(function* (
 });
 
 export type NativeInvocation = Invocation & {
+  formatter?: NonNullable<import("../sandbox/index.ts").Command["formatter"]>;
   projection?: { files: readonly string[]; external: readonly External[] };
 };
 
@@ -91,8 +93,10 @@ export const nativeInvocation = Effect.fn("tenet.tools.nativeInvocation")(functi
   if (["cargo", "clippy", "rustfmt"].includes(tool)) {
     const project = yield* cargoProject(ctx, root);
     const files = yield* cargoFiles(ctx, all);
-    if (tool === "rustfmt")
-      return { ...base, files, argv: [...argv, "--edition", project.edition] };
+    if (tool === "rustfmt") {
+      const formatter = yield* formatterSelection(snapshot, root, project.root);
+      return { ...base, files, formatter, argv: [...argv, "--edition", project.edition] };
+    }
     return { ...base, files, cwd: project.root };
   }
   const inputs = inputsFor(tool, all, root);

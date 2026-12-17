@@ -31,7 +31,9 @@ export {
   LaunchFailedError,
 } from "./errors.ts";
 export { ProbeDeadline, remainingProbeTime, withinDeadline, remainingFor } from "./process.ts";
-export { batchInstallations } from "./mounts.ts";
+import { Binaries } from "./installation-inventory.ts";
+import type { Binary } from "./identity.ts";
+export { batchInstallations, inventoryBatch } from "./mounts.ts";
 export { Capture, Timeout, defaults, Command, Identity, Limits, Result } from "./model.ts";
 
 export { validateManifest } from "./manifest.ts";
@@ -115,7 +117,18 @@ const acquire = Effect.fn("tenet.sandbox.prepare")(function* (
   projection?: Projection,
 ): Effect.fn.Return<Prepared, SandboxError, Scope.Scope> {
   let cmd = yield* validateScope(view, raw);
-  const chain = yield* toolchain(view, cmd, cache);
+  const files: Binary[] = [];
+  const binaries: Cache["binaries"] = (key, load) =>
+    cache.binaries(key, load).pipe(
+      Effect.tap((file) =>
+        Effect.sync(() => {
+          files.push(file);
+        }),
+      ),
+    );
+  const chain = yield* toolchain(view, cmd, { ...cache, binaries }).pipe(
+    Effect.provideService(Binaries, files),
+  );
   let projected = false;
   if (projection) {
     const { paths } = yield* manifestIndex(view, cmd.files);

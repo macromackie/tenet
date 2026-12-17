@@ -72,6 +72,7 @@ const body = Schema.Struct({
   diagnostics: Schema.Array(Diagnostic),
   inheritedDiagnostics: Schema.optionalKey(Schema.Array(Diagnostic)),
   gaps: Schema.Array(text),
+  macroSites: Schema.optionalKey(Schema.Array(Schema.Struct({ id: Digest, reason: text }))),
   stdout: Schema.NullOr(Artifact),
   stderr: Schema.NullOr(Artifact),
 });
@@ -94,8 +95,15 @@ function validDisposition(r: typeof body.Type) {
     return false;
   return true;
 }
+function validSites(r: typeof body.Type) {
+  if (r.macroSites) {
+    const gaps = new Set(r.gaps);
+    if (r.macroSites.some((site) => !gaps.has(site.reason))) return false;
+  }
+  return true;
+}
 function coherent(r: typeof body.Type) {
-  if (!validDisposition(r)) return false;
+  if (!validDisposition(r) || !validSites(r)) return false;
   const targets = new Set(r.targets);
   if (!validDebt(r, targets)) return false;
   if (
@@ -140,7 +148,7 @@ export type Header = Pick<
 >;
 export type Evidence = Pick<
   ProbeReceipt,
-  "covered" | "diagnostics" | "inheritedDiagnostics" | "gaps" | "disposition"
+  "covered" | "diagnostics" | "inheritedDiagnostics" | "gaps" | "disposition" | "macroSites"
 >;
 export type Outcome = Evidence & Pick<ProbeReceipt, "stdout" | "stderr" | "exit">;
 
@@ -193,6 +201,9 @@ export const persist = Effect.fn("tenet.tools.persist")(function* (
         ? { inheritedDiagnostics: outcome.inheritedDiagnostics.map(redact) }
         : {}),
       gaps: gaps.map(sanitize),
+      ...(outcome.macroSites && {
+        macroSites: outcome.macroSites.map((s) => ({ ...s, reason: sanitize(s.reason) })),
+      }),
       schema: "tenet.probe/2",
       result,
     }).pipe(Effect.mapError(validationError)),

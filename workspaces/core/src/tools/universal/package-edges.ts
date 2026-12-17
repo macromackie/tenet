@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { Effect } from "effect";
 import {
   packageMatches,
@@ -25,6 +26,11 @@ function covered(nodes: Nodes, pkg: PackageNode) {
   return nodes.has(pkg.manifest) || pkg.virtual || pkg.isPrivateHost;
 }
 
+function candidates(node: TopologyNode, packages: readonly PackageNode[], structured: boolean) {
+  if (node.boundary) return packages.filter((p) => p.manifest === node.boundary?.manifest);
+  if (structured) return packages.filter((p) => p.ecosystem === "node" && p.id === node.name);
+  return packageMatches(packages, node.name);
+}
 function match(
   check: Inspection,
   policy: Topology,
@@ -33,9 +39,7 @@ function match(
 ) {
   const nodes: Nodes = new Map();
   for (const node of policy.nodes) {
-    const matches = structured
-      ? packages.filter((pkg) => pkg.id === node.name)
-      : packageMatches(packages, node.name);
+    const matches = candidates(node, packages, structured);
     const [pkg] = matches;
     if (!pkg) check.gaps.add("Missing workspace package " + node.name);
     else if (matches.length > 1) check.gaps.add("Ambiguous workspace package " + node.name);
@@ -54,8 +58,8 @@ function match(
 
 function dependency(pkg: PackageNode, id: string): EdgeUsage | undefined {
   if (pkg.runtimeDependencies.includes(id)) return "runtime";
-  if (pkg.devDependencies.includes(id)) return "test";
   if (pkg.buildDependencies.includes(id)) return "build";
+  if (pkg.devDependencies.includes(id)) return "test";
   return;
 }
 
@@ -66,9 +70,10 @@ function connect(
   at: string | ImportEdge,
   usage: EdgeUsage,
   problems: string[] = [],
+  testSource = false,
 ) {
   const node = ws.nodes.get(pkg.manifest);
-  if (node) return ws.graph.connect(owner, node, at, usage, problems);
+  if (node) return ws.graph.connect(owner, node, at, usage, problems, testSource);
   problems.push("Undeclared dependency " + owner.name + " → " + pkg.id);
   ws.graph.check.fail(at, problems.join(". "), boundary);
 }
@@ -83,7 +88,12 @@ function manifests(ws: Workspace) {
     const owner = ws.nodes.get(pkg.manifest);
     if (!owner) continue;
     for (const name of pkg.dependencies) {
-      const target = ws.packages.find((p) => p.ecosystem === pkg.ecosystem && p.id === name);
+      const matches = ws.packages.filter((p) => p.ecosystem === pkg.ecosystem && p.id === name);
+      if (matches.length > 1) {
+        ws.graph.check.gaps.add("Ambiguous dependency " + name + " in " + pkg.manifest);
+        continue;
+      }
+      const target = matches[0];
       const usage = dependency(pkg, name) ?? "build";
       if (target) connect(ws, owner, target, pkg.manifest, usage);
       else restricted(ws, owner, name, pkg.manifest);
@@ -104,6 +114,7 @@ function crossing(
   pkg: PackageNode,
   target: PackageNode,
   edge: ImportEdge,
+  testSource: boolean,
 ) {
   if (pkg.manifest === target.manifest) return;
   const problems: string[] = [];
@@ -114,23 +125,33 @@ function crossing(
   const usage = runtime ? "runtime" : edge.usage;
   if (!declared || (usage === "runtime" && declared !== "runtime"))
     problems.push("Missing " + usage + " dependency " + target.id + " in " + pkg.manifest);
-  connect(ws, owner, target, edge, usage, problems);
+  connect(ws, owner, target, edge, usage, problems, testSource);
 }
 
-function sourceEdge(ws: Workspace, pkg: PackageNode, owner: TopologyNode, edge: ImportEdge) {
+function sourceEdge(
+  ws: Workspace,
+  pkg: PackageNode,
+  owner: TopologyNode,
+  edge: ImportEdge,
+  testSource: boolean,
+) {
   if (edge.external) {
     restricted(ws, owner, moduleName(edge.specifier), edge);
     return;
   }
   if (!edge.to) return;
   const target = packageOwner(ws.packages, edge.to);
-  if (target) crossing(ws, owner, pkg, target, edge);
+  if (target) crossing(ws, owner, pkg, target, edge, testSource);
   else ws.graph.check.fail(edge, "Import outside workspace packages " + edge.to, boundary);
 }
 
 function confinedBy(policy: Topology) {
   const names = new Set(policy.nodes.map((n) => n.name));
-  return new Set(policy.nodes.flatMap((n) => n.allowed.filter((id) => !names.has(id))));
+  return new Set(
+    policy.nodes
+      .filter((n) => !n.boundary)
+      .flatMap((n) => n.allowed.filter((id) => !names.has(id))),
+  );
 }
 
 // A bundled license notice may be imported for redistribution. Only the
@@ -151,6 +172,16 @@ const notice = Effect.fnUntraced(function* (
   );
 });
 
+const eligible = Effect.fnUntraced(function* (
+  check: Inspection,
+  owner: TopologyNode,
+  relative: string,
+  path: string,
+) {
+  if (!owner.boundary?.testSources.some((p) => new Bun.Glob(p).match(relative))) return false;
+  const role = yield* check.ctx.graph.role(path);
+  return !role.gaps.length && role.value.role === "test";
+});
 export const workspace = Effect.fnUntraced(function* (
   graph: Boundaries,
   policy: Topology,
@@ -172,9 +203,11 @@ export const workspace = Effect.fnUntraced(function* (
     if (!pkg) continue;
     const owner = nodes.get(pkg.manifest);
     if (!owner) continue;
+    const relative = posix.relative(pkg.root, path);
+    const testSource = yield* eligible(check, owner, relative, path);
     for (const edge of yield* imports(check, path)) {
       if (yield* notice(check, edge, structured)) continue;
-      sourceEdge(ws, pkg, owner, edge);
+      sourceEdge(ws, pkg, owner, edge, testSource);
     }
   }
 });
@@ -182,8 +215,11 @@ export const workspace = Effect.fnUntraced(function* (
 function members(check: Inspection, policy: Topology, all: readonly PackageNode[]) {
   const packages = new Set<PackageNode>();
   for (const root of policy.roots) {
+    const scope = policy.boundaries?.find((s) => s.root === root);
     const matches = all.filter(
-      (p) => p.ecosystem === "node" && (p.root === root || p.root.startsWith(under(root, ""))),
+      (p) =>
+        (p.ecosystem === "node" || (scope && p.ecosystem === "cargo")) &&
+        (p.root === root || p.root.startsWith(under(root, ""))),
     );
     if (!matches.length)
       check.gaps.add("No package manifests for structured topology under " + root);

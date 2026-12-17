@@ -1,6 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { Effect, Schema as S } from "effect";
 import {
+  aliasChanges,
   captureHistory,
   captureSeed,
   type ChangeWindow,
@@ -148,7 +149,7 @@ export const endpoint = Effect.fnUntraced(function* (view: Snapshot, gaps: Set<s
     const file = classify(path, yield* view.bytes(entry.hash), policy, gaps);
     if (file) files.set(path, file);
   }
-  return { files, policy };
+  return { files, policy, affectsAlias: aliasChanges(view) };
 });
 
 export function transitions(
@@ -188,9 +189,9 @@ function transferUntouched(
 type Commit = ChangeWindow["commits"][number];
 function policyChanged(commit: Commit) {
   const policy = (path: string) => path === "tenet.toml" || /(^|\/)\.gitattributes$/u.test(path);
+  if (commit.entries?.some((e) => e.symlink)) return true;
   return commit.changes.some((c) => policy(c.path) || (c.from && policy(c.from)));
 }
-
 function advance(
   state: Effect.Success<ReturnType<typeof endpoint>>,
   commit: Commit,
@@ -213,23 +214,20 @@ function advance(
     );
     if (item) files.set(path, item);
   }
-  return { files, policy: state.policy };
+  return { ...state, files };
 }
-
 function changedBlobs(commits: Commit[], head: string | null) {
   const ids = new Set<string>();
   for (const [index, c] of commits.entries()) {
-    if (checkpointAt(c, head, index, commits.length)) continue;
+    if (checkpointAt(c, head, commits.length - index)) continue;
     for (const { path, oid } of c.entries ?? [])
       if (oid && category(path, "production")) ids.add(oid);
   }
   return ids;
 }
-
-function checkpointAt(commit: Commit, head: string | null, index: number, length: number) {
-  return commit.oid === head || index === length - 21 || policyChanged(commit);
+function checkpointAt(commit: Commit, head: string | null, remaining: number, alias = false) {
+  return commit.oid === head || remaining === 21 || policyChanged(commit) || alias;
 }
-
 function loader(
   { revision }: Project,
   history: ChangeWindow,
@@ -278,7 +276,8 @@ export const historical = Effect.fnUntraced(function* (
   const blobs = yield* captureHistory.blobs(revision.root, ids);
   const cache = new Map<string, File | undefined>();
   for (const [index, commit] of commits.entries()) {
-    const checkpoint = checkpointAt(commit, history.head, index, commits.length);
+    const alias = commit.changes.some(state.affectsAlias);
+    const checkpoint = checkpointAt(commit, history.head, commits.length - index, alias);
     const next: typeof initial | undefined = checkpoint
       ? yield* load(commit.oid)
       : advance(state, commit, blobs, gaps, cache);

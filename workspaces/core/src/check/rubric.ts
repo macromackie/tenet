@@ -69,7 +69,7 @@ export const criteria = {
   },
 } satisfies Record<wire.CriterionId, { question: string; evidence: string; action: string }>;
 
-export const rubric = fingerprint(["tenet.rubric/2", criteria]);
+export const rubric = fingerprint(["tenet.rubric/3", criteria]);
 export const text = S.NonEmptyString.check(
   S.isMaxLength(2048),
   S.makeFilter((s) => !!s.trim() && s.isWellFormed()),

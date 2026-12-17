@@ -9,7 +9,6 @@ import {
   Judgment,
   settle,
   Verifier,
-  Answer,
   CheckReport,
   RunManifest,
   compareMaintenance,
@@ -60,8 +59,10 @@ function verifyTiers({
     const tier: import("../check/index.ts").RubricTierAudit = audit[task.tier];
     const vote = judgments.find((j) => j.task === id);
     assert.equal(tier.task, id);
-    if (vote && "answer" in vote)
-      assert(Schema.is(Answer)(vote.answer) && RubricPacket.supports(packet, vote.answer));
+    if (vote && "answer" in vote) {
+      assert(!vote.rejection || vote.answer.kind === "gap");
+      assert(RubricPacket.supports(packet, vote.answer));
+    }
     assert(vote || !("value" in tier));
     const input: Judgment = vote ?? {
       task: id,

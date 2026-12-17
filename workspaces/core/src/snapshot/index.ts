@@ -18,6 +18,7 @@ export { GitOid } from "./git.ts";
 export { capture, captureSeed, changedSince } from "./capture.ts";
 export { captureGenerated } from "./capture.ts";
 export { GeneratedPath, FilePath, Directory } from "./paths.ts";
+export { alias, canonicalPath, aliasChanges, directoryAliases } from "./resolve-alias.ts";
 export { project } from "./inputs.ts";
 export { hashBytes, fingerprint, Digest, isDigest, Json } from "./digest.ts";
 export { diff, type RenameHint } from "./diff.ts";

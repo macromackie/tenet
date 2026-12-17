@@ -1,6 +1,6 @@
-import { dirname, posix } from "node:path";
+import { dirname } from "node:path";
 import { Effect, Schema } from "effect";
-import { FilePath, Directory, type Snapshot } from "../snapshot/index.ts";
+import { alias, canonicalPath, FilePath, Directory, type Snapshot } from "../snapshot/index.ts";
 import { singleFlight } from "./cache.ts";
 import { invalid } from "./errors.ts";
 import { hash } from "./identity.ts";
@@ -37,18 +37,16 @@ const resolveLinks = Effect.fnUntraced(function* (
   const links = new Map<string, string>();
   for (const { path, entry } of files) {
     if (entry.mode !== "symlink") continue;
-    const bytes = yield* view.bytes(entry.hash).pipe(Effect.mapError(invalid));
-    const target = yield* Effect.try({
-      try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-      catch: invalid,
-    });
-    const dest = posix.join(dirname(path), target);
-    if (posix.isAbsolute(target) || !paths.has(dest))
-      return yield* invalid(`Unscoped symlink: ${path}`);
-    links.set(path, dest);
+    const link = alias(view, path);
+    if (!link) return yield* invalid("Unverified link: " + path);
+    if (link.directory) {
+      for (const member of view.manifest.members) {
+        if (member.path.startsWith(link.target + "/") && !paths.has(member.path))
+          return yield* invalid("Incomplete directory link: " + path);
+      }
+    } else if (!paths.has(link.target)) return yield* invalid("Unscoped symlink: " + path);
+    links.set(path, link.target);
   }
-  for (const dest of links.values())
-    if (links.has(dest)) return yield* invalid(`Nested symlink: ${dest}`);
   return links;
 });
 
@@ -60,6 +58,8 @@ const verify = Effect.fn("tenet.sandbox.manifest")(function* (view: Snapshot, in
     const path = yield* Schema.decodeUnknownEffect(FilePath)(item.path).pipe(
       Effect.mapError(invalid),
     );
+    if (canonicalPath(view, path) !== path && !alias(view, path))
+      return yield* invalid("Aliased input: " + path);
     if (paths.has(path)) return yield* invalid(`Duplicate input: ${path}`);
     paths.add(path);
     parents(directories, path);
@@ -119,6 +119,7 @@ export function mountPaths(cmd: Command) {
   const directories = new Set(ancestors(cmd.cwd));
   return (path: string) => {
     if (!index || index.directories.has(path) || directories.has(path)) return false;
+    for (const target of index.links.values()) if (path.startsWith(target + "/")) return false;
     for (const parent of ancestors(path)) {
       if (index.paths.has(parent) || occupied.has(parent)) return false;
     }

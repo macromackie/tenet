@@ -130,7 +130,9 @@ export const locate = Effect.fnUntraced(function* (cmd: Command, data: Metadata)
   const path = local && root ? join(root, local) : name;
   const owner = local ? dirname(dirname(dirname(local))) : cmd.cwd;
   const pin = yield* nodePinFor(name, data, owner);
-  const tools = rust ? yield* rustBinaries(name, action, data, cmd.cwd, search) : undefined;
+  const tools = rust
+    ? yield* rustBinaries(name, action, data, cmd.cwd, search, cmd.formatter)
+    : undefined;
   const workspace = yield* toolWorkspace(data, owner, name);
   return { name, path, local, tools, pin, workspace };
 });

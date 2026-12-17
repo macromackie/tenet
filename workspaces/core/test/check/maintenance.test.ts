@@ -2,11 +2,12 @@ import { test, expect } from "bun:test";
 import { Effect, Exit, Schema as S } from "effect";
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
+import { duplicate, mailSubject, votes, writeMail, writeTests } from "./mail-rubric.ts";
 import { fixture, verifier } from "./driver.ts";
 import { capture, fingerprint } from "../../src/snapshot/index.ts";
 import * as rubric from "../../src/check/rubric.ts";
 import { start } from "../../src/check/hotspots.ts";
-import { rubricPlan, type RubricPlan } from "../../src/check/rubric-plan.ts";
+import { rubricPlan } from "../../src/check/rubric-plan.ts";
 import { counterpart, evidencePacket, type Subject } from "../../src/check/rubric-evidence.ts";
 import {
   maintenance,
@@ -24,8 +25,8 @@ const evidence = {
   kind: "judgment",
   value: 1,
   refs: ["a"],
-  reason: "Single owner of `export`",
-  counterexample: "No bypass",
+  reason: "The guard `if(sent)return 0` prevents duplicate deliveries.",
+  counterexample: "A retry through `send(true)` reports zero.",
 } as const;
 const judgment = { task: digest, entry: 1, conversation: 1, submission: 1, answer: evidence };
 const subject = "src/mail.ts";
@@ -167,40 +168,26 @@ test("sampling is deterministic with controls, recorded exclusions and identical
   expect(new Set(plan.tasks.map((t) => t.id)).size).toBe(16);
   expect(new Set(plan.tasks.map((t) => t.packet)).size).toBe(8);
 });
-function votes(plan: RubricPlan): rubric.Judgment[] {
-  return plan.tasks.flatMap((t, i) => {
-    const refs = plan.packets.find((p) => p.criterion === t.criterion)?.excerpts.map((e) => e.ref);
-    if (!refs) return [];
-    return [
-      {
-        task: t.id,
-        conversation: i + 1,
-        entry: i + 1,
-        submission: i + 1,
-        answer: { ...evidence, refs, value: t.criterion === criterion ? 0 : 1 },
-      },
-    ];
-  });
-}
 const origin = { scope: "all" as const, verified: true, seal: digest, run: "R1" };
 test("only compatible verified whole-tree samples contribute matched pairs to a trend", async () => {
-  using repo = fixture();
+  using repo = fixture((root) => {
+    writeMail(join(root, "src"), true);
+    writeTests(join(root, "src"));
+  });
   const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
   const inputs = { snapshot: snapshot.id, policy: digest, history: null, verifier };
-  const stable = [inventory(criterion), inventory("durable-test")];
-  const old = await Effect.runPromise(
-    rubricPlan(snapshot, [...stable, inventory("policy-relevance", "old")]),
-  );
-  const next = await Effect.runPromise(
-    rubricPlan(snapshot, [...stable, inventory("policy-relevance", "new")]),
-  );
+  const stable = [mailSubject(criterion, "src"), mailSubject("durable-test", "src")];
+  const sample = (subject: string) =>
+    rubricPlan(snapshot, [...stable, { ...mailSubject("policy-relevance", "src"), subject }]);
+  const old = await Effect.runPromise(sample("old"));
+  const next = await Effect.runPromise(sample("new"));
   const previous = Effect.runSync(maintenance(inputs, old, votes(old))).receipt;
   const judgments = votes(next);
   const partial = judgments.filter((j) => j.entry !== 3);
   const current = Effect.runSync(maintenance(inputs, next, partial)).receipt;
   expect(current.results[0]).toMatchObject({
     reason: rubric.criteria[criterion].action,
-    audit: { fast: { rationale: evidence.reason, counterexample: evidence.counterexample } },
+    audit: { fast: { rationale: duplicate.reason, counterexample: duplicate.counterexample } },
   });
   const prior = { ...origin, receipt: previous };
   const other = Effect.runSync(
@@ -221,7 +208,7 @@ test("only compatible verified whole-tree samples contribute matched pairs to a 
   expect(trend?.entrants).toEqual([{ criterion: "policy-relevance", subject: "new" }]);
   expect(trend?.departures).toEqual([{ criterion: "policy-relevance", subject: "old" }]);
   expect(trend?.unresolved).toEqual([
-    { criterion: "durable-test", subject, before: 1, after: null },
+    { criterion: "durable-test", subject: "src/retry.test.ts", before: 1, after: null },
   ]);
   expect(
     Exit.isFailure(Effect.runSyncExit(decodeReceipt({ ...current, score: previous.score }))),

@@ -1,5 +1,6 @@
 import { Schema as S } from "effect";
-import { RubricReason } from "./rubric-audit.ts";
+import { placeholder } from "./rubric-explanation.ts";
+import { GroundingFailure, RubricReason } from "./rubric-audit.ts";
 import { Spend } from "./evidence.ts";
 import { Digest } from "../snapshot/index.ts";
 
@@ -35,17 +36,10 @@ const shape = S.Union([
   }),
   S.Struct({ kind: S.Literal("gap"), reason: text }),
 ]);
-const copied =
-  /^(?:positive evidence|failed guarantee|a plausible failure\b.*|a specific witnessed failure|which required evidence is missing|exact excerpt ref)$/iu;
 function explanation(value: string, refs: readonly string[]) {
-  const prose = value
-    .trim()
-    .replace(/\s+/gu, " ")
-    .replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "");
-  if (!prose.isWellFormed() || copied.test(prose) || refs.includes(prose)) return false;
-  return /\p{L}/u.test(prose.replace(/\b(?:b3:[\da-f]+|[\da-f]{16,}|[a-z]+\d+)\b/giu, ""));
+  return value.isWellFormed() && !placeholder(value, refs);
 }
-export const Answer = shape.check(
+const checked = shape.check(
   S.makeFilter((a) => {
     if (a.kind === "gap") return explanation(a.reason, []);
     return (
@@ -53,6 +47,7 @@ export const Answer = shape.check(
     );
   }),
 );
+export const Answer = Object.assign(checked, { shape });
 export type Answer = typeof Answer.Type;
 
 export const Committed = S.Struct({
@@ -61,7 +56,7 @@ export const Committed = S.Struct({
   submission: S.Natural,
   entry: S.Natural,
   answer: shape,
-  rejection: S.optionalKey(RubricReason),
+  rejection: S.optionalKey(S.Union([RubricReason, GroundingFailure])),
   spend: S.optionalKey(Spend),
 });
 export const Unavailable = S.Struct({

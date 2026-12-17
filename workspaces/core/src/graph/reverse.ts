@@ -22,7 +22,7 @@ export type Adjacency = typeof Adjacency.Type;
 const Network = Schema.Struct({ value: Adjacency, issues: Schema.Array(GraphIssue) });
 
 function production(edge: ImportEdge) {
-  return edge.usage === "runtime";
+  return edge.usage === "runtime" && !(edge.reference && edge.path === edge.to);
 }
 
 const build = Effect.fnUntraced(function* (view: Snapshot, imports: Graph["imports"]) {

@@ -198,7 +198,16 @@ export function workingTree(root: string, git?: Git, prior?: Tree) {
       ),
     );
     const tree = new Map<string, File>();
-    for (const { path, item } of rows) if (item) tree.set(path, item);
+    for (const { path, item } of rows) {
+      if (!item) continue;
+      if (
+        item.entry.mode === "symlink" &&
+        !listing.tracked?.has(path) &&
+        /(?:^|\/)bazel-[^/]+$/u.test(path)
+      )
+        continue;
+      tree.set(path, item);
+    }
     return { tree, tracked: listing.tracked };
   });
 }

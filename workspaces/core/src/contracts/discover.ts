@@ -168,6 +168,14 @@ const resolveEntries = Effect.fnUntraced(function* (
   return { ...contract, entries: resolved };
 });
 
+const topologyHash = Effect.fnUntraced(function* (snapshot: Snapshot, file: string) {
+  const entry = snapshot.manifest.members.find(
+    (m) => m.path === file && m.lane === "ordinary",
+  )?.entry;
+  if (!entry || entry.mode === "symlink")
+    return yield* invalid("Missing canonical topology " + file);
+  return entry.hash;
+});
 const documents = Effect.fnUntraced(function* (
   snapshot: Snapshot,
   graph: Graph,
@@ -185,9 +193,7 @@ const documents = Effect.fnUntraced(function* (
     const bound = yield* bindChecks(contract, snapshot, graph);
     if (contract.topology) {
       const file = posix.join(contract.root, contract.topology);
-      yield* source(snapshot, file);
-      const topologyDigest = snapshot.file(file)?.hash;
-      if (!topologyDigest) return yield* invalid("Missing topology " + file);
+      const topologyDigest = yield* topologyHash(snapshot, file);
       parsed.push({ ...bound, topologyDigest });
     } else parsed.push(bound);
   }

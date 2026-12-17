@@ -7,18 +7,16 @@ import {
   type Json,
   type Snapshot,
   fingerprint,
-  hashBytes,
 } from "../snapshot/index.ts";
 import { analysisSources } from "./implementation.ts" with { type: "macro" };
 import type { Language } from "./model.ts";
 
-export const extractorVersion = 18;
+import { restore, limit, seal } from "./summary-diagnostics.ts";
+export const extractorVersion = 19;
 export const parserOptions = Object.freeze({});
 const extractor = fingerprint([extractorVersion, parserVersion, parserOptions]);
 const implementationDigest = fingerprint(["analysis", analysisSources(), Bun.version]);
 const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true });
-const limit = 8 * 1024 * 1024;
 
 export function grammar(path: string, language: Language) {
   const suffix = /(?:\.d)?\.[^.]+$/u.exec(path)?.[0] ?? "";
@@ -37,39 +35,15 @@ export function freeze(value: unknown) {
 }
 
 const strict = { onExcessProperty: "error" } as const;
-const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const stringify = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Json));
-
-// These are data schemas. Validate in place to preserve the producer's JSON property order.
-function valid<A>(schema: Schema.Codec<A>, input: unknown): input is A {
-  return Option.isSome(Schema.decodeUnknownOption(schema, strict)(input));
-}
-
-// The store authenticates the producer. The prefix also detects damaged or swapped payloads.
-function seal(identity: DerivedSummaryIdentity, bytes: Uint8Array) {
-  return fingerprint([identity, hashBytes(bytes)]);
-}
-
-function unpack<A>(identity: DerivedSummaryIdentity, bytes: Uint8Array, schema: Schema.Codec<A>) {
-  const size = identity.key.length;
-  if (bytes.length <= size || bytes.length > limit) return;
-  const body = bytes.subarray(size);
-  if (decoder.decode(bytes.subarray(0, size)) !== seal(identity, body)) return;
-  const parsed = parse(decoder.decode(body));
-  if (Option.isNone(parsed)) return;
-  const value = parsed.value;
-  if (!valid(schema, value)) return;
-  freeze(value);
-  return value;
-}
-
 function pack<A>(identity: DerivedSummaryIdentity, value: A, schema: Schema.Codec<A>) {
-  if (Option.isNone(Schema.encodeOption(schema, strict)(value))) return;
+  if (Option.isNone(Schema.encodeOption(schema, strict)(value))) return "schema-encode";
   const json = stringify(value);
-  if (Option.isNone(json) || json.value.length > limit) return;
+  if (Option.isNone(json)) return "not-json";
+  if (json.value.length > limit) return "oversized";
   const body = encoder.encode(json.value);
   const header = encoder.encode(seal(identity, body));
-  if (header.length + body.length > limit) return;
+  if (header.length + body.length > limit) return "oversized";
   const bytes = new Uint8Array(header.length + body.length);
   bytes.set(header);
   bytes.set(body, header.length);
@@ -78,23 +52,26 @@ function pack<A>(identity: DerivedSummaryIdentity, value: A, schema: Schema.Code
 
 const reuse = Effect.fnUntraced(function* <A, E>(
   store: DerivedSummaryStoreShape,
+  family: string,
   identity: DerivedSummaryIdentity,
   schema: Schema.Codec<A>,
   compute: Effect.Effect<A, E>,
 ) {
-  const bytes = yield* store.read(identity).pipe(Effect.orElseSucceed(() => null));
-  if (bytes) {
-    const known = yield* Effect.try(() => unpack(identity, bytes, schema)).pipe(
-      Effect.orElseSucceed(() => undefined),
-    );
-    if (known !== undefined) return known;
+  const known = yield* restore(store, family, identity, schema);
+  if (known) {
+    freeze(known.value);
+    return known.value;
   }
   const value = yield* compute;
   if (!store.write) return value;
   const packed = yield* Effect.try(() => pack(identity, value, schema)).pipe(
-    Effect.orElseSucceed(() => undefined),
+    Effect.orElseSucceed(() => "encode-failed"),
   );
-  if (packed) yield* store.write(identity, packed).pipe(Effect.ignore);
+  if (typeof packed === "string") store.observe?.(family, packed);
+  else
+    yield* store
+      .write(identity, packed)
+      .pipe(Effect.catch(() => Effect.sync(() => store.observe?.(family, "write-failed"))));
   return value;
 });
 
@@ -102,11 +79,12 @@ export type Summary = <A, E>(
   options: Json,
   schema: Schema.Codec<A>,
   compute: Effect.Effect<A, E>,
+  family?: string,
 ) => Effect.Effect<A, E>;
 
 export function summaries(store: DerivedSummaryStoreShape) {
   let repository: Digest | null = null;
-  const analysis: Summary = (options, schema, compute) => {
+  const analysis: Summary = (options, schema, compute, family = "opportunities") => {
     const key = fingerprint(["tenet.analysis/1", implementationDigest, repository, options]);
     const identity = {
       schema: "tenet.analysis/1",
@@ -114,7 +92,7 @@ export function summaries(store: DerivedSummaryStoreShape) {
       producer: implementationDigest,
       extractor,
     } as const;
-    return reuse(store, identity, schema, compute);
+    return reuse(store, family, identity, schema, compute);
   };
   function bind(inputs: Json) {
     repository = fingerprint(inputs);
@@ -146,7 +124,7 @@ export function summaries(store: DerivedSummaryStoreShape) {
         producer: implementationDigest,
         extractor,
       } as const;
-      return reuse(store, identity, schema, compute);
+      return reuse(store, mode, identity, schema, compute);
     };
   }
   return { analysis, bind, local };

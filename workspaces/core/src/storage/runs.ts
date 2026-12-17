@@ -34,6 +34,7 @@ export function service(s: Store, scanner?: Scanner, cache?: SummaryCache): RunS
         objects,
         blake3Bytes,
         summaryHits: cache?.hits() ?? 0,
+        summaryMisses: cache?.misses() ?? {},
       };
     },
     acquire: (id, fresh, timing) =>
@@ -102,7 +103,7 @@ function artifacts(
         if (s.verified) s.verified.packWrites++;
         for (const [id, data] of files) sources.set(id, data);
         return digest;
-      }),
+      }).pipe(Effect.withSpan("tenet.storage.packSources")),
     put: (data) => io(() => put(s, data)),
     priorAudit: (match) => priorAudit(s, match, scanner),
     priors: (plan, previous) => priors(s, plan, previous),
@@ -124,18 +125,22 @@ function publisher(s: Store, cache?: SummaryCache): RunStoreShape["publish"] {
   return (lease, value) =>
     Effect.andThen(
       cache ? cache.flush(lease).pipe(Effect.ignore) : Effect.void,
-      io(() => {
-        fence(s, lease);
-        s.verified?.reader.fence();
-        s.verified?.release(s);
-        const { warning } = collect(s, 49);
+      Effect.gen(function* () {
+        const { warning } = yield* io(() => {
+          fence(s, lease);
+          s.verified?.reader.fence();
+          s.verified?.release(s);
+          return collect(s, 49);
+        }).pipe(Effect.withSpan("tenet.storage.preparePublication"));
         const report = value.report;
         if (warning)
           value = {
             ...value,
             report: { ...report, advisories: [...report.advisories, warning] },
           };
-        return publish(s, lease, value);
+        return yield* io(() => publish(s, lease, value)).pipe(
+          Effect.withSpan("tenet.storage.publishArchive"),
+        );
       }),
     ).pipe(Effect.withSpan("tenet.storage.publish"));
 }

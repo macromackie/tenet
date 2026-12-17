@@ -3,6 +3,8 @@ import type { View } from "./project.ts";
 import { explicitRoles } from "./config.ts";
 import {
   Execution,
+  detectLanguageManifests,
+  type Command,
   executable,
   js,
   manifest,
@@ -84,7 +86,7 @@ function relevant(path: string) {
     manifest.test(path) ||
     workflowPath.test(path) ||
     runnerConfig.test(path) ||
-    /\.(?:md|sh|bash|zsh|py)$/u.test(path)
+    /\.(?:md|sh|bash|zsh|py|rs)$/u.test(path)
   );
 }
 
@@ -116,7 +118,7 @@ const analyze = Effect.fnUntraced(function* (
     yield* moduleFile(state, path, text);
     return;
   }
-  if (!path.endsWith(".md")) state.config.push(...environmentFacts(path, text));
+  if (!/\.(?:md|rs)$/u.test(path)) state.config.push(...environmentFacts(path, text));
   if (runnerConfig.test(path)) {
     const config = yield* configured(path, text);
     if (config.include.length || config.exclude.length) state.selection.push(config);
@@ -159,10 +161,27 @@ function entryPoints({ view, graph, candidates }: Inventory) {
     }
   }
 }
+function buildCommands(paths: readonly string[], commands: Command[]) {
+  const roots = detectLanguageManifests(paths);
+  const opentofu = new Map<string, Command[]>(roots.opentofu.map((root) => [root, []]));
+  const bazel = new Map<string, Command[]>(roots.bazel.map((root) => [root, []]));
+  for (const cmd of commands) {
+    if (cmd.argv[0] === "tofu") opentofu.get(cmd.cwd)?.push(cmd);
+    if (cmd.argv[0] === "bazel") {
+      const root = roots.bazel.findLast(
+        (dir) => dir === "." || cmd.cwd === dir || cmd.cwd.startsWith(dir + "/"),
+      );
+      if (root) bazel.get(root)?.push(cmd);
+    }
+  }
+  return { opentofu, bazel };
+}
+
 const collect = Effect.fn("tenet.contracts.automation")(function* (view: View) {
   const state = new Inventory(view);
   const { graph, candidates, imports, tests, testGaps, selection } = state;
-  for (const path of view.snapshot.glob("**/*")) {
+  const paths = view.snapshot.glob("**/*");
+  for (const path of paths) {
     yield* read(state, path).pipe(
       Effect.catch((error) =>
         Effect.sync(() => {
@@ -190,6 +209,7 @@ const collect = Effect.fn("tenet.contracts.automation")(function* (view: View) {
     runs,
     active,
     live,
+    builds: buildCommands(paths, checked.commands),
     config: state.config,
     ownership: state.ownership,
   };

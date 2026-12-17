@@ -51,28 +51,74 @@ function invocation(data: Automation, cmd: Command) {
 }
 
 function prerequisite(cmd: Command) {
+  if (cmd.suppressed) return true;
+  if (
+    /^(?:then|fi|else|do|done|esac|in|continue|break|return|exit|local|export|unset|set|true|false|:|\{|\})$/u.test(
+      cmd.argv[0] ?? "",
+    )
+  )
+    return true;
   return /^(?:(?:bun|npm|pnpm|yarn) (?:ci|install)|mise (?:install|trust|run (?:build|setup|install))|cd|set|export|echo|unset)\b/u.test(
     cmd.argv.join(" "),
   );
 }
 
-function expand(data: Automation, commands: Command[], seen = new Set<string>()): Command[] {
+function unresolved(check: Inspection, cmd: Command, key: string | undefined, seen: Set<string>) {
+  if (key && seen.has(key)) {
+    check.limitation(cmd.at.path + ": recursive task " + key);
+    return true;
+  }
+  if (!key && cmd.argv[0] === "mise" && cmd.argv[1] === "run") {
+    check.limitation(cmd.at.path + ": unresolved mise task in " + cmd.cwd);
+    return true;
+  }
+  return false;
+}
+
+function exhausted(remaining: number, depth: number) {
+  return remaining < 0 || depth > 64;
+}
+function atInvocation(cmd: Command) {
+  return (child: Command) => ({
+    ...child,
+    ...(cmd.context && { at: cmd.at, context: cmd.context }),
+  });
+}
+
+function expand(
+  check: Inspection,
+  data: Automation,
+  commands: Command[],
+  seen = new Set<string>(),
+  budget = { remaining: 32768 },
+): Command[] {
   const result: Command[] = [];
   for (const cmd of commands) {
+    if (exhausted(--budget.remaining, seen.size)) {
+      check.limitation(cmd.at.path + ": task expansion limit");
+      break;
+    }
     if (prerequisite(cmd)) continue;
     const key = invocation(data, cmd);
-    if (!key || seen.has(key) || cmd.suppressed) {
+    if (unresolved(check, cmd, key, seen)) continue;
+    if (!key) {
       result.push(cmd);
       continue;
     }
-    const nested = data.graph.commands.get(key) ?? [];
-    if (nested.length)
+    const nested = data.graph.commands.get(key);
+    if (nested?.length)
       result.push(
-        ...expand(data, nested, new Set([...seen, key])).map((c) => ({ ...c, at: cmd.at })),
+        ...expand(check, data, nested, new Set([...seen, key]), budget).map(atInvocation(cmd)),
       );
     else result.push(cmd);
   }
   return result;
+}
+
+function guarantee(cmd: Command) {
+  const context = cmd.context;
+  if (!context) return "";
+  return fingerprint([context.matrix, context.predicate, context.artifacts, context.runner]);
 }
 
 function equivalent(cmd: Command) {
@@ -89,41 +135,55 @@ function shards(check: Inspection, runs: Command[]) {
   for (const cmd of jobs) {
     const name = cmd.argv[cmd.argv.indexOf("--job") + 1];
     if (!name) continue;
-    if (scheduled.has(name))
+    const key = guarantee(cmd) + name;
+    if (scheduled.has(key))
       check.fail(cmd.at, "CI repeats a verification shard", parity, "duplicate:" + name);
-    scheduled.add(name);
+    scheduled.add(key);
   }
 }
 
 function compare(check: Inspection, data: Automation, root: string, workflows: WorkflowFacts[]) {
-  const expected = expand(data, data.graph.commands.get(root) ?? []);
+  const expected = expand(check, data, data.graph.commands.get(root) ?? [], new Set([root]));
   const scheduled = workflows.flatMap((w) => w.commands).filter((c) => !c.suppressed);
   const runs = scheduled.filter((c) => invocation(data, c) === root);
   if (runs.some((c) => c.argv.some((a) => /^--(?:job|reconcile|matrix)$/u.test(a)))) {
     shards(check, runs);
     return;
   }
-  const actual = expand(data, scheduled);
-  reconcile(check, expected, actual);
+  const actual = expand(check, data, scheduled);
+  reconcile(
+    check,
+    expected,
+    actual,
+    workflows.some((w) => w.gaps.some((g) => g.includes("directory"))),
+  );
 }
-function reconcile(check: Inspection, expected: Command[], actual: Command[]) {
+function scheduledCounts(check: Inspection, actual: Command[], counts: Map<string, number>) {
+  const expectedCounts = new Map(counts);
+  const contexts = new Map<string, number>();
+  for (const cmd of actual.filter((c) => !c.suppressed)) {
+    const key = equivalent(cmd);
+    const count = counts.get(key);
+    if (count === undefined) continue;
+    const context = key + guarantee(cmd);
+    const repeated = contexts.get(context) ?? 0;
+    contexts.set(context, repeated + 1);
+    if (repeated >= (expectedCounts.get(key) ?? 0))
+      check.fail(cmd.at, "CI repeats a selected guarantee", parity, "duplicate:" + key);
+    counts.set(key, count - 1);
+  }
+}
+function reconcile(check: Inspection, expected: Command[], actual: Command[], dynamic: boolean) {
   const counts = new Map<string, number>();
   for (const cmd of expected) {
     const key = equivalent(cmd);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  for (const cmd of actual.filter((c) => !c.suppressed)) {
-    const key = equivalent(cmd);
-    const count = counts.get(key);
-    if (count === undefined) continue;
-    if (count === 0)
-      check.fail(cmd.at, "CI repeats a selected guarantee", parity, "duplicate:" + key);
-    counts.set(key, count - 1);
-  }
+  scheduledCounts(check, actual, counts);
   for (const cmd of expected) {
     const key = equivalent(cmd);
     if ((counts.get(key) ?? 0) <= 0) continue;
-    if (actual.some((c) => c.argv.some((a) => a.includes("$")))) {
+    if (dynamic || actual.some((c) => c.argv.some((a) => a.includes("$")))) {
       check.limitation(cmd.at.path + ": dynamic CI selection");
       continue;
     }
@@ -148,6 +208,14 @@ export const verificationParity: RegressionCheck = {
     }
     const root = rootOf(data);
     if (root) compare(check, data, root, workflows);
+    else if (
+      workflows.some((w) =>
+        w.commands.some(
+          (c) => c.argv[0] === "mise" && !resolveCommand(data.graph, c) && !prerequisite(c),
+        ),
+      )
+    )
+      check.limitation("Missing mise verification configuration");
   }),
   paired: Effect.fnUntraced(function* (check, prior) {
     const base = yield* automation(prior.base);

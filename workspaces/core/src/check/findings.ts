@@ -4,6 +4,7 @@ import type { Proposal } from "./evidence.ts";
 import type { Finding } from "./types.ts";
 import type { Tx, Work } from "./coverage.ts";
 import { exact, receipts } from "./coverage.ts";
+import { siteCode } from "./macro-gap-sites.ts";
 import { gap } from "./plan.ts";
 import { bytes } from "./identity.ts";
 export function occurrence(d: Diagnostic) {
@@ -126,7 +127,11 @@ function link(
 }
 function recordGaps(c: Work, receipt: ProbeReceipt, object: Digest, ids: Set<string>) {
   const probe = { adapter: receipt.adapter, receipt: object };
-  for (const reason of receipt.gaps) c.gaps.push({ ...gap(c.id, reason, "probe"), probe });
+  const sites = new Map(receipt.macroSites?.map((s) => [s.reason, s.id]));
+  for (const reason of receipt.gaps) {
+    const site = sites.get(reason);
+    c.gaps.push({ ...gap(c.id, reason, site ? siteCode(site) : "probe"), probe });
+  }
   if (receipt.gaps.length) return;
   const covered = new Set(receipt.covered);
   if ([...ids].some((id) => !covered.has(id)))

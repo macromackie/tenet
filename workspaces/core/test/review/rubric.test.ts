@@ -6,7 +6,7 @@ import {
   type TranscriptContext,
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai";
-import { fixture, options, script } from "./harness.ts";
+import { fixture as projectFixture, options, script } from "./harness.ts";
 import { assignment as packet, tools } from "./challenge.ts";
 import { reviewLayer, reviewProviderLayer, scanArchive } from "../../src/review/index.ts";
 import { openProject, plan } from "../../src/contracts/index.ts";
@@ -21,11 +21,17 @@ import {
   probeStore,
   type ReviewJob,
 } from "../../src/check/index.ts";
-import { start } from "../../src/check/hotspots.ts";
-import { counterpart } from "../../src/check/rubric-evidence.ts";
+import { mailSubject, resilience, writeMail, writeTests } from "../check/mail-rubric.ts";
 import { rubricPlan } from "../../src/check/rubric-plan.ts";
 import { storeMaintenance } from "../../src/check/maintenance.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
+
+function fixture() {
+  const repo = projectFixture();
+  writeMail(repo.root);
+  writeTests(repo.root);
+  return repo;
+}
 
 const settings = { ...options, fast: { ...options.fast, modelId: "quick" } };
 const criteria = [
@@ -67,16 +73,7 @@ const prepare = Effect.fnUntraced(function* (root: string, count: number) {
     progress: { emit: () => Effect.void },
     commitProbe: () => Effect.fail(problem("Unplanned probe")),
   };
-  const subjects = criteria.slice(0, count).map((criterion) => ({
-    criterion,
-    subject: "mail.ts",
-    facts: ["one sender"],
-    counterevidence: [],
-    locations: [
-      start("mail.ts"),
-      { ...start(".contracts/mail/CONTRACT.md"), role: counterpart[criterion] },
-    ],
-  }));
+  const subjects = criteria.slice(0, count).map((criterion) => mailSubject(criterion));
   const planned = yield* rubricPlan(project.head.snapshot, subjects);
   return { job, planned };
 });
@@ -121,15 +118,17 @@ function audit(root: string, step: FauxResponseFactory, count = 1, limits = opti
 }
 
 function vote(ctx: TranscriptContext, value: 0 | 1, ref?: string) {
-  return fauxAssistantMessage(
-    JSON.stringify({
-      kind: "judgment",
-      value,
-      refs: [ref ?? packet(ctx).excerpts[0].ref, packet(ctx).excerpts[1].ref],
-      reason: "The sender `send` owns dispatch",
-      counterexample: "A duplicate sender would bypass it",
-    }),
-  );
+  const { criterion, excerpts } = packet(ctx);
+  const refs = [ref ?? excerpts[0].ref, excerpts[1].ref];
+  const explanation =
+    criterion === "test-resilience"
+      ? resilience(value)
+      : {
+          reason:
+            "The guard `if(sent)return 0` decides whether a retry counts as another delivery.",
+          counterexample: "The client assigns `send(true)` directly without overriding the result.",
+        };
+  return fauxAssistantMessage(JSON.stringify({ kind: "judgment", value, refs, ...explanation }));
 }
 
 test("independent tool-free judges settle under the original Pi assignment", async () => {

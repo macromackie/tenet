@@ -1,12 +1,16 @@
-import { Effect, Schema } from "effect";
+import { rustExecution } from "./rust-macros.ts";
+import { tokenize, type Token } from "./rust-tokens.ts";
+import { Source } from "./source.ts";
+import { trees } from "./rust-token-trees.ts";
+
 import type { Span } from "./model.ts";
 import { posix } from "node:path";
 import { shellSteps, type Redirect, type Command } from "./commands.ts";
-import { GraphParseError } from "./errors.ts";
 
 export type EmbeddedProgram = {
   at: Span;
   language: string;
+  body: string;
   substantial: boolean;
   checked: boolean;
   endLine: number;
@@ -80,6 +84,7 @@ function heredocs(parsed: ReturnType<typeof shellSteps>, programs: EmbeddedProgr
       programs.push({
         language,
         at: doc.at,
+        body: doc.text,
         endLine: doc.endLine,
         substantial: substantial(doc.text),
         checked: false,
@@ -94,6 +99,7 @@ export function payload(text: string, at: Span, cwd: string, ignored = false, la
     programs.push({
       at,
       language,
+      body: text,
       substantial: substantial(text),
       checked: false,
       endLine: at.line + lines.length - 1,
@@ -117,6 +123,7 @@ function inline(commands: Command[], programs: EmbeddedProgram[]) {
     programs.push({
       at: site,
       language: lang,
+      body: code,
       substantial: substantial(code),
       checked: false,
       endLine: site.line,
@@ -124,74 +131,84 @@ function inline(commands: Command[], programs: EmbeddedProgram[]) {
   }
 }
 
-const Common = {
-  uses: Schema.optionalKey(Schema.String),
-  "continue-on-error": Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.String])),
-  if: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.String])),
-  with: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-};
-const Step = Schema.Struct({
-  ...Common,
-  run: Schema.optionalKey(Schema.String),
-  shell: Schema.optionalKey(Schema.String),
-  "working-directory": Schema.optionalKey(Schema.String),
-});
-const Job = Schema.Struct({
-  ...Common,
-  steps: Schema.optionalKey(Schema.Array(Step)),
-  strategy: Schema.optionalKey(Schema.Struct({ matrix: Schema.optionalKey(Schema.Unknown) })),
-});
-const Workflow = Schema.Struct({ jobs: Schema.Record(Schema.String, Job) });
-export type Action = { at: Span; uses: string; inputs: Readonly<Record<string, unknown>> };
-export type WorkflowFacts = {
-  path: string;
-  actions: Action[];
-  commands: Command[];
-  programs: EmbeddedProgram[];
-  gaps: string[];
-};
-
-function matrix(job: typeof Job.Type, run: string) {
-  const field = /\$\{\{\s*matrix\.(\w+)\s*\}\}/u.exec(run);
-  if (!field?.[1]) return [run];
-  const schema = Schema.Record(Schema.String, Schema.Array(Schema.String));
-  const values = job.strategy?.matrix;
-  if (!Schema.is(schema)(values)) return [run];
-  return values[field[1]]?.map((v) => run.replaceAll(field[0], v)) ?? [run];
+function literal(text: string, token: Token | undefined) {
+  if (!token || token.value !== "") return;
+  const raw = text.slice(token.start, token.end);
+  const m = /^r(#*)"(.*)"\1$/su.exec(raw);
+  if (m) return m[2];
+  if (!raw.startsWith('"')) return;
+  return raw
+    .slice(1, -1)
+    .replace(/\\\r?\n\s*/gu, "")
+    .replace(/\\n/gu, "\n")
+    .replace(/\\"/gu, '"');
 }
 
-function runnable(step: typeof Step.Type, job: typeof Job.Type) {
-  return !!step.run && job.if !== false && step.if !== false;
+function argumentMethod(tokens: Token[], i: number) {
+  return tokens[i]?.value === "." && /^args?$/u.test(tokens[i + 1]?.value ?? "");
 }
-function inspectJob(result: WorkflowFacts, job: typeof Job.Type, locate: (key: string) => Span) {
-  for (const step of [job, ...(job.steps ?? [])]) {
-    if (step.uses)
-      result.actions.push({ at: locate(step.uses), uses: step.uses, inputs: step.with ?? {} });
-    if (!("run" in step) || !runnable(step, job)) continue;
-    const at = locate(step.run.trim().split("\n")[0] ?? "run:");
-    const ignored = [job, step].some((s) => s["continue-on-error"] === true);
-    for (const command of matrix(job, step.run)) {
-      const block = payload(command, at, step["working-directory"] ?? ".", ignored, step.shell);
-      result.commands.push(...block.commands);
-      result.programs.push(...block.programs);
-      result.gaps.push(...block.gaps);
+function argumentsFor(
+  tokens: Token[],
+  ends: Map<number, number>,
+  i: number,
+  resolve: (t?: Token) => string | undefined,
+) {
+  const args: string[] = [];
+  while (argumentMethod(tokens, i)) {
+    const end = ends.get(i + 2);
+    if (!end) break;
+    for (let j = i + 3; j < end; j++) {
+      const token = tokens[j];
+      if (!token || [",", "[", "]", "&"].includes(token.value)) continue;
+      args.push(resolve(token) ?? "$");
+      j = ends.get(j) ?? j;
     }
+    i = end + 1;
   }
+  return args;
 }
 
-export const workflow = Effect.fnUntraced(function* (path: string, text: string) {
-  const invalid = () => new GraphParseError({ message: path + ": invalid workflow" });
-  const raw = yield* Effect.try({ try: (): unknown => Bun.YAML.parse(text), catch: invalid });
-  const data = yield* Schema.decodeUnknownEffect(Workflow)(raw).pipe(Effect.mapError(invalid));
-  const result: WorkflowFacts = { path, actions: [], commands: [], programs: [], gaps: [] };
-  const lines = text.split("\n");
-  let cursor = 0;
-  function locate(key: string) {
-    let i = lines.findIndex((s, j) => j >= cursor && s.includes(key));
-    if (i < 0) i = lines.findIndex((s) => s.includes(key));
-    if (i >= cursor) cursor = i + 1;
-    return { path, line: Math.max(0, i) + 1, column: 1 };
+function bindLiteral(
+  text: string,
+  tokens: Token[],
+  i: number,
+  values: Map<string, string>,
+  parent: string,
+) {
+  if (tokens[i + 2]?.value !== "=") return;
+  const key = parent + ":" + tokens[i + 1]?.value;
+  const value = literal(text, tokens[i + 3]);
+  if (value !== undefined && tokens[i + 4]?.value === ";") values.set(key, value);
+  else values.delete(key);
+}
+function constructorAt(tokens: Token[], i: number) {
+  return (
+    tokens[i]?.value === "Command" &&
+    tokens[i + 1]?.value === "::" &&
+    tokens[i + 2]?.value === "new"
+  );
+}
+export function rustPrograms(path: string, text: string) {
+  const source = new Source(path, text);
+  const commands: Command[] = [];
+  const gaps: string[] = [];
+  const programs: EmbeddedProgram[] = [];
+  const { tokens, ends, parents } = trees(tokenize(text).tokens);
+  const code = rustExecution(text);
+  const values = new Map<string, string>();
+  for (const [i, token] of tokens.entries()) {
+    if (code[token.start] === " ") continue;
+    const resolve = (t?: Token) => literal(text, t) ?? values.get(parents[i] + ":" + t?.value);
+    if (token.value === "let") bindLiteral(text, tokens, i, values, String(parents[i]));
+    if (!constructorAt(tokens, i)) continue;
+    const bin = resolve(tokens[i + 4]);
+    if (!bin || !/^python[\d.]*$/u.test(posix.basename(bin))) continue;
+    const at = source.at(token.start);
+    const args = argumentsFor(tokens, ends, i + 6, resolve);
+    if (args.includes("-c") && args[args.indexOf("-c") + 1] === "$")
+      gaps.push(path + ":" + at.line + " dynamic Python payload");
+    commands.push({ at, cwd: ".", argv: [bin, ...args], suppressed: false });
   }
-  for (const job of Object.values(data.jobs)) inspectJob(result, job, locate);
-  return result;
-});
+  inline(commands, programs);
+  return { commands, programs, gaps };
+}

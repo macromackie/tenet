@@ -1,4 +1,4 @@
-import { Path } from "../snapshot/index.ts";
+import { Path, fingerprint, type Digest } from "../snapshot/index.ts";
 import type { Diagnostic, ComputationDisposition } from "./receipt.ts";
 import { Effect, Schema } from "effect";
 import { ToolReadError, type ReadError } from "./errors.ts";
@@ -66,6 +66,7 @@ export class Inspection {
     if (this.gaps.missing) return "missing-prerequisite";
     return "deterministic-limitation";
   }
+  readonly macroSites = new Map<string, Digest>();
   private readonly issues = new Map<string, GraphIssue>();
   constructor(
     readonly ctx: C.View,
@@ -96,6 +97,7 @@ export class Inspection {
   issue(item: GraphIssue, frozen = false) {
     if (this.issues.has(item.id)) return;
     this.issues.set(item.id, item);
+    if (item.macro) this.macroSites.set(diagnostic(item), siteId(this.ctx, item, item.macro));
     if (frozen && item.kind === "dynamic_import") this.limitation(diagnostic(item));
     else this.gaps.add(diagnostic(item));
   }
@@ -159,3 +161,51 @@ export class Inspection {
 export function staticCoverage(value: unknown, issues: readonly GraphIssue[]) {
   return value !== null && issues.every((i) => i.kind === "dynamic_import");
 }
+
+function siteId(view: C.View, issue: GraphIssue, macro: NonNullable<GraphIssue["macro"]>) {
+  return fingerprint([
+    view.snapshot.id,
+    issue.path,
+    macro.start,
+    macro.end,
+    macro.path,
+    issue.kind,
+  ]);
+}
+
+function siteSource(gap: string, view: C.View, base: C.View | undefined, visited: Set<string>) {
+  const match = /^(Base: )?(.+\.rs):\d+:\d+ (?:Unexpanded Rust macro|Rust include!)/u.exec(gap);
+  const path = match?.[2];
+  if (!path) return;
+  const prefix = match?.[1] ?? "";
+  const ctx = prefix ? base : view;
+  if (!ctx || visited.has(prefix + path) || !ctx.snapshot.file(path)) return;
+  return { prefix, path, ctx };
+}
+// Some workspace projections carry only diagnostic strings. Recover the typed
+// site from the same frozen graph before sealing the receipt.
+export const identifySites = Effect.fnUntraced(function* (
+  view: C.View,
+  base: C.View | undefined,
+  gaps: readonly string[],
+  known?: readonly { reason: string; id: Digest }[],
+) {
+  const ids = new Map(known?.map((s) => [s.reason, s.id]));
+  const visited = new Set<string>();
+  for (const gap of gaps) {
+    if (ids.has(gap)) continue;
+    const location = siteSource(gap, view, base, visited);
+    if (!location) continue;
+    const { prefix, path, ctx } = location;
+    visited.add(prefix + path);
+    const { issues } = yield* ctx.graph.imports(path);
+    for (const issue of issues)
+      if (issue.macro) ids.set(prefix + diagnostic(issue), siteId(ctx, issue, issue.macro));
+  }
+  const sites = [];
+  for (const reason of gaps) {
+    const id = ids.get(reason);
+    if (id) sites.push({ reason, id });
+  }
+  return sites;
+});

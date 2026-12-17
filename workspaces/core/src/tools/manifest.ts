@@ -79,7 +79,14 @@ export const prepare = Effect.fn("tenet.tools.prepare")(function* (
   const { snapshot, cwd, argv, checker, projection } = inv;
   const full = yield* manifest(snapshot, inv.files, tool === "tsc");
   const candidate = projection ? yield* manifest(snapshot, projection.files, true) : null;
-  const command: Command = { projectRoot, cwd, argv, files: full.files, limits };
+  const command: Command = {
+    projectRoot,
+    cwd,
+    argv,
+    files: full.files,
+    limits,
+    ...(inv.formatter && { formatter: inv.formatter }),
+  };
   const choice =
     candidate && projection ? { files: candidate.files, external: projection.external } : undefined;
   const prepared = yield* sandbox.prepare(snapshot, command, choice);
@@ -90,7 +97,7 @@ export const prepare = Effect.fn("tenet.tools.prepare")(function* (
       command: { ...command, files },
       prepared,
       checker,
-      config,
+      config: inv.formatter ? fingerprint([config, inv.formatter.selection]) : config,
     }),
     inv: prepared.projected && projection ? { ...inv, files: projection.files } : inv,
     tool,

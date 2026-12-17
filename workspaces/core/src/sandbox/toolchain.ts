@@ -40,7 +40,7 @@ export const toolchain = Effect.fnUntraced(function* (
   } = cmd;
   const rust = rustTool(name);
   const data = yield* cache.metadata(hash([view.id, rust]), inventory(view, rust));
-  const key = hash([data.hashes, root, cwd, name, name === "cargo" ? action : null]);
+  const key = hash([data.hashes, cmd.formatter, root, cwd, name, name === "cargo" ? action : null]);
   const location = yield* cache.locations(key, locate(cmd, data));
   const tool: Tool = yield* cache.tools(hash([root, location]), resolveTool(location, root));
   const binary = yield* binaries(tool, (path) => cache.binaries(path, digest(path)));
@@ -59,6 +59,7 @@ export const toolchain = Effect.fnUntraced(function* (
   const identity = hash({
     tool: binary.identity,
     metadata: data.hashes,
+    formatter: cmd.formatter,
     action: name === "cargo" ? action : null,
     dependencies: images.map((item) => item.logical),
     cargo: cargo.map(({ path, digest }) => [path, digest]),

@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { Effect, Schema } from "effect";
 import { invalid, io, materializeError } from "./errors.ts";
 import { inside } from "./links.ts";
+import { contentKey, type hints } from "./installation-inventory.ts";
 import type { Command } from "./model.ts";
 import { dependencyNames, destination, signature } from "./stamps.ts";
 
@@ -117,7 +118,22 @@ function partition(image: Image, hash: Bun.CryptoHasher) {
 
 const lanes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 }));
 
-export const fingerprint = Effect.fnUntraced(function* (image: Image, concurrency: number) {
+const fileDigest = Effect.fnUntraced(function* (
+  image: Image,
+  files: Image["files"],
+  cache: Effect.Success<ReturnType<typeof hints>>,
+) {
+  const key = cache && contentKey(image, files);
+  const known = key && cache?.prior.get(key);
+  const digest = known ?? (yield* shard(files));
+  if (key) cache?.current.set(key, digest);
+  return { digest, hit: !!known };
+});
+export const fingerprint = Effect.fnUntraced(function* (
+  image: Image,
+  concurrency: number,
+  cache?: Effect.Success<ReturnType<typeof hints>>,
+) {
   const count = yield* Schema.decodeUnknownEffect(lanes)(concurrency).pipe(
     Effect.mapError(invalid),
   );
@@ -129,6 +145,7 @@ export const fingerprint = Effect.fnUntraced(function* (image: Image, concurrenc
   if (target !== mount.target || !inside(root, target))
     return yield* invalid("Invalid dependency root");
   const hash = new Bun.CryptoHasher("sha256").update("tenet.installation/3");
+  let reused = 0;
   const next = partition(image, hash);
   const children: string[] = [];
   const consume = Effect.gen(function* () {
@@ -137,7 +154,9 @@ export const fingerprint = Effect.fnUntraced(function* (image: Image, concurrenc
       if (!part) return;
       if (!("files" in part)) return yield* part;
       if (!part.files.length) yield* Effect.yieldNow;
-      children[part.index] = yield* shard(part.files);
+      const { digest, hit } = yield* fileDigest(image, part.files, cache);
+      if (hit) reused++;
+      children[part.index] = digest;
     }
   });
   yield* Effect.forEach(Array.from({ length: count }), () => consume, {
@@ -146,6 +165,7 @@ export const fingerprint = Effect.fnUntraced(function* (image: Image, concurrenc
   });
   for (const [index, child] of children.entries()) frame(hash, ["shard", index, child]);
   yield* Effect.annotateCurrentSpan({
+    reused,
     files: image.files.length,
     bytes: image.files.reduce((n, file) => n + file.size, 0),
     shards: children.length,

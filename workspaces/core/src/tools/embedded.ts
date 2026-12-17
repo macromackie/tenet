@@ -4,9 +4,11 @@ import { checks } from "./builtins.ts";
 import { discoveries } from "./example-scope.ts";
 import type { Inspection, Check } from "./inspection.ts";
 import { invalid, toolsError } from "./errors.ts";
+import { identifySites } from "./inspection.ts";
 import { regressions, type Comparison } from "./regressions.ts";
 
 function replay(check: Inspection, proof: Inspection) {
+  for (const [reason, id] of proof.macroSites) check.macroSites.set(reason, id);
   const status = proof.disposition();
   for (const gap of proof.gaps) {
     if (status === "deterministic-limitation") check.limitation(gap);
@@ -49,7 +51,10 @@ export const embedded = Effect.fn("tenet.tools.embedded")(function* ({
   };
   const result = yield* regressions({ view, subjects, rule, inspect, changes }, prior, paired);
   if (result.gaps.length && inspected.size) evidence?.local.set(rule.clause, inspected);
-  return finish(result, problem);
+  const outcome = finish(result, problem);
+  const { macroSites: known, ...receipt } = outcome;
+  const sites = yield* identifySites(view, prior?.base, outcome.gaps, known);
+  return sites.length ? { ...receipt, macroSites: sites } : receipt;
 }, Effect.mapError(toolsError));
 function finish(
   result: import("./receipt.ts").Evidence,

@@ -16,13 +16,7 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import { Effect, Option, Schema as S } from "effect";
-import {
-  Answer,
-  RubricTask,
-  RubricPacket,
-  type RubricReason,
-  type Judgment,
-} from "../check/index.ts";
+import { Answer, RubricTask, RubricPacket, type Judgment } from "../check/index.ts";
 import { fingerprint, hashBytes } from "../snapshot/index.ts";
 import { ledger } from "./ledger.ts";
 import { document } from "./document.ts";
@@ -38,14 +32,11 @@ type Input = typeof Input.Type;
 type Waiting = { phase: "settle"; child: ConversationId; submission: SubmissionId };
 type Phase = { phase: "start" } | Waiting;
 type Judge = (tier: RubricTask["tier"]) => AgentChange;
-const read = S.decodeUnknownOption(S.fromJsonString(Answer), { onExcessProperty: "error" });
+const read = S.decodeUnknownOption(S.fromJsonString(Answer.shape), { onExcessProperty: "error" });
 
 const packet = S.decodeUnknownOption(S.fromJsonString(RubricPacket), { onExcessProperty: "error" });
 const syntax = S.decodeUnknownOption(S.fromJsonString(S.Unknown));
-function reject(rejection: RubricReason) {
-  const answer: Answer = { kind: "gap", reason: "Invalid or unsupported rubric answer" };
-  return { answer, rejection };
-}
+const { reject } = RubricPacket;
 function answer(record: EntryRecord, input: Input) {
   const message = record.model?.[0];
   if (message?.role !== "assistant" || message.stopReason !== "stop")
@@ -66,13 +57,10 @@ export function parseAnswer(text: string, evidence: RubricPacket) {
   const tokens = text.replace(/"(?:[^"\\]|\\.)*"/gu, '""');
   if (tokens.split(":").length !== Object.keys(answer).length + 1) return reject("invalid-json");
   if (redact(answer.reason) !== answer.reason) return reject("unsupported-answer");
-  if (answer.kind === "gap") return { answer };
+  if (answer.kind === "gap") return RubricPacket.qualify(evidence, answer);
   if (redact(answer.counterexample) !== answer.counterexample) return reject("unsupported-answer");
   if (!/:\s*[01]\s*[,}]/u.test(tokens)) return reject("unsupported-answer");
-  if (!answer.refs.every((ref) => evidence.excerpts.some((e) => e.ref === ref)))
-    return reject("unknown-reference");
-  if (!RubricPacket.supports(evidence, answer)) return reject("unsupported-answer");
-  return { answer };
+  return RubricPacket.qualify(evidence, answer);
 }
 
 function request(input: Input) {

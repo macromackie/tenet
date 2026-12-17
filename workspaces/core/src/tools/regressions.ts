@@ -11,7 +11,7 @@ import {
 } from "../contracts/index.ts";
 import { Inspection, type Check, type Pair, type RegressionCheck } from "./inspection.ts";
 import type { Diagnostic, Evidence, ComputationDisposition } from "./receipt.ts";
-import { fingerprint } from "../snapshot/index.ts";
+import { fingerprint, type Digest } from "../snapshot/index.ts";
 import { coverage } from "./coverage.ts";
 
 export type Comparison = Pair & {
@@ -87,12 +87,14 @@ const evaluate = Effect.fnUntraced(function* ({
   changes,
 }: Evaluation) {
   const observations = [];
+  const sites = new Map<string, Digest>();
   const keys = new Map<Diagnostic, readonly string[]>();
   for (const item of subjects) {
     const check = new Inspection(view, item, rule, changes);
     yield* inspect(check).pipe(Effect.catch((e) => Effect.sync(() => check.reject(e.message))));
     for (const [d, ids] of check.identities) keys.set(d, ids);
     observations.push(check.result());
+    for (const [reason, id] of check.macroSites) sites.set(reason, id);
   }
   const evidence = coverage(
     subjects.map((s) => s.id),
@@ -105,7 +107,8 @@ const evaluate = Effect.fnUntraced(function* ({
   const disposition = combine(...new Set(observations.map((o) => o.disposition)));
   const status =
     evidence.gaps.length && disposition === "complete" ? ("invalid" as const) : disposition;
-  return { evidence: { ...evidence, disposition: status }, identities, incomplete };
+  const macroSites = Array.from(sites, ([reason, id]) => ({ reason, id }));
+  return { evidence: { ...evidence, macroSites, disposition: status }, identities, incomplete };
 });
 
 type Observations = Effect.Success<ReturnType<typeof evaluate>>;
@@ -137,6 +140,10 @@ function compare(head: Observations, base: Observations, gaps: readonly string[]
       : combine(head.evidence.disposition, base.evidence.disposition),
     diagnostics,
     inheritedDiagnostics,
+    macroSites: [
+      ...head.evidence.macroSites,
+      ...base.evidence.macroSites.map((s) => ({ ...s, reason: "Base: " + s.reason })),
+    ],
     gaps: [
       ...new Set([...head.evidence.gaps, ...gaps, ...base.evidence.gaps.map((g) => "Base: " + g)]),
     ],

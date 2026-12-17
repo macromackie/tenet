@@ -1,3 +1,4 @@
+import type { Command } from "./model.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -22,6 +23,8 @@ export function toml<A>(schema: Schema.ConstraintDecoder<A>, text: string) {
 
 const selection = Effect.fnUntraced(function* (data: Metadata, cwd: string) {
   const file = nearest(data, cwd, ["rust-toolchain.toml", "rust-toolchain"]);
+  if (file?.path.endsWith(".toml") && data.manifests.has(file.path.slice(0, -5)))
+    return yield* invalid("Conflicting Rust toolchain files in " + dirname(file.path));
   if (!file) return;
   if (!file.path.endsWith(".toml") && !file.text.includes("["))
     return yield* Schema.decodeUnknownEffect(channel)(file.text.trim()).pipe(
@@ -73,14 +76,23 @@ const linker = Effect.fnUntraced(function* (name: string) {
   return yield* Effect.try({ try: () => realpathSync(path), catch: invalid });
 });
 
+const channelFor = Effect.fnUntraced(function* (
+  data: Metadata,
+  cwd: string,
+  choice: Command["formatter"],
+) {
+  return choice?.pin ?? (yield* selection(data, cwd)) ?? choice?.fallback;
+});
 export const rustBinaries = Effect.fnUntraced(function* (
   name: string,
   action: string | undefined,
   data: Metadata,
   cwd: string,
   find: Search,
+  formatter?: Command["formatter"],
 ) {
-  const bin = yield* rustBin(name, yield* selection(data, cwd), find);
+  const pin = yield* channelFor(data, cwd, name === "rustfmt" ? formatter : undefined);
+  const bin = yield* rustBin(name, pin, find);
   const names = [name];
   if (name === "cargo") names.push("rustc");
   if (action === "clippy") names.push("cargo-clippy", "clippy-driver");

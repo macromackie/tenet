@@ -7,7 +7,7 @@ import { previousSampler, sampler, tasksFor, type RubricPlan } from "./rubric-pl
 import { Judgment as Outcome } from "./assessment.ts";
 import { Packet } from "./rubric-evidence.ts";
 import { projectResult, tierAudit, type RubricReason } from "./rubric-audit.ts";
-import { Score, score, maintenanceScore, settle } from "./score.ts";
+import { Score, score, maintenanceScore, qualifyVote, settle } from "./score.ts";
 import type { Assess, RunStoreShape } from "./ports.ts";
 
 const receipt = S.Struct({
@@ -73,13 +73,6 @@ function validatePlan(plan: RubricPlan, snapshot: Digest) {
   );
 }
 
-function supported(packet: Packet, j: Outcome) {
-  return (
-    S.is(Judgment)(j) &&
-    Packet.supports(packet, j.answer) &&
-    (!j.rejection || j.answer.kind === "gap")
-  );
-}
 const validated = Effect.fnUntraced(function* (plan: RubricPlan, raw: readonly unknown[]) {
   const answers = new Map<Digest, Outcome>();
   const conversations = new Set<number>();
@@ -96,11 +89,12 @@ const validated = Effect.fnUntraced(function* (plan: RubricPlan, raw: readonly u
     }
     if (conversations.has(j.conversation) || submissions.has(j.submission) || entries.has(j.entry))
       return yield* problem("Repeated rubric judgment");
-    if (!supported(packet, j)) return yield* problem("Unassigned or unsupported rubric evidence");
+    const vote = qualifyVote(packet, j);
+    if (!vote || !S.is(Judgment)(vote)) return yield* problem("Invalid rubric judgment");
     conversations.add(j.conversation);
     submissions.add(j.submission);
     entries.add(j.entry);
-    answers.set(j.task, j);
+    answers.set(j.task, vote);
   }
   return answers;
 });

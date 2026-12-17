@@ -1,16 +1,12 @@
 import { Effect, Schema } from "effect";
 
 import { type Snapshot } from "../snapshot/index.ts";
-import { dataMethod } from "./json.ts";
 import * as D from "./decode.ts";
 import { type GraphError } from "./errors.ts";
 import { discover } from "./packages.ts";
 import { packageOwner } from "./package-identity.ts";
-import { parser, type ParseFile } from "./parse.ts";
-import { Operations, typescriptOperations } from "./operations.ts";
-import { link } from "./link.ts";
-import { pythonOperations } from "./python.ts";
-import { rustOperations } from "./rust.ts";
+import { parser } from "./parse.ts";
+import { operationQueries } from "./operation-queries.ts";
 import { lookup, makeParseCache, type ParseCache } from "./cache.ts";
 import { typescriptQuery } from "./typescript-facts.ts";
 import { syntaxQueries } from "./metrics.ts";
@@ -46,8 +42,9 @@ export {
   workflowPath,
   resolveCommand,
 } from "./automation.ts";
+export { miseFiles, configRoot, fileTask } from "./mise-discovery.ts";
 export { entry, matches, task, type Command } from "./commands.ts";
-export type { Action, WorkflowFacts } from "./embedded-programs.ts";
+export type { Action, WorkflowFacts } from "./workflow-context.ts";
 export {
   configured,
   discovered,
@@ -125,31 +122,6 @@ export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
   };
   return { ...graph, closure: closure(view, graph) };
 });
-
-function operationQueries(view: Snapshot, parse: ParseFile, linked: Graph["linked"]) {
-  const syntax = lookup("sites", Schema.NullOr(D.Local), function* (path) {
-    const { value: file, ...coverage } = yield* linked(path);
-    if (!file) return { value: null, ...coverage };
-    const parsed = yield* parse(path);
-    if (!parsed.value) return { value: null, gaps: parsed.gaps };
-    const source = parsed.source.forOperations();
-    const log = new Operations(source, file);
-    if (parsed.program) typescriptOperations(log, parsed.program);
-    else if (file.language === "python") pythonOperations(log);
-    else rustOperations(log);
-    const { sites, exports } = log;
-    const { dataExports, dataChecks } = log.data;
-    return {
-      value: { file, sites, exports, dataExports, dataChecks, operationGaps: source.gaps },
-      ...coverage,
-    };
-  });
-  return lookup("operations", Schema.NullOr(D.FileOperations), function* (path) {
-    const { value, ...coverage } = yield* syntax(path);
-    if (!value) return { value: null, ...coverage };
-    return yield* link(value, coverage, syntax, (file, name) => dataMethod(view, file, name));
-  });
-}
 
 function edgeQueries(view: Snapshot, imports: Graph["imports"]) {
   const edges = lookup("adjacency", Adjacency, function* () {

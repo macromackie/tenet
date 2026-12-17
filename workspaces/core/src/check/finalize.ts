@@ -9,6 +9,7 @@ import type { RunStoreShape } from "./ports.ts";
 import type { Claim, ChecklistDoc } from "./types.ts";
 import { observations } from "./seen.ts";
 import { report, type End } from "./report.ts";
+import { disclosure, privateInput } from "./disclosure.ts";
 import { gap } from "./plan.ts";
 export const Proofs = Schema.Struct({
   sources: Schema.optionalKey(Schema.Array(Digest)),
@@ -25,29 +26,25 @@ type Sink = Pick<RunStoreShape, "put" | "putSources">;
 function put(store: Sink, value: Json) {
   return store.put(bytes(value));
 }
-function privateInput(path: string, data: Uint8Array) {
-  if (/(^|\/)\.env(?:\.(?:local|production|development|test))*$/u.test(path)) return true;
-  const text = new TextDecoder().decode(data);
-  return /^(?:authorization:\s*(?:Bearer|Basic)\s+\S+|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/imu.test(
-    text,
-  );
-}
-const snapshot = Effect.fnUntraced(function* (
+
+const snapshot = Effect.fn("tenet.check.stageSnapshot")(function* (
   store: Sink,
   view: Snapshot,
-  seen: Set<Digest>,
+  sensitive: ReturnType<typeof disclosure>,
   sources: Digest[],
   phases: Run["phases"],
 ) {
   const files = new Map<Digest, Uint8Array>();
   let size = 0;
   for (const { entry, path } of view.manifest.members) {
-    if (!entry || seen.has(entry.hash)) continue;
+    if (!entry) continue;
+    const action = sensitive(path, entry.hash);
+    if (action === "skip") continue;
     const data = yield* view.bytes(entry.hash).pipe(Effect.mapError(failure));
-    if (privateInput(path, data))
+    if (action === "refuse" || privateInput(path, data))
       return yield* problem("Refusing to retain sensitive source: " + path, "disclosure");
+    if (action === "inspect") continue;
     files.set(entry.hash, data);
-    seen.add(entry.hash);
     size += data.byteLength;
     phases.bytes += data.byteLength;
     if (size >= 8 * 1024 * 1024) {
@@ -65,17 +62,23 @@ export const stage = Effect.fn("tenet.check.stage")(function* (
   limits: Limits,
 ) {
   const { project, verifier } = r;
-  const seen = new Set<Digest>();
+  const sensitive = disclosure();
   const sources: Digest[] = [];
+  const staged = new Map<Digest, Digest>();
+  const stageView = Effect.fnUntraced(function* (view: Snapshot) {
+    const prior = staged.get(view.id);
+    if (prior) return prior;
+    const id = yield* snapshot(store, view, sensitive, sources, r.phases);
+    staged.set(view.id, id);
+    return id;
+  });
   const proofs: Proofs = {
     sources,
     trust: verifier.trust,
     limits,
-    base: yield* snapshot(store, project.base.snapshot, seen, sources, r.phases),
-    seed: project.seed
-      ? yield* snapshot(store, project.seed.snapshot, seen, sources, r.phases)
-      : null,
-    head: yield* snapshot(store, project.head.snapshot, seen, sources, r.phases),
+    base: yield* stageView(project.base.snapshot),
+    seed: project.seed ? yield* stageView(project.seed.snapshot) : null,
+    head: yield* stageView(project.head.snapshot),
     policy: {
       base: yield* put(store, project.base.policy),
       head: yield* put(store, project.head.policy),
@@ -104,7 +107,7 @@ const originRoots = Effect.fnUntraced(function* (r: Run, run: string) {
     r.store.verifiedProof?.(a)?.roots ?? (yield* parse(Roots, yield* a.get(a.seal.dependencyRoots)))
   );
 });
-const records = Effect.fnUntraced(function* (r: Run, doc: ChecklistDoc) {
+const records = Effect.fn("tenet.check.stageClaims")(function* (r: Run, doc: ChecklistDoc) {
   const originals = new Map<string, Roots>();
   const carried = new Set<Digest>();
   const claims = [];
@@ -191,7 +194,7 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
     elapsedMs: elapsed,
     joins: r.joins(),
     maintenance: assessment?.report,
-    diagnostics: diagnostics(r, doc),
+    diagnostics: yield* diagnostics(r, doc),
   });
   const origins = [...new Set(doc.claims.flatMap((c) => c.origin?.run ?? []))].sort();
   yield* Effect.annotateCurrentSpan({
@@ -213,20 +216,25 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   });
 });
 
-function diagnostics(r: Run, doc: ChecklistDoc) {
+const diagnostics = Effect.fnUntraced(function* (r: Run, doc: ChecklistDoc) {
+  const counters = r.store.counters?.();
+  if (counters?.summaryMisses) {
+    yield* Effect.annotateCurrentSpan("summary.misses", JSON.stringify(counters.summaryMisses));
+    yield* Effect.logDebug("Summary misses by query and cause", counters.summaryMisses);
+  }
   return r.phases.diagnostics({
     doc,
     project: r.project,
     session: r.session.diagnostics?.(),
-    counters: r.store.counters?.(),
+    counters,
     limitations: doc.settledProbes.filter(
       (p) =>
         p.hit && r.store.verifiedReceipt?.(p.object)?.disposition === "deterministic-limitation",
     ).length,
   });
-}
+});
 
-const stageEvidence = Effect.fnUntraced(function* (
+const stageEvidence = Effect.fn("tenet.check.stageEvidence")(function* (
   r: Run,
   doc: ChecklistDoc,
   assessment?: import("./audit.ts").Assessment,

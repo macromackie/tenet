@@ -7,7 +7,15 @@ import { changed, invalid } from "./errors.ts";
 type Stamps = Map<string, string>;
 
 export function signature(info: fs.BigIntStats) {
-  return [info.dev, info.ino, info.mode, info.size, info.ctimeNs].join("/");
+  return [
+    info.dev,
+    info.ino,
+    info.mode,
+    info.size,
+    info.ctimeNs,
+    info.mtimeNs,
+    info.birthtimeNs,
+  ].join("/");
 }
 
 export function stamp(path: string) {
@@ -109,6 +117,5 @@ export const validation = Effect.fnUntraced(function* (
       stale = true;
     }),
   );
-  yield* validate;
   return { live, validate };
 });

@@ -21,7 +21,19 @@ function numericLayer(layer: string | undefined) {
 
 type Dependencies = Map<string, Map<string, Span | string>>;
 
-function restrictions(owner: TopologyNode, target: TopologyNode) {
+function identity(node: TopologyNode) {
+  return node.boundary?.id ?? node.name;
+}
+function restrictions(owner: TopologyNode, target: TopologyNode, test: boolean) {
+  if (!owner.boundary) return layers(owner, target);
+  const pair = owner.name + " → " + target.name;
+  const id = identity(target);
+  if (owner.allowed.includes(id)) return [];
+  if (owner.boundary.testOnly.includes(id))
+    return test ? [] : ["Disallowed test-only dependency " + pair];
+  return ["Undeclared dependency " + pair];
+}
+function layers(owner: TopologyNode, target: TopologyNode) {
   const pair = owner.name + " → " + target.name;
   const problems: string[] = [];
   if (!accepts(owner.allowed, target)) problems.push("Undeclared dependency " + pair);
@@ -47,13 +59,28 @@ export class Boundaries {
     at: ImportEdge | string,
     usage: EdgeUsage,
     problems: readonly string[] = [],
+    testSource = false,
   ) {
     if (owner === target) return;
     if (usage === "runtime")
-      this.imports.getOrInsertComputed(owner.name, () => new Map()).set(target.name, at);
-    const observed = [...problems, ...restrictions(owner, target)].join(". ");
+      this.imports.getOrInsertComputed(identity(owner), () => new Map()).set(identity(target), at);
+    const observed = [
+      ...problems,
+      ...restrictions(owner, target, usage === "test" && (typeof at === "string" || testSource)),
+    ].join(". ");
     if (!observed) return;
-    const reverse = this.check.ctx.policy.topology?.edges[target.name]?.includes(owner.name);
+    this.fail(owner, target, at, usage, observed);
+  }
+  private fail(
+    owner: TopologyNode,
+    target: TopologyNode,
+    at: ImportEdge | string,
+    usage: EdgeUsage,
+    observed: string,
+  ) {
+    const reverse = this.check.ctx.policy.topology?.edges[identity(target)]?.includes(
+      identity(owner),
+    );
     const anchor = typeof at === "string" ? observed : at.specifier;
     const move = usage === "test" ? "Move the test" : "Move the dependent code";
     const guidance = reverse

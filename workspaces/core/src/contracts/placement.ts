@@ -71,10 +71,12 @@ const describe = Effect.fnUntraced(function* (
 ) {
   const { policy, graph } = view;
   const pkg = yield* graph.owner(path);
-  const role = (yield* graph.role(path)).value.role;
+  const assignment = yield* graph.role(path);
+  const role = assignment.value.role;
   const owner = pkg.gaps.length ? null : pkg.value;
   const module = moduleAt(policy.topology, path);
-  const location = ownership(module, owner, role);
+  const permittedRole = assignment.gaps.length ? "production" : role;
+  const location = ownership(module, owner, permittedRole, policy.topology, path);
   const matches = rankContracts({ contracts: policy.contracts, path });
   const contracts = matches.map((match) => match.contract);
   const policyWeight = GovernedFile.measure(path, location.owner, contracts);
@@ -89,7 +91,7 @@ const describe = Effect.fnUntraced(function* (
   });
   const reverse = yield* graph.reverse(path);
   const facts = yield* graph.facts(path);
-  const gaps = [...pkg.gaps, ...reverse.gaps, ...facts.gaps];
+  const gaps = [...pkg.gaps, ...assignment.gaps, ...reverse.gaps, ...facts.gaps];
   gaps.push(...exampleGaps({ path, architecturalRole, ...candidate }));
   if (module && !module.declared) gaps.push("Undeclared module " + module.name);
   return {

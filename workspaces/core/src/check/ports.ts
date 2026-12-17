@@ -24,6 +24,7 @@ export type RunStoreShape = {
     objects: number;
     blake3Bytes: number;
     summaryHits: number;
+    summaryMisses?: Readonly<Record<string, number>>;
     packWrites: number;
     originChecks: number;
     fsyncs: number;

@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { Schema } from "effect";
 import { Config } from "./config.ts";
 import { RoleMatch } from "./example-role.ts";
@@ -63,16 +64,36 @@ export function moduleAt(topology: Topology | null, path: string) {
   return { name, declared, targets };
 }
 
+function permitted(policy: Topology, owner: PackageNode, role: FileRole, path: string) {
+  const node = policy.nodes.find((n) => n.boundary?.manifest === owner.manifest);
+  if (!node?.boundary) return;
+  const { testOnly, testSources, builtins } = node.boundary;
+  const test =
+    role === "test" &&
+    testSources.some((p) => new Bun.Glob(p).match(posix.relative(owner.root, path)));
+  const allowed = new Set(node.allowed);
+  if (test) for (const id of testOnly) allowed.add(id);
+  const names = policy.nodes
+    .filter((t) => t.boundary && allowed.has(t.boundary.id))
+    .map((t) => t.name);
+  return [...names, ...builtins];
+}
+function allowed(owner: PackageNode, role: FileRole, policy: Topology | null, path: string) {
+  const permissions = policy && permitted(policy, owner, role, path);
+  if (permissions) return permissions;
+  if (role === "test" || role === "tooling")
+    return [...owner.runtimeDependencies, ...owner.devDependencies];
+  return owner.runtimeDependencies;
+}
 export function ownership(
   module: ReturnType<typeof moduleAt>,
   owner: PackageNode | null,
   role: FileRole,
+  policy: Topology | null,
+  path: string,
 ) {
   const dependencies = [...(module?.targets ?? [])];
-  if (owner) {
-    dependencies.push(...owner.runtimeDependencies);
-    if (role === "test" || role === "tooling") dependencies.push(...owner.devDependencies);
-  }
+  if (owner) dependencies.push(...allowed(owner, role, policy, path));
   return {
     owner: owner?.id ?? (module?.declared ? module.name : null),
     allowed_dependencies: sorted(dependencies),

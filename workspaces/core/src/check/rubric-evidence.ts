@@ -4,7 +4,10 @@ import { Location } from "../tools/index.ts";
 import { validateSpan } from "./validation.ts";
 import { decode, failure, problem } from "./errors.ts";
 import { criteria, CriterionId, rubric, text } from "./rubric.ts";
+import { counterpart, missing, supports, qualify, reject } from "./rubric-grounding.ts";
 import { RubricEvidenceRole } from "./rubric-audit.ts";
+
+export { counterpart };
 
 const limit = 1536;
 const excerpt = S.Struct({
@@ -37,7 +40,7 @@ const schema = S.Struct({
   ),
 }).check(S.makeFilter((p) => new Set(p.excerpts.map((e) => e.ref)).size === p.excerpts.length));
 export type Packet = typeof schema.Type;
-export const Packet = Object.assign(schema, { missing, supports });
+export const Packet = Object.assign(schema, { missing, supports, qualify, reject });
 export type Site = Location & { role?: RubricEvidenceRole };
 export type Subject = Pick<Packet, "criterion" | "subject" | "facts" | "counterevidence"> & {
   locations: readonly Site[];
@@ -94,38 +97,6 @@ function contextEnd(source: string, start: number) {
 }
 type Part = { role: RubricEvidenceRole; order: number; start: number; end: number; at: Location };
 type Omissions = { -readonly [K in keyof NonNullable<Packet["omissions"]>]: number };
-export const counterpart: Record<CriterionId, RubricEvidenceRole> = {
-  "decision-owner": "consumer",
-  "capability-boundary": "consumer",
-  "lifecycle-owner": "production",
-  "durable-test": "test",
-  "test-resilience": "production",
-  "policy-relevance": "production",
-  "automation-purpose": "consumer",
-  "extension-locality": "consumer",
-};
-function missing(p: Packet, items = p.excerpts) {
-  const roles = new Set(items.map((e) => e.role));
-  return ["subject" as const, counterpart[p.criterion]].filter((role) => !roles.has(role));
-}
-function supports(p: Packet, answer: import("./assessment.ts").Answer) {
-  if (answer.kind === "gap") return true;
-  const cited = p.excerpts.filter((e) => answer.refs.includes(e.ref));
-  if (cited.length !== answer.refs.length || missing(p, cited).length) return false;
-  const quotes = (text: string) =>
-    Array.from(text.matchAll(/\x60([^\x60]+)\x60/gu), (m) => m[1] ?? "");
-  const reason = quotes(answer.reason);
-  const witness = reason.some(
-    (q) =>
-      /[\p{L}\p{N}]/u.test(q) && cited.some((e) => e.role === "subject" && e.quote.includes(q)),
-  );
-  return (
-    witness &&
-    [...reason, ...quotes(answer.counterexample)].every((q) =>
-      cited.some((e) => e.quote.includes(q)),
-    )
-  );
-}
 function part(source: string, at: Location, omitted: Omissions) {
   const start = offset(source, at.line, at.column);
   let end = offset(source, at.endLine, at.endColumn);

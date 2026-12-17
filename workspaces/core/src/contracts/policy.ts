@@ -91,9 +91,21 @@ export type Contract = typeof Contract.Type;
 
 const Names = Schema.Array(Text).check(Schema.isUnique());
 const Directory = Schema.Union([Schema.Literal("."), Relative]);
+export const PackageBoundary = Schema.Struct({
+  id: Text,
+  manager: Schema.Literals(["npm", "cargo"]),
+  manifest: Relative,
+  ownership: Text,
+  testOnly: Names,
+  testSources: Names,
+  testSupport: Schema.Boolean,
+  tsconfig: Schema.String,
+  builtins: Names,
+});
 export const TopologyNode = Schema.Struct({
   name: Text,
   allowed: Names,
+  boundary: Schema.optionalKey(PackageBoundary),
   root: Schema.optionalKey(Directory),
   lane: Schema.optionalKey(Text),
   layer: Schema.optionalKey(Text),
@@ -107,6 +119,14 @@ export const Topology = Schema.Struct({
   nodes: Schema.Array(TopologyNode),
   root: Directory,
   edges: Schema.Record(Text, Names),
+  boundaries: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        root: Directory,
+        exclusions: Schema.Array(Schema.Struct({ pattern: Text, reason: Text })),
+      }),
+    ),
+  ),
 });
 export type Topology = typeof Topology.Type;
 

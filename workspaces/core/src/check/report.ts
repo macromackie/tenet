@@ -7,6 +7,7 @@ import { CheckReport, type ChecklistDoc, type Counts } from "./types.ts";
 import { decode, problem } from "./errors.ts";
 import { inventory } from "./coverage.ts";
 import { outcome } from "./rollup.ts";
+import { aggregateReportGaps } from "./report-gaps.ts";
 export type End = CheckReport["end"];
 export function exitCode(end: End, fail: boolean, complete: boolean): CheckReport["exit"] {
   if (end === "cancelled") return 130;
@@ -67,11 +68,7 @@ function notices(doc: ChecklistDoc, stale: boolean) {
   return advisories;
 }
 function details({ doc, end, stale, joins }: ReportInput) {
-  const gaps = [
-    ...new Map(
-      [...doc.gaps, ...doc.claims.flatMap((c) => c.gaps)].map((g) => [JSON.stringify(g), g]),
-    ).values(),
-  ];
+  const gaps = aggregateReportGaps(doc);
   const advisories = notices(doc, stale);
   const complete =
     end === "finished" && !gaps.length && !!doc.rows.length && doc.rows.every((r) => r.complete);

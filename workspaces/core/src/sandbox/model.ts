@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Entry } from "../snapshot/index.ts";
+import { Entry, Digest } from "../snapshot/index.ts";
 
 const positive = Schema.Int.check(Schema.isGreaterThan(0));
 export const Limits = Schema.Struct({
@@ -18,7 +18,15 @@ const argv = Schema.NonEmptyArray(argument).check(
 const link = Schema.Struct({ path: argument, target: argument });
 const files = Schema.Array(Schema.Struct({ path: argument, entry: Entry }));
 
+const channel = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/u));
 export const Command = Schema.Struct({
+  formatter: Schema.optionalKey(
+    Schema.Struct({
+      selection: Digest,
+      pin: Schema.optionalKey(channel),
+      fallback: Schema.optionalKey(channel),
+    }),
+  ),
   projectRoot: Schema.optionalKey(argument),
   readOnlyLinks: Schema.optionalKey(Schema.Array(link)),
   argv,
