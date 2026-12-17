@@ -145,7 +145,10 @@ test("reopening explains paired snapshot and probe changes and prefers a specifi
 
 test("probe summaries count distinct claims, bound examples and retain separate causes", async () => {
   using repo = fixture("\n## Second {#two}\nKeep records.");
-  const r = await check(repo.root, script(direct).stream, { ...options, authorized: false });
+  const r = await check(repo.root, script(direct).stream, {
+    ...options,
+    limits: { ...options.limits, maxTokens: 0 },
+  });
   const gaps = r.claims.flatMap(({ id: claim }) =>
     ["one.ts", "two.ts", "three.ts", "four.ts"].map((file) => ({
       code: "probe",

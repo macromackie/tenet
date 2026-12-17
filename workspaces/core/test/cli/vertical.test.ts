@@ -12,7 +12,7 @@ import { fixture, options, script, direct } from "../review/harness.ts";
 import { parallel, coordinator, worker, tools } from "../review/challenge.ts";
 import { type Services } from "../../src/cli/index.ts";
 
-const offlineOptions = { ...options, authorized: false };
+const zeroBudgetOptions = { ...options, limits: { ...options.limits, maxTokens: 0 } };
 const checked = Schema.decodeUnknownSync(Schema.fromJsonString(CheckReport));
 function command(root: string, services: Services = {}) {
   return async (...args: string[]) => {
@@ -55,26 +55,28 @@ test("offline placement, history miss, preview and idempotent sync have separate
   expect((await run("sync", "--json")).exit).toBe(0);
   expect(JSON.parse((await run("sync", "--json")).stdout).outcome).toBe("unchanged");
 });
-test("offline gaps group by reason in text and retain every claim in JSON", async () => {
+test("budget gaps group by reason in text and retain every claim in JSON", async () => {
   using repo = fixture("\n## Second {#two}\nKeep records.\n## Third {#three}\nKeep results.");
   const f = script(direct);
-  const offline = command(repo.root, { options: offlineOptions, provider: { stream: f.stream } });
-  const gap = await offline("check", "--all");
+  const capped = command(repo.root, { options: zeroBudgetOptions, provider: { stream: f.stream } });
+  const gap = await capped("check", "--all");
   expect(gap.order[0]).toContain("discovering");
   expect(gap.exit).toBe(2);
   expect(gap.stdout).toMatch(/^GAP .*3 claims/mu);
-  const providers = /^GAP .*No provider API key configured .*OPENROUTER_API_KEY/gmu;
-  expect(gap.stdout.match(providers)).toHaveLength(1);
-  const report = checked((await offline("check", "--all", "--json")).stdout);
+  const budgets = /^GAP\s+budget\s+Run ended early \(budget\)/gmu;
+  expect(gap.stdout.match(budgets)).toHaveLength(1);
+  const report = checked((await capped("check", "--all", "--json")).stdout);
   expect(report.claims).toHaveLength(3);
-  expect(report.gaps.map((g) => g.claim).sort()).toEqual(report.claims.map((c) => c.id).sort());
+  expect(report.gaps.some((g) => g.code === "budget")).toBeTrue();
   expect(f.state.callCount).toBe(0);
 });
-test("unconfigured coverage is a gap, a direct pass exits 0 and fresh bypasses replay", async () => {
+test("exhausted budget is a gap, a direct pass exits 0 and fresh bypasses replay", async () => {
   using repo = fixture();
   const f = script(direct);
-  const disabled = command(repo.root, { options: offlineOptions, provider: { stream: f.stream } });
-
+  const disabled = command(repo.root, {
+    options: zeroBudgetOptions,
+    provider: { stream: f.stream },
+  });
   expect((await disabled("check", "--all")).exit).toBe(2);
   const run = command(repo.root, { options, provider: { stream: f.stream } });
   expect((await run("check", "--all")).exit).toBe(0);
@@ -157,9 +159,9 @@ test("two independently confirmed defects clear one at a time, cold checks agree
     const current = await outcome(warm.root, revision);
     expect(current).toEqual(await outcome(cold.root, revision));
     if (revision !== 1 && revision !== 5) continue;
-    const offline = await command(warm.root)("ask", "R1/F1", "--json");
-    expect(offline.exit).toBe(0);
-    const a = JSON.parse(offline.stdout);
+    const answer = await command(warm.root, { options })("ask", "R1/F1", "--json");
+    expect(answer.exit).toBe(0);
+    const a = JSON.parse(answer.stdout);
     expect(a.verdict).toBe(1);
     expect(
       a.citations.some((c: { location?: { path: string } }) => c.location?.path === "mail.ts"),
@@ -211,7 +213,9 @@ test("Pi receives Terra medium for coordination and challenges, low for fast rev
   const provider = script(parallel);
   const calls = new Map<string, string>();
   const run = command(repo.root, {
-    options: Effect.runSync(reviewOptions({ OPENROUTER_API_KEY: "present" })),
+    options: Effect.runSync(
+      reviewOptions({ command: "check", env: { OPENROUTER_API_KEY: "present" } }),
+    ),
     provider: {
       stream(model, ctx, opts) {
         const role = tools(ctx).includes("delegate")
@@ -232,25 +236,23 @@ test("Pi receives Terra medium for coordination and challenges, low for fast rev
   });
 });
 
-function nominate(root: string, id: string, path: string, glob: string) {
-  const front = "---\nid: " + id + "\nkind: function\nowner: app\ngoverns: [" + glob + "]";
-  const example = "example: {path: " + path + ", export: run, shape: function}";
-  const policy = [front, example, "---", "## Run {#run}", "Run once."].join("\n");
-  write(root, "pkg/.contracts/" + id + "/CONTRACT.md", policy);
-}
-
 function examples(root: string) {
-  nominate(root, "local", "index.ts", '"*.ts"');
-  nominate(root, "unsafe-call", "bad.ts", '"**/*.ts"');
-  write(root, "pkg/index.ts", "export function run() {}");
-  write(root, "pkg/bad.ts", 'import {read} from "./session"; export function run() {read()}');
-  write(root, "pkg/session.ts", 'export {read} from "./db";');
-  write(root, "pkg/db.ts", "export function read() {sql.unsafe(text); obj[key]()}");
-  const calls = 'import {run} from "./pkg"; import {run as bad} from "./pkg/bad";';
-  write(root, "main.ts", calls + 'import {send} from "./mail"; if(send){run();bad()}');
-  write(root, "tenet.toml", config("universal@2"));
-  write(root, "other.rs", "pub fn other() {}");
-  write(root, "other.ts", "export function load(name:string) {return import(name)}");
+  const files: Record<string, string> = {
+    "pkg/.contracts/local/CONTRACT.md":
+      '---\nid: local\nkind: function\nowner: app\ngoverns: ["*.ts"]\nexample: {path: index.ts, export: run, shape: function}\n---\n## Run {#run}\nRun once.',
+    "pkg/.contracts/unsafe-call/CONTRACT.md":
+      '---\nid: unsafe-call\nkind: function\nowner: app\ngoverns: ["**/*.ts"]\nexample: {path: bad.ts, export: run, shape: function}\n---\n## Run {#run}\nRun once.',
+    "pkg/index.ts": "export function run() {}",
+    "pkg/bad.ts": 'import {read} from "./session"; export function run() {read()}',
+    "pkg/session.ts": 'export {read} from "./db";',
+    "pkg/db.ts": "export function read() {sql.unsafe(text); obj[key]()}",
+    "main.ts":
+      'import {run} from "./pkg"; import {run as bad} from "./pkg/bad"; import {send} from "./mail"; if(send){run();bad()}',
+    "tenet.toml": config("universal@2"),
+    "other.rs": "pub fn other() {}",
+    "other.ts": "export function load(name:string) {return import(name)}",
+  };
+  for (const [path, body] of Object.entries(files)) write(root, path, body);
   commit(root);
   write(root, "pkg/index.ts", "export function run() {return 1}");
 }
@@ -259,11 +261,12 @@ test("status separates verified examples from transitive hazards", async () => {
   using repo = fixture();
   const { root } = repo;
   examples(root);
-  const run = command(root, { options: offlineOptions });
+  const run = command(root, { options: zeroBudgetOptions });
   const status = async () => JSON.parse((await run("status", "pkg/NewThing.ts", "--json")).stdout);
-  const before = (await status()).guide;
-  expect(before.example).toBeNull();
-  expect(before.exampleWithheld).toMatchObject([{ path: "pkg/bad.ts" }]);
+  expect((await status()).guide).toMatchObject({
+    example: null,
+    exampleWithheld: [{ path: "pkg/bad.ts" }],
+  });
   async function check(...flags: string[]) {
     const report = checked((await run("check", "--json", ...flags)).stdout);
     return report.rows.find((r) => r.id === "universal@1#canonical-examples");

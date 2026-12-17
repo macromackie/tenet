@@ -238,7 +238,10 @@ test("a native finding can answer directly from its verified diagnostic without 
   using repo = fixture();
   repo.write("tenet.toml", 'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"');
   repo.write("index.ts", "const internal = 1;\nexport {};\n");
-  const r = await check(repo.root, script(direct).stream, { ...options, authorized: false });
+  const r = await check(repo.root, script(direct).stream, {
+    ...options,
+    limits: { ...options.limits, maxTokens: 0 },
+  });
   const finding = r.findings.find((f) => f.clauses.includes("typescript@1#explicit-exports"));
   if (!finding) throw Error("Missing native diagnostic");
   const target = r.run + "/" + finding.id;

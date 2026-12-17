@@ -74,7 +74,7 @@ export const priorTools = Effect.fn("tenet.review.priorTools")(function* (job: R
   const previous = job.previous;
   if (!previous || previous.report.run !== job.lease.previous) return [];
   const coordinator = Option.getOrNull(yield* Effect.serviceOption(Coordinator));
-  if (!coordinator?.authorized || coordinator.verifier.trust !== previous.seal.trust) return [];
+  if (coordinator?.verifier.trust !== previous.seal.trust) return [];
   const histories = yield* job.store.read(previous.report.run).pipe(
     Effect.flatMap((a) =>
       a.manifest === previous.manifest ? load(a) : Effect.fail(problem("Wrong previous run")),

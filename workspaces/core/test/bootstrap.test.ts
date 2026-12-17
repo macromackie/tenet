@@ -59,6 +59,25 @@ function standaloneCommand(cwd: string) {
   };
 }
 
+test("check and ask require OpenRouter before opening a repository", () => {
+  const before = readdirSync(root);
+  const run = standaloneCommand(root);
+  for (const args of [
+    ["check"],
+    ["check", "--all", "--fresh"],
+    ["ask", "R1"],
+    ["ask", "R1", "Why?"],
+  ]) {
+    const result = JSON.parse(run(3, ...args, "--json"));
+    expect(validator.validate(error, result)).toBeTrue();
+    expect(result).toMatchObject({
+      exit: 3,
+      message: `OPENROUTER_API_KEY is required to run tenet ${args[0]}. Set OPENROUTER_API_KEY (for example via nexus tokens exec) before running tenet ${args[0]}.`,
+    });
+  }
+  expect(readdirSync(root)).toEqual(before);
+});
+
 test("command help needs neither a repository nor a command argument", () => {
   const run = standaloneCommand(root);
   const before = readdirSync(root);

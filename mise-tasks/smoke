@@ -40,9 +40,15 @@ mkdir "$stage/project" "$stage/home"
 cd "$stage/project"
 env -i HOME="$stage/home" PATH=/usr/bin:/bin "$tenet" sync
 printf 'export const ready = true;\n' > index.ts
+# Missing OPENROUTER_API_KEY must fail fast with exit 3 before opening the repository.
+if env -i HOME="$stage/home" PATH=/usr/bin:/bin "$tenet" check --json > "$stage/missing.json"; then
+  cat "$stage/missing.json" >&2
+  exit 1
+fi
+jq -ce 'select(.schema == "tenet.error/1" and .exit == 3 and (.message | contains("OPENROUTER_API_KEY")))' "$stage/missing.json"
 verify '
   select(.schema == "tenet.check/3" and .exit == 0 and .complete and
     .counts.pass > 0 and .spend.requests == 0 and
     (.rows | length) == .counts.total and all(.rows[]; .id | startswith("universal@1#"))) |
   {schema, counts, requests: .spend.requests}
-' env -i HOME="$stage/home" PATH=/usr/bin:/bin "$tenet" check --json
+' env -i HOME="$stage/home" PATH=/usr/bin:/bin OPENROUTER_API_KEY=sk-or-test-smoke TENET_MAX_TOKENS=0 "$tenet" check --json

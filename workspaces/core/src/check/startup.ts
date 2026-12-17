@@ -1,4 +1,3 @@
-import type { PlanClaim } from "../contracts/index.ts";
 import type { Command } from "./commands.ts";
 import { exact, type Tx, type Work } from "./coverage.ts";
 import { probe } from "./findings.ts";
@@ -42,7 +41,10 @@ export function prepare(tx: Tx, cmd: Extract<Command, { kind: "prepare" }>) {
     const c = tx.claims.get(entry.claim);
     const rule = tx.rules.get(entry.claim);
     if (!rule || !c) return "Unknown claim";
-    if (!c.settled) start(c, rule, cmd.authorized);
+    if (!c.settled) {
+      c.state = "running";
+      if (rule.disposition === "gap") c.gaps.push(gap(c.id, rule.reason ?? "Unresolved plan"));
+    }
   }
   return settleHits(tx, cmd.hits ?? []);
 }
@@ -53,18 +55,6 @@ function settleHits(tx: Tx, hits: NonNullable<Extract<Command, { kind: "prepare"
     if (error) return error;
   }
   return;
-}
-function start(c: Work, rule: PlanClaim, authorized: boolean) {
-  c.state = "running";
-  if (rule.disposition === "gap") c.gaps.push(gap(c.id, rule.reason ?? "Unresolved plan"));
-  else if (!authorized && rule.binding.kind === "semantic")
-    c.gaps.push(
-      gap(
-        c.id,
-        "No provider API key configured (set OPENROUTER_API_KEY, ANTHROPIC_API_KEY, or OPENAI_API_KEY)",
-        "provider",
-      ),
-    );
 }
 function carry(tx: Tx, c: Work, cmd: Extract<Command, { kind: "reuse" }>) {
   if (

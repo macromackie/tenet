@@ -16,7 +16,7 @@ test("multiple hits share a producer proof but the index cannot substitute a dif
       'version=1\n[pack]\nuse=["universal@1"]\n[policy]\nprofile="strict"\n',
     ),
   );
-  const original = await repo.run({ calls: 0, authorized: false });
+  const original = await repo.run({ calls: 0, unavailable: true });
   await scoped(function* () {
     const s = yield* open(repo.root);
     const store = service(s);
@@ -53,7 +53,7 @@ test("changing the installation after a warm settlement prevents publication", a
       write(root, "node_modules/.bin/" + tool, "#!/bin/sh\n" + body + "\n");
     }
   });
-  const options = { calls: 0, authorized: false };
+  const options = { calls: 0, unavailable: true };
   const cold = await repo.run(options);
   const warm = await repo.run(options);
   expect(warm.probes.hits).toBeGreaterThanOrEqual(3);

@@ -82,7 +82,7 @@ const prepare = Effect.fnUntraced(function* (r: Run) {
     entries.push(yield* investigate(r, archives, prior, claim));
   }
   const hits = yield* validatedHits(r, doc);
-  yield* commit(r, { kind: "prepare", hits, entries, authorized: r.coordinator.authorized }).pipe(
+  yield* commit(r, { kind: "prepare", hits, entries }).pipe(
     Effect.withSpan("tenet.check.settleHits"),
   );
 });

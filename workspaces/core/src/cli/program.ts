@@ -1,6 +1,7 @@
 import { Clock, Cause, Effect, Exit, Fiber } from "effect";
 import { type Exit as ExitCode, type IO, type Services } from "./definitions.ts";
 import { write, ioError } from "./io.ts";
+import { reviewOptions } from "./review.ts";
 import { parse } from "./parse.ts";
 import { failure } from "./failure.ts";
 import { discover } from "./progress.ts";
@@ -18,6 +19,13 @@ export function main(
       yield* write(io.out, action.cmd === "help" ? help(action.command) : version + "\n");
       return 0 as const;
     }
+    const command =
+      action.cmd === "check" || action.cmd === "ask"
+        ? {
+            ...action,
+            options: services.options ?? (yield* reviewOptions({ command: action.cmd })),
+          }
+        : action;
     const startedMs = yield* Clock.currentTimeMillis;
     const progress =
       action.cmd === "check" ? yield* discover(json ? { ...io, tty: false } : io) : undefined;
@@ -25,7 +33,7 @@ export function main(
       try: () => import("./runtime.ts"),
       catch: ioError,
     });
-    return yield* dispatch(action, version, io, services, startedMs, progress);
+    return yield* dispatch(command, version, io, services, startedMs, progress);
   }).pipe(
     Effect.scoped,
     Effect.catch((e) => failure(io, json, e)),

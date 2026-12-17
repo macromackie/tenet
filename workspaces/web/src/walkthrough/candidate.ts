@@ -253,6 +253,8 @@ const setup = Effect.fn("tenet.web.setup")(function* () {
     GIT_AUTHOR_EMAIL: "mail@example.invalid",
     GIT_COMMITTER_NAME: "Mailer",
     GIT_COMMITTER_EMAIL: "mail@example.invalid",
+    OPENROUTER_API_KEY: "sk-or-test-docs",
+    TENET_MAX_TOKENS: "0",
   };
   yield* attempt("Initialize example", () => {
     for (const path of [cwd, env.HOME, env.TMPDIR]) mkdirSync(path);

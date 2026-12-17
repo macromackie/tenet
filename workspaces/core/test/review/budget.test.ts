@@ -12,19 +12,17 @@ import {
   type AssistantMessageEvent,
   normalizeContext,
 } from "@earendil-works/pi-ai";
-test("unapproved inference, zero spend, call ceiling and expired deadlines leave explicit gaps", async () => {
-  for (const [authorized, limits, calls] of [
-    [false, {}, 0],
-    [true, { maxUsd: 0 }, 0],
-    [true, { maxTokens: 0 }, 0],
-    [true, { maxWallMs: 0 }, 0],
-    [true, { maxCalls: 1 }, 1],
+test("zero spend, call ceiling and expired deadlines leave explicit gaps", async () => {
+  for (const [limits, calls] of [
+    [{ maxUsd: 0 }, 0],
+    [{ maxTokens: 0 }, 0],
+    [{ maxWallMs: 0 }, 0],
+    [{ maxCalls: 1 }, 1],
   ] as const) {
     using repo = fixture();
     const f = script(direct);
     const r = await check(repo.root, f.stream, {
       ...options,
-      authorized,
       limits: { ...options.limits, ...limits },
     });
     expect(r.exit).toBe(2);
@@ -83,7 +81,7 @@ test("unused roles cannot block direct review and generation has room for reason
   using repo = fixture();
   const f = script(direct);
   const outputs: number[] = [];
-  const bad = { provider: "invalid", modelId: "no-model", effort: "invalid" };
+  const bad = { ...options.fast, modelId: "no-model", effort: "invalid" };
   const r = await check(
     repo.root,
     (model, ctx, opts) => {

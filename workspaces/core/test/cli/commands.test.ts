@@ -112,11 +112,18 @@ ceiling_ratchet:
   );
   async function run(...args: string[]) {
     const out: string[] = [];
-    const exit = await runProcess(args, "9", {
-      cwd: () => repo.root,
-      out: (s) => out.push(s),
-      err: () => {},
-    });
+    const exit = await Effect.runPromise(
+      main(
+        args,
+        "9",
+        {
+          cwd: () => repo.root,
+          out: (s) => out.push(s),
+          err: () => {},
+        },
+        { options },
+      ),
+    );
     expect(out).toHaveLength(1);
     return { exit, stdout: out.join("") };
   }
@@ -136,12 +143,20 @@ ceiling_ratchet:
   expect(preview.stdout).toContain(".contracts/decisions.yaml");
 });
 
-test("provider defaults detect configured keys and enforce numeric caps", () => {
-  expect(Effect.runSync(reviewOptions({})).authorized).toBeFalse();
-  expect(Effect.runSync(reviewOptions({ OPENROUTER_API_KEY: "present" }))).toMatchObject({
-    authorized: true,
+test("OpenRouter key is required for check and ask", () => {
+  for (const [command, env] of [
+    ["check", {}],
+    ["ask", {}],
+    ["check", { OPENAI_API_KEY: "present" }],
+    ["check", { ANTHROPIC_API_KEY: "present" }],
+  ] as const) {
+    expect(Effect.runSyncExit(reviewOptions({ command, env }))._tag).toBe("Failure");
+  }
+  expect(
+    Effect.runSync(reviewOptions({ command: "check", env: { OPENROUTER_API_KEY: "present" } })),
+  ).toMatchObject({
     coordinator: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "medium" },
-    fast: { modelId: "openai/gpt-6.1-terra", effort: "low" },
+    fast: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "low" },
     limits: {
       maxTokens: 5_000_000,
       maxWallMs: 180_000,
@@ -151,42 +166,49 @@ test("provider defaults detect configured keys and enforce numeric caps", () => 
       maxSpawns: 64,
     },
   });
+});
+
+test("OpenRouter model and numeric cap overrides are validated", () => {
   const o = Effect.runSync(
     reviewOptions({
-      OPENAI_API_KEY: "present",
-      TENET_MAX_TOKENS: "125",
-      TENET_MAX_USD: "0.10",
-      TENET_MAX_WALL_MS: "50",
-      TENET_REVIEW_MODEL: "anthropic/model",
-      TENET_COORDINATOR_MODEL: "openai/small",
-      TENET_CHALLENGE_MODEL: "openai/big",
+      command: "check",
+      env: {
+        OPENROUTER_API_KEY: "present",
+        TENET_MAX_TOKENS: "125",
+        TENET_MAX_USD: "0.10",
+        TENET_MAX_WALL_MS: "50",
+        TENET_REVIEW_MODEL: "anthropic/claude-sonnet-4-6",
+        TENET_COORDINATOR_MODEL: "openai/small",
+        TENET_CHALLENGE_MODEL: "openai/big",
+      },
     }),
   );
   expect(o).toMatchObject({
-    authorized: true,
     limits: { maxTokens: 125, maxUsd: 0.1, maxWallMs: 50 },
-    standard: { provider: "anthropic" },
-    coordinator: { modelId: "small" },
-    challenger: { modelId: "big" },
+    standard: { provider: "openrouter", modelId: "anthropic/claude-sonnet-4-6" },
+    coordinator: { provider: "openrouter", modelId: "openai/small" },
+    challenger: { provider: "openrouter", modelId: "openai/big" },
   });
-  expect(Effect.runSyncExit(reviewOptions({ TENET_MAX_TOKENS: "-1" }))._tag).toBe("Failure");
+  expect(
+    Effect.runSyncExit(
+      reviewOptions({
+        command: "check",
+        env: { OPENROUTER_API_KEY: "present", TENET_MAX_TOKENS: "-1" },
+      }),
+    )._tag,
+  ).toBe("Failure");
 });
 
-test("effort overrides preserve the provider and OpenRouter route", () => {
-  const direct = Effect.runSync(reviewOptions({ OPENAI_API_KEY: "present" }));
-  const terra = { provider: "openai", modelId: "gpt-6.1-terra", effort: "medium" };
-  expect(direct).toMatchObject({
-    coordinator: terra,
-    standard: terra,
-    challenger: terra,
-    fast: { ...terra, effort: "low" },
-  });
+test("effort overrides preserve OpenRouter routes", () => {
   const o = Effect.runSync(
     reviewOptions({
-      OPENROUTER_API_KEY: "present",
-      TENET_COORDINATOR_MODEL: "openrouter/openai/gpt-6.1-terra:nitro:xhigh",
-      TENET_REVIEW_MODEL: "openai:gpt-6.1-terra:off",
-      TENET_CHALLENGE_MODEL: "openrouter/openai/gpt-6.1-terra:batch",
+      command: "check",
+      env: {
+        OPENROUTER_API_KEY: "present",
+        TENET_COORDINATOR_MODEL: "openrouter/openai/gpt-6.1-terra:nitro:xhigh",
+        TENET_REVIEW_MODEL: "openai/gpt-6.1-terra:off",
+        TENET_CHALLENGE_MODEL: "openrouter/openai/gpt-6.1-terra:batch",
+      },
     }),
   );
   expect(o.coordinator).toEqual({
@@ -194,20 +216,13 @@ test("effort overrides preserve the provider and OpenRouter route", () => {
     modelId: "openai/gpt-6.1-terra:nitro",
     effort: "xhigh",
   });
-  expect(o.fast).toEqual({ ...terra, effort: "off" });
+  expect(o.fast).toEqual({
+    provider: "openrouter",
+    modelId: "openai/gpt-6.1-terra",
+    effort: "off",
+  });
   expect(o.standard).toEqual(o.fast);
   expect(o.challenger.modelId).toBe("openai/gpt-6.1-terra:batch");
-});
-
-test("Anthropic defaults use Sonnet and Haiku at supported efforts", () => {
-  const o = Effect.runSync(reviewOptions({ ANTHROPIC_API_KEY: "present" }));
-  const sonnet = { provider: "anthropic", modelId: "claude-sonnet-4-6", effort: "medium" };
-  expect(o).toMatchObject({
-    coordinator: sonnet,
-    standard: sonnet,
-    challenger: sonnet,
-    fast: { provider: "anthropic", modelId: "claude-haiku-4-5", effort: "low" },
-  });
 });
 
 test("discovery consumes the same clock and deadline as executed rows", async () => {

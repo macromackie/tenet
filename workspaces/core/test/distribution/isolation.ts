@@ -76,41 +76,34 @@ function sandbox(root: string, cwd: string) {
     return ["/usr/bin/sandbox-exec", "-p", profile];
   }
   const system = ["/lib", "/lib64", "/usr/lib", "/usr/bin/env", "/usr/bin/git", "/etc/ld.so.cache"];
-  return [
-    "/usr/bin/bwrap",
-    "--unshare-all",
-    "--die-with-parent",
-    "--proc",
-    "/proc",
-    "--dev",
-    "/dev",
-    ...system.filter(existsSync).flatMap((path) => ["--ro-bind", path, path]),
-    "--bind",
-    root,
-    root,
-    "--chdir",
-    cwd,
-    "--",
-  ];
+  const binds = system.filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
+  const head = "/usr/bin/bwrap --unshare-all --die-with-parent --proc /proc --dev /dev".split(" ");
+  return [...head, ...binds, "--bind", root, root, "--chdir", cwd, "--"];
 }
 
-export function project(executable: string, launch: "isolated" | "direct" | "probe" = "isolated") {
+export function project(
+  executable: string,
+  launch: "isolated" | "direct" | "probe" | "unauthenticated" = "isolated",
+) {
   const root = dirname(executable);
   const cwd = mkdtempSync(join(root, "repo-"));
   checkAncestors(cwd);
-  const sandboxed = launch !== "direct" && process.env.TENET_RELEASE_SANDBOX === "1";
-  const command = [
-    ...(sandboxed ? sandbox(root, cwd) : []),
-    "/usr/bin/env",
-    "-i",
-    "HOME=" + join(root, "home"),
-    "TMPDIR=" + join(root, "tmp"),
-    "PATH=" + join(root, "git-only"),
-    "LANG=C",
-    "TZ=UTC",
+  const env = [
+    `/usr/bin/env`,
+    `-i`,
+    `HOME=${join(root, "home")}`,
+    `TMPDIR=${join(root, "tmp")}`,
+    `PATH=${join(root, "git-only")}`,
+    `LANG=C`,
+    `TZ=UTC`,
+    ...(launch === "unauthenticated"
+      ? []
+      : ["OPENROUTER_API_KEY=sk-or-test-sandbox", "TENET_MAX_TOKENS=0"]),
     ...(launch === "probe" ? ["TENET_RELEASE_PROBE=1"] : []),
-    executable,
   ];
+  const prefix =
+    launch !== "direct" && process.env.TENET_RELEASE_SANDBOX === "1" ? sandbox(root, cwd) : [];
+  const command = [...prefix, ...env, executable];
   function execute(expected: Exit, ...args: string[]) {
     const argv = [...command, ...args];
     const start = performance.now();
@@ -280,16 +273,16 @@ export async function cancel({ cwd, command, run, write }: Project) {
   try {
     // The SIGINT handler is live by the time check opens its store, before it scans the files.
     const index = join(cwd, ".tenet/v2/index.sqlite");
-    while (existsSync(index) === false && child.exitCode === null && child.signalCode === null) {
+    while (!existsSync(index) && child.exitCode === null && child.signalCode === null)
       await Bun.sleep(1);
-    }
     expect(existsSync(index)).toBe(true);
     child.kill("SIGINT");
     expect(await child.exited, await errors).toBe(130);
     expect(child.signalCode).toBeNull();
     const cancelled = JSON.parse(await output);
-    expect(cancelled.exit).toBe(130);
-    expect(["tenet.error/1", "tenet.check/3"]).toContain(cancelled.schema);
+    expect([cancelled.exit, ["tenet.error/1", "tenet.check/3"].includes(cancelled.schema)]).toEqual(
+      [130, true],
+    );
     expect(manifest(cwd, true)).toEqual(production);
   } finally {
     if (child.exitCode === null) child.kill("SIGKILL");

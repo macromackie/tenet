@@ -59,12 +59,12 @@ for (const [status, reason] of [
     },
   );
 
-test("an independent credential remains available after a denied judge", async () => {
+test("a denied judge stops other OpenRouter tiers", async () => {
   using repo = sender();
   let denied = 0;
   const provider = script((...[ctx, , , model]) => {
     if (tools(ctx).includes("delegate")) return direct(ctx);
-    if (model.provider === "other") {
+    if (model.id === "other") {
       denied++;
       return fauxAssistantMessage("", { stopReason: "error", errorMessage: "HTTP 401 rejected" });
     }
@@ -74,7 +74,7 @@ test("an independent credential remains available after a denied judge", async (
   });
   const result = await check(repo.root, provider.stream, {
     ...options,
-    fast: { ...options.fast, provider: "other" },
+    fast: { ...options.fast, modelId: "other" },
     limits: { ...options.limits, maxConcurrency: 1 },
   });
   const rows = result.maintenance?.results ?? [];
@@ -82,7 +82,7 @@ test("an independent credential remains available after a denied judge", async (
   expect(rows.length).toBeGreaterThan(1);
   for (const { audit } of rows) {
     expect(audit?.fast.reason).toBe("authentication");
-    expect(audit?.decision).toMatchObject({ state: "gap", reason: "abstained" });
+    expect(audit?.decision).toMatchObject({ state: "unattempted", reason: "authentication" });
   }
 }, 20000);
 

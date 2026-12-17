@@ -24,7 +24,7 @@ const engine = fingerprint([
 ]);
 
 export function verifier({ options, custom }: { options: ReviewOptions; custom: boolean }) {
-  const { coordinator, standard, fast, challenger, trust, limits, authorized } = options;
+  const { coordinator, standard, fast, challenger, trust, limits } = options;
   return {
     engine,
     skills: skillDigest,
@@ -34,6 +34,6 @@ export function verifier({ options, custom }: { options: ReviewOptions; custom: 
     fast,
     standard,
     challenger,
-    settings: fingerprint([settings, limits, authorized, custom]),
+    settings: fingerprint([settings, limits, custom]),
   };
 }

@@ -105,8 +105,7 @@ const execute = Effect.fn("tenet.check.execute")(function* (
   yield* r.job.progress.emit(doc);
   const pending = new Set(doc.claims.filter((c) => !c.settled).map((c) => c.id));
   const semantic = r.plan.claims.some((c) => c.binding.kind === "semantic" && pending.has(c.id));
-  const ready =
-    r.coordinator.authorized && semantic && (yield* Clock.currentTimeMillis) < lease.deadlineMs;
+  const ready = semantic && (yield* Clock.currentTimeMillis) < lease.deadlineMs;
   const input = ready ? yield* packet(r) : null;
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {

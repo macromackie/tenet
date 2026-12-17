@@ -12,14 +12,14 @@ test("root loss after confirmation cannot erase a failure", async () => {
   expect(report.complete).toBe(false);
   expect(report.gaps.length).toBeGreaterThan(0);
 });
-test("missing authorization, deadline and stale checkout", async () => {
+test("provider outage, deadline and stale checkout", async () => {
   using repo = fixture();
   const { run } = repo;
-  const offline = await run({ calls: 0, authorized: false });
-  expect(offline.exit).toBe(2);
-  expect(offline.verification).toEqual({
+  const interrupted = await run({ calls: 0, unavailable: true });
+  expect(interrupted.exit).toBe(2);
+  expect(interrupted.verification).toEqual({
     schema: "tenet.verification/1",
-    expected: offline.claims.map(({ id }) => ({ id, binding: "semantic" })),
+    expected: interrupted.claims.map(({ id }) => ({ id, binding: "semantic" })),
     deterministicComplete: true,
     semanticComplete: false,
   });

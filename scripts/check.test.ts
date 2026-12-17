@@ -96,7 +96,7 @@ if (active.name === "factory") {
     });
   });
 
-  test("release export preserves the shared suites without Factory settings or dogfood", async () => {
+  test("release export preserves the shared suites without Factory settings", async () => {
     using dest = mkdtempDisposableSync(join(tmpdir(), "tenet-export-"));
     const result = Bun.spawnSync([
       process.execPath,
@@ -110,19 +110,13 @@ if (active.name === "factory") {
     expect(projected).toBe(
       original
         .split("\n")
-        .filter(
-          (line) => !line.startsWith("  TENET_CHECK_") && !line.startsWith("  TENET_EVAL_WORKERS:"),
-        )
+        .filter((line) => !line.startsWith("  TENET_EVAL_WORKERS:"))
         .join("\n"),
-    );
-    expect(await Bun.file(join(dest.path, "scripts/check-dogfood.ts")).exists()).toBeFalse();
-    expect(await Bun.file(join(dest.path, "scripts/check.test.ts")).text()).not.toMatch(
-      /await import\("\.\/check-dogfood\.ts"\)/u,
     );
     const paths = [...new Bun.Glob("**/*.ts").scanSync(dest.path), workflow].sort();
     const ids = graph(paths, publicProfile).map((s) => s.id);
     const shared = evalSteps("2", "").filter(
-      (s) => !s.job.startsWith("evals-") && !["dogfood", "knowledge"].includes(s.id),
+      (s) => !s.job.startsWith("evals-") && s.id !== "knowledge",
     );
     expect(ids).toEqual(shared.map((s) => s.id));
     expect(await Bun.file(join(dest.path, "scripts/check-profile.ts")).text()).toBe(

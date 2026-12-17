@@ -17,7 +17,7 @@ export {
   type Revision,
 } from "./model.ts";
 export { Manifest } from "./manifest.ts";
-export { GitOid, resolveGitBase } from "./git.ts";
+export { GitOid } from "./git.ts";
 export { capture, captureSeed, changedSince } from "./capture.ts";
 export { captureGenerated } from "./capture.ts";
 export { GeneratedPath, FilePath, Directory } from "./paths.ts";

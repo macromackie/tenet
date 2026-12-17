@@ -3,7 +3,7 @@ import { exits } from "./exit.ts";
 export function help(spec?: CommandSpec) {
   const lines = spec
     ? ["tenet " + spec.usage, "", spec.description, ""]
-    : ["Tenet · contract review", "", "  tenet   Show repository status."];
+    : ["Tenet · local pre-merge review", "", "  tenet   Show repository status."];
   if (spec)
     for (const o of spec.options) {
       const flag = o.name + (o.value ? " <" + o.value + ">" : "");
@@ -12,7 +12,10 @@ export function help(spec?: CommandSpec) {
   else for (const command of commands) lines.push("  tenet " + command.usage);
   lines.push("", "  -h, --help        Show help.", "  -V, --version     Print version.");
   if (!spec || spec.name === "check" || spec.name === "ask")
-    lines.push("", "Model access uses your configured provider key.");
+    lines.push(
+      "",
+      "check and ask require OPENROUTER_API_KEY, including replay. Missing key exits 3.",
+    );
   lines.push(
     "",
     "Exit codes",

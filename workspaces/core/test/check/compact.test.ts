@@ -20,7 +20,7 @@ test("ignored generated input starts clean and its next frozen change reopens co
   });
   const input = join(repo.root, "types.ts");
   writeFileSync(input, "export type Key=string");
-  const run = () => repo.run({ scope: "changed", calls: 0, authorized: false });
+  const run = () => repo.run({ scope: "changed", calls: 0, unavailable: true });
   const clean = await run();
   expect(clean.exit).toBe(0);
   expect(clean.advisories).toContain("No changes against HEAD. Use --all for whole-tree coverage.");
@@ -31,7 +31,7 @@ test("ignored generated input starts clean and its next frozen change reopens co
   expect(changed.rows.find((r) => r.id === "mail")?.state).toBe("inconclusive");
 });
 
-test("250 offline claims share one governed set and seal a compact checklist without reusable claims", async () => {
+test("250 unresolved claims share one governed set and seal a compact checklist without reusable claims", async () => {
   using repo = fixture((root) => {
     const extra = Array.from(
       Array.from({ length: 249 }).keys(),
@@ -41,8 +41,8 @@ test("250 offline claims share one governed set and seal a compact checklist wit
     for (let i = 0; i < 250; i++)
       writeFileSync(join(root, "src/service-" + i + ".ts"), "export const id=" + i);
   });
-  const result = await repo.run({ calls: 0, authorized: false });
-  expect(result.gaps).toHaveLength(250);
+  const result = await repo.run({ calls: 0, unavailable: true });
+  expect(result.gaps.filter((g) => g.claim)).toHaveLength(250);
   await scoped(function* () {
     const archive = yield* (yield* openHistory(repo.root)).read(result.run);
     const { seal } = archive;

@@ -28,7 +28,6 @@ export const Command = S.Union([
   S.Struct({
     kind: S.Literal("prepare"),
     entries: S.Array(Startup),
-    authorized: S.Boolean,
     hits: S.optionalKey(S.Array(Hit)),
   }),
   S.Struct({ kind: S.Literal("meter"), spend: Spend }),

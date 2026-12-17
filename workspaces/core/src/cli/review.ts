@@ -15,41 +15,32 @@ function cap(env: Env, name: string, fallback: number, integer = true) {
     return Effect.fail(usage("Expected a nonnegative limit for " + name));
   return Effect.succeed(value);
 }
-function defaults(env: Env) {
-  if (env.OPENROUTER_API_KEY?.trim())
-    return { provider: "openrouter", model: "openai/gpt-6.1-terra", authorized: true };
-  if (env.ANTHROPIC_API_KEY?.trim())
-    return { provider: "anthropic", model: "claude-sonnet-4-6", authorized: true };
-  return {
-    provider: "openai",
-    model: "gpt-6.1-terra",
-    authorized: Boolean(env.OPENAI_API_KEY?.trim()),
-  };
+const terra = "openai/gpt-6.1-terra";
+function choice(raw: string = terra, level = "medium") {
+  const route = raw.replace(/^openrouter[/:]/u, "");
+  const suffix = /:(off|low|medium|high|xhigh|max)$/u.exec(route);
+  const modelId = suffix ? route.slice(0, suffix.index) : route;
+  if (!/^[\w.-]+\/[\w.-]+(?:[/:][\w.-]+)*$/u.test(modelId) || /(^|[/:])sk-/iu.test(modelId))
+    return Effect.fail(usage("Invalid OpenRouter model. Use vendor/model[:effort]."));
+  const effort = suffix?.[1] ?? (modelId === terra ? level : "off");
+  return Effect.succeed({ provider: "openrouter" as const, modelId, effort });
 }
-function parseModel(raw: string, defaultProvider: string) {
-  const match = /^(openrouter|anthropic|openai)[/:](.*)$/u.exec(raw);
-  const provider = match?.[1] ?? defaultProvider;
-  const id = match?.[2] ?? raw;
-  const suffix = /:(off|low|medium|high|xhigh|max)$/u.exec(id);
-  return { provider, modelId: suffix ? id.slice(0, suffix.index) : id, override: suffix?.[1] };
-}
-function choice(
-  raw: string | undefined,
-  defaultProvider: string,
-  fallback: string,
-  level = "medium",
-) {
-  if (raw === undefined)
-    return Effect.succeed({ provider: defaultProvider, modelId: fallback, effort: level });
-  const { provider, modelId, override } = parseModel(raw, defaultProvider);
-  if (!/^[\w.-]+(?:[/:][\w.-]+)*$/u.test(modelId) || /(^|[/:])sk-/iu.test(modelId))
-    return Effect.fail(usage("Invalid review model. Use provider/model[:effort]."));
-  const effort = override ?? (modelId === fallback && provider === defaultProvider ? level : "off");
-  return Effect.succeed({ provider, modelId, effort });
-}
-export const reviewOptions = Effect.fn("tenet.cli.reviewOptions")(function* (
-  env: Env = process.env,
-) {
+
+export const reviewOptions = Effect.fn("tenet.cli.reviewOptions")(function* ({
+  command,
+  env = process.env,
+}: {
+  command: "check" | "ask";
+  env?: Env;
+}) {
+  if (!env.OPENROUTER_API_KEY?.trim())
+    return yield* usage(
+      "OPENROUTER_API_KEY is required to run tenet " +
+        command +
+        ". Set OPENROUTER_API_KEY (for example via nexus tokens exec) before running tenet " +
+        command +
+        ".",
+    );
   const limits = {
     maxTokens: yield* cap(env, "TENET_MAX_TOKENS", 5_000_000),
     maxUsd: yield* cap(env, "TENET_MAX_USD", 5, false),
@@ -58,15 +49,12 @@ export const reviewOptions = Effect.fn("tenet.cli.reviewOptions")(function* (
     maxConcurrency: 8,
     maxSpawns: 64,
   };
-  const { authorized, provider, model } = defaults(env);
-  const fast = provider === "anthropic" ? "claude-haiku-4-5" : model;
   return {
     limits,
-    authorized,
-    coordinator: yield* choice(env.TENET_COORDINATOR_MODEL, provider, model),
-    fast: yield* choice(env.TENET_REVIEW_MODEL, provider, fast, "low"),
-    standard: yield* choice(env.TENET_REVIEW_MODEL, provider, model),
-    challenger: yield* choice(env.TENET_CHALLENGE_MODEL, provider, model),
-    trust: fingerprint(["disclosure/2", authorized, process.getuid?.() ?? null]),
+    coordinator: yield* choice(env.TENET_COORDINATOR_MODEL),
+    fast: yield* choice(env.TENET_REVIEW_MODEL, "low"),
+    standard: yield* choice(env.TENET_REVIEW_MODEL),
+    challenger: yield* choice(env.TENET_CHALLENGE_MODEL),
+    trust: fingerprint(["disclosure/2", true, process.getuid?.() ?? null]),
   } satisfies ReviewOptions;
 });

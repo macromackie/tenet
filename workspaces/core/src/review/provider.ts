@@ -3,12 +3,12 @@ import type { Api, SimpleStreamOptions, StreamFunction } from "@earendil-works/p
 import { Choice } from "../check/index.ts";
 import { Digest } from "../snapshot/index.ts";
 export type StreamFn = StreamFunction<Api, SimpleStreamOptions>;
+const route = S.Struct({ ...Choice.fields, provider: S.Literal("openrouter") });
 export const ReviewOptions = S.Struct({
-  authorized: S.Boolean,
-  coordinator: Choice,
-  fast: Choice,
-  standard: Choice,
-  challenger: Choice,
+  coordinator: route,
+  fast: route,
+  standard: route,
+  challenger: route,
   limits: S.Struct({
     maxTokens: S.Natural,
     maxUsd: S.Finite.check(S.isGreaterThanOrEqualTo(0)),

@@ -125,7 +125,7 @@ function assessor(
     if (a && receipt) return () => replay(a, receipt);
     return;
   }
-  if (end !== "finished" || !r.coordinator.authorized || !r.session.assess) return;
+  if (end !== "finished" || !r.session.assess) return;
   const assess = r.session.assess;
   return (tasks) =>
     assess(tasks).pipe(
@@ -137,9 +137,9 @@ function assessor(
     );
 }
 
-function fallback(end: End, authorized: boolean): RubricReason {
+function fallback(end: End): RubricReason {
   if (end === "deadline" || end === "cancelled" || end === "budget") return end;
-  return authorized ? "unavailable-endpoint" : "no-provider";
+  return "unavailable-endpoint";
 }
 const gapsFor = Effect.fnUntraced(function* (
   audit: Audit,
@@ -160,7 +160,6 @@ const gapsFor = Effect.fnUntraced(function* (
     gaps.push(`Provider ${auth.reason} failed · ${count} unattempted rubric tasks` + usage);
   }
   if (!receipt.tasks.length) gaps.push("Rubric unassessed · no eligible subjects");
-  else if (!r.coordinator.authorized) gaps.push("Rubric unassessed · no provider");
   else if (end !== "finished") gaps.push("Rubric unassessed · " + end);
   for (const packet of audit.plan.packets) {
     const missing = Packet.missing(packet);
@@ -190,7 +189,7 @@ export const assessAudit = Effect.fn("tenet.check.assessAudit")(function* (
     audit.plan,
     inputs,
     assess,
-    fallback(end, r.coordinator.authorized),
+    fallback(end),
   );
   if (replayed && r.previous?.report.maintenance?.receipt !== digest)
     return yield* problem("Assessment replay mismatch");

@@ -8,6 +8,9 @@ export type Command =
   | { cmd: "status"; path: string | null; format: Basic }
   | { cmd: "ask"; target: string; question: string | null; format: Basic }
   | { cmd: "sync"; dryRun: boolean; format: Basic };
+export type ConfiguredCommand =
+  | Extract<Command, { cmd: "status" | "sync" }>
+  | (Extract<Command, { cmd: "check" | "ask" }> & { options: ReviewOptions });
 export type Action = Command | { cmd: "help"; command?: CommandSpec } | { cmd: "version" };
 export type IO = {
   cwd: () => string;
@@ -43,7 +46,7 @@ export const commands: readonly CommandSpec[] = [
   {
     name: "check",
     usage: "check [--base <ref>] [--all] [--fresh] [--json | --github]",
-    description: "Check the working tree against HEAD, including untracked files.",
+    description: "Review changes against HEAD with the coordinator, subagents and probes.",
     formats: ["text", "json", "github"],
     options: [
       {
@@ -63,14 +66,14 @@ export const commands: readonly CommandSpec[] = [
   {
     name: "status",
     usage: "status [path] [--json]",
-    description: "Show health and freshness or plan an edit at a path.",
+    description: "Show health and freshness or plan an edit offline.",
     formats: ["text", "json"],
     options: [json],
   },
   {
     name: "sync",
     usage: "sync [--dry-run] [--json]",
-    description: "Record explicit standards adoption in tenet.toml.",
+    description: "Record explicit standards adoption offline in tenet.toml.",
     formats: ["text", "json"],
     options: [
       { name: "--dry-run", description: "Preview adoption and conflicts without writing." },

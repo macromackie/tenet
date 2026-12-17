@@ -46,6 +46,20 @@ test("copied binary matches the candidate and resolves all embedded packs offlin
   digest = identity(installed, project(installed));
 });
 
+test("standalone check and ask fail fast without OPENROUTER_API_KEY", () => {
+  const { cwd, run } = project(installed, "unauthenticated");
+  const before = manifest(cwd);
+  for (const cmd of ["check", "ask"] as const) {
+    const { stdout } = run(3, cmd, ...(cmd === "ask" ? ["R1/F1"] : []), "--json");
+    expect(JSON.parse(stdout)).toMatchObject({
+      schema: "tenet.error/1",
+      exit: 3,
+      message: expect.stringContaining("OPENROUTER_API_KEY is required"),
+    });
+  }
+  expect(manifest(cwd)).toEqual(before);
+});
+
 test("offline semantic check runs embedded QuickJS and drains Pi telemetry", () => {
   runtime = codemode(installed);
 }, 30_000);

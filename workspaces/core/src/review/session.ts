@@ -79,9 +79,8 @@ export function reviewLayer(options: ReviewOptions) {
     Coordinator,
     Effect.gen(function* () {
       const provider = yield* ReviewProviderService;
-      const { limits, authorized } = options;
+      const { limits } = options;
       return {
-        authorized,
         verifier: verifier({ options, custom: !!provider.stream }),
         maxWallMs: limits.maxWallMs,
         maxUsd: limits.maxUsd,

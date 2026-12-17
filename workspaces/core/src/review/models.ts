@@ -9,8 +9,6 @@ import {
   type ModelThinkingLevel,
 } from "@earendil-works/pi-ai";
 import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
-import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { defineDoc } from "@earendil-works/pi-durable";
 import { ctx } from "./harness.ts";
 import { problem, type Choice, type RubricReason } from "../check/index.ts";
@@ -33,24 +31,17 @@ export function thinking(choice: Choice): ModelThinkingLevel {
       return "off";
   }
 }
-function resolve(id: string, choices: Choice[], source: ReviewProvider): Provider | undefined {
+function resolve(choices: Choice[], source: ReviewProvider): Provider {
+  const routes = new Set(choices.map((c) => c.modelId));
   if (source.stream) {
-    const names = choices.filter((c) => c.provider === id).map((c) => c.modelId);
-    const models = Array.from(new Set(names), (id) => ({ id, reasoning: true }));
+    const models = Array.from(routes, (id) => ({ id, reasoning: true }));
     return {
-      ...fauxProvider({ provider: id, api: "faux", models }).provider,
+      ...fauxProvider({ provider: "openrouter", api: "faux", models }).provider,
       streamSimple: source.stream,
     };
   }
-  if (id === "openrouter") return routed(choices);
-  if (id === "openai") return openaiProvider();
-  if (id === "anthropic") return anthropicProvider();
-  return;
-}
-function routed(choices: Choice[]): Provider {
   const router = openrouterProvider();
   const models = router.getModels();
-  const routes = new Set(choices.filter((c) => c.provider === router.id).map((c) => c.modelId));
   const extra = [...routes].flatMap((id) => {
     const base = id.replace(/:(batch|nitro)$/u, "");
     const model = models.find((m) => m.id === base);
@@ -76,27 +67,20 @@ export const prepare = Effect.fn("tenet.review.prepare")(function* (
   budget: Budget,
   ask = false,
 ) {
-  if (!options.authorized) return yield* modelError();
   const choices = ask
     ? [options.coordinator]
     : [options.coordinator, options.fast, options.standard, options.challenger];
   const services = yield* Effect.context<never>();
   yield* restoreAccess(models, budget);
-  for (const id of new Set(choices.map((c) => c.provider))) {
-    const provider = yield* Effect.try({
-      try: () => resolve(id, choices, source),
-      catch: modelError,
-    });
-    if (!provider) continue;
-    const stream = provider.streamSimple.bind(provider);
-    models.setProvider({
-      ...provider,
-      streamSimple: guarded(stream, { models, assignments }, budget, services),
-    });
-  }
+  const provider = yield* Effect.try({ try: () => resolve(choices, source), catch: modelError });
+  const stream = provider.streamSimple.bind(provider);
+  models.setProvider({
+    ...provider,
+    streamSimple: guarded(stream, { models, assignments }, budget, services),
+  });
   yield* activate(models, options.coordinator, ask ? "answer" : "coordinator");
-  const { provider, modelId } = options.challenger;
-  const challenge = models.getModel(provider, modelId);
+  const { provider: challengeProvider, modelId } = options.challenger;
+  const challenge = models.getModel(challengeProvider, modelId);
   if (!ask && challenge)
     budget.challenge = estimate(
       { messages: [] },
@@ -107,14 +91,14 @@ export const prepare = Effect.fn("tenet.review.prepare")(function* (
 const restoreAccess = Effect.fnUntraced(function* (models: Catalog["models"], budget: Budget) {
   const prior = yield* durable(() => budget.h.snapshot(denied, ctx));
   const gate = access(models);
-  for (const item of prior?.failures ?? []) gate.blocked.set(item.provider, item.reason);
+  gate.blocked = prior?.reason ?? null;
 });
 export const activate = Effect.fnUntraced(function* (
   models: Catalog["models"],
   choice: Choice,
   role: string,
 ) {
-  const blocked = access(models).blocked.get(choice.provider);
+  const blocked = access(models).blocked;
   if (blocked) return yield* problem("Provider " + blocked + " failed", "provider");
   const model = models.getModel(choice.provider, choice.modelId);
   if (!model) return yield* problem("Unknown " + role + " model", "provider");
@@ -131,17 +115,17 @@ export const activate = Effect.fnUntraced(function* (
 });
 
 type Denial = "authentication" | "authorization";
-const denied = defineDoc<{ failures: { provider: string; reason: Denial }[] }>({
-  kind: "tenet.credential-denials",
+const denied = defineDoc<{ reason: Denial | null }>({
+  kind: "tenet.openrouter-denial",
   scope: "session",
   version: 1,
-  initial: () => ({ failures: [] }),
+  initial: () => ({ reason: null }),
   checkpointWhen: () => true,
 });
-type Gate = { blocked: Map<string, Denial>; errors: Map<string, RubricReason> };
+type Gate = { blocked: Denial | null; errors: Map<string, RubricReason> };
 const gates = new WeakMap<Catalog["models"], Gate>();
 export function access(models: Catalog["models"]): Gate {
-  return gates.getOrInsertComputed(models, () => ({ blocked: new Map(), errors: new Map() }));
+  return gates.getOrInsertComputed(models, () => ({ blocked: null, errors: new Map() }));
 }
 
 function statusOf(message: string) {
@@ -177,11 +161,11 @@ function openStream(stream: StreamFn, args: Parameters<StreamFn>) {
   return lazyStream(args[0], () => Effect.runPromise(open), undefined, args[2]?.signal);
 }
 
-async function block(gate: Gate, budget: Budget, provider: string, reason: Denial) {
-  if (gate.blocked.has(provider)) return;
-  gate.blocked.set(provider, reason);
+async function block(gate: Gate, budget: Budget, reason: Denial) {
+  if (gate.blocked) return;
+  gate.blocked = reason;
   await budget.h.commit(async (tx) => {
-    (await tx.doc(denied)).failures.push({ provider, reason });
+    (await tx.doc(denied)).reason = reason;
   }, ctx);
 }
 function monitored(stream: StreamFn, catalog: Catalog, budget: Budget): StreamFn {
@@ -191,7 +175,7 @@ function monitored(stream: StreamFn, catalog: Catalog, budget: Budget): StreamFn
     const [model, , opts] = args;
     const provider = model.provider;
     const assignment = assignments.lookup(opts?.sessionId);
-    if (gate.blocked.has(provider)) return;
+    if (gate.blocked) return;
     const source = openStream(stream, args);
     for await (const event of source) {
       if (event.type !== "error") {
@@ -204,7 +188,7 @@ function monitored(stream: StreamFn, catalog: Catalog, budget: Budget): StreamFn
         yield event;
         return;
       }
-      await block(gate, budget, provider, reason);
+      await block(gate, budget, reason);
       const errorMessage = "Provider " + reason + " failed";
       if (assignment.role === "coordinator") budget.failure = problem(errorMessage, "provider");
       const { role, api, usage, stopReason, timestamp } = event.error;
@@ -244,7 +228,7 @@ function guarded(
     lazyStream(
       args[0],
       async () => {
-        const reason = gate.blocked.get(args[0].provider);
+        const reason = gate.blocked;
         if (reason) return Effect.runPromise(problem("Provider " + reason + " failed", "provider"));
         return measured(...args);
       },

@@ -32,9 +32,12 @@ export function fixture(extra = "") {
   repo.write("mail.ts", source);
   return repo;
 }
-const choice = { provider: "script", modelId: "test", effort: "off" };
+const choice: ReviewOptions["coordinator"] = {
+  provider: "openrouter",
+  modelId: "test",
+  effort: "off",
+};
 export const options: ReviewOptions = {
-  authorized: true,
   coordinator: choice,
   standard: choice,
   challenger: choice,
@@ -79,7 +82,7 @@ export function check(
 }
 export function script(step: FauxResponseFactory) {
   const f = fauxProvider({
-    provider: "script",
+    provider: "openrouter",
     api: "faux",
     models: [{ id: "test", reasoning: true }],
     tokensPerSecond: 1000000,

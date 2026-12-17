@@ -89,7 +89,6 @@ export type Session = {
 };
 export type CoordinatorShape = {
   verifier: Verifier;
-  authorized: boolean;
   maxWallMs: number;
   maxUsd?: number;
   maxTokens?: number;

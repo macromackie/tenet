@@ -105,14 +105,14 @@ async function existing(tx: Tx) {
   return found;
 }
 
-function spawn(r: Runtime, input: Input, capacity: number, provider: string) {
+function spawn(r: Runtime, input: Input, capacity: number) {
   return durable(() =>
     r.h.commit(async (tx) => {
       const saved = await existing(tx);
       if (!saved) return null;
       const old = saved.get(input.task.id);
       if (old) return fingerprint(old.input) === fingerprint(input) ? old.id : null;
-      if (saved.size >= capacity || access(r.models).blocked.has(provider)) return null;
+      if (saved.size >= capacity || access(r.models).blocked) return null;
       return tx.createTask(r.task, input, {
         conversationId: ROOT_CONVERSATION_ID,
         ownership: { kind: "conversation" },
@@ -189,12 +189,12 @@ const run = Effect.fnUntraced(function* (
     (input) =>
       Effect.gen(function* () {
         const choice = input.task.tier === "fast" ? r.options.fast : r.options.coordinator;
-        if (gate.blocked.has(choice.provider)) return;
+        if (gate.blocked) return;
         yield* activate(r.models, choice, "rubric");
-        if (gate.blocked.has(choice.provider)) return;
+        if (gate.blocked) return;
         if (r.budget.stopped || Date.now() >= r.budget.deadline) return null;
-        const id = yield* spawn(r, input, capacity, choice.provider);
-        if (!id && gate.blocked.has(choice.provider)) return;
+        const id = yield* spawn(r, input, capacity);
+        if (!id && gate.blocked) return;
         if (!id) return yield* problem("Invalid rubric admission", "journal");
         return yield* collect(input, id);
       }).pipe(
@@ -208,7 +208,7 @@ const run = Effect.fnUntraced(function* (
 });
 
 function enabled(r: Runtime, job: ReviewJob) {
-  return job.plan.scope === "all" && r.options.authorized && !r.budget.stopped;
+  return job.plan.scope === "all" && !r.budget.stopped;
 }
 export const assess = Effect.fn("tenet.review.assess")(function* (
   r: Runtime,
@@ -216,8 +216,6 @@ export const assess = Effect.fn("tenet.review.assess")(function* (
   raw: readonly RubricTask[],
 ) {
   if (!raw.length || !enabled(r, job)) return [];
-  // A failed coordinator must not block an independently credentialed judge.
-  if (r.budget.failure?.code === "provider") delete r.budget.failure;
   const tasks = yield* decode(S.Array(RubricTask).check(S.isMaxLength(16)), raw);
   if (!unique(tasks)) return yield* problem("Duplicated or inconsistent rubric tasks");
   const doc = yield* snapshot(r.h);
@@ -259,7 +257,6 @@ const outcomes = Effect.fnUntraced(function* (
   const gate = access(r.models);
   if (book) yield* Effect.annotateCurrentSpan(spendAttributes(charges(book)));
   return tasks.map((task): Judgment => {
-    const choice = task.tier === "fast" ? r.options.fast : r.options.coordinator;
     const request = Object.values(book?.requests ?? {}).find(
       (ticket) => ticket.role === "rubric" && r.assignments.lookup(ticket.session).id === task.id,
     );
@@ -276,7 +273,7 @@ const outcomes = Effect.fnUntraced(function* (
     if (vote) return { ...vote, ...usage };
     const fallback: RubricReason =
       Date.now() >= r.budget.deadline ? "deadline" : request ? "network" : "budget";
-    const reason = gate.errors.get(task.id) ?? gate.blocked.get(choice.provider) ?? fallback;
+    const reason = gate.errors.get(task.id) ?? gate.blocked ?? fallback;
     return { task: task.id, reason, ...usage };
   });
 });

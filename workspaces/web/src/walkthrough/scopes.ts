@@ -12,8 +12,7 @@ function verifiedAudit({ scope, complete, maintenance }: CheckReport) {
     complete &&
     maintenance?.score.decided === 0 &&
     maintenance.results.some(
-      ({ audit }) =>
-        audit?.fast.reason === "no-provider" && audit.decision.reason === "no-provider",
+      ({ audit }) => audit?.fast.reason === "budget" && audit.decision.reason === "budget",
     ) &&
     maintenance.trendAvailability?.reason === "no-prior-run" &&
     maintenance.testTrends.current?.reconciliationComplete === true

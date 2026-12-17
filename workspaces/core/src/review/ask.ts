@@ -130,9 +130,6 @@ const modelAnswer = Effect.fnUntraced(function* (
   const opts = { models: createModels(), registry: createRegistry() };
   return yield* scopedHarness(null, opts, (ledger) => answer({ ...question, dir }, ledger));
 });
-function canAsk(options: ReviewOptions, first: History) {
-  return options.authorized && options.trust === first.archive.seal.trust;
-}
 function auditResults(target: string, report: Archive["report"]) {
   if (target !== report.run || !report.maintenance) return {};
   return { rubric: report.maintenance.results };
@@ -152,7 +149,7 @@ export const ask = Effect.fn("tenet.review.ask")(function* (
   const source = verifiedRecord(first, histories, claims, finding);
   const { record, links } = source;
   const query =
-    question && canAsk(options, first)
+    question && options.trust === first.archive.seal.trust
       ? yield* modelAnswer(store, first, {
           question,
           options,

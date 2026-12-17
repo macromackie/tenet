@@ -51,7 +51,7 @@ export type Script = {
   calls: number;
   red?: boolean;
   fresh?: boolean;
-  authorized?: boolean;
+  unavailable?: boolean;
   verifier?: C.Verifier;
   edit?: boolean;
   stop?: C.CheckError;
@@ -222,7 +222,9 @@ function scripted(job: C.ReviewJob, script: Script): C.Session {
   return {
     snapshot: () => Effect.sync(h.snapshot),
     commit,
-    coordinate,
+    coordinate: script.unavailable
+      ? () => C.problem("Review provider unavailable", "provider")
+      : coordinate,
     stop: () => Effect.succeed({ ...C.emptySpend, requests: Number(invoked) }),
     close: () => Effect.succeed(invoked ? links : []),
   };
@@ -231,7 +233,6 @@ export function check(root: string, script: Script, storage = storageLayer(root)
   const coordinator = Layer.succeed(C.Coordinator, {
     verifier: script.verifier ?? verifier,
     maxWallMs: script.wall ?? 30000,
-    authorized: script.authorized ?? true,
     count: Buffer.byteLength,
     open: (job) => Effect.succeed(scripted(job, script)),
   });

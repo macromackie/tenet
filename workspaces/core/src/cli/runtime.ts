@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { Effect, Clock } from "effect";
 import { relative, resolve } from "node:path";
-import type { IO, Services, Command } from "./definitions.ts";
+import type { IO, Services, ConfiguredCommand } from "./definitions.ts";
 import { check } from "./check.ts";
 import { sync } from "./sync.ts";
 import { explain } from "./ask.ts";
@@ -13,7 +13,7 @@ import { render } from "./render/index.ts";
 import type { Renderer } from "./progress.ts";
 
 const run = Effect.fnUntraced(function* (
-  action: Command,
+  action: ConfiguredCommand,
   io: IO,
   services: Services,
   startedMs: number,
@@ -38,7 +38,7 @@ const run = Effect.fnUntraced(function* (
   }
 });
 export function dispatch(
-  action: Command,
+  action: ConfiguredCommand,
   version: string,
   io: IO,
   services: Services,
