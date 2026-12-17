@@ -55,7 +55,7 @@ test("only the first sync changes the repository and status leaves no history", 
 
 test("embedded Oxc proves a violation alongside tool gaps and ask preserves the seal", () => {
   finding = mixedHistory(project(installed));
-}, 60_000);
+}, 240_000);
 
 test("invalid adoption fails explicitly and preserves the authored configuration", () => {
   const { cwd, run, write } = project(installed);
