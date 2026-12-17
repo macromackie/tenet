@@ -30,12 +30,32 @@ export type View = MeasurementView & {
   readonly comparisonGaps?: readonly string[];
 };
 export type Project = {
+  readonly analysis?: NonNullable<ParseCache["summaries"]>["analysis"];
   readonly revision: Revision;
   readonly base: View;
   readonly head: View;
   readonly seed: MeasurementView | null;
   readonly comparisonGaps: readonly string[];
 };
+
+function analysisInputs({ head, base, seed }: Project) {
+  const manifests = [head.snapshot.manifest, base.snapshot.manifest, seed?.snapshot.manifest];
+  const membership = manifests.map(
+    (manifest) =>
+      manifest?.members.map(({ path, lane, entry }) => [path, lane, entry?.mode ?? null]) ?? null,
+  );
+  // Extended configs and generated resolver inputs can have arbitrary names.
+  const resolution = manifests.map((manifest) => manifest?.id ?? null);
+  return {
+    head: head.snapshot.id,
+    base: base.snapshot.id,
+    seed: seed?.snapshot.id ?? null,
+    policy: [head.policy.digest, base.policy.digest],
+    roles: fingerprint([head.policy.config?.roles ?? {}, base.policy.config?.roles ?? {}]),
+    resolution: fingerprint(resolution),
+    membership: fingerprint(membership),
+  };
+}
 
 const working = Effect.fnUntraced(function* (
   root: string,
@@ -97,10 +117,10 @@ function projectError(error: ReadError): ContractsError {
 }
 
 export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
-  input: { root: string; base: string | null; missingBase?: "gap" | "error" },
+  input: { root: string; base: string | null; missingBase?: "gap" | "error"; fresh?: boolean },
   standards: readonly Standard[],
 ): Effect.fn.Return<Project, ReadError, Scope.Scope> {
-  const cache = yield* makeParseCache();
+  const cache = yield* makeParseCache({ fresh: input.fresh ?? false });
   const revision = yield* working(input.root, input.base, input.missingBase);
   const workingView = yield* open(revision.head, cache, standards);
   const comparisonGaps: string[] = [];
@@ -130,7 +150,9 @@ export const openProject = Effect.fn("tenet.contracts.openProject")(function* (
     comparisonGaps,
   };
   const seed = yield* history(revision, base, head, cache, comparisonGaps);
-  return { revision, head, base, seed, comparisonGaps };
+  const project = { revision, head, base, seed, comparisonGaps };
+  if (!cache.summaries || comparisonGaps.length) return project;
+  return { ...project, analysis: cache.summaries.bind(analysisInputs(project)) };
 }, Effect.mapError(projectError));
 
 export const openPreview = Effect.fn("tenet.contracts.openPreview")(function* (

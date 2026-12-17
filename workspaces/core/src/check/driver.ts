@@ -19,6 +19,7 @@ import { dispatch, seed, packet, type Run } from "./dispatch.ts";
 import { stage, finalize } from "./finalize.ts";
 import type { Lease } from "./history.ts";
 import type { Inputs } from "./dependencies.ts";
+import { Phases } from "./report.ts";
 import type { CheckReport } from "./types.ts";
 function activityOf(
   activity: ReviewJob["initial"]["activity"],
@@ -35,6 +36,7 @@ function activityOf(
   };
 }
 type Prepared = Inputs & {
+  phases: Phases;
   archive: ReviewJob["previous"];
   audit: Effect.Success<ReturnType<typeof prepareAudit>> | null;
 };
@@ -49,7 +51,9 @@ const open = Effect.fn("tenet.check.open")(function* (
     progress = yield* Progress;
   const { project, plan, menu } = ctx;
   const { probes, joins } = countJoins(ctx.probes);
+  ctx.phases.mark("storage");
   const staged = yield* stage(ctx, store, req.limits);
+  ctx.phases.mark("finalization");
   const previous =
     !req.fresh && lease.previous
       ? ctx.archive?.report.run === lease.previous
@@ -95,6 +99,7 @@ const execute = Effect.fn("tenet.check.execute")(function* (
   const { run, staged } = yield* open(ctx, req, lease, digest);
   const candidate = { ...run, previous: yield* replaySource(run) };
   const replayed = yield* seed(candidate);
+  ctx.phases.mark("storage");
   const r = replayed ? candidate : run;
   const doc = yield* r.session.snapshot();
   yield* r.job.progress.emit(doc);
@@ -121,6 +126,7 @@ const execute = Effect.fn("tenet.check.execute")(function* (
               ? yield* assessAudit(r, ctx.audit, "cancelled", replayed)
               : undefined,
           };
+      ctx.phases.mark("probes");
       return yield* finalize(r, staged, end, replayed, input?.digest ?? null, assessment);
     }),
   );
@@ -144,16 +150,19 @@ const baseline = Effect.fnUntraced(function* (
   );
 });
 
-const prepare = Effect.fnUntraced(function* (req: Request) {
+const prepare = Effect.fnUntraced(function* (req: Request, phases: Phases) {
   const store = yield* RunStore,
     coordinator = yield* Coordinator;
   const verifier = yield* decode(Verifier, coordinator.verifier);
   const project = yield* openProject(
-    { root: req.root, base: req.base, missingBase: "gap" },
+    { root: req.root, base: req.base, missingBase: "gap", fresh: req.fresh },
     standards,
   );
+  phases.mark("analysis");
   const previous = req.scope === "changed" ? yield* baseline(store, project) : undefined;
+  phases.mark("storage");
   const checklist = yield* plan(project, req.scope, previous?.head);
+  phases.mark("analysis");
   const probes = yield* (yield* ProbeService).open(
     project,
     checklist,
@@ -161,6 +170,7 @@ const prepare = Effect.fnUntraced(function* (req: Request) {
     req.fresh,
     req.limits,
   );
+  phases.mark("native");
   const audit = req.scope === "all" ? yield* prepareAudit(project) : null;
   const digest = requestDigest(
     project,
@@ -170,7 +180,9 @@ const prepare = Effect.fnUntraced(function* (req: Request) {
     req.limits,
     audit?.digest,
   );
+  phases.mark("analysis");
   const ctx: Prepared = {
+    phases,
     audit,
     archive: previous?.archive ?? null,
     project,
@@ -193,17 +205,30 @@ export const driver = Effect.fn("tenet.check.driver")(function* (
       const startedMs = discoveryStartedMs ?? (yield* Clock.currentTimeMillis);
       const deadlineMs = startedMs + (yield* Coordinator).maxWallMs;
       const req = yield* decode(Request, request);
-      const { ctx, digest, store } = yield* prepare(req).pipe(
-        Effect.provideService(ProbeDeadline, deadlineMs),
-      );
-      const id = identity(digest, req.fresh);
-      const lease = yield* store.acquire(id, req.fresh, { startedMs, deadlineMs });
-      if ("joined" in lease) return lease.joined;
-      if (lease.identity !== id) return yield* problem("Wrong lease identity");
-      return yield* execute(ctx, req, lease, digest).pipe(
-        Effect.provideService(ProbeDeadline, lease.deadlineMs),
+      yield* (yield* RunStore).beginCheck?.() ?? Effect.void;
+      const phases = new Phases((yield* Clock.currentTimeMillis) - startedMs);
+      return yield* runCheck(req, startedMs, deadlineMs, phases).pipe(
+        Effect.withTracer(phases.trace(yield* Effect.tracer)),
       );
     }).pipe(Effect.mapError(failure)),
+  );
+});
+
+const runCheck = Effect.fnUntraced(function* (
+  req: Request,
+  startedMs: number,
+  deadlineMs: number,
+  phases: Phases,
+) {
+  const { ctx, digest, store } = yield* prepare(req, phases).pipe(
+    Effect.provideService(ProbeDeadline, deadlineMs),
+  );
+  const id = identity(digest, req.fresh);
+  const lease = yield* store.acquire(id, req.fresh, { startedMs, deadlineMs });
+  if ("joined" in lease) return lease.joined;
+  if (lease.identity !== id) return yield* problem("Wrong lease identity");
+  return yield* execute(ctx, req, lease, digest).pipe(
+    Effect.provideService(ProbeDeadline, lease.deadlineMs),
   );
 });
 
@@ -215,7 +240,7 @@ function countJoins(source: Inputs["probes"]) {
     requested.add(id);
   }
   const probes: Inputs["probes"] = {
-    menu: source.menu,
+    ...source,
     peek: (id) => source.peek(id),
     drain: () => source.drain(),
     start: (id) =>

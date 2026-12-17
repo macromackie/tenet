@@ -4,16 +4,10 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { fixture, verifier } from "./driver.ts";
 import { capture, fingerprint } from "../../src/snapshot/index.ts";
-import {
-  CriterionId,
-  decodeAnswer,
-  decodeJudgment,
-  decodeResult,
-  decodeTask,
-  type Judgment,
-} from "../../src/check/rubric.ts";
+import * as rubric from "../../src/check/rubric.ts";
+import { start } from "../../src/check/hotspots.ts";
 import { rubricPlan, type RubricPlan } from "../../src/check/rubric-plan.ts";
-import { evidencePacket, type Subject } from "../../src/check/rubric-evidence.ts";
+import { counterpart, evidencePacket, type Subject } from "../../src/check/rubric-evidence.ts";
 import {
   maintenance,
   compareMaintenance,
@@ -24,12 +18,13 @@ import { score, settle } from "../../src/check/score.ts";
 import { validateSpan } from "../../src/check/index.ts";
 import { Campaign } from "../../src/check/campaigns.ts";
 
+const { decodeAnswer, decodeJudgment, decodeResult, decodeTask, CriterionId } = rubric;
 const digest = fingerprint("fixture");
 const evidence = {
   kind: "judgment",
   value: 1,
   refs: ["a"],
-  reason: "Single owner",
+  reason: "Single owner of `export`",
   counterexample: "No bypass",
 } as const;
 const judgment = { task: digest, entry: 1, conversation: 1, submission: 1, answer: evidence };
@@ -43,12 +38,17 @@ const resolved = {
   reason: "Met",
   judgments: [digest, fingerprint(2)],
 };
-
 test("strict binary decoders reject ambiguous votes, extra authority and repeated support", () => {
   const invalid: Effect.Effect<unknown, unknown>[] = [
     ...[-1, 0.5, 2, "1", true].map((value) => decodeAnswer({ ...evidence, value })),
     decodeAnswer({ ...evidence, refs: ["a", "a"] }),
     decodeAnswer({ ...evidence, refs: [] }),
+    ...["positive evidence", "failed guarantee", digest].map((reason) =>
+      decodeAnswer({ ...evidence, reason }),
+    ),
+    ...["a plausible failure...", "!!!", digest].map((counterexample) =>
+      decodeAnswer({ ...evidence, counterexample }),
+    ),
     decodeAnswer({ ...evidence, value: 0, counterexample: " " }),
     decodeAnswer({ ...evidence, reason: "a".repeat(2049) }),
     decodeAnswer({ kind: "gap", reason: "No data", value: 1 }),
@@ -64,7 +64,6 @@ test("strict binary decoders reject ambiguous votes, extra authority and repeate
   expect(Effect.runSync(decodeAnswer(evidence))).toEqual(evidence);
   expect(Effect.runSync(decodeJudgment(judgment))).toEqual(judgment);
 });
-
 test("an unresolved vote never raises the lower bound or publishes a point estimate", () => {
   const zero = { kind: "judgment", value: 0 } as const;
   const met = settle(evidence, evidence);
@@ -97,17 +96,18 @@ test("an unresolved vote never raises the lower bound or publishes a point estim
     upperBasisPoints: null,
   });
 });
-
-function inventory(criterion: CriterionId, name = subject): Subject {
+function inventory(criterion: rubric.CriterionId, name = subject): Subject {
   return {
     criterion,
     subject: name,
     facts: ["one sender"],
     counterevidence: ["other callers may exist"],
-    locations: [{ path: subject, line: 1, column: 1, endLine: 1, endColumn: 10 }],
+    locations: [
+      start(subject),
+      { ...start(".contracts/mail/CONTRACT.md"), role: counterpart[criterion] },
+    ],
   };
 }
-
 test("UTF-16 excerpts stop before a split surrogate and withhold credentials and invalid spans", async () => {
   const first = "x".repeat(1535) + "🚲";
   const contents = first + '\nconst apiKey = "private-key"\n🚲ok';
@@ -140,7 +140,6 @@ test("UTF-16 excerpts stop before a split surrogate and withhold credentials and
   for (const e of packet.excerpts)
     expect(validateSpan(Buffer.from(contents), e.location, e.quote)).toBeTrue();
 });
-
 test("sampling is deterministic with controls, recorded exclusions and identical paired packets", async () => {
   using repo = fixture();
   const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
@@ -168,23 +167,21 @@ test("sampling is deterministic with controls, recorded exclusions and identical
   expect(new Set(plan.tasks.map((t) => t.id)).size).toBe(16);
   expect(new Set(plan.tasks.map((t) => t.packet)).size).toBe(8);
 });
-
-function votes(plan: RubricPlan): Judgment[] {
+function votes(plan: RubricPlan): rubric.Judgment[] {
   return plan.tasks.flatMap((t, i) => {
-    const ref = plan.packets.find((p) => p.criterion === t.criterion)?.excerpts[0]?.ref;
-    if (!ref) return [];
+    const refs = plan.packets.find((p) => p.criterion === t.criterion)?.excerpts.map((e) => e.ref);
+    if (!refs) return [];
     return [
       {
         task: t.id,
         conversation: i + 1,
         entry: i + 1,
         submission: i + 1,
-        answer: { ...evidence, refs: [ref], value: t.criterion === criterion ? 0 : 1 },
+        answer: { ...evidence, refs, value: t.criterion === criterion ? 0 : 1 },
       },
     ];
   });
 }
-
 const origin = { scope: "all" as const, verified: true, seal: digest, run: "R1" };
 test("only compatible verified whole-tree samples contribute matched pairs to a trend", async () => {
   using repo = fixture();
@@ -199,13 +196,12 @@ test("only compatible verified whole-tree samples contribute matched pairs to a 
   );
   const previous = Effect.runSync(maintenance(inputs, old, votes(old))).receipt;
   const judgments = votes(next);
-  const current = Effect.runSync(
-    maintenance(
-      inputs,
-      next,
-      judgments.filter((j) => j.entry !== 3),
-    ),
-  ).receipt;
+  const partial = judgments.filter((j) => j.entry !== 3);
+  const current = Effect.runSync(maintenance(inputs, next, partial)).receipt;
+  expect(current.results[0]).toMatchObject({
+    reason: rubric.criteria[criterion].action,
+    audit: { fast: { rationale: evidence.reason, counterexample: evidence.counterexample } },
+  });
   const prior = { ...origin, receipt: previous };
   const other = Effect.runSync(
     maintenance(
@@ -234,7 +230,6 @@ test("only compatible verified whole-tree samples contribute matched pairs to a 
     Exit.isFailure(Effect.runSyncExit(maintenance(inputs, next, [...judgments, ...judgments]))),
   ).toBeTrue();
 });
-
 test("risk order survives lexical inversions and matched controls respect owner, role and size", async () => {
   using repo = fixture();
   const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
@@ -268,7 +263,6 @@ test("risk order survives lexical inversions and matched controls respect owner,
   expect(sample?.rationale).toBeTruthy();
   expect(sample?.exclusions).toContain("a");
 });
-
 test("comparison availability distinguishes absent, incompatible, unverifiable and undecided audits", async () => {
   using repo = fixture();
   const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;

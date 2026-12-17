@@ -18,7 +18,8 @@ import {
   type Walkthrough,
 } from "./examples.ts";
 import { Candidate } from "./candidate.ts";
-import { answer, report, status, sync } from "./schemas.ts";
+import { scopes } from "./scopes.ts";
+import { answer, status, sync } from "./schemas.ts";
 
 export const adopt = Effect.fn("tenet.web.adopt")(function* () {
   const project = yield* Candidate;
@@ -217,34 +218,6 @@ const recheck = Effect.fn("tenet.web.recheck")(function* (failed: string) {
       output: [line, summary].join("\n"),
     },
   };
-});
-
-function verifiedAudit({ scope, complete, maintenance }: CheckReport) {
-  return (
-    scope === "all" &&
-    complete &&
-    maintenance?.score.decided === 0 &&
-    maintenance.trendAvailability?.reason === "no-prior-run" &&
-    maintenance.testTrends.current?.reconciliationComplete === true
-  );
-}
-
-const scopes = Effect.fn("tenet.web.scopes")(function* () {
-  const project = yield* Candidate;
-  yield* project.git("update-ref", "refs/remotes/origin/main", "HEAD");
-  const base = yield* project.git("rev-parse", "HEAD");
-  const pr = yield* report((yield* project.run(examples.pullRequest)).stdout);
-  yield* expectThat(
-    pr.scope === "changed" && !pr.maintenance && pr.baseSha === base,
-    "Unexpected PR comparison",
-  );
-  const audit = yield* report((yield* project.run(examples.audit)).stdout);
-  yield* expectThat(verifiedAudit(audit), "Incomplete repository audit");
-  const fresh = yield* report((yield* project.run(examples.fresh)).stdout);
-  yield* expectThat(
-    fresh.complete && !fresh.replayedFrom && fresh.probes.hits === 0,
-    "Unexpected reuse",
-  );
 });
 
 export const walkthrough = Effect.fn("tenet.web.walkthrough")(function* (): Effect.fn.Return<

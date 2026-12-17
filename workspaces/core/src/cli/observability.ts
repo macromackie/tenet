@@ -1,7 +1,18 @@
 import { Cause, Effect, Exit, Layer, Logger, Metric } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Otlp } from "effect/observability";
+import type { CheckReport } from "../check/index.ts";
 const commands = Metric.counter("tenet.cli.commands");
+export function checkAttributes({ diagnostics, spend }: CheckReport) {
+  const attributes: Record<string, number> = {};
+  for (const [phase, counters] of Object.entries(diagnostics?.prePublication ?? {})) {
+    for (const [name, value] of Object.entries(counters))
+      attributes["check." + phase + "." + name] = value;
+  }
+  for (const [name, value] of Object.entries(spend)) attributes["spend." + name] = value;
+  return Effect.annotateCurrentSpan(attributes);
+}
+
 export function observability(serviceVersion: string) {
   const logger = Logger.layer([Logger.tracerLogger]);
   const baseUrl = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();

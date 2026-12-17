@@ -52,7 +52,10 @@ export const commands: readonly CommandSpec[] = [
         description: "Compare against the merge base with this Git ref.",
       },
       { name: "--all", description: "Check the whole repository." },
-      { name: "--fresh", description: "Bypass prior verdicts and cached probes." },
+      {
+        name: "--fresh",
+        description: "Bypass prior verdicts, probe receipts and analysis summaries.",
+      },
       json,
       { name: "--github", description: "Print annotations and write a GitHub Actions summary." },
     ],

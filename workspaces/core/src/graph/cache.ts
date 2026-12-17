@@ -1,16 +1,18 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { rustCode } from "./rust-declarations.ts";
 import { pythonCode } from "./python-expressions.ts";
 import { parseSync } from "oxc-parser";
-import { fingerprint, type Digest } from "../snapshot/index.ts";
+import { DerivedSummaryStore, fingerprint, type Digest } from "../snapshot/index.ts";
+import { freeze, grammar, parserOptions, summaries } from "./summaries.ts";
 import { GraphParseError, GraphInvalidError, graphError, type ReadError } from "./errors.ts";
 import type { Language, Resolution, Lookup } from "./model.ts";
-import { Path, Text, SymbolId } from "./decode.ts";
+import { GraphIssue, GraphWarning, Path, Text, SymbolId } from "./decode.ts";
 
-export const extractorVersion = 18;
+export { extractorVersion } from "./summaries.ts";
 export type Syntax = { text: string; lexical: string; parsed: ReturnType<typeof parseSync> | null };
 export type ParseCache = {
   readonly size: number;
+  readonly summaries?: ReturnType<typeof summaries>;
   readonly parse: (
     path: string,
     hash: Digest,
@@ -18,13 +20,6 @@ export type ParseCache = {
     text: string,
   ) => Effect.Effect<Syntax, GraphParseError>;
 };
-
-function syntaxKey(path: string, hash: Digest, language: Language) {
-  const suffix = /(?:\.d)?\.[^.]+$/u.exec(path)?.[0] ?? "";
-  const sourceType = /\.[cm][jt]s$/u.test(path) ? suffix.slice(-3, -2) : "auto";
-  const key = fingerprint([extractorVersion, "0.162.0", language, suffix, sourceType, {}, hash]);
-  return { suffix, key };
-}
 
 function createCache(entries: Map<string, Syntax>): ParseCache {
   let units = 0;
@@ -43,38 +38,42 @@ function createCache(entries: Map<string, Syntax>): ParseCache {
     get size() {
       return entries.size;
     },
-    parse: (path, hash, language, text) =>
-      Effect.try({
+    parse: Effect.fnUntraced(function* (path, hash, language, text) {
+      const { inputs, suffix } = grammar(path, language);
+      const key = fingerprint([...inputs, hash]);
+      const hit = entries.get(key);
+      if (hit) {
+        entries.delete(key);
+        entries.set(key, hit);
+        return hit;
+      }
+      return yield* Effect.try({
         try: () => {
-          const { key, suffix } = syntaxKey(path, hash, language);
-          const hit = entries.get(key);
-          if (hit) {
-            entries.delete(key);
-            entries.set(key, hit);
-            return hit;
-          }
-          return retain(key, {
-            text,
-            lexical:
-              language === "python"
-                ? pythonCode(text)
-                : language === "rust"
-                  ? rustCode(text)
-                  : text,
-            parsed: language === "typescript" ? parseSync("file" + suffix, text) : null,
-          });
+          let lexical = text;
+          if (language === "python") lexical = pythonCode(text);
+          if (language === "rust") lexical = rustCode(text);
+          const parsed =
+            language === "typescript" ? parseSync("file" + suffix, text, parserOptions) : null;
+          return retain(key, { text, lexical, parsed });
         },
         catch: (cause) => new GraphParseError({ message: path, cause }),
-      }),
+      }).pipe(Effect.withSpan("tenet.graph.parse"));
+    }),
   };
 }
 
-export const makeParseCache = Effect.fn("tenet.graph.makeParseCache")(function* () {
+export const makeParseCache = Effect.fn("tenet.graph.makeParseCache")(function* ({
+  fresh = false,
+}: { fresh?: boolean } = {}) {
   const entries = yield* Effect.acquireRelease(
     Effect.sync(() => new Map<string, Syntax>()),
     (map) => Effect.sync(() => map.clear()),
   );
-  return createCache(entries);
+  const cache = createCache(entries);
+  if (fresh) return cache;
+  const store = yield* Effect.serviceOption(DerivedSummaryStore);
+  if (Option.isSome(store)) Object.assign(cache, { summaries: summaries(store.value) });
+  return cache;
 });
 
 export function memo<A, E>(load: (key: string) => Effect.Effect<A, E>) {
@@ -107,6 +106,7 @@ function input(name: string) {
       "owner",
       "rustModules",
       "rolePatterns",
+      "cohesion",
       "adjacency",
       "components",
       "orderedComponents",
@@ -117,20 +117,44 @@ function input(name: string) {
   return Path;
 }
 
-function freeze(value: unknown) {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freeze(child);
-    Object.freeze(value);
-  }
-}
+export type QuerySummary = <A, E>(
+  name: string,
+  key: string,
+  schema: Schema.Codec<A>,
+  compute: Effect.Effect<A, E>,
+) => Effect.Effect<A, E>;
+
+export type LinkedQuery<T> = T & { readonly analysis?: QuerySummary | undefined };
 
 export function lookup<T>(
   name: string,
   output: Schema.Codec<T>,
   evaluate: (key: string) => Effect.fn.Return<PartialResult<T>, ReadError>,
+  summary?: QuerySummary,
 ): Lookup<T> {
   const decode = Schema.decodeUnknownEffect(input(name));
   const calculate = Effect.fnUntraced(evaluate);
+  const resolution =
+    summary &&
+    Schema.Struct({
+      value: output,
+      issues: Schema.Array(GraphIssue),
+      gaps: Schema.Array(Schema.String),
+      warnings: Schema.Array(GraphWarning),
+    });
+  const compute = Effect.fnUntraced(function* (key: string) {
+    const {
+      value,
+      issues = [],
+      gaps,
+      warnings = [],
+    } = yield* calculate(key).pipe(Effect.mapError(graphError));
+    if (!Schema.is(output)(value))
+      return yield* new GraphInvalidError({ message: "Invalid " + name + " result for " + key });
+    const result = { value, issues, gaps, warnings };
+    freeze(result);
+    return result;
+  });
   return memo(
     Effect.fn("tenet.graph." + name)(function* (key: string) {
       yield* decode(key).pipe(
@@ -138,17 +162,9 @@ export function lookup<T>(
           (cause) => new GraphInvalidError({ message: "Invalid " + name + " argument", cause }),
         ),
       );
-      const {
-        value,
-        issues = [],
-        gaps,
-        warnings = [],
-      } = yield* calculate(key).pipe(Effect.mapError(graphError));
-      if (!Schema.is(output)(value))
-        return yield* new GraphInvalidError({ message: "Invalid " + name + " result for " + key });
-      const result = { value, issues, gaps, warnings };
-      freeze(result);
-      return result;
+      const result = compute(key);
+      if (summary && resolution) return yield* summary(name, key, resolution, result);
+      return yield* result;
     }),
   );
 }

@@ -1,5 +1,5 @@
 import { Path } from "../snapshot/index.ts";
-import type { Diagnostic } from "./receipt.ts";
+import type { Diagnostic, ComputationDisposition } from "./receipt.ts";
 import { Effect, Schema } from "effect";
 import { ToolReadError, type ReadError } from "./errors.ts";
 import type { Change, Entry, Snapshot } from "../snapshot/index.ts";
@@ -35,10 +35,37 @@ export type RegressionCheck = {
   paired?: (head: Inspection, prior: Pair) => Effect.Effect<void, ReadError>;
 };
 
+class CoverageGaps extends Set<string> {
+  missing = false;
+
+  override add(reason: string) {
+    this.missing = true;
+    return super.add(reason);
+  }
+
+  limitation(reason: string) {
+    super.add(reason);
+  }
+}
+
 export class Inspection {
   readonly identities = new Map<Diagnostic, readonly string[]>();
   readonly failures: Diagnostic[] = [];
-  readonly gaps = new Set<string>();
+  readonly gaps = new CoverageGaps();
+  private invalid = false;
+  limitation(reason: string) {
+    this.gaps.limitation(reason);
+  }
+  reject(reason: string) {
+    this.invalid = true;
+    this.gaps.add(reason);
+  }
+  disposition(): ComputationDisposition {
+    if (this.invalid) return "invalid";
+    if (!this.gaps.size) return "complete";
+    if (this.gaps.missing) return "missing-prerequisite";
+    return "deterministic-limitation";
+  }
   private readonly issues = new Map<string, GraphIssue>();
   constructor(
     readonly ctx: C.View,
@@ -61,26 +88,31 @@ export class Inspection {
     const { snapshot } = this.ctx;
     return contents(snapshot, snapshot.file(path)).pipe(
       Effect.catch((error) => {
-        this.gaps.add(path + ": " + error.message);
+        this.reject(path + ": " + error.message);
         return Effect.succeed(null);
       }),
     );
   }
-  issue(item: GraphIssue) {
+  issue(item: GraphIssue, frozen = false) {
     if (this.issues.has(item.id)) return;
     this.issues.set(item.id, item);
-    this.gaps.add(diagnostic(item));
+    if (frozen && item.kind === "dynamic_import") this.limitation(diagnostic(item));
+    else this.gaps.add(diagnostic(item));
   }
 
-  resolved<T>({ value, gaps, issues }: Resolution<T>) {
+  resolved<T>({ value, gaps, issues }: Resolution<T>, frozen = false) {
     if (
       value &&
       this.rule.clause === "universal@1#file-ceiling" &&
-      issues?.every((i) => i.kind === "parse")
+      issues.every((i) => i.kind === "parse")
     )
       return value;
-    for (const issue of issues ?? []) this.issue(issue);
-    for (const gap of gaps) this.gaps.add(gap);
+    for (const issue of issues) this.issue(issue, frozen);
+    const staticResult = frozen && staticCoverage(value, issues);
+    for (const gap of gaps) {
+      if (staticResult) this.limitation(gap);
+      else this.gaps.add(gap);
+    }
     return value;
   }
 
@@ -115,6 +147,15 @@ export class Inspection {
   }
 
   result() {
-    return { id: this.item.id, diagnostics: this.failures, gaps: [...this.gaps] };
+    return {
+      id: this.item.id,
+      diagnostics: this.failures,
+      gaps: [...this.gaps],
+      disposition: this.disposition(),
+    };
   }
+}
+
+export function staticCoverage(value: unknown, issues: readonly GraphIssue[]) {
+  return value !== null && issues.every((i) => i.kind === "dynamic_import");
 }

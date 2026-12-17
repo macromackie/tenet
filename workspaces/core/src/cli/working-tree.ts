@@ -2,6 +2,9 @@ import { Effect } from "effect";
 import { posix } from "node:path";
 import {
   parse,
+  MaintenanceReceipt,
+  type RubricSummary,
+  type HistoryReader,
   verifyReceipt,
   type Archive,
   type Claim,
@@ -18,19 +21,19 @@ import {
   type ExampleEvidence,
 } from "../contracts/index.ts";
 import { standards } from "../tools/index.ts";
-import { history } from "./repository.ts";
 export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (
   root: string,
   path: string | null,
+  store: HistoryReader | null,
 ) {
   const project = yield* openProject({ root, base: null }, standards);
-  const store = yield* history(root);
   const latest = store ? yield* store.latest() : null;
   const { head } = project;
   const archive = latest && store ? yield* store.read(latest) : null;
   const fresh = current(project, archive?.report);
   const evidence = path ? yield* nominations(head, archive, fresh, path) : [];
-  return { project, head, latest, fresh, evidence };
+  const rubric = !path && store && archive ? yield* priorSummary(project, store, archive) : null;
+  return { project, head, latest, fresh, evidence, rubric };
 });
 
 const archivedPlan = Effect.fnUntraced(function* (archive: Archive) {
@@ -144,4 +147,54 @@ function current(project: import("../contracts/index.ts").Project, r?: CheckRepo
     r.seed === (seed?.snapshot.id ?? null) &&
     r.policy.head === head.policy.digest
   );
+}
+
+const priorSummary = Effect.fnUntraced(function* (
+  project: import("../contracts/index.ts").Project,
+  store: HistoryReader,
+  latest: Archive,
+) {
+  let candidate: Archive | null = latest;
+  const seen = new Set<string>();
+  while (candidate && !seen.has(candidate.report.run)) {
+    const report: CheckReport = candidate.report;
+    seen.add(report.run);
+    if (
+      report.scope === "all" &&
+      report.end === "finished" &&
+      current(project, report) &&
+      report.maintenance
+    ) {
+      const receipt = yield* parse(
+        MaintenanceReceipt,
+        yield* candidate.get(report.maintenance.receipt),
+      );
+      if (MaintenanceReceipt.compatible(receipt)) return summarize(report.run, report.maintenance);
+    }
+    if (!report.previous || report.head !== project.head.snapshot.id) break;
+    candidate = yield* store.read(report.previous).pipe(Effect.catch(() => Effect.succeed(null)));
+  }
+  return null;
+});
+function summarize(run: string, report: NonNullable<CheckReport["maintenance"]>): RubricSummary {
+  const { score, trendAvailability, results } = report;
+  const tiers = results.flatMap((r) => (r.audit ? [r.audit.fast, r.audit.decision] : []));
+  const unavailable = results.filter(
+    (r) =>
+      r.criterion !== "policy-relevance" &&
+      r.audit?.fast.state === "unavailable" &&
+      r.audit.decision.state === "unavailable",
+  ).length;
+  const unattempted = tiers.filter((t) => t.state === "unattempted").length;
+  const reasons = tiers.flatMap((t) => (!("value" in t) ? [t.reason] : []));
+  const reason =
+    reasons.find((r) => r === "authentication" || r === "authorization") ?? reasons[0] ?? null;
+  return {
+    run,
+    score,
+    trendAvailability: trendAvailability ?? { available: false, reason: "unavailable-receipt" },
+    unavailable,
+    unattempted,
+    reason,
+  };
 }

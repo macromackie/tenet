@@ -44,7 +44,14 @@ export { placement } from "./placement.ts";
 export { calculateRatchet } from "./ratchet.ts";
 export { AdoptionPreview, adoptionPreview } from "./adoption.ts";
 export { LanguageCoverage } from "./languages.ts";
-export { BindingIssue, Distribution, EqualScope, Pressure } from "./pressure.ts";
+export {
+  BindingIssue,
+  Distribution,
+  EqualScope,
+  PolicyContributor,
+  GovernedFile,
+  Pressure,
+} from "./pressure.ts";
 export { Health, health } from "./health.ts";
 export { ScopeDelta, ScopePreview, scopeDelta } from "./scope-delta.ts";
 export { applies, executionTargets, compilerProjection } from "./targets.ts";
@@ -61,5 +68,5 @@ export { select as selectSubjects, pathsFor } from "./members.ts";
 export { automation, semanticChanges, type Automation } from "./automation.ts";
 export { testImpact, type TestDelta } from "./test-impact.ts";
 export { testTrends, trendReport, measureTrend, maintenanceWarning } from "./trends.ts";
-export { TestTrends } from "./trend-report.ts";
+export { SuiteContributor, TestTrends } from "./trend-report.ts";
 export { source } from "./targets.ts";

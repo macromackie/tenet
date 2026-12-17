@@ -21,8 +21,19 @@ import type { ProbeStore } from "./types.ts";
 import { invalid, validate } from "./errors.ts";
 import type { Outcome, Evidence } from "./receipt.ts";
 
-export function gap(reason: string): Outcome {
-  return { diagnostics: [], covered: [], gaps: [reason], exit: null, stdout: null, stderr: null };
+export function gap(
+  reason: string,
+  disposition: NonNullable<Outcome["disposition"]> = "invalid",
+): Outcome {
+  return {
+    disposition,
+    diagnostics: [],
+    covered: [],
+    gaps: [reason],
+    exit: null,
+    stdout: null,
+    stderr: null,
+  };
 }
 
 const describe = Effect.fnUntraced(function* (
@@ -88,6 +99,20 @@ export const prepare = Effect.fn("tenet.tools.prepare")(function* (
 type Execution = Effect.Success<ReturnType<typeof prepare>>;
 type Output = Effect.Success<ReturnType<typeof execute>>;
 
+export function unavailable(error: { _tag: string; message: string }) {
+  const reason = failureReason(error);
+  switch (error._tag) {
+    case "SandboxDeadlineError":
+    case "SandboxTimeoutError":
+      return gap(reason, "interrupted");
+    case "MissingToolError":
+    case "MissingRuntimeError":
+    case "SandboxUnavailableError":
+      return gap(reason, "missing-prerequisite");
+    default:
+      return gap(reason);
+  }
+}
 export function failureReason(error: { _tag: string; message: string }) {
   if (error instanceof SandboxDeadlineError) return error.message;
   return error._tag + " " + error.message;
@@ -151,7 +176,7 @@ export const launch = Effect.fn("tenet.tools.launch")(function* (
   limits: Limits,
 ) {
   const result = yield* Effect.result(execute(exec.prepared, limits.bytes));
-  if (result._tag === "Failure") return gap(failureReason(result.failure));
+  if (result._tag === "Failure") return unavailable(result.failure);
   const out = result.success;
   const stdout = yield* artifact(store, out.stdout);
   const stderr = yield* artifact(store, out.stderr);
@@ -159,8 +184,12 @@ export const launch = Effect.fn("tenet.tools.launch")(function* (
   const evidence: Evidence = yield* parse(exec, subjects, out, gaps).pipe(
     Effect.catch((e) => Effect.succeed(gap(e.message))),
   );
+  const incomplete = gaps.length || evidence.gaps.length;
+  const disposition: NonNullable<Outcome["disposition"]> =
+    out.code === null ? "interrupted" : incomplete ? "invalid" : "complete";
   return {
     ...evidence,
+    disposition,
     covered: gaps.length ? [] : evidence.covered,
     gaps: [...new Set([...gaps, ...evidence.gaps])],
     exit: out.code,

@@ -10,7 +10,7 @@ export function componentsOf(
   root: string,
   projection: "all" | "runtime" | "ordered",
 ) {
-  const rows = graph.value.filter((row) => within(root, row.path));
+  const rows = graph.value.rows.filter((row) => within(root, row.path));
   const ids = new Set(rows.flatMap((row) => row.issueIds));
   const coverage = grouped((graph.issues ?? []).filter((item) => ids.has(item.id)));
   const edges = new Map(

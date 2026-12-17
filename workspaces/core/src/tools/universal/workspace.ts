@@ -8,13 +8,14 @@ import {
   type ImportEdge,
   type PackageNode,
 } from "../../graph/index.ts";
-import { type Inspection, source } from "../inspection.ts";
+import { type Inspection, source, staticCoverage } from "../inspection.ts";
 
 type File = {
   owner: PackageNode | null;
   edges: readonly ImportEdge[];
   build: boolean;
   gaps: readonly string[];
+  deterministic: boolean;
 };
 type Crossing = { edge: ImportEdge; from: string; to: string; target: string };
 
@@ -51,6 +52,7 @@ export type DependencyDemand = {
   uses: Map<string, Set<Use>>;
   runtime: Set<string>;
   gaps: Set<string>;
+  deterministic: boolean;
 };
 
 function packageRole(path: string, file: Candidate) {
@@ -87,8 +89,13 @@ function executablePaths(files: Map<string, Candidate>, policy: Policy) {
   return reached;
 }
 
+function recordGaps(evidence: DependencyDemand, file: Candidate) {
+  for (const gap of file.gaps) evidence.gaps.add(gap);
+  if (file.gaps.length && !file.deterministic) evidence.deterministic = false;
+}
+
 function record(evidence: DependencyDemand, file: Candidate, usage: Use) {
-  if (usage !== "test") for (const gap of file.gaps) evidence.gaps.add(gap);
+  if (usage !== "test") recordGaps(evidence, file);
   for (const { id, specifier, erased, typeOnly } of file.edges) {
     const name = specifier
       .split("/")
@@ -111,6 +118,7 @@ function demand(files: Map<string, Candidate>, policy: Policy) {
       uses: new Map(),
       runtime: new Set<string>(),
       gaps: new Set<string>(),
+      deterministic: true,
     }));
     if (file.build) record(evidence, file, "build");
     else if (reached.has(path)) record(evidence, file, "runtime");
@@ -158,6 +166,7 @@ const index = Effect.fnUntraced(function* (view: View) {
       edges: result.value,
       build,
       gaps: result.gaps,
+      deterministic: result.issues.length > 0 && staticCoverage(result.value, result.issues),
     });
   }
   const demands = demand(candidates, policy);
@@ -182,4 +191,14 @@ export const workspaceIndex = Effect.fnUntraced(function* (check: Inspection) {
   for (const gap of result.gaps) check.gaps.add(gap);
   return result;
 });
+export function importGaps(
+  check: Inspection,
+  file: Pick<File, "deterministic"> & { gaps: Iterable<string> },
+) {
+  for (const gap of file.gaps) {
+    if (file.deterministic) check.limitation(gap);
+    else check.gaps.add(gap);
+  }
+}
+
 export type Workspace = Effect.Success<ReturnType<typeof workspaceIndex>>;

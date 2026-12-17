@@ -1,23 +1,28 @@
 import { Effect } from "effect";
-import { fingerprint, type Digest, type Snapshot } from "../snapshot/index.ts";
-import { CriterionId, rubric, type RubricTask } from "./rubric.ts";
-import { evidencePacket, eligibleSubject, type Packet, type Subject } from "./rubric-evidence.ts";
-import type { Campaign, CampaignKind } from "./campaigns.ts";
-import { bytes } from "./identity.ts";
-import { problem } from "./errors.ts";
-import type { RunStoreShape } from "./ports.ts";
+import { fingerprint, type Snapshot } from "../snapshot/index.ts";
+import { governed, type View } from "../contracts/index.ts";
+import { at, start, operationName } from "./hotspots.ts";
+import { CriterionId, mapping, rubric, type RubricTask } from "./rubric.ts";
+import {
+  evidencePacket,
+  eligibleSubject,
+  type Packet,
+  type Site,
+  type Subject,
+} from "./rubric-evidence.ts";
+import type { Campaign } from "./campaigns.ts";
 
-const mapping = {
-  "failure-ownership": ["decision-owner"],
-  lifecycle: ["lifecycle-owner"],
-  collision: ["extension-locality"],
-  "runtime-cycle": ["capability-boundary"],
-  capability: ["capability-boundary"],
-  "test-curation": ["durable-test", "test-resilience"],
-  automation: ["automation-purpose"],
-  policy: ["policy-relevance"],
-} satisfies Record<CampaignKind, CriterionId[]>;
-export const sampler = fingerprint(["tenet.rubric-sampler/2", mapping, CriterionId.literals]);
+export const previousSampler = fingerprint([
+  "tenet.rubric-sampler/2",
+  {
+    ...mapping,
+    collision: ["extension-locality"],
+    "runtime-cycle": ["capability-boundary"],
+    automation: ["automation-purpose"],
+  },
+  CriterionId.literals,
+]);
+export const sampler = fingerprint(["tenet.rubric-sampler/3", mapping, CriterionId.literals]);
 
 function opportunities(campaigns: readonly Campaign[], inventory: readonly Subject[]): Subject[] {
   const profiles = new Map(inventory.map((s) => [s.locations[0]?.path, s.profile]));
@@ -120,11 +125,7 @@ function choose(group: Population, used: Set<string>) {
     record,
     selected: {
       ...selected,
-      locations: [...selected.locations.slice(0, 6), ...peer.locations.slice(0, 2)],
-      counterevidence: [
-        ...selected.counterevidence,
-        "Compare with the control " + peer.subject + " before judging this subject.",
-      ],
+      peers: peer.locations,
     },
   };
 }
@@ -154,12 +155,16 @@ export const rubricPlan = Effect.fn("tenet.check.rubric.plan")(function* (
   snapshot: Snapshot,
   inventory: readonly Subject[],
   campaigns: readonly Campaign[] = [],
+  view?: View,
 ) {
   const risks = opportunities(campaigns, inventory);
   const samples = select(risks, inventory);
   const packets: Packet[] = [];
   for (const { selected } of samples)
-    if (selected) packets.push(yield* evidencePacket(snapshot, selected));
+    if (selected) {
+      const input = view ? { ...selected, locations: yield* locate(view, selected) } : selected;
+      packets.push(yield* evidencePacket(snapshot, input));
+    }
   return {
     rubric,
     sampler,
@@ -169,25 +174,6 @@ export const rubricPlan = Effect.fn("tenet.check.rubric.plan")(function* (
   };
 });
 export type RubricPlan = Effect.Success<ReturnType<typeof rubricPlan>>;
-
-export const storePlan = Effect.fn("tenet.check.rubric.store")(function* (
-  store: Pick<RunStoreShape, "put">,
-  plan: RubricPlan,
-) {
-  const objects: Digest[] = [];
-  for (const value of plan.packets) {
-    const digest = yield* store.put(bytes(value));
-    if (digest !== fingerprint(value)) return yield* problem("Rubric packet digest mismatch");
-    objects.push(digest);
-  }
-  for (const { id, ...task } of plan.tasks) {
-    const digest = yield* store.put(bytes(task));
-    if (digest !== id) return yield* problem("Rubric task digest mismatch");
-    objects.push(id);
-  }
-  objects.push(yield* store.put(bytes(plan.samples)));
-  return objects;
-});
 
 function explain(subject: string | null, control: boolean, hasRisk: boolean, used: Set<string>) {
   let rationale = "No eligible subjects";
@@ -200,3 +186,109 @@ function explain(subject: string | null, control: boolean, hasRisk: boolean, use
   }
   return rationale;
 }
+
+const policySites = Effect.fnUntraced(function* (view: View, s: Subject) {
+  const { graph } = view;
+  const result: Site[] = [];
+  const doc = view.policy.contracts.find((d) => d.id === s.subject);
+  if (!doc) return result;
+  const clause = doc.clauses[0];
+  if (!clause) return result;
+  const range = ({ startLine, endLine }: { startLine: number; endLine: number }) => {
+    const row = doc.source.split("\n")[endLine - 1] ?? "";
+    return { path: doc.path, line: startLine, column: 1, endLine, endColumn: row.length + 1 };
+  };
+  result.push({ ...range(clause.range), role: "subject" });
+  for (const shared of doc.shared) result.push({ ...range(shared), role: "clause" });
+  const matches = governed(doc);
+  for (const { path } of s.locations.filter(
+    (l) => !l.path.endsWith("CONTRACT.md") && matches(l.path),
+  )) {
+    const file = (yield* graph.linked(path)).value;
+    if (file?.role?.role !== "production") continue;
+    const fn = file.complexity[0];
+    if (fn) result.push({ ...at({ path, ...fn }), role: "production" });
+  }
+  return result;
+});
+
+const lifecycleSites = Effect.fnUntraced(function* (
+  graph: View["graph"],
+  path: string,
+  subject: string,
+) {
+  const result: Site[] = [];
+  const op = (yield* graph.lifecycle(path)).value.find((op) => operationName(op) === subject);
+  if (!op) return result;
+  result.push({ ...at(op.location), role: "subject" });
+  for (const site of op.lifecycle)
+    if (site.kind === "acquire-release" || site.kind === "finalizer")
+      result.push({ ...at(site.location), role: "production" });
+  return result;
+});
+
+const locate = Effect.fnUntraced(function* (
+  view: View,
+  s: Subject,
+): Effect.fn.Return<Site[], import("../graph/index.ts").GraphError> {
+  const { graph } = view;
+  const path = s.locations[0]?.path;
+  const result: Site[] = [];
+  if (!path) return result;
+  if (s.criterion === "policy-relevance") return yield* policySites(view, s);
+  if (["durable-test", "test-resilience"].includes(s.criterion)) return yield* assertions(graph, s);
+  if (s.criterion === "lifecycle-owner") return yield* lifecycleSites(graph, path, s.subject);
+  if (!["decision-owner", "capability-boundary"].includes(s.criterion)) return result;
+  result.push(
+    ...s.locations.filter((l) => l.path === path).map((l) => ({ ...l, role: "subject" as const })),
+  );
+  const name = s.criterion === "decision-owner" ? s.subject.slice(path.length + 1) : null;
+  result.push(...(yield* consumers(graph, path, name)));
+  return result;
+});
+
+const consumers = Effect.fnUntraced(function* (
+  graph: View["graph"],
+  path: string,
+  name: string | null,
+) {
+  const sites: Site[] = [];
+  for (const caller of (yield* graph.reverse(path)).value) {
+    const edges = (yield* graph.imports(caller)).value.filter(
+      (e) => e.to === path && !e.typeOnly && !e.erased,
+    );
+    if (!edges.length) continue;
+    const usages = (yield* graph.typescriptFacts(caller)).value?.moduleUsage.imports;
+    const used = usages?.find(
+      (i) =>
+        edges.some((e) => e.specifier === i.specifier) &&
+        !i.typeOnly &&
+        (name ? i.names.includes(name) : i.names.length),
+    );
+    const site = usages ? used : edges[0];
+    if (site) sites.push({ ...at(site), role: "consumer" });
+    if (sites.length >= 16) break;
+  }
+  return sites;
+});
+
+const assertions = Effect.fnUntraced(function* (graph: View["graph"], s: Subject) {
+  const sites: Site[] = [];
+  for (const path of new Set(s.locations.map((l) => l.path))) {
+    if ((yield* graph.role(path)).value.role === "production") {
+      sites.push({ ...start(path), role: "production" });
+      continue;
+    }
+    const tests = (yield* graph.testFacts(path)).value;
+    const found = tests.filter((t) => !t.suite && !t.control).flatMap((t) => t.assertions);
+    const matched = found.filter((a) =>
+      s.locations.some((l) => l.path === path && l.line === a.at.line && l.column === a.at.column),
+    );
+    const target = matched[0] ?? found[0];
+    if (!target) continue;
+    sites.push({ ...at(target.at), role: path === s.subject ? "subject" : "test" });
+    const neighbor = matched.find((a) => a !== target && a.identity === target.identity);
+    if (neighbor) sites.push({ ...at(neighbor.at), role: "test" });
+  }
+  return sites;
+});

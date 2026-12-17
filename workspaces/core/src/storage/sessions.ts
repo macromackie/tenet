@@ -19,14 +19,20 @@ export function locations(s: Store, id: string) {
     active: join(sessions, id),
   };
 }
-export function tree(root: string, flush = false) {
+export function tree(
+  root: string,
+  flush = false,
+  reader?: import("./object-reader.ts").ObjectReader,
+) {
   const files: Array<RunManifest["pi"][number]> = [];
   function visit(dir: string, prefix: string) {
+    reader?.observe(dir);
     directory(dir);
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
       if (stat(path)?.isDirectory()) visit(path, prefix + name + "/");
       else {
+        reader?.observe(path);
         const info = regular(path, flush);
         if (flush) sync(path);
         files.push({ path: prefix + name, size: info.size, digest: hashBytes(read(path)) });

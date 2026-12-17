@@ -43,7 +43,7 @@ const inspect = Effect.fn("tenet.tools.stableFailureDispatch")(function* (check:
     if (role !== "production") continue;
     const facts = check.resolved(yield* graph.typescriptFacts(target));
     if (!facts) continue;
-    for (const gap of facts.failureGaps) check.gaps.add(gap);
+    for (const gap of facts.failureGaps) check.limitation(gap);
     collect(facts, covered, direct, sites);
   }
   for (const [key, site] of sites) if (!direct.has(key)) report(check, site);

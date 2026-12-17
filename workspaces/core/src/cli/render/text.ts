@@ -1,11 +1,12 @@
 import type { StatusReport, AskReport, SyncReport } from "../../check/index.ts";
 import { missingExample } from "../../contracts/index.ts";
 import { rebindWarnings } from "../sync.ts";
-import { pressure, scopeChange, trends } from "./maintenance.ts";
+import { pressure, scopeChange, summary, trends, weight } from "./maintenance.ts";
 import { clean } from "../renderer.ts";
 function status(r: StatusReport, generated: ReadonlySet<string>) {
   if (r.guide) return guide(r.guide, generated);
   const advice = [...pressure(r.health.pressure), ...trends(r.testTrends)];
+  if (r.rubric) advice.push("", ...summary(r.rubric));
   const lines = [
     "Tenet · " + (r.latest ? r.latest + (r.fresh ? " current" : " stale") : "no recorded check"),
     "Standards  " + (r.standards.join(", ") || "none"),
@@ -94,6 +95,7 @@ function guide(g: Guide, generated: ReadonlySet<string>) {
   ];
   for (const id of g.localContracts) lines.push("  " + id);
   if (!g.localContracts.length) lines.push("  None");
+  if (g.policyWeight) lines.push(...weight(g.policyWeight));
   const count = g.defaultContracts.length;
   const noun = count === 1 ? "contract" : "contracts";
   lines.push(

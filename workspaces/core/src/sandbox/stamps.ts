@@ -88,7 +88,9 @@ export const validation = Effect.fnUntraced(function* (
 ) {
   let stale = false;
   const live = Effect.suspend(() => (stale ? Effect.fail(changed(target)) : Effect.void));
-  const full = unchanged(stamps, members, destinations);
+  const full = unchanged(stamps, members, destinations).pipe(
+    Effect.withSpan("tenet.sandbox.physicalValidation"),
+  );
   const pending = singleFlight<void>("pending");
   const validate = pending(
     "validate",

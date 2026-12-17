@@ -4,6 +4,7 @@ import type { Graph, Resolution, ImportEdge } from "./model.ts";
 import { grouped } from "./issues.ts";
 import { GraphIssue, Path } from "./decode.ts";
 import { sources } from "./source.ts";
+import type { LinkedQuery } from "./cache.ts";
 
 const Neighbors = Schema.Struct({
   path: Path,
@@ -13,15 +14,20 @@ const Neighbors = Schema.Struct({
   issueIds: Schema.Array(GraphIssue.fields.id),
 });
 type Neighbors = typeof Neighbors.Type;
-export const Adjacency = Schema.Array(Neighbors);
+export const Adjacency = Schema.Struct({
+  rows: Schema.Array(Neighbors),
+  callers: Schema.Record(Path, Schema.Array(Path)),
+});
 export type Adjacency = typeof Adjacency.Type;
+const Network = Schema.Struct({ value: Adjacency, issues: Schema.Array(GraphIssue) });
 
 function production(edge: ImportEdge) {
   return edge.usage === "runtime";
 }
 
-export const adjacency = Effect.fnUntraced(function* (view: Snapshot, imports: Graph["imports"]) {
-  const value: Neighbors[] = [];
+const build = Effect.fnUntraced(function* (view: Snapshot, imports: Graph["imports"]) {
+  const rows: Neighbors[] = [];
+  const callers = new Map<string, string[]>();
   const issues: (typeof GraphIssue.Type)[] = [];
   for (const path of sources(view)) {
     const result = yield* imports(path);
@@ -36,7 +42,8 @@ export const adjacency = Effect.fnUntraced(function* (view: Snapshot, imports: G
       if (edge.usage === "test" || edge.usage === "build") development.add(edge.to);
       if (production(edge)) runtime.add(edge.to);
     }
-    value.push({
+    for (const target of all) callers.getOrInsertComputed(target, () => []).push(path);
+    rows.push({
       path,
       development: [...development],
       issueIds: local.map((item) => item.id),
@@ -44,20 +51,20 @@ export const adjacency = Effect.fnUntraced(function* (view: Snapshot, imports: G
       runtime: [...runtime],
     });
   }
-  return { value, ...grouped(issues) };
+  return { value: { rows, callers: Object.fromEntries(callers) }, issues };
 });
 
-const indexes = new WeakMap<Adjacency, Map<string, string[]>>();
+export const adjacency = Effect.fnUntraced(function* (
+  view: Snapshot,
+  imports: LinkedQuery<Graph["imports"]>,
+) {
+  const compute = build(view, imports);
+  const result = yield* imports.analysis?.("adjacency", ".", Network, compute) ?? compute;
+  return { value: result.value, ...grouped(result.issues) };
+});
 
 export function incoming({ value, ...coverage }: Resolution<Adjacency>, path: string) {
-  const index = indexes.getOrInsertComputed(value, (rows) => {
-    const callers = new Map<string, string[]>();
-    for (const row of rows) {
-      for (const target of row.all) callers.getOrInsertComputed(target, () => []).push(row.path);
-    }
-    return callers;
-  });
-  const callers = index.get(path) ?? [];
+  const callers = Object.hasOwn(value.callers, path) ? (value.callers[path] ?? []) : [];
   return {
     value: callers,
     ...grouped((coverage.issues ?? []).filter((i) => i.path === path || callers.includes(i.path))),

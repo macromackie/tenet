@@ -37,6 +37,7 @@ const snapshot = Effect.fnUntraced(function* (
   view: Snapshot,
   seen: Set<Digest>,
   sources: Digest[],
+  phases: Run["phases"],
 ) {
   const files = new Map<Digest, Uint8Array>();
   let size = 0;
@@ -48,6 +49,7 @@ const snapshot = Effect.fnUntraced(function* (
     files.set(entry.hash, data);
     seen.add(entry.hash);
     size += data.byteLength;
+    phases.bytes += data.byteLength;
     if (size >= 8 * 1024 * 1024) {
       sources.push(yield* store.putSources(files));
       files.clear();
@@ -58,7 +60,7 @@ const snapshot = Effect.fnUntraced(function* (
   return yield* put(store, view.manifest);
 });
 export const stage = Effect.fn("tenet.check.stage")(function* (
-  r: Inputs,
+  r: Inputs & Pick<Run, "phases">,
   store: RunStoreShape,
   limits: Limits,
 ) {
@@ -69,9 +71,11 @@ export const stage = Effect.fn("tenet.check.stage")(function* (
     sources,
     trust: verifier.trust,
     limits,
-    base: yield* snapshot(store, project.base.snapshot, seen, sources),
-    seed: project.seed ? yield* snapshot(store, project.seed.snapshot, seen, sources) : null,
-    head: yield* snapshot(store, project.head.snapshot, seen, sources),
+    base: yield* snapshot(store, project.base.snapshot, seen, sources, r.phases),
+    seed: project.seed
+      ? yield* snapshot(store, project.seed.snapshot, seen, sources, r.phases)
+      : null,
+    head: yield* snapshot(store, project.head.snapshot, seen, sources, r.phases),
     policy: {
       base: yield* put(store, project.base.policy),
       head: yield* put(store, project.head.policy),
@@ -96,10 +100,13 @@ function reusable(c: Claim) {
 }
 const originRoots = Effect.fnUntraced(function* (r: Run, run: string) {
   const a = r.previous?.report.run === run ? r.previous : yield* r.store.read(run);
-  return yield* parse(Roots, yield* a.get(a.seal.dependencyRoots));
+  return (
+    r.store.verifiedProof?.(a)?.roots ?? (yield* parse(Roots, yield* a.get(a.seal.dependencyRoots)))
+  );
 });
 const records = Effect.fnUntraced(function* (r: Run, doc: ChecklistDoc) {
   const originals = new Map<string, Roots>();
+  const carried = new Set<Digest>();
   const claims = [];
   const entries = [];
   const rules = new Map(r.plan.claims.map((rule) => [rule.id, rule]));
@@ -119,7 +126,7 @@ const records = Effect.fnUntraced(function* (r: Run, doc: ChecklistDoc) {
       }
       const entry = archived.claims.find((x) => x.id === c.id);
       if (!entry || entry.root !== c.dependencies) return yield* problem("Invalid origin proof");
-      yield* r.store.stage(r.lease, [entry.observations, entry.record]);
+      carried.add(entry.observations).add(entry.record);
       entries.push(entry);
       claims.push(c);
       continue;
@@ -139,6 +146,7 @@ const records = Effect.fnUntraced(function* (r: Run, doc: ChecklistDoc) {
     });
     claims.push({ ...c, dependencies: root });
   }
+  if (carried.size) yield* r.store.stage(r.lease, [...carried]);
   const roots: Roots = { claims: entries, rows: rowRoots(r.plan, entries) };
   return { doc: { ...doc, claims }, dependencyRoots: yield* put(r.store, roots) };
 });
@@ -168,9 +176,7 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   const { doc, dependencyRoots } = yield* records(r, yield* r.session.snapshot());
   const entries = yield* r.session.close();
   const stale = yield* changedSince(r.project.revision).pipe(Effect.mapError(failure));
-  const objects = [...doc.evidence.map((e) => e.excerpt), ...(assessment?.objects ?? [])];
-  for (const p of doc.settledProbes) yield* r.store.rememberProbe(p.target, p.object);
-  yield* r.store.stage(r.lease, objects);
+  const objects = yield* stageEvidence(r, doc, assessment);
   const now = yield* Clock.currentTimeMillis;
   const elapsed = Math.max(0, now - r.lease.startedMs);
   if (end === "finished" && now >= r.lease.deadlineMs) end = "deadline";
@@ -185,7 +191,7 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
     elapsedMs: elapsed,
     joins: r.joins(),
     maintenance: assessment?.report,
-    diagnostics: r.session.diagnostics?.(),
+    diagnostics: diagnostics(r, doc),
   });
   const origins = [...new Set(doc.claims.flatMap((c) => c.origin?.run ?? []))].sort();
   yield* Effect.annotateCurrentSpan({
@@ -205,4 +211,29 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
     origins,
     objects,
   });
+});
+
+function diagnostics(r: Run, doc: ChecklistDoc) {
+  return r.phases.diagnostics({
+    doc,
+    project: r.project,
+    session: r.session.diagnostics?.(),
+    counters: r.store.counters?.(),
+    limitations: doc.settledProbes.filter(
+      (p) =>
+        p.hit && r.store.verifiedReceipt?.(p.object)?.disposition === "deterministic-limitation",
+    ).length,
+  });
+}
+
+const stageEvidence = Effect.fnUntraced(function* (
+  r: Run,
+  doc: ChecklistDoc,
+  assessment?: import("./audit.ts").Assessment,
+) {
+  const objects = [...doc.evidence.map((e) => e.excerpt), ...(assessment?.objects ?? [])];
+  yield* r.store.stage(r.lease, objects);
+  if (r.probes.fence)
+    yield* r.probes.fence(doc.settledProbes.map((p) => p.target)).pipe(Effect.mapError(failure));
+  return objects;
 });

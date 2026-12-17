@@ -12,6 +12,12 @@ function size(path: string): number {
   if (!info.isDirectory()) return info.size;
   return readdirSync(path).reduce((n, name) => n + size(join(path, name)), 0);
 }
+function retainedSize(s: Store) {
+  return readdirSync(s.base).reduce(
+    (sum, name) => (name === "summaries" ? sum : sum + size(join(s.base, name))),
+    0,
+  );
+}
 const Id = Schema.Struct({ id: Schema.String });
 function protectedRuns(s: Store) {
   return new Set(
@@ -64,7 +70,7 @@ export function collect(s: Store, maxRuns = 50, maxBytes = 256 * 1024 ** 2) {
     const keep = protectedRuns(s);
     const runs = all(s, Id, "SELECT id FROM runs WHERE state='published' ORDER BY seq");
     let count = runs.length;
-    const total = size(s.base);
+    const total = retainedSize(s);
     let projected = total;
     for (const { id } of runs) {
       if (count <= maxRuns && projected <= maxBytes) break;
@@ -83,7 +89,7 @@ export function collect(s: Store, maxRuns = 50, maxBytes = 256 * 1024 ** 2) {
     }
     sweep(s);
   });
-  const retained = size(s.base);
+  const retained = retainedSize(s);
   return {
     before: bytes,
     bytes: retained,

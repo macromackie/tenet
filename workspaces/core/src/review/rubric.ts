@@ -7,7 +7,8 @@ import {
 } from "@earendil-works/pi-durable";
 import { Effect, Schema as S } from "effect";
 import {
-  CriterionId,
+  RubricPacket as Packet,
+  type RubricReason,
   decode,
   Judgment,
   parse,
@@ -18,10 +19,12 @@ import {
   type ReviewJob,
 } from "../check/index.ts";
 import { Digest, fingerprint, hashBytes } from "../snapshot/index.ts";
-import { Location } from "../tools/index.ts";
+import { charges } from "./charges.ts";
+import { ledger } from "./ledger.ts";
+import { spendAttributes } from "./metrics.ts";
 import { lines } from "./ranges.ts";
 import { ctx } from "./harness.ts";
-import { activate, prepare, type Catalog } from "./models.ts";
+import { access, providerReason, activate, prepare, type Catalog } from "./models.ts";
 import { durable, redact } from "./errors.ts";
 import { snapshot } from "./document.ts";
 import type { ReviewOptions, ReviewProvider } from "./provider.ts";
@@ -36,27 +39,7 @@ type Runtime = Catalog & {
   budget: Budget;
 };
 type Input = typeof Input.Type;
-const excerpt = S.Struct({
-  ref: Digest,
-  location: Location,
-  source: Digest,
-  quote: S.NonEmptyString.check(S.isMaxLength(1536)),
-});
-const Packet = S.Struct({
-  schema: S.Literal("tenet.rubric-evidence/1"),
-  criterion: CriterionId,
-  subject: S.NonEmptyString,
-  rubric: Digest,
-  snapshot: Digest,
-  question: S.NonEmptyString,
-  evidence: S.NonEmptyString,
-  facts: S.Array(S.String),
-  counterevidence: S.Array(S.String),
-  excerpts: S.Array(excerpt).check(S.isMaxLength(8)),
-  withheld: S.Natural,
-});
-
-function expected(task: RubricTask, packet: typeof Packet.Type, snapshot: Digest) {
+function expected(task: RubricTask, packet: Packet, snapshot: Digest) {
   const { id, ...descriptor } = task;
   return (
     fingerprint(descriptor) === id &&
@@ -67,7 +50,7 @@ function expected(task: RubricTask, packet: typeof Packet.Type, snapshot: Digest
   );
 }
 
-const supported = Effect.fnUntraced(function* (job: ReviewJob, entry: typeof excerpt.Type) {
+const supported = Effect.fnUntraced(function* (job: ReviewJob, entry: Packet["excerpts"][number]) {
   const { source, location, quote, ref } = entry;
   const snapshot = job.project.head.snapshot;
   const file = snapshot.file(location.path);
@@ -91,10 +74,9 @@ const material = Effect.fnUntraced(function* (job: ReviewJob, task: RubricTask) 
   if (!expected(task, packet, job.project.head.snapshot.id))
     return yield* problem("Rubric assignment mismatch");
   const content = new TextDecoder().decode(raw);
-  if (!packet.excerpts.length || redact(content) !== content) return null;
+  if (Packet.missing(packet).length || redact(content) !== content) return null;
   for (const entry of packet.excerpts) if (!(yield* supported(job, entry))) return null;
-  const refs = packet.excerpts.map((e) => e.ref);
-  return yield* decode(Input, { task, content, refs });
+  return yield* decode(Input, { task, content });
 });
 
 function unique(tasks: readonly RubricTask[]) {
@@ -123,14 +105,14 @@ async function existing(tx: Tx) {
   return found;
 }
 
-function spawn(r: Runtime, input: Input, capacity: number) {
+function spawn(r: Runtime, input: Input, capacity: number, provider: string) {
   return durable(() =>
     r.h.commit(async (tx) => {
       const saved = await existing(tx);
       if (!saved) return null;
       const old = saved.get(input.task.id);
       if (old) return fingerprint(old.input) === fingerprint(input) ? old.id : null;
-      if (saved.size >= capacity) return null;
+      if (saved.size >= capacity || access(r.models).blocked.has(provider)) return null;
       return tx.createTask(r.task, input, {
         conversationId: ROOT_CONVERSATION_ID,
         ownership: { kind: "conversation" },
@@ -181,6 +163,7 @@ const run = Effect.fnUntraced(function* (
   capacity: number,
   results: Map<Digest, Judgment>,
 ) {
+  const gate = access(r.models);
   const concurrency = Math.min(r.options.limits.maxConcurrency, 4);
   const collect = (input: Input, id: TaskId) =>
     join(r.h, input, id).pipe(
@@ -206,12 +189,20 @@ const run = Effect.fnUntraced(function* (
     (input) =>
       Effect.gen(function* () {
         const choice = input.task.tier === "fast" ? r.options.fast : r.options.coordinator;
+        if (gate.blocked.has(choice.provider)) return;
         yield* activate(r.models, choice, "rubric");
+        if (gate.blocked.has(choice.provider)) return;
         if (r.budget.stopped || Date.now() >= r.budget.deadline) return null;
-        const id = yield* spawn(r, input, capacity);
+        const id = yield* spawn(r, input, capacity, choice.provider);
+        if (!id && gate.blocked.has(choice.provider)) return;
         if (!id) return yield* problem("Invalid rubric admission", "journal");
         return yield* collect(input, id);
-      }).pipe(Effect.catch(advisory)),
+      }).pipe(
+        Effect.tapError((e) =>
+          Effect.sync(() => gate.errors.set(input.task.id, providerReason(e.message))),
+        ),
+        Effect.catch(advisory),
+      ),
     { concurrency, discard: true },
   );
 });
@@ -225,23 +216,26 @@ export const assess = Effect.fn("tenet.review.assess")(function* (
   raw: readonly RubricTask[],
 ) {
   if (!raw.length || !enabled(r, job)) return [];
+  // A failed coordinator must not block an independently credentialed judge.
+  if (r.budget.failure?.code === "provider") delete r.budget.failure;
   const tasks = yield* decode(S.Array(RubricTask).check(S.isMaxLength(16)), raw);
   if (!unique(tasks)) return yield* problem("Duplicated or inconsistent rubric tasks");
   const doc = yield* snapshot(r.h);
   const { maxSpawns } = r.options.limits;
   const results = new Map<Digest, Judgment>();
   const capacity = Math.min(16, maxSpawns - doc.batches.length);
-  if (capacity <= 0 || doc.phase === "closed") return [];
+  if (capacity <= 0 || doc.phase === "closed") return yield* outcomes(r, tasks, results);
   const work = Effect.gen(function* () {
     const inputs: Input[] = [];
     for (const task of tasks) {
       const input = yield* material(job, task);
       if (input) inputs.push(input);
+      else access(r.models).errors.set(task.id, "missing-evidence");
     }
     if (!inputs.length) return;
     const choice = r.options.coordinator;
     if (!r.models.getModel(choice.provider, choice.modelId))
-      yield* prepare(r, r.options, r.source, r.budget);
+      yield* prepare(r, r.options, r.source, r.budget).pipe(Effect.catch(advisory));
     yield* durable(() => r.h.root(ctx));
     yield* run(r, inputs, capacity, results);
   });
@@ -253,5 +247,36 @@ export const assess = Effect.fn("tenet.review.assess")(function* (
     Effect.catch(advisory),
   );
   if (r.budget.failure?.code === "journal") return yield* r.budget.failure;
-  return tasks.flatMap((t) => results.get(t.id) ?? []);
+  return yield* outcomes(r, tasks, results);
+});
+
+const outcomes = Effect.fnUntraced(function* (
+  r: Runtime,
+  tasks: readonly RubricTask[],
+  results: Map<Digest, Judgment>,
+) {
+  const book = yield* durable(() => r.h.snapshot(ledger, ctx));
+  const gate = access(r.models);
+  if (book) yield* Effect.annotateCurrentSpan(spendAttributes(charges(book)));
+  return tasks.map((task): Judgment => {
+    const choice = task.tier === "fast" ? r.options.fast : r.options.coordinator;
+    const request = Object.values(book?.requests ?? {}).find(
+      (ticket) => ticket.role === "rubric" && r.assignments.lookup(ticket.session).id === task.id,
+    );
+    const usage = request
+      ? {
+          spend: charges({
+            deadline: r.budget.deadline,
+            compactions: 0,
+            requests: { [request.id]: request },
+          }),
+        }
+      : {};
+    const vote = results.get(task.id);
+    if (vote) return { ...vote, ...usage };
+    const fallback: RubricReason =
+      Date.now() >= r.budget.deadline ? "deadline" : request ? "network" : "budget";
+    const reason = gate.errors.get(task.id) ?? gate.blocked.get(choice.provider) ?? fallback;
+    return { task: task.id, reason, ...usage };
+  });
 });

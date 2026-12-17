@@ -28,3 +28,8 @@ export {
   type HistoryCommit,
   type HistoryChange,
 } from "./history.ts";
+export {
+  DerivedSummaryIdentity,
+  DerivedSummaryStore,
+  type DerivedSummaryStoreShape,
+} from "./summaries.ts";

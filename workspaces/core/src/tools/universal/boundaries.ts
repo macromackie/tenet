@@ -103,6 +103,6 @@ export const imports = Effect.fn("tenet.tools.imports")(function* (
     if (edge.issue) failed.add(edge.issue.id);
     check.fail(edge, "Unresolved internal import " + edge.specifier, boundary);
   }
-  for (const item of result.issues ?? []) if (!failed.has(item.id)) check.issue(item);
+  for (const item of result.issues ?? []) if (!failed.has(item.id)) check.issue(item, true);
   return result.value;
 });

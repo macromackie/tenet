@@ -47,3 +47,12 @@ export function score(results: readonly Result[]) {
   };
 }
 export type Score = ReturnType<typeof score>;
+
+export function maintenanceScore(results: readonly (Result & { criterion: string })[]) {
+  return score(
+    results.filter(
+      (r) =>
+        !["automation-purpose", "extension-locality", "policy-relevance"].includes(r.criterion),
+    ),
+  );
+}

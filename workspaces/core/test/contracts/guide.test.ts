@@ -285,6 +285,7 @@ scenario("path status shows failure rules without repo scans", function* () {
   const { report } = yield* status(root, "src/deployment-errors.ts", true);
   const output = text(report);
   expect(output).toContain("universal@3#stable-failure-dispatch");
+  expect(output).toContain("Policy weight");
   expect(output).not.toMatch(/Policy scope|Test maintenance/u);
   expect(report.testTrends).toBeUndefined();
   expect(report.health.pressure).toBeUndefined();

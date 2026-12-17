@@ -7,6 +7,7 @@ export function architecture() {
          → review → storage → cli`)}
     <h2>One checklist</h2>
     <p>Tools and reviewers run concurrently. Compiler projects share sealed inputs and keep separate scratch space. Text, JSON and Actions show the same committed results.</p>
+    <p>Checks reuse BLAKE3-verified syntax and graph summaries. Reusing a deterministic limitation preserves its gap.</p>
     <h2>Architectural campaigns</h2>
     <p>Audits highlight up to five campaigns. Trace a runtime cycle through its imports. Type-only edges do not count. Check the proposed cut against callers and counterevidence. The <a href="/check">rubric</a> scores maintenance separately.</p>
     <h2>After a move</h2>

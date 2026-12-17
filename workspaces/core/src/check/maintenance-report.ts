@@ -5,6 +5,7 @@ import { Campaign } from "./campaigns.ts";
 import { CriterionId } from "./assessment.ts";
 import { RunHandle } from "./evidence.ts";
 import { Score } from "./score.ts";
+import { RubricAudit, RubricReason } from "./rubric-audit.ts";
 
 const Subject = S.Struct({ criterion: CriterionId, subject: S.NonEmptyString });
 const vote = S.NullOr(S.Literals([0, 1]));
@@ -32,15 +33,29 @@ const Trend = S.Struct({
   departures: S.Array(Subject),
   unresolved: S.Array(Pair),
 });
+export const RubricResult = S.Struct({
+  ...Subject.fields,
+  value: vote,
+  reason: S.NonEmptyString,
+  audit: S.optionalKey(RubricAudit),
+});
+export type RubricResult = typeof RubricResult.Type;
+export const RubricSummary = S.Struct({
+  run: RunHandle,
+  score: Score,
+  trendAvailability: Availability,
+  unavailable: S.Natural,
+  unattempted: S.Natural,
+  reason: S.NullOr(RubricReason),
+});
+export type RubricSummary = typeof RubricSummary.Type;
 export const MaintenanceReport = S.Struct({
   receipt: Digest,
   samples: Digest,
   candidateCount: S.Natural,
   campaigns: S.Array(Campaign).check(S.isMaxLength(5)),
   score: Score,
-  results: S.Array(S.Struct({ ...Subject.fields, value: vote, reason: S.NonEmptyString })).check(
-    S.isMaxLength(8),
-  ),
+  results: S.Array(RubricResult).check(S.isMaxLength(8)),
   trend: S.NullOr(Trend),
   trendAvailability: S.optionalKey(Availability),
   rankedCampaigns: S.optionalKey(S.Array(Campaign)),

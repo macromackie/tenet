@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { Effect } from "effect";
 import type { TypeScriptFacts, PackageNode } from "../../graph/index.ts";
 import type { Inspection } from "../inspection.ts";
-import { workspaceIndex, type Workspace, type DependencyDemand } from "./workspace.ts";
+import { importGaps, workspaceIndex, type Workspace, type DependencyDemand } from "./workspace.ts";
 import { peerDemand } from "./peers.ts";
 
 type Usage = TypeScriptFacts["moduleUsage"];
@@ -15,7 +15,7 @@ const javascript = /\.[cm]?[jt]sx?$/u;
 
 function consumption(check: Inspection, evidence?: DependencyDemand) {
   if (evidence?.gaps.size) {
-    for (const gap of evidence.gaps) check.gaps.add(gap);
+    importGaps(check, evidence);
     return;
   }
   const consumed = new Set<string>();
@@ -207,17 +207,17 @@ function unsupported(check: Inspection, workspace: Workspace) {
   for (const [path, file] of workspace.files) {
     if (file.build) continue;
     if (!javascript.test(path))
-      check.gaps.add(
+      check.limitation(
         "Unsupported zero-junk coverage outside JS/TS: " +
           (file.owner?.manifest ?? posix.extname(path)),
       );
   }
   if (check.ctx.snapshot.glob("**/*.go").length)
-    check.gaps.add("Unsupported zero-junk coverage for Go");
+    check.limitation("Unsupported zero-junk coverage for Go");
 }
 export const zeroJunk = Effect.fnUntraced(function* (check: Inspection) {
   const workspace = yield* workspaceIndex(check);
-  for (const file of workspace.files.values()) for (const gap of file.gaps) check.gaps.add(gap);
+  for (const file of workspace.files.values()) importGaps(check, file);
   if (!workspace.gaps.size) yield* dependencies(check, workspace);
   const { entries, external } = roots(check, workspace);
   const reached = reachable(workspace, entries);

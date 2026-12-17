@@ -9,6 +9,200 @@
     "diagnostics": {
       "type": "object",
       "properties": {
+        "prePublication": {
+          "type": "object",
+          "properties": {
+            "capture": {
+              "type": "object",
+              "properties": {
+                "elapsedMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "files": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "gitCalls": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "generatedInputs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["elapsedMs", "files", "bytes", "gitCalls", "generatedInputs"],
+              "additionalProperties": false
+            },
+            "analysis": {
+              "type": "object",
+              "properties": {
+                "elapsedMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "parses": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "summaryHits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "linkedQueries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "historyReads": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["elapsedMs", "parses", "summaryHits", "linkedQueries", "historyReads"],
+              "additionalProperties": false
+            },
+            "native": {
+              "type": "object",
+              "properties": {
+                "elapsedMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "physicalScans": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "bindings": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "stampChecks": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["elapsedMs", "physicalScans", "bindings", "stampChecks"],
+              "additionalProperties": false
+            },
+            "storage": {
+              "type": "object",
+              "properties": {
+                "elapsedMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "archiveLoads": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "decodes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "objects": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "blake3Bytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["elapsedMs", "archiveLoads", "decodes", "objects", "blake3Bytes"],
+              "additionalProperties": false
+            },
+            "probes": {
+              "type": "object",
+              "properties": {
+                "elapsedMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "completeHits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "deterministicLimitationHits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "launches": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "journalCommits": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "elapsedMs",
+                "completeHits",
+                "deterministicLimitationHits",
+                "launches",
+                "journalCommits"
+              ],
+              "additionalProperties": false
+            },
+            "finalization": {
+              "type": "object",
+              "properties": {
+                "elapsedMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "packWrites": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "originChecks": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "fsyncs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["elapsedMs", "packWrites", "originChecks", "fsyncs"],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
         "phaseCount": {
           "type": "integer",
           "minimum": 0,
@@ -465,6 +659,62 @@
               "reason": {
                 "type": "string",
                 "minLength": 1
+              },
+              "audit": {
+                "type": "object",
+                "properties": {
+                  "rubric": {
+                    "type": "string",
+                    "pattern": "^b3:[0-9a-f]{64}$"
+                  },
+                  "sampler": {
+                    "type": "string",
+                    "pattern": "^b3:[0-9a-f]{64}$"
+                  },
+                  "packet": {
+                    "type": "string",
+                    "pattern": "^b3:[0-9a-f]{64}$"
+                  },
+                  "selection": {
+                    "type": "object",
+                    "properties": {
+                      "rank": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "matchedControl": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["rank", "matchedControl"],
+                    "additionalProperties": false
+                  },
+                  "fast": {
+                    "$ref": "#/$defs/RubricTierAudit"
+                  },
+                  "decision": {
+                    "$ref": "#/$defs/RubricTierAudit"
+                  }
+                },
+                "required": ["rubric", "sampler", "packet", "selection", "fast", "decision"],
+                "additionalProperties": false
               }
             },
             "required": ["criterion", "subject", "value", "reason"],
@@ -955,6 +1205,83 @@
         "testTrends": {
           "type": "object",
           "properties": {
+            "drilldown": {
+              "type": "object",
+              "properties": {
+                "window": {
+                  "type": "string",
+                  "enum": ["current", "recent", "trailing"]
+                },
+                "suites": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "suite": {
+                        "type": "string"
+                      },
+                      "owner": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "paths": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 3,
+                        "uniqueItems": true
+                      },
+                      "filesAdded": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "filesRemoved": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "filesRenamed": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "test": {
+                        "$ref": "#/$defs/SuiteLines"
+                      },
+                      "fixture": {
+                        "$ref": "#/$defs/SuiteLines"
+                      },
+                      "snapshot": {
+                        "$ref": "#/$defs/SuiteLines"
+                      }
+                    },
+                    "required": [
+                      "suite",
+                      "owner",
+                      "paths",
+                      "filesAdded",
+                      "filesRemoved",
+                      "filesRenamed",
+                      "test",
+                      "fixture",
+                      "snapshot"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 3
+                }
+              },
+              "required": ["window", "suites"],
+              "additionalProperties": false
+            },
             "current": {
               "anyOf": [
                 {
@@ -2914,6 +3241,24 @@
           "type": "number",
           "minimum": 0
         },
+        "actualTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "actualUsd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "reservedTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reservedUsd": {
+          "type": "number",
+          "minimum": 0
+        },
         "uncertainUsd": {
           "type": "number",
           "minimum": 0
@@ -2975,5 +3320,340 @@
     "exit"
   ],
   "additionalProperties": false,
-  "$defs": {}
+  "$defs": {
+    "RubricTierAudit": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "prompt": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "spend": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "compactions": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "actualTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "actualUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "reservedTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "reservedUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "uncertainUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "uncertainTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "requests",
+                "retries",
+                "compactions",
+                "tokens",
+                "usd",
+                "uncertainUsd",
+                "uncertainTokens"
+              ],
+              "additionalProperties": false
+            },
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "effort": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "state": {
+              "type": "string",
+              "enum": ["completed", "replayed"]
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["disagreement"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "value": {
+              "type": "number",
+              "enum": [0, 1]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "counterexample": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "refs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "pattern": "^b3:[0-9a-f]{64}$"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": ["subject", "peer", "consumer", "clause", "test", "production"]
+                  }
+                },
+                "required": ["ref", "role"],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 8
+            }
+          },
+          "required": [
+            "task",
+            "prompt",
+            "provider",
+            "model",
+            "effort",
+            "state",
+            "reason",
+            "value",
+            "rationale",
+            "counterexample",
+            "refs"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "prompt": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "spend": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "compactions": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "actualTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "actualUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "reservedTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "reservedUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "uncertainUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "uncertainTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "requests",
+                "retries",
+                "compactions",
+                "tokens",
+                "usd",
+                "uncertainUsd",
+                "uncertainTokens"
+              ],
+              "additionalProperties": false
+            },
+            "provider": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effort": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": ["unavailable", "unattempted", "rejected", "interrupted", "gap"]
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "no-provider",
+                "authentication",
+                "authorization",
+                "missing-model",
+                "unsupported-effort",
+                "unavailable-endpoint",
+                "network",
+                "budget",
+                "deadline",
+                "cancelled",
+                "invalid-json",
+                "unknown-reference",
+                "unsupported-answer",
+                "missing-evidence",
+                "abstained"
+              ]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            }
+          },
+          "required": ["task", "prompt", "provider", "model", "effort", "state", "reason"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SuiteLines": {
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "deleted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "transfersIn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "transfersOut": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["added", "deleted", "transfersIn", "transfersOut"],
+      "additionalProperties": false
+    }
+  }
 }

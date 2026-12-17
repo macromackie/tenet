@@ -133,6 +133,10 @@ const modelAnswer = Effect.fnUntraced(function* (
 function canAsk(options: ReviewOptions, first: History) {
   return options.authorized && options.trust === first.archive.seal.trust;
 }
+function auditResults(target: string, report: Archive["report"]) {
+  if (target !== report.run || !report.maintenance) return {};
+  return { rubric: report.maintenance.results };
+}
 export const ask = Effect.fn("tenet.review.ask")(function* (
   store: HistoryReader,
   target: string,
@@ -165,6 +169,7 @@ export const ask = Effect.fn("tenet.review.ask")(function* (
     );
   return yield* decode(AskReport, {
     schema: "tenet.ask/2",
+    ...auditResults(target, report),
     run,
     target,
     question: question && redact(question),

@@ -12,6 +12,7 @@ import { explicitRoles, Config } from "./config.ts";
 import type { Project } from "./project.ts";
 import { source as readText } from "./source.ts";
 import { source } from "./targets.ts";
+import { Relative, Text } from "./validate.ts";
 
 const ratio = S.NullOr(S.Finite);
 const Churn = S.Struct({
@@ -39,7 +40,31 @@ const Trend = S.Struct({
   growthLead: ratio,
   reconciliationComplete: S.optionalKey(S.Boolean),
 });
+const suiteLines = S.Struct({
+  added: S.Natural,
+  deleted: S.Natural,
+  transfersIn: S.Natural,
+  transfersOut: S.Natural,
+}).annotate({ identifier: "SuiteLines" });
+export const SuiteContributor = S.Struct({
+  suite: Text,
+  owner: S.NullOr(Text),
+  paths: S.Array(Relative).check(S.isMaxLength(3), S.isUnique()),
+  filesAdded: S.Natural,
+  filesRemoved: S.Natural,
+  filesRenamed: S.Natural,
+  test: suiteLines,
+  fixture: suiteLines,
+  snapshot: suiteLines,
+});
+export type SuiteContributor = typeof SuiteContributor.Type;
 export const TestTrends = S.Struct({
+  drilldown: S.optionalKey(
+    S.Struct({
+      window: S.Literals(["current", "recent", "trailing"]),
+      suites: S.Array(SuiteContributor).check(S.isMaxLength(3)),
+    }),
+  ),
   current: S.NullOr(Trend),
   recent: S.NullOr(Trend),
   trailing: S.NullOr(Trend),
@@ -265,3 +290,10 @@ export const historical = Effect.fnUntraced(function* (
   }
   return { start, recent, end: state.files, steps };
 });
+
+export function inconsistent(c: Transition) {
+  if (c.added === null || c.deleted === null) return true;
+  if (c.before && c.deleted > c.before.lines) return true;
+  if (c.after && c.added > c.after.lines) return true;
+  return c.before && c.after && c.before.lines - c.deleted !== c.after.lines - c.added;
+}

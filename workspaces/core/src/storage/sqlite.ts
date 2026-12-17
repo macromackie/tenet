@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { strict as assert } from "node:assert";
 import { Lease } from "../check/index.ts";
 import { prepare, regular, stat } from "./files.ts";
+import type { Verified } from "./verified.ts";
 import { io } from "./errors.ts";
 const schema = `
 CREATE TABLE IF NOT EXISTS runs(
@@ -37,7 +38,7 @@ PRAGMA user_version=2;`;
 export type Store = {
   db: Database;
   base: string;
-  verified: Map<string, Map<string, string>>;
+  verified: Verified | null;
   lease: Lease | null;
 };
 export function one<A>(
@@ -74,7 +75,7 @@ export const open = Effect.fn("tenet.storage.open")(function* (root: string) {
     io(() => new Database(file, { strict: true })),
     (db) => io(() => db.close()).pipe(Effect.orDie),
   );
-  const state: Store = { db, base, verified: new Map(), lease: null };
+  const state: Store = { db, base, verified: null, lease: null };
   yield* io(() => {
     db.exec(
       "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;",

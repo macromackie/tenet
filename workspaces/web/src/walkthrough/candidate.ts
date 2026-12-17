@@ -1,16 +1,15 @@
 import {
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { Context, Effect, Layer, Schema } from "effect";
 import { attempt, expectThat, failure, WebBuildError } from "../errors.ts";
 import { errorDocument, report } from "./schemas.ts";
@@ -20,24 +19,50 @@ const core = resolve(import.meta.dir, "../../../core");
 const binary = join(core, "bin/tenet");
 const release = Schema.fromJsonString(Schema.Struct({ version: Schema.NonEmptyString }));
 
+const sqlite = /^\.tenet\/v2\/index\.sqlite(?:-wal|-shm|-journal)?$/u;
+
 function tree(cwd: string, effect: Invocation["effect"]) {
   return attempt("Inspect example files", () => {
     const files = new Map<string, string>();
-    for (const path of readdirSync(cwd, { recursive: true, encoding: "utf8" })) {
-      const [root] = path.split("/", 1);
-      if (root === ".tenet" && effect === "history") continue;
-      // History lookups may refresh the index. Compare the original archives byte for byte.
-      if (path.startsWith(".tenet/v2/index.sqlite")) continue;
-      if (effect === "adoption" && path === "tenet.toml") continue;
-      const file = join(cwd, path);
-      const stat = lstatSync(file);
-      files.set(
-        path,
-        stat.isDirectory() ? "" : Bun.CryptoHasher.hash("sha256", readFileSync(file), "hex"),
-      );
+    function walk(dir: string) {
+      const entries = readdirSync(join(cwd, dir), { withFileTypes: true });
+      entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const entry of entries) {
+        const path = join(dir, entry.name);
+        const file = join(cwd, path);
+        if (entry.isDirectory()) {
+          if (effect === "history" && path === ".tenet") continue;
+          files.set(path, "directory");
+          walk(path);
+        } else if (entry.isSymbolicLink()) {
+          files.set(path, "link:" + readlinkSync(file, "buffer").toString("hex"));
+        } else {
+          // History lookups may refresh the index. Compare the original archives byte for byte.
+          if (sqlite.test(path) || (effect === "adoption" && path === "tenet.toml")) continue;
+          files.set(path, Bun.CryptoHasher.hash("sha256", readFileSync(file), "hex"));
+        }
+      }
     }
+    walk("");
     return files;
   });
+}
+
+function changes(before: Map<string, string>, after: Map<string, string>) {
+  const lines: string[] = [];
+  let omitted = 0;
+  for (const path of new Set([...before.keys(), ...after.keys()])) {
+    if (before.get(path) === after.get(path)) continue;
+    if (lines.length === 10) {
+      omitted++;
+      continue;
+    }
+    const kind = !before.has(path) ? "added" : !after.has(path) ? "removed" : "changed";
+    const name = JSON.stringify(path).slice(1, -1);
+    lines.push(`  ${kind}  ${name.length > 240 ? name.slice(0, 239) + "…" : name}`);
+  }
+  if (omitted) lines.push(`  … ${omitted} more paths`);
+  return lines;
 }
 
 function exited(child: Bun.Subprocess) {
@@ -128,9 +153,9 @@ const checkStreams = Effect.fnUntraced(function* (
   } else yield* expectThat(!stderr, command(call) + " wrote to stderr");
 });
 
-const git = Effect.fnUntraced(function* (project: Environment, ...args: string[]) {
+export const git = Effect.fnUntraced(function* (project: Environment, ...args: string[]) {
   const child = yield* attempt("Run git " + args[0], () =>
-    Bun.spawnSync(["git", ...args], project),
+    Bun.spawnSync(["git", "-c", "maintenance.auto=false", ...args], project),
   );
   if (child.exitCode !== 0)
     return yield* new WebBuildError({ message: child.stderr.toString() || "git failed" });
@@ -150,16 +175,36 @@ const saved = Effect.fn("tenet.web.saved")(function* (cwd: string, run: string) 
   return yield* new WebBuildError({ message: "No saved report for " + run });
 });
 
+export const verifyTree = Effect.fnUntraced(function* <A extends { code: number }>(
+  cwd: string,
+  call: Invocation,
+  ordinal: number,
+  child: Effect.Effect<A, WebBuildError>,
+) {
+  const before = yield* tree(cwd, call.effect);
+  const result = yield* child;
+  const after = yield* tree(cwd, call.effect);
+  const diff = changes(before, after);
+  if (diff.length)
+    return yield* new WebBuildError({
+      message: [
+        `${command(call)} [${ordinal}] changed files`,
+        ...diff,
+        `  exit  ${result.code}`,
+      ].join("\n"),
+    });
+  return result;
+});
+
 function candidate(project: Environment) {
   const { cwd } = project;
   const executed = new Set<string>();
+  const invocations = new Map<string, number>();
   const run = Effect.fn("tenet.web.run")(function* (call: Invocation) {
-    const before = yield* tree(cwd, call.effect);
-    const result = yield* execute(project, call);
-    const after = yield* tree(cwd, call.effect);
-    yield* expectThat(isDeepStrictEqual(before, after), command(call) + " changed files");
-    const { code, stdout, stderr } = result;
     const name = command(call);
+    const ordinal = (invocations.get(name) ?? 0) + 1;
+    invocations.set(name, ordinal);
+    const { code, stdout, stderr } = yield* verifyTree(cwd, call, ordinal, execute(project, call));
     yield* expectThat(
       code === call.expectedExit,
       `${name} exited ${code}, expected ${call.expectedExit}\n${stderr}\n${stdout.slice(0, 500)}`,

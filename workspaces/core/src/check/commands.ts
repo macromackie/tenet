@@ -22,9 +22,15 @@ const Startup = S.Union([
   S.Struct({ kind: S.Literal("invalidate"), claim: Digest, why: S.Array(Why) }),
 ]);
 export type Startup = typeof Startup.Type;
+const Hit = S.Struct({ target: Digest, object: Digest, receipt: ProbeReceipt });
 export const Command = S.Union([
   Startup,
-  S.Struct({ kind: S.Literal("prepare"), entries: S.Array(Startup), authorized: S.Boolean }),
+  S.Struct({
+    kind: S.Literal("prepare"),
+    entries: S.Array(Startup),
+    authorized: S.Boolean,
+    hits: S.optionalKey(S.Array(Hit)),
+  }),
   S.Struct({ kind: S.Literal("meter"), spend: Spend }),
   S.Struct({ kind: S.Literal("begin"), parts: S.Array(Part) }),
   S.Struct({ kind: S.Literal("gap"), gap: Gap, part: S.NullOr(Part) }),

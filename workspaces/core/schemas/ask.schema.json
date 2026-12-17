@@ -6,6 +6,105 @@
       "type": "string",
       "enum": ["tenet.ask/2"]
     },
+    "rubric": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "criterion": {
+            "type": "string",
+            "enum": [
+              "decision-owner",
+              "lifecycle-owner",
+              "extension-locality",
+              "capability-boundary",
+              "durable-test",
+              "test-resilience",
+              "automation-purpose",
+              "policy-relevance"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [0, 1]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "audit": {
+            "type": "object",
+            "properties": {
+              "rubric": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              "sampler": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              "packet": {
+                "type": "string",
+                "pattern": "^b3:[0-9a-f]{64}$"
+              },
+              "selection": {
+                "type": "object",
+                "properties": {
+                  "rank": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "matchedControl": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2048
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["rank", "matchedControl"],
+                "additionalProperties": false
+              },
+              "fast": {
+                "$ref": "#/$defs/RubricTierAudit"
+              },
+              "decision": {
+                "$ref": "#/$defs/RubricTierAudit"
+              }
+            },
+            "required": ["rubric", "sampler", "packet", "selection", "fast", "decision"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["criterion", "subject", "value", "reason"],
+        "additionalProperties": false
+      },
+      "maxItems": 8
+    },
     "run": {
       "type": "string",
       "pattern": "^R[1-9][0-9]*$"
@@ -213,6 +312,24 @@
           "type": "number",
           "minimum": 0
         },
+        "actualTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "actualUsd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "reservedTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reservedUsd": {
+          "type": "number",
+          "minimum": 0
+        },
         "uncertainUsd": {
           "type": "number",
           "minimum": 0
@@ -255,5 +372,313 @@
     "exit"
   ],
   "additionalProperties": false,
-  "$defs": {}
+  "$defs": {
+    "RubricTierAudit": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "prompt": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "spend": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "compactions": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "actualTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "actualUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "reservedTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "reservedUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "uncertainUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "uncertainTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "requests",
+                "retries",
+                "compactions",
+                "tokens",
+                "usd",
+                "uncertainUsd",
+                "uncertainTokens"
+              ],
+              "additionalProperties": false
+            },
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "effort": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "state": {
+              "type": "string",
+              "enum": ["completed", "replayed"]
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["disagreement"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "value": {
+              "type": "number",
+              "enum": [0, 1]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "counterexample": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "refs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "pattern": "^b3:[0-9a-f]{64}$"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": ["subject", "peer", "consumer", "clause", "test", "production"]
+                  }
+                },
+                "required": ["ref", "role"],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 8
+            }
+          },
+          "required": [
+            "task",
+            "prompt",
+            "provider",
+            "model",
+            "effort",
+            "state",
+            "reason",
+            "value",
+            "rationale",
+            "counterexample",
+            "refs"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "prompt": {
+              "type": "string",
+              "pattern": "^b3:[0-9a-f]{64}$"
+            },
+            "spend": {
+              "type": "object",
+              "properties": {
+                "requests": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "compactions": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "actualTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "actualUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "reservedTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "reservedUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "uncertainUsd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "uncertainTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "requests",
+                "retries",
+                "compactions",
+                "tokens",
+                "usd",
+                "uncertainUsd",
+                "uncertainTokens"
+              ],
+              "additionalProperties": false
+            },
+            "provider": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effort": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": ["unavailable", "unattempted", "rejected", "interrupted", "gap"]
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "no-provider",
+                "authentication",
+                "authorization",
+                "missing-model",
+                "unsupported-effort",
+                "unavailable-endpoint",
+                "network",
+                "budget",
+                "deadline",
+                "cancelled",
+                "invalid-json",
+                "unknown-reference",
+                "unsupported-answer",
+                "missing-evidence",
+                "abstained"
+              ]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            }
+          },
+          "required": ["task", "prompt", "provider", "model", "effort", "state", "reason"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
 }

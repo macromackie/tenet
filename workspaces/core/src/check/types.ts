@@ -1,5 +1,5 @@
 import { Schema as S } from "effect";
-import { MaintenanceReport } from "./maintenance-report.ts";
+import { MaintenanceReport, RubricSummary } from "./maintenance-report.ts";
 import { CheckDiagnostics } from "./diagnostics.ts";
 import { Consultation, Delivery } from "./consultations.ts";
 import { Digest } from "../snapshot/index.ts";
@@ -188,6 +188,7 @@ export type CheckReport = typeof CheckReport.Type;
 
 export const AskReport = S.Struct({
   schema: S.Literal("tenet.ask/2"),
+  rubric: S.optionalKey(MaintenanceReport.fields.results),
   run: RunHandle,
   snapshot: Digest,
   target: S.NonEmptyString,
@@ -214,6 +215,7 @@ export type SyncReport = typeof SyncReport.Type;
 
 export const StatusReport = S.Struct({
   schema: S.Literal("tenet.status/3"),
+  rubric: S.optionalKey(RubricSummary),
   snapshot: Digest,
   latest: S.NullOr(RunHandle),
   fresh: S.Boolean,

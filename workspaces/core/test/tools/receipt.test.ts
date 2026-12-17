@@ -1,0 +1,87 @@
+import { expect } from "bun:test";
+import { Effect } from "effect";
+import { MissingToolError } from "../../src/sandbox/index.ts";
+import {
+  config,
+  fake,
+  fixture,
+  inventory,
+  memory,
+  open,
+  output,
+  scenario,
+  target,
+} from "./probe.ts";
+
+const files = {
+  "tenet.toml": config("universal@1", "typescript@1"),
+  "tsconfig.json": '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}',
+  ".contracts/api/CONTRACT.md": [
+    "---",
+    "id: api",
+    "kind: function",
+    "owner: team",
+    'governs: ["a.ts"]',
+    "example: {path: a.ts, export: run, shape: function}",
+    "---",
+    "## Export {#run}",
+    "Export a function.",
+  ].join("\n"),
+  "a.ts": "export function run(){return 1}",
+};
+
+scenario(
+  "canonical coverage binds the consumed receipt even when the compiler target is unchanged",
+  function* () {
+    const cache = memory();
+    const input = yield* inventory(yield* fixture(files));
+    const run = Effect.fnUntraced(function* () {
+      const sandbox = fake(({ argv }) => {
+        if (argv[0] === "oxlint")
+          return Effect.succeed(output('{"diagnostics":[],"number_of_files":1}'));
+        return Effect.succeed(output());
+      });
+      const probes = yield* open(input, sandbox, cache.store);
+      const example = target(probes, "universal@1#canonical-examples");
+      const compiler = target(probes, "tsc");
+      const result = yield* probes.await(example);
+      return { compiler, example, result };
+    });
+    const cold = yield* run();
+    expect(cold.result.receipt.covered).toEqual(["api"]);
+    expect((yield* run()).result.hit).toBeTrue();
+    // Substitute an independently valid, failing compiler outcome for the same target.
+    const broken = fake(() => Effect.succeed(output("a.ts(1,1): error TS1234: broken", 2)));
+    const fresh = yield* open(input, broken, cache.store, true);
+    const failure = yield* fresh.await(cold.compiler);
+    expect(failure.receipt.result).toBe("fail");
+    const next = yield* run();
+    expect(next.example).toBe(cold.example);
+    expect(next.result.hit).toBeFalse();
+    expect(next.result.receipt.inputs).not.toEqual(cold.result.receipt.inputs);
+    expect(next.result.receipt.covered).toEqual([]);
+    expect(next.result.receipt.gaps.join()).toContain("broken");
+  },
+);
+
+scenario(
+  "missing tools and malformed output cannot enter the reusable receipt index",
+  function* () {
+    const input = yield* inventory(yield* fixture(files));
+    const cache = memory();
+    const unavailable = fake(() =>
+      Effect.fail(new MissingToolError({ message: "Missing compiler" })),
+    );
+    const malformed = fake(() => Effect.succeed(output("unparseable")));
+    for (const [sandbox, expected] of [
+      [unavailable, "missing-prerequisite"],
+      [malformed, "invalid"],
+    ] as const) {
+      const p = yield* open(input, sandbox, cache.store);
+      const compiler = target(p, "tsc");
+      const { receipt } = yield* p.await(compiler);
+      expect(receipt.disposition).toBe(expected);
+      expect(cache.index.has(compiler)).toBeFalse();
+    }
+  },
+);

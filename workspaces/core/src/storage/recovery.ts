@@ -33,7 +33,7 @@ export function recover(s: Store) {
       assert(!stat(active) && fingerprint(tree(pi)) === p.piDigest, "Damaged journal");
       if (stat(join(stage, "manifest.json")) && stat(join(stage, "report.json"))) {
         const data = load(stage, p.manifest, p.report);
-        verify(s, stage, data);
+        verify({ ...s, verified: null }, stage, data);
         move(stage, final);
         return visible(s, p.run, p.epoch, data);
       }

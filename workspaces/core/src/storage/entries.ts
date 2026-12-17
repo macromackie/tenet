@@ -2,6 +2,8 @@ import { Schema, Effect } from "effect";
 import { strict as assert } from "node:assert";
 import {
   type Archive,
+  type RunManifest,
+  consultationId,
   type ChecklistDoc,
   type Consultation,
   type Delivery,
@@ -9,8 +11,8 @@ import {
   problem,
   type CheckError,
 } from "../check/index.ts";
-import { fingerprint } from "../snapshot/index.ts";
-import { published } from "./report.ts";
+import { Digest, fingerprint } from "../snapshot/index.ts";
+import { decode, published } from "./report.ts";
 import { atomic, type Store } from "./sqlite.ts";
 export type Scanner = (dir: string) => Effect.Effect<readonly EntryLink[], CheckError>;
 export const Links = Schema.Array(EntryLink);
@@ -113,4 +115,83 @@ function verifyReference(doc: ChecklistDoc, l: EntryLink, delivery: Delivery | u
         (e.receipt && delivery.refs.includes(e.receipt))),
     "Undelivered reference",
   );
+}
+
+type Read = (id: Digest) => Buffer;
+const ResultObject = Schema.Struct({
+  format: Schema.Literal("tenet.result/1"),
+  size: Schema.Natural,
+  chunks: Schema.Array(Digest),
+});
+export function verifyLinks(
+  s: Store,
+  read: Read,
+  m: RunManifest,
+  doc: ChecklistDoc,
+  links: readonly EntryLink[],
+) {
+  const queries = new Map(doc.consultations?.map((q) => [q.id, q]));
+  for (const { id, ...q } of queries.values()) {
+    assert(
+      id === consultationId(q) && q.run === doc.run && q.plan === doc.plan,
+      "Unbound consultation",
+    );
+    const manifest = decode(ResultObject, read(q.artifact));
+    assert.equal(
+      manifest.chunks.reduce((size, d) => size + read(d).length, 0),
+      manifest.size,
+    );
+    if (q.history) {
+      const prior = published(s, q.history.run);
+      assert.equal(prior.manifest, q.history.manifest);
+      assert.equal(prior.seal.trust, m.trust);
+      assert(Number(q.history.run.slice(1)) < Number(m.run.slice(1)));
+    }
+  }
+  for (const d of doc.deliveries ?? []) {
+    assert(
+      d.run === doc.run && d.plan === doc.plan && d.consultations.every((id) => queries.has(id)),
+    );
+    read(d.text);
+  }
+  assert.equal(doc.run, m.run);
+  observations(doc, read, links);
+}
+function observations(doc: ChecklistDoc, read: Read, links: readonly EntryLink[]) {
+  const seen = new Set<string>();
+  for (const l of links) {
+    if (l.artifact) read(l.artifact);
+    if (hasProvenance(doc, l)) verifyPage(doc, l);
+    if (!l.observation) continue;
+    verifyObservation(doc, l, seen);
+  }
+  if (!doc.consultations) return;
+  const cited = new Set(doc.decisions.flatMap((d) => d.refs));
+  for (const e of doc.evidence)
+    if (!e.origin && e.conversation !== null && cited.has(e.id))
+      assert(seen.has(e.id), "Missing committed delivery");
+}
+function hasProvenance(doc: ChecklistDoc, l: EntryLink) {
+  return (
+    l.run ||
+    l.delivery ||
+    l.consultations ||
+    l.available ||
+    l.history ||
+    l.nested ||
+    (doc.consultations && l.observation)
+  );
+}
+function verifyObservation(doc: ChecklistDoc, l: EntryLink, seen: Set<string>) {
+  const e = doc.evidence.find((e) => e.id === l.observation && !e.origin);
+  assert(
+    e &&
+      e.call === l.call &&
+      e.conversation === l.conversation &&
+      e.excerpt === l.artifact &&
+      l.claims.includes(e.claim) &&
+      !seen.has(e.id),
+    "Unbound observation link",
+  );
+  seen.add(e.id);
 }

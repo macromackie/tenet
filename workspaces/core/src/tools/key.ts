@@ -2,7 +2,7 @@ import type { Requirements } from "./examples.ts";
 import { fingerprint, type Digest } from "../snapshot/index.ts";
 import type { Command, Limits, Prepared } from "../sandbox/index.ts";
 import { implementation } from "./catalog.ts";
-import type { Header } from "./receipt.ts";
+import type { Header, Settled } from "./receipt.ts";
 
 export function header(
   adapter: string,
@@ -43,4 +43,16 @@ export function dependent(header: Header, needs: Requirements): Header {
     .map(([key, ids]) => [key, [...ids].sort()]);
   const inputs = fingerprint(["prerequisites/2", header.inputs, keys]);
   return { ...header, inputs, key: fingerprint(["dependencies/2", header.key, inputs]) };
+}
+
+// Keep the menu stable before dispatch. The receipt also binds the exact outcomes
+// used to project coverage onto this target's subjects.
+export function consumed(header: Header, prior: readonly Settled[]): Header {
+  if (!prior.length) return header;
+  const inputs = fingerprint([
+    "consumed/1",
+    header.inputs,
+    prior.map((p) => [p.receipt.key, p.object]),
+  ]);
+  return { ...header, inputs };
 }

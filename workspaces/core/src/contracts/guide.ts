@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Config } from "./config.ts";
 import { RoleMatch } from "./example-role.ts";
+import { GovernedFile } from "./pressure.ts";
 import { Convention, Recommendation } from "./conventions.ts";
 import { Text, Relative } from "./validate.ts";
 import { applies, source } from "./targets.ts";
@@ -10,6 +11,7 @@ export const Guide = Schema.Struct({
   path: Relative,
   hypothetical: Schema.Boolean,
   owner: Schema.NullOr(Text),
+  policyWeight: Schema.optionalKey(GovernedFile),
   module: Schema.NullOr(Text),
   role: Text,
   filenameRoles: Config.fields.policy.fields.filenameRoles,

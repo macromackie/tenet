@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 import { Effect } from "effect";
+import { status } from "../../src/cli/status.ts";
 import * as C from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
 import { commit } from "../tools/declared.ts";
@@ -33,6 +34,7 @@ scenario(
       "app/test/a.ts": "export {}",
       "app/gen.ts": "// @generated\nexport {}",
     });
+    const { report } = yield* status(root, "app/src/a.ts", false);
     const view = yield* C.openPreview(root, standards);
     const { pressure, empty_scopes, unmatched_includes, ineffective_exclusions } =
       yield* C.health(view);
@@ -40,11 +42,32 @@ scenario(
     expect(unmatched_includes.map((m) => m.glob)).toEqual(["docs/**"]);
     expect(ineffective_exclusions.map((m) => m.glob)).toEqual(["!unused/**"]);
     const words = (global + "\n" + local).split(/\s+/u).length;
+    expect(report.guide?.policyWeight).toMatchObject({
+      owner: "team",
+      path: "app/src/a.ts",
+      words,
+      contracts: 2,
+    });
     expect(pressure).toMatchObject({
       contractsPerFile: { files: 2, median: 1, p95: 2, max: 2 },
       wordsPerFile: { files: 2, median: words / 2, p95: words, max: words },
       uncovered: 1,
-      identicalScopes: [{ contracts: ["global", "local"], files: 1, samePatterns: false }],
+      identicalScopes: [
+        {
+          contracts: ["global", "local"],
+          files: 1,
+          samePatterns: false,
+          productionExposure: words,
+          productionFiles: 1,
+          duplicateClauses: [["global#verify", "local#verify"]],
+        },
+      ],
+      heaviestFiles: [{ path: "app/src/a.ts", words, contracts: 2 }],
+      contributors: [
+        { contract: "global", productionExposure: global.split(/\s+/u).length },
+        { contract: "local", exposureShare: 0.5 },
+        { contract: "empty", exposureShare: 0 },
+      ],
     });
   },
 );

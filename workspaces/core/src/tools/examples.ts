@@ -9,7 +9,7 @@ import {
 } from "../contracts/index.ts";
 import { packageOwner } from "../graph/index.ts";
 import type { Digest } from "../snapshot/index.ts";
-import type { ProbeReceipt, Outcome, Diagnostic } from "./receipt.ts";
+import { reusable, type ProbeReceipt, type Outcome, type Diagnostic } from "./receipt.ts";
 import { containment } from "./hazards.ts";
 import { missingEntry, type ExampleScope } from "./example-scope.ts";
 import { checks } from "./builtins.ts";
@@ -263,7 +263,11 @@ export function withRequirements(run: Run, needs: Requirements): Run {
   return (subjects) => Effect.map(run(subjects), (result) => ({ ...result, needs }));
 }
 
-export function prerequisites({ needs, ...outcome }: Result, failed: readonly ProbeReceipt[]) {
+export function prerequisites(
+  { needs, ...outcome }: Result,
+  prior: readonly ProbeReceipt[],
+  failed: readonly ProbeReceipt[],
+): Outcome {
   if (!needs && !failed.length) return outcome;
   const gaps = new Set(outcome.gaps);
   if (needs) for (const gap of needs.missing()) gaps.add(gap);
@@ -273,5 +277,17 @@ export function prerequisites({ needs, ...outcome }: Result, failed: readonly Pr
     else gaps.add("Unverified prerequisite " + r.adapter + " " + r.key);
   }
   if (!gaps.size) return outcome;
-  return { ...outcome, covered: [], gaps: [...gaps] };
+  const disposition = prerequisiteStatus(needs, prior, outcome);
+  return { ...outcome, covered: [], gaps: [...gaps], disposition };
+}
+function prerequisiteStatus(
+  needs: Requirements | undefined,
+  prior: readonly ProbeReceipt[],
+  outcome: Outcome,
+) {
+  const missing = needs?.example && !needs.example.required.isSubsetOf(needs.bound);
+  const incomplete = prior.some((r) => !reusable(r)) || missing || needs?.example?.unavailable;
+  if (incomplete) return "missing-prerequisite";
+  if (outcome.gaps.length) return outcome.disposition ?? "invalid";
+  return "deterministic-limitation";
 }

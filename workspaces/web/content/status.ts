@@ -7,7 +7,7 @@ export function status({ scenes: { plan }, existing }: Walkthrough) {
     ${sample(plan.command, plan.output)}
     <p>Start with <code>guide.localContracts</code>, then review broader defaults, imports, hazards and verified examples. Adopted rules outrank local habits. Preserve required SDK callbacks.</p>
     <h2>Review scope</h2>
-    <p>Inspect <code>health.pressure</code> for overlapping scopes and policy load. Check <code>scopePreview</code> in <code>tenet sync --dry-run --json</code> after edits.</p>
+    <p><code>health.pressure</code> ranks contracts and overlapping scopes by document words × production files. Matching files can have distinct obligations. Compare <code>guide.policyWeight</code> for one path. Check <code>scopePreview</code> in <code>tenet sync --dry-run --json</code> after edits.</p>
     <h2>After the edit</h2>
     ${sample(plan.command, existing)}
     <p>Inspect placement in the JSON guide and unmatched globs in health. <a href="/check">Recheck</a> stale results.</p>`;

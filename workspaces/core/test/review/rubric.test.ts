@@ -6,7 +6,7 @@ import {
   type TranscriptContext,
   type FauxResponseFactory,
 } from "@earendil-works/pi-ai";
-import { fixture, options, script, source } from "./harness.ts";
+import { fixture, options, script } from "./harness.ts";
 import { assignment as packet, tools } from "./challenge.ts";
 import { reviewLayer, reviewProviderLayer, scanArchive } from "../../src/review/index.ts";
 import { openProject, plan } from "../../src/contracts/index.ts";
@@ -21,6 +21,8 @@ import {
   probeStore,
   type ReviewJob,
 } from "../../src/check/index.ts";
+import { start } from "../../src/check/hotspots.ts";
+import { counterpart } from "../../src/check/rubric-evidence.ts";
 import { rubricPlan } from "../../src/check/rubric-plan.ts";
 import { storeMaintenance } from "../../src/check/maintenance.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
@@ -30,7 +32,7 @@ const criteria = [
   "decision-owner",
   "test-resilience",
   "lifecycle-owner",
-  "automation-purpose",
+  "capability-boundary",
 ] as const;
 const prepare = Effect.fnUntraced(function* (root: string, count: number) {
   const store = yield* RunStore;
@@ -70,7 +72,10 @@ const prepare = Effect.fnUntraced(function* (root: string, count: number) {
     subject: "mail.ts",
     facts: ["one sender"],
     counterevidence: [],
-    locations: [{ path: "mail.ts", line: 1, column: 1, endLine: 1, endColumn: source.length + 1 }],
+    locations: [
+      start("mail.ts"),
+      { ...start(".contracts/mail/CONTRACT.md"), role: counterpart[criterion] },
+    ],
   }));
   const planned = yield* rubricPlan(project.head.snapshot, subjects);
   return { job, planned };
@@ -120,8 +125,8 @@ function vote(ctx: TranscriptContext, value: 0 | 1, ref?: string) {
     JSON.stringify({
       kind: "judgment",
       value,
-      refs: [ref ?? packet(ctx).excerpts[0].ref],
-      reason: "The sender owns dispatch",
+      refs: [ref ?? packet(ctx).excerpts[0].ref, packet(ctx).excerpts[1].ref],
+      reason: "The sender `send` owns dispatch",
       counterexample: "A duplicate sender would bypass it",
     }),
   );

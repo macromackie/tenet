@@ -14,7 +14,7 @@ export const operations = Effect.fn("tenet.tools.operations")(function* (
 ) {
   const { graph } = check.ctx;
   const result = yield* graph.operations(path);
-  const file = check.resolved(result);
+  const file = check.resolved(result, true);
   if (!file && !result.gaps.length) check.gaps.add("Missing operation facts for " + path);
   return result;
 });

@@ -7,7 +7,12 @@ import { invalid, toolsError } from "./errors.ts";
 import { regressions, type Comparison } from "./regressions.ts";
 
 function replay(check: Inspection, proof: Inspection) {
-  for (const gap of proof.gaps) check.gaps.add(gap);
+  const status = proof.disposition();
+  for (const gap of proof.gaps) {
+    if (status === "deterministic-limitation") check.limitation(gap);
+    else if (status === "invalid") check.reject(gap);
+    else check.gaps.add(gap);
+  }
   for (const [diagnostic, keys] of proof.identities) check.identities.set(diagnostic, keys);
   for (const failure of proof.failures) check.failures.push(failure);
   return Effect.void;
@@ -44,6 +49,15 @@ export const embedded = Effect.fn("tenet.tools.embedded")(function* ({
   };
   const result = yield* regressions({ view, subjects, rule, inspect, changes }, prior, paired);
   if (result.gaps.length && inspected.size) evidence?.local.set(rule.clause, inspected);
-  const gaps = problem ? [...new Set([...result.gaps, problem])] : result.gaps;
-  return { ...result, gaps, exit: null, stdout: null, stderr: null };
+  return finish(result, problem);
 }, Effect.mapError(toolsError));
+function finish(
+  result: import("./receipt.ts").Evidence,
+  problem: string | null,
+): import("./receipt.ts").Outcome {
+  const gaps = problem ? [...new Set([...result.gaps, problem])] : result.gaps;
+  const disposition = problem
+    ? ("missing-prerequisite" as const)
+    : (result.disposition ?? "invalid");
+  return { ...result, gaps, disposition, exit: null, stdout: null, stderr: null };
+}

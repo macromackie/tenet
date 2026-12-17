@@ -6,6 +6,165 @@
       "type": "string",
       "enum": ["tenet.status/3"]
     },
+    "rubric": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "type": "string",
+          "pattern": "^R[1-9][0-9]*$"
+        },
+        "score": {
+          "type": "object",
+          "properties": {
+            "planned": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "decided": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "met": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "missed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "disputed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "gaps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "basisPoints": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "lowerBasisPoints": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "upperBasisPoints": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "planned",
+            "decided",
+            "met",
+            "missed",
+            "disputed",
+            "gaps",
+            "basisPoints",
+            "lowerBasisPoints",
+            "upperBasisPoints"
+          ],
+          "additionalProperties": false
+        },
+        "trendAvailability": {
+          "type": "object",
+          "properties": {
+            "available": {
+              "type": "boolean"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "no-prior-run",
+                    "incompatible-sampler",
+                    "incompatible-cohort",
+                    "unavailable-receipt",
+                    "no-decided-subjects",
+                    "no-matched-subjects"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["available", "reason"],
+          "additionalProperties": false
+        },
+        "unavailable": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unattempted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "no-provider",
+                "authentication",
+                "authorization",
+                "missing-model",
+                "unsupported-effort",
+                "unavailable-endpoint",
+                "network",
+                "budget",
+                "deadline",
+                "cancelled",
+                "invalid-json",
+                "unknown-reference",
+                "unsupported-answer",
+                "missing-evidence",
+                "abstained"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["run", "score", "trendAvailability", "unavailable", "unattempted", "reason"],
+      "additionalProperties": false
+    },
     "snapshot": {
       "type": "string",
       "pattern": "^b3:[0-9a-f]{64}$"
@@ -203,11 +362,87 @@
                   },
                   "samePatterns": {
                     "type": "boolean"
+                  },
+                  "rank": {
+                    "type": "integer",
+                    "maximum": 9007199254740991,
+                    "exclusiveMinimum": 0
+                  },
+                  "productionFiles": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "productionExposure": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "duplicateClauses": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 2,
+                      "uniqueItems": true
+                    }
                   }
                 },
                 "required": ["contracts", "files", "samePatterns"],
                 "additionalProperties": false
               }
+            },
+            "contributors": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contract": {
+                    "type": "string"
+                  },
+                  "owner": {
+                    "type": "string"
+                  },
+                  "documentWords": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "productionFiles": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "productionExposure": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "exposureShare": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "required": [
+                  "contract",
+                  "owner",
+                  "documentWords",
+                  "productionFiles",
+                  "productionExposure",
+                  "exposureShare"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "heaviestFiles": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/GovernedFile"
+              },
+              "maxItems": 3
             },
             "bindings": {
               "type": "array",
@@ -387,6 +622,83 @@
     "testTrends": {
       "type": "object",
       "properties": {
+        "drilldown": {
+          "type": "object",
+          "properties": {
+            "window": {
+              "type": "string",
+              "enum": ["current", "recent", "trailing"]
+            },
+            "suites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "suite": {
+                    "type": "string"
+                  },
+                  "owner": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 3,
+                    "uniqueItems": true
+                  },
+                  "filesAdded": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "filesRemoved": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "filesRenamed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "test": {
+                    "$ref": "#/$defs/SuiteLines"
+                  },
+                  "fixture": {
+                    "$ref": "#/$defs/SuiteLines"
+                  },
+                  "snapshot": {
+                    "$ref": "#/$defs/SuiteLines"
+                  }
+                },
+                "required": [
+                  "suite",
+                  "owner",
+                  "paths",
+                  "filesAdded",
+                  "filesRemoved",
+                  "filesRenamed",
+                  "test",
+                  "fixture",
+                  "snapshot"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 3
+            }
+          },
+          "required": ["window", "suites"],
+          "additionalProperties": false
+        },
         "current": {
           "anyOf": [
             {
@@ -1463,6 +1775,9 @@
                 }
               ]
             },
+            "policyWeight": {
+              "$ref": "#/$defs/GovernedFile"
+            },
             "module": {
               "anyOf": [
                 {
@@ -1876,5 +2191,90 @@
     "exit"
   ],
   "additionalProperties": false,
-  "$defs": {}
+  "$defs": {
+    "GovernedFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contracts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "clauses": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "words": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "contributors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "contract": {
+                "type": "string"
+              },
+              "owner": {
+                "type": "string"
+              },
+              "documentWords": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["contract", "owner", "documentWords"],
+            "additionalProperties": false
+          },
+          "maxItems": 3
+        }
+      },
+      "required": ["path", "owner", "contracts", "clauses", "words", "contributors"],
+      "additionalProperties": false
+    },
+    "SuiteLines": {
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "deleted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "transfersIn": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "transfersOut": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["added", "deleted", "transfersIn", "transfersOut"],
+      "additionalProperties": false
+    }
+  }
 }

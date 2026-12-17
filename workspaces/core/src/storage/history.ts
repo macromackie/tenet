@@ -11,10 +11,11 @@ import {
 } from "../check/index.ts";
 import { type Store, all, one, atomic, open } from "./sqlite.ts";
 import { io } from "./errors.ts";
-import { decode, published } from "./report.ts";
+import { decode, published, locate } from "./report.ts";
 import { verify } from "./manifest.ts";
 import { get } from "./objects.ts";
 import { copy } from "./sessions.ts";
+import { summaryReader } from "./summaries.ts";
 import { latest, recovery } from "./lease.ts";
 import { rebuild, type Scanner } from "./entries.ts";
 const Sequence = Schema.Struct({ seq: Schema.Natural });
@@ -25,10 +26,10 @@ function history(s: Store) {
 }
 function archive(s: Store, run: string): Archive {
   const data = published(s, run);
-  const { links, pi, sources, doc } = verify(s, data.dir, data);
+  const proof = verify(s, data.dir, data);
+  const { links, pi, sources } = proof;
   const { manifest, report, seal } = data;
-  s.verified.set(manifest, new Map(doc.settledProbes.map((p) => [p.target, p.object])));
-  return {
+  const result: Archive = {
     manifest,
     report,
     seal,
@@ -41,15 +42,17 @@ function archive(s: Store, run: string): Archive {
         const file = sources.get(d);
         if (file) return new Uint8Array(file);
         assert(seal.objects.includes(d), "Object outside archive");
-        return get(s, d);
+        return new Uint8Array(get(s, d));
       }),
   };
+  s.verified?.archives.set(result, proof);
+  return Object.freeze(result);
 }
 function pin(s: Store, run: string) {
   return atomic(s, () => {
-    const { report } = published(s, run);
+    const { id } = locate(s, run);
     const token = randomUUID();
-    s.db.query("INSERT INTO pins VALUES(?,?,?,'read')").run(token, report.id, String(process.pid));
+    s.db.query("INSERT INTO pins VALUES(?,?,?,'read')").run(token, id, String(process.pid));
     return token;
   });
 }
@@ -135,7 +138,7 @@ export const openHistory = Effect.fn("tenet.storage.history")(function* (
 ) {
   const s = yield* open(root);
   yield* recovery(s);
-  return reader(s, scanner);
+  return { ...reader(s, scanner), summaries: { read: summaryReader(s).read } };
 });
 export const rebuildHistory = Effect.fn("tenet.storage.rebuildHistory")(function* (
   root: string,

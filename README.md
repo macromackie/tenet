@@ -1,4 +1,4 @@
-# Tenet 1.7.0
+# Tenet 1.8.0
 
 Tenet reviews a change against your repository’s contracts and adopted standards. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
 
@@ -55,7 +55,9 @@ Edit the code and run `tenet check` again. The Git comparison still covers your 
 | `checking` | Work is open. A new caller can reopen a contract even when its own files stayed the same. |
 | `inconclusive` | Evidence is missing. The report names the gap. |
 
-Tenet validates BLAKE3 manifests covering full policy text, governed files, transitive dependencies and callers, generated inputs and tool receipts. An identical, complete, validated check takes zero LLM calls and preserves any failures. Use `tenet check --fresh` to force re-evaluation.
+Tenet validates BLAKE3 manifests covering full policy text, governed files, transitive dependencies and callers, generated inputs and tool receipts. An identical, complete, validated check takes zero LLM calls and preserves any failures.
+
+Even an incomplete check can reuse syntax and graph summaries. A tool that cannot resolve a dynamic import can reuse that exact limitation on identical inputs. The gap stays open. Use `tenet check --fresh` to bypass prior verdicts, cached probes and persistent analysis.
 
 After edits the coordinator opens a linked session with at most 4,000 tokens of prior context. It can fetch exact hunks and worker observations on demand. Consequential fixes get independent verification before the reviewer sees the earlier verdict.
 
@@ -96,7 +98,7 @@ Select one version per family. This pair includes 33 rules. Each `@2` pack adds 
 
 The added checks compare against the Git base on adoption. New or worsened violations block the change. Use `tenet check --all` to see inherited violations too.
 
-Check `status` for overlapping scopes, stale bindings and the number of clauses per file. After a policy edit, inspect `scopePreview` in `tenet sync --dry-run --json` for files gaining or losing coverage. A UI rule reaching database code merits a closer look. An integrity rule can legitimately span both.
+Check `status` for overlapping scopes and stale bindings. Tenet ranks contracts by document words times the number of production files they govern. Two contracts can cover the same files and require different behavior. After a policy edit, inspect `scopePreview` in `tenet sync --dry-run --json` for files gaining or losing coverage.
 
 The universal limits are 300 lines per production file and 50 per function. An approved workspace ratchet can preserve existing debt. A committed reduction lowers the allowance. New code keeps the strict limits. See [authority and adoption](.contracts/product/CONTRACT.md).
 
@@ -115,13 +117,15 @@ The compiler and resolver see this input. Ordinary lint and format checks omit i
 
 `tenet status` and `tenet check --all` compare test and production growth for the proposed change and up to 20 and 100 recent commits. If test code keeps growing faster and few tests retire, look for overlapping coverage. Check for partial history before drawing conclusions. Growth alone never requires deleting a test.
 
-For each group, reconcile the change in lines as `added - deleted + transfersIn - transfersOut`. A test moving into production transfers the surviving lines. A rename within tests adds no churn by itself.
+Growth warnings list up to three suites by added test lines. Reconcile the change in lines as `added - deleted + transfersIn - transfersOut`. A test moving into production transfers the surviving lines. A rename within tests adds no churn by itself.
 
 A whole-tree audit ranks architectural campaigns. A `runtime-cycle` shows a closed chain of imports and a candidate edge to remove. For example, frequent edits to a shared dispatcher may suggest moving business decisions into each feature. Check the counterevidence first. A shared registration table can be the right design.
 
 With model access, two judges independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Disagreements and missing evidence leave a range. Without access, campaigns still run and the rubric stays unassessed. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls. When two audits cannot be compared, read `maintenance.trendAvailability.reason`.
 
-Check time starts before discovery and runs through report preparation. Executed rows measure overlapping intervals independently. Replayed, unchanged and unaffected rows take zero execution time. Text groups recurring gaps by affected claims. Use `--json` to inspect every reason and probe receipt.
+Use the audit run ID with `ask --json` to inspect both judges’ evidence references and reasons. A denied credential stops further requests on that credential. In a check report, `spend.actualUsd` measures usage and `spend.reservedUsd` records the full amount reserved. Only unresolved reservations count toward the budget alongside measured usage.
+
+Check time starts before discovery and runs through report preparation. Executed rows can overlap. Replayed, unchanged and unaffected rows take zero execution time. Use `--json` to inspect every gap and probe receipt. Look under `diagnostics.prePublication` for parser calls, summary hits and physical installation scans.
 
 ## Commands
 

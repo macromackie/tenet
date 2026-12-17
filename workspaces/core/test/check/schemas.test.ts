@@ -136,7 +136,9 @@ async function ask(snapshot: ReturnType<typeof fingerprint>) {
 }
 
 async function diagnostics(report: C.CheckReport) {
+  const storage = { elapsedMs: 9, archiveLoads: 1, decodes: 1, objects: 5, blake3Bytes: 512 };
   const diagnostics = {
+    prePublication: { storage },
     phaseCount: 14,
     phaseDurationMs: 123,
     peakTasks: 2,
@@ -154,6 +156,8 @@ async function diagnostics(report: C.CheckReport) {
   );
   const strict = Schema.decodeUnknownOption(C.CheckReport, { onExcessProperty: "error" });
   for (const extra of [
+    { prePublication: { storage: { ...storage, blake3Bytes: -1 } } },
+    { prePublication: { publication: { elapsedMs: 1 } } },
     { phaseCount: -1 },
     { peakTasks: Number.MAX_SAFE_INTEGER + 1 },
     { path: "private" },

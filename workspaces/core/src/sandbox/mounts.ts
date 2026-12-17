@@ -12,7 +12,11 @@ import { ancestors, type Metadata } from "./metadata.ts";
 import type { Command } from "./model.ts";
 import { destination, installationStamp, stamp, unchanged } from "./stamps.ts";
 
-type Checks = Set<Installation["validate"]>;
+type PhysicalCheck = Installation["validate"];
+type Checks = {
+  inventory: Set<PhysicalCheck>;
+  receipts: Map<PhysicalCheck, PhysicalCheck>;
+};
 const InventoryChecks = Context.Reference<Checks | undefined>("tenet/sandbox/InventoryChecks", {
   defaultValue: () => undefined,
 });
@@ -21,9 +25,9 @@ const InventoryChecks = Context.Reference<Checks | undefined>("tenet/sandbox/Inv
 // Validate each physical tree once before returning any of their identities.
 export function batchInstallations<A, E, R>(inventory: Effect.Effect<A, E, R>) {
   return Effect.gen(function* () {
-    const checks: Checks = new Set();
+    const checks: Checks = { inventory: new Set(), receipts: new Map() };
     const result = yield* Effect.provideService(inventory, InventoryChecks, checks);
-    for (const validate of checks) yield* validate;
+    for (const validate of checks.inventory) yield* validate;
     return result;
   });
 }
@@ -157,6 +161,19 @@ const remember = Effect.fnUntraced(function* (cache: Pool, stamps: Map<string, s
     if (cache.poisoned.has(path)) return yield* changed(path);
   }
 });
+// Rebased mounts of the same frozen scan share the physical validator.
+const validateReceipt = Effect.fnUntraced(function* (images: Installation[]) {
+  const batch = yield* InventoryChecks;
+  for (const image of images) {
+    yield* image.live;
+    if (!batch) yield* image.validate;
+    else {
+      const cached = batch.receipts.get(image.validate) ?? (yield* Effect.cached(image.validate));
+      yield* batch.receipts.getOrInsert(image.validate, cached);
+    }
+  }
+});
+
 export const validationFor = Effect.fnUntraced(function* (
   cache: Pool,
   observed: Observations,
@@ -167,7 +184,7 @@ export const validationFor = Effect.fnUntraced(function* (
   yield* remember(cache, stamps);
   let stale = false;
   const check = Effect.fnUntraced(
-    function* (scope: "bindings" | "all") {
+    function* (scope: "bindings" | "all" | "receipt") {
       if (stale) return yield* changed("toolchain");
       for (const path of stamps.keys()) if (cache.poisoned.has(path)) return yield* changed(path);
       for (const [path, resolved] of destinations) {
@@ -181,8 +198,10 @@ export const validationFor = Effect.fnUntraced(function* (
           }),
         ),
       );
+      if (scope === "receipt") return yield* validateReceipt(images);
       for (const image of images) yield* scope === "all" ? image.validate : image.live;
     },
+    Effect.withSpan("tenet.sandbox.bindings"),
     Effect.tapError(() =>
       Effect.sync(() => {
         stale = true;
@@ -192,9 +211,13 @@ export const validationFor = Effect.fnUntraced(function* (
   const batch = yield* InventoryChecks;
   if (batch) {
     yield* check("bindings");
-    for (const image of images) batch.add(image.validate);
+    for (const image of images) batch.inventory.add(image.validate);
   } else yield* check("all");
-  return { validate: () => check("all"), validateBindings: () => check("bindings") };
+  return {
+    validateReceipt: () => check("receipt"),
+    validate: () => check("all"),
+    validateBindings: () => check("bindings"),
+  };
 });
 
 const checkTools = Effect.fnUntraced(function* (

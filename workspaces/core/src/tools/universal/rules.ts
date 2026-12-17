@@ -6,7 +6,7 @@ import { type Inspection } from "../inspection.ts";
 
 export const components = Effect.fn("tenet.tools.components")(function* (check: Inspection) {
   const { graph } = check.ctx;
-  const groups = check.resolved(yield* graph.runtimeComponents("."));
+  const groups = check.resolved(yield* graph.runtimeComponents("."), true);
   const group = groups.find(
     (paths) => paths[0] === check.path && JSON.stringify(paths) === check.item.id,
   );

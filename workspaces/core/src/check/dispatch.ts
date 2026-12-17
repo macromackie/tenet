@@ -8,6 +8,7 @@ import { type CheckError, failure, parse, problem } from "./errors.ts";
 import { type Archive, type Lease } from "./history.ts";
 import {
   type Session,
+  verifyReceipt,
   type RunStoreShape,
   type CoordinatorShape,
   type ReviewJob,
@@ -27,10 +28,38 @@ export type Run = Inputs & {
   requestDigest: Digest;
   joins: () => number;
   proofs: ProofCache;
+  phases: import("./report.ts").Phases;
 };
 export const commit = Effect.fn("tenet.check.commit")(function* (run: Run, cmd: Command) {
   const reply = yield* run.session.commit(host(run.lease.run, cmd, yield* Clock.currentTimeMillis));
   if (!reply.ok) return yield* problem(reply.errors.join(", "));
+});
+type Bindings = ReviewJob["initial"]["settledProbes"];
+const pin = Effect.fnUntraced(function* (store: RunStoreShape, bindings: Bindings) {
+  if (store.rememberProbes) return yield* store.rememberProbes(bindings);
+  for (const p of bindings) yield* store.rememberProbe(p.target, p.object);
+});
+
+const validatedHits = Effect.fnUntraced(function* (r: Run, doc: ReviewJob["initial"]) {
+  const hits: {
+    target: Digest;
+    object: Digest;
+    receipt: import("../tools/index.ts").ProbeReceipt;
+  }[] = [];
+  if (r.fresh || !r.probes.validate) return hits;
+  for (const target of doc.activity.targets) {
+    if (doc.settledProbes.some((p) => p.target === target)) continue;
+    const state = yield* r.probes.peek(target).pipe(Effect.mapError(failure));
+    if (state.state !== "settled" || !state.hit) continue;
+    const { object } = state;
+    const receipt = yield* verifyReceipt(r.store, target, object);
+    hits.push({ target, object, receipt });
+  }
+  yield* pin(
+    r.store,
+    hits.map(({ target, object }) => ({ target, object, hit: true })),
+  );
+  return hits;
 });
 const prepare = Effect.fnUntraced(function* (r: Run) {
   const { store, plan, session, fresh } = r;
@@ -52,24 +81,38 @@ const prepare = Effect.fnUntraced(function* (r: Run) {
     }
     entries.push(yield* investigate(r, archives, prior, claim));
   }
-  yield* commit(r, { kind: "prepare", entries, authorized: r.coordinator.authorized });
+  const hits = yield* validatedHits(r, doc);
+  yield* commit(r, { kind: "prepare", hits, entries, authorized: r.coordinator.authorized }).pipe(
+    Effect.withSpan("tenet.check.settleHits"),
+  );
 });
+function validateCandidates(r: Run) {
+  return r.fresh || !r.probes.validate
+    ? Effect.void
+    : r.probes.validate().pipe(Effect.mapError(failure));
+}
+
 export const seed = Effect.fn("tenet.check.seed")(function* (r: Run) {
   const { lease, previous, session } = r;
   const doc = yield* session.snapshot();
   if (doc.identity !== lease.identity || doc.run !== lease.run || doc.plan !== r.plan.id)
     return yield* problem("Wrong session identity");
-  if (previous && !doc.version) {
-    const op = yield* validateReplay({ ...r, run: lease.run }, previous);
-    if (op) {
-      const reply = yield* session.commit(op);
-      if (!reply.ok) return yield* problem("Failed replay");
-      return previous.report.run;
-    }
-  }
+  yield* validateCandidates(r);
+  if (previous && !doc.version && (yield* replay(r, previous))) return previous.report.run;
   if (doc.phase !== "open") return null;
   if (doc.claims.some((c) => c.state === "pending")) yield* prepare(r);
   return null;
+});
+const replay = Effect.fnUntraced(function* (r: Run, previous: Archive) {
+  const { lease, session } = r;
+  const op = yield* validateReplay({ ...r, run: lease.run }, previous);
+  if (op && op.command.kind === "replay") {
+    yield* pin(r.store, op.command.proof.settledProbes);
+    const reply = yield* session.commit(op);
+    if (!reply.ok) return yield* problem("Failed replay");
+    return true;
+  }
+  return false;
 });
 function visiblePrevious(r: Run) {
   return !r.fresh && r.previous?.seal.trust === r.verifier.trust ? r.previous : null;

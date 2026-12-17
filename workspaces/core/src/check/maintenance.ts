@@ -3,8 +3,11 @@ import { Digest, fingerprint } from "../snapshot/index.ts";
 import { bytes, type Verifier } from "./identity.ts";
 import { decode, problem } from "./errors.ts";
 import { criteria, CriterionResult, Judgment, rubric } from "./rubric.ts";
-import { sampler, storePlan, tasksFor, type RubricPlan } from "./rubric-plan.ts";
-import { Score, score, settle } from "./score.ts";
+import { previousSampler, sampler, tasksFor, type RubricPlan } from "./rubric-plan.ts";
+import { Judgment as Outcome } from "./assessment.ts";
+import { Packet } from "./rubric-evidence.ts";
+import { projectResult, tierAudit, type RubricReason } from "./rubric-audit.ts";
+import { Score, score, maintenanceScore, settle } from "./score.ts";
 import type { Assess, RunStoreShape } from "./ports.ts";
 
 const receipt = S.Struct({
@@ -32,14 +35,22 @@ function consistent(r: typeof receipt.Type) {
     new Set(judgments).size === judgments.length &&
     r.tasks.length === 2 * r.results.length &&
     r.cohort === cohort(r) &&
-    fingerprint(r.score) === fingerprint(score(r.results)) &&
+    fingerprint(r.score) ===
+      fingerprint(r.sampler === sampler ? maintenanceScore(r.results) : score(r.results)) &&
     r.results.every(
       (x) => x.reason !== "Disputed" || (x.value === null && x.judgments.length === 2),
     )
   );
 }
 
-export const MaintenanceReceipt = receipt.check(S.makeFilter(consistent));
+function compatible(r: typeof receipt.Type) {
+  return r.rubric === rubric && r.sampler === sampler;
+}
+export const MaintenanceReceipt = Object.assign(receipt.check(S.makeFilter(consistent)), {
+  compatible,
+  projectResult,
+  tierAudit,
+});
 export type MaintenanceReceipt = typeof MaintenanceReceipt.Type;
 export const decodeReceipt = (raw: unknown) => decode(MaintenanceReceipt, raw);
 
@@ -62,31 +73,30 @@ function validatePlan(plan: RubricPlan, snapshot: Digest) {
   );
 }
 
-function assigned(plan: RubricPlan, judgment: Judgment) {
-  const task = plan.tasks.find((t) => t.id === judgment.task);
-  if (!task) return false;
-  const packet = plan.packets.find((p) => fingerprint(p) === task.packet);
-  const refs = new Set<string>(packet?.excerpts.map((e) => e.ref));
-  return judgment.answer.kind === "gap" || judgment.answer.refs.every((ref) => refs.has(ref));
+function supported(packet: Packet, j: Outcome) {
+  return (
+    S.is(Judgment)(j) &&
+    Packet.supports(packet, j.answer) &&
+    (!j.rejection || j.answer.kind === "gap")
+  );
 }
-
 const validated = Effect.fnUntraced(function* (plan: RubricPlan, raw: readonly unknown[]) {
-  const answers = new Map<Digest, Judgment>();
+  const answers = new Map<Digest, Outcome>();
   const conversations = new Set<number>();
   const submissions = new Set<number>();
   const entries = new Set<number>();
   for (const item of raw) {
-    const result = yield* Effect.option(decode(Judgment, item));
-    if (result._tag === "None") continue;
-    const j = result.value;
-    if (
-      answers.has(j.task) ||
-      conversations.has(j.conversation) ||
-      submissions.has(j.submission) ||
-      entries.has(j.entry)
-    )
-      return yield* problem("Unexpected or repeated rubric judgment");
-    if (!assigned(plan, j)) return yield* problem("Unassigned rubric evidence or task");
+    const j = yield* decode(Outcome, item);
+    const task = plan.tasks.find((t) => t.id === j.task);
+    const packet = plan.packets.find((p) => fingerprint(p) === task?.packet);
+    if (!packet || answers.has(j.task)) return yield* problem("Unexpected or repeated rubric task");
+    if (!("answer" in j)) {
+      answers.set(j.task, j);
+      continue;
+    }
+    if (conversations.has(j.conversation) || submissions.has(j.submission) || entries.has(j.entry))
+      return yield* problem("Repeated rubric judgment");
+    if (!supported(packet, j)) return yield* problem("Unassigned or unsupported rubric evidence");
     conversations.add(j.conversation);
     submissions.add(j.submission);
     entries.add(j.entry);
@@ -95,21 +105,45 @@ const validated = Effect.fnUntraced(function* (plan: RubricPlan, raw: readonly u
   return answers;
 });
 
+function selected(sample: RubricPlan["samples"][number] | undefined) {
+  return { rank: sample?.rank || null, matchedControl: sample?.matchedControl ?? null };
+}
+
+function committed(j: Outcome | undefined) {
+  return j && "answer" in j ? j : undefined;
+}
+
 export const maintenance = Effect.fn("tenet.check.maintenance")(function* (
   inputs: Inputs,
   plan: RubricPlan,
   judgments: readonly unknown[],
+  fallback: RubricReason = "no-provider",
 ) {
   if (!validatePlan(plan, inputs.snapshot)) return yield* problem("Incompatible rubric plan");
   const answers = yield* validated(plan, judgments);
   const results = plan.packets.map((packet) => {
     const { criterion, subject } = packet;
-    const votes = tasksFor(packet).map((task) => answers.get(task.id));
+    const tasks = tasksFor(packet);
+    const votes = tasks.map((t) => answers.get(t.id)).map(committed);
     const settled = settle(votes[0]?.answer, votes[1]?.answer);
+    const sample = plan.samples.find((s) => s.criterion === criterion);
+    const selection = selected(sample);
+    const [fast, decision] = tasks.map((task) =>
+      tierAudit({
+        task,
+        packet,
+        verifier: inputs.verifier,
+        result: answers.get(task.id),
+        disputed: settled.reason === "Disputed",
+        fallback: Packet.missing(packet).length ? "missing-evidence" : fallback,
+      }),
+    );
+    const audit = { rubric, sampler, selection, packet: fingerprint(packet), fast, decision };
     const reason = settled.value === 0 ? criteria[criterion].action : settled.reason;
     return {
       criterion,
       subject,
+      audit,
       value: settled.value,
       reason,
       judgments: votes.flatMap((j) => (j ? [fingerprint(j)] : [])),
@@ -122,9 +156,28 @@ export const maintenance = Effect.fn("tenet.check.maintenance")(function* (
     cohort: cohort(binding),
     tasks: plan.tasks.map((t) => t.id),
     results,
-    score: score(results),
+    score: maintenanceScore(results),
   });
-  return { receipt, judgments: [...answers.values()] };
+  return { receipt, judgments: [...answers.values()].filter((j) => "answer" in j) };
+});
+
+export const storePlan = Effect.fn("tenet.check.rubric.store")(function* (
+  store: Pick<RunStoreShape, "put">,
+  plan: RubricPlan,
+) {
+  const objects: Digest[] = [];
+  for (const value of plan.packets) {
+    const digest = yield* store.put(bytes(value));
+    if (digest !== fingerprint(value)) return yield* problem("Rubric packet digest mismatch");
+    objects.push(digest);
+  }
+  for (const { id, ...task } of plan.tasks) {
+    const digest = yield* store.put(bytes(task));
+    if (digest !== id) return yield* problem("Rubric task digest mismatch");
+    objects.push(id);
+  }
+  objects.push(yield* store.put(bytes(plan.samples)));
+  return objects;
 });
 
 export const storeMaintenance = Effect.fn("tenet.check.maintenance.store")(function* (
@@ -132,11 +185,12 @@ export const storeMaintenance = Effect.fn("tenet.check.maintenance.store")(funct
   plan: RubricPlan,
   inputs: Inputs,
   assess?: Assess,
+  fallback?: RubricReason,
 ) {
   if (!validatePlan(plan, inputs.snapshot)) return yield* problem("Incompatible rubric plan");
   const objects = yield* storePlan(store, plan);
   const judgments = assess && plan.tasks.length ? yield* assess(plan.tasks) : [];
-  const assessment = yield* maintenance(inputs, plan, judgments);
+  const assessment = yield* maintenance(inputs, plan, judgments, fallback);
   for (const value of [...assessment.judgments, inputs.verifier, assessment.receipt]) {
     const id = yield* store.put(bytes(value));
     if (id !== fingerprint(value)) return yield* problem("Maintenance object mismatch");
@@ -194,7 +248,7 @@ function compare(current: MaintenanceReceipt, prior: Prior) {
 // Storage revalidates a sealed comparison against the original report shape.
 export function compareMaintenance(current: MaintenanceReceipt, newestFirst: readonly Prior[]) {
   const { trend } = comparison(current, newestFirst);
-  if (!trend || current.sampler === sampler) return trend;
+  if (!trend || current.sampler === sampler || current.sampler === previousSampler) return trend;
   const { run, seal, matched, entrants, departures, unresolved } = trend;
   return { run, seal, matched, entrants, departures, unresolved };
 }

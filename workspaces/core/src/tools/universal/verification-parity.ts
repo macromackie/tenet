@@ -19,7 +19,7 @@ function pins(check: Inspection, { at, uses, inputs }: Action) {
   for (const [key, value] of Object.entries(inputs)) {
     if (!/^(?:(?:node|bun|python|deno|go|mise)-version|version|toolchain)$/u.test(key)) continue;
     if (typeof value === "string" && value.includes("${{")) {
-      check.gaps.add(at.path + ": dynamic " + key);
+      check.limitation(at.path + ": dynamic " + key);
       continue;
     }
     if (!pinned.test(String(value)))
@@ -124,7 +124,7 @@ function reconcile(check: Inspection, expected: Command[], actual: Command[]) {
     const key = equivalent(cmd);
     if ((counts.get(key) ?? 0) <= 0) continue;
     if (actual.some((c) => c.argv.some((a) => a.includes("$")))) {
-      check.gaps.add(cmd.at.path + ": dynamic CI selection");
+      check.limitation(cmd.at.path + ": dynamic CI selection");
       continue;
     }
     check.fail(cmd.at, "CI omits a check from " + cmd.at.path, parity, "missing:" + key);

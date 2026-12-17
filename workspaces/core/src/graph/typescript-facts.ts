@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Visitor, type Expression, type Program, type TSType } from "oxc-parser";
 import { lookup } from "./cache.ts";
-import { Span, Path, FailureTest, FailureDispatch } from "./decode.ts";
+import { TypeScriptFacts, Local, Links, Assertion } from "./typescript-schema.ts";
 import { grouped, parseIssues } from "./issues.ts";
 import type { Graph } from "./model.ts";
 import type { ParseFile } from "./parse.ts";
@@ -14,91 +14,7 @@ import { FailureFlow, FailureModule } from "./failure-flow.ts";
 import { decisions, failureType, predicates } from "./failure-tests.ts";
 import type { ReadError } from "./errors.ts";
 
-const Parameter = Schema.Struct({
-  ...Span.fields,
-  name: Schema.NullOr(Schema.String),
-  destructured: Schema.Boolean,
-  optional: Schema.Boolean,
-  hasDefault: Schema.Boolean,
-  rest: Schema.Boolean,
-  boolean: Schema.Boolean,
-  literalUnion: Schema.Boolean,
-  optionLike: Schema.Boolean,
-});
-const FunctionShape = Schema.Struct({
-  ...Span.fields,
-  name: Schema.String,
-  owner: Schema.String,
-  factory: Schema.Boolean,
-  form: Schema.Literals([
-    "declaration",
-    "arrow",
-    "function",
-    "method",
-    "constructor",
-    "Effect.fn",
-    "Effect.fnUntraced",
-    "callback",
-  ]),
-  owned: Schema.Boolean,
-  topLevel: Schema.Boolean,
-  exported: Schema.Boolean,
-  typed: Schema.Boolean,
-  generator: Schema.Boolean,
-  returnsEffect: Schema.Boolean,
-  callback: Schema.Boolean,
-  comparator: Schema.Boolean,
-  override: Schema.Boolean,
-  contextFirst: Schema.Boolean,
-  binaryPrimitive: Schema.Boolean,
-  parameterCount: Schema.Natural,
-  parameters: Schema.Array(Parameter),
-});
-const Assertion = Schema.Struct({
-  ...Span.fields,
-  identity: Schema.String,
-  validated: Schema.Boolean,
-  kind: Schema.Literals(["as", "angle", "non-null"]),
-});
-const ImportUsage = Schema.Struct({
-  ...Span.fields,
-  specifier: Schema.String,
-  imported: Schema.String,
-  local: Schema.String,
-  typeOnly: Schema.Boolean,
-  // An empty list means no direct reads. A bare namespace read consumes "*".
-  names: Schema.Array(Schema.String),
-});
-const ExportUsage = Schema.Struct({
-  ...Span.fields,
-  name: Schema.String,
-  local: Schema.String,
-  specifier: Schema.NullOr(Schema.String),
-  imported: Schema.NullOr(Schema.String),
-  typeOnly: Schema.Boolean,
-});
-const Registry = Schema.Struct({
-  ...Span.fields,
-  name: Schema.String,
-  // A dynamic list is unknown. Only a proven empty array establishes absence.
-  rules: Schema.NullOr(Schema.Array(Schema.String)),
-});
-const ModuleUsage = Schema.Struct({
-  imports: Schema.Array(ImportUsage),
-  exports: Schema.Array(ExportUsage),
-  registries: Schema.Array(Registry),
-});
-export const TypeScriptFacts = Schema.Struct({
-  path: Path,
-  functions: Schema.Array(FunctionShape),
-  assertions: Schema.Array(Assertion),
-  failureTests: Schema.Array(FailureTest),
-  failureDispatches: Schema.Array(FailureDispatch),
-  failureGaps: Schema.Array(Schema.String),
-  failureInputs: Schema.Array(Path),
-  moduleUsage: ModuleUsage,
-});
-export type TypeScriptFacts = typeof TypeScriptFacts.Type;
+export { TypeScriptFacts };
 export type Syntax = { program: Program; source: Source; scopes: ReturnType<typeof syntaxScopes> };
 
 function constant(type: TSType) {
@@ -156,24 +72,58 @@ export function typescriptQuery(parse: ParseFile, imports: Graph["imports"]) {
     const usage = yield* moduleUsage(syntax, parse, imports);
     return summaries.getOrInsert(path, usage);
   });
-  return lookup("typescriptFacts", Schema.NullOr(TypeScriptFacts), function* (path) {
-    const parsed = yield* parse(path);
-    const coverage = grouped(parseIssues(path, parsed.gaps));
-    if (!parsed.value || !parsed.program) return { value: null, ...coverage };
-    const { program, source, failureTests } = parsed;
-    const syntax = { program, source, scopes: syntaxScopes(program) };
+  const links = Effect.fnUntraced(function* (syntax: Syntax) {
     const usage = yield* summarize(syntax);
-    const value = {
-      path,
-      functions: functionShapes(syntax),
-      assertions: assertions(syntax),
-      failureTests,
-      ...(yield* dispatches(syntax, usage, parse, imports, summarize)),
-      moduleUsage: usage,
-    };
-    return { value, ...coverage };
+    const failures = yield* dispatches(syntax, usage, parse, imports, summarize);
+    return { ...failures, moduleUsage: usage };
+  });
+  return lookup("typescriptFacts", Schema.NullOr(TypeScriptFacts), function* (path) {
+    const load = yield* Effect.cached(loadModule(parse, path));
+    const compute = localFacts(load, links);
+    const result = yield* parse.local?.("typescriptLocal", path, Declarations, compute) ?? compute;
+    const coverage = grouped(parseIssues(path, result.gaps));
+    if (!result.value) return { value: null, ...coverage };
+    const { isolated, ...declarations } = result.value;
+    if (isolated) return { value: { ...declarations, ...isolated }, ...coverage };
+    const resolve = Effect.flatMap(load, ({ syntax }) =>
+      syntax ? links(syntax) : Effect.succeed(null),
+    );
+    const linked = yield* parse.linked?.("typescriptLinks", path, Linked, resolve) ?? resolve;
+    return { value: linked && { ...declarations, ...linked }, ...coverage };
   });
 }
+
+const Declarations = Schema.Struct({
+  value: Schema.NullOr(Local),
+  gaps: Schema.Array(Schema.String),
+});
+const Linked = Schema.NullOr(Links);
+
+const loadModule = Effect.fnUntraced(function* (parse: ParseFile, path: string) {
+  const parsed = yield* parse(path);
+  if (!parsed.value || !parsed.program) return { syntax: null, gaps: parsed.gaps };
+  const { program, source, failureTests, gaps } = parsed;
+  const syntax = { program, source, scopes: syntaxScopes(program) };
+  return { syntax, failureTests, gaps, imports: parsed.value.imports };
+});
+
+const localFacts = Effect.fnUntraced(function* (
+  load: ReturnType<typeof loadModule>,
+  links: (syntax: Syntax) => Effect.Effect<typeof Links.Type, ReadError>,
+) {
+  const { syntax, gaps, failureTests, imports } = yield* load;
+  if (!syntax) return { value: null, gaps };
+  // With no import sites neither registry traversal nor failure flow can reach another file.
+  const isolated = imports.length ? null : yield* links(syntax);
+  const value = {
+    path: syntax.source.path,
+    functions: functionShapes(syntax),
+    assertions: assertions(syntax),
+    failureTests,
+    isolated,
+  };
+  return { value, gaps };
+});
 
 function scan(module: FailureModule) {
   const exit = () => module.stack.pop();

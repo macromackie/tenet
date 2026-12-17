@@ -4,7 +4,7 @@ import { folderDag } from "./universal/folders.ts";
 import { zeroJunk } from "./universal/zero-junk.ts";
 import { posix } from "node:path";
 import * as G from "../graph/index.ts";
-import { Inspection, source } from "./inspection.ts";
+import { Inspection, source, staticCoverage } from "./inspection.ts";
 import { invalid, toolsError, validate } from "./errors.ts";
 import { checks } from "./builtins.ts";
 
@@ -72,7 +72,7 @@ function observations(view: C.View) {
     const check = new Inspection(view, repository, rule, []);
     const task = yield* Effect.cached(
       builtin.inspect(check).pipe(
-        Effect.catch((e) => Effect.sync(() => check.gaps.add(e.message))),
+        Effect.catch((e) => Effect.sync(() => check.reject(e.message))),
         Effect.map(() => {
           proofs.set(clause, check);
           return check;
@@ -230,7 +230,13 @@ const fileFacts = Effect.fnUntraced(function* (view: C.View, file: string) {
       targets.push(edge.to);
   const locations = [owner.value?.manifest ?? "repository"];
   for (let dir = posix.dirname(file); dir !== "."; dir = posix.dirname(dir)) locations.push(dir);
-  return { owner: owner.value, gaps, targets, locations };
+  return {
+    owner: owner.value,
+    gaps,
+    targets,
+    locations,
+    unavailable: !staticCoverage(ops.value, [...ops.issues, ...imports.issues, ...owner.issues]),
+  };
 });
 
 export const exampleScope = Effect.fnUntraced(function* (
@@ -244,12 +250,14 @@ export const exampleScope = Effect.fnUntraced(function* (
   const path = subject.target;
   const gaps = new Set(comparisonGaps);
   const checks = yield* packageTargets(view, path, gaps);
+  let unavailable = gaps.size > 0;
   const { facts, resolution, ...evidence } = yield* shared(view);
   const files = new Set([path]);
   const locations = new Set<string>();
   const modules = new Set<string>();
   for (const file of files) {
     const item = yield* Cache.get(facts, file);
+    if (item.unavailable) unavailable = true;
     for (const gap of item.gaps) gaps.add(gap);
     for (const target of item.targets) files.add(target);
     for (const location of item.locations) locations.add(location);
@@ -264,6 +272,7 @@ export const exampleScope = Effect.fnUntraced(function* (
     modules,
     gaps,
     javascriptOnly,
+    unavailable,
     ...checks,
     ...evidence,
     get resolved() {

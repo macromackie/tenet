@@ -58,10 +58,17 @@ export {
   type Matcher,
   type Match,
 } from "./search.ts";
-export { CheckDiagnostics } from "./diagnostics.ts";
+export { CheckDiagnostics, PrePublicationDiagnostics } from "./diagnostics.ts";
 export { standardEvidence } from "./curation.ts";
 export { MaintenanceReceipt, compareMaintenance } from "./maintenance.ts";
-export { MaintenanceReport } from "./maintenance-report.ts";
+export { MaintenanceReport, RubricResult, RubricSummary } from "./maintenance-report.ts";
+export {
+  RubricAudit,
+  RubricTierAudit,
+  RubricReason,
+  RubricEvidenceRef,
+  RubricEvidenceRole,
+} from "./rubric-audit.ts";
 export { Packet as RubricPacket } from "./rubric-evidence.ts";
 export { settle } from "./score.ts";
 export { auditDigest } from "./identity.ts";

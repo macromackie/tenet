@@ -1,21 +1,24 @@
 import { posix } from "node:path";
-import { Effect } from "effect";
+import { Schema } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
-import type { FileFacts, Graph, GraphIssue, Resolution } from "./model.ts";
+import type { FileFacts, Graph, GraphIssue } from "./model.ts";
+import { lookup, type LinkedQuery } from "./cache.ts";
+import { Path } from "./decode.ts";
 import { sources } from "./source.ts";
 import { grouped } from "./issues.ts";
 
-export type CapabilityCluster = {
-  directory: string;
-  family: string;
-  members: readonly string[];
-  internalEdges: number;
-  siblingEdges: number;
-  externalConsumers: number;
-  unresolvedEdges: number;
-  connectedMembers: number;
-  siblingTargets: number;
-};
+const Cluster = Schema.Struct({
+  directory: Schema.NonEmptyString,
+  family: Schema.NonEmptyString,
+  members: Schema.Array(Path),
+  internalEdges: Schema.Natural,
+  siblingEdges: Schema.Natural,
+  externalConsumers: Schema.Natural,
+  unresolvedEdges: Schema.Natural,
+  connectedMembers: Schema.Natural,
+  siblingTargets: Schema.Natural,
+});
+export type CapabilityCluster = typeof Cluster.Type;
 
 type Links = {
   targets: Set<string>;
@@ -117,21 +120,20 @@ export function clusters(files: readonly FileFacts[]) {
   return result;
 }
 
-export function cohesion(view: Snapshot, linked: Graph["linked"]) {
-  return Effect.fn("tenet.graph.cohesion")(function* (root: string) {
-    const files: FileFacts[] = [];
-    const issues: GraphIssue[] = [];
-    for (const path of sources(view, root)) {
-      const result = yield* linked(path);
-      if (result.value) files.push(result.value);
-      issues.push(...result.issues);
-    }
-    const coverage = grouped(issues);
-    return {
-      value: clusters(files),
-      issues: coverage.issues ?? [],
-      gaps: coverage.gaps,
-      warnings: [],
-    } satisfies Resolution<readonly CapabilityCluster[]>;
-  });
+export function cohesion(view: Snapshot, linked: LinkedQuery<Graph["linked"]>) {
+  return lookup(
+    "cohesion",
+    Schema.Array(Cluster),
+    function* (root) {
+      const files: FileFacts[] = [];
+      const issues: GraphIssue[] = [];
+      for (const path of sources(view, root)) {
+        const result = yield* linked(path);
+        if (result.value) files.push(result.value);
+        issues.push(...result.issues);
+      }
+      return { value: clusters(files), ...grouped(issues) };
+    },
+    linked.analysis,
+  );
 }

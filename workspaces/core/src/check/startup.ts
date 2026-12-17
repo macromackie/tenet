@@ -1,6 +1,7 @@
 import type { PlanClaim } from "../contracts/index.ts";
 import type { Command } from "./commands.ts";
 import { exact, type Tx, type Work } from "./coverage.ts";
+import { probe } from "./findings.ts";
 import { gap } from "./plan.ts";
 export function seed(
   tx: Tx,
@@ -42,6 +43,14 @@ export function prepare(tx: Tx, cmd: Extract<Command, { kind: "prepare" }>) {
     const rule = tx.rules.get(entry.claim);
     if (!rule || !c) return "Unknown claim";
     if (!c.settled) start(c, rule, cmd.authorized);
+  }
+  return settleHits(tx, cmd.hits ?? []);
+}
+function settleHits(tx: Tx, hits: NonNullable<Extract<Command, { kind: "prepare" }>["hits"]>) {
+  for (const { target, object, receipt } of hits) {
+    if (!tx.doc.activity.targets.includes(target)) return "Unexpected cached target";
+    const error = probe(tx, target, object, receipt, true);
+    if (error) return error;
   }
   return;
 }

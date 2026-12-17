@@ -18,7 +18,12 @@ export function objectPath(s: Store, id: Digest) {
   return join(directory(join(s.base, "objects")), id.slice(3));
 }
 export function get(s: Store, id: Digest) {
-  const raw = read(objectPath(s, id));
+  const path = objectPath(s, id);
+  const load = () => readObject(path, id);
+  return s.verified ? s.verified.reader.read(id, path, load) : load();
+}
+function readObject(path: string, id: Digest) {
+  const raw = read(path);
   if (!raw.subarray(0, 4).equals(marker) || hashBytes(raw) === id) {
     assert.equal(hashBytes(raw), id, "Corrupted record");
     return raw;
@@ -55,6 +60,7 @@ export function put(s: Store, data: Uint8Array) {
       linkSync(temp, path);
       unlinkSync(temp);
       sync(join(s.base, "objects"));
+      if (s.verified) s.verified.fsyncs += 2;
     }
     s.db.query("INSERT OR IGNORE INTO objects VALUES(?,?,'blob')").run(digest, size);
     pin(s, run, digest);

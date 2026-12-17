@@ -22,18 +22,33 @@ export function report({
   reasons(r, lines);
   if (r.maintenance) lines.push(...maintenance(r.maintenance).map(clean));
   lines.push("", r.counts.total + " rows   " + counts(r.rows));
-  const cost =
-    "$" + r.spend.usd.toFixed(2) + (r.spend.uncertainTokens ? " (includes uncertain usage)" : "");
   lines.push(
     [
       r.run,
       elapsed(r.elapsedMs),
-      cost,
+      cost(r.spend),
       r.complete ? "complete" : "incomplete",
       "exit " + r.exit,
     ].join("   "),
   );
   return lines.join("\n").replace(/b3:([a-f0-9]{10})[a-f0-9]{54}/gu, "$1…") + "\n";
+}
+
+function cost({
+  actualUsd,
+  reservedUsd,
+  uncertainUsd,
+  uncertainTokens,
+  usd,
+}: CheckReport["spend"]) {
+  if (actualUsd === undefined || reservedUsd === undefined)
+    return "$" + usd.toFixed(2) + (uncertainTokens ? " (includes uncertain usage)" : "");
+  const amounts = [
+    "$" + actualUsd.toFixed(2) + " actual",
+    "$" + reservedUsd.toFixed(2) + " reserved",
+  ];
+  if (uncertainTokens || uncertainUsd) amounts.push("$" + uncertainUsd.toFixed(2) + " uncertain");
+  return amounts.join(" · ");
 }
 
 type Gap = CheckReport["gaps"][number];

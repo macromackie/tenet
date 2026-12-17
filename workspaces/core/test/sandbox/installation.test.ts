@@ -22,7 +22,7 @@ import {
   ChangedIdentityError,
 } from "../../src/sandbox/index.ts";
 import { freeze, rebase, stageInstallation } from "../../src/sandbox/installation.ts";
-import { pool } from "../../src/sandbox/mounts.ts";
+import { batchInstallations, pool } from "../../src/sandbox/mounts.ts";
 import { temporary } from "../../src/sandbox/links.ts";
 
 function setup() {
@@ -78,6 +78,51 @@ test("compiler projection, ordinary tools, checker, repeated prepares and aliase
           expect(
             yield* Effect.flip(prepare("oxlint", "node_modules", "node_modules")),
           ).toBeInstanceOf(ChangedIdentityError);
+        }),
+      ).pipe(Effect.provide(SandboxLive), Effect.withTracer(tracer)),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+test("61 targets share one physical check per batch and a changed closing fence poisons all", async () => {
+  const root = setup();
+  let scans = 0;
+  const tracer = Tracer.make({
+    span(o) {
+      if (o.name === "tenet.sandbox.physicalValidation") scans++;
+      return Tracer.nativeTracer.span(o);
+    },
+  });
+  try {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* SandboxService;
+          const view = (yield* capture(root, null)).head;
+          const commands = yield* batchInstallations(
+            Effect.forEach(
+              Array.from({ length: 61 }, (...[, i]) => String(i)),
+              (arg) =>
+                service.prepare(view, {
+                  projectRoot: root,
+                  cwd: ".",
+                  files: [],
+                  argv: ["tsc", arg],
+                  limits: defaults,
+                }),
+            ),
+          );
+          expect(new Set(commands.map((c) => c.identity)).size).toBe(61);
+          const validate = batchInstallations(Effect.forEach(commands, (c) => c.validate()));
+          scans = 0;
+          yield* validate;
+          expect(scans).toBe(1);
+          writeFileSync(join(root, "node_modules/helper"), "changed");
+          expect(yield* Effect.flip(validate)).toBeInstanceOf(ChangedIdentityError);
+          expect(scans).toBe(2);
+          for (const cmd of commands)
+            expect(yield* Effect.flip(cmd.validate())).toBeInstanceOf(ChangedIdentityError);
         }),
       ).pipe(Effect.provide(SandboxLive), Effect.withTracer(tracer)),
     );

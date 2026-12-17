@@ -1,13 +1,27 @@
 import { Effect } from "effect";
-import { health, placement, trendReport } from "../contracts/index.ts";
-import { StatusReport, decode } from "../check/index.ts";
+import { DerivedSummaryStore } from "../snapshot/index.ts";
+import { type Guide, type View, health, placement, trendReport } from "../contracts/index.ts";
+import { type HistoryReader, StatusReport, decode } from "../check/index.ts";
+import { history } from "./repository.ts";
 import { workingTree } from "./working-tree.ts";
 export const status = Effect.fn("tenet.cli.status")(function* (
   root: string,
   path: string | null,
   human: boolean,
 ) {
-  const { project, head, latest, fresh, evidence } = yield* workingTree(root, path);
+  const store = yield* history(root);
+  const work = inspect(root, path, human, store);
+  if (!store) return yield* work;
+  return yield* work.pipe(Effect.provideService(DerivedSummaryStore, store.summaries));
+});
+
+const inspect = Effect.fnUntraced(function* (
+  root: string,
+  path: string | null,
+  human: boolean,
+  store: HistoryReader | null,
+) {
+  const { project, head, latest, fresh, evidence, rubric } = yield* workingTree(root, path, store);
   const guide = path ? yield* placement(head, path, evidence) : null;
   const standards = head.policy.config?.pack.use ?? [];
   const next = [];
@@ -27,6 +41,7 @@ export const status = Effect.fn("tenet.cli.status")(function* (
     : { health: yield* health(head), testTrends: yield* trendReport(project) };
   const report = yield* decode(StatusReport, {
     schema: "tenet.status/3",
+    ...(rubric ? { rubric } : {}),
     snapshot: head.snapshot.id,
     latest,
     fresh,
@@ -36,16 +51,12 @@ export const status = Effect.fn("tenet.cli.status")(function* (
     next,
     exit: 0,
   });
-  const generated =
-    human && guide ? yield* generatedFiles(head, guide.footprint) : new Set<string>();
+  const generated = yield* generatedFiles(head, human ? guide : null);
   return { report, generated };
 });
-const generatedFiles = Effect.fnUntraced(function* (
-  head: import("../contracts/index.ts").View,
-  files: readonly string[],
-) {
+const generatedFiles = Effect.fnUntraced(function* (head: View, guide: Guide | null) {
   const generated = new Set<string>();
-  for (const file of files) {
+  for (const file of guide?.footprint ?? []) {
     if (/(^|\/)\.contracts\//u.test(file)) continue;
     if ((yield* head.graph.role(file)).value.role === "generated") generated.add(file);
   }

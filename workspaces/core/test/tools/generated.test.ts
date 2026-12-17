@@ -43,10 +43,14 @@ scenario(
     });
     const check = Effect.fnUntraced(function* () {
       const probes = yield* open(yield* inventory(root), SandboxLive, store);
+      if (!probes.validate || !probes.fence) throw Error("Missing batch validation");
+      steps.push("inventory-complete");
+      yield* probes.validate();
       const ids = ["tsc", "oxlint", "oxfmt"].map((tool) => target(probes, tool));
       const results = yield* Effect.forEach(ids, (id) => probes.await(id), {
         concurrency: "unbounded",
       });
+      yield* probes.fence(ids);
       return { ids, results, states: results.map((s) => s.receipt.result) };
     }, Effect.withTracer(tracer));
     const absent = yield* check();
@@ -60,6 +64,8 @@ scenario(
     steps.length = 0;
     const warm = yield* check();
     expect(warm.results.every((r) => r.hit)).toBe(true);
+    const batch = steps.slice(steps.indexOf("inventory-complete"));
+    expect(batch.filter((s) => s === "tenet.sandbox.physicalValidation")).toHaveLength(2);
     for (const step of ["materialize", "installation", "probe", "execute"])
       expect(steps).not.toContain("tenet.sandbox." + step);
     write(root, "generated.ts", "good");

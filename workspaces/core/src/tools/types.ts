@@ -29,6 +29,9 @@ export const Menu = Schema.Struct({
 export type Menu = typeof Menu.Type;
 export type Probes = {
   readonly menu: Menu;
+  reason?(id: Digest): string | undefined;
+  validate?(): Effect.Effect<void, ToolsError>;
+  fence?(targets: readonly Digest[]): Effect.Effect<void, ToolsError>;
   peek(id: Digest): Effect.Effect<ProbeState, ToolsError>;
   start(id: Digest): Effect.Effect<ProbeState, ToolsError>;
   await(id: Digest): Effect.Effect<Settled, ToolsError>;

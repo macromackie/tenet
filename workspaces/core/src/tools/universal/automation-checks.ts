@@ -154,7 +154,7 @@ export const automationChecks: RegressionCheck = {
       if (source === null) continue;
       const problem = missing(path, source, data, projects, commands);
       if (!problem) continue;
-      if (unresolved(data, check, path)) check.gaps.add(path + ": unresolved checking scope");
+      if (unresolved(data, check, path)) check.limitation(path + ": unresolved checking scope");
       else check.fail(path, problem, consequence, path + ":" + problem);
     }
     embedded(check, data);

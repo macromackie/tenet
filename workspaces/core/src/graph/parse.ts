@@ -1,7 +1,7 @@
 import { decodeContents } from "./inputs.ts";
 import { Effect } from "effect";
 import { Visitor, type Program } from "oxc-parser";
-import { type Syntax, type ParseCache } from "./cache.ts";
+import { type Syntax, type ParseCache, type QuerySummary } from "./cache.ts";
 import type { Snapshot } from "../snapshot/index.ts";
 import { parseIssues } from "./issues.ts";
 import { isLockfile, roleAssignment } from "./roles.ts";
@@ -26,7 +26,7 @@ export function parser(view: Snapshot, cache: ParseCache) {
   // Only the bounded syntax cache owns the program. A path lookup must not
   // keep the corresponding Source and AST alive after eviction.
   const extracted = new WeakMap<Syntax, Effect.Success<ReturnType<typeof extract>>>();
-  return Effect.fnUntraced(function* (path: string, metricsOnly = false) {
+  const parse = Effect.fnUntraced(function* (path: string, metricsOnly = false) {
     const loaded = yield* loadSyntax(view, cache, path);
     if (!loaded.syntax) return loaded;
     const { syntax, language } = loaded;
@@ -36,6 +36,12 @@ export function parser(view: Snapshot, cache: ParseCache) {
     if (!metricsOnly || !syntax.parsed) extracted.set(syntax, result);
     return result;
   });
+  const summaries = cache.summaries;
+  const local = summaries?.local(view, languageOf);
+  const linked: QuerySummary | undefined = summaries
+    ? (name, key, schema, compute) => summaries.analysis([view.id, name, key], schema, compute)
+    : undefined;
+  return Object.assign(parse, { local, linked });
 }
 
 function localDeclarations(source: Source, parsed: NonNullable<Syntax["parsed"]>) {

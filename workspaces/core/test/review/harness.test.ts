@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { status } from "../../src/cli/status.ts";
 import { test, expect } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -130,13 +132,63 @@ test("verified history tools enter only linked coordinator prompts", async () =>
   }
 }, 15000);
 
-test("whole-tree disputes survive zero-call replay and never change the checklist", async () => {
+function sender(root: string) {
+  writeFileSync(join(root, "mail.ts"), "export function send(ok:boolean){if(ok)return 1;return 0}");
+  writeFileSync(join(root, "client.ts"), "import {send} from './mail'; send(false)");
+  commit(root);
+}
+test("one denied judge stops subsequent votes for that credential", async () => {
+  using repo = fixture();
+  sender(repo.root);
+  let children = 0;
+  const provider = script((ctx) => {
+    if (tools(ctx).includes("delegate")) return direct(ctx);
+    children++;
+    return fauxAssistantMessage("", { stopReason: "error", errorMessage: "HTTP 403 private" });
+  });
+  const result = await check(repo.root, provider.stream, {
+    ...options,
+    limits: { ...options.limits, maxConcurrency: 1 },
+  });
+  expect(children).toBe(1);
+  const tiers =
+    result.maintenance?.results.flatMap((r) => [r.audit?.fast, r.audit?.decision]) ?? [];
+  expect(tiers[0]).toMatchObject({
+    state: "unavailable",
+    reason: "authorization",
+    spend: { requests: 1, actualUsd: 0 },
+  });
+  expect(tiers.length).toBeGreaterThan(1);
+  for (const tier of tiers.slice(1))
+    expect(tier).toMatchObject({ state: "unattempted", reason: "authorization" });
+  expect(result.maintenance?.gaps).toContainEqual(
+    expect.stringContaining(`${tiers.length - 1} unattempted rubric tasks · $0.00 actual`),
+  );
+}, 20000);
+
+test("a missing consumer records a gap without dispatching that question", async () => {
   using repo = fixture();
   writeFileSync(
     join(repo.root, "mail.ts"),
     "export function send(ok:boolean){if(ok)return 1;return 0}",
   );
-  commit(repo.root);
+  const questions: string[] = [];
+  const provider = script((ctx) => {
+    if (tools(ctx).includes("delegate")) return direct(ctx);
+    questions.push(assignment(ctx).criterion);
+    return fauxAssistantMessage(
+      JSON.stringify({ kind: "gap", reason: "Missing evidence of delivery" }),
+    );
+  });
+  const result = await check(repo.root, provider.stream);
+  expect(questions).toEqual(["policy-relevance", "policy-relevance"]);
+  const decision = result.maintenance?.results.find((r) => r.criterion === "decision-owner");
+  expect(decision?.audit?.fast).toMatchObject({ state: "gap", reason: "missing-evidence" });
+}, 20000);
+
+test("whole-tree disputes survive zero-call replay and never change the checklist", async () => {
+  using repo = fixture();
+  sender(repo.root);
   const settings = { ...options, fast: { ...options.fast, modelId: "quick" } };
   const provider = script((...[ctx, , , model]) => {
     if (tools(ctx).includes("delegate")) return direct(ctx);
@@ -145,8 +197,8 @@ test("whole-tree disputes survive zero-call replay and never change the checklis
       JSON.stringify({
         kind: "judgment",
         value: Number(model.id === "quick"),
-        refs: [packet.excerpts[0].ref],
-        reason: "The branch selects the sender",
+        refs: [packet.excerpts[0].ref, packet.excerpts[1].ref],
+        reason: "The branch in `send` selects the sender",
         counterexample: "No fallback path",
       }),
     );
@@ -154,20 +206,34 @@ test("whole-tree disputes survive zero-call replay and never change the checklis
   const audit = (fresh = false) => check(repo.root, provider.stream, settings, [], fresh);
   const first = await audit();
   expect(first.exit).toBe(0);
-  expect(first.maintenance?.score.disputed).toBeGreaterThan(0);
+  if (!first.maintenance) throw new Error("Missing assessment");
+  expect(first.maintenance.score.disputed).toBeGreaterThan(0);
   const calls = provider.state.callCount;
   const pr = await check(repo.root, provider.stream, settings, [], false, "changed");
   expect(pr.maintenance).toBeUndefined();
+  const read = () => Effect.runPromise(Effect.scoped(status(repo.root, null, false)));
+  expect((await read()).report.rubric).toMatchObject({
+    run: first.run,
+    score: first.maintenance.score,
+  });
   expect(provider.state.callCount).toBe(calls);
   const replay = await audit();
   expect(replay.maintenance?.trend?.run).toBe(first.run);
-  expect(replay.maintenance?.receipt).toEqual(first.maintenance?.receipt);
+  expect(replay.maintenance?.receipt).toEqual(first.maintenance.receipt);
   expect(replay.replayedFrom).toBe(first.run);
+  const owner = replay.maintenance?.results.find((r) => r.criterion === "decision-owner");
+  expect(owner?.audit?.decision).toMatchObject({
+    state: "replayed",
+    rationale: "The branch in `send` selects the sender",
+    reason: "disagreement",
+  });
   expect(provider.state.callCount).toBe(calls);
   const cold = await audit(true);
   expect(provider.state.callCount).toBeGreaterThan(calls);
-  expect(cold.maintenance?.score).toEqual(first.maintenance?.score);
+  expect(cold.maintenance?.score).toEqual(first.maintenance.score);
   expect(cold.exit).toBe(replay.exit);
+  writeFileSync(join(repo.root, "client.ts"), "export {}");
+  expect((await read()).report.rubric).toBeUndefined();
 }, 30000);
 
 test("a deletion needs the frozen standard and original source on each semantic claim", async () => {

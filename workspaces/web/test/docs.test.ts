@@ -50,6 +50,36 @@ test(
 );
 
 test(
+  "status links overlapping policy to production exposure and growth to the changed suite",
+  () =>
+    verify(function* () {
+      const p = yield* Candidate;
+      yield* adopt();
+      yield* p.write(".contracts/delivery/CONTRACT.md", contract);
+      yield* p.write(
+        ".contracts/retry/CONTRACT.md",
+        contract.replace("mail.delivery", "mail.retry"),
+      );
+      yield* p.write("src/providers/mail.ts", "export function send() {}");
+      yield* p.write("test/mail/send.test.ts", "expect(send()).toBe(true);");
+      yield* p.git("add", ".");
+      yield* p.git("commit", "-qm", "Add provider");
+      const added = "test/mail/retry.test.ts";
+      yield* p.write(added, "expect(retry()).toBe(true);\n".repeat(210).trimEnd());
+      const data = yield* status((yield* p.run(invocation(["status", "--json"]))).stdout);
+      const overlap = data.health.pressure?.identicalScopes[0];
+      assert.deepEqual(overlap?.contracts, ["mail.delivery", "mail.retry"]);
+      assert.equal(overlap.productionExposure, data.health.pressure?.heaviestFiles?.[0]?.words);
+      const suite = data.testTrends?.drilldown?.suites[0];
+      assert.equal(suite?.test.added, 210);
+      assert.deepEqual(suite.paths, [added]);
+      const text = (yield* p.run(invocation(["status"]))).stdout;
+      assert(text.includes(added) && text.includes("mail.retry"));
+    }),
+  15000,
+);
+
+test(
   "placement only recommends a verified current example",
   () =>
     verify(function* () {
@@ -72,6 +102,7 @@ test(
       assert.equal(current.latest, checked.run);
       assert(current.fresh);
       assert.equal(current.guide?.example, example);
+      assert.equal(current.guide.policyWeight?.contributors[0]?.contract, "mail.delivery");
       yield* p.write(example, valid.replace("1", "2"));
       const stale = yield* lookup();
       assert(!stale.fresh);

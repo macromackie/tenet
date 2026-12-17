@@ -60,7 +60,7 @@ export type Inputs = {
   menu: Menu;
   probes: Probes;
   verifier: Verifier;
-  store?: Pick<import("./ports.ts").RunStoreShape, "read">;
+  store?: Pick<import("./ports.ts").RunStoreShape, "read" | "verifiedProof">;
   cache?: Map<Digest, GraphFacts>;
 };
 function writer(facts: Map<string, Fact>): Add {

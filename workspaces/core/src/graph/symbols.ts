@@ -166,14 +166,24 @@ export function symbolQueries(view: Snapshot, parse: ParseFile, linked: Graph["l
       return result;
     }),
   );
-  const references = lookup("references", Schema.Array(D.Span), function* (id) {
-    const { refs, gaps } = yield* resolve(id);
-    return { value: refs, gaps };
-  });
-  const implementations = lookup("implementations", Schema.Array(D.SymbolRef), function* (id) {
-    const { matches, gaps } = yield* resolve(id);
-    return { value: matches, gaps };
-  });
+  const references = lookup(
+    "references",
+    Schema.Array(D.Span),
+    function* (id) {
+      const { refs, gaps } = yield* resolve(id);
+      return { value: refs, gaps };
+    },
+    parse.linked,
+  );
+  const implementations = lookup(
+    "implementations",
+    Schema.Array(D.SymbolRef),
+    function* (id) {
+      const { matches, gaps } = yield* resolve(id);
+      return { value: matches, gaps };
+    },
+    parse.linked,
+  );
   const search = lookup("search", Schema.Array(D.Span), function* (term) {
     return yield* searchText(view, term);
   });

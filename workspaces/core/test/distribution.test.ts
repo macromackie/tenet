@@ -1,6 +1,7 @@
 import { codemode } from "./distribution/codemode.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { adoption } from "./distribution/adoption.ts";
 import { identity, metadata } from "./distribution/artifacts.ts";
 import {
@@ -10,9 +11,11 @@ import {
   missingTools,
   mixedHistory,
   project,
+  report,
   recovery,
 } from "./distribution/isolation.ts";
 import { latency } from "./distribution/latency.ts";
+import { commit } from "./tools/declared.ts";
 
 const root = realpathSync(mkdtempSync("/tmp/tenet-standalone-"));
 let installed: string;
@@ -87,6 +90,62 @@ test("SIGINT cancels active verification without touching production", async () 
 test("cold verification recovers after removal of all local history", () => {
   recovery(project(installed));
 }, 90_000);
+
+function analysis(r: ReturnType<typeof report>) {
+  return r.diagnostics?.prePublication?.analysis;
+}
+
+function outcomes(r: ReturnType<typeof report>) {
+  const verdict = (state: string) => (state === "unchanged" ? "pass" : state);
+  return {
+    plan: r.plan,
+    rows: r.rows.map(({ id, state }) => [id, verdict(state)]),
+    claims: r.claims.map(({ id, state, covered }) => [id, verdict(state), covered]),
+    findings: r.findings,
+    gaps: r.gaps,
+    samples: r.maintenance?.samples,
+    decisions: r.maintenance?.results,
+    complete: r.complete,
+    exit: r.exit,
+  };
+}
+
+test("independent CLI audits reuse analysis without parsing and --fresh bypasses summaries", () => {
+  const { cwd, run, write } = project(installed);
+  run(0, "sync");
+  write("src/index.ts", 'import {send} from "./mail"; send()');
+  write("src/mail.ts", "export function send() { return true }");
+  write(
+    ".contracts/mail/CONTRACT.md",
+    [
+      "---",
+      "id: mail",
+      "kind: function",
+      "owner: team",
+      'governs: ["src/mail.ts"]',
+      "---",
+      "## Delivery {#delivery}",
+      "Send once.",
+    ].join("\n"),
+  );
+  commit(cwd);
+  const audit = (...flags: string[]) => report(run(2, "check", "--all", "--json", ...flags).stdout);
+  const summaries = join(cwd, ".tenet/v2/summaries");
+  const cold = audit();
+  expect(analysis(cold)?.parses).toBeGreaterThan(0);
+  expect(manifest(summaries).size).toBeGreaterThan(0);
+  const warm = audit();
+  expect(warm.replayedFrom).toBeNull();
+  expect(analysis(warm)?.summaryHits).toBeGreaterThan(0);
+  expect(analysis(warm)?.parses).toBe(0);
+  const saved = manifest(summaries);
+  const fresh = audit("--fresh");
+  expect(analysis(fresh)?.summaryHits).toBe(0);
+  expect(analysis(fresh)?.parses).toBeGreaterThan(0);
+  expect(manifest(summaries)).toEqual(saved);
+  expect(outcomes(warm)).toEqual(outcomes(cold));
+  expect(outcomes(fresh)).toEqual(outcomes(cold));
+}, 60_000);
 
 test("standalone warm launches stay bounded and rechecks match cold verification", () => {
   // The launch budget excludes creation of the OS sandbox.

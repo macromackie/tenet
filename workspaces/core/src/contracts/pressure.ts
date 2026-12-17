@@ -1,11 +1,11 @@
 import { Effect, Schema } from "effect";
-import { fingerprint } from "../snapshot/index.ts";
+
 import { production } from "./adoption.ts";
 import { checkerIssues } from "./checker-lookup.ts";
 import type { Contract } from "./policy.ts";
 import type { View } from "./project.ts";
 import { pathsOf, type Membership } from "./stale.ts";
-import { compare, Text } from "./validate.ts";
+import { compare, Relative, Text } from "./validate.ts";
 
 export const Distribution = Schema.Struct({
   files: Schema.Natural,
@@ -15,10 +15,40 @@ export const Distribution = Schema.Struct({
 });
 export type Distribution = typeof Distribution.Type;
 
+const contribution = Schema.Struct({
+  contract: Text,
+  owner: Text,
+  documentWords: Schema.Natural,
+});
+export const PolicyContributor = Schema.Struct({
+  ...contribution.fields,
+  productionFiles: Schema.Natural,
+  productionExposure: Schema.Natural,
+  exposureShare: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+});
+export type PolicyContributor = typeof PolicyContributor.Type;
+
+const fileSchema = Schema.Struct({
+  path: Relative,
+  owner: Schema.NullOr(Text),
+  contracts: Schema.Natural,
+  clauses: Schema.Natural,
+  words: Schema.Natural,
+  contributors: Schema.Array(contribution).check(Schema.isMaxLength(3)),
+}).annotate({ identifier: "GovernedFile" });
+export type GovernedFile = typeof fileSchema.Type;
+export const GovernedFile = Object.assign(fileSchema, { measure });
+
 export const EqualScope = Schema.Struct({
   contracts: Schema.Array(Text),
   files: Schema.Natural,
   samePatterns: Schema.Boolean,
+  rank: Schema.optionalKey(Schema.Natural.check(Schema.isGreaterThan(0))),
+  productionFiles: Schema.optionalKey(Schema.Natural),
+  productionExposure: Schema.optionalKey(Schema.Natural),
+  duplicateClauses: Schema.optionalKey(
+    Schema.Array(Schema.Array(Text).check(Schema.isMinLength(2), Schema.isUnique())),
+  ),
 });
 export type EqualScope = typeof EqualScope.Type;
 
@@ -36,6 +66,8 @@ export const Pressure = Schema.Struct({
   wordsPerFile: Distribution,
   uncovered: Schema.Natural,
   identicalScopes: Schema.Array(EqualScope),
+  contributors: Schema.optionalKey(Schema.Array(PolicyContributor)),
+  heaviestFiles: Schema.optionalKey(Schema.Array(GovernedFile).check(Schema.isMaxLength(3))),
   bindings: Schema.Array(BindingIssue),
   gaps: Schema.Array(Text),
 });
@@ -55,42 +87,57 @@ function distribution(values: number[]): Distribution {
   };
 }
 
-type Group = { paths: string[]; contracts: string[]; patterns: Set<string> };
-
-function groupScope({
-  groups,
-  doc,
-  members,
-}: {
-  groups: Map<string, Group[]>;
-  doc: Contract;
-  members: ReadonlySet<string>;
-}) {
-  if (!members.size) return;
-  const paths = [...members].sort();
-  const bucket = groups.getOrInsertComputed(fingerprint(paths), () => []);
-  let group = bucket.find(
-    (g) => g.paths.length === paths.length && g.paths.every((path, i) => paths[i] === path),
-  );
-  if (!group) {
-    group = { paths, contracts: [], patterns: new Set() };
-    bucket.push(group);
+function duplicateClauses(docs: Contract[]) {
+  const bodies = new Map<string, string[]>();
+  for (const doc of docs) {
+    const bytes = Buffer.from(doc.source);
+    const shared = doc.shared.map((r) => bytes.toString("utf8", r.startByte, r.endByte));
+    for (const clause of doc.clauses) {
+      if (clause.command && !clause.implementation) continue;
+      const key = JSON.stringify([
+        shared,
+        clause.text,
+        clause.parents,
+        clause.command,
+        clause.implementation,
+        clause.checkFiles,
+        clause.replaces,
+        doc.topologyDigest,
+      ]);
+      bodies.getOrInsertComputed(key, () => []).push(clause.id);
+    }
   }
-  group.contracts.push(doc.id);
-  group.patterns.add(JSON.stringify([doc.root, doc.governs.toSorted()]));
+  return [...bodies.values()]
+    .filter((ids) => ids.length > 1)
+    .map((ids) => ids.sort())
+    .sort((a, b) => compare(a.join(), b.join()));
 }
 
-function equivalent(groups: Map<string, Group[]>) {
-  const identical: EqualScope[] = [];
-  for (const { contracts, paths, patterns } of [...groups.values()].flat()) {
-    if (contracts.length > 1)
-      identical.push({
-        contracts: contracts.sort(),
-        files: paths.length,
-        samePatterns: patterns.size === 1,
-      });
+type Group = {
+  files: number;
+  docs: Contract[];
+  productionFiles: number;
+  productionExposure: number;
+};
+function equivalent(groups: Map<string, Group>) {
+  const identical = [];
+  for (const { docs, ...totals } of groups.values()) {
+    if (docs.length < 2) continue;
+    const patterns = new Set(docs.map((d) => JSON.stringify([d.root, d.governs.toSorted()])));
+    identical.push({
+      ...totals,
+      contracts: docs.map((d) => d.id).sort(),
+      samePatterns: patterns.size === 1,
+      duplicateClauses: duplicateClauses(docs),
+    });
   }
-  return identical;
+  return identical
+    .sort(
+      (a, b) =>
+        b.productionExposure - a.productionExposure ||
+        compare(a.contracts.join(), b.contracts.join()),
+    )
+    .map((g, i) => ({ ...g, rank: i + 1 }));
 }
 
 const bindings = Effect.fnUntraced(function* (view: View) {
@@ -120,28 +167,77 @@ const bindings = Effect.fnUntraced(function* (view: View) {
   );
 });
 
-function loads({ scopes, paths }: { scopes: readonly Membership[]; paths: Iterable<string> }) {
-  const files = new Map<string, { contracts: number; clauses: number; words: number }>();
-  for (const path of paths) files.set(path, { contracts: 0, clauses: 0, words: 0 });
-  const groups = new Map<string, Group[]>();
-  for (const { doc, members } of scopes) {
-    groupScope({ groups, doc, members });
-    const words = doc.source.trim().split(/\s+/u).length;
-    for (const path of members) {
-      const load = files.get(path);
-      if (!load) continue;
-      load.contracts++;
-      load.clauses += doc.clauses.length;
-      load.words += words;
-    }
-  }
-  const rows = [...files.values()];
+function contributionFor(doc: Contract) {
   return {
+    contract: doc.id,
+    owner: doc.owner,
+    documentWords: doc.source.match(/\S+/gu)?.length ?? 0,
+  };
+}
+function measure(
+  path: string,
+  owner: string | null,
+  docs: readonly Contract[],
+  weights = new Map<string, typeof contribution.Type>(),
+) {
+  const contributors = docs.map((d) => weights.get(d.id) ?? contributionFor(d));
+  let nearest: Contract | undefined;
+  for (const doc of docs) if (!nearest || doc.root.length > nearest.root.length) nearest = doc;
+  return {
+    path,
+    owner: owner ?? nearest?.owner ?? null,
+    contracts: docs.length,
+    clauses: docs.reduce((sum, d) => sum + d.clauses.length, 0),
+    words: contributors.reduce((sum, c) => sum + c.documentWords, 0),
+    contributors: contributors
+      .sort((a, b) => b.documentWords - a.documentWords || compare(a.contract, b.contract))
+      .slice(0, 3),
+  };
+}
+function loads(scopes: readonly Membership[], paths: Iterable<string>) {
+  const files = new Map<string, Contract[]>();
+  for (const path of paths) files.set(path, []);
+  const groups = new Map<string, Group>();
+  const weights = new Map<string, typeof contribution.Type>();
+  const contributors = [];
+  let total = 0;
+  for (const { doc, members } of scopes) {
+    const c = contributionFor(doc);
+    weights.set(doc.id, c);
+    let productionFiles = 0;
+    for (const path of members) {
+      if (files.get(path)?.push(doc)) productionFiles++;
+    }
+    const productionExposure = productionFiles * c.documentWords;
+    total += productionExposure;
+    contributors.push({ ...c, productionFiles, productionExposure, exposureShare: 0 });
+    if (!members.size) continue;
+    const key = JSON.stringify([...members].sort());
+    const group = groups.getOrInsertComputed(key, () => ({
+      docs: [],
+      files: members.size,
+      productionFiles,
+      productionExposure: 0,
+    }));
+    group.docs.push(doc);
+    group.productionExposure += productionExposure;
+  }
+  for (const c of contributors) if (total) c.exposureShare = c.productionExposure / total;
+  contributors.sort(
+    (a, b) => b.productionExposure - a.productionExposure || compare(a.contract, b.contract),
+  );
+  const rows = Array.from(files, ([path, docs]) => measure(path, null, docs, weights));
+  return {
+    contributors,
     contractsPerFile: distribution(rows.map((r) => r.contracts)),
     clausesPerFile: distribution(rows.map((r) => r.clauses)),
     wordsPerFile: distribution(rows.map((r) => r.words)),
     uncovered: rows.filter((r) => !r.contracts).length,
     identicalScopes: equivalent(groups),
+    heaviestFiles: rows
+      .filter((r) => r.contracts)
+      .sort((a, b) => b.words - a.words || compare(a.path, b.path))
+      .slice(0, 3),
   };
 }
 
@@ -162,8 +258,13 @@ export const pressure = Effect.fn("tenet.contracts.pressure")(function* ({
     view.policy.contracts.some((doc) => doc.clauses.some((clause) => clause.command))
   )
     gaps.push("No base policy for checker comparison");
+  const measured = loads(scopes, files.keys());
+  for (const row of measured.heaviestFiles) {
+    const pkg = yield* view.graph.owner(row.path);
+    if (!pkg.gaps.length && pkg.value) row.owner = pkg.value.id;
+  }
   return {
-    ...loads({ scopes, paths: files.keys() }),
+    ...measured,
     bindings: issues,
     gaps,
   } satisfies Pressure;

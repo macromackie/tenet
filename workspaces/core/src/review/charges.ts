@@ -4,12 +4,14 @@ import { tokens, type Ledger } from "./ledger.ts";
 import type { ReviewOptions } from "./provider.ts";
 import { framing, type Estimate } from "./estimate.ts";
 
-export function charges(book: Ledger, usage?: UsageState): Spend {
-  const total = { ...emptySpend };
+export function charges(book: Ledger, usage?: UsageState): Required<Spend> {
+  const total = { ...emptySpend, actualTokens: 0, actualUsd: 0, reservedTokens: 0, reservedUsd: 0 };
   total.compactions = book.compactions;
   const buckets = new Map<string, { usd: number; tokens: number }>();
   for (const record of Object.values(book.requests)) {
     total.requests++;
+    total.reservedTokens += record.reservation.input + record.reservation.output;
+    total.reservedUsd += record.reservation.usd;
     if (record.retryOf) total.retries++;
     if (!record.actual) {
       total.uncertainTokens += record.reservation.input + record.reservation.output;
@@ -32,6 +34,9 @@ export function charges(book: Ledger, usage?: UsageState): Spend {
     total.tokens += b.tokens;
     total.usd += b.usd;
   }
+  total.actualTokens = total.tokens;
+  total.actualUsd = Number(total.usd.toPrecision(15));
+  total.reservedUsd = Number(total.reservedUsd.toPrecision(15));
   total.tokens += total.uncertainTokens;
   total.usd = Number((total.usd + total.uncertainUsd).toPrecision(15));
   return total;

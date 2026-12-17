@@ -2,11 +2,13 @@ import { Effect } from "effect";
 import { captureHistory, fingerprint, type Digest } from "../snapshot/index.ts";
 import { trendReport, type Project } from "../contracts/index.ts";
 import { opportunities } from "./opportunities.ts";
+import { Packet } from "./rubric-evidence.ts";
 import { rubricPlan } from "./rubric-plan.ts";
 import { auditDigest, bytes } from "./identity.ts";
 import { comparison, unavailable, MaintenanceReceipt, storeMaintenance } from "./maintenance.ts";
 import { parse, problem } from "./errors.ts";
 import { Judgment } from "./rubric.ts";
+import { projectResult, type RubricReason } from "./rubric-audit.ts";
 import type { Archive } from "./history.ts";
 import type { Run } from "./dispatch.ts";
 import type { MaintenanceReport } from "./maintenance-report.ts";
@@ -29,7 +31,14 @@ export const prepareAudit = Effect.fn("tenet.check.prepareAudit")(function* (pro
       }),
     ),
   );
-  const plan = yield* rubricPlan(project.head.snapshot, subjects, ranked).pipe(
+  const plan = yield* rubricPlan(
+    project.head.snapshot,
+    subjects.filter(
+      (s) => s.criterion !== "automation-purpose" && s.criterion !== "extension-locality",
+    ),
+    ranked,
+    project.head,
+  ).pipe(
     Effect.catch(() => {
       gaps.push("Rubric unassessed · frozen evidence unavailable");
       return rubricPlan(project.head.snapshot, []);
@@ -90,9 +99,19 @@ const replay = Effect.fnUntraced(function* (archive: Archive, digest: Digest) {
   const prior = yield* readPrior(archive);
   if (!prior || fingerprint(prior.receipt) !== digest) return yield* problem("Missing assessment");
   const ids = prior.receipt.results.flatMap((result) => result.judgments);
-  return yield* Effect.forEach(ids, (id) =>
+  const votes = yield* Effect.forEach(ids, (id) =>
     archive.get(id).pipe(Effect.flatMap((raw) => parse(Judgment, raw))),
   );
+  const all: import("./assessment.ts").Judgment[] = [...votes];
+  for (const { audit } of prior.receipt.results) {
+    if (!audit) continue;
+    for (const tier of [audit.fast, audit.decision]) {
+      if (votes.some((v) => v.task === tier.task) || "value" in tier) continue;
+      const { task, reason, spend } = tier;
+      all.push(spend ? { task, reason, spend } : { task, reason });
+    }
+  }
+  return all;
 });
 
 function assessor(
@@ -118,6 +137,38 @@ function assessor(
     );
 }
 
+function fallback(end: End, authorized: boolean): RubricReason {
+  if (end === "deadline" || end === "cancelled" || end === "budget") return end;
+  return authorized ? "unavailable-endpoint" : "no-provider";
+}
+const gapsFor = Effect.fnUntraced(function* (
+  audit: Audit,
+  receipt: MaintenanceReceipt,
+  r: Run,
+  end: End,
+) {
+  const gaps = [...audit.summary.gaps];
+  const tiers = receipt.results.flatMap((x) => (x.audit ? [x.audit.fast, x.audit.decision] : []));
+  const auth = tiers.find((t) => t.reason === "authentication" || t.reason === "authorization");
+  if (auth) {
+    const count = tiers.filter((t) => t.state === "unattempted" && t.reason === auth.reason).length;
+    const { spend } = (yield* r.session.snapshot()).activity;
+    const usage =
+      spend.actualUsd === undefined || spend.reservedUsd === undefined
+        ? ""
+        : ` · $${spend.actualUsd.toFixed(2)} actual · $${spend.reservedUsd.toFixed(2)} reserved · $${spend.uncertainUsd.toFixed(2)} uncertain`;
+    gaps.push(`Provider ${auth.reason} failed · ${count} unattempted rubric tasks` + usage);
+  }
+  if (!receipt.tasks.length) gaps.push("Rubric unassessed · no eligible subjects");
+  else if (!r.coordinator.authorized) gaps.push("Rubric unassessed · no provider");
+  else if (end !== "finished") gaps.push("Rubric unassessed · " + end);
+  for (const packet of audit.plan.packets) {
+    const missing = Packet.missing(packet);
+    if (missing.length)
+      gaps.push(packet.criterion + " · missing evidence for " + missing.join(", "));
+  }
+  return gaps;
+});
 export const assessAudit = Effect.fn("tenet.check.assessAudit")(function* (
   r: Run,
   audit: Audit,
@@ -134,13 +185,16 @@ export const assessAudit = Effect.fn("tenet.check.assessAudit")(function* (
     policy: r.project.head.policy.digest,
   };
   const assess = assessor(r, end, replayed);
-  const { objects, digest, receipt } = yield* storeMaintenance(r.store, audit.plan, inputs, assess);
+  const { objects, digest, receipt } = yield* storeMaintenance(
+    r.store,
+    audit.plan,
+    inputs,
+    assess,
+    fallback(end, r.coordinator.authorized),
+  );
   if (replayed && r.previous?.report.maintenance?.receipt !== digest)
     return yield* problem("Assessment replay mismatch");
-  const gaps = [...audit.summary.gaps];
-  if (receipt.score.gaps && !r.coordinator.authorized) gaps.push("Rubric unassessed · no provider");
-  else if (!assess) gaps.push("Rubric unassessed · no available review session");
-  else if (!receipt.tasks.length) gaps.push("Rubric unassessed · no eligible subjects");
+  const gaps = yield* gapsFor(audit, receipt, r, end);
   const trend = yield* compare(r, receipt).pipe(
     Effect.catch(() => Effect.succeed(unavailable("unavailable-receipt"))),
   );
@@ -150,12 +204,7 @@ export const assessAudit = Effect.fn("tenet.check.assessAudit")(function* (
     score: receipt.score,
     gaps,
     ...trend,
-    results: receipt.results.map(({ criterion, subject, value, reason }) => ({
-      criterion,
-      subject,
-      value,
-      reason,
-    })),
+    results: receipt.results.map((result) => projectResult(result, !!replayed)),
   };
   objects.push(object);
   return { report, objects };

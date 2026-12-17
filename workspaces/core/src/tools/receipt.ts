@@ -47,6 +47,14 @@ export type Diagnostic = typeof Diagnostic.Type;
 const ids = Schema.Array(text).check(
   Schema.makeFilter((list) => list.every((s, i) => s > (list[i - 1] ?? ""))),
 );
+export const ComputationDisposition = Schema.Literals([
+  "complete",
+  "deterministic-limitation",
+  "missing-prerequisite",
+  "interrupted",
+  "invalid",
+]);
+export type ComputationDisposition = typeof ComputationDisposition.Type;
 const body = Schema.Struct({
   schema: Schema.Literal("tenet.probe/2"),
   key: Digest,
@@ -59,6 +67,8 @@ const body = Schema.Struct({
   covered: ids,
   exit: Schema.NullOr(Schema.Int),
   result: Schema.Literals(["pass", "fail", "gap"]),
+  // Legacy gaps have no disposition and cannot establish a deterministic limitation.
+  disposition: Schema.optionalKey(ComputationDisposition),
   diagnostics: Schema.Array(Diagnostic),
   inheritedDiagnostics: Schema.optionalKey(Schema.Array(Diagnostic)),
   gaps: Schema.Array(text),
@@ -75,7 +85,17 @@ function validDebt(r: typeof body.Type, targets: Set<string>) {
     return false;
   return true;
 }
+function validDisposition(r: typeof body.Type) {
+  if (r.disposition && (r.disposition === "complete") !== (r.gaps.length === 0)) return false;
+  if (
+    r.disposition === "deterministic-limitation" &&
+    (!checks.has(r.adapter) || r.exit !== null || r.stdout || r.stderr)
+  )
+    return false;
+  return true;
+}
 function coherent(r: typeof body.Type) {
+  if (!validDisposition(r)) return false;
   const targets = new Set(r.targets);
   if (!validDebt(r, targets)) return false;
   if (
@@ -110,6 +130,7 @@ export type Settled = Extract<ProbeState, { state: "settled" }>;
 export type ProbeStore = {
   // Return only CAS-verified receipt bytes with every referenced artifact intact.
   get(key: Digest): Effect.Effect<ProbeReceipt | null, ToolsError>;
+  getMany?(keys: readonly Digest[]): Effect.Effect<ReadonlyMap<Digest, ProbeReceipt>, ToolsError>;
   put(bytes: Uint8Array): Effect.Effect<Digest, ToolsError>;
   remember(key: Digest, object: Digest): Effect.Effect<void, ToolsError>;
 };
@@ -119,7 +140,7 @@ export type Header = Pick<
 >;
 export type Evidence = Pick<
   ProbeReceipt,
-  "covered" | "diagnostics" | "inheritedDiagnostics" | "gaps"
+  "covered" | "diagnostics" | "inheritedDiagnostics" | "gaps" | "disposition"
 >;
 export type Outcome = Evidence & Pick<ProbeReceipt, "stdout" | "stderr" | "exit">;
 
@@ -166,6 +187,7 @@ export const persist = Effect.fn("tenet.tools.persist")(function* (
     yield* Schema.encodeEffect(ProbeReceipt)({
       ...header,
       ...outcome,
+      disposition: outcome.disposition ?? (gaps.length ? "invalid" : "complete"),
       diagnostics: diagnostics.map(redact),
       ...(outcome.inheritedDiagnostics
         ? { inheritedDiagnostics: outcome.inheritedDiagnostics.map(redact) }
@@ -178,24 +200,27 @@ export const persist = Effect.fn("tenet.tools.persist")(function* (
   const bytes = encode(receipt);
   const object = hashBytes(bytes);
   if ((yield* store.put(bytes)) !== object) return yield* invalid("Receipt object hash mismatch");
-  if (!gaps.length) yield* store.remember(header.key, object);
+  if (reusable(receipt)) yield* store.remember(header.key, object);
   return { state: "settled", receipt, object, hit: false } satisfies Settled;
 });
 
+export function reusable(receipt: ProbeReceipt) {
+  return !receipt.gaps.length || receipt.disposition === "deterministic-limitation";
+}
+
 export const lookup = Effect.fn("tenet.tools.lookup")(function* (
-  store: ProbeStore,
+  raw: ProbeReceipt | null | undefined,
   header: Header,
   native: boolean,
   cap: number,
 ) {
-  const raw = yield* store.get(header.key);
   if (!raw) return null;
   const decoded = yield* Effect.result(
     Schema.decodeUnknownEffect(ProbeReceipt, { onExcessProperty: "error" })(raw),
   );
   if (decoded._tag === "Failure") return null;
   const receipt = decoded.success;
-  if (receipt.gaps.length || native !== (receipt.exit !== null)) return null;
+  if (!reusable(receipt) || native !== (receipt.exit !== null)) return null;
   if ([receipt.stdout, receipt.stderr].some((a) => a && a.kept > cap)) return null;
   const { key, adapter, version, implementation, identity, inputs, targets } = receipt;
   if (

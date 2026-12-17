@@ -23,7 +23,7 @@ export const check = Effect.fn("tenet.cli.verify")(function* (
   const options = services.options ?? (yield* reviewOptions());
   const layers = Layer.mergeAll(
     ProbeLive.pipe(Layer.provide(services.sandbox ?? SandboxLive)),
-    storageLayer(root, scanArchive),
+    storageLayer(root, scanArchive, { fresh: action.fresh }),
     reviewLayer(options).pipe(Layer.provide(reviewProviderLayer(services.provider))),
     progressLayer(progress),
   );

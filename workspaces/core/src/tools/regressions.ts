@@ -10,7 +10,7 @@ import {
   type Cell,
 } from "../contracts/index.ts";
 import { Inspection, type Check, type Pair, type RegressionCheck } from "./inspection.ts";
-import type { Diagnostic, Evidence } from "./receipt.ts";
+import type { Diagnostic, Evidence, ComputationDisposition } from "./receipt.ts";
 import { fingerprint } from "../snapshot/index.ts";
 import { coverage } from "./coverage.ts";
 
@@ -71,6 +71,14 @@ type Evaluation = {
   rule: Rule;
   inspect: Check;
 };
+function combine(
+  ...results: readonly (ComputationDisposition | undefined)[]
+): ComputationDisposition {
+  if (results.includes("invalid")) return "invalid";
+  if (results.includes("interrupted")) return "interrupted";
+  if (results.includes("missing-prerequisite")) return "missing-prerequisite";
+  return results.includes("deterministic-limitation") ? "deterministic-limitation" : "complete";
+}
 const evaluate = Effect.fnUntraced(function* ({
   view,
   subjects,
@@ -82,7 +90,7 @@ const evaluate = Effect.fnUntraced(function* ({
   const keys = new Map<Diagnostic, readonly string[]>();
   for (const item of subjects) {
     const check = new Inspection(view, item, rule, changes);
-    yield* inspect(check).pipe(Effect.catch((e) => Effect.sync(() => check.gaps.add(e.message))));
+    yield* inspect(check).pipe(Effect.catch((e) => Effect.sync(() => check.reject(e.message))));
     for (const [d, ids] of check.identities) keys.set(d, ids);
     observations.push(check.result());
   }
@@ -94,7 +102,10 @@ const evaluate = Effect.fnUntraced(function* ({
     return (keys.get(d) ?? [d.anchor]).map((key) => JSON.stringify([d.subject, key]));
   }
   const incomplete = new Set(observations.filter((o) => o.gaps.length).map((o) => o.id));
-  return { evidence, identities, incomplete };
+  const disposition = combine(...new Set(observations.map((o) => o.disposition)));
+  const status =
+    evidence.gaps.length && disposition === "complete" ? ("invalid" as const) : disposition;
+  return { evidence: { ...evidence, disposition: status }, identities, incomplete };
 });
 
 type Observations = Effect.Success<ReturnType<typeof evaluate>>;
@@ -121,6 +132,9 @@ function compare(head: Observations, base: Observations, gaps: readonly string[]
   }
   return {
     ...head.evidence,
+    disposition: gaps.length
+      ? "missing-prerequisite"
+      : combine(head.evidence.disposition, base.evidence.disposition),
     diagnostics,
     inheritedDiagnostics,
     gaps: [
@@ -160,7 +174,12 @@ export const regressions = Effect.fnUntraced(function* (
   if (!paired) return yield* absolute(input, head, prior);
   if (prior.gaps.length) {
     const result = yield* absolute(input, head, prior);
-    return { ...result, covered: [], gaps: [...new Set([...result.gaps, ...prior.gaps])] };
+    return {
+      ...result,
+      disposition: "missing-prerequisite" as const,
+      covered: [],
+      gaps: [...new Set([...result.gaps, ...prior.gaps])],
+    };
   }
 
   // A deleted check may have no head diagnostic. A paired finding is already a delta.
@@ -168,6 +187,7 @@ export const regressions = Effect.fnUntraced(function* (
   const result = yield* absolute(input, head, prior);
   return {
     ...result,
+    disposition: combine(result.disposition, pair.evidence.disposition),
     covered: result.covered.filter((id) => !pair.incomplete.has(id)),
     diagnostics: [...result.diagnostics, ...pair.evidence.diagnostics],
     gaps: [...new Set([...result.gaps, ...pair.evidence.gaps])],

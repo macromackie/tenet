@@ -12,8 +12,6 @@ import {
   Proofs,
   Roots,
   RunManifest,
-  consultationId,
-  type EntryLink,
   claimRoot,
   records,
   verifyRecord,
@@ -23,11 +21,12 @@ import {
 import { Manifest, Digest, fingerprint, hashBytes } from "../snapshot/index.ts";
 import { fence, atomic, type Store } from "./sqlite.ts";
 import { unpack } from "./pack.ts";
+import { immutable, type Verification } from "./verified.ts";
 import { get, pin, put, references } from "./objects.ts";
 import { locations, tree } from "./sessions.ts";
 import { decode, line, load, published } from "./report.ts";
 import { storeComparison, verifyAudit } from "./maintenance.ts";
-import { Links, verifyPage } from "./entries.ts";
+import { Links, verifyLinks } from "./entries.ts";
 export function build(s: Store, lease: Lease, p: Publication) {
   const id = fence(s, lease);
   const { run, previous, identity, startedMs: started, deadlineMs: deadline } = lease;
@@ -89,7 +88,13 @@ function reader(s: Store, m: RunManifest) {
   };
 }
 type Read = ReturnType<typeof reader>;
-function inputs(read: Read, data: RecordData, sources: Map<Digest, Uint8Array>) {
+function inputs(
+  s: Store,
+  read: Read,
+  data: RecordData,
+  sources: Map<Digest, Uint8Array>,
+  menu: typeof records.menu.Type,
+) {
   const { seal: m, report: r } = data;
   const proofs = decode(Proofs, read(m.proofs));
   assert.deepEqual(proofs.policy, m.policy);
@@ -102,7 +107,6 @@ function inputs(read: Read, data: RecordData, sources: Map<Digest, Uint8Array>) 
   const verifier = decode(Verifier, read(proofs.verifier));
   assert.equal(verifier.trust, m.trust);
   const audit = verifyAudit(read, r, proofs.verifier);
-  const menu = decode(records.menu, read(m.menu));
   const request = frozenDigest(r, menu, verifier, proofs.limits, audit);
   assert.equal(request, m.requestDigest);
   assert(
@@ -111,20 +115,11 @@ function inputs(read: Read, data: RecordData, sources: Map<Digest, Uint8Array>) 
   );
   if (r.spend.requests) assert(m.pi.length, "Missing trajectory");
   if (m.packet) read(m.packet);
-  for (const id of proofs.sources ?? []) unpack(read(id), sources);
-  function side(d: Digest | null, id: Digest | null) {
-    if (!d) {
-      assert.equal(id, null);
-      return;
-    }
-    const view = decode(Manifest, read(d));
-    assert.equal(view.id, id);
-    for (const member of view.members)
-      if (member.entry && !sources.has(member.entry.hash)) read(member.entry.hash);
+  for (const id of proofs.sources ?? []) {
+    if (s.verified) s.verified.reader.unpack(id, read(id), sources);
+    else unpack(read(id), sources);
   }
-  side(m.base, r.base);
-  side(m.head, r.head);
-  side(m.seed, r.seed);
+  verifySides(read, data, sources);
   assert.equal(decode(records.policy, read(m.policy.base)).digest, r.policy.base);
   assert.equal(decode(records.policy, read(m.policy.head)).digest, r.policy.head);
   const roots = decode(Roots, read(m.dependencyRoots));
@@ -149,40 +144,77 @@ function evidence(read: Read, doc: ChecklistDoc, sources: Map<Digest, Uint8Array
         "Unverified observation",
       );
   }
+  const receipts: Verification["receipts"] = new Map();
   for (const p of doc.settledProbes) {
-    const r = decode(records.receipt, read(p.object));
+    const raw = read(p.object);
+    const r = decode(records.receipt, raw);
+    assert(raw.equals(bytes(r)), "Noncanonical receipt");
+    receipts.set(p.target, { object: p.object, receipt: immutable(r) });
     assert.equal(r.key, p.target);
     for (const a of [r.stdout, r.stderr]) if (a) assert.equal(read(a.digest).length, a.kept);
   }
+  return receipts;
 }
-export function verify(s: Store, dir: string, data: RecordData, visited = new Set<string>()) {
+export function verify(
+  s: Store,
+  dir: string,
+  data: RecordData,
+  visited = new Set<string>(),
+): Verification {
   const { seal: m, report: r } = data;
   assert(!visited.has(m.run), "Circular origin");
+  const known = s.verified?.proofs.get(data.manifest);
+  if (known) return known;
   visited.add(m.run);
   const read = reader(s, m);
   const sources = new Map<Digest, Uint8Array>();
   const doc = decode(ChecklistDoc, read(m.document));
   const plan = decode(records.plan, read(m.plan));
   const menu = decode(records.menu, read(m.menu));
+  const roots = inputs(s, read, data, sources, menu);
   assert(
-    doc.identity === m.identity && verifyRecord(doc, r, plan, menu, inputs(read, data, sources)),
+    doc.identity === m.identity && verifyRecord(doc, r, plan, menu, roots),
     "Invalid checklist proof",
   );
   const links = decode(Links, read(m.entries));
   verifyLinks(s, read, m, doc, links);
-  evidence(read, doc, sources);
+  const receipts = evidence(read, doc, sources);
   for (const digest of m.objects) read(digest);
   const pi = join(dir, "pi");
-  assert.equal(fingerprint(tree(pi)), fingerprint(m.pi), "Archive session mismatch");
+  assert.equal(
+    fingerprint(tree(pi, false, s.verified?.reader)),
+    fingerprint(m.pi),
+    "Archive session mismatch",
+  );
   origins(s, m, doc, visited);
   visited.delete(m.run);
-  return { links, pi, doc, sources };
+  const result = { links, pi, doc, roots, sources, receipts };
+  if (s.verified) retain(s.verified, data, read, result);
+  return result;
+}
+
+function retain(
+  registry: NonNullable<Store["verified"]>,
+  data: RecordData,
+  read: Read,
+  result: Verification,
+) {
+  const { doc, roots, links, sources, receipts } = result;
+  const m = data.seal;
+  immutable(doc);
+  immutable(roots);
+  immutable(links);
+  let size = read(m.document).length + read(m.entries).length + read(m.dependencyRoots).length;
+  for (const { object } of receipts.values()) size += read(object).length;
+  for (const source of sources.values()) size += source.length + 4;
+  if (registry.reserve(size)) registry.proofs.set(data.manifest, result);
 }
 
 function origins(s: Store, m: RunManifest, doc: ChecklistDoc, visited: Set<string>) {
   const sources = new Set(doc.claims.flatMap((c) => c.origin?.run ?? []));
   assert.deepEqual([...sources].sort(), m.origins);
   for (const run of sources) {
+    if (s.verified) s.verified.originChecks++;
     const prior = published(s, run);
     assert.equal(prior.seal.trust, m.trust);
     for (const c of doc.claims)
@@ -201,80 +233,22 @@ function origins(s: Store, m: RunManifest, doc: ChecklistDoc, visited: Set<strin
   }
 }
 
-const ResultObject = Schema.Struct({
-  format: Schema.Literal("tenet.result/1"),
-  size: Schema.Natural,
-  chunks: Schema.Array(Digest),
-});
-function verifyLinks(
-  s: Store,
+function verifySides(
   read: Read,
-  m: RunManifest,
-  doc: ChecklistDoc,
-  links: readonly EntryLink[],
+  { seal: m, report: r }: RecordData,
+  sources: Map<Digest, Uint8Array>,
 ) {
-  const queries = new Map(doc.consultations?.map((q) => [q.id, q]));
-  for (const { id, ...q } of queries.values()) {
-    assert(
-      id === consultationId(q) && q.run === doc.run && q.plan === doc.plan,
-      "Unbound consultation",
-    );
-    const manifest = decode(ResultObject, read(q.artifact));
-    assert.equal(
-      manifest.chunks.reduce((size, d) => size + read(d).length, 0),
-      manifest.size,
-    );
-    if (q.history) {
-      const prior = published(s, q.history.run);
-      assert.equal(prior.manifest, q.history.manifest);
-      assert.equal(prior.seal.trust, m.trust);
-      assert(Number(q.history.run.slice(1)) < Number(m.run.slice(1)));
+  function side(d: Digest | null, id: Digest | null) {
+    if (!d) {
+      assert.equal(id, null);
+      return;
     }
+    const view = decode(Manifest, read(d));
+    assert.equal(view.id, id);
+    for (const member of view.members)
+      if (member.entry && !sources.has(member.entry.hash)) read(member.entry.hash);
   }
-  for (const d of doc.deliveries ?? []) {
-    assert(
-      d.run === doc.run && d.plan === doc.plan && d.consultations.every((id) => queries.has(id)),
-    );
-    read(d.text);
-  }
-  assert.equal(doc.run, m.run);
-  observations(doc, read, links);
-}
-function observations(doc: ChecklistDoc, read: Read, links: readonly EntryLink[]) {
-  const seen = new Set<string>();
-  for (const l of links) {
-    if (l.artifact) read(l.artifact);
-    if (hasProvenance(doc, l)) verifyPage(doc, l);
-    if (!l.observation) continue;
-    verifyObservation(doc, l, seen);
-  }
-  if (!doc.consultations) return;
-  const cited = new Set(doc.decisions.flatMap((d) => d.refs));
-  for (const e of doc.evidence)
-    if (!e.origin && e.conversation !== null && cited.has(e.id))
-      assert(seen.has(e.id), "Missing committed delivery");
-}
-function hasProvenance(doc: ChecklistDoc, l: EntryLink) {
-  return (
-    l.run ||
-    l.delivery ||
-    l.consultations ||
-    l.available ||
-    l.history ||
-    l.nested ||
-    (doc.consultations && l.observation)
-  );
-}
-function verifyObservation(doc: ChecklistDoc, l: EntryLink, seen: Set<string>) {
-  const e = doc.evidence.find((e) => e.id === l.observation && !e.origin);
-  assert(
-    e &&
-      e.call === l.call &&
-      e.conversation === l.conversation &&
-      e.excerpt === l.artifact &&
-      l.claims.includes(e.claim) &&
-      !seen.has(e.id),
-    "Unbound observation link",
-  );
-  seen.add(e.id);
+  side(m.base, r.base);
+  side(m.head, r.head);
+  side(m.seed, r.seed);
 }

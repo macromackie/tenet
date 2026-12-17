@@ -36,8 +36,15 @@ function sealed(archive: Archive) {
     seal.report === hashBytes(Buffer.concat([bytes(report), Buffer.from("\n")]))
   );
 }
-const proof = Effect.fn("tenet.check.proof")(function* (a: Archive, cache?: ProofCache) {
-  const hit = cache?.get(a.manifest);
+function knownProof(ctx: Inputs & { proofs?: ProofCache }, a: Archive) {
+  return ctx.proofs?.get(a.manifest) ?? ctx.store?.verifiedProof?.(a);
+}
+const proof = Effect.fn("tenet.check.proof")(function* (
+  a: Archive,
+  ctx: Inputs & { proofs?: ProofCache },
+) {
+  const cache = ctx.proofs;
+  const hit = knownProof(ctx, a);
   if (hit) return hit;
   if (!sealed(a)) return yield* problem("Invalid seal");
   const doc = yield* parse(ChecklistDoc, yield* a.get(a.seal.document));
@@ -69,10 +76,21 @@ const compare = Effect.fnUntraced(function* (
     return yield* problem("Unbound observations");
   if (!(yield* validHistory(refs, ctx.store))) return yield* problem("Missing history seal");
   const next = yield* dependencies(ctx, ctx.claim, refs);
-  return differences(prior, next, entry.root);
+  return differences(prior, next, entry.root, ctx);
 });
-function differences(prior: DependencyManifest, next: DependencyManifest, root: Digest) {
-  const why = delta(prior.facts, next.facts);
+function differences(
+  prior: DependencyManifest,
+  next: DependencyManifest,
+  root: Digest,
+  ctx: Inputs,
+) {
+  const why = delta(prior.facts, next.facts).map((change) => {
+    if (change.kind !== "probe" || !change.before || !change.after) return change;
+    const target = ctx.menu.targets.find((t) => change.key.startsWith(t.id + "/"));
+    if (!target) return change;
+    const detail = ctx.probes.reason?.(target.id) ?? "receipt changed";
+    return { ...change, detail: target.tool + " " + detail };
+  });
   if (!prior.closed || !next.closed) why.push(reason("Unresolved dependency boundary"));
   if (!why.length && claimRoot(next) !== root) why.push(reason("Changed input identity"));
   return why;
@@ -131,7 +149,7 @@ export const validatePrior = Effect.fn("tenet.check.validatePrior")(
     const { archive, claim } = ctx,
       c = prior.claim;
     if (!matches(ctx, prior)) return open("Missing or stale proof");
-    const { doc, roots } = yield* proof(archive, ctx.proofs);
+    const { doc, roots } = yield* proof(archive, ctx);
     if (!doc.claims.some((v) => v.id === c.id && fingerprint(v) === fingerprint(c)))
       return open("Inconsistent prior");
     if (!c.dependencies) return open("Previous " + c.state + " requires review");
@@ -174,7 +192,7 @@ const ready = Effect.fnUntraced(function* (ctx: ReplayInputs, a: Archive, doc: C
   for (const p of doc.settledProbes) {
     const state = yield* ctx.probes.peek(p.target).pipe(Effect.mapError((e) => problem(e.message)));
     if (state.state !== "settled" || state.object !== p.object) return false;
-    yield* verifyReceipt(a, p.target, p.object);
+    if (!ctx.store?.verifiedProof?.(a)) yield* verifyReceipt(a, p.target, p.object);
   }
   if (ctx.menu.targets.some((t) => t.required && !doc.settledProbes.some((p) => p.target === t.id)))
     return false;
@@ -196,7 +214,7 @@ export const validateReplay = Effect.fn("tenet.check.validateReplay")(
   function* (ctx: ReplayInputs, a: Archive): Effect.fn.Return<Op | null, CheckError> {
     const { report: r } = a;
     if (!replayable(ctx, a)) return null;
-    const { doc, roots } = yield* proof(a, ctx.proofs);
+    const { doc, roots } = yield* proof(a, ctx);
     if (!aligned(ctx, doc, r)) return null;
     if (!(yield* ready(ctx, a, doc))) return null;
     for (const claim of ctx.plan.claims) {

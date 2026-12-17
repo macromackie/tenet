@@ -47,6 +47,7 @@ scenario(
       story: { net: 30 },
     });
     expect(result.warning).toBeTruthy();
+    expectSuite(result);
     const shallow = yield* testTrends(project, {
       ...window,
       partial: true,
@@ -56,8 +57,28 @@ scenario(
     expect(shallow.gaps).toContain("shallow");
     expect(shallow.trailing).toBeUndefined();
     expect(shallow.warning).toBeNull();
+    expect(shallow).not.toHaveProperty("drilldown");
   },
 );
+
+function expectSuite(result: unknown) {
+  expect(result).toMatchObject({
+    drilldown: {
+      window: "trailing",
+      suites: [
+        {
+          suite: "test",
+          filesAdded: 1,
+          filesRenamed: 1,
+          filesRemoved: 1,
+          test: { added: 250, deleted: 10 },
+          fixture: { added: 50 },
+          snapshot: { added: 45 },
+        },
+      ],
+    },
+  });
+}
 
 function trend(start: number, added: number, deleted: number, commits: number) {
   const files = (lines: number) =>

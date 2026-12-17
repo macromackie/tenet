@@ -2,13 +2,14 @@ import { join } from "node:path";
 import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
 import { Schema } from "effect";
-import { type Lease, Publication, records, type RunManifest } from "../check/index.ts";
+import { type Lease, Publication, type RunManifest } from "../check/index.ts";
 import { hashBytes, fingerprint } from "../snapshot/index.ts";
 import { type Store, atomic, fence } from "./sqlite.ts";
 import { create, move, stat, sync } from "./files.ts";
 import { build, verify } from "./manifest.ts";
-import { get } from "./objects.ts";
-import { decode, line, load, published } from "./report.ts";
+import { indexable } from "./probes.ts";
+import { Verified } from "./verified.ts";
+import { line, load, published } from "./report.ts";
 import { locations } from "./sessions.ts";
 import { index } from "./entries.ts";
 export function intent(s: Store, lease: Lease, value: Publication) {
@@ -40,7 +41,7 @@ export function moveJournal(s: Store, lease: Lease) {
 }
 export function install(s: Store, lease: Lease, item: ReturnType<typeof intent>) {
   const { stage, final } = locations(s, fence(s, lease));
-  verify(s, stage, load(stage, item.manifest, item.m.report));
+  verify({ ...s, verified: new Verified() }, stage, load(stage, item.manifest, item.m.report));
   move(stage, final);
 }
 function pointers(
@@ -54,14 +55,15 @@ function pointers(
   if (!p.stale && p.end === "finished") head.run("fresh", m.id);
   maintenancePointer(s, m, p);
   if (p.spend.requests > 0 && m.pi.length) head.run("latestTrajectory", m.id);
+  const origins = new Map(m.origins.map((run) => [run, published(s, run).seal.id]));
   for (const c of item.doc.claims)
     if (c.origin) {
-      const source = published(s, c.origin.run).seal.id;
+      const source = origins.get(c.origin.run);
+      assert(source);
       s.db.query("INSERT OR IGNORE INTO origins VALUES(?,?,?)").run(m.id, source, c.id);
     }
-  for (const { target, object } of item.doc.settledProbes) {
-    const receipt = decode(records.receipt, get(s, object));
-    if (!receipt.gaps.length)
+  for (const [target, { object, receipt }] of item.receipts) {
+    if (indexable(receipt))
       s.db.query("INSERT OR REPLACE INTO probes VALUES(?,?,?)").run(target, object, m.id);
   }
 }
@@ -69,7 +71,8 @@ export function visible(s: Store, id: string, epoch: number, data: ReturnType<ty
   const { seal: m, report: r, manifest } = data;
   assert.equal(id, m.id);
   const { final } = locations(s, id);
-  const item = verify(s, final, data);
+  const boundary = { ...s, verified: new Verified() };
+  const item = verify(boundary, final, data);
   atomic(s, () => {
     assert(
       s.db
@@ -95,8 +98,8 @@ export function visible(s: Store, id: string, epoch: number, data: ReturnType<ty
         m.run.slice(1),
       );
     assert.equal(result.changes, 1, "Stale publisher");
-    index(s, id, item.links);
-    pointers(s, m, item, r);
+    index(boundary, id, item.links);
+    pointers(boundary, m, item, r);
     s.db.query("DELETE FROM pending WHERE run=?").run(id);
     s.db.query("DELETE FROM writer WHERE run=? AND epoch=?").run(id, epoch);
   });

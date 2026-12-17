@@ -1,14 +1,7 @@
 import { overlaps } from "./curation.ts";
-import { Effect } from "effect";
-import {
-  automation,
-  governed,
-  health,
-  source,
-  type Automation,
-  type Project,
-  type View,
-} from "../contracts/index.ts";
+import { Effect, Schema as S } from "effect";
+import { automation, governed, health, source } from "../contracts/index.ts";
+import type { Automation, Project, View } from "../contracts/index.ts";
 import {
   type PackageNode,
   packageOwner,
@@ -17,7 +10,9 @@ import {
   type TypeScriptFacts,
 } from "../graph/index.ts";
 import type { ChangeWindow } from "../snapshot/index.ts";
-import { campaigns, type Candidate } from "./campaigns.ts";
+import { Campaign, campaigns, type Candidate } from "./campaigns.ts";
+import { CriterionId } from "./assessment.ts";
+import { Location } from "../tools/index.ts";
 import { cochange, runtimeCycles } from "./cochange.ts";
 import { at, start, signal, complex, failureOwners, operationName } from "./hotspots.ts";
 import type { Subject } from "./rubric-evidence.ts";
@@ -41,13 +36,9 @@ class Inventory {
   }
 
   flag(item: Omit<Candidate, "owner" | "cause" | "exposure" | "persistence">) {
-    this.candidates.push({
-      ...item,
-      owner: item.subject,
-      cause: item.kind,
-      exposure: 0,
-      persistence: 0,
-    });
+    const owner = item.subject,
+      cause = item.kind;
+    this.candidates.push({ ...item, owner, cause, exposure: 0, persistence: 0 });
   }
 }
 
@@ -55,14 +46,10 @@ function controls(i: Inventory, ops: readonly OperationProfile[]) {
   for (const op of ops) {
     if (op.generatorBody || op.direct.parent !== null) continue;
     const locations = [at(op.location), ...op.privateHelpers.map(at)];
-    if (op.lifecycle.length)
-      i.control(
-        "lifecycle-owner",
-        operationName(op),
-        locations,
-        op.lifecycle.map((s) => s.kind),
-      );
-    if (op.inclusiveBranches) i.control("decision-owner", operationName(op), locations);
+    const name = operationName(op);
+    const sites = op.lifecycle.map((s) => s.kind);
+    if (sites.length) i.control("lifecycle-owner", name, locations, sites);
+    if (op.inclusiveBranches) i.control("decision-owner", name, locations);
   }
 }
 const operations = Effect.fnUntraced(function* (i: Inventory, project: Project, path: string) {
@@ -173,10 +160,34 @@ const policyWork = Effect.fnUntraced(function* (i: Inventory, view: View) {
   }
 });
 
+const Profile = S.Struct({ role: S.String, owner: S.String, size: S.Natural });
+const AuditSubject = S.Struct({
+  criterion: CriterionId,
+  subject: S.NonEmptyString,
+  facts: S.Array(S.String),
+  counterevidence: S.Array(S.String),
+  locations: S.Array(Location),
+  profile: S.optionalKey(Profile),
+});
+const Ranking = S.Struct({
+  candidateCount: S.Natural,
+  ranked: S.Array(Campaign),
+  top: S.Array(Campaign).check(S.isMaxLength(5)),
+  subjects: S.Array(AuditSubject),
+  gaps: S.Array(S.String).check(S.isMaxLength(10)),
+}).check(S.makeFilter((r) => r.candidateCount === r.ranked.length));
+
 export const opportunities = Effect.fn("tenet.check.opportunities")(function* (
   project: Project,
   history: ChangeWindow,
 ) {
+  const compute = rank(project, history);
+  if (!project.analysis || history.partial) return yield* compute;
+  const result = yield* project.analysis(["opportunities", history.digest], Ranking, compute);
+  return { ...result, gaps: [...result.gaps] };
+});
+
+const rank = Effect.fnUntraced(function* (project: Project, history: ChangeWindow) {
   const i = yield* inventory(project);
   const { head } = project;
   i.candidates.push(...complex(i.operations, i.previous));
@@ -274,19 +285,13 @@ function runtimeCampaign(
 }
 
 function profilesFor(i: Inventory, packages: readonly PackageNode[]) {
-  const profiles = new Map(
-    i.files.map((f) => [
-      f.path,
-      {
-        role: f.role?.role ?? "unknown",
-        size: f.lines,
-        owner: packageOwner(packages, f.path)?.root ?? ".",
-      },
-    ]),
-  );
-  const subjects = i.subjects.map((s) => {
+  const profiles = new Map<string, typeof Profile.Type>();
+  for (const { path, lines, role } of i.files) {
+    const owner = packageOwner(packages, path)?.root ?? ".";
+    profiles.set(path, { role: role?.role ?? "unknown", size: lines, owner });
+  }
+  return i.subjects.map((s) => {
     const profile = profiles.get(s.locations[0]?.path ?? "");
     return profile ? { ...s, profile } : s;
   });
-  return subjects;
 }

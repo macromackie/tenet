@@ -8,7 +8,7 @@ import { explain } from "./ask.ts";
 import { status } from "./status.ts";
 import { repository } from "./repository.ts";
 import { ioError, usage } from "./io.ts";
-import { commandSpan, observability } from "./observability.ts";
+import { checkAttributes, commandSpan, observability } from "./observability.ts";
 import { render } from "./render/index.ts";
 import type { Renderer } from "./progress.ts";
 
@@ -49,7 +49,10 @@ export function dispatch(
     const result = yield* run(action, io, services, startedMs, progress);
     if (progress) yield* Effect.sync(progress.close);
     const generated = "generated" in result ? result.generated : undefined;
-    yield* render(result.report, action.format, io, progress?.snapshot(), generated);
+    if (result.report.schema === "tenet.check/3") yield* checkAttributes(result.report);
+    yield* Effect.suspend(() =>
+      render(result.report, action.format, io, progress?.snapshot(), generated),
+    ).pipe(Effect.withSpan("tenet.cli.render", { attributes: { format: action.format } }));
     yield* Effect.annotateCurrentSpan("elapsedMs", (yield* Clock.currentTimeMillis) - startedMs);
     return result.report.exit;
   }).pipe(Effect.scoped, commandSpan(action.cmd), Effect.provide(observability(version)));

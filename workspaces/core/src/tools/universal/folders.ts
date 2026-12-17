@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { stronglyConnected, type ImportEdge } from "../../graph/index.ts";
 import { type Inspection } from "../inspection.ts";
 import type { View } from "../../contracts/index.ts";
-import { workspaceFor, workspaceIndex, type Workspace } from "./workspace.ts";
+import { importGaps, workspaceFor, workspaceIndex, type Workspace } from "./workspace.ts";
 
 export type RuntimeFolderEdge = { from: string; to: string; target: string; edge: ImportEdge };
 export type RuntimeFolderComponent = {
@@ -18,7 +18,7 @@ const folders = Effect.fnUntraced(function* (check: Inspection) {
   const workspace = yield* workspaceIndex(check);
   for (const file of workspace.files.values()) {
     if (file.build) continue;
-    for (const gap of file.gaps) check.gaps.add(gap);
+    importGaps(check, file);
   }
   return workspace;
 });
@@ -75,17 +75,19 @@ export const runtimeFolderComponents = Effect.fn("tenet.tools.runtimeFolderCompo
   for (const file of workspace.files.values()) {
     if (!file.build) for (const gap of file.gaps) gaps.add(gap);
   }
-  const edges = connections(workspace);
-  const graph = new Map([...edges].map(([dir, targets]) => [dir, targets.keys()]));
-  const components = stronglyConnected(graph.keys(), graph)
-    .filter((group) => group.length > 1)
-    .map((group) => component(group, edges));
-  return { components, gaps: [...gaps] };
+  return { components: cycles(workspace), gaps: [...gaps] };
 });
 
+function cycles(workspace: Workspace) {
+  const edges = connections(workspace);
+  const graph = new Map([...edges].map(([dir, targets]) => [dir, targets.keys()]));
+  return stronglyConnected(graph.keys(), graph)
+    .filter((group) => group.length > 1)
+    .map((group) => component(group, edges));
+}
+
 export const folderDag = Effect.fnUntraced(function* (check: Inspection) {
-  const { components, gaps } = yield* runtimeFolderComponents(check.ctx);
-  for (const gap of gaps) check.gaps.add(gap);
+  const components = cycles(yield* folders(check));
   for (const { witness, edges } of components) {
     const at = edges.find((e) => e.from === witness[0] && e.to === witness[1]);
     const keys = [...new Set(edges.map(({ from, to }) => JSON.stringify([from, to])))].sort();

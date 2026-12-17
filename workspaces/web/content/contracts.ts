@@ -18,7 +18,7 @@ export function contracts() {
     <h2>Generated inputs</h2>
     <p>Lockfiles default to generated. List ignored compiler inputs in tenet.toml and generate them before checking. Lint and format skip them. Narrowing production coverage requires root approval of both role digests.</p>
     ${block('[roles]\ngenerated = ["apps/web/src/routeTree.gen.ts"]')}
-    <h2>Adopt rules in 1.7.0</h2>
+    <h2>Adopt rules in 1.8.0</h2>
     <p>Upgrades preserve selections. Choose one version per family in tenet.toml.</p>
     ${block('[pack]\nuse = ["universal@3", "typescript@2"]')}
     <p>These 33 rules cover test integrity, automation, stable error handling and ownership. Audit inherited debt with <a href="/check">check --all</a>.</p>

@@ -1,10 +1,23 @@
-import type { MaintenanceReport } from "../../check/index.ts";
-import type { Distribution, Pressure, ScopePreview, TestTrends } from "../../contracts/index.ts";
+import type { MaintenanceReport, RubricSummary } from "../../check/index.ts";
+import type {
+  GovernedFile,
+  Distribution,
+  Pressure,
+  ScopePreview,
+  TestTrends,
+} from "../../contracts/index.ts";
 
 function load(label: string, { median, p95, max }: Distribution) {
   return (
     label + "  median " + (median ?? "—") + " · p95 " + (p95 ?? "—") + " · max " + (max ?? "—")
   );
+}
+export function weight(file: GovernedFile) {
+  const top = file.contributors.map((c) => c.contract + " (" + c.documentWords + ")").join(", ");
+  return [
+    `Policy weight  ${quantity(file.words, "word")} · ${quantity(file.contracts, "contract")} · ${quantity(file.clauses, "clause")}`,
+    top,
+  ].filter(Boolean);
 }
 export function pressure(p?: Pressure) {
   if (!p) return [];
@@ -15,16 +28,55 @@ export function pressure(p?: Pressure) {
     load("Clauses/file", p.clausesPerFile),
     load("Words/file", p.wordsPerFile),
     "Uncovered files  " + p.uncovered,
-    "Identical scopes  " + p.identicalScopes.length,
+    "Matching scopes  " + p.identicalScopes.length,
   ];
-  for (const group of p.identicalScopes.slice(0, 3)) {
-    const why = group.samePatterns ? "same patterns" : "same current membership";
-    lines.push("  " + group.contracts.join(", ") + " · " + group.files + " files · " + why);
-  }
+  lines.push(...exposure(p), ...overlap(p), ...heaviest(p));
   lines.push("Stale bindings  " + p.bindings.length);
   for (const b of p.bindings.slice(0, 3))
     lines.push("  " + b.contract + ":" + b.line + " · " + b.target + " · " + b.reason);
   return [...lines, ...p.gaps.slice(0, 2)];
+}
+
+function quantity(count: number, unit: string) {
+  return count + " " + unit + (count === 1 ? "" : "s");
+}
+function exposure(p: Pressure) {
+  const lines: string[] = [];
+  if (p.contributors?.length) lines.push("Policy weight by production exposure");
+  for (const c of p.contributors?.slice(0, 3) ?? []) {
+    lines.push(
+      `  ${c.contract} · ${c.owner} · ${quantity(c.documentWords, "word")} × ${quantity(c.productionFiles, "file")} = ${c.productionExposure} · ${(100 * c.exposureShare).toFixed(1)}%`,
+    );
+  }
+  return lines;
+}
+function overlap(p: Pressure) {
+  const lines: string[] = [];
+  if (p.identicalScopes.length) lines.push("Policy overlap by production exposure");
+  for (const g of p.identicalScopes.slice(0, 3)) {
+    const why = g.samePatterns ? "identical patterns" : "same current membership";
+    const more = g.contracts.length > 2 ? " +" + (g.contracts.length - 2) : "";
+    lines.push(
+      `  ${g.contracts.length} contracts · ${quantity(g.files, "file")} · ${why} · ${g.productionExposure ?? "—"} production word exposure`,
+      "    " + g.contracts.slice(0, 2).join(", ") + more,
+    );
+    if (g.duplicateClauses?.length)
+      lines.push(
+        "    Duplicate text and bindings  " + g.duplicateClauses[0]?.slice(0, 2).join(", "),
+      );
+  }
+  if (p.identicalScopes.length) lines.push("Preview scope changes with tenet sync --dry-run.");
+  return lines;
+}
+function heaviest(p: Pressure) {
+  const lines: string[] = [];
+  if (p.heaviestFiles?.length) lines.push("Heaviest production files");
+  for (const file of p.heaviestFiles ?? [])
+    lines.push(
+      "  " + file.path + " · " + (file.owner ?? "unassigned"),
+      ...weight(file).map((s) => "    " + s),
+    );
+  return lines;
 }
 
 export function scopeChange(preview: ScopePreview) {
@@ -61,8 +113,30 @@ export function trends(t?: TestTrends) {
     );
     if (trend.gaps.length) lines.push("  " + trend.gaps[0]);
   }
-  if (t.warning) lines.push(t.warning);
+  if (t.warning) lines.push(t.warning, ...breakdown(t));
   return [...lines, ...t.gaps.slice(0, 2)];
+}
+
+function breakdown(t: TestTrends) {
+  const d = t.drilldown;
+  const window = d && t[d.window];
+  if (!d || !window) return [];
+  const { test, fixture, snapshot } = window;
+  const adds = test.added + fixture.added + snapshot.added;
+  const share = (lines: number) => (adds ? ((100 * lines) / adds).toFixed(1) + "%" : "n/a");
+  const lines = [
+    `  Tests · ${test.added - test.deleted} net edits · +${test.transfersIn ?? 0} / −${test.transfersOut ?? 0} transferred · ${test.net} net lines`,
+    `  Added lines · fixtures ${share(fixture.added)} · snapshots ${share(snapshot.added)}`,
+  ];
+  for (const s of d.suites) {
+    const c = s.test;
+    lines.push(
+      `  ${s.suite} · ${s.owner ?? "unassigned"} · +${c.added} / −${c.deleted} test lines · +${c.transfersIn} / −${c.transfersOut} transferred`,
+      `    ${s.filesAdded} new · ${s.filesRemoved} retired · ${s.filesRenamed} renamed · fixtures +${s.fixture.added} / −${s.fixture.deleted} · snapshots +${s.snapshot.added} / −${s.snapshot.deleted}`,
+      "    " + s.paths.join(", "),
+    );
+  }
+  return lines;
 }
 
 function comparison(t: NonNullable<MaintenanceReport["trend"]>) {
@@ -89,9 +163,25 @@ function campaigns(m: MaintenanceReport) {
   return lines;
 }
 
-export function maintenance(m: MaintenanceReport) {
-  const lines = campaigns(m);
-  const s = m.score;
+export function summary({
+  run,
+  score,
+  unavailable,
+  unattempted,
+  reason,
+  trendAvailability,
+}: RubricSummary) {
+  const lines = [
+    `Maintainability rubric · ${run}`,
+    `  ${score.decided}/${score.planned} decided · ${unavailable} unavailable · ${unattempted} tasks unattempted`,
+  ];
+  if (reason) lines.push("  " + reason.replaceAll("-", " "));
+  if (trendAvailability.reason)
+    lines.push("  Comparison unavailable · " + trendAvailability.reason.replaceAll("-", " "));
+  lines.push("  Inspect with tenet ask " + run + " --json");
+  return lines;
+}
+function interval(s: MaintenanceReport["score"]) {
   let range = "unassessed";
   if (s.basisPoints !== null) range = s.basisPoints / 100 + "%";
   else if (s.lowerBasisPoints !== null && s.upperBasisPoints !== null)
@@ -102,13 +192,22 @@ export function maintenance(m: MaintenanceReport) {
       "–" +
       s.upperBasisPoints / 100 +
       "%";
+  return range;
+}
+export function maintenance(m: MaintenanceReport) {
+  const lines = campaigns(m);
+  const s = m.score;
+  const range = interval(s);
   lines.push(
     "",
     "Sampled maintainability rubric · " + range,
     `${s.decided}/${s.planned} decided · ${s.met} met · ${s.missed} missed · ${s.disputed} disputed · ${s.gaps} gaps`,
   );
   for (const r of m.results)
-    if (r.value === 0) lines.push("  " + r.criterion + " · " + r.subject + " · " + r.reason);
+    if (r.value === 0 && r.criterion !== "policy-relevance")
+      lines.push("  " + r.criterion + " · " + r.subject + " · " + r.reason);
+  const policy = m.results.find((r) => r.criterion === "policy-relevance");
+  if (policy) lines.push("Policy quality · " + policy.subject + " · " + policy.reason);
   if (m.trend) lines.push(comparison(m.trend));
   if (m.trendAvailability?.reason)
     lines.push("Comparison unavailable · " + m.trendAvailability.reason.replaceAll("-", " "));

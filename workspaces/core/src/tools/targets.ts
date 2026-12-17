@@ -23,7 +23,7 @@ import { containment, focused, hazardInvocation } from "./hazards.ts";
 import { declaredInvocation } from "./declared.ts";
 import { nativeInvocation } from "./native.ts";
 import type { Invocation } from "./diagnostics.ts";
-import { failureReason, gap, launch, prepare } from "./manifest.ts";
+import { failureReason, unavailable, launch, prepare } from "./manifest.ts";
 import { comparison, comparisonKey } from "./regressions.ts";
 import { standards } from "./catalog.ts";
 import { checks } from "./builtins.ts";
@@ -88,7 +88,8 @@ const internal = Effect.fnUntraced(function* (
       }).pipe(Effect.mapError(toolsError))
     : null;
   const inputs = fingerprint([
-    "embedded/3",
+    "embedded/4",
+    project.comparisonGaps,
     prior && comparisonKey(project, prior),
     use.example ? [cell, [...use.example.files], [...use.example.gaps]] : null,
     problem,
@@ -130,7 +131,7 @@ const external = Effect.fnUntraced(function* (
         native: true,
         available: false,
         validate: () => Effect.void,
-        run: () => Effect.succeed(gap(reason)),
+        run: () => Effect.succeed(unavailable(result.failure)),
       },
       use,
     );

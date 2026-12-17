@@ -10,7 +10,7 @@ import {
 } from "../snapshot/index.ts";
 import { contractsError } from "./errors.ts";
 import { decode, compare } from "./validate.ts";
-import type { Contract } from "./policy.ts";
+import { GovernedFile } from "./pressure.ts";
 import type { View } from "./project.ts";
 import { footprint } from "./footprint.ts";
 import { matchRole } from "./example-role.ts";
@@ -77,6 +77,7 @@ const describe = Effect.fnUntraced(function* (
   const location = ownership(module, owner, role);
   const matches = rankContracts({ contracts: policy.contracts, path });
   const contracts = matches.map((match) => match.contract);
+  const policyWeight = GovernedFile.measure(path, location.owner, contracts);
   const architecturalRole = yield* matchRole({ view, path, owner, hypothetical });
   const { neighbors, ...candidate } = yield* example({
     view,
@@ -94,7 +95,8 @@ const describe = Effect.fnUntraced(function* (
   return {
     path,
     hypothetical,
-    owner: location.owner ?? localOwner(contracts),
+    owner: policyWeight.owner,
+    policyWeight,
     module: module?.name ?? null,
     role,
     ...guidance(matches, neighbors),
@@ -120,8 +122,4 @@ function exampleGaps({
   if (!example) gaps.push(missingExample(path));
   if (role && exampleMatch !== "role") gaps.push("No verified " + role + " example for " + path);
   return gaps;
-}
-
-function localOwner(contracts: readonly Contract[]) {
-  return contracts.toSorted((a, b) => b.root.length - a.root.length)[0]?.owner ?? null;
 }

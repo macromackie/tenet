@@ -141,13 +141,19 @@ export type Reply = typeof Reply.Type;
 export const OpRecord = S.Struct({ key: Digest, args: Digest, reply: Reply });
 export type OpRecord = typeof OpRecord.Type;
 
+const dollars = S.Finite.check(S.isGreaterThanOrEqualTo(0));
 export const Spend = S.Struct({
   requests: S.Natural,
   retries: S.Natural,
   compactions: S.Natural,
   tokens: S.Natural,
-  usd: S.Finite.check(S.isGreaterThanOrEqualTo(0)),
-  uncertainUsd: S.Finite.check(S.isGreaterThanOrEqualTo(0)),
+  usd: dollars,
+  // Retained totals include uncertain reservations. Missing breakdowns mean unknown, never zero.
+  actualTokens: S.optionalKey(S.Natural),
+  actualUsd: S.optionalKey(dollars),
+  reservedTokens: S.optionalKey(S.Natural),
+  reservedUsd: S.optionalKey(dollars),
+  uncertainUsd: dollars,
   uncertainTokens: S.Natural,
 });
 export type Spend = typeof Spend.Type;

@@ -16,13 +16,13 @@ export function check({ scenes: { failure, fix, replay }, gap }: Walkthrough) {
     <h2>Comparisons</h2>
     <p>Compare a PR against its merge base.</p>
     ${block(command(examples.pullRequest))}
-    <p>Audit the repository or force a fresh change check.</p>
+    <p>Audit the repository or bypass prior verdicts, probe receipts and analysis summaries for this change.</p>
     ${block([command(examples.audit), command(examples.fresh)].join("\n"))}
     <h2>Maintenance</h2>
-    <p>Compare <code>testTrends</code> in status or <code>maintenance.testTrends</code> in audits over the edit and 20 or 100 commits. Renames retain edits. Net lines equal <code>added - deleted + transfersIn - transfersOut</code>. Check history gaps before interpreting growth.</p>
-    <p>Audits rank <a href="/architecture">campaigns</a>. Two judges score each sample 1 or 0. Disputes leave a range. Without a provider the rubric stays unassessed. Scores never change exits. See <code>maintenance.trendAvailability.reason</code> for missing comparisons.</p>
+    <p>Compare the edit and 20- or 100-commit windows in <code>maintenance.testTrends</code>. Growth warnings include a <code>drilldown</code> by suite. Separate edits from renames and role transfers. Check for history gaps first.</p>
+    <p>Audits rank <a href="/architecture">campaigns</a>. Two judges score samples independently. Disputes leave a range. Without a provider the rubric stays unassessed. Scores never change exits. See <code>maintenance.trendAvailability.reason</code> for missing comparisons.</p>
     <h2>Reports</h2>
     <p><code>elapsedMs</code> includes discovery through proof staging. Rows can overlap. Replayed, unchanged and unaffected rows record zero.</p>
-    <p>Text counts affected claims. JSON preserves each probe gap and receipt.</p>
-    <p>Use <code>--json</code> for scope, base and freshness or <code>--github</code> for annotations and a summary.</p>`;
+    <p>JSON preserves gaps and receipts. Inspect <code>diagnostics.prePublication</code> for parses and cache hits. Compare <code>spend.actualUsd</code> with <code>reservedUsd</code>. Uncertain reservations count toward the budget.</p>
+    <p>Use <code>--github</code> for annotations and a summary.</p>`;
 }

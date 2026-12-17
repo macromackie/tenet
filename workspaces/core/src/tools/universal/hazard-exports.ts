@@ -44,7 +44,7 @@ export function leaks(
       if (reported.has(key)) continue;
       reported.add(key);
       if (chain.has(origin)) {
-        check.gaps.add("Unresolved aggregate export " + key);
+        check.limitation("Unresolved aggregate export " + key);
         continue;
       }
       pending.push({ path: origin.path, name: next, chain: new Set(chain).add(origin) });

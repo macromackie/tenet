@@ -152,6 +152,7 @@ scenario(
     const { receipt } = yield* p.await(target(p, "tsc"));
     expect(receipt.result).toBe("fail");
     expect(receipt.diagnostics).toHaveLength(1);
+    expect(receipt.disposition).toBe("interrupted");
     expect(receipt.gaps.join()).toContain("timed out");
     expect(receipt.stdout).toMatchObject({ truncated: true, redacted: true, kept: line.length });
     expect(cache.index.size).toBe(0);

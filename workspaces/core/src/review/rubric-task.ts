@@ -16,8 +16,14 @@ import {
   type Tx,
 } from "@earendil-works/pi-durable";
 import { Effect, Option, Schema as S } from "effect";
-import { Answer, RubricTask, type Judgment } from "../check/index.ts";
-import { Digest, fingerprint, hashBytes } from "../snapshot/index.ts";
+import {
+  Answer,
+  RubricTask,
+  RubricPacket,
+  type RubricReason,
+  type Judgment,
+} from "../check/index.ts";
+import { fingerprint, hashBytes } from "../snapshot/index.ts";
 import { ledger } from "./ledger.ts";
 import { document } from "./document.ts";
 import { redact } from "./errors.ts";
@@ -27,7 +33,6 @@ export const kind = "tenet.rubric";
 export const Input = S.Struct({
   task: RubricTask,
   content: S.NonEmptyString,
-  refs: S.Array(Digest).check(S.isUnique(), S.isMaxLength(8)),
 });
 type Input = typeof Input.Type;
 type Waiting = { phase: "settle"; child: ConversationId; submission: SubmissionId };
@@ -35,26 +40,39 @@ type Phase = { phase: "start" } | Waiting;
 type Judge = (tier: RubricTask["tier"]) => AgentChange;
 const read = S.decodeUnknownOption(S.fromJsonString(Answer), { onExcessProperty: "error" });
 
-const gap: Answer = { kind: "gap", reason: "Invalid or unsupported rubric answer" };
-function answer(record: EntryRecord, refs: readonly string[]): Answer {
-  const message = record.model?.[0];
-  if (message?.role !== "assistant" || message.stopReason !== "stop") return gap;
-  if (message.content.some((b) => b.type === "toolCall")) return gap;
-  const text = message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-  if (text.length > 8192 || redact(text) !== text) return gap;
-  return parseAnswer(text, refs);
+const packet = S.decodeUnknownOption(S.fromJsonString(RubricPacket), { onExcessProperty: "error" });
+const syntax = S.decodeUnknownOption(S.fromJsonString(S.Unknown));
+function reject(rejection: RubricReason) {
+  const answer: Answer = { kind: "gap", reason: "Invalid or unsupported rubric answer" };
+  return { answer, rejection };
 }
-function parseAnswer(text: string, refs: readonly string[]): Answer {
+function answer(record: EntryRecord, input: Input) {
+  const message = record.model?.[0];
+  if (message?.role !== "assistant" || message.stopReason !== "stop")
+    return reject("unsupported-answer");
+  if (message.content.some((b) => b.type === "toolCall")) return reject("unsupported-answer");
+  const text = message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+  if (text.length > 8192 || redact(text) !== text) return reject("unsupported-answer");
+  const material = packet(input.content);
+  if (Option.isNone(material)) return reject("missing-evidence");
+  return parseAnswer(text, material.value);
+}
+export function parseAnswer(text: string, evidence: RubricPacket) {
   const parsed = read(text);
-  if (Option.isNone(parsed) || !parsed.value.reason.trim()) return gap;
-  const value = parsed.value;
-  // Answer is a flat object. JSON decoding alone silently replaces repeated fields.
+  if (Option.isNone(parsed))
+    return reject(Option.isNone(syntax(text)) ? "invalid-json" : "unsupported-answer");
+  const answer = parsed.value;
+  // JSON decoding silently replaces repeated fields in the flat response.
   const tokens = text.replace(/"(?:[^"\\]|\\.)*"/gu, '""');
-  if (tokens.split(":").length !== Object.keys(value).length + 1) return gap;
-  if (value.kind === "gap") return value;
-  if (!/:\s*[01]\s*[,}]/u.test(tokens) || !value.counterexample.trim()) return gap;
-  if (!value.refs.every((ref) => refs.includes(ref))) return gap;
-  return value;
+  if (tokens.split(":").length !== Object.keys(answer).length + 1) return reject("invalid-json");
+  if (redact(answer.reason) !== answer.reason) return reject("unsupported-answer");
+  if (answer.kind === "gap") return { answer };
+  if (redact(answer.counterexample) !== answer.counterexample) return reject("unsupported-answer");
+  if (!/:\s*[01]\s*[,}]/u.test(tokens)) return reject("unsupported-answer");
+  if (!answer.refs.every((ref) => evidence.excerpts.some((e) => e.ref === ref)))
+    return reject("unknown-reference");
+  if (!RubricPacket.supports(evidence, answer)) return reject("unsupported-answer");
+  return { answer };
 }
 
 function request(input: Input) {
@@ -138,7 +156,7 @@ export async function settlement(tx: Tx, id: TaskId, input: Input, state: Waitin
     conversation: state.child,
     submission: sub.id,
     entry: record.id,
-    answer: answer(record, input.refs),
+    ...answer(record, input),
   });
 }
 

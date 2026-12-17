@@ -140,7 +140,7 @@ const acquire = Effect.fn("tenet.sandbox.prepare")(function* (
     yield* cache.probes(chain.identity, preflight(cmd, chain, staged));
     return yield* execute(cmd, chain, staged);
   }, withViewScope);
-  return { projected, identity, details: chain.details, validate: chain.validate, run };
+  return { projected, identity, details: chain.details, validate: chain.validateReceipt, run };
 });
 
 export class SandboxService extends Context.Service<

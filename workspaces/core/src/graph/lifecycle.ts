@@ -254,28 +254,33 @@ function call(
 }
 
 export function lifecycleQuery(parse: ParseFile) {
-  return lookup("lifecycle", Schema.Array(OperationProfile), function* (path) {
-    const parsed = yield* parse(path);
-    const coverage = grouped(parseIssues(path, parsed.gaps));
-    if (!parsed.value || !parsed.program) return { value: [], ...coverage };
-    const { program, source } = parsed;
-    const profiles = parsed.value.complexity.map((score) => initial(path, score));
-    operations({ program, source, scopes: syntaxScopes(program) }, profiles);
-    for (const child of profiles.toReversed()) {
-      const index = child.direct.parent;
-      const parent = index === null ? undefined : profiles[index];
-      if (parent) merge(parent, child);
-    }
-    const value = profiles.map(({ writes, privateHelpers, ...profile }) => ({
-      ...profile,
-      lifecycle: profile.lifecycle.sort(
-        (a, b) => a.location.line - b.location.line || a.location.column - b.location.column,
-      ),
-      sharedMutableBindings: writes.size,
-      privateHelpers: [...privateHelpers.values()].filter(
-        (at) => at.line !== profile.location.line || at.column !== profile.location.column,
-      ),
-    }));
-    return { value, ...coverage };
-  });
+  return lookup(
+    "lifecycle",
+    Schema.Array(OperationProfile),
+    function* (path) {
+      const parsed = yield* parse(path);
+      const coverage = grouped(parseIssues(path, parsed.gaps));
+      if (!parsed.value || !parsed.program) return { value: [], ...coverage };
+      const { program, source } = parsed;
+      const profiles = parsed.value.complexity.map((score) => initial(path, score));
+      operations({ program, source, scopes: syntaxScopes(program) }, profiles);
+      for (const child of profiles.toReversed()) {
+        const index = child.direct.parent;
+        const parent = index === null ? undefined : profiles[index];
+        if (parent) merge(parent, child);
+      }
+      const value = profiles.map(({ writes, privateHelpers, ...profile }) => ({
+        ...profile,
+        lifecycle: profile.lifecycle.sort(
+          (a, b) => a.location.line - b.location.line || a.location.column - b.location.column,
+        ),
+        sharedMutableBindings: writes.size,
+        privateHelpers: [...privateHelpers.values()].filter(
+          (at) => at.line !== profile.location.line || at.column !== profile.location.column,
+        ),
+      }));
+      return { value, ...coverage };
+    },
+    parse.local,
+  );
 }

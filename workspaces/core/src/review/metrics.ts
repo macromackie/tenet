@@ -1,7 +1,7 @@
 import { Effect, Exit, Metric, type Context } from "effect";
 import { DURABLE_TELEMETRY_SCHEMA } from "@earendil-works/pi-durable";
 import type { SpanAttributes, TelemetryMetrics } from "@earendil-works/pi-telemetry";
-import type { CheckDiagnostics } from "../check/index.ts";
+import type { Spend, CheckDiagnostics } from "../check/index.ts";
 
 const reports = Metric.counter("pi.durable.reports");
 const tasks = Metric.gauge("pi.durable.tasks.active");
@@ -84,7 +84,6 @@ export function attributes(raw?: SpanAttributes) {
   return result;
 }
 
-type Count = Exclude<keyof CheckDiagnostics, "partial">;
 export class ReviewMetrics implements TelemetryMetrics {
   private readonly current = new Map<string, number>();
   private readonly run;
@@ -123,7 +122,7 @@ export class ReviewMetrics implements TelemetryMetrics {
       partial: this.data.partial || this.active !== 0,
     });
   }
-  private add(key: Count, delta: number) {
+  private add(key: Exclude<keyof typeof this.data, "partial">, delta: number) {
     const next = this.data[key] + delta;
     if (next > Number.MAX_SAFE_INTEGER || !Number.isFinite(next) || delta < 0)
       return this.incomplete();
@@ -183,4 +182,15 @@ export class ReviewMetrics implements TelemetryMetrics {
       },
     };
   }
+}
+
+export function spendAttributes(spend: Required<Spend>) {
+  return {
+    "tenet.actual.usd": spend.actualUsd,
+    "tenet.actual.tokens": spend.actualTokens,
+    "tenet.reserved.usd": spend.reservedUsd,
+    "tenet.reserved.tokens": spend.reservedTokens,
+    "tenet.uncertain.usd": spend.uncertainUsd,
+    "tenet.uncertain.tokens": spend.uncertainTokens,
+  };
 }
