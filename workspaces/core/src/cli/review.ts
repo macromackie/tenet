@@ -53,9 +53,9 @@ export const reviewOptions = Effect.fn("tenet.cli.reviewOptions")(function* ({
     maxTokens: yield* cap(env, "TENET_MAX_TOKENS", 20_000_000),
     maxUsd: yield* cap(env, "TENET_MAX_USD", 25, false),
     maxWallMs: yield* cap(env, "TENET_MAX_WALL_MS", 300_000),
-    maxCalls: 512,
-    maxConcurrency: 16,
-    maxSpawns: 128,
+    maxCalls: 4096,
+    maxConcurrency: 64,
+    maxSpawns: 1024,
   };
   return {
     limits,

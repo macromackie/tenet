@@ -4,7 +4,8 @@ import { Manifest } from "../snapshot/index.ts";
 import { openProject, plan } from "../contracts/index.ts";
 import { ProbeDeadline, ProbeService, standards } from "../tools/index.ts";
 import { host } from "./commands.ts";
-import { Request, Verifier, identity, requestDigest } from "./identity.ts";
+import { resolveReply, dialogue } from "./recheck.ts";
+import { boundDigest, Request, Verifier, identity, requestDigest } from "./identity.ts";
 import {
   Coordinator,
   Progress,
@@ -35,11 +36,12 @@ function activityOf(
     maxTokens: coordinator.maxTokens ?? 0,
   };
 }
-type Prepared = Inputs & {
-  phases: Phases;
-  archive: ReviewJob["previous"];
-  audit: Effect.Success<ReturnType<typeof prepareAudit>> | null;
-};
+type Prepared = Inputs &
+  Pick<Run, "recheck"> & {
+    phases: Phases;
+    archive: ReviewJob["previous"];
+    audit: Effect.Success<ReturnType<typeof prepareAudit>> | null;
+  };
 const open = Effect.fn("tenet.check.open")(function* (
   ctx: Prepared,
   req: Request,
@@ -61,12 +63,12 @@ const open = Effect.fn("tenet.check.open")(function* (
         : yield* store.read(lease.previous).pipe(Effect.catch(() => Effect.succeed(null)))
       : null;
   const doc = initial(lease.run, lease.identity, plan, menu);
-  const activity = activityOf(doc.activity, req, lease, coordinator);
   const job: ReviewJob = {
     lease,
     project,
     plan,
-    initial: { ...doc, activity },
+    initial: { ...doc, activity: activityOf(doc.activity, req, lease, coordinator) },
+    triggers: ctx.recheck?.triggers,
     probes,
     store,
     progress,
@@ -113,19 +115,18 @@ const execute = Effect.fn("tenet.check.execute")(function* (
   digest: Lease["identity"],
 ) {
   const { run, staged } = yield* open(ctx, req, lease, digest);
-  const candidate = { ...run, previous: yield* replaySource(run) };
+  const candidate = { ...run, previous: run.recheck?.escalation ?? (yield* replaySource(run)) };
   const replayed = yield* seed(candidate);
   ctx.phases.mark("storage");
   const r = replayed ? candidate : run;
   const doc = yield* r.session.snapshot();
   yield* r.job.progress.emit(doc);
-  const pending = new Set(doc.claims.filter((c) => !c.settled).map((c) => c.id));
   const unsettled =
-    pending.size > 0 ||
+    doc.claims.some((c) => !c.settled) ||
     doc.activity.targets.some((t) => !doc.settledProbes.some((p) => p.target === t));
   const ready =
     doc.phase !== "closed" && unsettled && (yield* Clock.currentTimeMillis) < lease.deadlineMs;
-  const input = ready ? yield* packet(r) : null;
+  const input = ready && !replayed ? yield* packet(r) : null;
   ctx.phases.mark("storage");
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
@@ -165,7 +166,8 @@ const baseline = Effect.fnUntraced(function* (
   );
 });
 
-const prepare = Effect.fnUntraced(function* (req: Request, phases: Phases) {
+const prepare = Effect.fnUntraced(function* (request: Request, phases: Phases) {
+  const { req, source } = yield* resolveReply(request);
   const store = yield* RunStore,
     coordinator = yield* Coordinator;
   const verifier = yield* decode(Verifier, coordinator.verifier);
@@ -176,39 +178,41 @@ const prepare = Effect.fnUntraced(function* (req: Request, phases: Phases) {
   phases.mark("analysis");
   const previous = req.scope === "changed" ? yield* baseline(store, project) : undefined;
   phases.mark("storage");
-  const checklist = yield* plan(project, req.scope, previous?.head);
+  const checklist = yield* plan(project, req.scope, previous?.head, source?.claims);
   phases.mark("analysis");
   const probes = yield* (yield* ProbeService).open(
     project,
     checklist,
-    probeStore(store),
+    probeStore(store, { bypass: source?.required }),
     req.fresh,
     req.limits,
   );
   phases.mark("native");
   const audit = req.scope === "all" ? yield* prepareAudit(project) : null;
-  const digest = requestDigest(
-    project,
-    checklist,
-    probes.menu,
-    verifier,
-    req.limits,
-    audit?.digest,
-  );
+  const { menu } = probes;
+  const inputs = requestDigest(project, checklist, menu, verifier, req.limits, audit?.digest);
   phases.mark("analysis");
+  const recheck = yield* dialogue({
+    source,
+    inputs,
+    store,
+    revision: project.revision,
+  });
+  const digest = boundDigest({ inputs, binding: recheck?.binding });
   const ctx: Prepared = {
+    recheck,
     phases,
     audit,
     archive: previous?.archive ?? null,
     project,
     plan: checklist,
     probes,
-    menu: probes.menu,
+    menu,
     verifier,
     cache: new Map(),
   };
 
-  return { ctx, digest, store };
+  return { ctx, digest, store, req };
 });
 
 export const driver = Effect.fn("tenet.check.driver")(function* (
@@ -230,14 +234,15 @@ export const driver = Effect.fn("tenet.check.driver")(function* (
 });
 
 const runCheck = Effect.fnUntraced(function* (
-  req: Request,
+  request: Request,
   startedMs: number,
   deadlineMs: number,
   phases: Phases,
 ) {
-  const { ctx, digest, store } = yield* prepare(req, phases).pipe(
+  const { ctx, digest, store, req } = yield* prepare(request, phases).pipe(
     Effect.provideService(ProbeDeadline, deadlineMs),
   );
+  if (ctx.recheck?.stop) return ctx.recheck.stop;
   const id = identity(digest, req.fresh);
   const lease = yield* store.acquire(id, req.fresh, { startedMs, deadlineMs });
   if ("joined" in lease) return lease.joined;

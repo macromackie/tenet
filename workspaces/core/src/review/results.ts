@@ -74,8 +74,8 @@ export const retain = Effect.fn("tenet.review.consult")(function* (
   const { request, claims, ...details } = query;
   if (c.context.abortSignal?.aborted || c.api.now() >= c.job.lease.deadlineMs)
     return yield* problem("Inactive review");
-  if (redact(JSON.stringify(result)) !== JSON.stringify(result))
-    return yield* problem("Sensitive result withheld");
+  const serialized = JSON.stringify(result);
+  if (redact(serialized) !== serialized) return yield* problem("Sensitive result withheld");
   const body: Omit<Consultation, "id"> = {
     ...identity(c, parent),
     ...details,
@@ -181,15 +181,15 @@ function paged(q: Consultation, options: Options, limit: number) {
 function generic(q: Consultation, value: LogicalResult, at: number, options: Options): Preview {
   const { data } = value;
   const limit = options.limit ?? 12000;
-  const raw = new TextDecoder().decode(bytes(data));
-  const size = Buffer.byteLength(raw);
+  const encoded = bytes(data);
+  const size = encoded.length;
   const pageLimit = paged(q, options, limit);
   if (pageLimit) {
     const batch = rows(data, at, size, pageLimit);
     if (batch) return batch;
   }
   if (!options.search && !at && size <= limit) return { data, pieces: [], next: null, size };
-  const text = filtered(raw, data, options.search);
+  const text = filtered(new TextDecoder().decode(encoded), data, options.search);
   const end = cut(text, at, limit);
   const next = end < text.length ? end : null;
   const info = q.kind === "probe" ? { receipt: q.receipt ?? null } : {};

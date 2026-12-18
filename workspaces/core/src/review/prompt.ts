@@ -13,6 +13,7 @@ import type { ReviewJob, Choice } from "../check/index.ts";
 import { type ReviewOptions } from "./provider.ts";
 import { type Agents } from "./delegate.ts";
 import { type Role } from "./tracing.ts";
+import { receiptTask } from "./probe.ts";
 import { tools } from "./tools.ts";
 import { thinking, catalog, type Catalog } from "./models.ts";
 import { skills, roles } from "./instructions.ts";
@@ -33,7 +34,7 @@ function register(
     instructions: skills[role],
     extensions: [extension],
     tools: list,
-    modelTools: list,
+    modelTools: list.filter((t) => t.name !== "dispatch"),
     cwd: null,
     maxTurns,
   };
@@ -54,13 +55,8 @@ function judges(assignments: Catalog["assignments"], options: ReviewOptions, dea
     deadline,
   );
 }
-export const agents = Effect.fnUntraced(function* ({
-  job,
-  options,
-}: {
-  job: ReviewJob;
-  options: ReviewOptions;
-}) {
+type AgentInput = { job: ReviewJob; options: ReviewOptions };
+export const agents = Effect.fnUntraced(function* ({ job, options }: AgentInput) {
   const { assignments, models } = catalog();
   const services = yield* Effect.context<never>();
   const prior = yield* priorTools(job);
@@ -69,6 +65,9 @@ export const agents = Effect.fnUntraced(function* ({
   registry.install(code.extension);
   const task = judges(assignments, options, job.lease.deadlineMs);
   registry.install(defineExtension({ name: "rubric", tasks: [task] }));
+  const receipts = receiptTask({ job, services });
+  registry.install(defineExtension({ name: "receipts", tasks: [receipts] }));
+  const confirmations = new Map<number, (proposal: string) => void>();
   const configs = new Map<Role, ReturnType<typeof register>>();
   const agent: Agents = (assignment) => {
     const role = assignment === "coordinator" ? assignment : assignment.role;
@@ -89,7 +88,10 @@ export const agents = Effect.fnUntraced(function* ({
     };
   };
   for (const role of roles) {
-    const list = tools({ job, role, options, agent, assignments, models }, services);
+    const list = tools(
+      { job, confirmations, receipts, role, options, agent, assignments, models },
+      services,
+    );
     const hooks = [compact(job, role, options.limits)];
     if (role === "coordinator") {
       list.push(...prior);

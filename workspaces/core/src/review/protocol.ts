@@ -4,6 +4,8 @@ import type { ToolExecutionResult } from "@earendil-works/pi-durable";
 import { Digest, Path } from "../snapshot/index.ts";
 import { Side } from "../contracts/index.ts";
 import { Decision, Part, Claim, SearchSpec } from "../check/index.ts";
+import type { Location } from "../tools/index.ts";
+import { boundary } from "./ranges.ts";
 import { redact } from "./errors.ts";
 const text = S.NonEmptyString;
 const position = S.Natural.check(S.isGreaterThan(0));
@@ -94,14 +96,43 @@ export const DelegateObject = S.Struct({
   proposal: S.optionalKey(text),
   effort,
 });
-const citation = S.Struct({
-  ref: text,
-  startLine: position,
-  startColumn: position,
-  endLine: position,
-  endColumn: position,
+const quote = {
+  startLine: S.optionalKey(position),
+  startColumn: S.optionalKey(position),
+  endLine: S.optionalKey(position),
+  endColumn: S.optionalKey(position),
   quote: text,
-});
+};
+const citation = S.Union([
+  S.Struct({ ref: text, ...quote }),
+  S.Struct({ path: Path, side: Side, ...quote }),
+]);
+export function* quoteMatches({
+  text,
+  base,
+  span,
+}: {
+  text: string;
+  base: Location;
+  span: typeof citation.Type;
+}) {
+  const { quote } = span;
+  if (!quote.length) return;
+  const rows = quote.split("\n");
+  let { line, column } = base;
+  let cursor = 0;
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1)) {
+    if (!boundary(text, at) || !boundary(text, at + quote.length)) continue;
+    while (cursor < at) {
+      if (text[cursor++] === "\n") {
+        line++;
+        column = 1;
+      } else column++;
+    }
+    const endColumn = rows.length === 1 ? column + quote.length : 1 + (rows.at(-1)?.length ?? 0);
+    yield { path: base.path, line, column, endLine: line + rows.length - 1, endColumn };
+  }
+}
 const { reason, counterexample, receipts, defects } = Decision.fields;
 export const Input = S.Struct({
   claim: S.optionalKey(ClaimRef),

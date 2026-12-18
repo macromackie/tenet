@@ -20,7 +20,7 @@ import {
 import { durable, unavailable } from "./errors.ts";
 import { affected } from "./archive-links.ts";
 import { reconcile } from "./parts.ts";
-import { legacyState, detached, encodeState, writeState } from "./state.ts";
+import { legacyState, detached, encodeState, writeReduction } from "./state.ts";
 export { detached } from "./state.ts";
 import type { Role } from "./tracing.ts";
 import { ctx } from "./harness.ts";
@@ -122,7 +122,7 @@ export async function apply(tx: Tx, job: ReviewJob, submitted: Op, call?: Call) 
   const doc = detached(draft.state);
   const op = reconcile(doc, submitted);
   const result = reduce(job.plan, job.probes.menu, doc, op);
-  if (result.doc !== doc) writeState(draft, result.doc);
+  if (result.doc !== doc) writeReduction({ draft, previous: doc, doc: result.doc });
   if (call)
     draft.calls[String(call.api.taskId)] = copyJson({
       conversation: op.conversation,

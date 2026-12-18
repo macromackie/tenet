@@ -1,5 +1,6 @@
 import { policySide } from "./equivalence.ts";
 import { quoted, recordConsultation, recordDelivery } from "./consultations.ts";
+import { preserve } from "./reversal.ts";
 import { seed, prepare } from "./startup.ts";
 import { Schema } from "effect";
 import type { ChecklistPlan } from "../contracts/index.ts";
@@ -51,23 +52,26 @@ function append(tx: Tx, refs: readonly Evidence[], delivered: boolean) {
   }
   return;
 }
-function replay(tx: Tx, { proof, source, seal }: Extract<Command, { kind: "replay" }>) {
+type Replay = Extract<Command, { kind: "replay" }>;
+function replay(tx: Tx, cmd: Replay) {
+  const { proof, source, seal } = cmd;
   if (
     tx.doc.version ||
     proof.run !== source ||
     proof.phase !== "closed" ||
     !inventory(tx.plan, proof) ||
-    !complete(proof)
+    !replayable(cmd)
   )
     return "Invalid replay";
   const copy = draft(tx.plan, tx.menu, proof, tx.op).doc;
   for (const c of copy.claims) {
     if (c.state === "unaffected") continue;
-    if (c.state !== "fail") c.state = "unchanged";
+    if (c.state === "pass") c.state = "unchanged";
     c.origin ??= { run: source, manifest: seal, claim: c.id, evidence: [...c.evidence] };
     c.attempt = 0;
     c.why = [];
   }
+  tx.doc.gaps = copy.gaps;
   tx.doc.claims = copy.claims;
   tx.claims = new Map(copy.claims.map((c) => [c.id, c]));
   tx.doc.findings = copy.findings;
@@ -212,7 +216,8 @@ function location(tx: Tx, e: Evidence) {
   }
   return e.kind !== "file" || !!e.location;
 }
-function complete(proof: ChecklistDoc) {
+function replayable({ proof, escalation }: Replay) {
+  if (escalation) return proof.claims.every((c) => c.settled);
   return (
     !proof.gaps.length && proof.rows.length && proof.claims.every((c) => c.complete && c.settled)
   );
@@ -261,6 +266,10 @@ function close(tx: Tx, cmd: Extract<Command, { kind: "close" }>) {
   const { doc } = tx;
   doc.phase = "closed";
   reconcileBehavior(tx);
+  for (const prior of cmd.failures ?? []) {
+    const c = tx.claims.get(prior.claim.id);
+    if (c) preserve({ tx, c, prior });
+  }
   doc.gaps.push(...cmd.gaps);
   if (doc.activity.targets.some((k) => !doc.settledProbes.some((p) => p.target === k)))
     doc.gaps.push(gap(null, "Outstanding required probes"));

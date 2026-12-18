@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { Schema } from "effect";
 import { type Digest, fingerprint } from "../snapshot/index.ts";
 import type { Menu } from "../tools/index.ts";
-import { auditDigest, Verifier, identity, frozenDigest } from "./identity.ts";
+import { Proofs, boundDigest, auditDigest, Verifier, identity, frozenDigest } from "./identity.ts";
 import { MaintenanceReceipt, compareMaintenance } from "./maintenance.ts";
 import { Packet } from "./rubric-evidence.ts";
 import { RubricTask, Judgment } from "./assessment.ts";
@@ -14,7 +14,6 @@ import { settle } from "./score.ts";
 import { RunManifest, records } from "./history.ts";
 import { CheckReport } from "./types.ts";
 import { DependencyManifest, Roots, claimRoot } from "./dependencies.ts";
-import { Proofs } from "./finalize.ts";
 
 type Read = (id: Digest) => Uint8Array;
 type Decoder = <A>(schema: Schema.ConstraintDecoder<A>, raw: Uint8Array) => A;
@@ -124,6 +123,18 @@ function verifyAudit({ archive, verifier }: { archive: Archive; verifier: Digest
   return auditDigest(receipt, summary.samples);
 }
 
+function verifyReply({
+  proofs,
+  report,
+  inputs,
+}: {
+  proofs: Proofs;
+  report: CheckReport;
+  inputs: Digest;
+}) {
+  assert.equal(proofs.recheck?.target, report.recheck?.target);
+  if (proofs.recheck) assert.equal(proofs.recheck.inputs, inputs);
+}
 export function verifyInputs(archive: Archive) {
   const { read, decode, seal: m, report: r, menu } = archive;
   const proofs = decode(Proofs, read(m.proofs));
@@ -140,7 +151,9 @@ export function verifyInputs(archive: Archive) {
     "worker" in verifier
       ? verifyAudit({ archive, verifier: proofs.verifier })
       : historicalAudit(archive, proofs.verifier);
-  const request = frozenDigest(r, menu, verifier, proofs.limits, audit);
+  const inputs = frozenDigest(r, menu, verifier, proofs.limits, audit);
+  const request = boundDigest({ inputs, binding: proofs.recheck });
+  verifyReply({ proofs, report: r, inputs });
   assert.equal(request, m.requestDigest);
   assert(
     [identity(request, true), identity(request, false)].includes(m.identity),

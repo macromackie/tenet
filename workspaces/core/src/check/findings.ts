@@ -1,6 +1,6 @@
 import { fingerprint, hashBytes, type Digest } from "../snapshot/index.ts";
 import { observations, type Diagnostic, type ProbeReceipt } from "../tools/index.ts";
-import type { Proposal, ComparisonEvidence } from "./evidence.ts";
+import type { Decision, Proposal, ComparisonEvidence } from "./evidence.ts";
 import type { Finding } from "./types.ts";
 import type { Tx, Work } from "./coverage.ts";
 import { exact, receipts } from "./coverage.ts";
@@ -16,21 +16,72 @@ export function locus(d: Diagnostic): NonNullable<Proposal["locus"]> {
   const { path, line, endLine } = d.location;
   return { path, line, endLine, subject, code: d.code };
 }
-export function matchesProposal(v: Proposal, claim: Digest, d: Diagnostic) {
-  if (v.claim !== claim) return false;
-  if (occurrence(d) === v.occurrence) return true;
-  const prior = v.locus;
-  if (!prior || prior.subject !== locus(d).subject) return false;
-  if (prior.path === null) return !d.location && prior.subject !== "";
-  return nearby(prior, d.location);
+type Challenge = { proposal: Proposal; prior: Decision; answer: Decision };
+export function corroboration({ proposal, prior, answer }: Challenge) {
+  if (prior.part.claim !== proposal.claim || answer.part.claim !== proposal.claim) return;
+  const original = prior.defects.find((d) => occurrence(d) === proposal.occurrence);
+  if (!original) return;
+  if (!proposal.locus?.code)
+    return answer.defects.find((d) => occurrence(d) === proposal.occurrence);
+  if (fingerprint(locus(original)) !== fingerprint(proposal.locus)) return;
+  return answer.defects.find((candidate) => sameOccurrence({ original, candidate }));
 }
-function nearby(
-  prior: Extract<NonNullable<Proposal["locus"]>, { path: string }>,
-  next: Diagnostic["location"],
-) {
+
+type Pair = { original: Diagnostic; candidate: Diagnostic };
+
+export function sameOccurrence({ original, candidate }: Pair) {
+  if (occurrence(original) === occurrence(candidate)) return true;
+  const { subject } = locus(original);
+  if (!subject || subject !== locus(candidate).subject) return false;
+  return matchesLocus({ original, candidate });
+}
+
+function matchesLocus({ original, candidate }: Pair) {
+  const sameCode = normalizeCode(original.code) === normalizeCode(candidate.code);
+  const sameAnchor = original.anchor.trim() === candidate.anchor.trim();
+  const a = original.location;
+  const b = candidate.location;
+  if (!a || !b) return a === b && sameAnchor && sameCode;
+  if (!nearby({ a, b })) return false;
+  if (sameCode) return sameAnchor || overlaps({ a, b });
+  return sameAnchor && sharedCause({ original, candidate });
+}
+
+type Span = NonNullable<Diagnostic["location"]>;
+function nearby({ a, b }: { a: Span; b: Span }) {
+  return a.path === b.path && a.line <= b.endLine + 2 && b.line <= a.endLine + 2;
+}
+
+function overlaps({ a, b }: { a: Span; b: Span }) {
   return (
-    next?.path === prior.path && next.line <= prior.endLine + 2 && prior.line <= next.endLine + 2
+    (a.line < b.endLine || (a.line === b.endLine && a.column < b.endColumn)) &&
+    (b.line < a.endLine || (b.line === a.endLine && b.column < a.endColumn))
   );
+}
+
+function normalizeCode(code: string) {
+  return code
+    .trim()
+    .toLowerCase()
+    .replace(/[-_\s]+/gu, "-");
+}
+
+function terms(text: string) {
+  const words = text.toLowerCase().match(/\p{L}{4,}/gu);
+  return new Set(
+    words?.filter(
+      (word) => !/^(?:this|that|with|from|when|then|will|does|into|have|only|without)$/u.test(word),
+    ),
+  );
+}
+
+function sharedCause({ original, candidate }: Pair) {
+  const a = terms(original.observed + " " + original.code);
+  const b = terms(candidate.observed + " " + candidate.code);
+  const shared = a.intersection(b);
+  if (!shared.size || shared.size * 2 < Math.min(a.size, b.size)) return false;
+  const effects = terms(original.consequence).intersection(terms(candidate.consequence));
+  return shared.union(effects).size >= 2;
 }
 function findingId(d: Diagnostic, ordinal: number) {
   return fingerprint([

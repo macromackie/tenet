@@ -51,7 +51,7 @@ Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#supp
 
 Use the configured worker in a fresh conversation without a separate challenger model. Give the worker the frozen requirement, subjects, locations and primary facts. Keep the proposal link private to the host. Withhold all prior verdicts, narratives, recommendations and preferred answers.
 
-Require the host to match the worker’s independent evidence to the same occurrence and causal mechanism. Nearby lines alone cannot confirm a defect. Reopen a refuted allegation unless positive evidence resolves it. Keep uncertainty and unresolved disagreements inconclusive. No reviewer can reverse a confirmed tool failure.
+Require Tenet to verify that the second worker found the same defect in the same place for the same reason. Nearby lines alone cannot confirm a defect. If a worker disputes a finding, keep it open until evidence resolves the disagreement. Keep uncertainty and unresolved disagreements inconclusive. No reviewer can reverse a confirmed tool failure.
 
 ## Verify consequential fixes without anchoring. {#fixes}
 
@@ -65,4 +65,4 @@ Implements [Observable trajectory](../../../../.contracts/evidence/CONTRACT.md#t
 
 Resolve `ask` to an unambiguous run and relevant finding, contract or clause. Verify the manifest. Follow root, child, challenge, probe and original reuse references through pre-compaction entries. Cite the checked snapshot, conversation, entry and observed source range or output. Allow verbatim path and package mentions from the selected redacted record. Require exact verified links and range containment for citations. A question cannot supply evidence. Separate available artifacts from delivered excerpts on listing, search and retrieval. Never infer a read from membership alone. Identify later edits, expired evidence and uncertainty.
 
-Answer from verified records or fork a disposable copy with read-only history tools. Deny live checkout access, execution, delegation, resumption and verdict changes. Meter follow-up separately. Without a provider, return available verified observations. Exercise success, failure and interruption. Compare original session and report bytes after each.
+Answer from verified records or fork a disposable copy with read-only history tools. Deny live checkout access, execution, delegation, resumption and verdict changes. Meter follow-up separately. Without live OpenRouter credentials, `ask` exits 3 while preserving verified observations in the archive. Exercise success, failure and interruption. Compare original session and report bytes after each.

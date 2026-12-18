@@ -167,10 +167,10 @@ function legacyProposal({ locus, ...proposal }: Proposal) {
   void locus;
   return proposal;
 }
-test("independent corroboration requires the same cause and occurrence without suppressing a sibling gap", () => {
+function challengeFixture() {
   const { decision, part, other } = allegation();
 
-  function confirm(code: string, doc = other.doc, at = location) {
+  function confirm({ defect = diagnostic, doc = other.doc } = {}) {
     const op = C.operation(
       "R1",
       { actor: "worker", conversation: 2, task: 2, callId: "report", step: "report", atMs: 5 },
@@ -184,28 +184,46 @@ test("independent corroboration requires the same cause and occurrence without s
             proposal: "V1",
             outcome: "proposeFailure",
             refs: other.reply.ids,
-            defects: [{ ...diagnostic, code, location: at }],
+            defects: [defect],
           },
         ],
       },
     );
     return C.reduce(plan, menu, doc, op);
   }
-  for (const at of [
-    { ...location, path: "b" },
-    { ...location, line: 4, endLine: 4 },
+  return { confirm, other };
+}
+
+test("a different defect on the same or adjacent line and a distant occurrence stay disputed", () => {
+  const { confirm, other } = challengeFixture();
+  const missingAuth = {
+    ...diagnostic,
+    code: "missing-auth",
+    observed: "unauthenticated request accepted",
+    consequence: "private data exposed",
+  };
+  for (const defect of [
+    { ...diagnostic, location: { ...location, path: "b" } },
+    { ...diagnostic, location: { ...location, line: 4, endLine: 4 } },
+    { ...missingAuth, location: { ...location, line: 2, endLine: 2 } },
+    missingAuth,
   ]) {
     const evidence = other.doc.evidence.map((e) =>
-      e.conversation === 2 && e.kind === "file" ? { ...e, location: at } : e,
+      e.conversation === 2 && e.kind === "file" ? { ...e, location: defect.location } : e,
     );
-    const rejected = confirm("violation", { ...other.doc, evidence }, at);
+    const rejected = confirm({ defect, doc: { ...other.doc, evidence } });
     expect(rejected.doc.proposals[0]?.status).toBe("disputed");
     expect(rejected.doc.findings).toBeEmpty();
   }
+});
+
+test("independent corroboration requires the same cause and occurrence without suppressing a sibling gap", () => {
+  const { confirm, other } = challengeFixture();
   const legacy = { ...other.doc, proposals: other.doc.proposals.map(legacyProposal) };
-  expect(confirm("renamed", legacy).doc.findings).toBeEmpty();
-  expect(confirm("violation", legacy).reply.ok).toBeTrue();
-  const confirmed = confirm("renamed");
+  const renamed = { ...diagnostic, code: "renamed" };
+  expect(confirm({ defect: renamed, doc: legacy }).doc.findings).toBeEmpty();
+  expect(confirm({ doc: legacy }).doc.proposals[0]?.status).toBe("confirmed");
+  const confirmed = confirm({ defect: renamed });
   expect(confirmed.doc.proposals[0]?.status).toBe("confirmed");
   expect(confirmed.doc.findings[0]?.id).toBe("F1");
   const close = C.reduce(

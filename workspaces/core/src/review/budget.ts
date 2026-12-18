@@ -12,6 +12,14 @@ import type { Estimate } from "./estimate.ts";
 import type { Digest } from "../snapshot/index.ts";
 import { entries } from "./archive.ts";
 import { rootTurns } from "./continuation.ts";
+function ordinary({ role, verification }: Pick<Attempt, "role" | "verification">) {
+  return role === "rubric" || (role === "worker" && !verification);
+}
+
+function ordinaryLimit(limit: number) {
+  return limit < 5 ? limit : limit - Math.round(limit / 5);
+}
+
 export class Budget {
   timings: ReturnType<typeof timings> = [];
   counts?: { cacheReadTokens: number; cacheWriteTokens: number; compactions: number };
@@ -86,14 +94,15 @@ export class Budget {
     );
   }
   private wait(
-    role: string,
-    pending: readonly { role: string }[],
+    attempt: Attempt,
+    pending: readonly Attempt[],
     offer: ReturnType<typeof allowance>,
     output: number,
   ) {
-    const advisory = role === "rubric" && this.reviewing;
+    const advisory = attempt.role === "rubric" && this.reviewing;
     const limit = this.limits.maxConcurrency;
     if (pending.length >= limit) return true;
+    if (ordinary(attempt) && pending.filter(ordinary).length >= ordinaryLimit(limit)) return true;
     if (advisory && pending.filter((r) => r.role === "rubric").length >= Math.floor(limit / 2))
       return true;
     return (!offer || offer.maxTokens < output) && (pending.length > 0 || advisory);
@@ -118,7 +127,7 @@ export class Budget {
           requests.filter((r) => r.role === "coordinator" && r.turn).length >= rootTurns
         )
           return "turn_limit";
-        if (this.wait(attempt.role, pending, offer, estimate.output)) return "wait";
+        if (this.wait(attempt, pending, offer, estimate.output)) return "wait";
         if (!offer) return null;
         doc.requests[id] = reservation(id, attempt, started, estimate, offer, doc);
         return offer.maxTokens;

@@ -198,6 +198,15 @@ function retain(
   if (registry.reserve(size)) registry.proofs.set(data.manifest, result);
 }
 
+type Claim = ChecklistDoc["claims"][number];
+function eligibleOrigin({ original, current }: { original: Claim; current: Claim }) {
+  return (
+    original.complete ||
+    (original.state === current.state &&
+      ["fail", "inconclusive"].includes(current.state) &&
+      !current.complete)
+  );
+}
 function origins(s: Store, m: RunManifest, doc: ChecklistDoc, visited: Set<string>) {
   const sources = new Set(doc.claims.flatMap((c) => c.origin?.run ?? []));
   assert.deepEqual([...sources].sort(), m.origins);
@@ -210,7 +219,8 @@ function origins(s: Store, m: RunManifest, doc: ChecklistDoc, visited: Set<strin
         assert.equal(c.origin.manifest, prior.manifest);
         const original = prior.report.claims.find((x) => x.id === c.id);
         assert(
-          original?.complete &&
+          original &&
+            eligibleOrigin({ original, current: c }) &&
             original.origin === null &&
             original.dependencies === c.dependencies &&
             fingerprint(original.evidence) === fingerprint(c.origin.evidence),

@@ -1,6 +1,5 @@
 import { Schema as S } from "effect";
-import { Digest } from "../snapshot/index.ts";
-import { fingerprint, type Json } from "../snapshot/index.ts";
+import { Digest, fingerprint, type Json } from "../snapshot/index.ts";
 import type { Project, ChecklistPlan } from "../contracts/index.ts";
 import { Limits, type Menu } from "../tools/index.ts";
 export const Choice = S.Struct({
@@ -21,7 +20,28 @@ export const Verifier = S.Struct({
 });
 export type Verifier = typeof Verifier.Type;
 
+const target = S.String.check(S.isPattern(/^R[1-9]\d*\/[FC][1-9]\d*$/u));
+export const RecheckBinding = S.Struct({
+  sourceRun: S.NonEmptyString,
+  sourceManifest: Digest,
+  target,
+  messageDigest: Digest,
+  claims: S.Array(Digest),
+  findingFingerprint: S.NullOr(Digest),
+  inputs: Digest,
+});
+export type RecheckBinding = typeof RecheckBinding.Type;
+export function boundDigest({
+  inputs,
+  binding,
+}: {
+  inputs: Digest;
+  binding?: RecheckBinding | undefined;
+}) {
+  return binding ? fingerprint(["recheck/1", inputs, binding]) : inputs;
+}
 export const Request = S.Struct({
+  reply: S.optionalKey(S.Struct({ target, message: S.String })),
   root: S.NonEmptyString,
   base: S.NullOr(S.NonEmptyString),
   scope: S.Literals(["changed", "all"]),
@@ -106,3 +126,15 @@ export function auditDigest(
   const { history, rubric, sampler, tasks } = receipt;
   return fingerprint(["audit/1", history, rubric, sampler, samples, tasks]);
 }
+export const Proofs = S.Struct({
+  recheck: S.optionalKey(RecheckBinding),
+  sources: S.optionalKey(S.Array(Digest)),
+  trust: Digest,
+  limits: Limits,
+  base: Digest,
+  head: Digest,
+  seed: S.NullOr(Digest),
+  policy: S.Struct({ base: Digest, head: Digest }),
+  verifier: Digest,
+});
+export type Proofs = typeof Proofs.Type;

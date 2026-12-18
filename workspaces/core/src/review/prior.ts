@@ -1,8 +1,9 @@
 import { Effect, Option, Schema } from "effect";
 import { Coordinator, problem, type HistoryReader, type ReviewJob } from "../check/index.ts";
-import { Json, type Digest } from "../snapshot/index.ts";
+import type { Digest } from "../snapshot/index.ts";
 import { historyTools, load, type History } from "./history.ts";
 import { document, matches, readState } from "./document.ts";
+import { resolve } from "./handles.ts";
 import { retain } from "./results.ts";
 import { durable } from "./errors.ts";
 
@@ -36,6 +37,43 @@ export const origins = Effect.fnUntraced(function* (
   return { histories, missing };
 });
 
+type HistoryTarget = { history: History; request: Schema.JsonObject; name: string };
+
+function targets({ history, request, name }: HistoryTarget) {
+  const { doc, archive } = history;
+  if (name !== "history_read") {
+    if (typeof request.claim === "string") {
+      const claim = resolve(doc.claims, request.claim);
+      return claim ? [claim.id] : [];
+    }
+    if (name === "history_list" && request.row)
+      return doc.claims.filter((c) => c.row === request.row).map((c) => c.id);
+  }
+  if (name === "history_read" && request.receipt)
+    return doc.evidence
+      .filter((e) => e.receipt === request.receipt && !e.origin)
+      .map((e) => e.claim);
+  if (request.conversation === undefined) return [];
+  const links = archive.links.filter((link) => {
+    if (link.conversation !== request.conversation) return false;
+    if (name !== "history_read") return true;
+    return (
+      link.entry === request.entry &&
+      (!request.call || link.call === request.call) &&
+      (!request.observation || link.observation === request.observation)
+    );
+  });
+  if (links.some((link) => !link.claims.length)) return [];
+  return links.flatMap((link) => link.claims);
+}
+
+function historyClaims(input: HistoryTarget & { doc: History["doc"] }) {
+  const ids = new Set(targets(input));
+  const claims = input.doc.claims.filter((c) => ids.has(c.id));
+  // An empty attribution keeps the consultation broad if a historical ID disappeared.
+  return claims.length === ids.size ? claims : [];
+}
+
 type Bind = NonNullable<Parameters<typeof historyTools>[2]>;
 function binding(job: ReviewJob, histories: History[]): Bind {
   return Effect.fnUntraced(function* (api, context, name, raw, output) {
@@ -43,12 +81,10 @@ function binding(job: ReviewJob, histories: History[]): Bind {
     const doc = yield* readState(saved?.state);
     if (!matches(job, doc) || doc.phase !== "open" || api.now() >= job.lease.deadlineMs)
       return yield* problem("Inactive coordinator");
-    const request = yield* Schema.decodeUnknownEffect(Json)(raw).pipe(
+    const request = yield* Schema.decodeUnknownEffect(Schema.JsonObject)(raw).pipe(
       Effect.mapError(() => problem("Invalid history request")),
     );
-    const target = histories.find(
-      (h) => typeof raw === "object" && raw && "run" in raw && h.doc.run === raw.run,
-    );
+    const target = histories.find((h) => h.doc.run === request.run);
     const text = output.output?.find((block) => block.type === "text")?.text;
     if (!target || !text) return yield* problem("History unavailable");
     const { manifest, seal } = target.archive;
@@ -58,7 +94,7 @@ function binding(job: ReviewJob, histories: History[]): Bind {
     yield* retain(
       { job, api, context, doc, batch: undefined },
       {
-        claims: doc.claims.filter((c) => !c.settled),
+        claims: historyClaims({ history: target, request, name, doc }),
         kind: "history",
         side: "head",
         history: { run: seal.run, manifest },

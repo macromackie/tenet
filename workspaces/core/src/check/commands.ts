@@ -5,6 +5,7 @@ import { Batch, CheckReport, ChecklistDoc } from "./types.ts";
 import { Part, Spend, Gap, Evidence, Origin, Why, Decision } from "./evidence.ts";
 import { decode } from "./errors.ts";
 import { Consultation, Delivery } from "./consultations.ts";
+import { PriorFailure } from "./reversal.ts";
 const Startup = S.Union([
   S.Struct({
     kind: S.Literal("unaffected"),
@@ -19,7 +20,13 @@ const Startup = S.Union([
     dependencies: Digest,
     refs: S.Array(Evidence),
   }),
-  S.Struct({ kind: S.Literal("invalidate"), claim: Digest, why: S.Array(Why) }),
+  S.Struct({
+    kind: S.Literal("invalidate"),
+    claim: Digest,
+    why: S.Array(Why),
+    failure: S.optionalKey(PriorFailure),
+    gaps: S.optionalKey(S.Array(Gap)),
+  }),
 ]);
 export type Startup = typeof Startup.Type;
 const Hit = S.Struct({ target: Digest, object: Digest, receipt: ProbeReceipt });
@@ -38,6 +45,7 @@ export const Command = S.Union([
     source: S.NonEmptyString,
     seal: Digest,
     proof: ChecklistDoc,
+    escalation: S.optionalKey(S.Boolean),
   }),
   S.Struct({ kind: S.Literal("assign"), batch: Batch }),
   S.Struct({
@@ -74,6 +82,7 @@ export const Command = S.Union([
   }),
   S.Struct({
     kind: S.Literal("close"),
+    failures: S.optionalKey(S.Array(PriorFailure)),
     emptyBase: S.optionalKey(S.Boolean),
     end: CheckReport.fields.end,
     gaps: S.Array(Gap),

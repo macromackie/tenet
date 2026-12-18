@@ -38,6 +38,7 @@ export function report({
 }) {
   const sealed = doc?.run === r.run && doc.phase === "closed" ? doc : undefined;
   const lines = ["Tenet · " + heading(r), ...overview(r)];
+  lines.push(...summary(r));
   if (r.replayedFrom) lines.push("Verified replay of " + r.replayedFrom);
   const visible = r.findings.filter((f) => !inherited({ r, f }));
   const limit = r.scope === "all" ? visible.length : 12;
@@ -136,5 +137,35 @@ export function gapLines(r: CheckReport) {
     }
     if (claims) lines.push("  Affected rows · " + [...labels].map(clean).join(", "));
   }
+  lines.push(...targets(r));
+  return lines;
+}
+
+function summary(r: CheckReport) {
+  const lines: string[] = [];
+  if (r.recheck) {
+    const x = r.recheck;
+    lines.push(
+      "",
+      "Recheck " + x.target + " · " + x.disposition + " · " + x.previousState + " → " + x.state,
+      clean(x.reason),
+    );
+    for (const item of x.counterEvidence)
+      lines.push("  " + item.ref + " · " + clean(item.path) + ":" + item.line);
+    if (x.nextTarget) lines.push("  tenet check " + x.nextTarget + ' "reason"');
+  }
+  return lines;
+}
+
+function targets(r: CheckReport) {
+  const lines: string[] = [];
+  for (const c of r.claims)
+    if (
+      c.state === "inconclusive" &&
+      c.handle &&
+      !r.recheck?.escalated &&
+      r.recheck?.nextTarget !== r.run + "/" + c.handle
+    )
+      lines.push("  " + clean(c.clause) + " · tenet check " + r.run + "/" + c.handle + ' "reason"');
   return lines;
 }

@@ -4,6 +4,7 @@ import type { HistoryCitation } from "./evidence.ts";
 import type { CheckReport, ChecklistRow } from "./types.ts";
 import { problem } from "./errors.ts";
 type BriefInput = {
+  hint?: string;
   scope?: CheckReport["scope"];
   changes: readonly Change[];
   git?: readonly Change[];
@@ -90,6 +91,14 @@ function priorContext(input: BriefInput, count: Counter, reasons: string[]) {
   const c = section(third, reasons, input.open ? 400 : 1000, count);
   return a + b + c;
 }
+function byRow(open: NonNullable<BriefInput["open"]>) {
+  const counts = new Map<string, number>();
+  for (const item of open) {
+    if (typeof item === "object" && "row" in item && typeof item.row === "string")
+      counts.set(item.row, (counts.get(item.row) ?? 0) + 1);
+  }
+  return [...counts].map(([row, n]) => row + " × " + n);
+}
 function packet(input: BriefInput, count: Counter, reasons: string[]) {
   const open = input.open;
   const git = input.git ?? [];
@@ -100,7 +109,7 @@ function packet(input: BriefInput, count: Counter, reasons: string[]) {
   if (!open) return (input.scope ? "Scope " + input.scope + "\n" : "") + tail;
   const probes = input.probes ?? [];
   const pending = section(
-    "Pending probes (" + probes.length + ") · probe({pending:true,wait:true})",
+    "Pending probes (" + probes.length + ") · probe({pending:true,wait:false})",
     probes,
     720,
     count,
@@ -110,14 +119,27 @@ function packet(input: BriefInput, count: Counter, reasons: string[]) {
     (input.scope ?? "changed") +
     " · Semantic claims (" +
     open.length +
-    ") · checklist for overflow";
-  return section(title, open, 4000 - count(pending + tail), count) + pending + tail;
+    ") · delegate by selection or rows";
+  const groups = section(title, byRow(open), Math.min(1250, 3700 - count(pending + tail)), count);
+  return (
+    groups +
+    section(
+      "Claim preview · checklist for details",
+      open,
+      3950 - count(groups + pending + tail),
+      count,
+    ) +
+    pending +
+    tail
+  );
 }
 export const brief = Effect.fn("tenet.check.brief")(function* (
   input: BriefInput,
   tokenizer: Counter,
 ) {
+  const prefix = input.hint ?? "";
   const minimal =
+    prefix +
     (input.scope ? "Scope " + input.scope + "\n" : "") +
     (input.prior
       ? [first, second, third]
@@ -134,7 +156,7 @@ export const brief = Effect.fn("tenet.check.brief")(function* (
       const reasons = input.rows
         .filter((r) => !r.settled)
         .flatMap((r) => r.why.map((w) => r.id + " · " + w.detail));
-      const text = packet(input, count, reasons);
+      const text = prefix + packet(input, (s) => count(prefix + s), reasons);
       return count(text) <= 4000 ? text : minimal;
     },
     catch: () => problem("Tokenizer unavailable"),

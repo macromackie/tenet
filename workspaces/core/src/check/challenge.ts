@@ -3,7 +3,7 @@ import type { Decision, Part } from "./evidence.ts";
 import { available, live, support, type Tx, type Work } from "./coverage.ts";
 import { bind } from "./observations.ts";
 import { gap } from "./plan.ts";
-import { latch, locus, matchesProposal, occurrence } from "./findings.ts";
+import { corroboration, latch, locus, occurrence } from "./findings.ts";
 import { fingerprint } from "../snapshot/index.ts";
 function owned(tx: Tx) {
   return tx.doc.batches.filter((b) => live(b) && !b.proposal).flatMap((b) => b.parts);
@@ -114,7 +114,7 @@ function challenge(tx: Tx, c: Work, d: ReturnType<typeof record>, b: Batch) {
   );
   const prior = tx.doc.decisions.find((x) => x.id === v?.decision);
   if (!v || !prior || prior.worker === d.worker) return "Invalid challenge";
-  const defect = d.defects.find((item) => matchesProposal(v, c.id, item));
+  const defect = corroboration({ proposal: v, prior, answer: d });
   v.challenge = d.id;
   if (defect) {
     v.status = "confirmed";

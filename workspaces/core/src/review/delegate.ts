@@ -115,7 +115,7 @@ export const settle = Effect.fn("tenet.review.settle")(function* (
         (v) => b.reports.includes(v.decision) || v.id === b.proposal,
       );
       return {
-        ...actions(job, next),
+        state: next,
         batch: b.id,
         unfinished: unfinished.map((p) => handle(job.plan.claims, p.claim)),
         reports,
@@ -126,12 +126,10 @@ export const settle = Effect.fn("tenet.review.settle")(function* (
     }, context),
   );
   if (!child) return yield* problem("No matching child settlement");
-  const summary = compact(job, child);
-  if (call) return yield* deliverDelegate(call, summary);
-  return result(
-    summary,
-    child.reports.map((d) => d.id),
-  );
+  const { state, ...details } = child;
+  if (call)
+    return yield* deliverDelegate(call, { ...actions(job, state), ...compact(job, details) });
+  return result({ batch: child.batch, expired: child.expired });
 });
 const expire = Effect.fnUntraced(function* (c: Call) {
   const { api, context, job } = c;
@@ -156,13 +154,15 @@ export const delegate = Effect.fn("tenet.review.delegate")(function* (
   c: Call,
   p: Policy,
   raw: unknown,
+  nested = false,
 ): Effect.fn.Return<ToolExecutionResult | ToolPark, CheckError> {
   const { api, context, job } = c;
   const input = yield* resolveInput(raw, p.options);
   const signal = yield* durable(() => api.readSignal(SubmissionSettled, "settled", context));
-  if (signal?.kind === "value") return yield* settle(job, api, context, signal.value.id, c);
+  if (signal?.kind === "value")
+    return yield* settle(job, api, context, signal.value.id, nested ? undefined : c);
   const until = batchDeadline(job.lease);
-  if (signal?.kind === "expired" || api.now() >= until) {
+  if (signal || api.now() >= until) {
     return yield* expire(c);
   }
   yield* activate(p.models, { ...p.options.worker, effort: input.effort }, "worker");

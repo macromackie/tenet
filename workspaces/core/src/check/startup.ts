@@ -1,6 +1,7 @@
 import type { Command } from "./commands.ts";
 import { exact, type Tx, type Work } from "./coverage.ts";
 import { probe } from "./findings.ts";
+import { preserve } from "./reversal.ts";
 import { gap } from "./plan.ts";
 export function seed(
   tx: Tx,
@@ -9,7 +10,7 @@ export function seed(
   const c = tx.claims.get(cmd.claim);
   if (!c || c.state !== "pending") return "Not pending";
   if (cmd.kind === "invalidate") {
-    c.why = [...cmd.why];
+    reopen({ tx, c, cmd });
     return;
   }
   if (cmd.kind === "unaffected") {
@@ -80,4 +81,18 @@ function carry(tx: Tx, c: Work, cmd: Extract<Command, { kind: "reuse" }>) {
       c.receipts.push(e.receipt);
   }
   return;
+}
+
+function reopen({
+  tx,
+  c,
+  cmd,
+}: {
+  tx: Tx;
+  c: Work;
+  cmd: Extract<Command, { kind: "invalidate" }>;
+}) {
+  c.why = [...cmd.why];
+  if (cmd.failure) preserve({ tx, c, prior: cmd.failure });
+  if (cmd.gaps) c.gaps.push(...cmd.gaps);
 }

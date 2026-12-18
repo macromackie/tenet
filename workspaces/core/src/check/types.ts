@@ -18,6 +18,7 @@ import {
 } from "../contracts/index.ts";
 import { Location } from "../tools/index.ts";
 import {
+  RecheckResult,
   RunHandle,
   FindingHandle,
   FindingStatus,
@@ -54,6 +55,7 @@ export const ChecklistRow = S.Struct({
 export type ChecklistRow = typeof ChecklistRow.Type;
 
 export const Claim = S.Struct({
+  handle: S.optionalKey(S.String.check(S.isPattern(/^C[1-9][0-9]*$/u))),
   id: Digest,
   row: S.NonEmptyString,
   clause: S.NonEmptyString,
@@ -168,6 +170,7 @@ export type Counts = typeof Counts.Type;
 
 export const CheckReport = S.Struct({
   schema: S.Literal("tenet.check/3"),
+  recheck: S.optionalKey(RecheckResult),
   verification: S.optionalKey(VerificationCompleteness),
   diagnostics: S.optionalKey(CheckDiagnostics),
   maintenance: S.optionalKey(MaintenanceReport),

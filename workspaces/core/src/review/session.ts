@@ -12,6 +12,7 @@ import { verifier } from "./instructions.ts";
 import { settings, open, close } from "./harness.ts";
 import { snapshot, seed, commit, watchChecklist } from "./document.ts";
 import { reviewTelemetry } from "./telemetry.ts";
+import { redact } from "./errors.ts";
 import { opening } from "./handles.ts";
 import { execute, stop } from "./execute.ts";
 import { scanArchive } from "./archive.ts";
@@ -98,6 +99,7 @@ export function reviewLayer(options: ReviewOptions) {
         maxWallMs: limits.maxWallMs,
         maxUsd: limits.maxUsd,
         maxTokens: limits.maxTokens,
+        sanitize: redact,
         count: (s: string) => Buffer.byteLength(s),
         open: (job: ReviewJob) => session(job, options, provider),
       };

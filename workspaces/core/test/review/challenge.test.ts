@@ -13,10 +13,8 @@ import { test, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxToolCall as call, type TranscriptContext } from "@earendil-works/pi-ai";
-import { fingerprint } from "../../src/snapshot/index.ts";
-import { locus, matchesProposal, occurrence } from "../../src/check/findings.ts";
+import { sameOccurrence } from "../../src/check/findings.ts";
 import { type ChecklistDoc } from "../../src/check/index.ts";
-import { type Proposal } from "../../src/check/evidence.ts";
 import { assignment, coordinator, parallel, partial, tools, worker } from "./challenge.ts";
 
 function independent(ctx: TranscriptContext) {
@@ -131,8 +129,7 @@ test("a fresh worker can refute a proposal without accepting a pass for the coor
   expect(result.exit).toBe(2);
 });
 
-test("blind confirmation stays within the claim and two lines of the proposed range", () => {
-  const claim = fingerprint("reverse imports");
+test("blind confirmation requires the same cause and an overlapping span or nearby matching anchor", () => {
   const path = "apps/platform/test/mechane-connection.test.ts";
   const location = { path, line: 5, endLine: 8, column: 1, endColumn: 40 };
   const original = {
@@ -145,38 +142,55 @@ test("blind confirmation stays within the claim and two lines of the proposed ra
     consequence: "cycle",
     guidance: "remove import",
   };
-  const proposal: Proposal = {
-    id: "V1",
-    decision: "D1",
-    claim,
-    primary: ["E1"],
-    challenge: null,
-    status: "open",
-    occurrence: occurrence(original),
-    locus: locus(original),
-  };
   const other = { ...original, anchor: "import" };
-  expect(matchesProposal(proposal, claim, { ...other, code: "layer-cycle" })).toBeTrue();
-  expect(matchesProposal(proposal, claim, { ...other, subject: "test" })).toBeFalse();
-  function match(line: number, endLine: number, file = path) {
-    return matchesProposal(proposal, claim, {
-      ...other,
-      location: { ...location, path: file, line, endLine, endColumn: 7 },
-    });
+  expect(sameOccurrence({ original, candidate: { ...other, code: "layer-cycle" } })).toBeFalse();
+  expect(sameOccurrence({ original, candidate: { ...other, subject: "test" } })).toBeFalse();
+  function match({
+    anchor = original.anchor,
+    ...span
+  }: Partial<typeof location> & { anchor?: string }) {
+    const candidate = { ...original, anchor, location: { ...location, ...span, endColumn: 7 } };
+    return sameOccurrence({ original, candidate });
   }
-  expect(match(5, 5)).toBeTrue();
-  expect(match(1, 3)).toBeTrue();
-  expect(match(10, 13)).toBeTrue();
-  expect(match(1, 2)).toBeFalse();
-  expect(match(11, 15)).toBeFalse();
-  expect(match(5, 5, "other.ts")).toBeFalse();
-  expect(matchesProposal(proposal, fingerprint("another claim"), original)).toBeFalse();
+  expect(match({ line: 5, endLine: 5, anchor: "import" })).toBeTrue();
+  expect(match({ line: 1, endLine: 3 })).toBeTrue();
+  expect(match({ line: 10, endLine: 13 })).toBeTrue();
+  expect(match({ line: 10, endLine: 13, anchor: "import" })).toBeFalse();
+  expect(match({ line: 1, endLine: 2 })).toBeFalse();
+  expect(match({ line: 11, endLine: 15 })).toBeFalse();
+  expect(match({ line: 5, endLine: 5, path: "other.ts" })).toBeFalse();
   const unlocated = { ...other, location: null, subject: "Platform Test" };
-  const missing = { ...proposal, locus: locus(unlocated), occurrence: occurrence(unlocated) };
-  expect(matchesProposal(proposal, claim, unlocated)).toBeFalse();
-  expect(matchesProposal(missing, claim, other)).toBeFalse();
-  expect(matchesProposal(missing, claim, { ...unlocated, subject: " platform  TEST " })).toBeTrue();
-  expect(matchesProposal(missing, claim, { ...unlocated, subject: "other" })).toBeFalse();
+  expect(sameOccurrence({ original, candidate: unlocated })).toBeFalse();
+  expect(sameOccurrence({ original: unlocated, candidate: other })).toBeFalse();
+  expect(
+    sameOccurrence({
+      original: unlocated,
+      candidate: { ...unlocated, subject: " platform  TEST " },
+    }),
+  ).toBeTrue();
+  expect(
+    sameOccurrence({ original: unlocated, candidate: { ...unlocated, subject: "other" } }),
+  ).toBeFalse();
+});
+
+test("independent lease release diagnoses can use different freeform codes", () => {
+  const original = {
+    location: { path: "CONTRACT.md", line: 9, column: 41, endLine: 9, endColumn: 60 },
+    subject: "lease",
+    anchor: "release on failure",
+    code: "LEASE_CLOSE_ERROR_EXCLUSION",
+    observed: "Close skips lease release on error",
+    expected: "Always release the lease",
+    consequence: "Lease remains held",
+    guidance: "Release before returning",
+  };
+  const candidate = {
+    ...original,
+    code: "LEASE_ERROR_RETURN_RELEASE",
+    observed: "Error return bypasses release of the lease",
+    consequence: "Next caller cannot acquire the lease",
+  };
+  expect(sameOccurrence({ original, candidate })).toBeTrue();
 });
 
 test("one worker submits partial reports without closing a row and only the coordinator accepts them", async () => {

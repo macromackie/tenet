@@ -10,6 +10,12 @@ import {
 import { parse, problem } from "./errors.ts";
 import type { ReviewJob } from "./ports.ts";
 
+const comparisons = new WeakMap<Manifest, Map<Manifest["id"], readonly Change[]>>();
+function comparison({ before, after }: { before: Manifest; after: Manifest }) {
+  const cache = comparisons.getOrInsertComputed(after, () => new Map());
+  return cache.getOrInsertComputed(before.id, () => diff(before, after));
+}
+
 function unambiguous(change: Change, all: readonly Change[]) {
   if (change.kind === "rename") return false;
   if (change.kind === "edit") return true;
@@ -27,7 +33,7 @@ export const changes = Effect.fn("tenet.review.diff")(function* (
   if (previous && !old) return yield* problem("Previous comparison unavailable");
   const before =
     previous && old ? yield* parse(Manifest, yield* old.get(old.seal.head)) : base.manifest;
-  const changes = diff(before, head.manifest);
+  const changes = comparison({ before, after: head.manifest });
   if (!path)
     return {
       items: changes.map(({ kind, before, after }) => ({

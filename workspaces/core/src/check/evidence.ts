@@ -16,6 +16,22 @@ export const State = S.Literals([
 ]);
 export type State = typeof State.Type;
 
+export const RecheckResult = S.Struct({
+  target: S.NonEmptyString,
+  inputsChanged: S.Boolean,
+  previousState: State,
+  state: State,
+  disposition: S.Literals(["accepted", "refuted", "unresolved"]),
+  finding: S.NullOr(S.NonEmptyString),
+  reason: S.NonEmptyString,
+  counterEvidence: S.Array(
+    S.Struct({ ref: S.NonEmptyString, path: Path, line: Location.fields.line }),
+  ),
+  needed: S.NullOr(S.NonEmptyString),
+  nextTarget: S.NullOr(S.NonEmptyString),
+  challenges: S.Natural,
+  escalated: S.Boolean,
+});
 export const Gap = S.Struct({
   claim: S.NullOr(Digest),
   code: S.NonEmptyString,

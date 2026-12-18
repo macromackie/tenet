@@ -14,7 +14,7 @@ export {
   StatusReport,
   ErrorReport,
 } from "./types.ts";
-export { Choice, Verifier, bytes } from "./identity.ts";
+export { Choice, Verifier, bytes, Proofs } from "./identity.ts";
 
 export {
   Coordinator,
@@ -31,7 +31,6 @@ export { Part, Evidence, Decision, Reply, HistoryCitation } from "./evidence.ts"
 export { missingEvidence } from "./coverage.ts";
 export { availableReport } from "./challenge.ts";
 export { reduce } from "./reducer.ts";
-export { Proofs } from "./finalize.ts";
 export { standardEvidence } from "./curation.ts";
 
 export {

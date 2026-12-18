@@ -1,8 +1,10 @@
 import { recorded } from "./receipts.ts";
-import { Effect } from "effect";
-import { problem, decode, verifyReceipt, type Claim } from "../check/index.ts";
+import { defineTask } from "@earendil-works/pi-durable";
+import { durable } from "./errors.ts";
+import { type Context, Effect } from "effect";
+import { problem, decode, verifyReceipt, type Claim, type ReviewJob } from "../check/index.ts";
 import { fingerprint, type Digest } from "../snapshot/index.ts";
-import { type Call, submit } from "./document.ts";
+import { apply, type Call, submit } from "./document.ts";
 import { publish } from "./delivery.ts";
 import { logical } from "./results.ts";
 import { handle, resolve, pendingProbes } from "./handles.ts";
@@ -50,23 +52,80 @@ function permitted(c: Call, target: Digest) {
   if (!c.batch && c.doc.activity.targets.includes(target)) return true;
   return c.job.probes.menu.consumers.some((x) => x.target === target && allowed(c, x.claim));
 }
-const runTarget = Effect.fnUntraced(function* (c: Call, target: Digest, wait: boolean) {
+export function receiptTask({
+  job,
+  services,
+}: {
+  job: ReviewJob;
+  services: Context.Context<never>;
+}) {
+  const run = Effect.runPromiseWith(services);
+  return defineTask<Digest, { phase: "receive" }, null>({
+    name: "tenet.receipt",
+    version: 1,
+    initial: () => ({ phase: "receive" }),
+    phases: {
+      receive: async ({ input }, runtime, context) => {
+        const op = await run(
+          job.probes.await(input).pipe(Effect.flatMap((state) => job.commitProbe(input, state))),
+          { signal: context.abortSignal },
+        );
+        await runtime.commit(async (tx) => {
+          const { reply } = await apply(tx, job, op);
+          if (!reply.ok)
+            return {
+              status: "terminal",
+              outcome: { status: "failed", error: { message: "Probe refused" } },
+            };
+          return { status: "terminal", outcome: { status: "completed", result: null } };
+        }, context);
+      },
+    },
+    abort: (task, runtime, context) =>
+      runtime.commit(
+        () => ({ status: "terminal", outcome: { status: "aborted", reason: task.kind } }),
+        context,
+      ),
+  });
+}
+type Receipts = ReturnType<typeof receiptTask>;
+const runTarget = Effect.fnUntraced(function* (
+  c: Call,
+  target: Digest,
+  wait: boolean,
+  receipts: Receipts,
+) {
   const known = c.doc.settledProbes.find((x) => x.target === target);
   if (known) return { state: "settled" as const, object: known.object };
   const probes = c.job.probes;
   const state = yield* (wait ? probes.await(target) : probes.start(target)).pipe(
     Effect.mapError((e) => problem(e.message)),
   );
-  if (state.state !== "settled") return { state: state.state };
+  if (state.state !== "settled") {
+    yield* durable(() =>
+      c.api.createTask(
+        receipts,
+        target,
+        { key: target, ownership: { kind: "conversation" } },
+        c.context,
+      ),
+    );
+    return { state: state.state };
+  }
   const outcome = yield* submit(c, yield* c.job.commitProbe(target, state));
   const record = outcome.doc.settledProbes.find((x) => x.target === target);
   if (!record || record.object !== state.object) return yield* problem("Probe refused");
   if (c.doc.version < outcome.doc.version) c.doc = outcome.doc;
   return { state: "settled" as const, object: record.object };
 });
-const summary = Effect.fnUntraced(function* (c: Call, id: Digest, wait: boolean) {
+const summary = Effect.fnUntraced(function* (
+  c: Call,
+  id: Digest,
+  wait: boolean,
+  receipts: Receipts,
+) {
   const target = handle(c.job.probes.menu.targets, id, "P");
-  const status = yield* runTarget(c, id, wait);
+  const status = yield* runTarget(c, id, wait, receipts);
   const { state } = status;
   if (status.state !== "settled") return { target, state };
   const receipt = status.object;
@@ -98,19 +157,23 @@ function selected(c: Call, input: typeof Probe.Type) {
   }
   return [...ids];
 }
-export const probe = Effect.fn("tenet.review.probe")(function* (c: Call, raw: unknown) {
+export const probe = Effect.fn("tenet.review.probe")(function* (
+  c: Call,
+  raw: unknown,
+  receipts: Receipts,
+) {
   const input = yield* decode(Probe, raw);
   const ids = selected(c, input);
   if (typeof ids === "string") return yield* problem(ids);
   if ("target" in input && ids[0]) {
-    const { state } = yield* runTarget(c, ids[0], input.wait);
+    const { state } = yield* runTarget(c, ids[0], input.wait, receipts);
     if (state !== "settled") return result({ target: input.target, state, complete: false });
     return yield* receipt(c, ids[0]);
   }
   const items = yield* Effect.forEach(
     ids,
     (id) =>
-      summary(c, id, input.wait).pipe(
+      summary(c, id, input.wait, receipts).pipe(
         Effect.catch((e) =>
           Effect.succeed({
             target: handle(c.job.probes.menu.targets, id, "P"),
@@ -144,3 +207,11 @@ export const readProbe = Effect.fnUntraced(function* (
     return yield* problem("Unlinked target");
   return yield* receipt(c, target, claim, cursor);
 });
+
+export function startRequired({ c, receipts }: { c: Call; receipts: Receipts }) {
+  const ids = selected(c, { pending: true, wait: false });
+  if (typeof ids === "string") return Effect.fail(problem(ids));
+  return Effect.forEach(ids, (id) => runTarget(c, id, false, receipts).pipe(Effect.result), {
+    concurrency: "unbounded",
+  });
+}

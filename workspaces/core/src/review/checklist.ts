@@ -149,3 +149,38 @@ function activity(c: Call) {
     pending: targets.filter((t) => !c.doc.settledProbes.some((p) => p.target === t)).length,
   };
 }
+
+function pendingClaims(doc: ChecklistDoc) {
+  const busy = new Set(
+    doc.batches
+      .filter((b) => b.status === "assigned" || b.status === "reported")
+      .flatMap((b) => b.parts.map((p) => p.claim)),
+  );
+  for (const p of doc.proposals) if (p.status === "open") busy.add(p.claim);
+  const current = new Map(doc.claims.map((c) => [c.id, c]));
+  for (const d of doc.decisions) {
+    const c = current.get(d.part.claim);
+    if (c && availableReport(doc, c, d)) busy.add(c.id);
+  }
+  return new Set(doc.claims.filter((c) => !c.settled && !busy.has(c.id)).map((c) => c.id));
+}
+export function pendingGroups({
+  job,
+  doc,
+  rows,
+  partition,
+}: Pick<Call, "job" | "doc"> & {
+  rows?: readonly string[] | undefined;
+  partition?: "auto" | "claim" | undefined;
+}) {
+  const selected = new Set(rows);
+  const pending = pendingClaims(doc);
+  const groups = new Map<string, string[]>();
+  for (const [i, rule] of job.plan.claims.entries()) {
+    if (!pending.has(rule.id) || rule.binding.kind !== "semantic") continue;
+    if (selected.size && !selected.has(rule.row)) continue;
+    const key = partition === "auto" ? rule.row : rule.id;
+    groups.getOrInsertComputed(key, () => []).push("C" + (i + 1));
+  }
+  return [...groups.values()];
+}

@@ -70,7 +70,10 @@ const admission = Effect.fnUntraced(function* (
   const target = available(role, model, output);
   const required = role === "rubric" ? input.input : input.measured + input.trailing;
   if (required > target || target <= 0) {
-    const issue = problem("Request exceeds the available review context", "budget");
+    const overflow = required + output > model.contextWindow;
+    const issue = overflow
+      ? problem("Request exceeds the model context window", "provider")
+      : problem("Request exceeds the available review context", "budget");
     if (role === "coordinator" || role === "ask") budget.failure = issue;
     return yield* issue;
   }

@@ -1,7 +1,8 @@
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Effect } from "effect";
 import { changedSince, Digest, type Json, type Snapshot } from "../snapshot/index.ts";
-import { Limits } from "../tools/index.ts";
-import { bytes } from "./identity.ts";
+import { retainFailures } from "./reversal.ts";
+import type { Limits } from "../tools/index.ts";
+import { type Proofs, bytes } from "./identity.ts";
 import { claimRoot, dependencies, rowRoots, Roots, type Inputs } from "./dependencies.ts";
 import { commit, receive, type Run } from "./dispatch.ts";
 import { problem, failure, parse } from "./errors.ts";
@@ -11,17 +12,6 @@ import { observations } from "./seen.ts";
 import { report, withAddedLines, type End } from "./report.ts";
 import { disclosure, privateInput } from "./disclosure.ts";
 import { gap } from "./plan.ts";
-export const Proofs = Schema.Struct({
-  sources: Schema.optionalKey(Schema.Array(Digest)),
-  trust: Digest,
-  limits: Limits,
-  base: Digest,
-  head: Digest,
-  seed: Schema.NullOr(Digest),
-  policy: Schema.Struct({ base: Digest, head: Digest }),
-  verifier: Digest,
-});
-export type Proofs = typeof Proofs.Type;
 type Sink = Pick<RunStoreShape, "put" | "putSources">;
 function put(store: Sink, value: Json) {
   return store.put(bytes(value));
@@ -57,7 +47,7 @@ const snapshot = Effect.fn("tenet.check.stageSnapshot")(function* (
   return yield* put(store, view.manifest);
 });
 export const stage = Effect.fn("tenet.check.stage")(function* (
-  r: Inputs & Pick<Run, "phases">,
+  r: Inputs & Pick<Run, "phases" | "recheck">,
   store: RunStoreShape,
   limits: Limits,
 ) {
@@ -74,6 +64,7 @@ export const stage = Effect.fn("tenet.check.stage")(function* (
   });
   const proofs: Proofs = {
     sources,
+    ...(r.recheck ? { recheck: r.recheck.binding } : {}),
     trust: verifier.trust,
     limits,
     base: yield* stageView(project.base.snapshot),
@@ -167,7 +158,10 @@ const finish = Effect.fnUntraced(function* (r: Run, end: End) {
   const gaps = end === "finished" ? [] : [gap(null, "Run ended early (" + end + ")", end)];
   const emptyBase =
     !r.project.comparisonGaps.length && !r.project.base.snapshot.manifest.members.length;
-  yield* commit(r, { kind: "close", end, gaps, emptyBase });
+  const failures = r.recheck
+    ? retainFailures({ request: r.recheck, doc: yield* session.snapshot() })
+    : [];
+  yield* commit(r, { kind: "close", end, gaps, emptyBase, failures });
 });
 function timingAttributes({ requests, ...elapsed }: import("./diagnostics.ts").Timings) {
   return { ...elapsed, requests: requests.length };
@@ -190,9 +184,7 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   const now = yield* Clock.currentTimeMillis;
   if (end === "finished" && now >= r.lease.deadlineMs) end = "deadline";
   const result = yield* report({
-    project: r.project,
-    plan: r.plan,
-    lease: r.lease,
+    ...r,
     doc,
     end,
     stale,

@@ -30,8 +30,8 @@ Implements [Row outcomes](../../../../.contracts/evidence/CONTRACT.md#outcomes).
 
 Use committed states in terminal examples. Show an early confirmed diagnostic while another row remains open. Keep counts and the final review consistent. Check playback and the static fallback headlessly. Distinguish illustrative timings from measurements.
 
-## Keep the site to eight pages. {#pages}
+## Keep the site to eight pages and plain English. {#pages}
 
 Implements [Four commands](../../../../.contracts/product/CONTRACT.md#four-commands).
 
-Check generated routes and internal links for `/`, `/quickstart`, `/contracts`, `/check`, `/status`, `/ask`, `/architecture` and `/reference`. Cover sync in the quickstart. Link to the generated reference for option details.
+Check generated routes and internal links for `/`, `/quickstart`, `/contracts`, `/check`, `/status`, `/ask`, `/architecture` and `/reference`. Cover sync in the quickstart and link to the generated reference for option details. Write for a developer using Tenet for the first time: explain what Tenet checks, who makes edits, how parallel review works and what pass, fail and inconclusive mean without unnecessary internal jargon.

@@ -238,6 +238,7 @@ export const plan = Effect.fn("tenet.contracts.plan")(function* (
   project: Project,
   scope: ChecklistPlan["scope"] = "changed",
   previous?: Manifest,
+  requested: readonly Digest[] = [],
 ) {
   const authority = yield* authorityPlan(project);
   const selection = yield* impact(project, scope, previous);
@@ -245,8 +246,9 @@ export const plan = Effect.fn("tenet.contracts.plan")(function* (
     project,
     authority,
     scopes: new Map(),
-    impact: selection,
+    impact: requested.length && selection.empty ? { ...selection, empty: false } : selection,
   });
+  includeRequested({ result, requested });
   const gaps = [...project.comparisonGaps];
   if (!result.rows.some((row) => !row.removed))
     gaps.push("No authored contracts or adopted standards");
@@ -280,4 +282,19 @@ function rowOwner(
   const owner = entry?.owner ?? contract?.owner;
   if (!owner || (entry && contract)) return invalid("Ambiguous plan row: " + id);
   return Effect.succeed(owner);
+}
+
+function includeRequested({
+  result,
+  requested,
+}: {
+  result: Effect.Success<ReturnType<typeof assemble>>;
+  requested: readonly Digest[];
+}) {
+  if (!requested.length) return;
+  for (const [index, claim] of result.claims.entries()) {
+    if (claim.disposition !== "unaffected" || !requested.includes(claim.id)) continue;
+    const members = result.sets.find((s) => s.id === claim.subjects)?.members;
+    if (members?.length) result.claims[index] = { ...claim, disposition: "review", reason: null };
+  }
 }

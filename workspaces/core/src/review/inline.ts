@@ -43,6 +43,17 @@ function groupSpans(side: Side, input: import("../snapshot/index.ts").DiffPage["
   }
   return groups;
 }
+function policySpans({ job, req }: { job: ReviewJob; req: Request }): Span[] {
+  const policy = job.project[req.side].policy.contracts.find((x) => x.path === req.path);
+  if (!policy) return [];
+  const clauses = policy.clauses.filter((c) => req.rules.some((r) => r.clause === c.id));
+  if (!clauses.length) return [];
+  return [...clauses.map((c) => c.range), ...policy.shared].map(({ startLine, endLine }) => ({
+    start: startLine,
+    end: endLine,
+    changed: [],
+  }));
+}
 const excerpts = Effect.fnUntraced(function* (job: ReviewJob, req: Request) {
   const { side, path } = req;
   const view = job.project[side].snapshot;
@@ -50,11 +61,18 @@ const excerpts = Effect.fnUntraced(function* (job: ReviewJob, req: Request) {
   const raw = yield* contents(view, path);
   if (!source || !raw) return [];
   const data = lines(raw);
-  const groups = yield* spans(job, req).pipe(Effect.catch(() => Effect.succeed([])));
+  const groups: Span[] = yield* spans(job, req).pipe(Effect.catch(() => Effect.succeed([])));
+  if (req.change && !data.unsafe.size && Buffer.byteLength(raw) <= 8192) {
+    const changed = groups.flatMap((group) => group.changed);
+    groups.unshift({ start: 1, end: Infinity, changed });
+  }
+  if (req.kind === "policy") groups.push(...policySpans({ job, req }));
   return groups.flatMap(({ start, end, changed }) => {
     const { ranges, gaps } = selectLines(data, path, source, start, end);
     if (gaps.length) return [];
-    return ranges.filter((r) => r.text.trim()).map((range) => ({ range, changed }));
+    return ranges
+      .filter((r) => r.text.trim())
+      .map((range) => ({ range, changed, full: end === Infinity }));
   });
 });
 
@@ -140,25 +158,40 @@ const fallback = Effect.fnUntraced(function* (job: ReviewJob, doc: ChecklistDoc,
   if (Buffer.byteLength(compact) > 16384) return yield* problem("Split this oversized assignment");
   return compact;
 });
-function policyRefs(work: ReturnType<typeof assignment>["work"], claims: string[], side: Side) {
+function policyRefs({
+  work,
+  claims,
+  side,
+  kind,
+}: {
+  work: ReturnType<typeof assignment>["work"];
+  claims: string[];
+  side: Side;
+  kind: Request["kind"];
+}) {
+  if (kind !== "policy") return [];
   return work.flatMap((part) =>
     part?.requiredPolicyRefs && claims.includes(part.claim) ? [part.requiredPolicyRefs[side]] : [],
   );
 }
+// Every assignment is verified as one committed delivery by check/validation.
+const deliveryLimit = 16384;
 const packet = Effect.fnUntraced(function* (c: Call, b: Batch) {
   const { job, doc } = c;
   const header = assignment(job, doc, b);
   const items: object[] = [];
   const standards = yield* adopted(job, b);
   const refs: string[] = [];
-  const data = { ...header, items, standards };
+  const cite =
+    "Use item.ref directly for full evidence. For an anchor use {ref,quote} without line prefixes. Add startLine for repeated text. Report now if evidence suffices.";
+  const data = { ...header, items, standards, cite };
   const entries: Excerpt[] = [];
-  let budget = 15360 - Buffer.byteLength(envelope(data, refs));
+  let budget = deliveryLimit - Buffer.byteLength(envelope(data, refs));
   for (const req of (yield* requests(job, b)).slice(0, 32)) {
     if (budget < 256) break;
     const { kind, side, rules } = req;
     const claims = rules.map((r) => handle(job.plan.claims, r.id));
-    for (const { range, changed } of yield* excerpts(job, req)) {
+    for (const { range, changed, full } of yield* excerpts(job, req)) {
       const id = "E0" + b.task + String(entries.length).padStart(4, "0");
       const item = {
         ref: id,
@@ -170,18 +203,19 @@ const packet = Effect.fnUntraced(function* (c: Call, b: Batch) {
         text: numbered(range),
       };
       const raw = JSON.stringify(item);
-      const required = kind === "policy" ? policyRefs(header.work, claims, side) : [];
+      const required = policyRefs({ work: header.work, claims, side, kind });
       const cost = Buffer.byteLength(raw) + (required.length + 1) * (id.length + 5);
-      if (cost > Math.min(budget, 6144) || redact(raw) !== raw) continue;
+      if (cost > budget || redact(raw) !== raw) continue;
       budget -= cost;
       for (const ids of required) ids.push(id);
       items.push(item);
       refs.push(id);
       entries.push({ req, range, id });
+      if (full) break;
     }
   }
   const content = envelope(data, refs);
-  if (Buffer.byteLength(content) > 16384 || redact(content) !== content)
+  if (Buffer.byteLength(content) > deliveryLimit || redact(content) !== content)
     return { content: yield* fallback(job, doc, b), entries: [], refs: [] };
   return { content, entries, refs };
 });

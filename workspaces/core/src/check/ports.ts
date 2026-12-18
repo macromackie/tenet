@@ -46,6 +46,7 @@ export type RunStoreShape = {
   resolve(target: string): Fx<{ run: string; finding: string | null; claims: readonly Digest[] }>;
   copy(archive: Archive): Fx<string | null, Scope.Scope>;
   latest(): Fx<string | null>;
+  rechecks?(head: Digest): Fx<readonly Archive[]>;
   priorAudit?(match: { request: Digest } | { cohort: Digest }): Fx<Archive | null, Scope.Scope>;
   priors(plan: ChecklistPlan, previous?: Archive | null): Fx<readonly PriorClaim[]>;
   acquire(
@@ -70,6 +71,7 @@ export type ReviewJob = {
   project: Project;
   plan: ChecklistPlan;
   initial: ChecklistDoc;
+  triggers?: readonly Pick<ChecklistDoc["findings"][number], "claims" | "location">[] | undefined;
   probes: Probes;
   store: RunStoreShape;
   progress: ProgressShape;
@@ -96,6 +98,7 @@ export type CoordinatorShape = {
   maxWallMs: number;
   maxUsd?: number;
   maxTokens?: number;
+  sanitize?(text: string): string;
   count(text: string): number;
   open(job: ReviewJob): Fx<Session, Scope.Scope>;
 };
@@ -133,9 +136,13 @@ const verifyArtifacts = Effect.fnUntraced(function* (
         return yield* problem("Missing probe artifact");
     }
 });
-export function probeStore(store: RunStoreShape): ProbeStore {
+export function probeStore(
+  store: RunStoreShape,
+  { bypass = [] }: { bypass?: readonly Digest[] | undefined } = {},
+): ProbeStore {
   return {
     getMany: Effect.fnUntraced(function* (keys) {
+      keys = keys.filter((k) => !bypass.includes(k));
       const batch = store.lookupProbes ? yield* store.lookupProbes(keys) : null;
       const found = new Map<Digest, ProbeReceipt>();
       for (const key of keys) {
@@ -149,14 +156,16 @@ export function probeStore(store: RunStoreShape): ProbeStore {
       return found;
     }, Effect.mapError(toolError)),
     get: (key) =>
-      store.lookupProbe(key).pipe(
-        Effect.flatMap((object) =>
-          object
-            ? verifyReceipt(store, key, object).pipe(Effect.catch(() => Effect.succeed(null)))
-            : Effect.succeed(null),
-        ),
-        Effect.mapError(toolError),
-      ),
+      bypass.includes(key)
+        ? Effect.succeed(null)
+        : store.lookupProbe(key).pipe(
+            Effect.flatMap((object) =>
+              object
+                ? verifyReceipt(store, key, object).pipe(Effect.catch(() => Effect.succeed(null)))
+                : Effect.succeed(null),
+            ),
+            Effect.mapError(toolError),
+          ),
     put: (data) => store.put(data).pipe(Effect.mapError(toolError)),
     remember: (key, object) => store.rememberProbe(key, object).pipe(Effect.mapError(toolError)),
   };

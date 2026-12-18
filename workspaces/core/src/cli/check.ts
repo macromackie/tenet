@@ -26,7 +26,15 @@ export const check = Effect.fn("tenet.cli.verify")(function* (
     progressLayer(progress),
   );
   const { base, scope, fresh } = action;
-  return yield* driver({ root, base, scope, fresh, limits: defaults }, startedMs).pipe(
-    Effect.provide(layers),
-  );
+  return yield* driver(
+    {
+      root,
+      base,
+      scope,
+      fresh,
+      limits: defaults,
+      ...(action.reply ? { reply: action.reply } : {}),
+    },
+    startedMs,
+  ).pipe(Effect.provide(layers));
 });

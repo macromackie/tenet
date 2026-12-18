@@ -1,8 +1,8 @@
 # Tenet
 
-Tenet reviews a change against your repository’s contracts and adopted standards using live OpenRouter LLMs. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
+Tenet is an AI linter and PR reviewer for your repository’s Markdown contracts and built-in rule packs. Run it alongside tools like `oxlint` and `oxfmt`: fast AI workers check rules that need judgment in parallel and report **pass** (`0`), **fail** (`1`), or **inconclusive** (`2`). You make the edits.
 
-Running `tenet check` or `tenet ask` requires `OPENROUTER_API_KEY` and strictly positive limits. Missing credentials or a non-positive limit cause exit 3. There is no offline mode or zero-budget bypass.
+Running `tenet check` or `tenet ask` requires `OPENROUTER_API_KEY` and positive limits (otherwise exit `3`). There is no offline mode or zero-budget bypass.
 
 ## Models and limits
 
@@ -38,7 +38,7 @@ Ask about a path before you create it. `status` inspects local configuration and
 
 Read adopted rules before copying a nearby example. For instance, the placement guide can recommend named inputs for a new TypeScript operation even when most neighboring functions use positional arguments. Keep callback signatures required by an external API.
 
-By default, `tenet check` compares your working tree with `HEAD`, including staged, unstaged and untracked source. Use `tenet check --base origin/main` for a PR or `tenet check --all` for a whole-repository audit. A clean working tree means there are no changes to review.
+By default, `tenet check` compares your working tree with `HEAD`, including staged, unstaged and untracked files. Use `tenet check --base origin/main` to review committed branch changes for a PR, or `tenet check --all` for a full-repository audit. With a clean working tree, the default check has nothing to review.
 
 Each authored contract and each adopted standard rule gets one row. The `pi-durable` coordinator can review a small edit directly or delegate related contracts to parallel workers. Only the coordinator and workers invoke deterministic scripts and probes during live review. A compiler error appears as soon as a probe confirms it.
 
@@ -183,7 +183,7 @@ mise run build
 ./workspaces/core/bin/tenet --version
 ```
 
-Put `workspaces/core/bin/tenet` on your PATH to use the standalone binary.
+Add `workspaces/core/bin` to your `PATH` to use the standalone binary.
 
 Run `mise run check` to verify the standalone binary, repository policy and unit test suites (unit tests exercise core and grader internals via in-process dependency injection). End-to-end evaluations (`mise run eval`) always run live against OpenRouter with positive budgets; there is no offline eval mode.
 

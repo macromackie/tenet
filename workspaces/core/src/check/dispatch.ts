@@ -1,6 +1,7 @@
 import { Clock, Effect } from "effect";
 import { diff, Manifest, type Digest } from "../snapshot/index.ts";
 import { gap } from "./plan.ts";
+import { hint, settleEscalation, type RecheckRequest } from "./recheck.ts";
 import { brief } from "./briefing.ts";
 import { host, type Command, type Startup } from "./commands.ts";
 import { type Inputs } from "./dependencies.ts";
@@ -14,10 +15,12 @@ import {
   type ReviewJob,
 } from "./ports.ts";
 
+import { targeted } from "./reversal.ts";
 import { reason } from "./invalidation.ts";
 import { validatePrior, validateReplay, type ProofCache } from "./reuse.ts";
 import type { End } from "./report.ts";
 export type Run = Inputs & {
+  recheck: RecheckRequest | null;
   lease: Lease;
   store: RunStoreShape;
   previous: Archive | null;
@@ -71,16 +74,16 @@ const prepare = Effect.fnUntraced(function* (r: Run) {
   const archives = new Map<string, Archive | null>();
   if (r.previous) archives.set(r.previous.report.run, r.previous);
   const doc = yield* session.snapshot();
-  const claims = new Map(doc.claims.map((c) => [c.id, c]));
+  const pending = new Set(doc.claims.filter((c) => c.state === "pending").map((c) => c.id));
   for (const claim of plan.claims) {
-    const c = claims.get(claim.id);
-    if (!c || c.state !== "pending") continue;
+    if (!pending.has(claim.id)) continue;
     if (claim.disposition === "unaffected" && claim.reason) {
-      entries.push({ kind: "unaffected", claim: c.id, reason: claim.reason, proof: plan.id });
+      entries.push({ kind: "unaffected", claim: claim.id, reason: claim.reason, proof: plan.id });
       continue;
     }
-    entries.push(yield* investigate(r, archives, prior, claim));
+    entries.push(targeted({ r, claim }) ?? (yield* investigate(r, archives, prior, claim)));
   }
+  if (!entries.length) return;
   const hits = yield* validatedHits(r, doc);
   yield* commit(r, { kind: "prepare", hits, entries }).pipe(
     Effect.withSpan("tenet.check.settleHits"),
@@ -97,10 +100,12 @@ export const seed = Effect.fn("tenet.check.seed")(function* (r: Run) {
   const doc = yield* session.snapshot();
   if (doc.identity !== lease.identity || doc.run !== lease.run || doc.plan !== r.plan.id)
     return yield* problem("Wrong session identity");
+  const escalation = r.recheck?.escalation;
+  if (escalation) return yield* settleEscalation({ r, archive: escalation });
   yield* validateCandidates(r);
   if (previous && !doc.version && (yield* replay(r, previous))) return previous.report.run;
   if (doc.phase !== "open") return null;
-  if (doc.claims.some((c) => c.state === "pending")) yield* prepare(r);
+  yield* prepare(r);
   return null;
 });
 const replay = Effect.fnUntraced(function* (r: Run, previous: Archive) {
@@ -133,6 +138,7 @@ export const packet = Effect.fn("tenet.check.packet")(function* (r: Run) {
   const content = yield* brief(
     {
       ...files,
+      hint: hint({ request: r.recheck, plan: r.plan }),
       scope: r.plan.scope,
       prior: previous?.report ?? null,
       rows: doc.rows,
@@ -219,23 +225,20 @@ const investigate = Effect.fnUntraced(function* (
   claim: Run["plan"]["claims"][number],
 ) {
   const { store, fresh } = r;
-  const c = claim;
-  const p = prior.find((p) => p.claim.id === c.id);
+  const p = prior.find((p) => p.claim.id === claim.id);
   if (p && !archives.has(p.run))
     archives.set(p.run, yield* store.read(p.run).pipe(Effect.catch(() => Effect.succeed(null))));
   const archive = p && archives.get(p.run);
   const result = p && archive ? yield* validatePrior({ ...r, archive, claim }, p) : null;
   if (result?.kind === "carry") {
-    return { ...result, kind: "reuse", claim: c.id } satisfies Startup;
+    return { ...result, kind: "reuse", claim: claim.id } satisfies Startup;
   } else {
-    const why = result?.why ?? [unavailable(fresh)];
-    return { kind: "invalidate", claim: c.id, why } satisfies Startup;
+    const why = result
+      ? result.why
+      : [reason(fresh ? "Explicit --fresh" : "No verified prior assessment")];
+    return { kind: "invalidate", claim: claim.id, why } satisfies Startup;
   }
 });
-
-function unavailable(fresh: boolean) {
-  return reason(fresh ? "Explicit --fresh" : "No verified prior assessment");
-}
 
 const priorPointers = Effect.fnUntraced(function* (a: Archive | null, store: RunStoreShape) {
   const pointers = links(a);

@@ -153,6 +153,7 @@ const relations = Effect.fnUntraced(function* (ctx: Inputs, side: "head" | "base
     add = writer(facts);
   const { value: b, gaps } = yield* view.graph.closure(roots).pipe(Effect.mapError(failure));
   const files = paths(add, view, side, b);
+  const unresolved = new Set(gaps);
   for (const path of b.configs.filter((p) => !files.has(p))) {
     const entry = view.snapshot.projectedFile(path);
     const data = yield* nodeMetadata({ path, graph: view.graph }).pipe(Effect.mapError(failure));
@@ -160,10 +161,11 @@ const relations = Effect.fnUntraced(function* (ctx: Inputs, side: "head" | "base
   }
   for (const path of new Set([...roots, ...b.imports, ...b.callers, ...b.implementations])) {
     const callers = yield* view.graph.reverse(path).pipe(Effect.mapError(failure));
+    callers.gaps.forEach((gap) => unresolved.add(gap));
     for (const caller of callers.value) add("caller", side + "/" + caller + " → " + path, true);
   }
-  add("relation", side + "/gaps", gaps);
-  const result = { facts: compact(side, facts), closed: !gaps.length && b.widened === "none" };
+  add("relation", side + "/gaps", [...unresolved]);
+  const result = { facts: compact(side, facts), closed: !unresolved.size && b.widened === "none" };
   ctx.cache?.set(key, result);
   return result;
 });

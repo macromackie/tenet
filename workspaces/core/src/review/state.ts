@@ -6,7 +6,7 @@ const strict = { onExcessProperty: "error" } as const;
 const decode = Schema.decodeUnknownSync(ChecklistDoc, strict);
 
 function unpack(value: unknown) {
-  if (typeof value !== "string") return copyJson(value);
+  if (typeof value !== "string") return value;
   const raw = Bun.zstdDecompressSync(Buffer.from(value, "base64"));
   return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(raw.toString("utf8"));
 }
@@ -19,7 +19,7 @@ export function archivedState(value: unknown) {
 }
 
 export function encodeState(doc: ChecklistDoc) {
-  return copyJson(decode(doc));
+  return checked(decode(doc));
 }
 
 const json = Schema.declare<JsonValue>(isJsonValue);
@@ -39,11 +39,19 @@ const legacy = Schema.Struct({
 });
 export const legacyState = Schema.decodeUnknownSync(legacy, strict);
 
-function array(old: JsonValue[], next: JsonValue[]) {
+function array({
+  old,
+  next,
+  previous,
+}: {
+  old: JsonValue[];
+  next: JsonValue[];
+  previous: unknown;
+}) {
   let i = 0;
   for (const item of next) {
     if (i >= old.length) old.push(copyJson(item));
-    else {
+    else if (!Array.isArray(previous) || previous[i] !== item) {
       const value = update(old[i], item);
       if (old[i] !== value) old[i] = value;
     }
@@ -53,24 +61,48 @@ function array(old: JsonValue[], next: JsonValue[]) {
   return old;
 }
 
-function update(old: JsonValue | undefined, next: JsonValue): JsonValue {
+function update(old: JsonValue | undefined, next: JsonValue, previous?: unknown): JsonValue {
   if (old === next || !next || typeof next !== "object") return next;
   if (!old || typeof old !== "object") return copyJson(next);
-  if (Array.isArray(old)) return Array.isArray(next) ? array(old, next) : copyJson(next);
+  if (Array.isArray(old))
+    return Array.isArray(next) ? array({ old, next, previous }) : copyJson(next);
   if (Array.isArray(next)) return copyJson(next);
   return fields(old, next);
 }
-function fields(old: Record<string, JsonValue>, next: Record<string, JsonValue>) {
+function fields(
+  old: Record<string, JsonValue>,
+  next: Record<string, JsonValue>,
+  previous?: Readonly<Record<string, unknown>>,
+) {
   for (const key of Object.keys(old)) if (!Object.hasOwn(next, key)) delete old[key];
   for (const [key, item] of Object.entries(next)) {
-    const value = update(old[key], item);
+    const before = previous?.[key];
+    if (previous && before === item) continue;
+    const value = update(old[key], item, before);
     if (old[key] !== value) old[key] = value;
   }
   return old;
 }
 
 export function writeState(draft: { state: JsonValue }, doc: ChecklistDoc) {
-  const next = checked(decode(doc));
+  const next = encodeState(doc);
   const state = update(draft.state, next);
   if (state !== draft.state) draft.state = state;
+}
+
+// Only the active transaction owns both the draft and its detached pre-reduction state.
+export function writeReduction({
+  draft,
+  previous,
+  doc,
+}: {
+  draft: { state: JsonValue };
+  previous: ChecklistDoc;
+  doc: ChecklistDoc;
+}) {
+  const old = draft.state;
+  const next = checked(doc);
+  if (!old || typeof old !== "object" || Array.isArray(old)) return writeState(draft, doc);
+  if (!next || typeof next !== "object" || Array.isArray(next)) return writeState(draft, doc);
+  fields(old, next, previous);
 }

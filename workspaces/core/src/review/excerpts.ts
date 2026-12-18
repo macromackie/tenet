@@ -42,21 +42,27 @@ function changes(job: ReviewJob, rule: PlanClaim, side: Side, relevant: Set<stri
   return inputs;
 }
 
-const imports = Effect.fnUntraced(function* (
-  job: ReviewJob,
-  rule: PlanClaim,
-  side: Side,
-  inputs: Inputs,
-) {
-  const roots = Array.from(inputs.values());
-  for (const { path, side: code } of roots) {
-    if (code !== side) continue;
-    const links = yield* job.project[side].graph.imports(path).pipe(Effect.option);
-    if (links._tag === "None") continue;
-    for (const { to } of links.value.value) {
-      if (inputs.size >= 10) return;
-      if (to && !rule.policyPaths.includes(to))
-        inputs.getOrInsert(to, { kind: "file", side, path: to });
+const neighbors = Effect.fnUntraced(function* ({
+  job,
+  rule,
+  inputs,
+}: {
+  job: ReviewJob;
+  rule: PlanClaim;
+  inputs: Inputs;
+}) {
+  for (const { path, side } of Array.from(inputs.values())) {
+    const graph = job.project[side].graph;
+    const imports = yield* graph.imports(path).pipe(Effect.option);
+    const callers = yield* graph.reverse(path).pipe(Effect.option);
+    const dependencies = imports._tag === "Some" ? imports.value.value.map((link) => link.to) : [];
+    const reverse = callers._tag === "Some" ? callers.value.value : [];
+    for (const related of [dependencies, reverse]) {
+      for (const target of related.slice(0, 3)) {
+        if (inputs.size >= 16) return;
+        if (target && !rule.policyPaths.includes(target))
+          inputs.getOrInsert(target, { kind: "file", side, path: target });
+      }
     }
   }
 });
@@ -75,7 +81,7 @@ const files = Effect.fnUntraced(function* (
     if (!rule.policyPaths.includes(path) && view.snapshot.projectedFile(path))
       inputs.getOrInsert(path, { kind: "file", side, path });
   }
-  yield* imports(job, rule, side, inputs);
+  yield* neighbors({ job, rule, inputs });
   return inputs.values();
 });
 export const requests = Effect.fnUntraced(function* (job: ReviewJob, batch: Batch) {

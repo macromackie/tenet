@@ -115,6 +115,22 @@ export function reader(s: Store, scanner?: Scanner): HistoryReader {
       ),
   };
 }
+export function rechecks({ s, head }: { s: Store; head: Archive["report"]["head"] }) {
+  return io(() =>
+    history(s).flatMap((run) => {
+      const { report } = published(s, run);
+      if (
+        !report.recheck ||
+        report.head !== head ||
+        report.stale ||
+        report.end !== "finished" ||
+        report.replayedFrom
+      )
+        return [];
+      return [archive(s, run)];
+    }),
+  );
+}
 export const priors = Effect.fn("tenet.storage.priors")(function* (
   s: Store,
   plan: Parameters<(typeof RunStore.Service)["priors"]>[0],

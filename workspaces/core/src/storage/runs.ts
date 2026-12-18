@@ -10,7 +10,7 @@ import { beginCheck } from "./verified.ts";
 import { lookupProbes } from "./probe-batch.ts";
 import { remember } from "./probes.ts";
 import { publish } from "./publication.ts";
-import { priorAudit, reader, priors } from "./history.ts";
+import { priorAudit, reader, priors, rechecks } from "./history.ts";
 import { acquire } from "./lease.ts";
 import { collect } from "./retention.ts";
 import { io } from "./errors.ts";
@@ -21,6 +21,7 @@ export function service(s: Store, scanner?: Scanner, cache?: SummaryCache): RunS
   const sources = new Map<Digest, Uint8Array>();
   return {
     ...reader(s, scanner),
+    rechecks: (head) => rechecks({ s, head }),
     counters: () => {
       const registry = s.verified;
       assert(registry, "Expected an active check");

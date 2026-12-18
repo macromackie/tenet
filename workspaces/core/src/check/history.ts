@@ -113,7 +113,7 @@ import { Menu, ProbeReceipt } from "../tools/index.ts";
 import { fingerprint } from "../snapshot/index.ts";
 import { consistent, totals, exitCode, verification } from "./report.ts";
 import { Roots, rowRoots } from "./dependencies.ts";
-import { locus, matchesProposal, occurrence } from "./findings.ts";
+import { corroboration } from "./findings.ts";
 import { exact, covered, supportedPass } from "./coverage.ts";
 export const records = { plan: ArchivedPlan, policy: Policy, menu: Menu, receipt: ProbeReceipt };
 export function verifyRecord(
@@ -251,13 +251,7 @@ function independent(doc: ChecklistDoc, v: ChecklistDoc["proposals"][number]) {
   )
     return false;
   // Historical seals did not record a causal code on the proposal.
-  if (!v.locus?.code) return true;
-  const recorded = fingerprint(v.locus);
-  const original = proposal.defects.some(
-    (d) => occurrence(d) === v.occurrence && fingerprint(locus(d)) === recorded,
-  );
-  if (!original) return false;
-  return answer.defects.some((d) => matchesProposal(v, answer.part.claim, d));
+  return !!corroboration({ proposal: v, prior: proposal, answer });
 }
 
 function samePlan(doc: ChecklistDoc, r: CheckReport, plan: ChecklistPlan) {

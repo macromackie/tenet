@@ -4,7 +4,14 @@ export type Format = "text" | "json" | "github";
 export type Exit = 0 | 1 | 2 | 3 | 130;
 type Basic = "text" | "json";
 export type Command =
-  | { cmd: "check"; scope: "changed" | "all"; base: string | null; fresh: boolean; format: Format }
+  | {
+      cmd: "check";
+      reply?: { target: string; message: string };
+      scope: "changed" | "all";
+      base: string | null;
+      fresh: boolean;
+      format: Format;
+    }
   | { cmd: "status"; path: string | null; format: Basic }
   | { cmd: "ask"; target: string; question: string | null; format: Basic }
   | { cmd: "sync"; dryRun: boolean; format: Basic };
@@ -46,7 +53,7 @@ const json = { name: "--json", description: "Write one structured result to stdo
 export const commands: readonly CommandSpec[] = [
   {
     name: "check",
-    usage: "check [--base <ref>] [--all] [--fresh] [--json | --github]",
+    usage: "check [R42/F7|R42/C12] [message] [--base <ref>] [--all] [--fresh] [--json | --github]",
     description: "Review changes against HEAD with the coordinator, subagents and probes.",
     formats: ["text", "json", "github"],
     options: [

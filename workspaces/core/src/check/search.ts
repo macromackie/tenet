@@ -136,3 +136,44 @@ export const prepareSearch = Effect.fnUntraced(function* ({
     domain: () => searchDomain(snapshot, spec),
   };
 });
+
+// Matching files bind their full bytes, including context and hits outside the delivered page.
+// If the frozen scanner could have stopped early, bind every member instead.
+const matchedFiles = Effect.fnUntraced(function* ({
+  snapshot,
+  spec,
+}: {
+  snapshot: Snapshot;
+  spec: SearchSpec;
+}) {
+  const members = searchDomain(snapshot, spec);
+  const find = yield* matcher(spec);
+  let remaining = 16 * 1024 * 1024;
+  const hits = [];
+  const decoder = new TextDecoder("utf8", { fatal: true, ignoreBOM: true });
+  for (const member of members) {
+    const { entry, lane } = member;
+    if (!entry || lane === "generated" || entry.mode === "symlink") return null;
+    const bytes = yield* snapshot.bytes(entry.hash);
+    remaining -= bytes.length;
+    if (remaining < 0 || bytes.length > 1048576 || bytes.includes(0)) return null;
+    const text = yield* Effect.try(() => decoder.decode(bytes));
+    if (!find(text)[Symbol.iterator]().next().done) hits.push(member);
+  }
+  return fingerprint([searchVersion, "matches", hits]);
+});
+
+const searches = new WeakMap<Snapshot, Map<string, Effect.Effect<string | null>>>();
+export const searchProof = Effect.fnUntraced(function* (input: {
+  snapshot: Snapshot;
+  spec: SearchSpec;
+}) {
+  const cache = searches.getOrInsertComputed(input.snapshot, () => new Map());
+  const key = fingerprint(input.spec);
+  const hit = cache.get(key);
+  if (hit) return yield* hit;
+  const scan = yield* Effect.cached(
+    matchedFiles(input).pipe(Effect.catch(() => Effect.succeed(null))),
+  );
+  return yield* cache.getOrInsert(key, scan);
+});

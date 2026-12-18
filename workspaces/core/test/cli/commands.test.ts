@@ -162,9 +162,9 @@ test("OpenRouter key is required for check and ask", () => {
       maxTokens: 20_000_000,
       maxWallMs: 300_000,
       maxUsd: 25,
-      maxCalls: 512,
-      maxConcurrency: 16,
-      maxSpawns: 128,
+      maxCalls: 4096,
+      maxConcurrency: 64,
+      maxSpawns: 1024,
     },
   });
 });

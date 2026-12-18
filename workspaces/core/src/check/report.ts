@@ -8,6 +8,7 @@ import type { Lease } from "./history.ts";
 import { CheckReport, type ChecklistDoc, type Counts } from "./types.ts";
 import { decode, problem, failure } from "./errors.ts";
 import { inventory } from "./coverage.ts";
+import { result as recheckResult, type RecheckRequest } from "./recheck.ts";
 import { outcome } from "./rollup.ts";
 import { aggregateReportGaps } from "./macro-gap-sites.ts";
 export type End = CheckReport["end"];
@@ -46,6 +47,7 @@ export function consistent(plan: ChecklistPlan, doc: ChecklistDoc) {
   });
 }
 type ReportInput = {
+  recheck?: RecheckRequest | null;
   project: Project;
   plan: ChecklistPlan;
   lease: Lease;
@@ -137,6 +139,7 @@ export const report = Effect.fn("tenet.check.report")(function* (input: ReportIn
     claims: doc.claims,
     findings: doc.findings,
     ...summary,
+    ...(input.recheck ? { recheck: recheckResult({ request: input.recheck, doc }) } : {}),
     ...(input.maintenance ? { maintenance: input.maintenance } : {}),
     ...collected(lease.resumed, diagnostics),
     spend: doc.activity.spend,

@@ -64,8 +64,16 @@ const command = Effect.fnUntraced(function* (
     return { cmd, format, target: operands[0], question: second ?? null };
   }
   if (cmd === "status" && !second) return { cmd, path: operands.at(0) || null, format };
+  if (cmd === "check") return yield* check({ operands, flags, base });
   if (first) return yield* usage("Usage: tenet " + spec.usage);
-  if (cmd === "sync") return { cmd, format, dryRun: flags.has("--dry-run") };
+  return { cmd: "sync", format, dryRun: flags.has("--dry-run") };
+});
+const check = Effect.fnUntraced(function* ({
+  operands,
+  flags,
+  base,
+}: Effect.Success<ReturnType<typeof decode>>): Effect.fn.Return<Command, CliUsageError> {
+  if (operands.length) return yield* reply({ operands, flags });
   return {
     cmd: "check",
     format: checkFormat(flags),
@@ -83,6 +91,31 @@ export const parse: (args: readonly string[]) => Effect.Effect<Action, CliUsageE
   return command({ spec, args: rest });
 };
 
+const reply = Effect.fnUntraced(function* ({
+  operands,
+  flags,
+}: {
+  operands: string[];
+  flags: Set<string>;
+}): Effect.fn.Return<Command, CliUsageError> {
+  const [target, message = ""] = operands;
+  if (!target || !/^R[1-9]\d*\/[FC][1-9]\d*$/u.test(target) || operands.length > 2)
+    return yield* usage(
+      "Expected a finding or claim like R42/F7 or R42/C12 and at most one quoted message.",
+    );
+  if (flags.has("--base") || flags.has("--all") || flags.has("--fresh"))
+    return yield* usage(
+      "A recheck inherits its comparison and scope. Omit --base, --all and --fresh.",
+    );
+  return {
+    cmd: "check",
+    scope: "changed",
+    fresh: false,
+    base: null,
+    format: checkFormat(flags),
+    reply: { target, message },
+  };
+});
 function checkFormat(flags: Set<string>) {
   if (flags.has("--github")) return "github" as const;
   return flags.has("--json") ? ("json" as const) : ("text" as const);

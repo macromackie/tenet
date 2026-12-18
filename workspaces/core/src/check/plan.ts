@@ -73,7 +73,10 @@ export function initial(
   if (!plan.rows.length) gaps.push(gap(null, "Empty checklist", "inventory"));
   const targets = menu.targets.filter((t) => t.required).map((t) => t.id);
   const rows = inventoryRows(plan);
-  const claims = plan.claims.map((c) => pending(c, required.get(c.id) ?? []));
+  const claims = plan.claims.map((c, i) => ({
+    ...pending(c, required.get(c.id) ?? []),
+    handle: "C" + (i + 1),
+  }));
   return {
     schema: "tenet.checklist/2",
     run,

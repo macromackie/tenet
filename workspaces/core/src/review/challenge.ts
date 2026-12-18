@@ -54,6 +54,10 @@ export function assignment(job: ReviewJob, doc: ChecklistDoc, b: Batch) {
   const spans = doc.evidence
     .filter((e) => primary.includes(e.id) && e.kind === "file" && e.location)
     .map((e) => e.location);
+  for (const trigger of job.triggers ?? []) {
+    if (trigger.location && b.parts.some((p) => trigger.claims.includes(p.claim)))
+      spans.push(trigger.location);
+  }
   const changed = new Set(
     job.project.revision.changes.flatMap((c) => [c.before?.path, c.after?.path]),
   );

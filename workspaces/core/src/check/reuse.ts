@@ -89,6 +89,7 @@ function differences(
   root: Digest,
   ctx: Inputs,
 ) {
+  if (prior.closed && next.closed && claimRoot(next) === root) return [];
   const why = delta(prior.facts, next.facts).map((change) => {
     if (change.kind !== "probe" || !change.before || !change.after) return change;
     const target = ctx.menu.targets.find((t) => change.key.startsWith(t.id + "/"));
@@ -97,7 +98,7 @@ function differences(
     return { ...change, detail: target.tool + " " + detail };
   });
   if (!prior.closed || !next.closed) why.push(reason("Unresolved dependency boundary"));
-  if (!why.length && claimRoot(next) !== root) why.push(reason("Changed input identity"));
+  if (!why.length) why.push(reason("Changed input identity"));
   return why;
 }
 function eligible(c: Claim, rule: PlanClaim) {
