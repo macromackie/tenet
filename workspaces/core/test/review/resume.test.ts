@@ -53,7 +53,8 @@ test("process death during a parked delegate preserves root, task, committed obs
   expect(events[0]?.batches[0]?.submission).toBeNumber();
   expect(r.diagnostics?.partial).toBeTrue();
   expect(events.at(-1)?.batches).toHaveLength(1);
-  expect(events.at(-1)?.evidence).toHaveLength(2);
+  expect(events.at(-1)?.evidence.filter((e) => e.call !== "assignment/B1")).toHaveLength(2);
+  expect(events.at(-1)?.evidence).toHaveLength(4);
   expect(r.spend.uncertainTokens).toBeGreaterThan(0);
   expect(r.spend.requests).toBe(f.state.callCount + 4);
 }, 25000);

@@ -7,13 +7,19 @@ type BriefInput = {
   scope?: CheckReport["scope"];
   changes: readonly Change[];
   git?: readonly Change[];
-  open?: readonly string[] | undefined;
+  open?: readonly (object | string)[];
+  probes?: readonly string[];
   prior: CheckReport | null;
   rows: readonly ChecklistRow[];
   pointers: readonly HistoryCitation[];
 };
 type Counter = (value: string) => number;
-function section(title: string, records: readonly string[], limit: number, count: Counter) {
+function section(
+  title: string,
+  records: readonly (object | string)[],
+  limit: number,
+  count: Counter,
+) {
   let text = title + "\n";
   for (const [idx, record] of records.entries()) {
     const next = text + JSON.stringify(record) + "\n";
@@ -92,13 +98,20 @@ function packet(input: BriefInput, count: Counter, reasons: string[]) {
     : "";
   const tail = (files + priorContext(input, count, reasons)).replace(/b3:[a-f0-9]{64}/gu, "…");
   if (!open) return (input.scope ? "Scope " + input.scope + "\n" : "") + tail;
+  const probes = input.probes ?? [];
+  const pending = section(
+    "Pending probes (" + probes.length + ") · probe({pending:true,wait:true})",
+    probes,
+    720,
+    count,
+  );
   const title =
     "Scope " +
     (input.scope ?? "changed") +
-    " · Open claims (" +
+    " · Semantic claims (" +
     open.length +
-    ") · checklist for overflow · default head/head";
-  return section(title, open, 4000 - count(tail), count) + tail;
+    ") · checklist for overflow";
+  return section(title, open, 4000 - count(pending + tail), count) + pending + tail;
 }
 export const brief = Effect.fn("tenet.check.brief")(function* (
   input: BriefInput,
@@ -108,7 +121,7 @@ export const brief = Effect.fn("tenet.check.brief")(function* (
     (input.scope ? "Scope " + input.scope + "\n" : "") +
     (input.prior
       ? [first, second, third]
-      : ["Git comparison read diff(base)", "Open claims · checklist"]
+      : ["Git comparison read diff(base)", "Semantic claims and pending probes · checklist"]
     ).join("\n") +
     "\n";
   return yield* Effect.try({

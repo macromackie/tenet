@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { usage } from "./io.ts";
 import { fingerprint } from "../snapshot/index.ts";
-import type { ReviewOptions } from "../review/index.ts";
+import { openRouterEndpoint, type ReviewOptions } from "../review/index.ts";
 type Env = Readonly<Record<string, string | undefined>>;
 function cap(env: Env, name: string, fallback: number, integer = true) {
   const raw = env[name] ?? String(fallback);
@@ -9,10 +9,12 @@ function cap(env: Env, name: string, fallback: number, integer = true) {
   if (
     !raw.trim() ||
     !Number.isFinite(value) ||
-    value < 0 ||
+    value <= 0 ||
     (integer && !Number.isSafeInteger(value))
   )
-    return Effect.fail(usage("Expected a nonnegative limit for " + name));
+    return Effect.fail(
+      usage("Expected a positive limit for " + name + " (Tenet requires live LLM review)"),
+    );
   return Effect.succeed(value);
 }
 const terra = "openai/gpt-6.1-terra";
@@ -41,13 +43,17 @@ export const reviewOptions = Effect.fn("tenet.cli.reviewOptions")(function* ({
         command +
         ".",
     );
+  if (!openRouterEndpoint(env.OPENROUTER_BASE_URL ?? ""))
+    return yield* usage(
+      "Invalid OPENROUTER_BASE_URL. Use HTTPS or a loopback HTTP URL with a port.",
+    );
   const limits = {
-    maxTokens: yield* cap(env, "TENET_MAX_TOKENS", 5_000_000),
-    maxUsd: yield* cap(env, "TENET_MAX_USD", 5, false),
-    maxWallMs: yield* cap(env, "TENET_MAX_WALL_MS", 180_000),
-    maxCalls: 256,
-    maxConcurrency: 8,
-    maxSpawns: 64,
+    maxTokens: yield* cap(env, "TENET_MAX_TOKENS", 20_000_000),
+    maxUsd: yield* cap(env, "TENET_MAX_USD", 25, false),
+    maxWallMs: yield* cap(env, "TENET_MAX_WALL_MS", 300_000),
+    maxCalls: 512,
+    maxConcurrency: 16,
+    maxSpawns: 128,
   };
   return {
     limits,

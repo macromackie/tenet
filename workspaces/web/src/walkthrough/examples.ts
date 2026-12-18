@@ -4,6 +4,7 @@ export type Invocation = {
   argv: readonly string[];
   expectedExit: Exit;
   effect: "none" | "history" | "adoption";
+  mode?: "binary";
 };
 
 export const mail = "src/providers/mail.ts";

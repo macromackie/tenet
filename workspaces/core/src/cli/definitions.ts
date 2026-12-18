@@ -20,6 +20,7 @@ export type IO = {
   columns?: () => number;
   rows?: () => number;
   now?: () => number;
+  env?: Readonly<Record<string, string | undefined>>;
 };
 export type Services = {
   provider?: ReviewProvider;

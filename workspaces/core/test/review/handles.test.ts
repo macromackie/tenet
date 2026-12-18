@@ -7,6 +7,7 @@ import {
   fauxToolCall as call,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
+import { config } from "../tools/probe.ts";
 import { tools } from "./challenge.ts";
 import { part, type ChecklistDoc } from "../../src/check/index.ts";
 
@@ -21,7 +22,7 @@ function clauses(n: number) {
     "",
   );
 }
-function review(ctx: TranscriptContext) {
+function review(ctx: TranscriptContext, inline = false) {
   const responses = parsedResults(ctx);
   if (responses.some((r) => r.errors?.length)) return fauxAssistantMessage("Rejected");
   if (tools(ctx).includes("delegate")) {
@@ -35,14 +36,16 @@ function review(ctx: TranscriptContext) {
       );
     return reply(call("finish", { accept: responses.flatMap((r) => r.refs) }));
   }
-  const { batch, work } = JSON.parse(opening(ctx));
+  const { batch, work, items } = JSON.parse(opening(ctx));
   const claim = work[0].claim;
-  if (!responses.length)
+  if (!responses.length && !inline)
     return reply(
       call("read", { kind: "policy", claim }),
       call("read", { kind: "file", claim, path: "mail.ts" }),
     );
-  const refs = responses.flatMap((r) => r.refs);
+  const refs = inline
+    ? items.map((item: { ref: string }) => item.ref)
+    : responses.flatMap((r) => r.refs);
   const decisions = work.map(({ claim }: { claim: string }) => ({
     claim,
     refs,
@@ -52,10 +55,10 @@ function review(ctx: TranscriptContext) {
   }));
   return reply(call("report", { batch, decisions, final: true }));
 }
-test("two parallel batches settle C1–C8 from one owning policy and one file read per batch", async () => {
+test("two parallel batches settle C1–C8 from deduplicated opening evidence on their first turn", async () => {
   using repo = fixture(clauses(8));
   const events: ChecklistDoc[] = [];
-  const provider = script(review);
+  const provider = script((ctx) => review(ctx, true));
   const r = await check(repo.root, provider.stream, options, events);
   expect(r.exit).toBe(0);
   expect(r.claims).toHaveLength(8);
@@ -64,7 +67,10 @@ test("two parallel batches settle C1–C8 from one owning policy and one file re
     events.some((d) => d.batches.filter((b) => b.status === "assigned").length === 2),
   ).toBeTrue();
   const doc = events.at(-1);
-  expect(new Set(doc?.evidence.map((e) => e.call)).size).toBe(4);
+  expect(r.spend.requests).toBe(4);
+  expect(
+    doc?.deliveries?.filter((d) => d.producer === "assignment").map((d) => d.refs.length),
+  ).toEqual([2, 2]);
   expect((await check(repo.root, provider.stream)).replayedFrom).toBe(r.run);
 });
 test("120 open claims fit in one bounded checklist without internal digests", async () => {
@@ -209,3 +215,63 @@ test("one worker can page 956 members and settle ten claims from a compact assig
   }
   expect(JSON.parse(members)).toMatchObject({ total: 956, next: 50, complete: false });
 }, 25000);
+
+test("an expired batch retains its checkpoint and reopens only its unfinished claim", async () => {
+  using repo = fixture(clauses(2));
+  const events: ChecklistDoc[] = [];
+  const provider = script((ctx) => {
+    const [first, second] = parsedResults(ctx);
+    if (!tools(ctx).includes("delegate")) {
+      if (first) return fauxAssistantMessage("Unable to complete the second part");
+      const { batch, refs } = JSON.parse(opening(ctx));
+      return reply(call("report", { batch, decisions: [pass("C1", refs)], final: false }));
+    }
+    if (!first) return reply(call("delegate", { role: "reviewer", claims: ["C1", "C2"] }));
+    if (!second) return reply(call("finish", {}));
+    const decide = [{ claim: "C2", outcome: "inconclusive", reason: "Unresolved investigation" }];
+    return reply(call("finish", { accept: second.diagnostics[0].decisions, decide }));
+  });
+  const r = await check(repo.root, provider.stream, options, events);
+  expect(events.at(-1)?.batches[0]?.status).toBe("expired");
+  expect(r.claims.map(({ attempt, state }) => [attempt, state])).toEqual([
+    [0, "pass"],
+    [1, "inconclusive"],
+  ]);
+  expect(r.exit).toBe(2);
+}, 20000);
+
+test("explicit and pending probe batches deliver distinct verified receipts in target order", async () => {
+  using repo = fixture();
+  repo.write("tenet.toml", config("universal@1"));
+  const receipts: string[] = [];
+  const provider = script((ctx) => {
+    const [list, explicit, pending] = parsedResults(ctx);
+    if (!list) return reply(call("checklist", {}));
+    if (!explicit)
+      return reply(
+        call("probe", {
+          targets: list.probes.slice(0, 2).map((p: { id: string }) => p.id),
+          wait: true,
+        }),
+      );
+    if (!pending) return reply(call("probe", { pending: true, wait: true }));
+    const results = [...explicit.items, ...pending.items];
+    receipts.push(...results.map((r) => r.receipt));
+    return reply(
+      call("finish", {
+        decide: [
+          { claim: list.items[0].id, outcome: "inconclusive", reason: "Only probes checked" },
+        ],
+      }),
+    );
+  });
+  const events: ChecklistDoc[] = [];
+  await check(repo.root, provider.stream, options, events);
+  const doc = events.at(-1);
+  expect(receipts.length).toBeGreaterThan(2);
+  expect(receipts).toEqual(
+    doc?.activity.targets.map((id) =>
+      String(doc.settledProbes.find((p) => p.target === id)?.object),
+    ) ?? [],
+  );
+}, 20000);

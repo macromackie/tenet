@@ -1,13 +1,13 @@
 # Tenet v2 contracts
 
-Start with [Engineering](engineering/CONTRACT.md) for the nine-module DAG, public entries, Effect 4.2.1 and production limits. `workspaces/core/test/hygiene.test.ts` checks source reachability, runtime dependencies, retired modes, test isolation and embedded skill sizes.
+Start with [Engineering](engineering/CONTRACT.md) for the nine-module DAG, public entries, Effect 4.2.1, production limits, live-only execution, model freshness and runaway protection. `workspaces/core/test/hygiene.test.ts` checks source reachability, runtime dependencies, banned offline or zero-budget modes, test isolation and embedded skill sizes.
 
 ## System guarantees
 
-- [Product](product/CONTRACT.md) defines the four commands, change scope, rechecks and authority.
+- [Product](product/CONTRACT.md) defines the four commands, live LLM requirements for `check` and `ask`, change scope, rechecks and authority.
 - [Evidence](evidence/CONTRACT.md) defines rows, delivery proof, supported verdicts, invalidation and durable history.
 - [Distribution](distribution/CONTRACT.md) defines standalone qualification of the embedded worker and WASM, embedded standards and explicit adoption.
-- [Verification](verification/CONTRACT.md) binds local and CI suites to completed work, reproducible inputs and comparable timings.
+- [Verification](verification/CONTRACT.md) binds local and CI suites to completed work, reproducible inputs, feedback targets and live eval settings.
 
 ## Workspace guarantees
 

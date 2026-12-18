@@ -161,7 +161,7 @@ effectTest(
         sandbox,
         scope: "changed",
         calls: 0,
-        unavailable: true,
+        probesOnly: true,
         fresh: true,
       });
       expect(n).toBe(2);

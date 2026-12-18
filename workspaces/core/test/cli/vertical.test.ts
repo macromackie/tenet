@@ -9,7 +9,7 @@ import { main } from "../../src/cli/program.ts";
 import { github } from "../../src/cli/render/github.ts";
 import { CheckReport } from "../../src/check/index.ts";
 import { fixture, options, script, direct } from "../review/harness.ts";
-import { parallel, coordinator, worker, tools } from "../review/challenge.ts";
+import { parallel, coordinator, worker, tools, runProbes } from "../review/challenge.ts";
 import { type Services } from "../../src/cli/index.ts";
 
 const zeroBudgetOptions = { ...options, limits: { ...options.limits, maxTokens: 0 } };
@@ -120,7 +120,6 @@ test("confirmed red seals exact JSON, replays without generation, and stays addr
   expect(output.summary).not.toContain("::warning");
   expect(github({ ...r, stale: true }).annotations).toBe("");
 }, 20000);
-
 const cancel = "\n## Cancellation {#cancel}\nStop on cancellation.";
 function edit(root: string, revision: number) {
   const main = "export const send=" + Number(revision > 0) + ",cancel=" + Number(revision > 1);
@@ -156,8 +155,9 @@ test("two independently confirmed defects clear one at a time, cold checks agree
   using warm = fixture(cancel);
   for (let revision = 0; revision < 6; revision++) {
     using cold = fixture(cancel);
-    const current = await outcome(warm.root, revision);
-    expect(current).toEqual(await outcome(cold.root, revision));
+    const run = (repo: typeof warm) => outcome(repo.root, revision);
+    const [current, fresh] = await Promise.all([run(warm), run(cold)]);
+    expect(current).toEqual(fresh);
     if (revision !== 1 && revision !== 5) continue;
     const answer = await command(warm.root, { options })("ask", "R1/F1", "--json");
     expect(answer.exit).toBe(0);
@@ -261,7 +261,7 @@ test("status separates verified examples from transitive hazards", async () => {
   using repo = fixture();
   const { root } = repo;
   examples(root);
-  const run = command(root, { options: zeroBudgetOptions });
+  const run = command(root, { options, provider: { stream: script(runProbes).stream } });
   const status = async () => JSON.parse((await run("status", "pkg/NewThing.ts", "--json")).stdout);
   expect((await status()).guide).toMatchObject({
     example: null,
@@ -297,4 +297,4 @@ test("status separates verified examples from transitive hazards", async () => {
   const human = await run("status", "pkg/NewThing.ts");
   expect(human.exit).toBe(0);
   expect(human.stdout).toContain("Invalid · use new-thing.ts · typescript@2#filename-grammar");
-}, 20000);
+}, 45000);

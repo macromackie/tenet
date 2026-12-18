@@ -18,11 +18,11 @@ Implements [Four commands](../../../../.contracts/product/CONTRACT.md#four-comma
 
 Derive commands, options, defaults and outputs from the release candidate. Compare the reference with executable help. Test the bare status alias, default change scope, PR base, whole-repository audit and forced fresh check. Reject drift and undocumented verbs.
 
-## Verify examples with the standalone binary. {#examples}
+## Verify examples against the candidate and core CLI. {#examples}
 
 Implements [Standalone distribution](../../../../.contracts/distribution/CONTRACT.md#standalone).
 
-Reproduce one walkthrough from adoption and placement to a confirmed finding, an evidence-backed question, the caller’s edit and a successful recheck. Show how unaffected rows differ from unchanged passes. Include a missing prerequisite and its gap. Run each published invocation against declared inputs. Verify output, evidence references and exits. Use public fixtures. Exclude credentials and private session data.
+Verify `--version`, `--help`, `status`, `sync`, and fail-fast exit 3 on missing `OPENROUTER_API_KEY` against the standalone binary. Reproduce the walkthrough's `check` and `ask` examples in-process through `@tenet/core`'s CLI entrypoint with a scripted `ReviewProviderService` stream from adoption and placement to a confirmed finding, an evidence-backed follow-up answer, the caller’s edit and a successful recheck. Show how unaffected rows differ from unchanged passes. Include a missing prerequisite and its gap. Run each published invocation against declared inputs. Verify output, evidence references and exits. Use public fixtures. Exclude credentials and private session data.
 
 ## Represent the live checklist faithfully. {#playback}
 

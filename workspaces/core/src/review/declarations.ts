@@ -5,7 +5,7 @@ import {
   ReadObject,
   ReadResult,
   Search,
-  Probe,
+  ProbeObject,
   DelegateObject,
   Report,
   Update,
@@ -50,7 +50,7 @@ function tool(name: string, description: string, schema: Schema.Constraint) {
 const common = [
   tool(
     "read",
-    "Always pass claim (e.g. C1) and kind. policy defaults to the owning document, optional path for a bound parent. file requires path. Both take optional startLine/endLine. diff takes from (base or previous), optional path for hunks. graph requires op (e.g. imports) and input (path or symbol). subjects lists assigned member IDs and paths, including those outside the preview. probe takes input (P number). Only graph and probe use input. Optional side is head or base. Continue with cursor=next.",
+    "Always pass claim (e.g. C1) and kind. policy defaults to the owning document, optional path for a bound parent. file requires path. Both take optional startLine/endLine. diff takes from (base or previous), optional path for hunks. graph requires op (e.g. imports) and input (path or symbol). subjects lists assigned member IDs and paths, including those outside the preview. probe takes input (P number). Only graph and probe use input. Omit side for policy and file to use policySide and codeSide. For equivalence policies specify base or head. Continue with cursor=next.",
     ReadObject,
   ),
   tool(
@@ -58,7 +58,11 @@ const common = [
     "Pass claim, side and term. Modes are literal (default), regex (atoms, classes, anchors, ? * +) or glob (paths). Optional scope, glob and 0–5 context lines.",
     Search,
   ),
-  tool("probe", "Join a linked target and optionally wait for a validated receipt.", Probe),
+  tool(
+    "probe",
+    "Choose one of target (P number), targets (P numbers) or pending:true. Run linked probes concurrently. Set wait:true for each receipt. Use read of kind probe for details.",
+    ProbeObject,
+  ),
   tool(
     "read_tool_result",
     "Read a result handle. Continue with its cursor and the same literal search. Limit is payload bytes. Cite only returned refs.",
@@ -68,23 +72,23 @@ const common = [
 const root = [
   tool(
     "checklist",
-    "List open review claims (C numbers), scope, governed paths, probes, budget and challenges. G numbers point to shared path sets. Filter any state or continue with cursor=next.",
+    "List open review claims (C numbers), pending probes (P numbers), scope, governed paths, budget and challenges. G numbers point to shared paths and evidence diagnostics in sets. Filter any state or continue with cursor=next.",
     Page,
   ),
   ...common,
   tool(
     "delegate",
-    "Send role reviewer with claims (e.g. C1, C2) and optional tier. Issue independent batches in parallel. For role challenger supply only proposal (V number).",
+    "Send role reviewer with claims (e.g. C1, C2) and optional tier. Issue independent batches in parallel. Split policy equivalence from behavior cells. For role challenger supply only proposal (V number).",
     DelegateObject,
   ),
   tool(
     "update",
-    "Use accept for decision IDs (D1), decide for decisions keyed by claim (C1), or reopen for unresolved claims.",
+    "Accept only acceptableDecisions, decide for decisions keyed by claim (C1), or reopen for unresolved claims.",
     Update,
   ),
   tool(
     "finish",
-    "Call alone. Use accept with decision IDs (D1) or decide with claim (C1), outcome, reason and E refs. Include a counterexample for each pass.",
+    "Call alone. Use accept only for current acceptableDecisions. Confirmed proposals and challenges already count. Use {} if done, or decide with claim (C1), outcome, reason and E refs. Include a counterexample for each pass.",
     Finish,
   ),
 ];

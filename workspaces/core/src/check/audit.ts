@@ -118,6 +118,7 @@ function assessor(
   r: Run,
   end: End,
   replayed: string | null,
+  concurrent: boolean,
 ): import("./ports.ts").Assess | undefined {
   if (replayed) {
     const a = r.previous;
@@ -128,7 +129,7 @@ function assessor(
   if (end !== "finished" || !r.session.assess) return;
   const assess = r.session.assess;
   return (tasks) =>
-    assess(tasks).pipe(
+    assess(tasks, concurrent).pipe(
       Effect.catch((error) =>
         ["provider", "budget", "deadline", "turn_limit"].includes(error.code)
           ? Effect.succeed([])
@@ -173,6 +174,7 @@ export const assessAudit = Effect.fn("tenet.check.assessAudit")(function* (
   audit: Audit,
   end: End,
   replayed: string | null,
+  concurrent = false,
 ) {
   const { digest: history, ...window } = audit.history;
   const object = yield* r.store.put(bytes(["history/1", window]));
@@ -183,7 +185,7 @@ export const assessAudit = Effect.fn("tenet.check.assessAudit")(function* (
     snapshot: r.project.head.snapshot.id,
     policy: r.project.head.policy.digest,
   };
-  const assess = assessor(r, end, replayed);
+  const assess = assessor(r, end, replayed, concurrent);
   const { objects, digest, receipt } = yield* storeMaintenance(
     r.store,
     audit.plan,

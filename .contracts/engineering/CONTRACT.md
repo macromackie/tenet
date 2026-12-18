@@ -48,13 +48,49 @@ Require a path from `src/main.ts`, `src/index.ts` if present, or `src/review/cod
 
 For each entry in `workspaces/core/package.json` under `dependencies`, import the package or a subpath at runtime from `src/` or `build.ts`. Test imports and type-only references do not count.
 
-## Keep retired modes out of core. {#retired-modes}
+## Keep retired offline modes and zero-budget bypasses out of the repository. {#retired-modes}
 
-Exclude `--mechanical`, `TENET_ALLOW_REVIEW` and `eval-offline` from all files under `workspaces/core/src/`.
+Exclude `--offline`, `--mechanical`, `TENET_ALLOW_REVIEW`, `eval-offline`, `offline-dev`, `inputs.live`, `--mode offline`, `--live`, `sk-or-test-`, `TENET_MAX_TOKENS=0`, `TENET_MAX_USD=0` and `TENET_MAX_WALL_MS=0` across `workspaces/`, `scripts/`, `mise-tasks/` and `.github/workflows/`.
+
+Tenet `check`, `ask` and evaluations require live OpenRouter LLMs with `OPENROUTER_API_KEY` and strictly positive token, USD and wall-clock limits. There is no offline version of Tenet or Tenet evals. Deterministic scripts and probes are tools invoked by the coordinator and subagents during live review, never a standalone pipeline running without LLMs. Fast unit tests of graders and core internals use in-process dependency injection only, never a CLI flag, workflow toggle or zero-budget bypass.
+
+## Keep core defaults and evaluation models current. {#model-freshness}
+
+Use modern frontier and fast OpenRouter models for every core role, eval arm and actor. The current pair is `openai/gpt-6-luna` and `openai/gpt-6.1-terra`. Never select `gpt-5.4-mini` or `gpt-5.4-nano` as defaults, controls or fallbacks.
+
+Review the catalog monthly and whenever a relevant model ships or retires. Compare live quality, completion, latency and cost on matched inputs. Record the date, resolved IDs by role and reasons to keep or replace them. Update defaults, eval settings, tests and guidance together when a better model qualifies. Preserve historical run identities.
+
+## Reserve generous limits for runaway protection. {#fallback-budgets}
+
+Default local checks to `TENET_MAX_USD=25`, `TENET_MAX_TOKENS=20000000` and `TENET_MAX_WALL_MS=300000` (five minutes). Size each eval stage and its enclosing plan with room above observed healthy usage, including concurrent delegations, retries, challenges and finalization. Never use a latency target as a cutoff or a tiny stage allowance to limit normal work.
+
+Honor explicit caller caps. Count settled usage plus active and unresolved reservations against the run limit exactly once. Exercise both a healthy delegated review that finishes and exhaustion that stops new work and records gaps.
+
+For evals, require an authenticated inline billing receipt from the runner-owned OpenRouter transport. Record provider-reported terminal usage and cost, settle the charge and release the unused reservation immediately. Release the full reservation on proof of no dispatch. For missing terminal usage or contradictory receipts, retain full exposure and withhold credit until resolved.
+
+## Run independent work concurrently. {#parallel-work}
+
+Bound concurrency and verify independent jobs, repositories and eval arms overlap even when the first task stalls. Preserve seeded pair order and successive edits of one history.
+
+Use one event-driven scheduler across eval tracks. Atomically admit each ready stage when a worker is free and its full reservation fits both the provider allowance and the remaining run cap. Reconsider all ready work on settlement, completion or cancellation. Never block eligible stages behind proportional track shares or batch boundaries.
+
+Release worker permits before secondary `/api/v1/generation` audits. Run these asynchronously in a separate bounded queue. Stall a lookup and verify unrelated stages can start and settled work can publish without waiting for indexing.
+
+After live admission and replay checks, run `--all` maintenance rubric judges on frozen inputs alongside semantic review. Share the run budget, prioritize required review and reserve capacity for challenges and finalization. Reconcile both judge tiers exactly once before sealing.
+
+On warm rechecks, narrow invalidation only for provably path-local diffs. Revalidate the comparison and history seal, both file identities or absence, modes, renames, diff algorithm and observed hunks. Keep whole-snapshot dependencies for unrestricted listings or uncertain resolution. Verify that an unrelated edit preserves a valid pass and a transitive change reopens it.
+
+## Minimize model turns without losing evidence. {#review-progress}
+
+Keep OpenAI `prompt_cache_key` active on OpenRouter requests and stable across compatible prefixes. Inline compact, disclosable frozen policy and diff excerpts in worker assignments. Keep full evidence available by reference. Batch independent agent-invoked probes and share identical targets. Inspect the outgoing request and count actual launches.
+
+Force a batch deadline after a worker commits `report({final:false})`. Never discard that progress. Preserve proposals and evidence for coordinator validation, retain confirmed findings and mark unfinished claims as gaps. A partial report alone cannot settle a row.
 
 ## Register each test suite independently. {#test-isolation}
 
 Never import another `*.test.ts` file from a `*.test.ts` file under a workspace’s `test/` directory. Put shared fixtures and helpers in ordinary modules so each shard registers only its own tests.
+
+Never pass positive `tokensPerSecond` to `fauxProvider` test streams outside cancellation tests. Never traverse gitignored directories such as `workspaces/evals/results/` during test scans. Prune before descent. Verify that adding ignored results leaves discovery and visited directories unchanged.
 
 ## Bound embedded review instructions. {#skill-size}
 
@@ -76,7 +112,7 @@ Return `Effect<A, E, R>` for effects and fallible work. Declare capabilities wit
 
 Tie acquisition and cleanup to an Effect `Scope` with `Effect.acquireRelease`. Use scoped fibers, `Effect.forEach`, `Semaphore` and `Deferred` for bounded concurrency and `Schedule` for retries. Verify cleanup on success, failure and interruption under load.
 
-Connect `Effect.fn` and `Tracer` spans with structured `Logger` events and `Metric` measurements through cleanup. Record time, usage and terminal outcome. Enable OTLP via `effect/observability` only for a configured endpoint. Test offline tracing without network calls.
+Connect `Effect.fn` and `Tracer` spans with structured `Logger` events and `Metric` measurements through cleanup. Record time, usage and terminal outcome. Enable OTLP via `effect/observability` only for a configured endpoint. Test local tracing with an in-memory span recorder without sending OTLP exports.
 
 ## Contain exceptional operations behind one safe entry. {#hazards}
 

@@ -1,4 +1,4 @@
-import { Clock, Cause, Effect, Exit } from "effect";
+import { Clock, Fiber, Cause, Effect, Exit } from "effect";
 import { assessAudit, prepareAudit, replaySource } from "./audit.ts";
 import { Manifest } from "../snapshot/index.ts";
 import { openProject, plan } from "../contracts/index.ts";
@@ -90,6 +90,22 @@ const open = Effect.fn("tenet.check.open")(function* (
   yield* progress.emit(yield* session.snapshot());
   return { run, staged };
 });
+const investigate = Effect.fnUntraced(function* (
+  r: Run,
+  audit: Prepared["audit"],
+  content: string | null,
+  replayed: string | null,
+) {
+  const judging =
+    audit && content !== null && !replayed
+      ? yield* Effect.forkScoped(assessAudit(r, audit, "finished", null, true))
+      : null;
+  const end = yield* dispatch(r, content);
+  if (!audit) return { end, assessment: undefined };
+  if (judging && end === "finished") return { end, assessment: yield* Fiber.join(judging) };
+  if (judging) yield* Fiber.interrupt(judging);
+  return { end, assessment: yield* assessAudit(r, audit, end, replayed) };
+});
 const execute = Effect.fn("tenet.check.execute")(function* (
   ctx: Prepared,
   req: Request,
@@ -104,16 +120,16 @@ const execute = Effect.fn("tenet.check.execute")(function* (
   const doc = yield* r.session.snapshot();
   yield* r.job.progress.emit(doc);
   const pending = new Set(doc.claims.filter((c) => !c.settled).map((c) => c.id));
-  const semantic = r.plan.claims.some((c) => c.binding.kind === "semantic" && pending.has(c.id));
-  const ready = semantic && (yield* Clock.currentTimeMillis) < lease.deadlineMs;
+  const unsettled =
+    pending.size > 0 ||
+    doc.activity.targets.some((t) => !doc.settledProbes.some((p) => p.target === t));
+  const ready =
+    doc.phase !== "closed" && unsettled && (yield* Clock.currentTimeMillis) < lease.deadlineMs;
   const input = ready ? yield* packet(r) : null;
+  ctx.phases.mark("storage");
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const work = Effect.gen(function* () {
-        const end = yield* dispatch(r, input?.content ?? null);
-        const assessment = ctx.audit ? yield* assessAudit(r, ctx.audit, end, replayed) : undefined;
-        return { end, assessment };
-      });
+      const work = Effect.scoped(investigate(r, ctx.audit, input?.content ?? null, replayed));
       const result = yield* Effect.exit(restore(work));
       if (Exit.isFailure(result) && !Cause.hasInterrupts(result.cause))
         return yield* Effect.failCause(result.cause);
@@ -125,7 +141,7 @@ const execute = Effect.fn("tenet.check.execute")(function* (
               ? yield* assessAudit(r, ctx.audit, "cancelled", replayed)
               : undefined,
           };
-      ctx.phases.mark("probes");
+      ctx.phases.endReview();
       return yield* finalize(r, staged, end, replayed, input?.digest ?? null, assessment);
     }),
   );

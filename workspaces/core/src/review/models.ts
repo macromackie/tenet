@@ -31,17 +31,35 @@ export function thinking(choice: Choice): ModelThinkingLevel {
       return "off";
   }
 }
-function resolve(choices: Choice[], source: ReviewProvider): Provider {
+export function endpoint(value = process.env.OPENROUTER_BASE_URL) {
+  const raw = value?.trim();
+  if (!raw) return "https://openrouter.ai/api/v1";
+  const url = URL.parse(raw);
+  if (!url || /[\\?#\s\p{Cc}]|%(?![\da-f]{2})/iu.test(raw)) return null;
+  if (
+    !/^https:\/\/(?:[^/@:]+|\[[a-f0-9:]+\])(?::\d+)?(?:\/|$)/iu.test(raw) &&
+    !/^http:\/\/(localhost|127\.0\.0\.1):\d+(?:\/|$)/iu.test(raw)
+  )
+    return null;
+  if (url.port === "0") return null;
+  return raw.replace(/\/+$/u, "");
+}
+
+export function resolve(choices: Choice[], source: ReviewProvider): Provider | null {
+  const baseUrl = endpoint(source.endpoint);
+  if (!baseUrl) return null;
   const routes = new Set(choices.map((c) => c.modelId));
   if (source.stream) {
     const models = Array.from(routes, (id) => ({ id, reasoning: true }));
+    const { provider } = fauxProvider({ provider: "openrouter", api: "faux", models });
     return {
-      ...fauxProvider({ provider: "openrouter", api: "faux", models }).provider,
+      ...provider,
+      getModels: () => provider.getModels().map((m) => ({ ...m, baseUrl })),
       streamSimple: source.stream,
     };
   }
   const router = openrouterProvider();
-  const models = router.getModels();
+  const models = router.getModels().map((m) => ({ ...m, baseUrl }));
   const extra = [...routes].flatMap((id) => {
     const base = id.replace(/:(batch|nitro)$/u, "");
     const model = models.find((m) => m.id === base);
@@ -50,7 +68,10 @@ function resolve(choices: Choice[], source: ReviewProvider): Provider {
   return {
     ...router,
     getModels: () => [...models, ...extra],
-    getAllModels: () => [...(router.getAllModels?.() ?? models), ...extra],
+    getAllModels: () => [
+      ...(router.getAllModels?.() ?? models).map((m) => ({ ...m, baseUrl })),
+      ...extra,
+    ],
   };
 }
 export function catalog(ask = false) {
@@ -73,6 +94,7 @@ export const prepare = Effect.fn("tenet.review.prepare")(function* (
   const services = yield* Effect.context<never>();
   yield* restoreAccess(models, budget);
   const provider = yield* Effect.try({ try: () => resolve(choices, source), catch: modelError });
+  if (!provider) return yield* problem("Invalid OPENROUTER_BASE_URL", "provider");
   const stream = provider.streamSimple.bind(provider);
   models.setProvider({
     ...provider,
@@ -85,7 +107,7 @@ export const prepare = Effect.fn("tenet.review.prepare")(function* (
     budget.challenge = estimate(
       { messages: [] },
       challenge.cost,
-      Math.min(generationLimit, challenge.maxTokens),
+      Math.min(generationLimit.challenger, challenge.maxTokens),
     );
 });
 const restoreAccess = Effect.fnUntraced(function* (models: Catalog["models"], budget: Budget) {
@@ -157,7 +179,16 @@ function streamFailure(error: unknown) {
   return error;
 }
 function openStream(stream: StreamFn, args: Parameters<StreamFn>) {
-  const open = Effect.try({ try: () => stream(...args), catch: streamFailure });
+  const [model, context, options] = args;
+  const open = Effect.try({
+    try: () => {
+      if (model.provider !== "openrouter" || !model.id.startsWith("openai/"))
+        return stream(model, context, { ...options, cacheRetention: "short" });
+      const compat = { ...model.compat, promptCacheKeyMode: "enabled" as const };
+      return stream({ ...model, compat }, context, options);
+    },
+    catch: streamFailure,
+  });
   return lazyStream(args[0], () => Effect.runPromise(open), undefined, args[2]?.signal);
 }
 
@@ -190,7 +221,7 @@ function monitored(stream: StreamFn, catalog: Catalog, budget: Budget): StreamFn
       }
       await block(gate, budget, reason);
       const errorMessage = "Provider " + reason + " failed";
-      if (assignment.role === "coordinator") budget.failure = problem(errorMessage, "provider");
+      budget.failure ??= problem(errorMessage, "provider");
       const { role, api, usage, stopReason, timestamp } = event.error;
       yield {
         ...event,

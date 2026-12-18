@@ -3,8 +3,8 @@ import type { Walkthrough } from "../src/walkthrough/index.ts";
 
 export function status({ scenes: { plan }, existing }: Walkthrough) {
   return `<p>Bare <code>tenet</code> reports health, standards and check freshness. Stale ceiling approvals block status and check with exit 3. Review the sync preview with the owner.</p>
-    <p><code>inventory.contracts</code> lists nominations and reasons for withholding examples.</p>
-    <h2>Plan a file offline</h2>
+    <p><code>inventory.contracts</code> lists nominations and withheld examples. <code>status</code> and <code>sync</code> inspect local config without running checks.</p>
+    <h2>Plan a file</h2>
     ${sample(plan.command, plan.output)}
     <p>Review <code>guide.localContracts</code>, defaults, imports, hazards and verified examples. Adopted rules outrank local habits. Preserve required SDK callbacks.</p>
     <h2>Review scope</h2>

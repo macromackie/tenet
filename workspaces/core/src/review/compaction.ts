@@ -17,7 +17,7 @@ const windows = {
 } as const;
 export function policy(role: Role, model: { contextWindow: number; maxTokens: number }) {
   const [goal, recent] = windows[role];
-  const output = Math.min(generationLimit, model.maxTokens);
+  const output = Math.min(generationLimit[role], model.maxTokens);
   const target = Math.min(goal, model.contextWindow - output - framing);
   if (target < 1024 || output < 1) return;
   return {

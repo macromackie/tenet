@@ -1,3 +1,4 @@
+import { assignmentDelivery } from "./assignment-entry.ts";
 import { Schema, Option } from "effect";
 import { AssistantEntry, ToolResultEntry, type EntryRecord } from "@earendil-works/pi-durable";
 import {
@@ -89,6 +90,17 @@ function taskId(e: EntryRecord, call: string | null, tasks: Map<string, number>,
   if (direct) return e.byTaskId ?? null;
   return tasks.get(e.conversationId + "/" + call) ?? e.byTaskId ?? null;
 }
+function invocation(doc: ChecklistDoc, e: EntryRecord, tasks: Map<string, number>) {
+  const assignment = assignmentDelivery(doc, e);
+  if (assignment) return [{ call: assignment.call, task: assignment.task, tool: true }];
+  const ids = calls(e);
+  const tool = ToolResultEntry.is(e);
+  return (ids.length ? ids : [null]).map((call) => ({
+    call,
+    tool,
+    task: taskId(e, call, tasks, tool && !!doc.consultations),
+  }));
+}
 function index(
   doc: ChecklistDoc,
   e: EntryRecord,
@@ -99,11 +111,8 @@ function index(
 ) {
   const conversation = e.conversationId;
   const batch = doc.batches.find((b) => b.conversation === conversation);
-  const ids = calls(e);
   const object = receipt(doc, e);
-  for (const call of ids.length ? ids : [null]) {
-    const tool = ToolResultEntry.is(e);
-    const task = taskId(e, call, tasks, tool && !!doc.consultations);
+  for (const { call, task, tool } of invocation(doc, e, tasks)) {
     const refs = doc.evidence.filter(
       (x) => !x.origin && x.conversation === conversation && x.call === call,
     );
@@ -232,7 +241,7 @@ function committed(
   link: Pick<EntryLink, "conversation" | "task" | "call">,
 ) {
   const { conversation, task, call } = link;
-  const digest = resultDigest(entry, call);
+  const digest = assignmentDelivery(doc, entry)?.text ?? resultDigest(entry, call);
   const delivery = doc.deliveries?.find(
     (d) =>
       d.run === doc.run &&

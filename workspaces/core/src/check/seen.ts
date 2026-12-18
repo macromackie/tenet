@@ -3,6 +3,7 @@ import { fingerprint, type Json } from "../snapshot/index.ts";
 import type { Inputs } from "./dependencies.ts";
 import { Evidence } from "./evidence.ts";
 import { Consultation, Delivery } from "./consultations.ts";
+import { changes } from "./diff.ts";
 import { searchDomain, searchVersion } from "./search.ts";
 import type { Claim, ChecklistDoc } from "./types.ts";
 import type { RunStoreShape } from "./ports.ts";
@@ -24,7 +25,10 @@ export function observations(doc: ChecklistDoc, c: Claim): Observations {
   const semantic = doc.decisions.some((d) => d.part.claim === c.id);
   if (semantic) conversations.add(1);
   const consultations = (doc.consultations ?? []).filter(
-    (q) => conversations.has(q.conversation) || q.claims.some((p) => p.claim === c.id),
+    (q) =>
+      q.claims.some((p) => p.claim === c.id) ||
+      (conversations.has(q.conversation) &&
+        !(q.conversation === 1 && q.kind === "probe" && !q.claims.length)),
   );
   const ids = new Set(consultations.map((q) => q.id));
   return {
@@ -61,24 +65,46 @@ function legacy(add: Add, ctx: Inputs, e: Evidence) {
   if (["search", "graph", "diff", "comparison"].includes(e.kind))
     add("seen", key + "/domain", [ctx.project.base.snapshot.id, ctx.project.head.snapshot.id]);
 }
-export function seen(add: Add, ctx: Inputs, refs: Observations) {
+// A previous diff names a sealed run. A later replay must compare against that same run.
+function comparison(ctx: Inputs, q: Consultation) {
+  if (!q.history) return null;
+  const archive = ctx.comparisons?.get(q.history.run) ?? ctx.previous;
+  return archive?.manifest === q.history.manifest ? archive : null;
+}
+const observedDomain = Effect.fnUntraced(function* (ctx: Inputs, q: Consultation) {
+  if (q.kind !== "diff" || !q.diff || !q.path || q.outcome === "gap") return domain(ctx, q);
+  const previous = q.diff.from === "previous";
+
+  const archive = comparison(ctx, q);
+  if (previous && !archive) return domain(ctx, q);
+  const job = { project: ctx.project, previous: archive };
+  const current = yield* changes(job, previous, q.path).pipe(Effect.option);
+  if (current._tag === "Some" && "dependency" in current.value) {
+    const proof = current.value.dependency.diff;
+    if (proof) return proof;
+  }
+  return domain(ctx, q);
+});
+export const seen = Effect.fnUntraced(function* (add: Add, ctx: Inputs, refs: Observations) {
   for (const e of refs.evidence) if (e.kind !== "probe" && !e.consultation) legacy(add, ctx, e);
   for (const q of refs.consultations) {
     const key = [q.side, q.kind, q.path ?? q.search?.scope ?? "domain", q.id].join("/");
-    add("seen", key, [q, domain(ctx, q)]);
+    add("seen", key, [q, yield* observedDomain(ctx, q)]);
   }
   if (refs.deliveries.length) add("delivery", "model text", refs.deliveries);
-}
+});
 
-export const validHistory = Effect.fnUntraced(function* (
+export const historyInputs = Effect.fnUntraced(function* (
   refs: Observations,
   store?: Pick<RunStoreShape, "read">,
 ) {
+  const runs = new Map<string, import("./history.ts").Archive>();
   for (const q of refs.consultations) {
     if (!q.history) continue;
-    if (!store) return false;
-    const archive = yield* Effect.scoped(store.read(q.history.run));
-    if (archive.missing.length || archive.manifest !== q.history.manifest) return false;
+    if (!store) return null;
+    const archive = runs.get(q.history.run) ?? (yield* store.read(q.history.run));
+    if (archive.missing.length || archive.manifest !== q.history.manifest) return null;
+    runs.set(q.history.run, archive);
   }
-  return true;
+  return runs;
 });

@@ -23,7 +23,15 @@ const engine = fingerprint([
   engineDigest(),
 ]);
 
-export function verifier({ options, custom }: { options: ReviewOptions; custom: boolean }) {
+export function verifier({
+  options,
+  custom,
+  endpoint,
+}: {
+  options: ReviewOptions;
+  custom: boolean;
+  endpoint: string | null;
+}) {
   const { coordinator, standard, fast, challenger, trust, limits } = options;
   return {
     engine,
@@ -34,6 +42,6 @@ export function verifier({ options, custom }: { options: ReviewOptions; custom: 
     fast,
     standard,
     challenger,
-    settings: fingerprint([settings, limits, custom]),
+    settings: fingerprint([settings, limits, custom, endpoint]),
   };
 }

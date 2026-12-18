@@ -1,14 +1,16 @@
 import { part, type Batch, type ChecklistDoc, type ReviewJob } from "../check/index.ts";
 import type { Delegate } from "./protocol.ts";
 import { select, current } from "./parts.ts";
-import { handle, probes, required, subjects } from "./handles.ts";
-import { redact } from "./errors.ts";
+import { handle, policyInfo, preview, probes, required, subjects, sides } from "./handles.ts";
 function challengeParts(doc: ChecklistDoc, id: string) {
   const proposal = doc.proposals.find((p) => p.id === id && p.status === "open");
   const claim = doc.claims.find((c) => c.id === proposal?.claim);
   const decision = doc.decisions.find((d) => d.id === proposal?.decision);
   if (!claim || !decision) return [];
   return [{ ...part(claim), subjects: decision.part.subjects }];
+}
+export function batchDeadline({ startedMs, deadlineMs }: ReviewJob["lease"]) {
+  return deadlineMs - startedMs > 40_000 ? deadlineMs - 25_000 : deadlineMs;
 }
 export function batch(
   job: ReviewJob,
@@ -36,7 +38,7 @@ export function batch(
     status: "assigned",
     parts: reviewer ? parts : challengeParts(doc, input.proposal),
     proposal: reviewer ? null : input.proposal,
-    deadlineMs: doc.activity.deadlineMs,
+    deadlineMs: batchDeadline(job.lease),
     submission: null,
     answer: null,
     reports: [],
@@ -53,23 +55,66 @@ export function assignment(job: ReviewJob, doc: ChecklistDoc, b: Batch) {
   const work = b.parts.map((part) => {
     const rule = job.plan.claims.find((x) => x.id === part.claim);
     const claim = doc.claims.find((x) => x.id === part.claim);
+    if (!rule || !claim) return;
     const members = subjects(job, part.subjects);
     const id = handle(job.plan.claims, part.claim);
     const edited = members.filter((m) => m.path && changed.has(m.path));
     return {
       claim: id,
-      row: rule?.row,
-      clause: rule?.clause,
-      cell: rule?.cell,
-      policyPaths: rule?.policyPaths,
+      row: rule.row,
+      clause: rule.clause,
+      cell: rule.cell,
+      ...sides(rule),
+      scope: rule.scope,
+      policyPaths: preview(rule.policyPaths),
+      equivalence: policyInfo(rule),
+      requiredPolicyRefs:
+        rule.scope === "equivalence" ? { base: Array<string>(), head: Array<string>() } : undefined,
+      requiredAnchor:
+        rule.scope === "equivalence"
+          ? "For failure or confirmation add a quoted subspan of the head successor policy alongside all full refs."
+          : undefined,
+      receipts: claim.receipts,
       subjects: (edited.length ? edited : members).slice(0, 3),
       changed: edited.length,
       read: { kind: "subjects", claim: id },
       count: members.length,
-      quantifier: rule?.quantifier,
+      quantifier: rule.quantifier,
       tools: probes(job, part.claim),
-      required: claim && required(job, claim),
+      required: required(job, claim),
     };
   });
-  return redact(JSON.stringify({ batch: b.id, scope: job.plan.scope, work, spans }));
+  return { batch: b.id, scope: job.plan.scope, work, spans };
+}
+
+export function compact(
+  job: ReviewJob,
+  child: {
+    batch: string;
+    unfinished: string[];
+    reports: ChecklistDoc["decisions"];
+    proposals: ChecklistDoc["proposals"];
+    expired: boolean;
+    reason: unknown;
+  },
+) {
+  const reports = child.reports.map(
+    ({ id, part, outcome, reason, refs, counterexample, equivalence, defects }) => ({
+      id,
+      claim: handle(job.plan.claims, part.claim),
+      outcome,
+      reason,
+      refs,
+      counterexample,
+      equivalence,
+      defects,
+    }),
+  );
+  const proposals = child.proposals.map(({ id, claim, status, decision }) => ({
+    id,
+    claim: handle(job.plan.claims, claim),
+    status,
+    decision,
+  }));
+  return { ...child, reports, proposals };
 }

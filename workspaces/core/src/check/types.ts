@@ -1,7 +1,7 @@
 import { Schema as S, Struct } from "effect";
 import { posix } from "node:path";
 import { MaintenanceReport, RubricSummary } from "./maintenance-report.ts";
-import { CheckDiagnostics } from "./diagnostics.ts";
+import { CheckDiagnostics, Timings } from "./diagnostics.ts";
 import { Consultation, Delivery } from "./consultations.ts";
 import { Digest, Path } from "../snapshot/index.ts";
 import {
@@ -118,6 +118,7 @@ export type Finding = typeof Finding.Type;
 
 export const ChecklistDoc = S.Struct({
   schema: S.Literal("tenet.checklist/2"),
+  timings: S.optionalKey(Timings),
   run: RunHandle,
   identity: Digest,
   plan: Digest,

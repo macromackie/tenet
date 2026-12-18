@@ -47,11 +47,11 @@ test("standalone version and help work with an empty PATH and leave HOME untouch
   expect(readdirSync(root)).toEqual(before);
 }, 30_000);
 
-function standaloneCommand(cwd: string) {
+function standaloneCommand(cwd: string, extraEnv: Record<string, string> = {}) {
   return (expected: number, ...args: string[]) => {
     const child = Bun.spawnSync([installed, ...args], {
       cwd,
-      env: { PATH: "", HOME: cwd },
+      env: { PATH: "", HOME: cwd, ...extraEnv },
       timeout: 15_000,
     });
     expect(child.exitCode, child.stderr.toString()).toBe(expected);
@@ -59,7 +59,7 @@ function standaloneCommand(cwd: string) {
   };
 }
 
-test("check and ask require OpenRouter before opening a repository", () => {
+test("check and ask require OpenRouter and positive limits before opening a repository", () => {
   const before = readdirSync(root);
   const run = standaloneCommand(root);
   for (const args of [
@@ -74,6 +74,17 @@ test("check and ask require OpenRouter before opening a repository", () => {
       exit: 3,
       message: `OPENROUTER_API_KEY is required to run tenet ${args[0]}. Set OPENROUTER_API_KEY (for example via nexus tokens exec) before running tenet ${args[0]}.`,
     });
+  }
+  for (const limit of ["TENET_MAX_TOKENS", "TENET_MAX_USD", "TENET_MAX_WALL_MS"] as const) {
+    const capped = standaloneCommand(root, { OPENROUTER_API_KEY: "present", [limit]: "0" });
+    for (const args of [["check"], ["ask", "R1"]]) {
+      const result = JSON.parse(capped(3, ...args, "--json"));
+      expect(validator.validate(error, result)).toBeTrue();
+      expect(result).toMatchObject({
+        exit: 3,
+        message: `Expected a positive limit for ${limit} (Tenet requires live LLM review)`,
+      });
+    }
   }
   expect(readdirSync(root)).toEqual(before);
 });

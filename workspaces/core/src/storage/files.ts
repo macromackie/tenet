@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { join, dirname } from "node:path";
 import { strict as assert } from "node:assert";
-import { hashBytes, type Digest } from "../snapshot/index.ts";
+import { gitExecutable, hashBytes, type Digest } from "../snapshot/index.ts";
 export function stat(path: string) {
   return fs.lstatSync(path, { throwIfNoEntry: false });
 }
@@ -33,7 +33,11 @@ export function read(path: string, digest?: Digest) {
   if (digest) assert.equal(hashBytes(data), digest, "Corrupted record");
   return data;
 }
+export function fastTestIO() {
+  return process.env.NODE_ENV === "test" && process.env.TENET_TEST_NO_FSYNC === "1";
+}
 export function sync(path: string) {
+  if (fastTestIO()) return;
   const fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   using file = {
     [Symbol.dispose]() {
@@ -56,8 +60,15 @@ export function move(from: string, to: string) {
   sync(dirname(from));
   sync(dirname(to));
 }
+function inRepository(root: string) {
+  for (let dir = root; ; dir = dirname(dir)) {
+    if (stat(join(dir, ".git"))) return true;
+    if (dir === dirname(dir)) return false;
+  }
+}
 function untracked(root: string) {
-  const git = Bun.spawnSync(["git", "ls-files", "-z", "--", ".tenet/v2"], {
+  if (!inRepository(root)) return;
+  const git = Bun.spawnSync([gitExecutable(root), "ls-files", "-z", "--", ".tenet/v2"], {
     cwd: root,
     env: { PATH: process.env.PATH, HOME: process.env.HOME, GIT_OPTIONAL_LOCKS: "0" },
   });

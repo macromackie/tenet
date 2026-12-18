@@ -195,6 +195,7 @@ function context(loc: Location, match: Location, count: number) {
 const displayed = Schema.Struct({ text: Schema.String, location: Location });
 const envelope = Schema.fromJsonString(
   Schema.Struct({
+    standards: Schema.optionalKey(Schema.Array(Schema.Unknown)),
     standard: Schema.optionalKey(Schema.String),
     adoption: Schema.optionalKey(Schema.Array(Schema.String)),
     requirement: Schema.optionalKey(Schema.String),
@@ -248,6 +249,12 @@ function matchesStandard(
   value: typeof envelope.Type,
   expected: NonNullable<Effect.Success<ReturnType<typeof standardEvidence>>>,
 ) {
+  if (
+    value.standards?.some(
+      (item) => Schema.is(Schema.Json)(item) && fingerprint(item) === fingerprint(expected),
+    )
+  )
+    return true;
   const { standard, adoption, requirement, triggers, deleted, context } = value;
   return (
     standard === expected.standard &&

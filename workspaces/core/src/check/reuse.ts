@@ -1,4 +1,4 @@
-import { Observations, observations, validHistory } from "./seen.ts";
+import { Observations, observations, historyInputs } from "./seen.ts";
 import { Clock, Effect } from "effect";
 import { fingerprint, hashBytes, type Digest } from "../snapshot/index.ts";
 import type { PlanClaim } from "../contracts/index.ts";
@@ -74,8 +74,13 @@ const compare = Effect.fnUntraced(function* (
   const refs = yield* parse(Observations, yield* ctx.archive.get(entry.observations));
   if (!c.origin && fingerprint(refs) !== fingerprint(observations(doc, c)))
     return yield* problem("Unbound observations");
-  if (!(yield* validHistory(refs, ctx.store))) return yield* problem("Missing history seal");
-  const next = yield* dependencies(ctx, ctx.claim, refs);
+  const next = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const comparisons = yield* historyInputs(refs, ctx.store);
+      if (!comparisons) return yield* problem("Missing history seal");
+      return yield* dependencies({ ...ctx, comparisons }, ctx.claim, refs);
+    }),
+  );
   return differences(prior, next, entry.root, ctx);
 });
 function differences(

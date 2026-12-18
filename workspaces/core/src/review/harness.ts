@@ -14,7 +14,7 @@ import { durable } from "./errors.ts";
 export { ctx };
 export const settings = {
   toolExecution: "parallel",
-  stream: { maxRetries: 0, cacheRetention: "short", deferred: false },
+  stream: { maxRetries: 0, cacheRetention: "long", deferred: false },
   retry: { enabled: true, maxRetries: 1 },
   compaction: { enabled: false, backgroundTokens: 0 },
   afterFailedRun: "withdraw",
@@ -30,7 +30,13 @@ export const open = Effect.fn("tenet.review.open")(function* (
           openNodeJsonlStorage(
             directory,
             ctx,
-            options.readOnly ? { readOnly: true } : { fsync: true },
+            options.readOnly
+              ? { readOnly: true }
+              : {
+                  fsync: !(
+                    process.env.NODE_ENV === "test" && process.env.TENET_TEST_NO_FSYNC === "1"
+                  ),
+                },
           ),
         );
   return yield* durable(() => Harness.open(storage, options, ctx)).pipe(

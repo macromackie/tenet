@@ -152,6 +152,9 @@ export const Decision = S.Struct({
   ]),
   reason: S.NonEmptyString,
   counterexample: S.NullOr(S.NonEmptyString),
+  equivalence: S.optionalKey(
+    S.Struct({ authority: S.NonEmptyString, obligations: S.NonEmptyString }),
+  ),
   refs: S.Array(S.NonEmptyString),
   receipts: S.Array(Digest),
   defects: S.Array(Diagnostic),

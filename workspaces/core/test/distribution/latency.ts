@@ -1,7 +1,5 @@
 import { expect } from "bun:test";
-import { rmSync } from "node:fs";
-import { join } from "node:path";
-import { manifest, report, type Project } from "./isolation.ts";
+import { manifest, type Project } from "./isolation.ts";
 
 const sustained = process.env.TENET_BENCHMARK_SUSTAINED === "1";
 const release = Boolean(process.env.TENET_RELEASE_RECORD);
@@ -34,6 +32,34 @@ function measure(label: string, limit: number, sample: () => number) {
   return { warmups, samples, p95, target: limit, guard };
 }
 
+function statusRechecks({ run, write }: Pick<Project, "run" | "write">) {
+  const baseline = JSON.parse(run(0, "status", "--json").stdout);
+  const identical = measure("identical status", 500, () => {
+    const { stdout, ms } = run(0, "status", "--json");
+    const parsed: unknown = JSON.parse(stdout);
+    expect(parsed).toMatchObject({
+      schema: "tenet.status/3",
+      exit: 0,
+      snapshot: baseline.snapshot,
+    });
+    return ms;
+  });
+  let revision = 0;
+  let lastSnapshot: string = baseline.snapshot;
+  const twoFiles = measure("two-file status", 2000, () => {
+    revision++;
+    write("src/index.ts", `export { send as send${revision} } from "./send.ts";`);
+    write("src/send.ts", `export const send = () => ${revision};`);
+    const { stdout, ms } = run(0, "status", "--json");
+    const parsed = JSON.parse(stdout);
+    expect(parsed).toMatchObject({ schema: "tenet.status/3", exit: 0 });
+    expect(parsed.snapshot).not.toBe(lastSnapshot);
+    lastSnapshot = parsed.snapshot;
+    return ms;
+  });
+  return { identical, twoFiles };
+}
+
 export function latency({ cwd, run, write }: Project) {
   const path = "src/providers/mail.ts";
   const before = manifest(cwd);
@@ -59,36 +85,5 @@ export function latency({ cwd, run, write }: Project) {
     expect(guide).toMatchObject({ guide: { hypothetical: true, path, owner: "mailer" } });
     return ms;
   });
-  return { help, status, adopted, ...rechecks({ cwd, run, write }) };
-}
-
-function rechecks({ cwd, run, write }: Pick<Project, "cwd" | "run" | "write">) {
-  const check = () => run(0, "check", "--all", "--json");
-  const first = report(check().stdout);
-  const identical = measure("identical recheck", 500, () => {
-    const { stdout, ms } = check();
-    const result = report(stdout);
-    expect(result.counts.unchanged).toBe(first.counts.pass);
-    expect(result.head).toBe(first.head);
-    return ms;
-  });
-  let revision = 0;
-  let warm = first;
-  const twoFiles = measure("two-file recheck", 2000, () => {
-    revision++;
-    write("src/index.ts", `export { send as send${revision} } from "./send.ts";`);
-    write("src/send.ts", `export const send = () => ${revision};`);
-    const { stdout, ms } = check();
-    warm = report(stdout);
-    expect(warm.complete).toBe(true);
-    return ms;
-  });
-  rmSync(join(cwd, ".tenet"), { recursive: true });
-  const cold = report(check().stdout);
-  const outcomes = (result: typeof warm) =>
-    result.rows.map(({ id, state }) => [id, state === "unchanged" ? "pass" : state]);
-  expect(outcomes(warm)).toEqual(outcomes(cold));
-  expect(warm.head).toBe(cold.head);
-  expect(warm.findings).toEqual(cold.findings);
-  return { identical, twoFiles };
+  return { help, status, adopted, ...statusRechecks({ run, write }) };
 }

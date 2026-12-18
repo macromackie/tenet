@@ -27,7 +27,18 @@ export const ReadResult = S.Struct({
   limit: S.optionalKey(position.check(S.isLessThanOrEqualTo(12000))),
   search: S.optionalKey(text.check(S.isMaxLength(256))),
 });
-export const Probe = S.Struct({ target: Target, wait: S.Boolean });
+const targets = S.NonEmptyArray(Target).check(S.isUnique());
+export const Probe = S.Union([
+  S.Struct({ target: Target, wait: S.Boolean }),
+  S.Struct({ targets, wait: S.Boolean }),
+  S.Struct({ pending: S.Literal(true), wait: S.Boolean }),
+]);
+export const ProbeObject = S.Struct({
+  target: S.optionalKey(Target),
+  targets: S.optionalKey(targets),
+  pending: S.optionalKey(S.Literal(true)),
+  wait: S.Boolean,
+});
 export const GraphOp = S.Literals([
   "facts",
   "imports",
@@ -106,6 +117,7 @@ export const Input = S.Struct({
   outcome,
   reason,
   counterexample: S.optionalKey(counterexample),
+  equivalence: Decision.fields.equivalence,
   refs: S.optionalKey(S.Array(S.Union([text, citation]))),
   receipts: S.optionalKey(receipts),
   defects: S.optionalKey(defects),

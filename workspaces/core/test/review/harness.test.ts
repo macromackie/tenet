@@ -18,7 +18,7 @@ import { duplicate, policyVote, writeMail } from "../check/mail-rubric.ts";
 import { commit } from "../fixture.ts";
 import { config } from "../tools/probe.ts";
 import { standards } from "../../src/tools/index.ts";
-import { assignment, tools } from "./challenge.ts";
+import { assignment, deletion, tools } from "./challenge.ts";
 import {
   fauxAssistantMessage,
   fauxToolCall as call,
@@ -256,38 +256,17 @@ test("a deletion needs the frozen standard and original source on each semantic 
   rmSync(join(repo.root, path));
   const policies = new Map<string, { standard: string; deleted: string[]; context: string }>();
   const errors: string[] = [];
-  const provider = script((ctx) => {
-    const [list, ...reads] = parsedResults(ctx);
-    if (!list) return reply(call("checklist", {}));
-    const items: { id: string; row: string }[] = list.items;
-    if (!reads.length)
-      return reply(
-        ...items.flatMap(({ id: claim, row }) => {
-          const file = row === "mail" ? { path: "mail.ts", side: "head" } : { path, side: "base" };
-          return [
-            call("read", { claim, kind: "policy" }),
-            call("read", { claim, kind: "file", ...file }),
-          ];
-        }),
-      );
-    const rejected = reads[items.length * 2];
-    if (rejected) errors.push(...rejected.errors);
-    const decide = items.map(({ id, row }, i) => {
-      const policy = reads[i * 2];
-      policies.set(row, policy);
-      const source = reads[i * 2 + 1];
-      return pass(id, rejected ? [...policy.refs, ...source.refs] : source.refs);
-    });
-    return reply(call("finish", { accept: [], decide }));
-  });
+  const provider = script(deletion(path, policies, errors));
   const report = await check(repo.root, provider.stream, options, [], false, "changed");
   expect(report.exit, JSON.stringify(report.gaps)).toBe(0);
   expect(report.maintenance).toBeUndefined();
   expect(errors).toContain("Missing policy or argument");
   for (const name of ["durable-tests", "configuration-lifecycle", "behavior-ownership"]) {
-    const clause = "universal@3#" + name;
-    const rule = standards.flatMap((s) => s.rules).find((r) => r.clause === clause);
-    expect(policies.get(clause)).toMatchObject({ standard: rule?.text, deleted: [path] });
+    const rule = standards.flatMap((s) => s.rules).find((r) => r.clause === "universal@3#" + name);
+    expect(policies.get("universal@3#" + name)).toMatchObject({
+      standard: rule?.text,
+      deleted: [path],
+    });
   }
   expect(policies.get("universal@3#durable-tests")?.context).toContain("mail.test.ts:1");
 }, 20000);

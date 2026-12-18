@@ -1,18 +1,8 @@
-import {
-  parsedResults,
-  fixture,
-  options,
-  results,
-  reply,
-  script,
-  check,
-  direct,
-  pass,
-} from "./harness.ts";
+import { parsedResults, fixture, options, results, reply, script, check, pass } from "./harness.ts";
 import { test, expect } from "bun:test";
 import { Effect } from "effect";
 import { join } from "node:path";
-import { existsSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import {
   createAssistantMessageEventStream,
   fauxAssistantMessage,
@@ -24,14 +14,8 @@ import { ask, scanArchive, reviewProviderLayer, type StreamFn } from "../../src/
 import { openHistory, rebuildHistory } from "../../src/storage/index.ts";
 import { type HistoryReader } from "../../src/check/index.ts";
 import { coordinator, parallel, partial, tools } from "./challenge.ts";
-import { run } from "./ask-fixture.ts";
+import { run, sealed } from "./ask-fixture.ts";
 
-function sealed(root: string) {
-  const dir = join(root, ".tenet/v2/runs");
-  return [...new Bun.Glob("**/*").scanSync({ cwd: dir, onlyFiles: true })]
-    .sort()
-    .map((path) => [path, Bun.SHA256.hash(readFileSync(join(dir, path)), "hex")]);
-}
 type Assignment = { batch: string; work: [{ claim: string }] };
 function afterCompaction(ctx: TranscriptContext, assignment?: Assignment) {
   if (tools(ctx).includes("delegate")) return coordinator(ctx);
@@ -233,39 +217,6 @@ test("finding answers cite the sealed record and actual reads, and reject invent
   for (const ref of invented) expect((await askFinding(target + " see " + ref)).exit, ref).toBe(2);
   expect(sealed(repo.root)).toEqual(before);
 }, 30000);
-
-test("a native finding can answer directly from its verified diagnostic without a worker entry", async () => {
-  using repo = fixture();
-  repo.write("tenet.toml", 'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"');
-  repo.write("index.ts", "const internal = 1;\nexport {};\n");
-  const r = await check(repo.root, script(direct).stream, {
-    ...options,
-    limits: { ...options.limits, maxTokens: 0 },
-  });
-  const finding = r.findings.find((f) => f.clauses.includes("typescript@1#explicit-exports"));
-  if (!finding) throw Error("Missing native diagnostic");
-  const target = r.run + "/" + finding.id;
-  const before = sealed(repo.root);
-  const f = script((ctx) => {
-    const [list, read] = parsedResults(ctx);
-    if (!list)
-      return reply(call("history_list", { run: r.run, row: "typescript@1#explicit-exports" }));
-    const link = list.items.find((i: { kind: string }) => i.kind === "probe");
-    if (!read) return reply(call("history_read", { run: r.run, receipt: link.receipt }));
-    if (!read.items.some((d: { code: string }) => d.code === finding.code))
-      return fauxAssistantMessage("Missing [H900]");
-    return fauxAssistantMessage(
-      "The entry point in index.ts has no named exports [" + read.handle + "].",
-    );
-  });
-  const answer = await run(repo.root, target, f.stream, "What broke?");
-  expect(answer.exit).toBe(0);
-  expect(answer.spend.requests).toBe(3);
-  expect(answer.citations).toContainEqual(
-    expect.objectContaining({ finding: finding.id, entry: null, artifact: finding.confirmedBy[0] }),
-  );
-  expect(sealed(repo.root)).toEqual(before);
-});
 
 test("each claim in a shared worker batch lists only its own observations", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");

@@ -18,7 +18,7 @@
     },
     "workspaces/core": {
       "name": "@tenet/core",
-      "version": "1.11.0",
+      "version": "1.12.0",
       "dependencies": {
         "@earendil-works/chord": "1.10.0",
         "@earendil-works/pi-ai": "1.10.0",
@@ -47,6 +47,7 @@
         "effect": "4.2.1",
       },
       "devDependencies": {
+        "@earendil-works/pi-ai": "1.10.0",
         "@tenet/core": "workspace:*",
         "ajv": "8.20.0",
       },

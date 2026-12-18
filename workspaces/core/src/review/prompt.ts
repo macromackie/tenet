@@ -82,7 +82,7 @@ export const agents = Effect.fnUntraced(function* ({
     const hooks = [compact(job, role, options.limits)];
     if (role === "coordinator") {
       list.push(...prior);
-      hooks.push(continuation);
+      hooks.push(continuation(job));
     }
     configs.set(
       role,

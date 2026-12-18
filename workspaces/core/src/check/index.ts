@@ -1,3 +1,4 @@
+export { changes } from "./diff.ts";
 export { driver } from "./driver.ts";
 export { Op, host, operation } from "./commands.ts";
 export { validate, validateSpan } from "./validation.ts";
@@ -27,6 +28,8 @@ export {
 } from "./ports.ts";
 export { part, emptySpend } from "./plan.ts";
 export { Part, Evidence, Decision, Reply, HistoryCitation } from "./evidence.ts";
+export { missingEvidence } from "./coverage.ts";
+export { availableReport } from "./challenge.ts";
 export { reduce } from "./reducer.ts";
 export { Proofs } from "./finalize.ts";
 export { standardEvidence } from "./curation.ts";

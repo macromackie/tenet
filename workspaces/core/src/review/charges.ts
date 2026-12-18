@@ -44,15 +44,26 @@ export function charges(book: Ledger, usage?: UsageState): Required<CheckReport[
 function price(e: Estimate, input: number) {
   return (input * e.inputRate + e.output * e.outputRate) / 1e6;
 }
+// Keep two independent reviewer batches and the challenge reserve available.
+export function semanticSpawns(limit: number) {
+  return 2 + Math.ceil(limit / 8);
+}
 export function headroom(role: string, root: Estimate, challenge: Estimate) {
-  if (role !== "reviewer" && role !== "challenger") return { calls: 0, tokens: 0, usd: 0 };
-  // Allow for the coordinator's existing transcript plus a round of child summaries.
-  const finalInput = root.input + 8192;
-  const reserve = { calls: 1, tokens: finalInput + root.output, usd: price(root, finalInput) };
-  if (role === "reviewer") {
+  if (role !== "reviewer" && role !== "challenger" && role !== "rubric")
+    return { calls: 0, tokens: 0, usd: 0 };
+  // A finish accepting decision IDs needs less output than a full investigation.
+  const finalInput = root.input + 512;
+  const finish = { ...root, output: Math.min(root.output, 1024) };
+  const reserve = { calls: 1, tokens: finalInput + finish.output, usd: price(finish, finalInput) };
+  if (role === "reviewer" || role === "rubric") {
     reserve.calls += 3;
-    reserve.tokens += 12_288 + challenge.output;
-    reserve.usd += price(challenge, 12_288);
+    reserve.tokens += challenge.input + challenge.output;
+    reserve.usd += price(challenge, challenge.input);
+  }
+  if (role === "rubric") {
+    reserve.calls += 2;
+    reserve.tokens += root.input + root.output + challenge.input + challenge.output;
+    reserve.usd += price(root, root.input) + price(challenge, challenge.input);
   }
   return reserve;
 }

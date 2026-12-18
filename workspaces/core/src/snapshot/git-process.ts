@@ -7,26 +7,21 @@ export function gitError(message: string, cause?: unknown) {
 
 let developerGit: string | undefined;
 
-const executable = Effect.fnUntraced(function* (repo: string) {
-  // Only Apple's shim needs resolving. Keep Git-only paths and caller-selected tools intact.
+export function gitExecutable(repo: string) {
+  // Resolve only Apple's shim so caller-selected Git installations keep their own PATH.
   if (process.platform !== "darwin" || Bun.which("git", { cwd: repo }) !== "/usr/bin/git")
     return "git";
   if (developerGit) return developerGit;
-  const selected = yield* invoke({
-    repo,
-    bin: "/usr/bin/xcrun",
-    args: ["-f", "git"],
-    options: { maxBytes: 4096 },
-  }).pipe(
-    Effect.timeout("5 seconds"),
-    Effect.catch(() => Effect.succeed(null)),
-  );
-  const path = selected ? new TextDecoder().decode(selected).trim() : "";
+  const selected = Bun.spawnSync(["/usr/bin/xcrun", "-f", "git"], {
+    env: { PATH: "/usr/bin" },
+    timeout: 5000,
+  });
+  const path = selected.success ? selected.stdout.toString().trim() : "";
   developerGit = /^\/(Applications|Library)\/.+\/usr\/bin\/git$/u.test(path)
     ? path
     : "/usr/bin/git";
   return developerGit;
-});
+}
 
 type Invocation = { repo: string; bin: string; args: string[]; options: Options };
 function spawn({ repo, bin, args, options: { input } }: Invocation) {
@@ -34,16 +29,13 @@ function spawn({ repo, bin, args, options: { input } }: Invocation) {
     try: () =>
       Bun.spawn([bin, ...args], {
         cwd: repo,
-        env:
-          bin === "/usr/bin/xcrun"
-            ? { PATH: "/usr/bin" }
-            : {
-                PATH: process.env.PATH,
-                HOME: process.env.HOME,
-                GIT_OPTIONAL_LOCKS: "0",
-                GIT_NO_REPLACE_OBJECTS: "1",
-                GIT_NO_LAZY_FETCH: "1",
-              },
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          GIT_OPTIONAL_LOCKS: "0",
+          GIT_NO_REPLACE_OBJECTS: "1",
+          GIT_NO_LAZY_FETCH: "1",
+        },
         stdin: input ?? "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -123,6 +115,9 @@ export const run = Effect.fn("tenet.snapshot.git")(function* ({
   options?: Options;
 }) {
   yield* Effect.annotateCurrentSpan({ repo, mode: args[0] });
-  const bin = yield* executable(repo);
+  const bin = yield* Effect.try({
+    try: () => gitExecutable(repo),
+    catch: (cause) => gitError("Cannot resolve Git", cause),
+  });
   return yield* invoke({ repo, bin, args, options });
 });

@@ -3,6 +3,7 @@ import { Effect, Clock } from "effect";
 import { relative, resolve } from "node:path";
 import type { IO, Services, ConfiguredCommand } from "./definitions.ts";
 import { check } from "./check.ts";
+import { qualifyRuntime } from "../review/index.ts";
 import { sync } from "./sync.ts";
 import { explain } from "./ask.ts";
 import { status } from "./status.ts";
@@ -19,6 +20,7 @@ const run = Effect.fnUntraced(function* (
   startedMs: number,
   progress?: Renderer,
 ) {
+  yield* qualifyRuntime();
   const cwd = yield* Effect.try({ try: () => realpathSync(io.cwd()), catch: ioError });
   const root = yield* repository(cwd);
   switch (action.cmd) {

@@ -90,7 +90,7 @@ const commit = Effect.fnUntraced(function* (
 ) {
   const { data, pieces } = page;
   const evidence = yield* excerpts(c, pieces, data.complete);
-  const ids = refs.length ? refs : evidence.map((e) => e.id);
+  const ids = q.receipts ? batchRefs(data) : refs.length ? refs : evidence.map((e) => e.id);
   const { output, text } = yield* checked(data, ids, c);
   const delivery: Delivery = {
     ...identity(c),
@@ -140,6 +140,12 @@ function appendReceipts(
   }
 }
 
+// Only link receipts on this delivered page, including when the batch spills.
+function batchRefs(data: object) {
+  const settled = S.Struct({ state: S.Literal("settled"), receipt: S.String });
+  if (!("items" in data) || !Array.isArray(data.items)) return [];
+  return data.items.flatMap((item) => (S.is(settled)(item) ? [item.receipt] : []));
+}
 function pointers(q: Consultation, value: LogicalResult) {
   if (q.receipt) return [q.receipt];
   if (q.kind !== "delegate") return [];

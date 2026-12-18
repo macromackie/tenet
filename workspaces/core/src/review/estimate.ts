@@ -2,7 +2,13 @@ import { normalizeContext, type Context, type ModelCost } from "@earendil-works/
 import { tokens as chargedTokens } from "./ledger.ts";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 
-export const generationLimit = 16_384;
+export const generationLimit = {
+  coordinator: 4096,
+  reviewer: 2048,
+  challenger: 1536,
+  ask: 4096,
+  rubric: 512,
+} as const;
 export const framing = 256;
 export function estimate(context: Context, cost: ModelCost, output: number, bucket?: string) {
   const { messages } = normalizeContext(context);

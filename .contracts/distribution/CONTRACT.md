@@ -21,13 +21,13 @@ governs:
 
 Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
 
-Build with pinned Bun inputs. Record revision, dependency lock, build settings, target and artifact digest. Rebuild from a clean checkout and compare outputs. Test help, status, Oxc parsing and embedded rules outside the checkout without Bun, Node or installed JavaScript dependencies. On every supported native target, copy only the candidate to a foreign directory. Execute the embedded sandbox worker and WASM on frozen input, verify the selection and require offline diagnostics without credentials or network access. Record Pi, worker and WASM identities with the build. Identify required project-native tools and model access separately. Exclude private inputs and run history from exports.
+Build with pinned Bun inputs. Record revision, dependency lock, build settings, target and artifact digest. Rebuild from a clean checkout and compare outputs. On every supported native target, copy only the candidate binary to a foreign directory without Bun, Node or installed JavaScript dependencies. Verify reproducible build identity, `--version`, `--help`, `status`, `sync`, embedded QuickJS worker, WASM and Pi telemetry (`TENET_RELEASE_PROBE=1`), startup latency and fail-fast exit 3 on missing `OPENROUTER_API_KEY` or zero or non-positive budget limits. Record Pi, worker and WASM identities with the build. Identify required project-native tools and live OpenRouter access separately. Exclude private inputs and run history from exports.
 
 ## Embed the shared standards. {#embedded-packs}
 
 Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
 
-Ship `universal@1`, `typescript@1`, `python@1` and `rust@1` with their exact rule identities and implementation digests. Resolve the catalog offline. Schedule only explicitly adopted rules. Test an unselected language alongside an adopted one.
+Ship `universal@1`, `typescript@1`, `python@1` and `rust@1` with their exact rule identities and implementation digests. Resolve the embedded catalog locally from the binary without remote fetches. Schedule only explicitly adopted rules. Test an unselected language alongside an adopted one.
 
 ## Keep adoption local and repeatable. {#adoption}
 

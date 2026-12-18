@@ -10,23 +10,21 @@ function verifiedAudit({ scope, complete, maintenance }: CheckReport) {
   return (
     scope === "all" &&
     complete &&
-    maintenance?.score.decided === 0 &&
+    !!maintenance &&
+    maintenance.score.decided > 0 &&
     maintenance.results.some(
-      ({ audit }) => audit?.fast.reason === "budget" && audit.decision.reason === "budget",
+      ({ audit }) => audit?.fast.state === "completed" && audit.decision.state === "completed",
     ) &&
     maintenance.trendAvailability?.reason === "no-prior-run" &&
     maintenance.testTrends.current?.reconciliationComplete === true
   );
 }
 
-const offlineAudit = Effect.fn("tenet.web.offlineAudit")(function* () {
+const repositoryAudit = Effect.fn("tenet.web.repositoryAudit")(function* () {
   const project = yield* Candidate;
   const audit = yield* report((yield* project.run(examples.audit)).stdout);
   yield* expectThat(verifiedAudit(audit), "Incomplete repository audit");
-  yield* expectThat(
-    audit.spend.actualUsd === 0 && audit.spend.reservedUsd === 0,
-    "Unexpected offline spend",
-  );
+  yield* expectThat(audit.spend.requests > 0, "Expected recorded coordinator and judge requests");
   yield* expectThat(
     !!audit.diagnostics?.prePublication?.analysis?.summaryHits,
     "Missing analysis reuse",
@@ -54,7 +52,7 @@ export const scopes = Effect.fn("tenet.web.scopes")(function* () {
     pr.scope === "changed" && !pr.maintenance && pr.baseSha === base,
     "Unexpected PR comparison",
   );
-  yield* offlineAudit();
+  yield* repositoryAudit();
   const fresh = yield* report((yield* project.run(examples.fresh)).stdout);
   yield* expectThat(
     fresh.complete &&

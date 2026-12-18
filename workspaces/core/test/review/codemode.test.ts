@@ -60,7 +60,7 @@ function host() {
   return { selected, calls, waiting, adapter, result };
 }
 function fixture(code: string) {
-  const pi = fauxProvider({ tokensPerSecond: 1000000 });
+  const pi = fauxProvider({});
   const models = createModels();
   models.setProvider(pi.provider);
   const state = host();

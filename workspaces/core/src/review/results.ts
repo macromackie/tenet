@@ -17,7 +17,7 @@ import { envelope, page, type ReadResult } from "./protocol.ts";
 
 export type Query = Pick<
   Consultation,
-  "kind" | "side" | "source" | "search" | "path" | "receipt" | "history"
+  "kind" | "side" | "source" | "diff" | "search" | "path" | "receipt" | "receipts" | "history"
 > & {
   claims: readonly Claim[];
   request: Json;
@@ -49,7 +49,7 @@ export function identity({ doc, api, batch }: Call, parent?: Parent) {
 export function handle(q: Consultation) {
   return "T" + q.id.slice(3);
 }
-const save = Effect.fnUntraced(function* (c: Call, result: LogicalResult) {
+export const save = Effect.fnUntraced(function* (c: Call, result: LogicalResult) {
   const data = bytes(result);
   const chunks: Digest[] = [];
   for (let i = 0; i < data.length; i += 65536)
@@ -58,7 +58,12 @@ const save = Effect.fnUntraced(function* (c: Call, result: LogicalResult) {
   return yield* c.job.store.put(bytes(manifest));
 });
 function domain(query: Query) {
-  return fingerprint([query.kind, query.side, query.search ?? query.path ?? null, query.source]);
+  return fingerprint([
+    query.kind,
+    query.side,
+    query.diff ?? query.search ?? query.path ?? null,
+    query.source,
+  ]);
 }
 export const retain = Effect.fn("tenet.review.consult")(function* (
   c: Call,
@@ -157,23 +162,31 @@ function filtered(raw: string, data: LogicalResult["data"], search?: string) {
     .filter((line) => line.includes(search))
     .join("\n");
 }
-function subjects(data: LogicalResult["data"], at: number, size: number): Preview | undefined {
+function rows(
+  data: LogicalResult["data"],
+  at: number,
+  size: number,
+  limit: number,
+): Preview | undefined {
   if (!Array.isArray(data.items)) return;
-  const { items, next, gaps } = page(data.items, at);
+  const { items, next, gaps } = page(data.items, at, 50, limit);
   if (gaps.length) return;
   return { data: { ...data, items }, next, pieces: [], size };
 }
-function listSubjects(q: Consultation, options: Options) {
-  return q.kind === "subjects" && !options.search;
+function paged(q: Consultation, options: Options, limit: number) {
+  if (options.search) return;
+  if (q.receipts) return Math.min(limit, 10000);
+  return q.kind === "subjects" ? limit : undefined;
 }
 function generic(q: Consultation, value: LogicalResult, at: number, options: Options): Preview {
   const { data } = value;
   const limit = options.limit ?? 12000;
   const raw = new TextDecoder().decode(bytes(data));
   const size = Buffer.byteLength(raw);
-  if (listSubjects(q, options)) {
-    const rows = subjects(data, at, size);
-    if (rows) return rows;
+  const pageLimit = paged(q, options, limit);
+  if (pageLimit) {
+    const batch = rows(data, at, size, pageLimit);
+    if (batch) return batch;
   }
   if (!options.search && !at && size <= limit) return { data, pieces: [], next: null, size };
   const text = filtered(raw, data, options.search);

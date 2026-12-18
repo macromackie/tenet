@@ -52,9 +52,14 @@ export const options: ReviewOptions = {
     maxConcurrency: 4,
   },
 };
-export function reviewServices(root: string, stream: StreamFn, settings = options) {
+export function reviewServices(
+  root: string,
+  stream: StreamFn,
+  settings = options,
+  sandbox = SandboxLive,
+) {
   return Layer.mergeAll(
-    ProbeLive.pipe(Layer.provide(SandboxLive)),
+    ProbeLive.pipe(Layer.provide(sandbox)),
     storageLayer(root, scanArchive),
     reviewLayer(settings).pipe(Layer.provide(reviewProviderLayer({ stream }))),
   );
@@ -66,9 +71,10 @@ export function check(
   events: ChecklistDoc[] = [],
   fresh = false,
   scope: "all" | "changed" = "all",
+  sandbox = SandboxLive,
 ) {
   const env = Layer.merge(
-    reviewServices(root, stream, settings),
+    reviewServices(root, stream, settings, sandbox),
     Layer.succeed(Progress, {
       emit: (doc) =>
         Effect.sync(() => {
@@ -85,7 +91,6 @@ export function script(step: FauxResponseFactory) {
     provider: "openrouter",
     api: "faux",
     models: [{ id: "test", reasoning: true }],
-    tokensPerSecond: 1000000,
   });
   f.setResponses(Array.from({ length: 50 }, () => step));
   return { stream: f.provider.streamSimple.bind(f.provider), state: f.state };

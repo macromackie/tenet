@@ -1,3 +1,4 @@
+import { policySide } from "./equivalence.ts";
 import { quoted, recordConsultation, recordDelivery } from "./consultations.ts";
 import { seed, prepare } from "./startup.ts";
 import { Schema } from "effect";
@@ -15,6 +16,10 @@ import { probe } from "./findings.ts";
 import { initial, gap } from "./plan.ts";
 export { initial };
 function observe(tx: Tx, cmd: Extract<Command, { kind: "observe" }>) {
+  for (const q of cmd.consultations ?? []) {
+    const error = recordConsultation(tx, q);
+    if (error) return error;
+  }
   if (cmd.delivery) {
     const error = recordDelivery(tx, cmd.delivery, cmd.evidence);
     if (error) return error;
@@ -201,12 +206,10 @@ function location(tx: Tx, e: Evidence) {
       )
     );
   if (e.receipt) return false;
-  if (e.kind === "policy")
-    return (
-      e.location &&
-      tx.rules.get(e.claim)?.policyPaths.includes(e.location.path) &&
-      e.cell.startsWith(e.side + "/")
-    );
+  if (e.kind === "policy") {
+    const rule = tx.rules.get(e.claim);
+    return rule && policySide(rule, e);
+  }
   return e.kind !== "file" || !!e.location;
 }
 function complete(proof: ChecklistDoc) {
@@ -263,14 +266,24 @@ function close(tx: Tx, cmd: Extract<Command, { kind: "close" }>) {
     doc.gaps.push(gap(null, "Outstanding required probes"));
   for (const b of doc.batches)
     if (live(b)) {
-      b.status = "expired";
-      for (const p of b.parts)
-        tx.claims.get(p.claim)?.gaps.push(gap(p.claim, "Unsettled assignment"));
+      settleBatch(tx, b.id, null, true);
+      for (const p of b.parts) {
+        const claim = tx.claims.get(p.claim);
+        if (claim && !claim.covered.includes(p.subjects))
+          claim.gaps.push(gap(p.claim, "Unsettled assignment"));
+      }
     }
   return;
 }
 function root(tx: Tx, cmd: Command) {
   if (cmd.kind === "assign") return assign(tx, cmd.batch);
+  if (
+    cmd.kind === "finish" &&
+    !cmd.accept.length &&
+    !cmd.decide.length &&
+    (pending(tx.doc).length || !allSettled(tx.doc))
+  )
+    return "Finish requires all claims, challenges and required probes";
   if (cmd.kind === "update" || cmd.kind === "finish")
     return update(tx, cmd.accept, cmd.decide, cmd.kind === "update" ? cmd.reopen : []);
   return "Root cannot execute " + cmd.kind;

@@ -107,6 +107,7 @@ jobs:
         run: sh candidate/scripts/verify-bubblewrap.sh
       - name: Build twice from independent checkouts
         run: |
+          builds=()
           for tree in candidate rebuild; do
             (
               cd "$tree"
@@ -117,13 +118,19 @@ jobs:
                 --arg version "$(jq -r .version workspaces/core/package.json)" \
                 '.target == $target and .commit == $commit and .version == $version and
                  .dirty == false and .buildOnly == true' workspaces/core/bin/release.json
-            )
+            ) &
+            builds+=("$!")
           done
+          status=0
+          for pid in "${builds[@]}"; do
+            wait "$pid" || status=$?
+          done
+          if (( status )); then exit "$status"; fi
           cmp candidate/workspaces/core/bin/tenet rebuild/workspaces/core/bin/tenet
       - name: Verify candidate version, help, repository health, adoption and a standards-only check
         working-directory: candidate
         run: mise run smoke
-      - name: Qualify embedded QuickJS, Pi telemetry and offline checks in the OS sandbox
+      - name: Qualify embedded QuickJS, Pi telemetry and standalone binary in the OS sandbox
         run: |
           (cd candidate && mise run release -- --qualify-only)
           jq -e '.isolation.smoke == "os" and .dirty == false and

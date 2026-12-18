@@ -169,6 +169,10 @@ const finish = Effect.fnUntraced(function* (r: Run, end: End) {
     !r.project.comparisonGaps.length && !r.project.base.snapshot.manifest.members.length;
   yield* commit(r, { kind: "close", end, gaps, emptyBase });
 });
+function timingAttributes({ requests, ...elapsed }: import("./diagnostics.ts").Timings) {
+  return { ...elapsed, requests: requests.length };
+}
+
 export const finalize = Effect.fn("tenet.check.publish")(function* (
   r: Run,
   staged: Staged,
@@ -184,7 +188,6 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   const stale = yield* changedSince(r.project.revision).pipe(Effect.mapError(failure));
   const objects = yield* stageEvidence(r, doc, assessment);
   const now = yield* Clock.currentTimeMillis;
-  const elapsed = Math.max(0, now - r.lease.startedMs);
   if (end === "finished" && now >= r.lease.deadlineMs) end = "deadline";
   const result = yield* report({
     project: r.project,
@@ -194,22 +197,24 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
     end,
     stale,
     replayedFrom,
-    elapsedMs: elapsed,
+    elapsedMs: Math.max(0, now - r.lease.startedMs),
     joins: r.joins(),
     maintenance: assessment?.report,
     diagnostics: yield* diagnostics(r, doc),
   });
   const origins = [...new Set(doc.claims.flatMap((c) => c.origin?.run ?? []))].sort();
+  const timings = r.phases.timings(r.session.timings?.() ?? []);
   yield* Effect.annotateCurrentSpan({
+    ...timingAttributes(timings),
     run: doc.run,
     exit: result.exit,
-    elapsedMs: elapsed,
+    elapsedMs: result.elapsedMs,
     tokens: result.spend.tokens,
   });
   return yield* r.store.publish(r.lease, {
     ...staged,
     requestDigest: r.requestDigest,
-    doc,
+    doc: { ...doc, timings },
     report: result,
     entries,
     packet,

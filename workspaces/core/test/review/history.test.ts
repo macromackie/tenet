@@ -105,7 +105,7 @@ test("a result requires its original task, call, conversation, run and delivered
 });
 
 const exercise = Effect.fnUntraced(function* (job: ReviewJob, list: ToolRegistration[]) {
-  const pi = fauxProvider({ tokensPerSecond: 1000000 });
+  const pi = fauxProvider({});
   const models = createModels();
   models.setProvider(pi.provider);
   const registry = createRegistry();

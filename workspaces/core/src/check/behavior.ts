@@ -1,3 +1,4 @@
+import { policyProof } from "./equivalence.ts";
 import { fingerprint } from "../snapshot/index.ts";
 import { classification } from "./findings.ts";
 import { gap } from "./plan.ts";
@@ -22,6 +23,26 @@ function cause({ doc, finding }: { doc: Tx["doc"]; finding: Finding }) {
   );
 }
 
+function weakening(tx: Tx, rule: PlanClaim, finding: Finding) {
+  const decisions = tx.doc.decisions.filter((d) => finding.confirmedBy.includes(d.id));
+  if (
+    decisions.length !== 2 ||
+    decisions.some((d) =>
+      policyProof(
+        rule,
+        d,
+        tx.doc.evidence.filter((e) => e.claim === rule.id && d.refs.includes(e.id)),
+      ),
+    )
+  )
+    return;
+  return { basis: "worsened" as const, refs: finding.evidence };
+}
+
+function comparison(tx: Tx, rule: PlanClaim, finding: Finding, used: Set<string>) {
+  if (rule.scope === "equivalence") return weakening(tx, rule, finding);
+  return baseline({ tx, rule, finding, used });
+}
 function baseline({
   tx,
   rule,
@@ -71,7 +92,7 @@ export function reconcileBehavior(tx: Tx) {
     const semantic = judgment({ tx, f });
     if (!semantic) continue;
     const { c, rule } = semantic;
-    const prior = baseline({ tx, rule, finding: f, used });
+    const prior = comparison(tx, rule, f, used);
     const basis = prior ? prior.basis : fallback;
     if (!audit && basis === "inconclusive")
       c.gaps.push(gap(c.id, "Missing comparable evidence for " + c.clause, "comparison"));

@@ -1,8 +1,10 @@
+import { policySide } from "./equivalence.ts";
+import type { PlanClaim } from "../contracts/index.ts";
 import type { Decision, Evidence } from "./evidence.ts";
 import type { Batch, Claim } from "./types.ts";
 import type { Tx, Work } from "./coverage.ts";
 
-function shared(e: Evidence, b: Batch, c: Claim, policy: readonly string[]) {
+function shared(e: Evidence, b: Batch, c: Claim, policy: PlanClaim | undefined) {
   if (
     b.role !== "reviewer" ||
     e.origin ||
@@ -14,15 +16,14 @@ function shared(e: Evidence, b: Batch, c: Claim, policy: readonly string[]) {
   if (!b.parts.some((part) => part.claim === e.claim)) return false;
   return compatible(e, c, policy);
 }
-function compatible(e: Evidence, c: Claim, policy: readonly string[]) {
-  if (e.kind === "policy")
-    return e.location && policy.includes(e.location.path) && c.cell.startsWith(e.side + "/");
+function compatible(e: Evidence, c: Claim, policy: PlanClaim | undefined) {
+  if (e.kind === "policy") return policy && policySide(policy, e);
   return ["file", "diff", "graph", "search"].includes(e.kind) && c.cell.endsWith("/" + e.side);
 }
 
 // Keep claim-local evidence for reuse and findings, pointing back to the original tool call.
 export function bind(tx: Tx, b: Batch, c: Work, input: Decision): Decision {
-  const policy = tx.rules.get(c.id)?.policyPaths ?? [];
+  const policy = tx.rules.get(c.id);
   const refs = new Map<string, string>();
   for (const ref of input.refs) {
     const e = tx.doc.evidence.find((e) => e.id === ref);

@@ -21,7 +21,7 @@ Leave production files, Git state, policy and remote reviews under caller contro
 
 Implements [Public entry points](../engineering/CONTRACT.md#entry-points).
 
-Derive help and reference material from these command definitions. Bare `tenet` means `tenet status`. Keep help and version available offline. Reject unknown arguments and conflicting output options.
+Derive help and reference material from these command definitions. Bare `tenet` means `tenet status`. Answer `--help` and `--version` directly without constructing a service layer. Reject unknown arguments and conflicting output options.
 
 ```text
 tenet status [path] [--json]
@@ -30,10 +30,12 @@ tenet ask <run[/finding] | contract[#clause]> [question] [--json]
 tenet sync [--dry-run] [--json]
 ```
 
-- `status` reports health, scope, last check freshness and the next useful action. For an existing or hypothetical path, show placement, owner, verified example when available, imports, hazards, clauses and expected edits without inference.
-- `check` reviews the requested scope on one durable checklist. `--fresh` forces a new evaluation.
-- `ask` explains a recorded run, finding, contract or clause. Identify the selected snapshot, distinguish policy from advice and cite what reviewers observed.
-- `sync` previews or records explicit adoption without inference. A dry run leaves configuration untouched.
+- `status` inspects local configuration, repository health, contract scope, last check freshness and placement for an existing or hypothetical path (owner, verified example when available, imports, hazards, clauses and expected edits). It does not run checks or reviews.
+- `check` runs live LLM coordinator and subagent review across the requested scope on one durable checklist, with deterministic scripts and probes invoked by the agents as tools. `--fresh` forces a new evaluation.
+- `ask` runs live LLM follow-up to explain a recorded run, finding, contract or clause, identifying the selected snapshot, distinguishing policy from advice and citing what reviewers observed.
+- `sync` previews or records explicit pack adoption in `tenet.toml`. A dry run leaves configuration untouched. It does not run checks or reviews.
+
+`tenet check` and `tenet ask` require `OPENROUTER_API_KEY` and strictly positive `TENET_MAX_TOKENS`, `TENET_MAX_USD` and `TENET_MAX_WALL_MS` limits. Missing credentials or any non-positive limit must fail fast at startup with exit 3. There is no offline check mode, no offline ask mode and no zero-budget bypass.
 
 ## Review the effects of the current change by default. {#scope}
 
@@ -47,7 +49,7 @@ Keep every contract and adopted rule visible. Mark a row `unaffected` only when 
 
 Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
 
-Replay an identical, validated complete result with zero LLM calls. Preserve any failures. After edits, mark verified passes such as `✓ unchanged since R41` with their original run. Explain each reopened row. Start a linked coordinator with the exact change since the last check available separately from the Git comparison. Preserve the original evidence for `ask`. Test a partial fix, a new caller and recurrence over at least 15 edits.
+After validating live credentials and positive limits, replay an identical, validated complete live result without redundant LLM calls. Preserve any failures. After edits, mark verified passes such as `✓ unchanged since R41` with their original run. Explain each reopened row. Start a linked coordinator with the exact change since the last check available separately from the Git comparison. Preserve the original evidence for `ask`. Test a partial fix, a new caller and recurrence over at least 15 edits.
 
 ## Preserve authority across projections. {#authority}
 

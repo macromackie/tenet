@@ -46,6 +46,15 @@ export type AttributedImpact = typeof AttributedImpact.Type;
 export const Binding = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("semantic"),
+    equivalence: Schema.optionalKey(
+      Schema.Struct({
+        authority: Text,
+        successors: Schema.NonEmptyArray(Text),
+        policies: Schema.NonEmptyArray(
+          Schema.Struct({ side: Side, path: Relative, source: Digest, bytes: Schema.Natural }),
+        ),
+      }),
+    ),
     standard: Schema.optionalKey(Schema.Struct({ removed: Schema.Array(Relative) })),
   }),
   Schema.Struct({ kind: Schema.Literal("embedded"), rule: Text }),

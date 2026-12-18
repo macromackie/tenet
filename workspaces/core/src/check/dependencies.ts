@@ -55,6 +55,8 @@ export function rowRoots(plan: ChecklistPlan, claims: Roots["claims"]) {
 type Add = (kind: string, key: string, value: Json) => void;
 type GraphFacts = { facts: Fact[]; closed: boolean };
 export type Inputs = {
+  previous?: import("./history.ts").Archive | null;
+  comparisons?: ReadonlyMap<string, import("./history.ts").Archive>;
   project: Project;
   plan: ChecklistPlan;
   menu: Menu;
@@ -277,7 +279,7 @@ export const dependencies = Effect.fn("tenet.check.dependencies")(function* (
     closed &&= graph.closed;
   }
   const observations = normalize(input);
-  seen(add, ctx, observations);
+  yield* seen(add, ctx, observations);
   if (!(yield* probes(add, ctx, c, observations))) closed = false;
   return {
     schema: "tenet.inputs/2",

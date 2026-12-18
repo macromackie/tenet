@@ -11,6 +11,15 @@ test "$actual" = "$version"
 stage=$(mktemp -d /tmp/tenet-smoke.XXXXXXXX)
 trap 'find "$stage" -depth -delete' EXIT
 
+isolated_path=/usr/bin:/bin
+if [ "$(uname -s)" = Darwin ]; then
+  git_path=$(/usr/bin/xcrun -f git)
+  mkdir "$stage/git-only"
+  ln -s "$git_path" "$stage/git-only/git"
+  export PATH="$stage/git-only:$PATH"
+  isolated_path="$stage/git-only:$isolated_path"
+fi
+
 # A valid JSON document can still describe a failed command.
 verify() {
   filter=$1
@@ -38,17 +47,20 @@ verify '
 # Adopting in an empty directory selects only the embedded universal rules.
 mkdir "$stage/project" "$stage/home"
 cd "$stage/project"
-env -i HOME="$stage/home" PATH=/usr/bin:/bin "$tenet" sync
+env -i HOME="$stage/home" PATH="$isolated_path" "$tenet" sync
 printf 'export const ready = true;\n' > index.ts
 # Missing OPENROUTER_API_KEY must fail fast with exit 3 before opening the repository.
-if env -i HOME="$stage/home" PATH=/usr/bin:/bin "$tenet" check --json > "$stage/missing.json"; then
+if env -i HOME="$stage/home" PATH="$isolated_path" "$tenet" check --json > "$stage/missing.json"; then
   cat "$stage/missing.json" >&2
   exit 1
 fi
 jq -ce 'select(.schema == "tenet.error/1" and .exit == 3 and (.message | contains("OPENROUTER_API_KEY")))' "$stage/missing.json"
-verify '
-  select(.schema == "tenet.check/3" and .exit == 0 and .complete and
-    .counts.pass > 0 and .spend.requests == 0 and
-    (.rows | length) == .counts.total and all(.rows[]; .id | startswith("universal@1#"))) |
-  {schema, counts, requests: .spend.requests}
-' env -i HOME="$stage/home" PATH=/usr/bin:/bin OPENROUTER_API_KEY=sk-or-test-smoke TENET_MAX_TOKENS=0 "$tenet" check --json
+
+# Zero limits must fail fast with exit 3 even when OPENROUTER_API_KEY is present.
+for limit in TENET_MAX_TOKENS TENET_MAX_USD TENET_MAX_WALL_MS; do
+  if env -i HOME="$stage/home" PATH="$isolated_path" OPENROUTER_API_KEY=present "$limit=0" "$tenet" check --json > "$stage/limit.json"; then
+    cat "$stage/limit.json" >&2
+    exit 1
+  fi
+  jq -ce --arg name "$limit" 'select(.schema == "tenet.error/1" and .exit == 3 and (.message | contains("Expected a positive limit for " + $name)))' "$stage/limit.json"
+done

@@ -36,6 +36,7 @@ export function claims(job: ReviewJob, doc: ChecklistDoc, state?: Claim["state"]
       ...rule.policyPaths.map((p) => "policy " + p),
       ...probes(job, rule.id).map((p) => "probe " + p.id),
     ];
+    if (rule.scope === "equivalence") keys.splice(0, keys.length, "equivalence " + rule.row);
     for (const key of keys) groups.getOrInsertComputed(key, () => []).push(id);
     return { item, keys };
   });
@@ -49,14 +50,58 @@ export function claims(job: ReviewJob, doc: ChecklistDoc, state?: Claim["state"]
     return { ...item, overlap: undefined };
   });
 }
+export function pendingProbes(job: ReviewJob, doc: ChecklistDoc) {
+  const settled = new Set(doc.settledProbes.map((p) => p.target));
+  const required = new Set(doc.activity.targets);
+  const open = new Set(doc.claims.filter((c) => !c.settled).map((c) => c.id));
+  const active = new Set(
+    job.probes.menu.consumers.filter((x) => open.has(x.claim)).map((x) => x.target),
+  );
+  return job.probes.menu.targets.flatMap((t, i) =>
+    !settled.has(t.id) && (required.has(t.id) || active.has(t.id))
+      ? [{ id: "P" + (i + 1), tool: t.tool }]
+      : [],
+  );
+}
+export function preview(paths: readonly string[], n = 5) {
+  const shown = paths.slice(0, n);
+  if (paths.length > n) shown.push("+" + (paths.length - n));
+  return shown;
+}
+export function policyInfo(rule: ReviewJob["plan"]["claims"][number]) {
+  const binding = rule.binding;
+  if (binding.kind !== "semantic" || !binding.equivalence) return;
+  const { authority, policies, successors } = binding.equivalence;
+  return { authority, successors, policies: policies.map(({ side, path }) => ({ side, path })) };
+}
+export function defaultSide(claim: Pick<Claim, "cell">, kind: string) {
+  const base = kind === "policy" ? claim.cell.startsWith("base/") : claim.cell.endsWith("/base");
+  return base ? ("base" as const) : ("head" as const);
+}
+export function sides(rule: ReviewJob["plan"]["claims"][number]) {
+  if (rule.scope === "equivalence") return { policySide: "both", codeSide: null };
+  return {
+    policySide: defaultSide(rule, "policy"),
+    codeSide: defaultSide(rule, "file"),
+  };
+}
 export function opening(job: ReviewJob, doc: ChecklistDoc) {
-  return claims(job, doc).map(({ id, rule, overlap }) => {
-    const { row, clause, cell } = rule;
-    const name = clause === row || clause.startsWith(row + "#") ? clause : row + " " + clause;
-    return (
-      id + " " + name + (cell === "head/head" ? "" : " " + cell) + (overlap ? " ~ " + overlap : "")
-    );
+  const paths = new Map(job.plan.paths.map((p) => [p.id, p.paths]));
+  const open = claims(job, doc).map(({ id, rule, overlap }) => {
+    const { row, clause, scope } = rule;
+    return {
+      id,
+      row,
+      clause,
+      scope,
+      ...sides(rule),
+      policy: policyInfo(rule) ?? preview(rule.policyPaths, 3),
+      governed: preview(paths.get(rule.governed) ?? [], 3),
+      overlap,
+    };
   });
+  const probes = pendingProbes(job, doc).map(({ id, tool }) => id + " " + tool);
+  return { open, probes };
 }
 export function subjects(job: ReviewJob, id: Digest) {
   const set = job.plan.sets.find((s) => s.id === id);

@@ -1,27 +1,39 @@
 import { Effect, Schema } from "effect";
-import { problem, decode, standardEvidence, type Claim, SearchSpec } from "../check/index.ts";
+import {
+  changes,
+  problem,
+  decode,
+  standardEvidence,
+  type Claim,
+  SearchSpec,
+} from "../check/index.ts";
 import { readProbe, allowed } from "./probe.ts";
 import { semanticStandard, type PlanClaim, type Side, type View } from "../contracts/index.ts";
 import type { Call } from "./document.ts";
-import { changes, query } from "./graph.ts";
+import { query } from "./graph.ts";
 import { contents, search } from "./search-index.ts";
 import { consult, publish } from "./delivery.ts";
 import { logical, type Parent, type Query } from "./results.ts";
 import { lines, selectLines } from "./ranges.ts";
-import { handle, required, resolve, subjects } from "./handles.ts";
+import { handle, required, resolve, subjects, defaultSide } from "./handles.ts";
 import { Read, Search } from "./protocol.ts";
 import { redact } from "./errors.ts";
 type Lines = Extract<typeof Read.Type, { kind: "file" | "policy" }>;
 type Input =
   | Exclude<typeof Read.Type, { kind: "probe" | "subjects" }>
   | ({ kind: "search" } & typeof Search.Type);
-function pathFor(view: View, rule: PlanClaim | undefined, claim: Claim, input: Lines) {
-  if (!rule) return null;
+function defaultPolicy(view: View, rule: PlanClaim, side: Side) {
+  if (semanticStandard(rule)) return "tenet.toml";
+  if (rule.binding.kind === "semantic" && rule.binding.equivalence)
+    return rule.binding.equivalence.policies.find((p) => p.side === side)?.path;
   const policy = view.policy.contracts.find(
-    (x) => x.id === claim.row || x.clauses.some((q) => q.id === claim.clause),
+    (x) => x.id === rule.row || x.clauses.some((q) => q.id === rule.clause),
   );
-  const fallback = semanticStandard(rule) ? "tenet.toml" : rule.policyPaths[0];
-  const path = input.path ?? policy?.path ?? fallback;
+  return policy?.path ?? rule.policyPaths[0];
+}
+function pathFor(view: View, rule: PlanClaim | undefined, side: Side, input: Lines) {
+  if (!rule) return null;
+  const path = input.path ?? defaultPolicy(view, rule, side);
   if (!path || (input.kind === "policy" && !rule.policyPaths.includes(path))) return null;
   return path;
 }
@@ -69,11 +81,6 @@ const readSubjects = Effect.fnUntraced(function* (c: Call, claim: Claim, cursor 
     cursor,
   );
 });
-function defaultSide(claim: Claim, kind: string) {
-  const base = kind === "policy" ? claim.cell.startsWith("base/") : claim.cell.endsWith("/base");
-  return base ? "base" : "head";
-}
-
 function selectedClaim(c: Call, ref: string) {
   const rule = resolve(c.job.plan.claims, ref);
   return rule && allowed(c, rule.id);
@@ -83,7 +90,7 @@ const file = Effect.fnUntraced(function* (c: Call, claim: Claim, side: Side, inp
   const path = pathFor(
     view,
     c.job.plan.claims.find((x) => x.id === claim.id),
-    claim,
+    side,
     input,
   );
   if (!path) return yield* problem("Select a bound policy path");
@@ -139,15 +146,20 @@ const inspect = Effect.fnUntraced(function* (c: Call, input: Input) {
     const result = yield* logical({ ...data, items }, gaps, ranges);
     return { query: { ...common, search: spec }, result };
   }
-  const info =
-    input.kind === "graph"
-      ? yield* query(view, input.op, input.input)
-      : yield* changes(c.job, input.from === "previous", input.path);
+  if (input.kind === "graph") {
+    const { items, gaps } = yield* query(view, input.op, input.input);
+    return { query: common, result: yield* logical({ ...data, items }, gaps) };
+  }
+  const info = yield* changes(c.job, input.from === "previous", input.path);
   const previous = prior(c, input);
+  const dependency = "dependency" in info ? info.dependency : {};
   const details = previous
     ? { ...common, history: { run: previous.report.run, manifest: previous.manifest } }
     : common;
-  return { query: details, result: yield* logical({ ...data, items: info.items }, info.gaps) };
+  return {
+    query: { ...details, ...dependency },
+    result: yield* logical({ ...data, items: info.items }, info.gaps),
+  };
 });
 export const consultFrozen = Effect.fnUntraced(function* ({
   call: c,

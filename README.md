@@ -1,6 +1,22 @@
-# Tenet 1.9.0
+# Tenet
 
-Tenet reviews a change against your repository’s contracts and adopted standards. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
+Tenet reviews a change against your repository’s contracts and adopted standards using live OpenRouter LLMs. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
+
+Running `tenet check` or `tenet ask` requires `OPENROUTER_API_KEY` and strictly positive limits. Missing credentials or a non-positive limit cause exit 3. There is no offline mode or zero-budget bypass. Only the coordinator and subagents invoke deterministic scripts and probes during live review.
+
+## Models and limits
+
+Tenet targets **under 40 seconds** for a focused live check. The default limits protect against runaway work. A healthy review needs room to delegate, retry and challenge findings.
+
+| Local check limit | Default |
+| --- | ---: |
+| `TENET_MAX_USD` | $25 |
+| `TENET_MAX_TOKENS` | 20,000,000 tokens |
+| `TENET_MAX_WALL_MS` | 300,000 ms (5 minutes) |
+
+Set a lower positive limit to restrict spending or time. An exhausted budget can leave work inconclusive. Eval stages also need generous headroom within the authorized run cap.
+
+We review core defaults and eval models monthly and when OpenRouter adds or retires relevant models. Under the [model policy](.contracts/engineering/CONTRACT.md), the eval baseline and coding actor use `openai/gpt-6-luna`. The candidate uses `openai/gpt-6.1-terra`. Compare [feedback targets](.contracts/verification/CONTRACT.md) only on complete runs with equivalent coverage.
 
 ## Review a change
 
@@ -9,13 +25,13 @@ tenet status src/providers/mail.ts
 tenet check
 ```
 
-Ask about a path before you create it. `status` explains who owns it, which imports are allowed and where to find a working example. Bare `tenet` shows repository health and the last check’s freshness. Both work without a model.
+Ask about a path before you create it. `status` inspects local configuration and contract scope: who owns a path, which imports are allowed and where to find a working example. Bare `tenet` shows repository health and the last check’s freshness. Neither `status` nor `sync` runs a check or review.
 
 Read adopted rules before copying a nearby example. For instance, the placement guide can recommend named inputs for a new TypeScript operation even when most neighboring functions use positional arguments. Keep callback signatures required by an external API.
 
 By default, `tenet check` compares your working tree with `HEAD`, including staged, unstaged and untracked source. Use `tenet check --base origin/main` for a PR or `tenet check --all` for a whole-repository audit. A clean working tree means there are no changes to review.
 
-Each authored contract and each adopted standard rule gets one row. Required tools start alongside the `pi-durable` coordinator. It can review a small edit directly or delegate related contracts to parallel workers. A compiler error appears as soon as the tool confirms it. The coordinator still needs evidence for behavioral claims.
+Each authored contract and each adopted standard rule gets one row. The `pi-durable` coordinator and parallel workers invoke deterministic scripts and probes as tools during live review. The coordinator can review a small edit directly or delegate related contracts to parallel workers. A compiler error appears as soon as the invoked probe confirms it. The coordinator still needs evidence for behavioral claims.
 
 The terminal follows committed updates at up to 10 Hz. This example shows a worker tracing cancellation while the compiler reports a separate problem.
 
@@ -55,7 +71,7 @@ Edit the code and run `tenet check` again. The Git comparison still covers your 
 | `checking` | Work is open. A new caller can reopen a contract even when its own files stayed the same. |
 | `inconclusive` | Evidence is missing. The report names the gap. |
 
-Tenet validates BLAKE3 manifests covering full policy text, governed files, transitive dependencies and callers, generated inputs and tool receipts. An identical, complete, validated check takes zero LLM calls and preserves any failures.
+Tenet validates BLAKE3 manifests covering full policy text, governed files, transitive dependencies and callers, generated inputs and tool receipts. After validating live credentials and positive limits, an identical, complete, validated check replays its sealed result without redundant LLM calls and preserves any failures.
 
 Even an incomplete check can reuse syntax and graph summaries. A tool that cannot resolve a dynamic import can reuse that exact limitation on identical inputs. The gap stays open. Use `tenet check --fresh` to bypass prior verdicts, cached probes and persistent analysis.
 
@@ -69,7 +85,7 @@ tenet ask R42/F7 "What did the worker see during the wait?"
 tenet ask 'mail.delivery#cancel' "Would cancelling the timer suffice?"
 ```
 
-Use the IDs from your run. Answers cite recorded observations, including child sessions before compaction. A follow-up can fork a read-only conversation. It cannot rerun commands or change the verdict.
+Use the IDs from your run. `tenet ask` requires `OPENROUTER_API_KEY` and strictly positive limits like `tenet check`. Answers cite recorded observations, including child sessions before compaction. A follow-up can fork a read-only conversation. It cannot rerun commands or change the verdict.
 
 Keep `.tenet/v2/` private and out of Git. It holds frozen manifests, reports, coordinator and child JSONL sessions, tool calls, excerpts and output. Deleting it removes local history and reuse. You can still run a new check.
 
@@ -93,7 +109,7 @@ With `typescript@2`, add `filenameRoles = ["schemas", "constants", "errors", "ty
 
 Select one version per family. This pair includes 33 rules. Each `@2` pack adds six rules to its `@1` ancestor. `universal@3` adds eight more.
 
-- Five deterministic checks cover test integrity, automation reachability, static checks for automation, verification parity and failure dispatch by stable identifier.
+- Five rules use agent-invoked deterministic probes for test integrity, automation reachability, static checks for automation, verification parity and failure dispatch by stable identifier.
 - Three rules require semantic evidence for durable tests, configuration lifecycle and behavior ownership. When consolidating tests, show which surviving assertion still catches the original failure.
 
 The added checks compare against the Git base on adoption. New or worsened violations block the change. Use `tenet check --all` to see inherited violations too.
@@ -121,7 +137,7 @@ Growth warnings list up to three suites by added test lines. Reconcile the chang
 
 A whole-tree audit ranks architectural campaigns. A `runtime-cycle` shows a closed chain of imports and a candidate edge to remove. For example, frequent edits to a shared dispatcher may suggest moving business decisions into each feature. Check the counterevidence first. A shared registration table can be the right design.
 
-With model access, two judges independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Each judge must explain the subject and the effect on a cited consumer, test or implementation. Disagreements and unsupported answers leave a range. Without access, campaigns still run and the rubric stays unassessed. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls. When two audits cannot be compared, read `maintenance.trendAvailability.reason`.
+During `--all`, two judges can assess frozen evidence alongside semantic review. They independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Each judge must explain the subject and the effect on a cited consumer, test or implementation. Disagreements and unsupported answers leave a range. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls. When two audits cannot be compared, read `maintenance.trendAvailability.reason`.
 
 Use the audit run ID with `ask --json` to inspect both judges’ evidence references and reasons. A denied credential stops further requests on that credential. In a check report, `spend.actualUsd` measures usage and `spend.reservedUsd` records the full amount reserved. Only unresolved reservations count toward the budget alongside measured usage.
 
@@ -137,12 +153,12 @@ tenet ask <run[/finding] | contract[#clause]> [question] [--json]
 tenet sync [--dry-run] [--json]
 ```
 
-Authorize model access and spending outside the checkout. Missing permission or tools leave gaps wherever review still needs them. For automation, `--json` writes one document to stdout and progress to stderr. `--github` renders escaped annotations and a summary. Tenet never posts comments.
+Missing project-native tools leave gaps wherever review still needs them. For automation, `--json` writes one document to stdout and progress to stderr. `--github` renders escaped annotations and a summary. Tenet never posts comments.
 
 | Exit | Meaning, in precedence order |
 | --- | --- |
 | 130 | The caller cancelled. |
-| 3 | Invalid arguments, configuration or operational failure. |
+| 3 | Invalid arguments, configuration, missing `OPENROUTER_API_KEY`, non-positive budget limits or operational failure. |
 | 1 | A violation was confirmed, even with gaps. A blocked sync also returns 1. |
 | 2 | Verification is incomplete with no confirmed violation. |
 | 0 | The requested scope completed cleanly. |
@@ -158,7 +174,12 @@ mise run build
 
 Put `workspaces/core/bin/tenet` on your PATH to use the standalone binary.
 
-Run `mise run check` to verify the standalone binary, repository policy and test suites offline. The review tests use scripted responses through Pi Durable. They make no paid model requests.
+Run `mise run check` to verify the standalone binary, repository policy and unit test suites (unit tests exercise core and grader internals via in-process dependency injection). End-to-end evaluations (`mise run eval`) always run live against OpenRouter with positive budgets; there is no offline eval mode.
 
+The [eval contract](.contracts/verification/CONTRACT.md) distinguishes a plan’s worst-case exposure from the authorized cap. A global scheduler admits ready stages across tracks as their reservations fit. Authenticated inline OpenRouter billing releases unused funds immediately. Delayed generation records can be audited later with `reconcile`. Missing terminal usage blocks credit and contradictory receipts revoke it.
+
+[Product](.contracts/product/CONTRACT.md) ·
+[Architecture](.contracts/engineering/CONTRACT.md) ·
 [Contracts](.contracts/index.md) ·
+[Verification](.contracts/verification/CONTRACT.md) ·
 [License](LICENSE)

@@ -6,16 +6,44 @@ import type { ReviewOptions } from "./provider.ts";
 import { durable } from "./errors.ts";
 import { apply } from "./document.ts";
 import { ctx } from "./harness.ts";
-import { ledger, validLedger, reservation, committed, type Attempt } from "./ledger.ts";
-import { charges, allowance, headroom, adjust } from "./charges.ts";
+import { timings, ledger, validLedger, reservation, committed, type Attempt } from "./ledger.ts";
+import { charges, allowance, headroom, adjust, semanticSpawns } from "./charges.ts";
 import type { Estimate } from "./estimate.ts";
 import type { Digest } from "../snapshot/index.ts";
 import { entries } from "./archive.ts";
 import { rootTurns } from "./continuation.ts";
 export class Budget {
+  timings: ReturnType<typeof timings> = [];
   counts?: { cacheReadTokens: number; cacheWriteTokens: number; compactions: number };
   readonly pending = new Set<Fiber.Fiber<void, CheckError>>();
   stopped = false;
+  reviewing = false;
+  private firstTurn = Deferred.makeUnsafe<void>();
+  private finished = Deferred.makeUnsafe<void>();
+
+  coordinate(work: Effect.Effect<void, CheckError>) {
+    return Effect.suspend(() => {
+      this.reviewing = true;
+      return work;
+    }).pipe(
+      Effect.ensuring(
+        Effect.gen({ self: this }, function* () {
+          this.reviewing = false;
+          yield* Deferred.succeed(this.firstTurn, undefined);
+          yield* Deferred.succeed(this.finished, undefined);
+          yield* this.wake();
+        }),
+      ),
+    );
+  }
+
+  whenReady(tasks: number, concurrent = false) {
+    if (!concurrent) return Effect.void;
+    const { maxConcurrency, maxSpawns } = this.limits;
+    // The first coordinator response establishes provider access and the root estimate.
+    const serial = maxConcurrency < 2 || maxSpawns < tasks + semanticSpawns(maxSpawns);
+    return Deferred.await(serial ? this.finished : this.firstTurn);
+  }
   private changed = Deferred.makeUnsafe<void>();
   private root?: Estimate;
   challenge?: Estimate;
@@ -45,10 +73,25 @@ export class Budget {
     );
   }
   private headroom(role: string, estimate: Estimate) {
-    // Scale projected output for small runs without reducing the per-request ceiling.
-    const cap = Math.floor(this.limits.maxTokens / 40);
-    const turn = (e: Estimate) => ({ ...e, output: Math.min(e.output, cap) });
-    return headroom(role, turn(this.root ?? estimate), turn(this.challenge ?? estimate));
+    if (role === "rubric" && !this.reviewing) return { calls: 0, tokens: 0, usd: 0 };
+    const challenge = this.challenge ?? estimate;
+    return headroom(role, this.root ?? estimate, {
+      ...challenge,
+      input: Math.max(challenge.input, estimate.input),
+    });
+  }
+  private wait(
+    role: string,
+    pending: readonly { role: string }[],
+    offer: ReturnType<typeof allowance>,
+    output: number,
+  ) {
+    const advisory = role === "rubric" && this.reviewing;
+    const limit = this.limits.maxConcurrency;
+    if (pending.length >= limit) return true;
+    if (advisory && pending.filter((r) => r.role === "rubric").length >= Math.floor(limit / 2))
+      return true;
+    return (!offer || offer.maxTokens < output) && (pending.length > 0 || advisory);
   }
   private admit(id: string, estimate: Estimate, attempt: Attempt) {
     return durable(() =>
@@ -64,16 +107,13 @@ export class Budget {
           reserve,
         );
         const requests = Object.values(doc.requests);
+        const pending = requests.filter((r) => r.status === "pending");
         if (
           attempt.role === "coordinator" &&
           requests.filter((r) => r.role === "coordinator" && r.turn).length >= rootTurns
         )
           return "turn_limit";
-        if (
-          (!offer || offer.maxTokens < estimate.output) &&
-          requests.some((r) => r.status === "pending")
-        )
-          return "wait";
+        if (this.wait(attempt.role, pending, offer, estimate.output)) return "wait";
         if (!offer) return null;
         doc.requests[id] = reservation(id, attempt, started, estimate, offer, doc);
         return offer.maxTokens;
@@ -147,8 +187,12 @@ export class Budget {
           );
           await apply(tx, this.job, command);
         }
+        return ticket.role === "coordinator" && turn;
       }, ctx),
     ).pipe(
+      Effect.flatMap((ready) =>
+        ready ? Deferred.succeed(this.firstTurn, undefined).pipe(Effect.asVoid) : Effect.void,
+      ),
       Effect.catch((e) =>
         Effect.sync(() => {
           this.failure = e;
@@ -172,6 +216,7 @@ export class Budget {
             cacheReadTokens += ticket.actual?.cacheRead ?? 0;
             cacheWriteTokens += ticket.actual?.cacheWrite ?? 0;
           }
+          this.timings = timings(book);
           return { cacheReadTokens, cacheWriteTokens, compactions };
         }, ctx),
       );

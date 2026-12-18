@@ -133,7 +133,9 @@ class Registry {
       for (const receipt of receipts) yield* prepareEvidence(job, receipt);
       const failed = receipts.filter((r) => !verified(job.needs, r));
       // Prepared.run validates the installation before staging and after execution.
-      const run = Effect.suspend(() => job.run(job.subjects));
+      const run = Effect.suspend(() => job.run(job.subjects)).pipe(
+        Effect.withSpan("tenet.tools.executeProbe"),
+      );
       const outcome = yield* job.native
         ? Effect.scoped(Effect.andThen(withinDeadline("admission", permits.takeScoped(1)), run))
         : withinDeadline("embedded", run);

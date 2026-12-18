@@ -1,3 +1,4 @@
+import { assignmentDelivery } from "./assignment-entry.ts";
 import { ToolResultEntry, type Cursor, type EntryRecord } from "@earendil-works/pi-durable";
 import { Effect } from "effect";
 import {
@@ -149,6 +150,7 @@ export const decisions = Effect.fn("tenet.review.decisions")(function* (
       reason: d.reason,
       receipts: d.receipts ?? [],
       counterexample: d.counterexample ?? null,
+      ...(d.equivalence ? { equivalence: d.equivalence } : {}),
       defects: d.defects ?? [],
       proposal: c.batch ? c.batch.proposal : null,
       id: "pending",
@@ -205,7 +207,11 @@ const committed = Effect.fnUntraced(function* (c: Call, inputs: readonly (typeof
         context,
       ),
     );
-    for (const entry of page.items) confirmed(entry, needed);
+    for (const entry of page.items) {
+      const assignment = assignmentDelivery(c.doc, entry);
+      if (assignment && needed.get(assignment.task) === assignment) needed.delete(assignment.task);
+      else confirmed(entry, needed);
+    }
     cursor = page.next;
   } while (cursor !== undefined && needed.size);
   if (needed.size) return yield* problem("Missing committed tool result");

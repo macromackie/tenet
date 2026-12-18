@@ -1,5 +1,5 @@
 import { Schema as S } from "effect";
-import { Digest, Path, fingerprint } from "../snapshot/index.ts";
+import { Change, Digest, Path, fingerprint } from "../snapshot/index.ts";
 import { Side } from "../contracts/index.ts";
 import { SearchSpec } from "./search.ts";
 import type { Evidence } from "./evidence.ts";
@@ -39,8 +39,12 @@ export const Consultation = S.Struct({
   artifact: Digest,
   outcome: S.Literals(["complete", "empty", "gap"]),
   path: S.optionalKey(Path),
+  diff: S.optionalKey(
+    S.Struct({ from: S.Literals(["base", "previous"]), change: Change, hunks: Digest }),
+  ),
   search: S.optionalKey(SearchSpec),
   receipt: S.optionalKey(Digest),
+  receipts: S.optionalKey(S.Array(Digest)),
   history: S.optionalKey(S.Struct({ run: S.NonEmptyString, manifest: Digest })),
 });
 export type Consultation = typeof Consultation.Type;
@@ -146,8 +150,29 @@ export function recordDelivery(tx: Tx, value: Delivery, refs: readonly Evidence[
     if (item.claims.some((c) => tx.claims.get(c.claim)?.attempt !== c.attempt))
       return "Stale delivery";
   }
+  attributeReceipts(tx, value);
   tx.doc.deliveries = [...(tx.doc.deliveries ?? []), value];
   return;
+}
+function hostReceipt(e: Evidence, q: Consultation) {
+  if (e.kind !== "probe" || e.origin || e.call || !e.receipt) return;
+  if (q.receipt === e.receipt || q.receipts?.includes(e.receipt)) return e.receipt;
+  return;
+}
+// Host diagnostics can settle before the agent receives the result. Bind only the
+// first committed delivery of that receipt, without granting new claim coverage.
+function attributeReceipts(tx: Tx, delivery: Delivery) {
+  const q = tx.doc.consultations?.find(
+    (item) => item.kind === "probe" && delivery.consultations.includes(item.id),
+  );
+  if (!q || !delivery.refs.length) return;
+  const ids = new Set(tx.doc.findings.flatMap((f) => f.evidence));
+  const { conversation, owner: task, call } = delivery;
+  for (const [index, e] of tx.doc.evidence.entries()) {
+    const receipt = hostReceipt(e, q);
+    if (!receipt || !ids.has(e.id) || !delivery.refs.includes(receipt)) continue;
+    tx.doc.evidence[index] = { ...e, conversation, task, call, consultation: q.id };
+  }
 }
 export function quoted(tx: Tx, ref: Evidence) {
   const source = tx.doc.evidence.find((e) => e.id === ref.parent);

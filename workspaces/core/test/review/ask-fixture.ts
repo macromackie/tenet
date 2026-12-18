@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { Effect } from "effect";
 import { ask, scanArchive, reviewProviderLayer, type StreamFn } from "../../src/review/index.ts";
 import { openHistory } from "../../src/storage/index.ts";
@@ -12,4 +14,11 @@ export function run(root: string, target: string, stream: StreamFn, question: st
       }),
     ).pipe(Effect.provide(reviewProviderLayer({ stream }))),
   );
+}
+
+export function sealed(root: string) {
+  const dir = join(root, ".tenet/v2/runs");
+  return [...new Bun.Glob("**/*").scanSync({ cwd: dir, onlyFiles: true })]
+    .sort()
+    .map((path) => [path, Bun.SHA256.hash(readFileSync(join(dir, path)), "hex")]);
 }

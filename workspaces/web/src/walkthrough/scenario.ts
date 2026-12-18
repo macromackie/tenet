@@ -173,22 +173,22 @@ const explain = Effect.fn("tenet.web.explain")(function* (violation: Violation) 
 
 const followUp = Effect.fn("tenet.web.followUp")(function* ({ target, result }: Violation) {
   const project = yield* Candidate;
-  const follow = invocation(["ask", target, question], 2);
+  const follow = invocation(["ask", target, question], 0);
   const response = yield* project.run(follow);
-  const unavailable = yield* answer(
-    (yield* project.run(invocation([...follow.argv, "--json"], 2))).stdout,
+  const answered = yield* answer(
+    (yield* project.run(invocation([...follow.argv, "--json"], 0))).stdout,
   );
-  const [missing] = unavailable.missing;
   if (
-    !missing ||
-    !response.stdout.includes(missing) ||
-    unavailable.question !== question ||
-    unavailable.usedModel ||
-    unavailable.answer ||
-    unavailable.verdict !== result.exit
+    !answered.answer ||
+    !response.stdout.includes(answered.answer) ||
+    answered.question !== question ||
+    !answered.usedModel ||
+    answered.missing.length > 0 ||
+    answered.citations.length === 0 ||
+    answered.verdict !== result.exit
   )
-    return yield* new WebBuildError({ message: "Undisclosed review access gap" });
-  return { note: "Ask a follow-up offline.", command: command(follow), output: missing };
+    return yield* new WebBuildError({ message: "Missing grounded follow-up answer" });
+  return { note: "Ask a follow-up question.", command: command(follow), output: answered.answer };
 });
 
 const recheck = Effect.fn("tenet.web.recheck")(function* (failed: string) {

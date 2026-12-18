@@ -112,7 +112,24 @@ export function resolveCitations(text: string | null, source: RecordContext, vie
   });
   const cited = new Set([value.answer, ...value.citations].join(" ").match(token));
   const citations = attachments(source, viewed, cited);
-  return citations.length ? { answer: redact(answer), citations } : null;
+  if (!citations.length || !groundedProbe(source, citations)) return null;
+  const missing = new Set(citations.map(label).filter((text) => !answer.includes(text)));
+  return { answer: redact([answer, ...missing].join("\n")), citations };
+}
+function groundedProbe(source: RecordContext, citations: HistoryCitation[]) {
+  const { focus, first } = source;
+  if (!focus || !first.doc.evidence.some((e) => e.receipt && focus.confirmedBy.includes(e.receipt)))
+    return true;
+  // A stored receipt alone cannot establish which agent observed a diagnostic.
+  const linked = citations.every(
+    (c) => c.entry !== null && c.conversation !== null && c.worker && c.call,
+  );
+  return (
+    linked &&
+    citations.some(
+      (c) => c.finding === focus.id && c.artifact && focus.confirmedBy.includes(c.artifact),
+    )
+  );
 }
 function attachments(source: RecordContext, viewed: Viewed, cited: Set<string>) {
   const selected = new Set(viewed.values());

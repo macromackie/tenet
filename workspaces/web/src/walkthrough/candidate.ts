@@ -10,10 +10,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { gitExecutable } from "@tenet/core/snapshot";
 import { Context, Effect, Layer, Schema } from "effect";
 import { attempt, expectThat, failure, WebBuildError } from "../errors.ts";
 import { errorDocument, report } from "./schemas.ts";
 import { command, examples, type Invocation } from "./examples.ts";
+import { executeInProcess } from "./scripted.ts";
 
 const core = resolve(import.meta.dir, "../../../core");
 const binary = join(core, "bin/tenet");
@@ -83,33 +85,19 @@ function output(stream: ReadableStream<Uint8Array>) {
   });
 }
 
-const interrupt = Effect.fn("tenet.web.interrupt")(function* (
-  child: Bun.Subprocess<"ignore", "pipe", "pipe">,
-) {
-  const reader = yield* Effect.acquireRelease(
-    attempt("Read progress", () => child.stderr.getReader()),
-    (reader) => Effect.sync(() => reader.releaseLock()),
-  );
-  const read = Effect.tryPromise({ try: () => reader.read(), catch: failure("Read progress") });
-  let progress = "";
-  let interrupted = false;
-  const decoder = new TextDecoder();
-  while (true) {
-    const part = yield* read;
-    if (part.done) break;
-    progress += decoder.decode(part.value, { stream: true });
-    if (!interrupted && /^R\d+  .* · \d+ rows$/mu.test(progress)) {
-      yield* attempt("Interrupt tenet", () => child.kill("SIGINT"));
-      interrupted = true;
-    }
-  }
-  yield* expectThat(interrupted, "Expected active verification");
-  return progress + decoder.decode();
-});
-
 type Environment = { cwd: string; env: Record<string, string> };
 
-const execute = Effect.fn("tenet.web.execute")(function* (project: Environment, call: Invocation) {
+function isReviewCommand(call: Invocation) {
+  if (call.mode === "binary") return false;
+  const [cmd] = call.argv;
+  if (cmd !== "check" && cmd !== "ask") return false;
+  return !call.argv.includes("--help") && !call.argv.includes("-h");
+}
+
+const executeBinary = Effect.fn("tenet.web.executeBinary")(function* (
+  project: Environment,
+  call: Invocation,
+) {
   const child = yield* Effect.acquireRelease(
     attempt("Start tenet (run mise run build first)", () =>
       Bun.spawn([binary, ...call.argv], {
@@ -126,11 +114,17 @@ const execute = Effect.fn("tenet.web.execute")(function* (project: Environment, 
     {
       code: exited(child),
       stdout: output(child.stdout),
-      stderr: call.expectedExit === 130 ? interrupt(child) : output(child.stderr),
+      stderr: output(child.stderr),
     },
     { concurrency: 3 },
   );
 }, Effect.scoped);
+
+function execute(project: Environment, call: Invocation, version: string) {
+  return isReviewCommand(call)
+    ? executeInProcess(project.cwd, call, version)
+    : executeBinary(project, call);
+}
 
 const checkStreams = Effect.fnUntraced(function* (
   call: Invocation,
@@ -155,7 +149,7 @@ const checkStreams = Effect.fnUntraced(function* (
 
 export const git = Effect.fnUntraced(function* (project: Environment, ...args: string[]) {
   const child = yield* attempt("Run git " + args[0], () =>
-    Bun.spawnSync(["git", "-c", "maintenance.auto=false", ...args], project),
+    Bun.spawnSync([gitExecutable(project.cwd), "-c", "maintenance.auto=false", ...args], project),
   );
   if (child.exitCode !== 0)
     return yield* new WebBuildError({ message: child.stderr.toString() || "git failed" });
@@ -196,7 +190,7 @@ export const verifyTree = Effect.fnUntraced(function* <A extends { code: number 
   return result;
 });
 
-function candidate(project: Environment) {
+function candidate(project: Environment, version: string) {
   const { cwd } = project;
   const executed = new Set<string>();
   const invocations = new Map<string, number>();
@@ -204,7 +198,12 @@ function candidate(project: Environment) {
     const name = command(call);
     const ordinal = (invocations.get(name) ?? 0) + 1;
     invocations.set(name, ordinal);
-    const { code, stdout, stderr } = yield* verifyTree(cwd, call, ordinal, execute(project, call));
+    const { code, stdout, stderr } = yield* verifyTree(
+      cwd,
+      call,
+      ordinal,
+      execute(project, call, version),
+    );
     yield* expectThat(
       code === call.expectedExit,
       `${name} exited ${code}, expected ${call.expectedExit}\n${stderr}\n${stdout.slice(0, 500)}`,
@@ -243,30 +242,29 @@ const setup = Effect.fn("tenet.web.setup")(function* () {
       ),
   );
   const cwd = join(root, "repo");
+  const executable = yield* attempt("Resolve Git", () => gitExecutable(cwd));
   const env = {
     HOME: join(root, "home"),
     TMPDIR: join(root, "tmp"),
-    PATH: "/usr/bin:/bin",
+    PATH: executable === "git" ? "/usr/bin:/bin" : dirname(executable) + ":/usr/bin:/bin",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CEILING_DIRECTORIES: root,
     GIT_AUTHOR_NAME: "Mailer",
     GIT_AUTHOR_EMAIL: "mail@example.invalid",
     GIT_COMMITTER_NAME: "Mailer",
     GIT_COMMITTER_EMAIL: "mail@example.invalid",
-    OPENROUTER_API_KEY: "sk-or-test-docs",
-    TENET_MAX_TOKENS: "0",
   };
   yield* attempt("Initialize example", () => {
     for (const path of [cwd, env.HOME, env.TMPDIR]) mkdirSync(path);
   });
-  const project = candidate({ cwd, env });
-  yield* project.git("init", "--quiet", "--template=", "-b", "main");
   const source = yield* attempt("Read core package", () =>
     readFileSync(join(core, "package.json"), "utf8"),
   );
   const { version } = yield* Schema.decodeUnknownEffect(release)(source).pipe(
     Effect.mapError(failure("Core version")),
   );
+  const project = candidate({ cwd, env }, version);
+  yield* project.git("init", "--quiet", "--template=", "-b", "main");
   const actual = yield* project.run(examples.version);
   yield* expectThat(actual.stdout.trim() === version, "Candidate version differs from core");
   return project;

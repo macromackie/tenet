@@ -62,11 +62,7 @@ const admission = Effect.fnUntraced(function* (
   role: Assignment["role"],
   budget: Budget,
 ) {
-  const output = Math.min(
-    model.maxTokens,
-    role === "rubric" ? 512 : generationLimit,
-    limit ?? generationLimit,
-  );
+  const output = Math.min(model.maxTokens, generationLimit[role], limit ?? model.maxTokens);
   const input = yield* Effect.try({
     try: () => estimate(context, model.cost, output, bucket),
     catch: modelError,

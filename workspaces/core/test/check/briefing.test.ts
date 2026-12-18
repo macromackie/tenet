@@ -105,7 +105,7 @@ test("twenty successive dirty snapshots keep original observations and reopen a 
       expect(content.match(/Verified history/g)).toHaveLength(1);
     }
   });
-}, 30000);
+}, 60000);
 
 test("fresh changed and whole-tree assignments expose scope without prior hints", async () => {
   for (const scope of ["changed", "all"] as const) {

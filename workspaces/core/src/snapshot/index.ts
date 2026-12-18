@@ -37,3 +37,4 @@ export {
   DerivedSummaryStore,
   type DerivedSummaryStoreShape,
 } from "./summaries.ts";
+export { gitExecutable } from "./git-process.ts";

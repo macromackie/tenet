@@ -119,7 +119,7 @@ export const actions = Effect.fn("tenet.cli.actions")(function* (
   doc?: ChecklistDoc,
 ) {
   const { annotations, summary } = github(r, doc);
-  const path = process.env.GITHUB_STEP_SUMMARY;
+  const path = (io.env ?? process.env).GITHUB_STEP_SUMMARY;
   if (!path) return yield* write(io.out, annotations + summary);
   if (!isAbsolute(path)) return yield* usage("Expected an absolute step summary path.");
   yield* Effect.try({

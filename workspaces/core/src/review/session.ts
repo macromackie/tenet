@@ -17,6 +17,7 @@ import { execute, stop } from "./execute.ts";
 import { scanArchive } from "./archive.ts";
 import { Budget } from "./budget.ts";
 import { preflight, restore } from "./recovery.ts";
+import { endpoint } from "./models.ts";
 import { assess } from "./rubric.ts";
 
 function recordDeliveries(
@@ -62,12 +63,16 @@ const session = Effect.fn("tenet.review.session")(function* (
       ),
     );
     return {
+      timings: () => budget.timings,
       diagnostics: () => ({ ...run.diagnostics(), ...budget.counts }),
       snapshot: () => snapshot(h),
       commit: (op) => commit(h, job, op),
       opening: (doc) => opening(job, doc),
-      coordinate: (content) => execute({ runtime, job, content }),
-      assess: (tasks) => assess(runtime, job, tasks),
+      coordinate: (content) => budget.coordinate(execute({ runtime, job, content })),
+      assess: (tasks, concurrent) =>
+        budget
+          .whenReady(tasks.length, concurrent)
+          .pipe(Effect.andThen(assess(runtime, job, tasks))),
       stop: () => drain,
       close: () => finish,
     } satisfies Session;
@@ -78,10 +83,18 @@ export function reviewLayer(options: ReviewOptions) {
   return Layer.effect(
     Coordinator,
     Effect.gen(function* () {
-      const provider = yield* ReviewProviderService;
+      const source = yield* ReviewProviderService;
+      const provider = {
+        ...source,
+        endpoint: source.endpoint ?? process.env.OPENROUTER_BASE_URL ?? "",
+      };
       const { limits } = options;
       return {
-        verifier: verifier({ options, custom: !!provider.stream }),
+        verifier: verifier({
+          options,
+          custom: !!provider.stream,
+          endpoint: endpoint(provider.endpoint),
+        }),
         maxWallMs: limits.maxWallMs,
         maxUsd: limits.maxUsd,
         maxTokens: limits.maxTokens,

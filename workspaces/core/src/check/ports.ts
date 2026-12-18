@@ -76,12 +76,16 @@ export type ReviewJob = {
   previous: Archive | null;
   commitProbe: (target: Digest, settled: Settled) => Fx<Op>;
 };
-export type Assess = (tasks: readonly RubricTask[]) => Fx<readonly Judgment[]>;
+export type Assess = (
+  tasks: readonly RubricTask[],
+  concurrent?: boolean,
+) => Fx<readonly Judgment[]>;
 export type Session = {
+  timings?: () => import("./diagnostics.ts").Timings["requests"];
   diagnostics?: () => CheckDiagnostics | null;
   snapshot(): Fx<ChecklistDoc>;
   commit(op: Op): Fx<Reply>;
-  opening?(doc: ChecklistDoc): readonly string[];
+  opening?(doc: ChecklistDoc): { open: readonly object[]; probes: readonly string[] };
   coordinate(content: string): Fx<void>;
   assess?: Assess;
   stop(): Fx<Spend>;

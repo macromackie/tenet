@@ -52,6 +52,7 @@ export type Script = {
   red?: boolean;
   fresh?: boolean;
   unavailable?: boolean;
+  probesOnly?: boolean;
   verifier?: C.Verifier;
   edit?: boolean;
   stop?: C.CheckError;
@@ -185,6 +186,17 @@ const challenge = Effect.fnUntraced(function* (
   if (script.stop) return yield* script.stop;
   yield* send({ kind: "settleBatch", batch: "B1", answer: 5, expired: false }, 0);
 });
+const settleProbes = Effect.fnUntraced(function* (job: C.ReviewJob, h: Harness) {
+  for (const target of h.snapshot().activity.targets) {
+    if (h.snapshot().settledProbes.some((p) => p.target === target)) continue;
+    const settled = yield* job.probes
+      .await(target)
+      .pipe(Effect.mapError((e) => C.problem(e.message)));
+    if (settled.state !== "settled") continue;
+    const reply = yield* h.commit(yield* job.commitProbe(target, settled));
+    expect(reply.errors).toEqual([]);
+  }
+});
 function scripted(job: C.ReviewJob, script: Script): C.Session {
   const h = harness(job),
     { send, current, commit } = h;
@@ -196,6 +208,8 @@ function scripted(job: C.ReviewJob, script: Script): C.Session {
     invoked = true;
     writeFileSync(join(job.lease.directory, "log.jsonl"), JSON.stringify({ content }) + "\n");
     if (script.edit) writeFileSync(join(job.project.revision.root, "late.ts"), "late");
+    yield* settleProbes(job, h);
+    if (script.probesOnly) return yield* C.problem("Review provider unavailable", "provider");
     for (const c of h.snapshot().claims) {
       if (c.settled) continue;
       expect(c.state).toBe("running");
@@ -213,8 +227,7 @@ function scripted(job: C.ReviewJob, script: Script): C.Session {
         proposal: null,
       };
       yield* send({ kind: "update", accept: [], decide: [d], reopen: [] });
-      if (!script.red) continue;
-      yield* challenge(job, h, c, d, script);
+      if (script.red) yield* challenge(job, h, c, d, script);
     }
     yield* send({ kind: "finish", accept: [], decide: [] });
   });

@@ -1,3 +1,4 @@
+import { policyProof, missingPolicies, policySide } from "./equivalence.ts";
 import { completeRanges } from "./observations.ts";
 import { semanticStandard, type ChecklistPlan, type PlanClaim } from "../contracts/index.ts";
 import type { Menu } from "../tools/index.ts";
@@ -143,6 +144,15 @@ export function receipts(tx: Tx, c: Claim) {
     )
   );
 }
+export function missingEvidence(plan: ChecklistPlan, rule: PlanClaim, refs: readonly Evidence[]) {
+  if (rule.scope === "equivalence")
+    return missingPolicies(rule, refs).map((p) => "policy " + p.side + " " + p.path);
+  const missing = [];
+  if (!policy(rule, refs)) missing.push("policy");
+  if (!coveredSource(plan, rule, rule.subjects, seenPaths(rule, refs)))
+    missing.push("governed file or search");
+  return missing;
+}
 export function support(tx: Tx, c: Claim, d: Decision, conversation: number) {
   const refs = tx.doc.evidence.filter(
     (e) =>
@@ -160,13 +170,26 @@ export function support(tx: Tx, c: Claim, d: Decision, conversation: number) {
     !exact(d.receipts, c.receipts) ||
     !receipts(tx, c)
   )
-    return "Reconcile observations and required receipts";
+    return "Use only this claim’s current conversation E refs and exact required receipt digests";
   return argument(tx, c, d, refs);
 }
 function argument(tx: Tx, c: Claim, d: Decision, refs: Evidence[]) {
   if (d.outcome === "inconclusive" || d.outcome === "disputed") return;
   const rule = tx.rules.get(c.id);
-  if (!rule || !d.reason.trim() || !policy(rule, refs)) return "Missing policy or argument";
+  if (rule?.scope === "equivalence") {
+    const issue = policyProof(rule, d, refs);
+    if (issue) return issue;
+    return occurrences(
+      tx,
+      d,
+      refs.filter((e) => policySide(rule, e) && e.side === "head"),
+    );
+  }
+  if (!rule) return "Unknown claim";
+  return behavior(tx, rule, d, refs);
+}
+function behavior(tx: Tx, rule: PlanClaim, d: Decision, refs: Evidence[]) {
+  if (!d.reason.trim() || !policy(rule, refs)) return "Missing policy or argument";
   const sources = refs.filter(
     (e) => e.kind !== "policy" && e.kind !== "probe" && behaviorSide(rule, e),
   );
@@ -211,13 +234,14 @@ function seenPaths(rule: PlanClaim, refs: readonly Evidence[]) {
   return seen;
 }
 function positive(plan: ChecklistPlan, rule: PlanClaim, d: Decision, refs: readonly Evidence[]) {
+  if (rule.scope === "equivalence") return !policyProof(rule, d, refs);
   if (!d.reason.trim() || !d.counterexample?.trim() || !policy(rule, refs)) return false;
-  return coveredSource(plan, rule, d, seenPaths(rule, refs));
+  return coveredSource(plan, rule, d.part.subjects, seenPaths(rule, refs));
 }
-function coveredSource(plan: ChecklistPlan, rule: PlanClaim, d: Decision, seen: Set<string>) {
+function coveredSource(plan: ChecklistPlan, rule: PlanClaim, subjects: Digest, seen: Set<string>) {
   const observed = (path: string | null) =>
     path !== null && seen.has(path) && implementation(rule, path);
-  const set = plan.sets.find((s) => s.id === d.part.subjects);
+  const set = plan.sets.find((s) => s.id === subjects);
   if (semanticStandard(rule)) {
     const impacted = plan.paths.find((s) => s.id === rule.impact);
     return impacted?.paths.some(observed) ?? false;

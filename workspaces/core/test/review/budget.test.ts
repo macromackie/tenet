@@ -1,10 +1,10 @@
-import { parsedResults, check, direct, fixture, options, script, reply } from "./harness.ts";
+import { pass, parsedResults, check, direct, fixture, options, script, reply } from "./harness.ts";
 import { estimate } from "../../src/review/estimate.ts";
 import { allowance, headroom } from "../../src/review/charges.ts";
 import { emptySpend } from "../../src/check/index.ts";
 
 import { expect, test } from "bun:test";
-import { coordinator, tools, worker } from "./challenge.ts";
+import { assignment, coordinator, tools, worker } from "./challenge.ts";
 import {
   fauxAssistantMessage,
   fauxToolCall,
@@ -65,9 +65,20 @@ test("pending reservations wait for sibling settlement and preserve final reconc
     ),
   );
   repo.write("mail.ts", "export const send=1\n//" + "x".repeat(8000));
-  const f = script((ctx) =>
-    tools(ctx).includes("delegate") ? coordinator(ctx) : worker(ctx, false),
-  );
+  const f = script((ctx) => {
+    if (tools(ctx).includes("delegate")) return coordinator(ctx);
+    const { batch, work, refs } = assignment(ctx);
+    const claim = work[0].claim;
+    const [source] = parsedResults(ctx);
+    if (!source) return reply(fauxToolCall("read", { kind: "file", claim, path: "mail.ts" }));
+    return reply(
+      fauxToolCall("report", {
+        batch,
+        final: true,
+        decisions: [pass(claim, [...refs, ...source.refs])],
+      }),
+    );
+  });
   const r = await check(repo.root, f.stream, {
     ...options,
     limits: { ...options.limits, maxConcurrency: 8, maxTokens: 200_000 },
@@ -91,7 +102,7 @@ test("unused roles cannot block direct review and generation has room for reason
     { ...options, fast: bad, standard: bad, challenger: bad },
   );
   expect(r.exit).toBe(0);
-  expect(outputs[0]).toBe(16_384);
+  expect(outputs[0]).toBe(4096);
 });
 test("a turn limit and a failed provider remain distinguishable in the report", async () => {
   using repo = fixture();

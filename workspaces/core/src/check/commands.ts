@@ -51,6 +51,7 @@ export const Command = S.Union([
     kind: S.Literal("observe"),
     evidence: S.Array(Evidence),
     delivery: S.optionalKey(Delivery),
+    consultations: S.optionalKey(S.Array(Consultation)),
   }),
   S.Struct({
     kind: S.Literal("probe"),

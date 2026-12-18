@@ -54,15 +54,19 @@ function* scopes() {
   assert.deepEqual(fresh.counts, first.counts);
 }
 
-test(
+test.concurrent(
   "annotations, reports and follow-ups preserve the original evidence",
   () => verify(formatsAndAnswers),
   30000,
 );
-test("HEAD, PR merge base, whole-tree audit and forced fresh check", () => verify(scopes), 30000);
+test.concurrent(
+  "HEAD, PR merge base, whole-tree audit and forced fresh check",
+  () => verify(scopes),
+  30000,
+);
 
-test(
-  "an offline contract leaves a gap and a confirmed failure takes precedence",
+test.concurrent(
+  "an inconclusive semantic contract leaves a gap and a confirmed failure takes precedence",
   () =>
     verify(function* () {
       const p = yield* Candidate;
@@ -93,4 +97,18 @@ test(
       yield* p.run(invocation(["check", "--json"], 3, "history"));
     }),
   30000,
+);
+
+test.concurrent(
+  "standalone binary fails fast on check and ask without OPENROUTER_API_KEY",
+  () =>
+    verify(function* () {
+      const p = yield* Candidate;
+      yield* adopt();
+      for (const argv of [["check"], ["check", "--json"], ["ask", "R1"], ["ask", "R1", "--json"]]) {
+        const res = yield* p.run({ ...invocation(argv, 3), mode: "binary" });
+        assert.match(res.stdout + res.stderr, /OPENROUTER_API_KEY/u);
+      }
+    }),
+  15000,
 );

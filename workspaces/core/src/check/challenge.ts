@@ -1,4 +1,4 @@
-import type { Batch } from "./types.ts";
+import type { Batch, ChecklistDoc, Claim } from "./types.ts";
 import type { Decision, Part } from "./evidence.ts";
 import { available, live, support, type Tx, type Work } from "./coverage.ts";
 import { bind } from "./observations.ts";
@@ -69,7 +69,12 @@ export function settleBatch(tx: Tx, id: string, answer: number | null, expired: 
   if (expired)
     for (const p of b.parts) {
       const c = tx.claims.get(p.claim);
-      if (c && !c.covered.includes(p.subjects)) c.attempt++;
+      // Batch status fences late reports. Only a wholly unreported claim needs a new attempt.
+      const reported = tx.doc.decisions.some(
+        (d) =>
+          b.reports.includes(d.id) && d.part.claim === p.claim && d.part.subjects === p.subjects,
+      );
+      if (c && !reported && p.subjects === c.subjects && c.attempt === p.attempt) c.attempt++;
     }
   return;
 }
@@ -196,20 +201,11 @@ function apply(c: Work, d: Decision) {
   if (d.outcome === "inconclusive") c.gaps.push(gap(c.id, d.reason));
 }
 function accept(tx: Tx, id: string) {
-  const b = tx.doc.batches.find((b) => b.reports.includes(id));
   const d = tx.doc.decisions.find((d) => d.id === id);
   if (!d) return "Unknown decision";
   const c = tx.claims.get(d.part.claim);
-  if (
-    !b ||
-    !c ||
-    b.status === "expired" ||
-    b.role !== "reviewer" ||
-    c.decisions.includes(id) ||
-    superseded(tx, b, c, d) ||
-    c.covered.includes(d.part.subjects)
-  )
-    return "Invalid decision handle";
+  const b = c && availableReport(tx.doc, c, d);
+  if (!b || !c) return "Invalid decision handle";
   const issue = support(tx, c, d, b.conversation);
   if (issue) return issue;
   apply(c, d);
@@ -271,15 +267,31 @@ function reviewable(tx: Tx, b: Batch, p: Part, c: Work, taken: Part[]) {
   );
 }
 
-function superseded(tx: Tx, b: Batch, c: Work, d: Decision) {
-  if (c.settled) return true;
-  if (d.part.subjects === c.subjects) return c.attempt !== d.part.attempt;
-  return tx.doc.batches
-    .slice(tx.doc.batches.findIndex((x) => x.id === b.id))
+export function availableReport(doc: ChecklistDoc, c: Claim, d: Decision) {
+  if (
+    !["pass", "inconclusive"].includes(d.outcome) ||
+    c.settled ||
+    c.decisions.includes(d.id) ||
+    d.part.claim !== c.id ||
+    c.covered.includes(d.part.subjects) ||
+    c.attempt !== d.part.attempt
+  )
+    return;
+  const index = doc.batches.findIndex((b) => b.reports.includes(d.id));
+  const batch = doc.batches[index];
+  if (!batch || batch.role !== "reviewer") return;
+  const taken = doc.batches
+    .slice(index + 1)
     .some(
-      (x) =>
-        x !== b &&
-        x.role === "reviewer" &&
-        x.parts.some((p) => p.claim === c.id && p.subjects === d.part.subjects),
+      (b) =>
+        b.role === "reviewer" &&
+        b.parts.some(
+          (p) =>
+            p.claim === c.id &&
+            (p.subjects === c.subjects ||
+              d.part.subjects === c.subjects ||
+              p.subjects === d.part.subjects),
+        ),
     );
+  return taken ? undefined : batch;
 }

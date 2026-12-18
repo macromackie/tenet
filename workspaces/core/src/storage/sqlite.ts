@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Effect, Schema } from "effect";
 import { strict as assert } from "node:assert";
 import { Lease } from "../check/index.ts";
-import { prepare, regular, stat } from "./files.ts";
+import { fastTestIO, prepare, regular, stat } from "./files.ts";
 import type { Verified } from "./verified.ts";
 import { io } from "./errors.ts";
 const schema = `
@@ -98,8 +98,9 @@ export const open = Effect.fn("tenet.storage.open")(function* (root: string) {
   const state: Store = { db, base, verified: null, lease: null };
   yield* io(() => {
     db.exec(
-      "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;",
+      "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL;",
     );
+    db.exec(fastTestIO() ? "PRAGMA synchronous=NORMAL" : "PRAGMA synchronous=FULL");
     const format = one(state, version, "PRAGMA user_version")?.user_version;
     assert(format === 0 || format === 2, "Invalid storage version");
     if (format === 0) atomic(state, () => db.exec(schema));

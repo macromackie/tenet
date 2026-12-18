@@ -1,5 +1,52 @@
 import { parsedResults, pass, reply, source } from "./harness.ts";
-import { fauxToolCall as call, type TranscriptContext } from "@earendil-works/pi-ai";
+import {
+  fauxAssistantMessage,
+  fauxToolCall as call,
+  type TranscriptContext,
+} from "@earendil-works/pi-ai";
+
+export function runProbes(ctx: TranscriptContext) {
+  const [list, ...rest] = parsedResults(ctx);
+  if (!list) return reply(call("checklist", {}));
+  const pending: { id: string }[] = list.probes ?? [];
+  if (!rest.length && pending.length)
+    return reply(...pending.map((p) => call("probe", { target: p.id, wait: true })));
+  return fauxAssistantMessage("Probes settled");
+}
+export function deletion(
+  path: string,
+  policies: Map<string, { standard: string; deleted: string[]; context: string }>,
+  errors: string[],
+) {
+  return (ctx: TranscriptContext) => {
+    const [list, ...rest] = parsedResults(ctx);
+    if (!list) return reply(call("checklist", {}));
+    const items: { id: string; row: string }[] = list.items;
+    if (!rest.length)
+      return reply(
+        ...items.flatMap(({ id: claim, row }) => [
+          call("read", { claim, kind: "policy" }),
+          call("read", {
+            claim,
+            kind: "file",
+            ...(row === "mail" ? { path: "mail.ts", side: "head" } : { path, side: "base" }),
+          }),
+        ]),
+        ...(list.probes ?? []).map(({ id }: { id: string }) =>
+          call("probe", { target: id, wait: true }),
+        ),
+      );
+    const reads = rest.filter((r) => !("target" in r));
+    const rejected = reads[items.length * 2];
+    if (rejected) errors.push(...rejected.errors);
+    const decide = items.map(({ id, row }, i) => {
+      const [policy, source] = [reads[i * 2], reads[i * 2 + 1]];
+      policies.set(row, policy);
+      return pass(id, rejected ? [...policy.refs, ...source.refs] : source.refs);
+    });
+    return reply(call("finish", { accept: [], decide }));
+  };
+}
 
 export function tools(ctx: TranscriptContext) {
   return ctx.messages.flatMap((m) =>
@@ -16,18 +63,25 @@ export function assignment(ctx: TranscriptContext) {
   return JSON.parse(text);
 }
 export function coordinator(ctx: TranscriptContext) {
-  const [list, ...delegated] = parsedResults(ctx);
+  const [list, ...rest] = parsedResults(ctx);
   if (!list) return reply(call("checklist", {}));
-  if (!delegated.length) {
+  if (!rest.length) {
     const work = list.items.filter(
       (i: { row: string; state: string }) => i.row === "mail" && i.state === "running",
     );
-    return reply(
-      ...work.map(({ id }: { id: string }) =>
-        call("delegate", { role: "reviewer", claims: [id], tier: "fast" }),
-      ),
+    const probes = (list.probes ?? []).filter(
+      (p: { id: string; tool: string }) => !(p.tool === "tsc" && work.length),
     );
+    if (work.length || probes.length)
+      return reply(
+        ...work.map(({ id }: { id: string }) =>
+          call("delegate", { role: "reviewer", claims: [id], tier: "fast" }),
+        ),
+        ...probes.map(({ id }: { id: string }) => call("probe", { target: id, wait: true })),
+      );
+    return reply(call("finish", { accept: [], decide: [] }));
   }
+  const delegated = rest.filter((r) => !("target" in r));
   const proposals = delegated.flatMap((d) => d.proposals ?? []);
   const due = proposals.filter(
     (p) =>

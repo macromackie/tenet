@@ -19,14 +19,14 @@ import {
   type ReviewJob,
 } from "../check/index.ts";
 import { Digest, fingerprint, hashBytes } from "../snapshot/index.ts";
-import { charges } from "./charges.ts";
+import { charges, semanticSpawns } from "./charges.ts";
 import { ledger } from "./ledger.ts";
 import { spendAttributes } from "./metrics.ts";
 import { lines } from "./ranges.ts";
 import { ctx } from "./harness.ts";
 import { access, providerReason, activate, prepare, type Catalog } from "./models.ts";
 import { durable, redact } from "./errors.ts";
-import { snapshot } from "./document.ts";
+import { document, detached, snapshot } from "./document.ts";
 import type { ReviewOptions, ReviewProvider } from "./provider.ts";
 import type { Budget } from "./budget.ts";
 import { Input, kind, settlement, type rubricTask } from "./rubric-task.ts";
@@ -113,6 +113,10 @@ function spawn(r: Runtime, input: Input, capacity: number) {
       const old = saved.get(input.task.id);
       if (old) return fingerprint(old.input) === fingerprint(input) ? old.id : null;
       if (saved.size >= capacity || access(r.models).blocked) return null;
+      const { maxSpawns } = r.options.limits;
+      const doc = detached((await tx.doc(document)).state);
+      const reserve = r.budget.reviewing ? semanticSpawns(maxSpawns) : 0;
+      if (saved.size + doc.batches.length + reserve >= maxSpawns) return "budget" as const;
       return tx.createTask(r.task, input, {
         conversationId: ROOT_CONVERSATION_ID,
         ownership: { kind: "conversation" },
@@ -194,7 +198,7 @@ const run = Effect.fnUntraced(function* (
         if (gate.blocked) return;
         if (r.budget.stopped || Date.now() >= r.budget.deadline) return null;
         const id = yield* spawn(r, input, capacity);
-        if (!id && gate.blocked) return;
+        if (id === "budget" || (!id && gate.blocked)) return;
         if (!id) return yield* problem("Invalid rubric admission", "journal");
         return yield* collect(input, id);
       }).pipe(

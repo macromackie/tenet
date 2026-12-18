@@ -23,7 +23,7 @@ Reconcile exact expected and settled IDs, including partitions, before counting.
 
 Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
 
-`check` owns row transitions. Fresh work moves from pending to running before it settles. Only the host can settle a pending row directly through proven lack of impact, inapplicability or validated reuse. Give each a reason. Missing discovery, permission or tools never justify skipping work.
+`check` owns row transitions. Fresh work moves from pending to running before it settles during live coordinator and subagent review, with deterministic probes invoked as agent tools. Only the host can settle a pending row directly through proven lack of impact, inapplicability or validated reuse. Give each a reason. Missing discovery, permission or tools never justify skipping work.
 
 A confirmed violation makes a row fail even with outstanding claims. Otherwise unresolved work makes it inconclusive. Require support for every applicable claim to pass. Label a pass unchanged only when all its required evidence validates from history. Count that pass once. Report completeness independently of failures. Test an early failure followed by a timeout.
 
@@ -45,7 +45,7 @@ For an identical complete request, validate the sealed result and its references
 
 Implements [Explicit effects](../engineering/CONTRACT.md#explicit-effects).
 
-Under `.tenet/v2/`, retain frozen manifests, run lineage, root and child `pi-durable` JSONL sessions, instructions, assignments, messages and tool calls. Keep exact delivered excerpts, output artifacts, errors, empty reads, truncation, retries, rejected updates, challenges, decisions, timing and usage across compaction. Distinguish available material from what each worker saw. Preserve recoverable result objects and delivered pages. Link each selection to its committed outer entry, nested calls and observation IDs. Account for every attempt through compaction and recovery. Record replay origins even for runs without inference.
+Under `.tenet/v2/`, retain frozen manifests, run lineage, root and child `pi-durable` JSONL sessions, instructions, assignments, messages and tool calls. Keep exact delivered excerpts, output artifacts, errors, empty reads, truncation, retries, rejected updates, challenges, decisions, timing and usage across compaction. Distinguish available material from what each worker saw. Preserve recoverable result objects and delivered pages. Link each selection to its committed outer entry, nested calls and observation IDs. Account for every attempt through compaction and recovery. Record replay origins when a live-authorized check replays a validated prior seal.
 
 Remove secrets before delivery or recording. Restrict access to the repository and authorized actors. Keep raw history out of public reports and uploads. Retain cited evidence while its result depends on it. Disclose expired or missing records. Test a pre-compaction child read after a checkout edit.
 

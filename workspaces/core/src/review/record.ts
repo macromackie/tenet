@@ -1,4 +1,4 @@
-import { recorded } from "./receipts.ts";
+import { observedLink, recorded } from "./receipts.ts";
 import { vocabulary } from "./vocabulary.ts";
 import type { Evidence, HistoryCitation, Finding } from "../check/index.ts";
 import type { Digest } from "../snapshot/index.ts";
@@ -6,17 +6,7 @@ import { handle } from "./handles.ts";
 import { cite, type History } from "./history.ts";
 import { redact } from "./errors.ts";
 
-function observation(h: History, e: Evidence, focus?: Finding): HistoryCitation | undefined {
-  const link = h.archive.links.find(
-    (l) =>
-      l.conversation === e.conversation &&
-      l.call === e.call &&
-      l.observation === e.id &&
-      l.artifact === e.excerpt &&
-      h.index.get(l.conversation + "/" + l.entry)?.model?.some((m) => m.role === "toolResult"),
-  );
-  if (link)
-    return { ...cite(h, link, focus?.id ?? null), artifact: e.excerpt, location: e.location };
+function fallbackCitation(h: History, e: Evidence, focus?: Finding): HistoryCitation | undefined {
   if (!e.receipt) return;
   return {
     run: h.doc.run,
@@ -27,6 +17,16 @@ function observation(h: History, e: Evidence, focus?: Finding): HistoryCitation 
     location: focus?.location ?? null,
     artifact: e.receipt,
     call: null,
+  };
+}
+
+function observation(h: History, e: Evidence, focus?: Finding): HistoryCitation | undefined {
+  const link = observedLink(h, e);
+  if (!link) return fallbackCitation(h, e, focus);
+  return {
+    ...cite(h, link, focus?.id ?? null),
+    artifact: e.excerpt,
+    location: e.location ?? focus?.location ?? null,
   };
 }
 

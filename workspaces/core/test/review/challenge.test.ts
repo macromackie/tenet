@@ -70,10 +70,11 @@ test("parallel reviewers share one compiler target and a fresh challenger confir
   const doc = events.at(-1);
   expect(
     doc?.evidence
-      .filter((e) => e.kind === "probe" && e.conversation !== null)
+      .filter((e) => e.kind === "probe" && e.conversation !== null && e.conversation > 1)
       .map((e) => e.receipt),
   ).toHaveLength(3);
   const receipts = seen
+    .filter((ctx) => !tools(ctx).includes("delegate"))
     .flatMap((ctx) => parsedResults(ctx))
     .filter((r) => r.receipt)
     .map((r) => r.receipt);

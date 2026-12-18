@@ -82,7 +82,7 @@ test("embedded predicates replay a complete red without launching", async () => 
   expect(edited.exit).toBe(1);
   expect(edited.rows.find((r) => r.id === "universal@1#file-ceiling")?.state).toBe("fail");
   expect(edited.probes.launches).toBeGreaterThan(0);
-  expect(edited.spend.requests).toBe(0);
+  expect(edited.spend.requests).toBe(1);
 });
 
 test("adding the first implementation reopens a previously empty relation", async () => {

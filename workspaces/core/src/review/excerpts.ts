@@ -1,0 +1,99 @@
+import { Effect } from "effect";
+import type { ReviewJob, Batch } from "../check/index.ts";
+import { semanticStandard, type PlanClaim, type Side } from "../contracts/index.ts";
+import { defaultSide } from "./handles.ts";
+import type { Change } from "../snapshot/index.ts";
+
+export type Request = {
+  kind: "policy" | "file";
+  side: Side;
+  path: string;
+  rules: PlanClaim[];
+  change?: Change;
+};
+function policies(rule: PlanClaim) {
+  const side = defaultSide(rule, "policy");
+  if (semanticStandard(rule)) return [{ side, path: "tenet.toml" }];
+  if (rule.binding.kind === "semantic" && rule.binding.equivalence)
+    return rule.binding.equivalence.policies;
+  return rule.policyPaths
+    .filter((path) => path.endsWith("CONTRACT.md"))
+    .map((path) => ({ side, path }));
+}
+type Inputs = Map<string, Omit<Request, "rules">>;
+function changed(rule: PlanClaim, change: Change, side: Side) {
+  if (
+    !change.after &&
+    change.before &&
+    semanticStandard(rule)?.removed.includes(change.before.path)
+  )
+    return { side: "base" as const, path: change.before.path };
+  return { side, path: (side === "head" ? change.after : change.before)?.path };
+}
+
+function changes(job: ReviewJob, rule: PlanClaim, side: Side, relevant: Set<string>) {
+  const inputs: Inputs = new Map();
+  for (const change of job.project.revision.changes) {
+    const { side: code, path } = changed(rule, change, side);
+    if (path && relevant.has(path) && !rule.policyPaths.includes(path))
+      inputs.set(path, { kind: "file", side: code, path, change });
+    if (inputs.size >= 6) break;
+  }
+  return inputs;
+}
+
+const imports = Effect.fnUntraced(function* (
+  job: ReviewJob,
+  rule: PlanClaim,
+  side: Side,
+  inputs: Inputs,
+) {
+  const roots = Array.from(inputs.values());
+  for (const { path, side: code } of roots) {
+    if (code !== side) continue;
+    const links = yield* job.project[side].graph.imports(path).pipe(Effect.option);
+    if (links._tag === "None") continue;
+    for (const { to } of links.value.value) {
+      if (inputs.size >= 10) return;
+      if (to && !rule.policyPaths.includes(to))
+        inputs.getOrInsert(to, { kind: "file", side, path: to });
+    }
+  }
+});
+const files = Effect.fnUntraced(function* (
+  job: ReviewJob,
+  rule: PlanClaim,
+  paths: Map<PlanClaim["id"], readonly string[]>,
+) {
+  const side = defaultSide(rule, "file");
+  const view = job.project[side];
+  const governed = paths.get(rule.governed) ?? [];
+  const relevant = new Set([...governed, ...(paths.get(rule.impact) ?? [])]);
+  const inputs = changes(job, rule, side, relevant);
+  for (const path of governed) {
+    if (inputs.size >= 6) break;
+    if (!rule.policyPaths.includes(path) && view.snapshot.projectedFile(path))
+      inputs.getOrInsert(path, { kind: "file", side, path });
+  }
+  yield* imports(job, rule, side, inputs);
+  return inputs.values();
+});
+export const requests = Effect.fnUntraced(function* (job: ReviewJob, batch: Batch) {
+  const selected = new Map<string, Request>();
+  function add(rule: PlanClaim, input: Omit<Request, "rules">) {
+    const key = [input.kind, input.side, input.path].join("/");
+    const item = selected.getOrInsertComputed(key, () => ({ ...input, rules: [] }));
+    if (!item.rules.includes(rule)) item.rules.push(rule);
+  }
+  const paths = new Map(job.plan.paths.map((p) => [p.id, p.paths]));
+  for (const part of batch.parts) {
+    const rule = job.plan.claims.find((x) => x.id === part.claim);
+    if (!rule) continue;
+    for (const { path, side } of policies(rule)) add(rule, { kind: "policy", side, path });
+    if (rule.scope === "equivalence") continue;
+    for (const input of yield* files(job, rule, paths)) add(rule, input);
+  }
+  return [...selected.values()].sort(
+    (a, b) => Number(a.kind === "file") - Number(b.kind === "file"),
+  );
+});

@@ -11,7 +11,7 @@ import {
 
 export function quickstart(walk: Walkthrough) {
   const { plan, failure, inspect, fix } = walk.scenes;
-  return `<p>Fix a misplaced retry helper offline with Git and Tenet.</p>
+  return `<p>Fix a misplaced helper with Git, Tenet and <code>OPENROUTER_API_KEY</code> (<code>check</code> and <code>ask</code> require live LLMs).</p>
     <h2>Build from the repository root</h2>
     ${block("mise install\nmise exec -- bun install --frozen-lockfile\nmise run build\n./workspaces/core/bin/tenet --version")}
     <p>Add <code>workspaces/core/bin</code> to PATH. Start in an empty directory elsewhere.</p>
@@ -28,7 +28,7 @@ mkdir -p src/providers src/shared`)}
     ${sample(plan.command, plan.output)}
     <h2>Introduce a misplaced helper</h2>
     <p>Create <code>src/providers/mail.ts</code>.</p>${block(provider)}
-    <p>Put its helper in <code>src/shared/retry.ts</code>.</p>${block(retry)}
+    <p>Put its helper in <code>src/shared/retry.ts</code> and set <code>OPENROUTER_API_KEY</code>.</p>${block(retry)}
     ${sample(failure.command, failure.output)}
     <p>Exit 1 confirms a failure. Ask about your finding ID.</p>
     ${sample(inspect.command, inspect.output)}
@@ -37,5 +37,5 @@ mkdir -p src/providers src/shared`)}
     ${block(corrected)}${sample(fix.command, fix.output)}
     <p>Exit 0 confirms the fix. <a href="/check">Recheck for reuse</a>.</p>
     <h2>Add TypeScript checks</h2>
-    <p>Repeat <code>${command(examples.preview)}</code>. The preview proposes <code>typescript@1</code> and reports a missing <code>tsconfig.json</code>. Enable strict mode and <code>noUncheckedIndexedAccess</code>. Install TypeScript, Oxlint and Oxfmt. See <a href="/contracts">pack selection</a> for stricter packs.</p>`;
+    <p>Repeat <code>${command(examples.preview)}</code> to add <code>typescript@1</code> (requires strict <code>tsconfig.json</code>, TypeScript, Oxlint and Oxfmt). See <a href="/contracts">pack selection</a>.</p>`;
 }

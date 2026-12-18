@@ -1,9 +1,10 @@
+import { gitExecutable } from "../../src/snapshot/index.ts";
 import { expect } from "bun:test";
 import { dirname } from "node:path";
 export function git(root: string, ...args: string[]) {
   const result = Bun.spawnSync(
     [
-      "git",
+      gitExecutable(root),
       "-c",
       "user.name=Test",
       "-c",

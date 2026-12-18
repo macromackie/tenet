@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { parseSync, Visitor, type Expression } from "oxc-parser";
 import manifest from "../package.json";
@@ -89,11 +89,48 @@ test("test files never register another test file by importing it", () => {
   expect(violations).toEqual([]);
 });
 
-test("core sources contain no retired modes", () => {
+const repo = resolve(import.meta.dir, "../../..");
+const forbidden = [
+  "--mechanical",
+  "TENET_ALLOW_REVIEW",
+  "eval-offline",
+  "offline-dev",
+  "inputs.live",
+  "--mode offline",
+  "sk-or-test-",
+  "TENET_MAX_TOKENS=0",
+  'TENET_MAX_TOKENS: "0"',
+  "TENET_MAX_USD=0",
+  'TENET_MAX_USD: "0"',
+];
+const ignored = new Set(["node_modules", "bin", "dist", ".astro", ".next", ".tenet", ".git"]);
+const binaryExt = /\.(png|jpe?g|gif|webp|ico|wasm|sqlite|pdf|woff2?|gz|zip|tar)$/iu;
+
+function* guardedFiles(dir?: string): Generator<string> {
+  if (!dir) {
+    for (const root of ["workspaces", "scripts", "mise-tasks", ".github/workflows"])
+      yield* guardedFiles(root);
+    return;
+  }
+  for (const entry of readdirSync(resolve(repo, dir), { withFileTypes: true })) {
+    const file = dir + "/" + entry.name;
+    if (entry.isDirectory()) {
+      if (!ignored.has(entry.name) && file !== "workspaces/evals/results")
+        yield* guardedFiles(file);
+    } else if (
+      entry.isFile() &&
+      file !== "workspaces/core/test/hygiene.test.ts" &&
+      !binaryExt.test(file)
+    )
+      yield file;
+  }
+}
+
+test("repository contains no retired offline modes or zero-budget backdoors", () => {
   const violations: string[] = [];
-  for (const file of files("core/src/**/*")) {
-    const text = readFileSync(resolve(workspaces, file), "utf8");
-    for (const name of ["--mechanical", "TENET_ALLOW_REVIEW", "eval-offline"])
+  for (const file of guardedFiles()) {
+    const text = readFileSync(resolve(repo, file), "utf8");
+    for (const name of forbidden)
       if (text.includes(name)) violations.push(file + " contains " + name);
   }
   expect(violations).toEqual([]);

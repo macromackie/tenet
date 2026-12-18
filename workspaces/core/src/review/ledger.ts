@@ -58,6 +58,16 @@ export const Ledger = S.Struct({
   requests: S.Record(S.String, Request),
 });
 export type Ledger = typeof Ledger.Type;
+export function timings(book: Ledger) {
+  return Object.values(book.requests).map(({ role, started, ended, entry, status }) => ({
+    role,
+    startedMs: started,
+    endedMs: ended,
+    conversation: entry?.conversation ?? null,
+    entry: entry?.id ?? null,
+    status,
+  }));
+}
 export function validLedger(book: Ledger, deadline: number) {
   if (!S.is(Ledger)(book) || book.deadline !== deadline) return false;
   return Object.entries(book.requests).every(

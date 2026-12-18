@@ -137,7 +137,7 @@ export const packet = Effect.fn("tenet.check.packet")(function* (r: Run) {
       prior: previous?.report ?? null,
       rows: doc.rows,
       pointers,
-      open,
+      ...open,
     },
     (s) => r.coordinator.count(s),
   );
@@ -182,24 +182,15 @@ export const dispatch = Effect.fn("tenet.check.dispatch")(function* (
   const { session } = r;
   const doc = yield* session.snapshot();
   if (doc.phase === "closed") return "finished";
-  const targets = doc.activity.targets.filter(
-    (t) => !doc.settledProbes.some((p) => p.target === t),
-  );
-  const work = Effect.forEach(targets, (id) => receive(r, id, true), {
-    concurrency: 8,
-    discard: true,
-  });
-  const review =
-    content === null
-      ? Effect.succeed("finished" as const)
-      : session.coordinate(content).pipe(
-          Effect.as("finished" as const),
-          Effect.catch((e) => incomplete(r, e)),
-        );
   const remaining = r.lease.deadlineMs - (yield* Clock.currentTimeMillis);
   if (remaining <= 0) return "deadline";
-  const both = Effect.all([work, review], { concurrency: 2 }).pipe(Effect.map(([, end]) => end));
-  return yield* both.pipe(
+  if (content === null) return "finished";
+  const review = session.coordinate(content).pipe(
+    Effect.withSpan("tenet.check.coordinate"),
+    Effect.as("finished" as const),
+    Effect.catch((e) => incomplete(r, e)),
+  );
+  return yield* review.pipe(
     Effect.timeoutOrElse({
       duration: remaining,
       orElse: () => Effect.succeed("deadline" as const),

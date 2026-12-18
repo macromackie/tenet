@@ -1,6 +1,25 @@
 import { Option, Schema as S } from "effect";
 
 const count = S.Natural.check(S.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER));
+// Keep overlapping intervals and attempt details in the sealed checklist. The
+// public report schema has a closed set of phase names.
+export const RequestTiming = S.Struct({
+  role: S.NonEmptyString,
+  startedMs: count,
+  endedMs: S.NullOr(count),
+  conversation: S.NullOr(count),
+  entry: S.NullOr(count),
+  status: S.Literals(["pending", "settled", "uncertain"]),
+});
+export const Timings = S.Struct({
+  reviewMs: count,
+  llmMs: count,
+  maintenanceMs: count,
+  probesMs: count,
+  finalizationMs: count,
+  requests: S.Array(RequestTiming),
+});
+export type Timings = typeof Timings.Type;
 // Publication and rendering finish after the report is sealed and belong in CLI spans.
 function phase<const Fields extends readonly string[]>(...fields: Fields) {
   return S.optionalKey(S.Record(S.Literals(["elapsedMs", ...fields]), count));

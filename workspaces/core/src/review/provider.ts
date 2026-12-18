@@ -20,7 +20,7 @@ export const ReviewOptions = S.Struct({
   trust: Digest,
 });
 export type ReviewOptions = typeof ReviewOptions.Type;
-export type ReviewProvider = { readonly stream?: StreamFn };
+export type ReviewProvider = { readonly stream?: StreamFn; readonly endpoint?: string };
 export class ReviewProviderService extends Context.Service<ReviewProviderService, ReviewProvider>()(
   "tenet/review/Provider",
 ) {}

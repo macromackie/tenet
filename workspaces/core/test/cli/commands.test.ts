@@ -158,12 +158,12 @@ test("OpenRouter key is required for check and ask", () => {
     coordinator: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "medium" },
     fast: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "low" },
     limits: {
-      maxTokens: 5_000_000,
-      maxWallMs: 180_000,
-      maxUsd: 5,
-      maxCalls: 256,
-      maxConcurrency: 8,
-      maxSpawns: 64,
+      maxTokens: 20_000_000,
+      maxWallMs: 300_000,
+      maxUsd: 25,
+      maxCalls: 512,
+      maxConcurrency: 16,
+      maxSpawns: 128,
     },
   });
 });
@@ -189,14 +189,24 @@ test("OpenRouter model and numeric cap overrides are validated", () => {
     coordinator: { provider: "openrouter", modelId: "openai/small" },
     challenger: { provider: "openrouter", modelId: "openai/big" },
   });
-  expect(
-    Effect.runSyncExit(
-      reviewOptions({
-        command: "check",
-        env: { OPENROUTER_API_KEY: "present", TENET_MAX_TOKENS: "-1" },
-      }),
-    )._tag,
-  ).toBe("Failure");
+  for (const name of ["TENET_MAX_TOKENS", "TENET_MAX_USD", "TENET_MAX_WALL_MS"] as const) {
+    for (const bad of ["0", "-1"]) {
+      for (const command of ["check", "ask"] as const) {
+        const result = Effect.runSyncExit(
+          reviewOptions({
+            command,
+            env: { OPENROUTER_API_KEY: "present", [name]: bad },
+          }),
+        );
+        expect(result._tag).toBe("Failure");
+        if (result._tag === "Failure") {
+          expect(String(result.cause)).toContain(
+            "Expected a positive limit for " + name + " (Tenet requires live LLM review)",
+          );
+        }
+      }
+    }
+  }
 });
 
 test("effort overrides preserve OpenRouter routes", () => {

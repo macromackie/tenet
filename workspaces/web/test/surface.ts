@@ -174,12 +174,14 @@ export function* formatsAndAnswers() {
       ),
     );
   }
-  const questionResult = yield* p.run(invocation(["ask", target, question, "--json"], 2));
-  const offline = yield* answer(questionResult.stdout);
-  assert.equal(offline.question, question);
-  assert.equal(offline.answer, null);
-  assert.equal(offline.exit, 2);
-  assert(offline.missing.length > 0);
+  const questionResult = yield* p.run(invocation(["ask", target, question, "--json"], 0));
+  const followUp = yield* answer(questionResult.stdout);
+  assert.equal(followUp.question, question);
+  assert(followUp.answer && followUp.answer.length > 0);
+  assert.equal(followUp.usedModel, true);
+  assert.equal(followUp.exit, 0);
+  assert.equal(followUp.missing.length, 0);
+  assert(followUp.citations.length > 0);
   assert.deepEqual(yield* p.saved(result.run), result);
   yield* p.run(invocation(["ask", "R999", "--json"], 3));
   yield* actions();

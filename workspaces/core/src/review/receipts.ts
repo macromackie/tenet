@@ -6,6 +6,7 @@ import {
   type Archive,
   type ChecklistDoc,
   type HistoryCitation,
+  type Evidence,
 } from "../check/index.ts";
 import { observations, type ProbeReceipt } from "../tools/index.ts";
 import { Digest, hashBytes } from "../snapshot/index.ts";
@@ -60,6 +61,18 @@ export const probeLinks = Effect.fnUntraced(function* (
 export function outputs(r: ProbeReceipt) {
   return [r.stdout, r.stderr].flatMap((a) => (a ? [a.digest] : []));
 }
+export function observedLink(h: History, e: Evidence) {
+  return h.archive.links.find(
+    (l) =>
+      l.conversation === e.conversation &&
+      l.call === e.call &&
+      l.observation === e.id &&
+      l.artifact === e.excerpt &&
+      h.index
+        .get(l.conversation + "/" + l.entry)
+        ?.model?.some((m) => m.role === "toolResult" || (m.role === "user" && !!l.delivery)),
+  );
+}
 function citation(
   h: History,
   receipt: Digest,
@@ -67,9 +80,32 @@ function citation(
   artifact: Digest,
 ): HistoryCitation {
   const focus = h.doc.findings.find((f) => f.id === finding && f.confirmedBy.includes(receipt));
+  const selected = focus?.id ?? null;
+  const evidence = h.doc.evidence.find(
+    (e) =>
+      e.receipt === receipt &&
+      !e.origin &&
+      e.call &&
+      e.excerpt === artifact &&
+      (!focus || focus.evidence.includes(e.id)),
+  );
+  const link = evidence && observedLink(h, evidence);
+  if (link && evidence) {
+    const { worker, conversation, entry, call } = link;
+    return {
+      run: h.doc.run,
+      finding: selected,
+      worker,
+      conversation,
+      entry,
+      call,
+      artifact,
+      location: evidence.location,
+    };
+  }
   return {
     run: h.doc.run,
-    finding: focus?.id ?? null,
+    finding: selected,
     location: focus?.location ?? null,
     worker: null,
     conversation: null,

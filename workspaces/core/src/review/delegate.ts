@@ -3,6 +3,8 @@ import {
   configure,
   SubmissionSettled,
   type AgentChange,
+  type ConversationHandle,
+  type ConversationId,
   type Tx,
   type ToolPark,
   type ToolExecutionApi,
@@ -25,7 +27,10 @@ import { writeState } from "./state.ts";
 import { deliverDelegate } from "./delivery.ts";
 import { handle } from "./handles.ts";
 import { op } from "./citations.ts";
-import { assignment, batch } from "./challenge.ts";
+import { actions } from "./checklist.ts";
+import { inline } from "./inline.ts";
+import { batch, batchDeadline, compact } from "./challenge.ts";
+import { kind as rubricKind } from "./rubric-task.ts";
 import { Delegate, result } from "./protocol.ts";
 import { durable } from "./errors.ts";
 import type { Role } from "./tracing.ts";
@@ -34,8 +39,15 @@ import type { ReviewOptions } from "./provider.ts";
 export type Agents = (role: Role, tier?: "standard" | "fast") => AgentChange;
 type Input = typeof Delegate.Type;
 type Policy = Catalog & { agent: Agents; options: ReviewOptions };
+function tier(input: Extract<Input, { role: "reviewer" }>) {
+  return input.tier ?? "fast";
+}
 function live(status: string) {
   return status === "assigned" || status === "reported";
+}
+function prior(doc: ChecklistDoc, id: ConversationId) {
+  const b = doc.batches.find((x) => x.conversation === id);
+  return b ? { id, b, doc } : "Missing child assignment";
 }
 async function reserve(tx: Tx, c: Call, p: Policy, input: Input) {
   const { api, job } = c;
@@ -43,14 +55,14 @@ async function reserve(tx: Tx, c: Call, p: Policy, input: Input) {
   const draft = await tx.doc(document);
   const saved = draft.assignments[String(api.taskId)];
   const digest = fingerprint(input);
-  if (old)
-    return saved?.digest === digest
-      ? { id: old.id, input: saved.input }
-      : "Conflicting child request";
   const doc = detached(draft.state);
+  if (old) {
+    return saved?.digest === digest ? prior(doc, old.id) : "Conflicting child request";
+  }
   const { limits } = p.options;
   const reserve = input.role === "reviewer" ? Math.ceil(limits.maxSpawns / 8) : 0;
-  if (doc.batches.length + reserve >= limits.maxSpawns) return "Spawn budget exhausted";
+  const judges = (await tx.scanTasks({ kind: rubricKind }, 17)).items.length;
+  if (doc.batches.length + judges + reserve >= limits.maxSpawns) return "Spawn budget exhausted";
   if (doc.batches.filter((b) => live(b.status)).length >= limits.maxConcurrency) return null;
   const candidate = batch(job, doc, input, api.taskId, Number.MAX_SAFE_INTEGER);
   if (!candidate) return "Unknown claim";
@@ -72,9 +84,8 @@ async function reserve(tx: Tx, c: Call, p: Policy, input: Input) {
     command: { kind: "assign", batch: b },
   });
   writeState(draft, next);
-  const content = assignment(job, doc, b);
-  draft.assignments[String(api.taskId)] = { input: content, digest };
-  return { id: child.id, input: content };
+  draft.assignments[String(api.taskId)] = { input: "", digest };
+  return { id: child.id, b, doc: next };
 }
 function request(api: ToolExecutionApi) {
   return "tenet-child-" + api.taskId;
@@ -96,18 +107,24 @@ export const settle = Effect.fn("tenet.review.settle")(function* (
       const b = doc.batches.find((x) => x.task === api.taskId && x.conversation === record.id);
       if (!b || !matches(api, sub, signal, b.submission)) return;
       const answer = answerId(sub);
-      const expired = answer === null || !b.reports.length;
+      const reports = doc.decisions.filter((d) => b.reports.includes(d.id));
+      const unfinished = b.parts.filter(
+        (p) => !reports.some((d) => p.claim === d.part.claim && p.subjects === d.part.subjects),
+      );
+      const expired = answer === null || unfinished.length > 0;
       const cmd = host(doc.run, { kind: "settleBatch", batch: b.id, answer, expired }, api.now(), [
         "settle",
         api.taskId,
       ]);
       const next = live(b.status) ? (await apply(tx, job, cmd)).doc : doc;
-      const reports = expired ? [] : next.decisions.filter((d) => b.reports.includes(d.id));
+
       const proposals = next.proposals.filter(
         (v) => b.reports.includes(v.decision) || v.id === b.proposal,
       );
       return {
+        ...actions(job, next),
         batch: b.id,
+        unfinished: unfinished.map((p) => handle(job.plan.claims, p.claim)),
         reports,
         proposals,
         expired,
@@ -123,6 +140,19 @@ export const settle = Effect.fn("tenet.review.settle")(function* (
     child.reports.map((d) => d.id),
   );
 });
+const expire = Effect.fnUntraced(function* (c: Call) {
+  const { api, context, job } = c;
+  const record = yield* durable(() =>
+    api.commit(
+      async (tx) => (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0],
+      context,
+    ),
+  );
+  if (!record) return yield* problem("Delegation deadline reached. Finish directly.");
+  const child = yield* durable(() => api.conversation(record.id, context));
+  if (child) yield* durable(() => child.abort(context));
+  return yield* settle(job, api, context, undefined, c);
+});
 export const delegate = Effect.fn("tenet.review.delegate")(function* (
   c: Call,
   p: Policy,
@@ -132,26 +162,71 @@ export const delegate = Effect.fn("tenet.review.delegate")(function* (
   const input = yield* decode(Delegate, raw);
   const signal = yield* durable(() => api.readSignal(SubmissionSettled, "settled", context));
   if (signal?.kind === "value") return yield* settle(job, api, context, signal.value.id, c);
-  const until = job.lease.deadlineMs;
-  if (signal?.kind === "expired" || api.now() >= until)
-    return yield* settle(job, api, context, undefined, c);
-  const role = input.role === "reviewer" ? (input.tier ?? "fast") : "challenger";
+  const until = batchDeadline(job.lease);
+  if (signal?.kind === "expired" || api.now() >= until) {
+    return yield* expire(c);
+  }
+  const role = input.role === "reviewer" ? tier(input) : "challenger";
   yield* activate(p.models, p.options[role], role);
   const created = yield* durable(() => api.commit((tx) => reserve(tx, c, p, input), context));
   if (typeof created === "string") return yield* problem(created);
   if (!created) return { kind: "sleep", until: Math.min(api.now() + 50, until) };
-  return yield* start(c, p, input, created, until);
+  const packet =
+    created.b.submission === null
+      ? yield* inline({ ...c, doc: created.doc }, created.b)
+      : { content: "" };
+  return yield* start(c, p, input, { id: created.id, ...packet }, until);
 });
 function active(b: Call["batch"], input: Input, prior: number | null) {
   return b && b.role === input.role && live(b.status) && b.submission === prior;
+}
+type Packet = { id: ConversationId } & Effect.Success<ReturnType<typeof inline>>;
+async function admit({
+  tx,
+  c,
+  p,
+  child,
+  created,
+  input,
+  doc,
+}: {
+  tx: Tx;
+  c: Call;
+  p: Policy;
+  child: ConversationHandle;
+  created: Packet;
+  input: Input;
+  doc: ChecklistDoc;
+}) {
+  const { api } = c;
+  const draft = await tx.doc(document);
+  await Effect.runPromise(
+    p.assignments.bind(tx, child.id, { role: input.role, id: String(api.taskId) }),
+  );
+  const delivery = created.op && (await apply(tx, c.job, created.op));
+  if (delivery && !delivery.reply.ok) return false;
+  draft.assignments[String(api.taskId)] = {
+    input: created.content,
+    digest: fingerprint(input),
+  };
+  const submission = await child.admit(tx, {
+    type: "input",
+    requestId: request(api),
+    content: created.content,
+    notify: { taskId: api.taskId, key: "settled" },
+  });
+  const next = delivery?.doc ?? doc;
+  const batches = next.batches.map((x) => (x.conversation === child.id ? { ...x, submission } : x));
+  writeState(draft, { ...next, batches });
+  return true;
 }
 const start = Effect.fnUntraced(function* (
   c: Call,
   p: Policy,
   input: Input,
-  created: { id: import("@earendil-works/pi-durable").ConversationId; input: string },
+  created: Packet,
   until: number,
-): Effect.fn.Return<ToolPark, CheckError> {
+): Effect.fn.Return<ToolExecutionResult | ToolPark, CheckError> {
   const { api, context } = c;
   const child = yield* durable(() => api.conversation(created.id, context));
   if (!child) return yield* problem("Missing assigned conversation");
@@ -166,21 +241,10 @@ const start = Effect.fnUntraced(function* (
         return false;
       if (!active(b, input, existing?.id ?? null)) return false;
       if (existing) return notified(api, existing);
-      await Effect.runPromise(
-        p.assignments.bind(tx, child.id, { role: input.role, id: String(api.taskId) }),
-      );
-      const submission = await child.admit(tx, {
-        type: "input",
-        requestId: request(api),
-        content: created.input,
-        notify: { taskId: api.taskId, key: "settled" },
-      });
-      const batches = doc.batches.map((x) => (x === b ? { ...b, submission } : x));
-      writeState(draft, { ...doc, batches });
-      return true;
+      return admit({ tx, c, p, child, created, input, doc });
     }, context),
   );
-  if (!bound) return yield* problem("Invalid child submission binding");
+  if (!bound) return yield* expire(c);
   return {
     kind: "sleep",
     until,
@@ -208,34 +272,4 @@ function matches(
 
 function answerId(sub?: import("@earendil-works/pi-durable").SubmissionRecord) {
   return sub?.type === "input" && sub.status === "done" ? sub.answer : null;
-}
-
-function compact(
-  job: ReviewJob,
-  child: {
-    batch: string;
-    reports: ChecklistDoc["decisions"];
-    proposals: ChecklistDoc["proposals"];
-    expired: boolean;
-    reason: unknown;
-  },
-) {
-  const reports = child.reports.map(
-    ({ id, part, outcome, reason, refs, counterexample, defects }) => ({
-      id,
-      claim: handle(job.plan.claims, part.claim),
-      outcome,
-      reason,
-      refs,
-      counterexample,
-      defects,
-    }),
-  );
-  const proposals = child.proposals.map(({ id, claim, status, decision }) => ({
-    id,
-    claim: handle(job.plan.claims, claim),
-    status,
-    decision,
-  }));
-  return { ...child, reports, proposals };
 }

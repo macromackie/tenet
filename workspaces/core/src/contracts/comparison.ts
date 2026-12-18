@@ -137,6 +137,45 @@ export const authored = Effect.fnUntraced(function* (ctx: Context, id: string) {
   return results;
 });
 
+function policies(index: PolicyIndex, side: "base" | "head", roots: readonly string[]) {
+  const paths = new Map<string, Contract>();
+  const ids = new Set(roots);
+  for (const id of ids) {
+    const entry = index.entries.get(id);
+    if (!entry) continue;
+    paths.set(entry.contract.path, entry.contract);
+    for (const parent of entry.clause.parents) ids.add(parent);
+  }
+  return [...paths.values()].map(({ path, sourceHash, source }) => ({
+    side,
+    path,
+    source: sourceHash,
+    bytes: Buffer.byteLength(source),
+  }));
+}
+function equivalence(ctx: Context, change: PolicyChange, common: Predicate): Predicate | undefined {
+  const [first, ...rest] = change.successors;
+  if (!first || change.decision || change.clause === "roles") return;
+  const [base, ...parents] = policies(ctx.authority.base, "base", [change.clause]);
+  const after = policies(ctx.authority.head, "head", change.successors);
+  if (!base || !after.length) return;
+  const policiesForProof = [base, ...parents, ...after] as const;
+  return {
+    ...common,
+    scope: "equivalence",
+    policyPaths: sorted(policiesForProof.map((p) => p.path)),
+    binding: {
+      kind: "semantic",
+      equivalence: {
+        authority: change.baseOwner,
+        successors: [first, ...rest],
+        policies: policiesForProof,
+      },
+    },
+    quantifier: "behavior",
+  };
+}
+
 export const authorityRule = "universal@1#policy-authority";
 export function authorityClaims(ctx: Context, ids: readonly string[]) {
   const predicates: Predicate[] = [];
@@ -147,14 +186,8 @@ export function authorityClaims(ctx: Context, ids: readonly string[]) {
     const member = subject(change.clause, null, change.clause, "policy");
     const common = authorityPredicate(ctx, row, change.clause, [change], [member]);
     predicates.push(common);
-    if (change.successors.length && !change.decision && change.clause !== "roles") {
-      predicates.push({
-        ...common,
-        scope: "equivalence",
-        binding: { kind: "semantic" },
-        quantifier: "behavior",
-      });
-    }
+    const comparison = equivalence(ctx, change, common);
+    if (comparison) predicates.push(comparison);
     for (const path of change.lostSubjects) losses.getOrInsertComputed(path, () => []).push(change);
   }
   for (const [path, changes] of losses) {
