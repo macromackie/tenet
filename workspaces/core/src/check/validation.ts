@@ -278,7 +278,8 @@ const validateAnchors = Effect.fnUntraced(function* (
         (e) =>
           d.refs.includes(e.id) &&
           (e.claim === d.part.claim ||
-            (op.actor === "reviewer" &&
+            (op.actor === "worker" &&
+              doc.batches.some((b) => b.task === op.task && b.proposal === null) &&
               e.conversation === op.conversation &&
               e.task === op.task &&
               !e.origin)) &&

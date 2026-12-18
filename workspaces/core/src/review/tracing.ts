@@ -2,9 +2,9 @@ import { ProviderDoc, type Tx, type ConversationId } from "@earendil-works/pi-du
 import { Effect, Metric } from "effect";
 import { durable } from "./errors.ts";
 
-export type Role = "coordinator" | "reviewer" | "challenger";
+export type Role = "coordinator" | "worker";
 
-export type Assignment = { role: Role | "ask" | "rubric"; id: string };
+export type Assignment = { role: Role | "ask" | "rubric"; id: string; verification?: boolean };
 export class Assignments {
   private readonly sessions = new Map<string, Assignment>();
   constructor(readonly fallback: Assignment) {}
@@ -43,8 +43,7 @@ export const response = Effect.fnUntraced(function* (message: {
 const spans = {
   rubric: Effect.fn("tenet.review.rubric"),
   coordinator: Effect.fn("tenet.review.coordinator"),
-  reviewer: Effect.fn("tenet.review.review"),
-  challenger: Effect.fn("tenet.review.challenge"),
+  worker: Effect.fn("tenet.review.worker"),
   ask: Effect.fn("tenet.review.ask"),
 };
 export function traceCall<A, E>(

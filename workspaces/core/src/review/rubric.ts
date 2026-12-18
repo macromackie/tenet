@@ -40,13 +40,11 @@ type Runtime = Catalog & {
 };
 type Input = typeof Input.Type;
 function expected(task: RubricTask, packet: Packet, snapshot: Digest) {
-  const { id, ...descriptor } = task;
   return (
-    fingerprint(descriptor) === id &&
     task.subject === packet.subject &&
     task.criterion === packet.criterion &&
     packet.snapshot === snapshot &&
-    fingerprint(packet) === task.packet
+    fingerprint(packet) === task.id
   );
 }
 
@@ -67,8 +65,8 @@ const supported = Effect.fnUntraced(function* (job: ReviewJob, entry: Packet["ex
 });
 
 const material = Effect.fnUntraced(function* (job: ReviewJob, task: RubricTask) {
-  const raw = yield* job.store.get(task.packet);
-  if (hashBytes(raw) !== task.packet) return yield* problem("Invalid rubric packet");
+  const raw = yield* job.store.get(task.id);
+  if (hashBytes(raw) !== task.id) return yield* problem("Invalid rubric packet");
   if (raw.length > 131072) return null;
   const packet = yield* parse(Packet, raw);
   if (!expected(task, packet, job.project.head.snapshot.id))
@@ -80,20 +78,15 @@ const material = Effect.fnUntraced(function* (job: ReviewJob, task: RubricTask) 
 });
 
 function unique(tasks: readonly RubricTask[]) {
-  const assigned = new Map<string, Digest>();
-  const tiers = new Set<string>();
-  for (const t of tasks) {
-    const key = t.criterion + "/" + t.tier;
-    if (tiers.has(key) || (assigned.get(t.criterion) ?? t.packet) !== t.packet) return false;
-    assigned.set(t.criterion, t.packet);
-    tiers.add(key);
-  }
-  return true;
+  return (
+    new Set(tasks.map((t) => t.criterion)).size === tasks.length &&
+    new Set(tasks.map((t) => t.id)).size === tasks.length
+  );
 }
 
 async function existing(tx: Tx) {
-  const page = await tx.scanTasks({ kind }, 17);
-  if (page.next || page.items.length > 16) return null;
+  const page = await tx.scanTasks({ kind }, 9);
+  if (page.next || page.items.length > 8) return null;
   const found = new Map<Digest, { id: TaskId; input: Input }>();
   for (const record of page.items) {
     if (record.owner || record.background || record.conversationId !== ROOT_CONVERSATION_ID)
@@ -192,7 +185,7 @@ const run = Effect.fnUntraced(function* (
     fresh,
     (input) =>
       Effect.gen(function* () {
-        const choice = input.task.tier === "fast" ? r.options.fast : r.options.coordinator;
+        const choice = r.options.worker;
         if (gate.blocked) return;
         yield* activate(r.models, choice, "rubric");
         if (gate.blocked) return;
@@ -220,12 +213,12 @@ export const assess = Effect.fn("tenet.review.assess")(function* (
   raw: readonly RubricTask[],
 ) {
   if (!raw.length || !enabled(r, job)) return [];
-  const tasks = yield* decode(S.Array(RubricTask).check(S.isMaxLength(16)), raw);
+  const tasks = yield* decode(S.Array(RubricTask).check(S.isMaxLength(8)), raw);
   if (!unique(tasks)) return yield* problem("Duplicated or inconsistent rubric tasks");
   const doc = yield* snapshot(r.h);
   const { maxSpawns } = r.options.limits;
   const results = new Map<Digest, Judgment>();
-  const capacity = Math.min(16, maxSpawns - doc.batches.length);
+  const capacity = Math.min(8, maxSpawns - doc.batches.length);
   if (capacity <= 0 || doc.phase === "closed") return yield* outcomes(r, tasks, results);
   const work = Effect.gen(function* () {
     const inputs: Input[] = [];

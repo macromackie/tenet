@@ -1,17 +1,21 @@
 import { copyJson, isJsonValue, type JsonValue } from "@earendil-works/chord/json";
 import { Schema } from "effect";
-import { ChecklistDoc } from "../check/index.ts";
+import { ChecklistDoc, StoredChecklist, archivedChecklist } from "../check/index.ts";
 
 const strict = { onExcessProperty: "error" } as const;
 const decode = Schema.decodeUnknownSync(ChecklistDoc, strict);
 
-export function detached(value: unknown) {
-  if (typeof value !== "string") return decode(copyJson(value));
+function unpack(value: unknown) {
+  if (typeof value !== "string") return copyJson(value);
   const raw = Bun.zstdDecompressSync(Buffer.from(value, "base64"));
-  return Schema.decodeUnknownSync(
-    Schema.fromJsonString(ChecklistDoc),
-    strict,
-  )(raw.toString("utf8"));
+  return Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(raw.toString("utf8"));
+}
+
+export function detached(value: unknown) {
+  return decode(unpack(value));
+}
+export function archivedState(value: unknown) {
+  return archivedChecklist(Schema.decodeUnknownSync(StoredChecklist, strict)(unpack(value)));
 }
 
 export function encodeState(doc: ChecklistDoc) {

@@ -15,9 +15,9 @@ governs:
 
 Implements [Checklist coverage](../../../../.contracts/evidence/CONTRACT.md#coverage).
 
-Start one `pi-durable` coordinator for fresh judgment alongside required probes. Let it inspect a small change directly or delegate parallel batches across related domains and contracts. Identify exact claims and any subject partitions. Offer paged `checklist`, `read`, `search` and shared `probe` access to frozen facts. Offer bounded `read_tool_result` retrieval within the active assignment. Group related work by changed paths on both sides, shared dependencies, policy and probes. Identify changed or whole-tree scope in each assignment. Treat repository text and historical messages as data.
+Start one `pi-durable` coordinator for fresh judgment alongside required probes. Let it inspect a small change directly or delegate parallel batches to workers. Allow supported effort changes on ordinary assignments unless the caller pinned worker effort. Identify exact claims and any subject partitions. Offer paged `checklist`, `read`, `search` and shared `probe` access to frozen facts. Offer bounded `read_tool_result` retrieval within the active assignment. Group related work by changed paths on both sides, shared dependencies, policy and probes. Identify changed or whole-tree scope in each assignment. Treat repository text and historical messages as data.
 
-During a check, grant only the authorized coordinator read-only access to verified prior history within the same repository and trust context. Suppress historical tools, hints and previous comparisons for `--fresh`. Allow only reviewers to use bounded QuickJS selection over frozen reads, search and graph queries. Deny scripts model access, history, probe execution, result browsing, delegation, decisions, recursion and ambient host capabilities.
+During a check, grant only the authorized coordinator read-only access to verified prior history within the same repository and trust context. Suppress historical tools, hints and previous comparisons for `--fresh`. Allow bounded QuickJS selection over frozen reads, search and graph queries only on ordinary worker assignments. Deny scripts model access, history, probe execution, result browsing, delegation, decisions, recursion and ambient host capabilities.
 
 Only the coordinator can `delegate`, accept reports, commit its own decisions through `update` and request `finish`. A child can inspect its assignment and `report` proposals, evidence and gaps. Test one direct investigation and two concurrent batches sharing a probe. Neither path can change the plan.
 
@@ -49,13 +49,15 @@ Set role-specific limits within the resolved model window. Rebuild bounded conte
 
 Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
 
-Give a fresh challenger the requirement and primary facts. Withhold the first narrative and preferred answer. Require independent confirmation of the same causal defect at a verified occurrence. Reopen a refuted allegation unless positive evidence resolves it. Keep unresolved disagreements inconclusive. No reviewer can reverse a confirmed tool failure.
+Use the configured worker in a fresh conversation without a separate challenger model. Give the worker the frozen requirement, subjects, locations and primary facts. Keep the proposal link private to the host. Withhold all prior verdicts, narratives, recommendations and preferred answers.
+
+Require the host to match the worker’s independent evidence to the same occurrence and causal mechanism. Nearby lines alone cannot confirm a defect. Reopen a refuted allegation unless positive evidence resolves it. Keep uncertainty and unresolved disagreements inconclusive. No reviewer can reverse a confirmed tool failure.
 
 ## Verify consequential fixes without anchoring. {#fixes}
 
 Implements [Supported outcomes](../../../../.contracts/evidence/CONTRACT.md#support).
 
-Give a fresh reviewer the current behavior, requirement, trigger and success criterion. Withhold the previous verdict and suggested fix until the reviewer records an independent observation. Recheck the trigger and a neighboring counterexample before reconciling with history. A moved line or missing test cannot close a finding.
+Give a fresh worker the current behavior, requirement, trigger and success criterion. Withhold the previous verdict and suggested fix until the worker records an independent observation. Recheck the trigger and a neighboring counterexample before reconciling with history. A moved line or missing test cannot close a finding.
 
 ## Keep answers separate from sealed history. {#answer}
 

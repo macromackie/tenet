@@ -60,7 +60,13 @@ Investigate misses against the last comparable run. Identify the slowest depende
 
 Implements [Model freshness](../engineering/CONTRACT.md#model-freshness).
 
-Compare the workflow, plan and resolved models for each role at every refresh. Before dispatch, show planned worst-case exposure across all stages, including conditional work, beside the authorized positive run cap. Flag underfunding explicitly. Preserve delegation headroom and all arms. Report any stages left unfunded.
+Pin the coordinator, workers, rubric judgments, follow-up answers, coding and repairs to `openai/gpt-6.1-terra:low` in routine evals. At each refresh, compare the workflow and plan with the resolved model and effort for every role. Qualify the production coordinator and discretionary worker effort separately.
+
+Run one candidate by default in Tracks A and C. Require distinct treatments and counterbalanced order for explicit comparisons. Keep Track B’s B0–B4 assistance conditions and pair B4 with B0 and B3. Preserve Track D’s ordered edits, delayed questions, warm and cold controls and recovery checks.
+
+Attest every attempt against its planned fixture and executable digests, models and effort, including unpaired attempts. Verify the model and reasoning effort on each outgoing request against its assigned role. Reject mismatches before awarding credit.
+
+Before dispatch, show attempt count and worst-case exposure across all stages, including conditional work, beside the authorized positive run cap. Flag underfunding explicitly. Preserve delegation headroom and all scheduled arms. Report any stages left unfunded.
 
 Require authenticated inline OpenRouter billing receipts for credit. Verify provider-reported terminal usage and cost against each request observed by the runner’s transport. Reconcile all mandatory charges and unresolved reservations before publication.
 

@@ -9,6 +9,7 @@ import type { Claim, ChecklistDoc } from "./types.ts";
 import type { RunStoreShape } from "./ports.ts";
 
 export const Observations = S.Struct({
+  workers: S.Array(S.Struct({ conversation: S.Natural, effort: S.NonEmptyString })),
   evidence: S.Array(Evidence),
   consultations: S.Array(Consultation),
   deliveries: S.Array(Delivery),
@@ -32,6 +33,9 @@ export function observations(doc: ChecklistDoc, c: Claim): Observations {
   );
   const ids = new Set(consultations.map((q) => q.id));
   return {
+    workers: doc.batches
+      .filter((b) => conversations.has(b.conversation))
+      .map(({ conversation, effort }) => ({ conversation, effort })),
     evidence: doc.evidence.filter(
       (e) =>
         e.claim === c.id ||
@@ -91,6 +95,7 @@ export const seen = Effect.fnUntraced(function* (add: Add, ctx: Inputs, refs: Ob
     const key = [q.side, q.kind, q.path ?? q.search?.scope ?? "domain", q.id].join("/");
     add("seen", key, [q, yield* observedDomain(ctx, q)]);
   }
+  for (const worker of refs.workers) add("effort", "worker/" + worker.conversation, worker.effort);
   if (refs.deliveries.length) add("delivery", "model text", refs.deliveries);
 });
 

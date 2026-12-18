@@ -217,7 +217,7 @@ export const consult = Effect.fn("tenet.review.nested")(function* (
   result: LogicalResult,
   parent: Parent,
 ) {
-  if (c.batch?.role !== "reviewer" || !["file", "graph", "search"].includes(query.kind))
+  if (c.batch?.proposal !== null || !["file", "graph", "search"].includes(query.kind))
     return yield* problem("Forbidden nested operation");
   const q = yield* retain(c, query, result, parent);
   return candidates(q, result, q.cursor ?? 0);
@@ -240,7 +240,7 @@ export const deliver = Effect.fn("tenet.review.select")(function* ({
 }) {
   const input = yield* decode(Selection, selection);
   const q = nested(c, input);
-  if (!q || c.batch?.role !== "reviewer") return yield* problem("Missing consultation");
+  if (!q || c.batch?.proposal !== null) return yield* problem("Missing consultation");
   const value = yield* load(c, q);
   const at = q.cursor ?? 0;
   const { items } = candidates(q, value, at);

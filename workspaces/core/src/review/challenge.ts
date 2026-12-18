@@ -12,17 +12,21 @@ function challengeParts(doc: ChecklistDoc, id: string) {
 export function batchDeadline({ startedMs, deadlineMs }: ReviewJob["lease"]) {
   return deadlineMs - startedMs > 40_000 ? deadlineMs - 25_000 : deadlineMs;
 }
+export function assignmentInput(request: typeof Delegate.Type, defaultEffort: string) {
+  return { ...request, effort: request.effort ?? defaultEffort };
+}
+type AssignmentInput = ReturnType<typeof assignmentInput>;
 export function batch(
   job: ReviewJob,
   doc: ChecklistDoc,
-  input: typeof Delegate.Type,
+  input: AssignmentInput,
   task: number,
   conversation: number,
 ): Batch | undefined {
   const n = doc.batches.length + 1;
-  const reviewer = input.role === "reviewer";
+  const verification = "proposal" in input;
   const parts = [];
-  if (reviewer) {
+  if (!verification) {
     for (const target of "claims" in input ? input.claims : input.parts) {
       const p = select(job, doc, target);
       if (!p) return;
@@ -34,10 +38,11 @@ export function batch(
     worker: "W" + n,
     task,
     conversation,
-    role: input.role,
+    role: "worker",
+    effort: input.effort,
     status: "assigned",
-    parts: reviewer ? parts : challengeParts(doc, input.proposal),
-    proposal: reviewer ? null : input.proposal,
+    parts: verification ? challengeParts(doc, input.proposal) : parts,
+    proposal: verification ? input.proposal : null,
     deadlineMs: batchDeadline(job.lease),
     submission: null,
     answer: null,
@@ -72,7 +77,7 @@ export function assignment(job: ReviewJob, doc: ChecklistDoc, b: Batch) {
         rule.scope === "equivalence" ? { base: Array<string>(), head: Array<string>() } : undefined,
       requiredAnchor:
         rule.scope === "equivalence"
-          ? "For failure or confirmation add a quoted subspan of the head successor policy alongside all full refs."
+          ? "For failure add a quoted subspan of the head successor policy alongside all full refs."
           : undefined,
       receipts: claim.receipts,
       subjects: (edited.length ? edited : members).slice(0, 3),

@@ -95,7 +95,8 @@ export function recordConsultation(tx: Tx, value: Consultation) {
 function validParent(item: Consultation, tx: Tx) {
   if (item.nestedTask === null) return item.innerCall === null;
   return (
-    tx.op.actor === "reviewer" &&
+    tx.op.actor === "worker" &&
+    tx.doc.batches.some((b) => b.id === item.assignment && b.proposal === null) &&
     item.nestedTask !== item.task &&
     item.innerCall?.startsWith(item.call + "/") &&
     ["file", "search", "graph"].includes(item.kind)

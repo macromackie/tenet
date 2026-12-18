@@ -68,7 +68,7 @@ export const criteria = {
   },
 } satisfies Record<wire.CriterionId, { question: string; evidence: string; action: string }>;
 
-export const rubric = fingerprint(["tenet.rubric/3", criteria]);
+export const rubric = fingerprint(["tenet.rubric/4", criteria]);
 export const text = S.NonEmptyString.check(
   S.isMaxLength(2048),
   S.makeFilter((s) => !!s.trim() && s.isWellFormed()),
@@ -86,13 +86,13 @@ const Answer = wire.Answer.check(S.makeFilter(supported));
 export const Judgment = S.Struct({ ...wire.Committed.fields, answer: Answer });
 export type Judgment = typeof Judgment.Type;
 export const CriterionResult = S.Struct({
-  audit: S.optionalKey(RubricAudit),
+  audit: RubricAudit,
   criterion: wire.CriterionId,
   subject: text,
   value: S.NullOr(S.Literals([0, 1])),
   reason: text,
-  judgments: S.Array(Digest).check(S.isMaxLength(2), S.isUnique()),
-}).check(S.makeFilter((r) => r.value === null || r.judgments.length === 2));
+  judgment: S.NullOr(Digest),
+}).check(S.makeFilter((r) => r.value === null || r.judgment !== null));
 export type CriterionResult = typeof CriterionResult.Type;
 
 export const decodeAnswer = (raw: unknown) => decode(Answer, raw);

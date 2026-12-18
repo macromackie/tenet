@@ -22,7 +22,7 @@ function recover(job: ReviewJob, doc: ChecklistDoc) {
   for (const claim of open.slice(0, 5)) {
     const { id, openProposals, decisions, missingEvidence, validRefs } = claim;
     if (openProposals.length)
-      steps.push(id + " delegate challenger for " + openProposals.join(","));
+      steps.push(id + " delegate each proposal separately " + openProposals.join(","));
     else if (decisions.length) steps.push(id + " inspect and accept " + decisions.join(","));
     else
       steps.push(

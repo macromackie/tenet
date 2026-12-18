@@ -535,11 +535,6 @@
               "minimum": 0,
               "maximum": 9007199254740991
             },
-            "disputed": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
             "gaps": {
               "type": "integer",
               "minimum": 0,
@@ -587,7 +582,6 @@
             "decided",
             "met",
             "missed",
-            "disputed",
             "gaps",
             "basisPoints",
             "lowerBasisPoints",

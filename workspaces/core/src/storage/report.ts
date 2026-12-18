@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { strict as assert } from "node:assert";
 import { join } from "node:path";
-import { bytes, CheckReport, RunManifest } from "../check/index.ts";
+import { bytes, StoredReport, archivedReport, RunManifest } from "../check/index.ts";
 import { Digest, type Json } from "../snapshot/index.ts";
 import { immutable } from "./verified.ts";
 import { read, directory, regular } from "./files.ts";
@@ -20,7 +20,7 @@ export function load(dir: string, manifest: Digest, report: Digest) {
   const data = read(join(dir, "manifest.json"), manifest);
   const seal = decode(RunManifest, data);
   const raw = read(join(dir, "report.json"), report);
-  const value = decode(CheckReport, raw);
+  const value = decode(StoredReport, raw);
   assert(line(seal).equals(data) && line(value).equals(raw), "Noncanonical archive");
   assert(
     seal.report === report &&
@@ -30,7 +30,7 @@ export function load(dir: string, manifest: Digest, report: Digest) {
       seal.replayedFrom === value.replayedFrom,
     "Inconsistent archive",
   );
-  return { seal, report: value, manifest };
+  return { seal, ...archivedReport(value), manifest };
 }
 const Published = Schema.Struct({
   id: Schema.String,

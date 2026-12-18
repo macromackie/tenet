@@ -92,14 +92,14 @@ test("unused roles cannot block direct review and generation has room for reason
   using repo = fixture();
   const f = script(direct);
   const outputs: number[] = [];
-  const bad = { ...options.fast, modelId: "no-model", effort: "invalid" };
+  const bad = { ...options.worker, modelId: "no-model", effort: "invalid" };
   const r = await check(
     repo.root,
     (model, ctx, opts) => {
       outputs.push(opts?.maxTokens ?? 0);
       return f.stream(model, ctx, opts);
     },
-    { ...options, fast: bad, standard: bad, challenger: bad },
+    { ...options, worker: bad },
   );
   expect(r.exit).toBe(0);
   expect(outputs[0]).toBe(4096);
@@ -149,13 +149,13 @@ test("a worker reaching its call allowance cannot consume the coordinator's last
 });
 
 const cost = { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 };
-test("811,749 charged tokens still admit an ordinary reviewer under both ceilings with reserved finalization", () => {
+test("811,749 charged tokens still admit an ordinary worker under both ceilings with reserved finalization", () => {
   const usage = { ...emptySpend, tokens: 811749, usd: 0.325 };
   const messages = [{ role: "user" as const, content: "x".repeat(40000), timestamp: 1 }];
   const e = estimate({ messages }, cost, 16384);
   expect(e.input).toBe(13400);
   for (const maxTokens of [1000000, 5000000]) {
-    const offer = allowance({ ...options.limits, maxTokens }, usage, e, headroom("reviewer", e, e));
+    const offer = allowance({ ...options.limits, maxTokens }, usage, e, headroom("worker", e, e));
     expect(offer?.maxTokens).toBe(16384);
   }
 });

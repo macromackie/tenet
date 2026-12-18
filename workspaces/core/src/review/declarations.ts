@@ -78,7 +78,7 @@ const root = [
   ...common,
   tool(
     "delegate",
-    "Send role reviewer with claims (e.g. C1, C2) and optional tier. Issue independent batches in parallel. Split policy equivalence from behavior cells. For role challenger supply only proposal (V number).",
+    "Send a fresh worker exactly one of claims (C numbers), parts, or proposal (V number for independent verification). Omit effort for the configured default. Choose low, medium or high only when the caller has not pinned effort.",
     DelegateObject,
   ),
   tool(
@@ -88,7 +88,7 @@ const root = [
   ),
   tool(
     "finish",
-    "Call alone. Use accept only for current acceptableDecisions. Confirmed proposals and challenges already count. Use {} if done, or decide with claim (C1), outcome, reason and E refs. Include a counterexample for each pass.",
+    "Call alone. Use accept only for current acceptableDecisions. Confirmed proposals already count. Use {} if done, or decide with claim (C1), outcome, reason and E refs. Include a counterexample for each pass.",
     Finish,
   ),
 ];

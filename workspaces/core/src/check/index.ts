@@ -43,6 +43,7 @@ export {
   Publication,
   type Archive,
 } from "./history.ts";
+export { StoredChecklist, archivedChecklist, StoredReport, archivedReport } from "./archived.ts";
 export { verifyInputs } from "./verify-inputs.ts";
 export { MaintenanceReceipt } from "./maintenance.ts";
 export { Consultation, Delivery, consultationId } from "./consultations.ts";

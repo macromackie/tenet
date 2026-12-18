@@ -79,7 +79,8 @@ export type Claim = typeof Claim.Type;
 
 export const Batch = S.Struct({
   id: S.String.check(S.isPattern(/^B[1-9][0-9]*$/u)),
-  role: S.Literals(["reviewer", "challenger"]),
+  role: S.Literal("worker"),
+  effort: S.NonEmptyString,
   parts: S.Array(Part),
   proposal: S.NullOr(S.NonEmptyString),
   worker: S.String.check(S.isPattern(/^W[1-9][0-9]*$/u)),

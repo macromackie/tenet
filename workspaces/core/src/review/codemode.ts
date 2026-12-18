@@ -49,7 +49,7 @@ export type CodemodeAdapter<C> = {
   authorize(
     api: ToolExecutionApi,
     context: Context,
-  ): Fx<{ call: C; role: "reviewer"; deadlineMs: number }>;
+  ): Fx<{ call: C; role: "worker"; deadlineMs: number }>;
   consult(input: {
     call: C;
     query: FrozenQuery;
@@ -58,14 +58,14 @@ export type CodemodeAdapter<C> = {
   deliver(input: { call: C; selection: FrozenSelection }): Fx<ToolExecutionResult>;
 };
 
-export function frozenReviewer(job: ReviewJob): CodemodeAdapter<Call> {
+export function frozenWorker(job: ReviewJob): CodemodeAdapter<Call> {
   return {
     authorize: Effect.fnUntraced(function* (api: ToolExecutionApi, context: Context) {
-      const call = yield* authorizeCall({ job, role: "reviewer" }, api, context);
-      if (call.batch?.role !== "reviewer") return yield* problem("Invalid reviewer assignment");
+      const call = yield* authorizeCall({ job, role: "worker" }, api, context);
+      if (call.batch?.proposal !== null) return yield* problem("Invalid worker assignment");
       return {
         call,
-        role: "reviewer" as const,
+        role: "worker" as const,
         deadlineMs: Math.min(call.batch.deadlineMs, job.lease.deadlineMs),
       };
     }),
@@ -105,12 +105,8 @@ const authorize = Effect.fnUntraced(function* <C>(
   context: Context,
 ) {
   const access = yield* host.authorize(api, context);
-  if (
-    access.role !== "reviewer" ||
-    !(access.deadlineMs > api.now()) ||
-    context.abortSignal?.aborted
-  )
-    return yield* problem("Inactive reviewer");
+  if (access.role !== "worker" || !(access.deadlineMs > api.now()) || context.abortSignal?.aborted)
+    return yield* problem("Inactive worker");
   return access;
 });
 const query = Effect.fnUntraced(function* (name: string, raw: unknown) {

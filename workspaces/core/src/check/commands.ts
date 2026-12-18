@@ -83,7 +83,7 @@ export type Command = typeof Command.Type;
 export const Op = S.Struct({
   key: Digest,
   args: Digest,
-  actor: S.Literals(["host", "root", "reviewer", "challenger"]),
+  actor: S.Literals(["host", "root", "worker"]),
   conversation: S.NullOr(S.Natural),
   task: S.NullOr(S.Natural),
   atMs: S.Natural,

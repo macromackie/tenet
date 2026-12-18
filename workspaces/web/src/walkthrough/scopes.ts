@@ -12,9 +12,7 @@ function verifiedAudit({ scope, complete, maintenance }: CheckReport) {
     complete &&
     !!maintenance &&
     maintenance.score.decided > 0 &&
-    maintenance.results.some(
-      ({ audit }) => audit?.fast.state === "completed" && audit.decision.state === "completed",
-    ) &&
+    maintenance.results.some(({ audit }) => audit?.judge.state === "completed") &&
     maintenance.trendAvailability?.reason === "no-prior-run" &&
     maintenance.testTrends.current?.reconciliationComplete === true
   );
@@ -24,7 +22,7 @@ const repositoryAudit = Effect.fn("tenet.web.repositoryAudit")(function* () {
   const project = yield* Candidate;
   const audit = yield* report((yield* project.run(examples.audit)).stdout);
   yield* expectThat(verifiedAudit(audit), "Incomplete repository audit");
-  yield* expectThat(audit.spend.requests > 0, "Expected recorded coordinator and judge requests");
+  yield* expectThat(audit.spend.requests > 0, "Expected recorded review requests");
   yield* expectThat(
     !!audit.diagnostics?.prePublication?.analysis?.summaryHits,
     "Missing analysis reuse",

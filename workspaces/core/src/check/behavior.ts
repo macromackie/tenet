@@ -77,7 +77,7 @@ function baseline({
   return { basis: "equivalent" as const, refs: match.evidence };
 }
 
-// A challenger confirms the defect. Only a completed investigation under the
+// A second worker confirms the defect. Only a completed investigation under the
 // same requirement can establish that its trigger and consequence were inherited.
 export function reconcileBehavior(tx: Tx) {
   const {

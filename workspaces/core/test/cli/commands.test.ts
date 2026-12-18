@@ -156,7 +156,8 @@ test("OpenRouter key is required for check and ask", () => {
     Effect.runSync(reviewOptions({ command: "check", env: { OPENROUTER_API_KEY: "present" } })),
   ).toMatchObject({
     coordinator: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "medium" },
-    fast: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "low" },
+    pinWorkerEffort: false,
+    worker: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "low" },
     limits: {
       maxTokens: 20_000_000,
       maxWallMs: 300_000,
@@ -177,17 +178,16 @@ test("OpenRouter model and numeric cap overrides are validated", () => {
         TENET_MAX_TOKENS: "125",
         TENET_MAX_USD: "0.10",
         TENET_MAX_WALL_MS: "50",
-        TENET_REVIEW_MODEL: "anthropic/claude-sonnet-4-6",
+        TENET_WORKER_MODEL: "anthropic/claude-sonnet-4-6",
         TENET_COORDINATOR_MODEL: "openai/small",
-        TENET_CHALLENGE_MODEL: "openai/big",
       },
     }),
   );
   expect(o).toMatchObject({
     limits: { maxTokens: 125, maxUsd: 0.1, maxWallMs: 50 },
-    standard: { provider: "openrouter", modelId: "anthropic/claude-sonnet-4-6" },
+    pinWorkerEffort: false,
+    worker: { provider: "openrouter", modelId: "anthropic/claude-sonnet-4-6" },
     coordinator: { provider: "openrouter", modelId: "openai/small" },
-    challenger: { provider: "openrouter", modelId: "openai/big" },
   });
   for (const name of ["TENET_MAX_TOKENS", "TENET_MAX_USD", "TENET_MAX_WALL_MS"] as const) {
     for (const bad of ["0", "-1"]) {
@@ -216,8 +216,7 @@ test("effort overrides preserve OpenRouter routes", () => {
       env: {
         OPENROUTER_API_KEY: "present",
         TENET_COORDINATOR_MODEL: "openrouter/openai/gpt-6.1-terra:nitro:xhigh",
-        TENET_REVIEW_MODEL: "openai/gpt-6.1-terra:off",
-        TENET_CHALLENGE_MODEL: "openrouter/openai/gpt-6.1-terra:batch",
+        TENET_WORKER_MODEL: "openrouter/openai/gpt-6.1-terra:batch:low",
       },
     }),
   );
@@ -226,13 +225,12 @@ test("effort overrides preserve OpenRouter routes", () => {
     modelId: "openai/gpt-6.1-terra:nitro",
     effort: "xhigh",
   });
-  expect(o.fast).toEqual({
+  expect(o.worker).toEqual({
     provider: "openrouter",
-    modelId: "openai/gpt-6.1-terra",
-    effort: "off",
+    modelId: "openai/gpt-6.1-terra:batch",
+    effort: "low",
   });
-  expect(o.standard).toEqual(o.fast);
-  expect(o.challenger.modelId).toBe("openai/gpt-6.1-terra:batch");
+  expect(o.pinWorkerEffort).toBeTrue();
 });
 
 test("discovery consumes the same clock and deadline as executed rows", async () => {

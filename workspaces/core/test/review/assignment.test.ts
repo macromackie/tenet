@@ -46,9 +46,7 @@ function split(items: Claim[]) {
   }
   return reply(
     call("probe", { pending: true, wait: true }),
-    ...Array.from(sets.values(), (rows) =>
-      call("delegate", { role: "reviewer", claims: rows.map((i) => i.id) }),
-    ),
+    ...Array.from(sets.values(), (rows) => call("delegate", { claims: rows.map((i) => i.id) })),
   );
 }
 function coordinator(ctx: TranscriptContext) {
@@ -123,4 +121,40 @@ test("a policy-only edit splits equivalence from four cells sharing two unchange
     for (const c of selected)
       expect(item.side).toBe(item.kind === "file" ? c.codeSide : c.policySide);
   }
+}, 20000);
+
+test("pinning the default invalidates an escalated pass and rejects escalation before dispatch", async () => {
+  using repo = fixture();
+  const requests: string[] = [];
+  const rejected: string[] = [];
+  const provider = script((ctx, config) => {
+    if (tools(ctx).includes("report")) {
+      requests.push(config?.reasoning ?? "off");
+      return decide(assignment(ctx));
+    }
+    if (!tools(ctx).includes("delegate")) return fauxAssistantMessage("{}");
+    const [first, retry] = parsedResults(ctx);
+    const claims = ["C1"];
+    if (!first) return reply(call("delegate", { claims, effort: "high" }));
+    if (first.errors && !retry) {
+      rejected.push(...first.errors);
+      return reply(call("delegate", { claims }));
+    }
+    return reply(call("finish", { accept: (retry ?? first).acceptableDecisions }));
+  });
+  const run = (pinWorkerEffort: boolean) =>
+    check(repo.root, provider.stream, {
+      ...options,
+      worker: { ...options.worker, effort: "low" },
+      pinWorkerEffort,
+    });
+  const escalated = await run(false);
+  expect(escalated.exit).toBe(0);
+  expect((await run(false)).replayedFrom).toBe(escalated.run);
+  const pinned = await run(true);
+  expect(pinned.exit).toBe(0);
+  expect(pinned.replayedFrom).toBeNull();
+  expect(requests).toEqual(["high", "low"]);
+  expect(rejected).toContainEqual(expect.stringContaining("pinned"));
+  expect((await run(true)).replayedFrom).toBe(pinned.run);
 }, 20000);

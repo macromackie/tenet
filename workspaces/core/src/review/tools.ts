@@ -45,6 +45,10 @@ export function tools(setup: Setup, services: Services.Context<never>): ToolRegi
   return declarations(setup.role).map((d) =>
     defineTool({
       ...d,
+      description:
+        d.name === "delegate" && setup.options.pinWorkerEffort
+          ? d.description + " Effort is pinned. Omit effort."
+          : d.description,
       callers: ["model"],
       replay: "safe",
       executionMode: ["report", "update", "finish"].includes(d.name) ? "sequential" : "parallel",

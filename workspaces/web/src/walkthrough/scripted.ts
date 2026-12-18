@@ -20,10 +20,7 @@ const route = {
 
 export const scriptedOptions: ReviewOptions = {
   coordinator: route,
-  fast: route,
-  standard: route,
-  challenger: route,
-  trust: fingerprint("tenet-web-walkthrough"),
+  worker: route,
   limits: {
     maxWallMs: 30_000,
     maxCalls: 128,
@@ -32,6 +29,7 @@ export const scriptedOptions: ReviewOptions = {
     maxUsd: 5,
     maxConcurrency: 4,
   },
+  trust: fingerprint("tenet-web-walkthrough"),
 };
 
 const ProbeEntry = Schema.Struct({ id: Schema.NonEmptyString });

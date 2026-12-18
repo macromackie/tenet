@@ -19,6 +19,7 @@ import {
   problem,
   reduce,
   type ReviewJob,
+  type Batch,
   type ChecklistDoc,
   type CheckError,
 } from "../check/index.ts";
@@ -29,19 +30,15 @@ import { handle } from "./handles.ts";
 import { op } from "./citations.ts";
 import { actions } from "./checklist.ts";
 import { inline } from "./inline.ts";
-import { batch, batchDeadline, compact } from "./challenge.ts";
+import { batch, batchDeadline, compact, assignmentInput } from "./challenge.ts";
 import { kind as rubricKind } from "./rubric-task.ts";
 import { Delegate, result } from "./protocol.ts";
 import { durable } from "./errors.ts";
-import type { Role } from "./tracing.ts";
 import { activate, type Catalog } from "./models.ts";
 import type { ReviewOptions } from "./provider.ts";
-export type Agents = (role: Role, tier?: "standard" | "fast") => AgentChange;
-type Input = typeof Delegate.Type;
+export type Agents = (assignment: "coordinator" | Batch) => AgentChange;
+type Input = ReturnType<typeof assignmentInput>;
 type Policy = Catalog & { agent: Agents; options: ReviewOptions };
-function tier(input: Extract<Input, { role: "reviewer" }>) {
-  return input.tier ?? "fast";
-}
 function live(status: string) {
   return status === "assigned" || status === "reported";
 }
@@ -60,8 +57,8 @@ async function reserve(tx: Tx, c: Call, p: Policy, input: Input) {
     return saved?.digest === digest ? prior(doc, old.id) : "Conflicting child request";
   }
   const { limits } = p.options;
-  const reserve = input.role === "reviewer" ? Math.ceil(limits.maxSpawns / 8) : 0;
-  const judges = (await tx.scanTasks({ kind: rubricKind }, 17)).items.length;
+  const reserve = "proposal" in input ? 0 : Math.ceil(limits.maxSpawns / 8);
+  const judges = (await tx.scanTasks({ kind: rubricKind }, 9)).items.length;
   if (doc.batches.length + judges + reserve >= limits.maxSpawns) return "Spawn budget exhausted";
   if (doc.batches.filter((b) => live(b.status)).length >= limits.maxConcurrency) return null;
   const candidate = batch(job, doc, input, api.taskId, Number.MAX_SAFE_INTEGER);
@@ -73,11 +70,7 @@ async function reserve(tx: Tx, c: Call, p: Policy, input: Input) {
     return check.reply.errors.join(", ");
   }
   const child = await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } });
-  await configure(
-    tx,
-    child.id,
-    p.agent(input.role, input.role === "reviewer" ? input.tier : "standard"),
-  );
+  await configure(tx, child.id, p.agent(candidate));
   const b = { ...candidate, conversation: child.id };
   const { doc: next } = reduce(job.plan, job.probes.menu, doc, {
     ...operation,
@@ -153,21 +146,26 @@ const expire = Effect.fnUntraced(function* (c: Call) {
   if (child) yield* durable(() => child.abort(context));
   return yield* settle(job, api, context, undefined, c);
 });
+const resolveInput = Effect.fnUntraced(function* (raw: unknown, options: ReviewOptions) {
+  const request = yield* decode(Delegate, raw);
+  if (options.pinWorkerEffort && request.effort !== undefined)
+    return yield* problem("Worker effort is pinned. Omit effort.");
+  return assignmentInput(request, options.worker.effort);
+});
 export const delegate = Effect.fn("tenet.review.delegate")(function* (
   c: Call,
   p: Policy,
   raw: unknown,
 ): Effect.fn.Return<ToolExecutionResult | ToolPark, CheckError> {
   const { api, context, job } = c;
-  const input = yield* decode(Delegate, raw);
+  const input = yield* resolveInput(raw, p.options);
   const signal = yield* durable(() => api.readSignal(SubmissionSettled, "settled", context));
   if (signal?.kind === "value") return yield* settle(job, api, context, signal.value.id, c);
   const until = batchDeadline(job.lease);
   if (signal?.kind === "expired" || api.now() >= until) {
     return yield* expire(c);
   }
-  const role = input.role === "reviewer" ? tier(input) : "challenger";
-  yield* activate(p.models, p.options[role], role);
+  yield* activate(p.models, { ...p.options.worker, effort: input.effort }, "worker");
   const created = yield* durable(() => api.commit((tx) => reserve(tx, c, p, input), context));
   if (typeof created === "string") return yield* problem(created);
   if (!created) return { kind: "sleep", until: Math.min(api.now() + 50, until) };
@@ -178,7 +176,13 @@ export const delegate = Effect.fn("tenet.review.delegate")(function* (
   return yield* start(c, p, input, { id: created.id, ...packet }, until);
 });
 function active(b: Call["batch"], input: Input, prior: number | null) {
-  return b && b.role === input.role && live(b.status) && b.submission === prior;
+  return (
+    b &&
+    b.effort === input.effort &&
+    b.proposal === ("proposal" in input ? input.proposal : null) &&
+    live(b.status) &&
+    b.submission === prior
+  );
 }
 type Packet = { id: ConversationId } & Effect.Success<ReturnType<typeof inline>>;
 async function admit({
@@ -201,7 +205,11 @@ async function admit({
   const { api } = c;
   const draft = await tx.doc(document);
   await Effect.runPromise(
-    p.assignments.bind(tx, child.id, { role: input.role, id: String(api.taskId) }),
+    p.assignments.bind(tx, child.id, {
+      role: "worker",
+      id: String(api.taskId),
+      verification: "proposal" in input,
+    }),
   );
   const delivery = created.op && (await apply(tx, c.job, created.op));
   if (delivery && !delivery.reply.ok) return false;

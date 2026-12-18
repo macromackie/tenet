@@ -89,14 +89,11 @@
                 "required": ["rank", "matchedControl"],
                 "additionalProperties": false
               },
-              "fast": {
-                "$ref": "#/$defs/RubricTierAudit"
-              },
-              "decision": {
-                "$ref": "#/$defs/RubricTierAudit"
+              "judge": {
+                "$ref": "#/$defs/RubricJudgeAudit"
               }
             },
-            "required": ["rubric", "sampler", "packet", "selection", "fast", "decision"],
+            "required": ["rubric", "sampler", "packet", "selection", "judge"],
             "additionalProperties": false
           }
         },
@@ -373,7 +370,7 @@
   ],
   "additionalProperties": false,
   "$defs": {
-    "RubricTierAudit": {
+    "RubricJudgeAudit": {
       "anyOf": [
         {
           "type": "object",
@@ -472,15 +469,7 @@
               "enum": ["completed", "replayed"]
             },
             "reason": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "enum": ["disagreement"]
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": "null"
             },
             "value": {
               "type": "number",

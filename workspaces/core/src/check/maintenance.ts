@@ -3,15 +3,15 @@ import { Digest, fingerprint } from "../snapshot/index.ts";
 import { bytes, type Verifier } from "./identity.ts";
 import { decode, problem } from "./errors.ts";
 import { criteria, CriterionResult, Judgment, rubric } from "./rubric.ts";
-import { previousSampler, sampler, tasksFor, type RubricPlan } from "./rubric-plan.ts";
+import { sampler, taskFor, type RubricPlan } from "./rubric-plan.ts";
 import { Judgment as Outcome } from "./assessment.ts";
 import { Packet } from "./rubric-evidence.ts";
-import { tierAudit, type RubricReason } from "./rubric-audit.ts";
-import { Score, score, maintenanceScore, settle } from "./score.ts";
+import { judgeAudit, type RubricReason } from "./rubric-audit.ts";
+import { Score, maintenanceScore, settle } from "./score.ts";
 import type { Assess, RunStoreShape } from "./ports.ts";
 
 const receipt = S.Struct({
-  schema: S.Literal("tenet.maintenance/1"),
+  schema: S.Literal("tenet.maintenance/2"),
   rubric: Digest,
   sampler: Digest,
   snapshot: Digest,
@@ -19,7 +19,7 @@ const receipt = S.Struct({
   history: S.NullOr(Digest),
   verifier: Digest,
   cohort: Digest,
-  tasks: S.Array(Digest).check(S.isUnique(), S.isMaxLength(16)),
+  tasks: S.Array(Digest).check(S.isUnique(), S.isMaxLength(8)),
   results: S.Array(CriterionResult).check(S.isMaxLength(8)),
   score: Score,
 });
@@ -29,16 +29,18 @@ function cohort(r: Pick<typeof receipt.Type, "rubric" | "sampler" | "policy" | "
 }
 
 function consistent(r: typeof receipt.Type) {
-  const judgments = r.results.flatMap((x) => x.judgments);
+  const judgments = r.results.flatMap((x) => x.judgment ?? []);
   return (
     new Set(r.results.map((x) => x.criterion)).size === r.results.length &&
     new Set(judgments).size === judgments.length &&
-    r.tasks.length === 2 * r.results.length &&
+    r.tasks.length === r.results.length &&
     r.cohort === cohort(r) &&
-    fingerprint(r.score) ===
-      fingerprint(r.sampler === sampler ? maintenanceScore(r.results) : score(r.results)) &&
+    fingerprint(r.score) === fingerprint(maintenanceScore(r.results)) &&
     r.results.every(
-      (x) => x.reason !== "Disputed" || (x.value === null && x.judgments.length === 2),
+      (x, i) =>
+        x.audit.packet === r.tasks[i] &&
+        x.audit.judge.task === x.audit.packet &&
+        x.value === ("value" in x.audit.judge ? x.audit.judge.value : null),
     )
   );
 }
@@ -67,7 +69,7 @@ function validatePlan(plan: RubricPlan, snapshot: Digest) {
     .map((s) => [s.criterion, s.subject]);
   return (
     fingerprint(subjects) === fingerprint(plan.packets.map((p) => [p.criterion, p.subject])) &&
-    fingerprint(plan.tasks) === fingerprint(plan.packets.flatMap(tasksFor))
+    fingerprint(plan.tasks) === fingerprint(plan.packets.map(taskFor))
   );
 }
 
@@ -83,8 +85,7 @@ const validated = Effect.fnUntraced(function* (plan: RubricPlan, raw: readonly u
   const entries = new Set<number>();
   for (const item of raw) {
     const j = yield* decode(Outcome, item);
-    const task = plan.tasks.find((t) => t.id === j.task);
-    const packet = plan.packets.find((p) => fingerprint(p) === task?.packet);
+    const packet = plan.packets.find((p) => fingerprint(p) === j.task);
     if (!packet || answers.has(j.task)) return yield* problem("Unexpected or repeated rubric task");
     if (!("answer" in j)) {
       answers.set(j.task, j);
@@ -120,22 +121,19 @@ export const maintenance = Effect.fn("tenet.check.maintenance")(function* (
   const answers = yield* validated(plan, judgments);
   const results = plan.packets.map((packet) => {
     const { criterion, subject } = packet;
-    const tasks = tasksFor(packet);
-    const votes = tasks.map((t) => answers.get(t.id)).map(committed);
-    const settled = settle(votes[0]?.answer, votes[1]?.answer);
-    const sample = plan.samples.find((s) => s.criterion === criterion);
-    const selection = selected(sample);
-    const [fast, decision] = tasks.map((task) =>
-      tierAudit({
-        task,
-        packet,
-        verifier: inputs.verifier,
-        result: answers.get(task.id),
-        disputed: settled.reason === "Disputed",
-        fallback: Packet.missing(packet).length ? "missing-evidence" : fallback,
-      }),
-    );
-    const audit = { rubric, sampler, selection, packet: fingerprint(packet), fast, decision };
+    const task = taskFor(packet);
+    const result = answers.get(task.id);
+    const judgment = committed(result);
+    const settled = settle(judgment?.answer);
+    const selection = selected(plan.samples.find((s) => s.criterion === criterion));
+    const judge = judgeAudit({
+      task,
+      packet,
+      verifier: inputs.verifier,
+      result,
+      fallback: Packet.missing(packet).length ? "missing-evidence" : fallback,
+    });
+    const audit = { rubric, sampler, selection, packet: task.id, judge };
     const reason = settled.value === 0 ? criteria[criterion].action : settled.reason;
     return {
       criterion,
@@ -143,12 +141,12 @@ export const maintenance = Effect.fn("tenet.check.maintenance")(function* (
       audit,
       value: settled.value,
       reason,
-      judgments: votes.flatMap((j) => (j ? [fingerprint(j)] : [])),
+      judgment: judgment ? fingerprint(judgment) : null,
     };
   });
   const binding = { ...inputs, verifier: fingerprint(inputs.verifier), rubric, sampler };
   const receipt = yield* decodeReceipt({
-    schema: "tenet.maintenance/1",
+    schema: "tenet.maintenance/2",
     ...binding,
     cohort: cohort(binding),
     tasks: plan.tasks.map((t) => t.id),
@@ -167,11 +165,6 @@ const storePlan = Effect.fn("tenet.check.rubric.store")(function* (
     const digest = yield* store.put(bytes(value));
     if (digest !== fingerprint(value)) return yield* problem("Rubric packet digest mismatch");
     objects.push(digest);
-  }
-  for (const { id, ...task } of plan.tasks) {
-    const digest = yield* store.put(bytes(task));
-    if (digest !== id) return yield* problem("Rubric task digest mismatch");
-    objects.push(id);
   }
   objects.push(yield* store.put(bytes(plan.samples)));
   return objects;
@@ -244,10 +237,7 @@ function compare(current: MaintenanceReceipt, prior: Prior) {
 
 // Storage revalidates a sealed comparison against the original report shape.
 export function compareMaintenance(current: MaintenanceReceipt, newestFirst: readonly Prior[]) {
-  const { trend } = comparison(current, newestFirst);
-  if (!trend || current.sampler === sampler || current.sampler === previousSampler) return trend;
-  const { run, seal, matched, entrants, departures, unresolved } = trend;
-  return { run, seal, matched, entrants, departures, unresolved };
+  return comparison(current, newestFirst).trend;
 }
 
 type Availability = NonNullable<

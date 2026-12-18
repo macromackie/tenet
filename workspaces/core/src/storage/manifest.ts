@@ -6,6 +6,8 @@ import {
   verifyInputs,
   validateSpan,
   ChecklistDoc,
+  StoredChecklist,
+  archivedChecklist,
   Proofs,
   RunManifest,
   records,
@@ -108,7 +110,7 @@ function inputs(
     else unpack(read(id), sources);
   }
   verifySides(read, data, sources);
-  return verified.roots;
+  return verified;
 }
 function evidence(read: Read, doc: ChecklistDoc, sources: Map<Digest, Uint8Array>) {
   for (const e of doc.evidence) {
@@ -147,10 +149,17 @@ export function verify(
   visited.add(m.run);
   const read = reader(s, m);
   const sources = new Map<Digest, Uint8Array>();
-  const doc = decode(ChecklistDoc, read(m.document));
   const plan = decode(records.plan, read(m.plan));
   const menu = decode(records.menu, read(m.menu));
-  const roots = inputs(s, read, data, sources, menu);
+  const { roots, historical } = inputs(s, read, data, sources, menu);
+  const doc = historical
+    ? archivedChecklist(decode(StoredChecklist, read(m.document)))
+    : decode(ChecklistDoc, read(m.document));
+  if (!historical)
+    assert(
+      doc.proposals.every((p) => p.locus?.code),
+      "Missing causal code",
+    );
   assert(
     doc.identity === m.identity && verifyRecord(doc, r, plan, menu, roots),
     "Invalid checklist proof",

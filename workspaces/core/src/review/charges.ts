@@ -44,18 +44,17 @@ export function charges(book: Ledger, usage?: UsageState): Required<CheckReport[
 function price(e: Estimate, input: number) {
   return (input * e.inputRate + e.output * e.outputRate) / 1e6;
 }
-// Keep two independent reviewer batches and the challenge reserve available.
+// Keep two independent batches and the challenge reserve available.
 export function semanticSpawns(limit: number) {
   return 2 + Math.ceil(limit / 8);
 }
-export function headroom(role: string, root: Estimate, challenge: Estimate) {
-  if (role !== "reviewer" && role !== "challenger" && role !== "rubric")
-    return { calls: 0, tokens: 0, usd: 0 };
+export function headroom(role: string, root: Estimate, challenge: Estimate, verification = false) {
+  if (role !== "worker" && role !== "rubric") return { calls: 0, tokens: 0, usd: 0 };
   // A finish accepting decision IDs needs less output than a full investigation.
   const finalInput = root.input + 512;
   const finish = { ...root, output: Math.min(root.output, 1024) };
   const reserve = { calls: 1, tokens: finalInput + finish.output, usd: price(finish, finalInput) };
-  if (role === "reviewer" || role === "rubric") {
+  if (!verification) {
     reserve.calls += 3;
     reserve.tokens += challenge.input + challenge.output;
     reserve.usd += price(challenge, challenge.input);

@@ -30,9 +30,7 @@ function review(ctx: TranscriptContext, inline = false) {
     if (!ids.length) return fauxAssistantMessage("No open claims");
     if (!responses.length)
       return reply(
-        ...[ids.slice(0, 4), ids.slice(4)].map((claims) =>
-          call("delegate", { role: "reviewer", claims }),
-        ),
+        ...[ids.slice(0, 4), ids.slice(4)].map((claims) => call("delegate", { claims })),
       );
     return reply(call("finish", { accept: responses.flatMap((r) => r.refs) }));
   }
@@ -161,7 +159,7 @@ test("a legacy worker cannot report another claim or reuse another batch's obser
     if (tools(ctx).includes("delegate")) {
       if (responses.length > 2) return fauxAssistantMessage("Unresolved");
       const c = doc?.claims[responses.length];
-      if (c) return reply(call("delegate", { role: "reviewer", parts: [part(c)], tier: "fast" }));
+      if (c) return reply(call("delegate", { parts: [part(c)], effort: "high" }));
       return reply(call("finish", { accept: responses.flatMap((r) => r.refs) }));
     }
     const { batch } = JSON.parse(opening(ctx));
@@ -189,7 +187,7 @@ test("one worker can page 956 members and settle ten claims from a compact assig
     if (tools(ctx).includes("delegate")) {
       if (results(ctx).length) return review(ctx);
       const claims = Array.from(Array(10).keys(), (i) => "C" + (i + 1));
-      return reply(call("delegate", { role: "reviewer", claims }));
+      return reply(call("delegate", { claims }));
     }
     packet ||= opening(ctx);
     const [{ claim, read }] = JSON.parse(packet).work;
@@ -226,7 +224,7 @@ test("an expired batch retains its checkpoint and reopens only its unfinished cl
       const { batch, refs } = JSON.parse(opening(ctx));
       return reply(call("report", { batch, decisions: [pass("C1", refs)], final: false }));
     }
-    if (!first) return reply(call("delegate", { role: "reviewer", claims: ["C1", "C2"] }));
+    if (!first) return reply(call("delegate", { claims: ["C1", "C2"] }));
     if (!second) return reply(call("finish", {}));
     const decide = [{ claim: "C2", outcome: "inconclusive", reason: "Unresolved investigation" }];
     return reply(call("finish", { accept: second.diagnostics[0].decisions, decide }));

@@ -6,7 +6,7 @@ import { gap } from "./plan.ts";
 import { latch, locus, matchesProposal, occurrence } from "./findings.ts";
 import { fingerprint } from "../snapshot/index.ts";
 function owned(tx: Tx) {
-  return tx.doc.batches.filter((b) => live(b) && b.role === "reviewer").flatMap((b) => b.parts);
+  return tx.doc.batches.filter((b) => live(b) && !b.proposal).flatMap((b) => b.parts);
 }
 function assignable(tx: Tx, b: Batch) {
   return (
@@ -53,7 +53,7 @@ export function assign(tx: Tx, b: Batch) {
   for (const part of b.parts) {
     const c = tx.claims.get(part.claim);
     if (!c || !semantic(tx, c)) return "Unknown semantic claim";
-    if (b.role === "challenger") {
+    if (b.proposal) {
       if (!validChallenge(tx, b, c, part)) return "Invalid challenge";
     } else if (!reviewable(tx, b, part, c, taken)) return "Overlapping or stale assignment";
     taken.push(part);
@@ -108,19 +108,15 @@ function propose(tx: Tx, c: Work, d: Decision) {
   }
   return;
 }
-function independent(a: Decision, b: Decision) {
-  return a.worker !== b.worker && b.defects.length === Number(b.outcome === "confirmed");
-}
-function challenge(tx: Tx, c: Work, d: Decision, b: Batch) {
+function challenge(tx: Tx, c: Work, d: ReturnType<typeof record>, b: Batch) {
   const v = tx.doc.proposals.find(
     (x) => x.id === d.proposal && x.id === b.proposal && x.status === "open",
   );
   const prior = tx.doc.decisions.find((x) => x.id === v?.decision);
-  if (!v || !prior || !independent(prior, d)) return "Invalid challenge";
+  if (!v || !prior || prior.worker === d.worker) return "Invalid challenge";
+  const defect = d.defects.find((item) => matchesProposal(v, c.id, item));
   v.challenge = d.id;
-  if (d.outcome === "confirmed") {
-    const defect = d.defects[0];
-    if (!defect || !matchesProposal(v, c.id, defect)) return "Different occurrence or mechanism";
+  if (defect) {
     v.status = "confirmed";
     latch({
       tx,
@@ -132,19 +128,21 @@ function challenge(tx: Tx, c: Work, d: Decision, b: Batch) {
       confirmed: true,
     });
     if (!c.covered.includes(d.part.subjects)) c.covered.push(d.part.subjects);
-  } else if (d.outcome === "refuted") {
+  } else if (d.outcome === "pass") {
     v.status = "refuted";
     c.attempt++;
-  } else if (d.outcome === "disputed") {
+  } else {
     v.status = "disputed";
-    c.gaps.push(gap(c.id, d.reason, "disputed"));
-  } else return "Unexpected challenge decision";
+    c.gaps.push(
+      gap(c.id, d.defects.length ? "Different occurrence or mechanism" : d.reason, "disputed"),
+    );
+  }
+  d.outcome = v.status;
   c.decisions.push(d.id);
   return;
 }
-function reviewer(d: Decision) {
+function assessment(d: Decision) {
   return (
-    !d.proposal &&
     ["pass", "inconclusive", "proposeFailure"].includes(d.outcome) &&
     (d.outcome === "proposeFailure") === d.defects.length > 0
   );
@@ -174,7 +172,8 @@ function submissions(tx: Tx, b: Tx["doc"]["batches"][number], decisions: readonl
   return;
 }
 function submit(tx: Tx, b: Tx["doc"]["batches"][number], input: Decision) {
-  const { conversation, role: actor } = b;
+  const { conversation } = b;
+  if (!assessment(input) || input.proposal !== b.proposal) return "Unexpected review decision";
   const c = tx.claims.get(input.part.claim);
   const same = (p: Part) => fingerprint(p) === fingerprint(input.part);
   if (
@@ -190,8 +189,7 @@ function submit(tx: Tx, b: Tx["doc"]["batches"][number], input: Decision) {
   const d = record(tx, bound, b.worker);
   b.reports.push(d.id);
   b.status = "reported";
-  if (actor === "challenger") return challenge(tx, c, d, b);
-  if (!reviewer(d)) return "Unexpected review decision";
+  if (b.proposal) return challenge(tx, c, d, b);
   if (d.outcome === "proposeFailure") return propose(tx, c, d);
   return;
 }
@@ -238,7 +236,8 @@ function directDecision(tx: Tx, input: Decision, taken: Part[]) {
   const c = tx.claims.get(input.part.claim);
   if (
     !c ||
-    !reviewer(input) ||
+    input.proposal ||
+    !assessment(input) ||
     !semantic(tx, c) ||
     !available(tx, c, input.part, taken) ||
     tx.doc.proposals.some((v) => v.claim === c.id && v.status === "open")
@@ -279,12 +278,12 @@ export function availableReport(doc: ChecklistDoc, c: Claim, d: Decision) {
     return;
   const index = doc.batches.findIndex((b) => b.reports.includes(d.id));
   const batch = doc.batches[index];
-  if (!batch || batch.role !== "reviewer") return;
+  if (!batch || batch.proposal) return;
   const taken = doc.batches
     .slice(index + 1)
     .some(
       (b) =>
-        b.role === "reviewer" &&
+        !b.proposal &&
         b.parts.some(
           (p) =>
             p.claim === c.id &&

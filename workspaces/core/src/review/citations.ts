@@ -97,7 +97,7 @@ const subspan = Effect.fn("tenet.review.subspan")(function* ({ c, part, span }: 
       e.conversation === c.api.conversationId &&
       !e.origin &&
       (e.claim === part.claim ||
-        (c.batch?.role === "reviewer" &&
+        (c.batch?.proposal === null &&
           e.task === c.batch.task &&
           c.batch.parts.some((p) => p.claim === e.claim))),
   );

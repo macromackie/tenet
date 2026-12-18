@@ -31,7 +31,7 @@ function host() {
   let block = true;
   const adapter: CodemodeAdapter<ToolExecutionApi> = {
     authorize(api) {
-      return Effect.succeed({ role: "reviewer", call: api, deadlineMs: api.now() + 5000 });
+      return Effect.succeed({ role: "worker", call: api, deadlineMs: api.now() + 5000 });
     },
     consult({ call: api, query: input, parent }) {
       expect(parent).toMatchObject({ callId: "outer" });

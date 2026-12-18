@@ -124,7 +124,7 @@ test("concurrent queries and subsequent pages share one frozen scan", async () =
   const f = script((ctx) =>
     results(ctx).length
       ? fauxAssistantMessage("done")
-      : reply(call("delegate", { role: "reviewer", claims: [claim] })),
+      : reply(call("delegate", { claims: [claim] })),
   );
   try {
     await check(repo.root, f.stream);

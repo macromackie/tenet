@@ -89,7 +89,7 @@ function request(
   budget: Budget,
   events: Events,
   [model, context, options]: Parameters<StreamFn>,
-  role: Assignment["role"],
+  { role, verification = false }: Assignment,
 ) {
   return Effect.gen(function* () {
     if (role === "rubric") yield* firstAttempt(budget, options?.sessionId);
@@ -108,6 +108,7 @@ function request(
           bucket,
           session: options?.sessionId ?? "",
           role,
+          verification,
           request: yield* Effect.try({ try: () => digest(context), catch: modelError }),
         });
         const source = () => stream(model, context, { ...options, maxTokens: ticket.maxTokens });
@@ -145,7 +146,7 @@ export function metered(
           assignment,
           name,
           options?.reasoning ?? "off",
-          request(stream, budget, events, args, assignment.role),
+          request(stream, budget, events, args, assignment),
         );
         const fiber = Effect.runForkWith(services)(work, { signal: options?.signal });
         budget.pending.add(fiber);

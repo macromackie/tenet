@@ -28,7 +28,7 @@ function inspect(items: Item[]) {
     ),
   );
 }
-function violation(claim: string, refs: string[], head: string, confirmed: boolean) {
+function violation(claim: string, refs: string[], head: string) {
   const endColumn = weaker.length + 1;
   const location = { path, line: 8, column: 1, endLine: 8, endColumn };
   const defect = {
@@ -44,7 +44,7 @@ function violation(claim: string, refs: string[], head: string, confirmed: boole
   const span = { ref: head, startLine: 8, startColumn: 1, endLine: 8, endColumn, quote: weaker };
   return {
     claim,
-    outcome: confirmed ? "confirmed" : "proposeFailure",
+    outcome: "proposeFailure",
     reason: "A retry can send twice",
     defects: [defect],
     refs: [...refs, span],
@@ -56,7 +56,7 @@ function challenge(ctx: TranscriptContext) {
   const refs = [...part.requiredPolicyRefs.base, ...part.requiredPolicyRefs.head];
   const head = items.find((i: { side: string }) => i.side === "head").ref;
   return reply(
-    call("report", { batch, final: true, decisions: [violation(work[0].claim, refs, head, true)] }),
+    call("report", { batch, final: true, decisions: [violation(work[0].claim, refs, head)] }),
   );
 }
 
@@ -85,14 +85,14 @@ function coordinate(ctx: TranscriptContext, weak: boolean) {
   if (!probes) return inspect(items);
   const attempt = rest.length - items.length * 2;
   if (weak && attempt === 1)
-    return reply(call("delegate", { role: "challenger", proposal: rest.at(-1).challenges[0] }));
+    return reply(call("delegate", { proposal: rest.at(-1).challenges[0] }));
   if (weak && attempt === 2) return finish(rest.at(-1));
   const decide = items.map(({ id, scope }, i) => {
     const before = rest[2 * i].refs;
     const after = rest[2 * i + 1].refs;
     const refs = [...before, ...after];
     if (scope !== "equivalence") return pass(id, refs);
-    if (weak) return violation(id, refs, after[0], false);
+    if (weak) return violation(id, refs, after[0]);
     return {
       ...pass(id, attempt === 0 ? after : refs),
       equivalence: attempt === 1 ? { ...equivalence, authority: "proposed" } : equivalence,

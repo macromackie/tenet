@@ -98,18 +98,17 @@ export const replaySource = Effect.fnUntraced(function* (r: Run) {
 const replay = Effect.fnUntraced(function* (archive: Archive, digest: Digest) {
   const prior = yield* readPrior(archive);
   if (!prior || fingerprint(prior.receipt) !== digest) return yield* problem("Missing assessment");
-  const ids = prior.receipt.results.flatMap((result) => result.judgments);
+  const ids = prior.receipt.results.flatMap((result) => result.judgment ?? []);
   const votes = yield* Effect.forEach(ids, (id) =>
     archive.get(id).pipe(Effect.flatMap((raw) => parse(Judgment, raw))),
   );
   const all: import("./assessment.ts").Judgment[] = [...votes];
-  for (const { audit } of prior.receipt.results) {
-    if (!audit) continue;
-    for (const tier of [audit.fast, audit.decision]) {
-      if (votes.some((v) => v.task === tier.task) || "value" in tier) continue;
-      const { task, reason, spend } = tier;
-      all.push(spend ? { task, reason, spend } : { task, reason });
-    }
+  for (const {
+    audit: { judge },
+  } of prior.receipt.results) {
+    if (votes.some((v) => v.task === judge.task) || "value" in judge) continue;
+    const { task, reason, spend } = judge;
+    all.push(spend ? { task, reason, spend } : { task, reason });
   }
   return all;
 });
@@ -149,10 +148,12 @@ const gapsFor = Effect.fnUntraced(function* (
   end: End,
 ) {
   const gaps = [...audit.summary.gaps];
-  const tiers = receipt.results.flatMap((x) => (x.audit ? [x.audit.fast, x.audit.decision] : []));
-  const auth = tiers.find((t) => t.reason === "authentication" || t.reason === "authorization");
+  const judges = receipt.results.map((x) => x.audit.judge);
+  const auth = judges.find((t) => t.reason === "authentication" || t.reason === "authorization");
   if (auth) {
-    const count = tiers.filter((t) => t.state === "unattempted" && t.reason === auth.reason).length;
+    const count = judges.filter(
+      (t) => t.state === "unattempted" && t.reason === auth.reason,
+    ).length;
     const { spend } = (yield* r.session.snapshot()).activity;
     const usage =
       spend.actualUsd === undefined || spend.reservedUsd === undefined

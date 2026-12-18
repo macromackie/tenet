@@ -58,7 +58,7 @@ test("reverse caller, transitive caller, model and effort changes explain reopen
   expect((await run()).claims[0]?.why.some((w) => w.key.includes("ui.ts"))).toBeTrue();
   const changed = await run({
     ...verifier,
-    fast: { ...verifier.fast, modelId: "other", effort: "low" },
+    worker: { ...verifier.worker, modelId: "other", effort: "low" },
   });
   expect(changed.claims[0]?.why.map((w) => w.kind)).toEqual(["effort", "model"]);
   expect(changed.spend.requests).toBe(1);

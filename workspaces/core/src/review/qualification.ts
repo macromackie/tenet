@@ -66,7 +66,7 @@ const probe = Effect.fnUntraced(function* () {
 
 const probeHost: CodemodeAdapter<string> = {
   authorize(api) {
-    return Effect.succeed({ call: api.callId, role: "reviewer", deadlineMs: api.now() + 5000 });
+    return Effect.succeed({ call: api.callId, role: "worker", deadlineMs: api.now() + 5000 });
   },
   consult({ call, query, parent }) {
     if (

@@ -4,8 +4,7 @@ import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 
 export const generationLimit = {
   coordinator: 4096,
-  reviewer: 2048,
-  challenger: 1536,
+  worker: 2048,
   ask: 4096,
   rubric: 512,
 } as const;

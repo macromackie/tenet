@@ -18,9 +18,10 @@ function cap(env: Env, name: string, fallback: number, integer = true) {
   return Effect.succeed(value);
 }
 const terra = "openai/gpt-6.1-terra";
+const effortSuffix = /:(off|minimal|low|medium|high|xhigh|max)$/u;
 function choice(raw: string = terra, level = "medium") {
   const route = raw.replace(/^openrouter[/:]/u, "");
-  const suffix = /:(off|low|medium|high|xhigh|max)$/u.exec(route);
+  const suffix = effortSuffix.exec(route);
   const modelId = suffix ? route.slice(0, suffix.index) : route;
   if (!/^[\w.-]+\/[\w.-]+(?:[/:][\w.-]+)*$/u.test(modelId) || /(^|[/:])sk-/iu.test(modelId))
     return Effect.fail(usage("Invalid OpenRouter model. Use vendor/model[:effort]."));
@@ -58,9 +59,8 @@ export const reviewOptions = Effect.fn("tenet.cli.reviewOptions")(function* ({
   return {
     limits,
     coordinator: yield* choice(env.TENET_COORDINATOR_MODEL),
-    fast: yield* choice(env.TENET_REVIEW_MODEL, "low"),
-    standard: yield* choice(env.TENET_REVIEW_MODEL),
-    challenger: yield* choice(env.TENET_CHALLENGE_MODEL),
+    worker: yield* choice(env.TENET_WORKER_MODEL, "low"),
+    pinWorkerEffort: effortSuffix.test(env.TENET_WORKER_MODEL ?? ""),
     trust: fingerprint(["disclosure/2", true, process.getuid?.() ?? null]),
   } satisfies ReviewOptions;
 });

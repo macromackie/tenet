@@ -198,7 +198,7 @@ export function maintenance(m: MaintenanceReport) {
   lines.push(
     "",
     "Sampled maintainability rubric · " + range,
-    `${s.decided}/${s.planned} decided · ${s.met} met · ${s.missed} missed · ${s.disputed} disputed · ${s.gaps} gaps`,
+    `${s.decided}/${s.planned} decided · ${s.met} met · ${s.missed} missed · ${s.gaps} gaps`,
   );
   for (const r of m.results)
     if (r.value === 0 && r.criterion !== "policy-relevance")

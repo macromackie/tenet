@@ -23,7 +23,7 @@ function inspect(run: string, code: string) {
     );
   });
 }
-test("a compiler diagnostic points to the reviewer who received it", async () => {
+test("a compiler diagnostic points to the worker who received it", async () => {
   using repo = fixture();
   repo.write("tenet.toml", config("typescript@1"));
   repo.write("tsconfig.json", "{}");

@@ -139,7 +139,7 @@ test("a delegate spill can be replayed and filtered without rerunning settlement
   const f = script((ctx) => {
     responses = results(ctx);
     const [first, second] = responses.map((s) => JSON.parse(s));
-    if (!first) return reply(call("delegate", { role: "reviewer", claims: [claim] }));
+    if (!first) return reply(call("delegate", { claims: [claim] }));
     if (!second)
       return reply(
         call("read_tool_result", { handle: first.handle, search: "last decision" }),
@@ -173,7 +173,7 @@ test("result access rejects a foreign conversation, corrupt manifest and cancell
       const store = { ...c.job.store, get: () => Effect.succeed(new Uint8Array(1)) };
       const altered = [
         { ...c, job: { ...c.job, store } },
-        { ...c, batch: batch(c.job, c.doc, { role: "reviewer", claims: ["C1"] }, 55, 2) },
+        { ...c, batch: batch(c.job, c.doc, { effort: "low", claims: ["C1"] }, 55, 2) },
       ];
       for (const attempt of altered) {
         const result = yield* Effect.result(readToolResult(attempt, { handle }));
@@ -188,7 +188,7 @@ test("result access rejects a foreign conversation, corrupt manifest and cancell
   const f = script((ctx) => {
     const outputs = results(ctx);
     if (!outputs.length) return read();
-    if (outputs.length === 2) return reply(call("delegate", { role: "reviewer", claims: [claim] }));
+    if (outputs.length === 2) return reply(call("delegate", { claims: [claim] }));
     return fauxAssistantMessage("done");
   });
   try {

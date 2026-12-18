@@ -208,7 +208,7 @@ test("placement groups related paths by role and preserves every path in JSON", 
   expect(human.stdout).toContain("client.ts · consumer");
 });
 
-test("Pi receives Terra medium for coordination and challenges, low for fast reviewers", async () => {
+test("Pi receives Terra medium for coordination and low for both worker investigations", async () => {
   using repo = fixture();
   const provider = script(parallel);
   const calls = new Map<string, string>();
@@ -220,9 +220,9 @@ test("Pi receives Terra medium for coordination and challenges, low for fast rev
       stream(model, ctx, opts) {
         const role = tools(ctx).includes("delegate")
           ? "coordinator"
-          : JSON.stringify(ctx).includes("Independently investigate")
-            ? "challenger"
-            : "reviewer";
+          : tools(ctx).includes("codemode")
+            ? "investigate"
+            : "verify";
         calls.set(role, model.provider + "/" + model.id + ":" + opts?.reasoning);
         return provider.stream(model, ctx, opts);
       },
@@ -231,8 +231,8 @@ test("Pi receives Terra medium for coordination and challenges, low for fast rev
   expect((await run("check", "--all")).exit).toBe(1);
   expect(Object.fromEntries(calls)).toEqual({
     coordinator: "openrouter/openai/gpt-6.1-terra:medium",
-    reviewer: "openrouter/openai/gpt-6.1-terra:low",
-    challenger: "openrouter/openai/gpt-6.1-terra:medium",
+    investigate: "openrouter/openai/gpt-6.1-terra:low",
+    verify: "openrouter/openai/gpt-6.1-terra:low",
   });
 });
 

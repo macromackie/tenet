@@ -6,9 +6,8 @@ export type StreamFn = StreamFunction<Api, SimpleStreamOptions>;
 const route = S.Struct({ ...Choice.fields, provider: S.Literal("openrouter") });
 export const ReviewOptions = S.Struct({
   coordinator: route,
-  fast: route,
-  standard: route,
-  challenger: route,
+  worker: route,
+  pinWorkerEffort: S.optionalKey(S.Boolean),
   limits: S.Struct({
     maxTokens: S.Natural,
     maxUsd: S.Finite.check(S.isGreaterThanOrEqualTo(0)),

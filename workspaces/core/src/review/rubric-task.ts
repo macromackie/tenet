@@ -17,7 +17,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { Effect, Option, Schema as S } from "effect";
 import { Answer, RubricTask, RubricPacket, type Judgment } from "../check/index.ts";
-import { fingerprint, hashBytes } from "../snapshot/index.ts";
+import { hashBytes } from "../snapshot/index.ts";
 import { ledger } from "./ledger.ts";
 import { document } from "./document.ts";
 import { redact } from "./errors.ts";
@@ -31,7 +31,6 @@ export const Input = S.Struct({
 type Input = typeof Input.Type;
 type Waiting = { phase: "settle"; child: ConversationId; submission: SubmissionId };
 type Phase = { phase: "start" } | Waiting;
-type Judge = (tier: RubricTask["tier"]) => AgentChange;
 const read = S.decodeUnknownOption(S.fromJsonString(Answer.shape), { onExcessProperty: "error" });
 
 const packet = S.decodeUnknownOption(S.fromJsonString(RubricPacket), { onExcessProperty: "error" });
@@ -69,10 +68,12 @@ function request(input: Input) {
 
 function intact(input: Input) {
   if (!S.is(Input)(input)) return false;
-  const { id, ...descriptor } = input.task;
+  const decoded = packet(input.content);
   return (
-    fingerprint(descriptor) === id &&
-    hashBytes(new TextEncoder().encode(input.content)) === input.task.packet
+    Option.isSome(decoded) &&
+    decoded.value.criterion === input.task.criterion &&
+    decoded.value.subject === input.task.subject &&
+    hashBytes(new TextEncoder().encode(input.content)) === input.task.id
   );
 }
 
@@ -184,7 +185,7 @@ async function admit(
     checkpoint: { phase: "settle", child: child.id, submission },
   };
 }
-export function rubricTask(assignments: Assignments, judge: Judge, deadline: number) {
+export function rubricTask(assignments: Assignments, judge: AgentChange, deadline: number) {
   return defineTask<Input, Phase, Judgment | null>({
     name: kind,
     version: 1,
@@ -197,7 +198,7 @@ export function rubricTask(assignments: Assignments, judge: Judge, deadline: num
         if (Date.now() >= deadline) return runtime.commit(() => complete(null), context);
         let created: ConversationId | undefined;
         await runtime.commit(async (tx) => {
-          created = await childFor(tx, id, judge(input.task.tier));
+          created = await childFor(tx, id, judge);
           return undefined;
         }, context);
         const child = created && (await runtime.conversation(created, context));

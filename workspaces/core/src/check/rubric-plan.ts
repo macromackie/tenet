@@ -12,16 +12,6 @@ import {
 } from "./rubric-evidence.ts";
 import type { Campaign } from "./campaigns.ts";
 
-export const previousSampler = fingerprint([
-  "tenet.rubric-sampler/2",
-  {
-    ...mapping,
-    collision: ["extension-locality"],
-    "runtime-cycle": ["capability-boundary"],
-    automation: ["automation-purpose"],
-  },
-  CriterionId.literals,
-]);
 export const sampler = fingerprint(["tenet.rubric-sampler/3", mapping, CriterionId.literals]);
 
 function opportunities(campaigns: readonly Campaign[], inventory: readonly Subject[]): Subject[] {
@@ -142,13 +132,8 @@ function select(risks: Subject[], inventory: readonly Subject[]) {
   return CriterionId.literals.flatMap((id) => choices.get(id) ?? []);
 }
 
-export function tasksFor(evidence: Packet): RubricTask[] {
-  const { criterion, subject } = evidence;
-  const packet = fingerprint(evidence);
-  return (["fast", "decision"] as const).map((tier) => {
-    const descriptor = { criterion, subject, packet, tier };
-    return { ...descriptor, id: fingerprint(descriptor) };
-  });
+export function taskFor(packet: Packet): RubricTask {
+  return { id: fingerprint(packet), criterion: packet.criterion, subject: packet.subject };
 }
 
 export const rubricPlan = Effect.fn("tenet.check.rubric.plan")(function* (
@@ -170,7 +155,7 @@ export const rubricPlan = Effect.fn("tenet.check.rubric.plan")(function* (
     sampler,
     samples: samples.map((x) => x.record),
     packets,
-    tasks: packets.flatMap(tasksFor),
+    tasks: packets.map(taskFor),
   };
 });
 export type RubricPlan = Effect.Success<ReturnType<typeof rubricPlan>>;

@@ -12,8 +12,7 @@ import type { ReviewOptions } from "./provider.ts";
 
 const windows = {
   coordinator: [48000, 8000],
-  reviewer: [32000, 6000],
-  challenger: [24000, 4000],
+  worker: [32000, 6000],
 } as const;
 export function policy(role: Role, model: { contextWindow: number; maxTokens: number }) {
   const [goal, recent] = windows[role];
@@ -62,9 +61,9 @@ function visible(job: ReviewJob, doc: ChecklistDoc, batch?: Batch) {
     ) ?? [];
   return {
     ...assigned(job, doc, batch),
-    challenges: challenges
-      .slice(0, 12)
-      .map((p) => ({ id: p.id, claim: handle(job.plan.claims, p.claim) })),
+    challenges: batch
+      ? []
+      : challenges.slice(0, 12).map((p) => ({ id: p.id, claim: handle(job.plan.claims, p.claim) })),
     triggers: triggers.slice(0, 4),
     reports: batch?.reports.slice(-12) ?? doc.batches.flatMap((b) => b.reports).slice(-12),
     delivered: pages

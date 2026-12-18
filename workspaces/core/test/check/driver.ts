@@ -40,9 +40,7 @@ export const verifier: C.Verifier = {
   settings: key,
   skills: key,
   coordinator: choice,
-  standard: choice,
-  fast: choice,
-  challenger: choice,
+  worker: choice,
 };
 export type Script = {
   scope?: "all" | "changed";
@@ -90,7 +88,7 @@ function harness(job: C.ReviewJob) {
         : C.operation(
             doc.run,
             {
-              actor: conversation === 1 ? "root" : "challenger",
+              actor: conversation === 1 ? "root" : "worker",
               task: conversation,
               conversation,
               callId: "call" + step++,
@@ -160,7 +158,8 @@ const challenge = Effect.fnUntraced(function* (
     kind: "assign",
     batch: {
       id: "B1",
-      role: "challenger",
+      role: "worker",
+      effort: "high",
       parts: [p],
       proposal,
       worker: "W1",
@@ -178,7 +177,7 @@ const challenge = Effect.fnUntraced(function* (
     {
       kind: "report",
       batch: "B1",
-      decisions: [{ ...d, part: p, refs: independent, proposal, outcome: "confirmed" }],
+      decisions: [{ ...d, part: p, refs: independent, proposal, outcome: "proposeFailure" }],
     },
     2,
   );

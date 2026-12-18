@@ -28,7 +28,7 @@ function fixture() {
   return repo;
 }
 
-const settings = { ...options, fast: { ...options.fast, modelId: "quick" } };
+const settings = { ...options, worker: { ...options.worker, modelId: "quick" } };
 const criteria = [
   "decision-owner",
   "test-resilience",
@@ -126,7 +126,7 @@ function vote(ctx: TranscriptContext, value: 0 | 1, ref?: string) {
   return fauxAssistantMessage(JSON.stringify({ kind: "judgment", value, refs, ...explanation }));
 }
 
-test("independent tool-free judges settle under the original Pi assignment", async () => {
+test("one tool-free worker judgment settles under the original Pi assignment", async () => {
   using repo = fixture();
   const seen: string[] = [];
   const result = await audit(repo.root, (ctx, config, state, model) => {
@@ -136,11 +136,11 @@ test("independent tool-free judges settle under the original Pi assignment", asy
     expect(tools(ctx)).toEqual([]);
     return vote(ctx, 1);
   });
-  expect(seen.sort()).toEqual(["quick", "test"]);
+  expect(seen).toEqual(["quick"]);
   expect(result.receipt.score.basisPoints).toBe(10000);
   expect(result.doc.batches).toHaveLength(0);
   expect(result.doc.decisions).toHaveLength(0);
-  expect(result.spend.requests).toBe(2);
+  expect(result.spend.requests).toBe(1);
   for (const j of result.judgments) {
     const row = result.links.find((l) => l.entry === j.entry);
     expect(row).toMatchObject({
@@ -153,9 +153,9 @@ test("independent tool-free judges settle under the original Pi assignment", asy
   }
 });
 
-test("four concurrent judges finish in reverse order without exchanging votes", async () => {
+test("concurrent judgments settle in reverse order for their own criteria", async () => {
   using repo = fixture();
-  const gates = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+  const gates = Array.from({ length: 2 }, () => Promise.withResolvers<void>());
   const arrived: string[] = [];
   const returned: string[] = [];
   const result = await audit(
@@ -163,24 +163,24 @@ test("four concurrent judges finish in reverse order without exchanging votes", 
     async (...[ctx, , , model]) => {
       const key = packet(ctx).criterion + "/" + model.id;
       const index = arrived.push(key) - 1;
-      if (arrived.length === 4) gates[3]?.resolve();
+      if (arrived.length === 2) gates[1]?.resolve();
       await gates[index]?.promise;
       returned.push(key);
       gates[index - 1]?.resolve();
-      const disagree = model.id === "quick" && packet(ctx).criterion === "test-resilience";
-      return vote(ctx, disagree ? 0 : 1);
+      const missed = packet(ctx).criterion === "test-resilience";
+      return vote(ctx, missed ? 0 : 1);
     },
     2,
   );
   expect(returned).toEqual(arrived.reverse());
   expect(result.receipt.score).toMatchObject({
     met: 1,
-    disputed: 1,
+    missed: 1,
     lowerBasisPoints: 5000,
-    upperBasisPoints: 10000,
-    basisPoints: null,
+    upperBasisPoints: 5000,
+    basisPoints: 5000,
   });
-  expect(result.calls).toBe(4);
+  expect(result.calls).toBe(2);
 }, 20000);
 
 test("bad JSON, duplicate fields, invented refs and model-supplied identities stay gaps", async () => {
@@ -201,7 +201,7 @@ test("bad JSON, duplicate fields, invented refs and model-supplied identities st
     },
     4,
   );
-  expect(result.calls).toBe(8);
+  expect(result.calls).toBe(4);
   expect(result.receipt.score).toMatchObject({ gaps: 4, basisPoints: null });
   expect(
     result.judgments.every((j) => j.answer.kind === "gap" && j.answer.reason !== "y"),
@@ -216,7 +216,7 @@ test("an exhausted shared budget admits no additional judge calls", async () => 
   });
   expect(result.spend.requests).toBe(1);
   expect(result.calls).toBe(1);
-  expect(result.receipt.score.gaps).toBe(2);
+  expect(result.receipt.score).toMatchObject({ met: 1, gaps: 1 });
 });
 
 test("an unavailable provider and a spawn limit leave advisory gaps", async () => {
@@ -276,9 +276,9 @@ for (const phase of ["settled", "admitted"]) {
         ...options.limits,
         maxConcurrency: 1,
       });
-      expect(result.spend.requests).toBe(2);
+      expect(result.spend.requests).toBe(1);
       expect(result.spend.retries).toBe(0);
-      expect(result.calls).toBe(phase === "settled" ? 0 : 1);
+      expect(result.calls).toBe(0);
       if (phase === "settled") expect(result.receipt.score.met).toBe(1);
       else {
         expect(result.receipt.score.gaps).toBe(1);

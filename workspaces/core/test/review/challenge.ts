@@ -74,9 +74,7 @@ export function coordinator(ctx: TranscriptContext) {
     );
     if (work.length || probes.length)
       return reply(
-        ...work.map(({ id }: { id: string }) =>
-          call("delegate", { role: "reviewer", claims: [id], tier: "fast" }),
-        ),
+        ...work.map(({ id }: { id: string }) => call("delegate", { claims: [id] })),
         ...probes.map(({ id }: { id: string }) => call("probe", { target: id, wait: true })),
       );
     return reply(call("finish", { accept: [], decide: [] }));
@@ -88,8 +86,7 @@ export function coordinator(ctx: TranscriptContext) {
       p.status === "open" &&
       !proposals.some((other) => other.id === p.id && other.status === "confirmed"),
   );
-  if (due.length)
-    return reply(...due.map((p) => call("delegate", { role: "challenger", proposal: p.id })));
+  if (due.length) return reply(...due.map((p) => call("delegate", { proposal: p.id })));
   const accept = delegated
     .flatMap((d) => d.reports ?? [])
     .filter((d) => d.outcome === "pass")
@@ -114,14 +111,14 @@ export function worker(ctx: TranscriptContext, red: boolean | "source", consult 
   if (!policy) return reply(call("read", { kind: "policy", claim }));
   if (!file) return reply(call("read", { kind: "file", claim, path: "mail.ts" }));
   const decision = pass(claim, [...policy.refs, ...file.refs]);
-  const blind = JSON.stringify(ctx).includes("Independently investigate");
+  const blind = !tools(ctx).includes("codemode");
   const name = work[0].clause.split("#")[1];
   const line = file.text.replace(/^\d+(?::\d+)?\|/u, "");
   const defect = {
     subject: subjects[0].id,
     location: file.location,
     anchor: red === "source" ? line : source,
-    code: red === "source" ? name : "repeat",
+    code: red === "source" ? name : "duplicate-send",
     observed: "twice",
     expected: "once",
     consequence: "duplicate",
@@ -129,7 +126,7 @@ export function worker(ctx: TranscriptContext, red: boolean | "source", consult 
   };
   const failure = {
     ...decision,
-    outcome: blind ? "confirmed" : "proposeFailure",
+    outcome: "proposeFailure",
     defects: [defect],
   };
   const violation = defective(red, line, name);
@@ -147,8 +144,7 @@ export function partial(ctx: TranscriptContext) {
     if (!delegate)
       return reply(
         call("delegate", {
-          role: "reviewer",
-          tier: "standard",
+          effort: "medium",
           claims: list.items.map((c: { id: string }) => c.id),
         }),
       );

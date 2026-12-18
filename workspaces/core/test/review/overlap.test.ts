@@ -45,7 +45,7 @@ test("judges can finish during semantic review, charge once and replay without r
   const result = await check(repo.root, provider.stream, config);
   expect(result.exit).toBe(0);
   expect(judges).toBeGreaterThan(0);
-  expect(judges).toBe((result.maintenance?.results.length ?? 0) * 2);
+  expect(judges).toBe(result.maintenance?.results.length ?? 0);
   expect(result.spend.requests).toBe(judges + 4);
   const timings = await scoped(function* () {
     const store = yield* openHistory(repo.root, scanArchive);
@@ -103,8 +103,7 @@ test("cancelling during overlapping requests seals no speculative ratings", asyn
   expect(report.spend.requests).toBeGreaterThanOrEqual(3);
   expect(report.maintenance?.results.length).toBeGreaterThan(0);
   for (const { audit } of report.maintenance?.results ?? []) {
-    expect(audit?.fast.reason).toBe("cancelled");
-    expect(audit?.decision.reason).toBe("cancelled");
+    expect(audit?.judge.reason).toBe("cancelled");
   }
 }, 20000);
 
@@ -115,5 +114,5 @@ test("a tight call limit protects coordinator completion before advisory calls",
   const result = await check(repo.root, provider.stream, { ...options, limits });
   expect(result.exit).toBe(0);
   expect(result.spend.requests).toBe(limits.maxCalls);
-  expect(result.maintenance?.results.every((r) => r.audit?.fast.reason === "budget")).toBeTrue();
+  expect(result.maintenance?.results.every((r) => r.audit?.judge.reason === "budget")).toBeTrue();
 }, 20000);

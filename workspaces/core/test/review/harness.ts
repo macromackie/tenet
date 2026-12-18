@@ -39,9 +39,7 @@ const choice: ReviewOptions["coordinator"] = {
 };
 export const options: ReviewOptions = {
   coordinator: choice,
-  standard: choice,
-  challenger: choice,
-  fast: choice,
+  worker: choice,
   trust: fingerprint("test"),
   limits: {
     maxWallMs: 15000,

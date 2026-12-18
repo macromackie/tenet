@@ -6,7 +6,7 @@ import type { Tx, Work } from "./coverage.ts";
 
 function shared(e: Evidence, b: Batch, c: Claim, policy: PlanClaim | undefined) {
   if (
-    b.role !== "reviewer" ||
+    b.proposal !== null ||
     e.origin ||
     e.receipt ||
     e.conversation !== b.conversation ||

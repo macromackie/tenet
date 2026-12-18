@@ -46,14 +46,14 @@ const provenance = {
   prompt: Digest,
   spend: S.optionalKey(Spend),
 };
-const RubricTierAudit = S.Union([
+export const RubricJudgeAudit = S.Union([
   S.Struct({
     ...provenance,
     provider: text,
     model: text,
     effort: text,
     state: S.Literals(["completed", "replayed"]),
-    reason: S.NullOr(S.Literal("disagreement")),
+    reason: S.Null,
     value: S.Literals([0, 1]),
     rationale: text,
     counterexample: text,
@@ -73,31 +73,29 @@ const RubricTierAudit = S.Union([
     reason: RubricReason,
     rationale: S.optionalKey(text),
   }),
-]).annotate({ identifier: "RubricTierAudit" });
-type RubricTierAudit = typeof RubricTierAudit.Type;
+]).annotate({ identifier: "RubricJudgeAudit" });
+export type RubricJudgeAudit = typeof RubricJudgeAudit.Type;
 
 export const RubricAudit = S.Struct({
   rubric: Digest,
   sampler: Digest,
   packet: Digest,
   selection: S.Struct({ rank: S.NullOr(S.Natural), matchedControl: S.NullOr(text) }),
-  fast: RubricTierAudit,
-  decision: RubricTierAudit,
+  judge: RubricJudgeAudit,
 });
 export type RubricAudit = typeof RubricAudit.Type;
 
-type TierInput = {
+type JudgeInput = {
   task: RubricTask;
   packet: Packet;
   verifier: Verifier;
   result: Judgment | undefined;
-  disputed: boolean;
   fallback: RubricReason;
 };
 function unavailable(
-  common: Pick<RubricTierAudit, "provider" | "model" | "effort" | "task" | "prompt" | "spend">,
+  common: Pick<RubricJudgeAudit, "provider" | "model" | "effort" | "task" | "prompt" | "spend">,
   reason: RubricReason,
-): RubricTierAudit {
+): RubricJudgeAudit {
   if (reason === "no-provider")
     return { ...common, provider: null, model: null, effort: null, state: "unavailable", reason };
   if (reason === "deadline" || reason === "cancelled")
@@ -108,15 +106,14 @@ function unavailable(
 function spendOf(result?: Judgment) {
   return result?.spend ? { spend: result.spend } : {};
 }
-export function tierAudit({
+export function judgeAudit({
   task,
   packet,
   verifier,
   result,
-  disputed,
   fallback,
-}: TierInput): RubricTierAudit {
-  const choice = task.tier === "fast" ? verifier.fast : verifier.coordinator;
+}: JudgeInput): RubricJudgeAudit {
+  const choice = verifier.worker;
   const identity = { provider: choice.provider, model: choice.modelId, effort: choice.effort };
   const common = {
     task: task.id,
@@ -141,7 +138,7 @@ export function tierAudit({
   return {
     ...common,
     state: "completed",
-    reason: disputed ? "disagreement" : null,
+    reason: null,
     value: answer.value,
     rationale: answer.reason,
     counterexample: answer.counterexample,
@@ -149,16 +146,16 @@ export function tierAudit({
   };
 }
 
-function replay(tier: RubricTierAudit): RubricTierAudit {
-  return tier.state === "completed" ? { ...tier, state: "replayed" } : tier;
-}
 export function projectResult(result: import("./rubric.ts").CriterionResult, replayed: boolean) {
   const { criterion, subject, value, reason, audit } = result;
-  const publicResult = { criterion, subject, value, reason };
-  if (!audit) return publicResult;
-  if (!replayed) return { ...publicResult, audit };
-  return {
-    ...publicResult,
-    audit: { ...audit, fast: replay(audit.fast), decision: replay(audit.decision) },
-  };
+  const { judge } = audit;
+  if (replayed && judge.state === "completed")
+    return {
+      criterion,
+      subject,
+      value,
+      reason,
+      audit: { ...audit, judge: { ...judge, state: "replayed" as const } },
+    };
+  return { criterion, subject, value, reason, audit };
 }

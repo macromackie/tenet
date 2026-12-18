@@ -12,18 +12,22 @@ export function occurrence(d: Diagnostic) {
 }
 export function locus(d: Diagnostic): NonNullable<Proposal["locus"]> {
   const subject = d.subject.trim().replace(/\s+/gu, " ").toLowerCase();
-  if (!d.location) return { path: null, subject };
+  if (!d.location) return { path: null, subject, code: d.code };
   const { path, line, endLine } = d.location;
-  return { path, line, endLine, subject };
+  return { path, line, endLine, subject, code: d.code };
 }
 export function matchesProposal(v: Proposal, claim: Digest, d: Diagnostic) {
   if (v.claim !== claim) return false;
   if (occurrence(d) === v.occurrence) return true;
   const prior = v.locus;
-  if (!prior) return false;
-  if (prior.path === null)
-    return !d.location && prior.subject !== "" && prior.subject === locus(d).subject;
-  const next = d.location;
+  if (!prior || prior.subject !== locus(d).subject) return false;
+  if (prior.path === null) return !d.location && prior.subject !== "";
+  return nearby(prior, d.location);
+}
+function nearby(
+  prior: Extract<NonNullable<Proposal["locus"]>, { path: string }>,
+  next: Diagnostic["location"],
+) {
   return (
     next?.path === prior.path && next.line <= prior.endLine + 2 && prior.line <= next.endLine + 2
   );

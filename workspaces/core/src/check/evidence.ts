@@ -165,8 +165,14 @@ export type Decision = typeof Decision.Type;
 
 const position = S.Natural.check(S.isGreaterThan(0));
 const Locus = S.Union([
-  S.Struct({ path: Path, line: position, endLine: position, subject: S.String }),
-  S.Struct({ path: S.Null, subject: S.String }),
+  S.Struct({
+    path: Path,
+    line: position,
+    endLine: position,
+    subject: S.String,
+    code: S.optionalKey(S.NonEmptyString),
+  }),
+  S.Struct({ path: S.Null, subject: S.String, code: S.optionalKey(S.NonEmptyString) }),
 ]);
 export const Proposal = S.Struct({
   id: S.NonEmptyString,

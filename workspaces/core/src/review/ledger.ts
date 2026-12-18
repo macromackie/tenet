@@ -35,6 +35,7 @@ const Request = S.Struct({
   bucket: S.NonEmptyString,
   session: S.String,
   role: S.NonEmptyString,
+  verification: S.optionalKey(S.Boolean),
   request: Digest,
   response: S.NullOr(Digest),
   retryOf: S.NullOr(S.String),
@@ -81,7 +82,13 @@ export const ledger = defineDoc<Ledger>({
   initial: () => ({ deadline: 0, compactions: 0, requests: {} }),
   checkpointWhen: (...args) => args[2].deltasSinceBase >= 32,
 });
-export type Attempt = { bucket: string; session: string; request: Digest; role: string };
+export type Attempt = {
+  bucket: string;
+  session: string;
+  request: Digest;
+  role: string;
+  verification?: boolean;
+};
 export function reservation(
   id: string,
   attempt: Attempt,

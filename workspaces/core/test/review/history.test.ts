@@ -73,7 +73,7 @@ test("quoted packages and relative paths grant neither citation nor location aut
   const worker = positive.citations.find((c) => c.worker === "W1");
   if (!worker) throw Error("Missing original worker");
   const other = positive.citations.find((c) => c.worker === "W2" && c.entry !== worker.entry);
-  if (!other) throw Error("Missing challenger");
+  if (!other) throw Error("Missing verification worker");
   expect((await ask("W1, entry " + other.entry)).exit).toBe(2);
   expect((await ask("entry " + other.entry + " from W1")).exit).toBe(2);
 });

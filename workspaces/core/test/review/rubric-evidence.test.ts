@@ -168,7 +168,7 @@ test("another export is not a decision consumer and adjacent assertions retain s
   expect(tests.excerpts[0]?.quote.match(/expect/gu)).toHaveLength(1);
 });
 
-test("direct maintenance submissions cannot bypass grounding or turn a gap into a dispute", async () => {
+test("direct maintenance submissions cannot bypass grounding or score a gap", async () => {
   using repo = fixture((root) => {
     writeFileSync(join(root, "src/mail.ts"), "export function send(ok){return ok}");
     writeFileSync(join(root, "client.ts"), "send(true)");
@@ -198,11 +198,11 @@ test("direct maintenance submissions cannot bypass grounding or turn a gap into 
       submission: i,
       answer: {
         kind: "judgment",
-        value: i,
+        value: 0,
         refs: [subject.ref, consumer.ref],
         reason: "`send` exposes the caller’s boolean decision directly.",
         counterexample: "Passing `send(true)` bypasses the permission check.",
-        ...(i === 0 ? change : {}),
+        ...change,
       },
     }));
     return Effect.runSync(maintenance(inputs, plan, responses)).receipt;
@@ -212,20 +212,19 @@ test("direct maintenance submissions cannot bypass grounding or turn a gap into 
 
 function checkOutcomes(judge: (change: object) => MaintenanceReceipt, peer: string) {
   const rejected = judge({ refs: [peer] });
-  expect(rejected.results[0]?.audit?.fast).toMatchObject({
+  expect(rejected.results[0]?.audit?.judge).toMatchObject({
     state: "rejected",
     reason: "unsupported-answer",
     rationale: "peer-only-evidence",
   });
-  expect(rejected.score).toMatchObject({ gaps: 1, disputed: 0, basisPoints: null });
+  expect(rejected.score).toMatchObject({ gaps: 1, basisPoints: null });
   expect(
     judge({ reason: "Single owner of `export`", counterexample: "No bypass" }).score.gaps,
   ).toBe(1);
-  const disputed = judge({});
-  expect(disputed.score).toMatchObject({ gaps: 0, disputed: 1, basisPoints: null });
-  expect(disputed.results[0]?.audit?.decision.reason).toBe("disagreement");
+  const missed = judge({});
+  expect(missed.score).toMatchObject({ gaps: 0, missed: 1, basisPoints: 0 });
   expect(judge({ value: 1 }).score.basisPoints).toBe(10000);
-  checkGeneration(disputed);
+  checkGeneration(missed);
 }
 
 function checkGeneration(receipt: MaintenanceReceipt) {

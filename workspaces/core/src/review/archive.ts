@@ -7,7 +7,9 @@ import {
   type Cursor,
 } from "@earendil-works/pi-durable";
 import {
-  ChecklistDoc,
+  type ChecklistDoc,
+  StoredChecklist,
+  archivedChecklist,
   type EntryLink,
   problem,
   bytes,
@@ -15,8 +17,9 @@ import {
   type Archive,
 } from "../check/index.ts";
 import { ctx, inspect } from "./harness.ts";
-import { durable } from "./errors.ts";
-import { document, snapshot } from "./document.ts";
+import { durable, unavailable } from "./errors.ts";
+import { document } from "./document.ts";
+import { archivedState } from "./state.ts";
 
 import { links, calls } from "./archive-links.ts";
 import { verifiedReceipts } from "./receipts.ts";
@@ -63,7 +66,8 @@ export const scanArchive = Effect.fn("tenet.review.scanArchive")(function* (dir:
   return yield* inspect(dir, (h) =>
     Effect.gen(function* () {
       const saved = yield* durable(() => h.snapshot(document, ctx));
-      return links(yield* snapshot(h), yield* entries(h), saved?.calls ?? {}, !saved?.linkVersion);
+      const doc = yield* Effect.try({ try: () => archivedState(saved?.state), catch: unavailable });
+      return links(doc, yield* entries(h), saved?.calls ?? {}, !saved?.linkVersion);
     }),
   );
 });
@@ -88,7 +92,12 @@ function verifySeal(archive: Archive, raw: Uint8Array) {
     hashBytes(raw) !== seal.document ||
     hashBytes(bytes(archive.links)) !== seal.entries ||
     hashBytes(Buffer.concat([bytes(seal), Buffer.from("\n")])) !== manifest ||
-    hashBytes(Buffer.concat([bytes(report), Buffer.from("\n")])) !== seal.report ||
+    hashBytes(
+      Buffer.concat([
+        bytes(archive.legacy ? { ...report, maintenance: archive.legacy } : report),
+        Buffer.from("\n"),
+      ]),
+    ) !== seal.report ||
     seal.id !== report.id ||
     seal.run !== report.run ||
     archive.missing.length
@@ -98,7 +107,7 @@ export const load = Effect.fn("tenet.review.history")(function* (archive: Archiv
   const { seal, report } = archive;
   const raw = yield* archive.get(seal.document);
   if (!verifySeal(archive, raw)) return yield* problem("Unverified or expired archive");
-  const doc = yield* parse(ChecklistDoc, raw);
+  const doc = archivedChecklist(yield* parse(StoredChecklist, raw));
   if (
     doc.run !== seal.run ||
     doc.identity !== seal.identity ||

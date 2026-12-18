@@ -88,9 +88,7 @@ export const prepare = Effect.fn("tenet.review.prepare")(function* (
   budget: Budget,
   ask = false,
 ) {
-  const choices = ask
-    ? [options.coordinator]
-    : [options.coordinator, options.fast, options.standard, options.challenger];
+  const choices = ask ? [options.coordinator] : [options.coordinator, options.worker];
   const services = yield* Effect.context<never>();
   yield* restoreAccess(models, budget);
   const provider = yield* Effect.try({ try: () => resolve(choices, source), catch: modelError });
@@ -101,13 +99,13 @@ export const prepare = Effect.fn("tenet.review.prepare")(function* (
     streamSimple: guarded(stream, { models, assignments }, budget, services),
   });
   yield* activate(models, options.coordinator, ask ? "answer" : "coordinator");
-  const { provider: challengeProvider, modelId } = options.challenger;
-  const challenge = models.getModel(challengeProvider, modelId);
+  const { provider: workerProvider, modelId } = options.worker;
+  const challenge = models.getModel(workerProvider, modelId);
   if (!ask && challenge)
     budget.challenge = estimate(
       { messages: [] },
       challenge.cost,
-      Math.min(generationLimit.challenger, challenge.maxTokens),
+      Math.min(generationLimit.worker, challenge.maxTokens),
     );
 });
 const restoreAccess = Effect.fnUntraced(function* (models: Catalog["models"], budget: Budget) {

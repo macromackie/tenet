@@ -2,11 +2,20 @@
 
 Tenet reviews a change against your repository’s contracts and adopted standards using live OpenRouter LLMs. It shows what broke, which evidence supports the finding and what still needs review. You make the edits.
 
-Running `tenet check` or `tenet ask` requires `OPENROUTER_API_KEY` and strictly positive limits. Missing credentials or a non-positive limit cause exit 3. There is no offline mode or zero-budget bypass. Only the coordinator and subagents invoke deterministic scripts and probes during live review.
+Running `tenet check` or `tenet ask` requires `OPENROUTER_API_KEY` and strictly positive limits. Missing credentials or a non-positive limit cause exit 3. There is no offline mode or zero-budget bypass.
 
 ## Models and limits
 
-Tenet targets **under 40 seconds** for a focused live check. The default limits protect against runaway work. A healthy review needs room to delegate, retry and challenge findings.
+| Role | Environment variable | Default |
+| --- | --- | --- |
+| Coordinator · directs review and answers follow-ups | `TENET_COORDINATOR_MODEL` | `openai/gpt-6.1-terra:medium` |
+| Worker · investigates claims, verifies findings and scores maintenance | `TENET_WORKER_MODEL` | `openai/gpt-6.1-terra:low` |
+
+By default, the coordinator can raise worker effort for a difficult assignment. An explicit suffix pins the effort. For example, `TENET_WORKER_MODEL=openai/gpt-6.1-terra:low` keeps every worker at low effort.
+
+**Upgrading** — Replace `TENET_REVIEW_MODEL` and `TENET_CHALLENGE_MODEL` with one `TENET_WORKER_MODEL` setting. Tenet no longer reads either old variable.
+
+Tenet targets **under 40 seconds** for a focused live check. The default limits protect against runaway work. A healthy review needs room to delegate, retry and verify findings.
 
 | Local check limit | Default |
 | --- | ---: |
@@ -16,7 +25,7 @@ Tenet targets **under 40 seconds** for a focused live check. The default limits 
 
 Set a lower positive limit to restrict spending or time. An exhausted budget can leave work inconclusive. Eval stages also need generous headroom within the authorized run cap.
 
-We review core defaults and eval models monthly and when OpenRouter adds or retires relevant models. Under the [model policy](.contracts/engineering/CONTRACT.md), the eval baseline and coding actor use `openai/gpt-6-luna`. The candidate uses `openai/gpt-6.1-terra`. Compare [feedback targets](.contracts/verification/CONTRACT.md) only on complete runs with equivalent coverage.
+We review [model defaults](.contracts/engineering/CONTRACT.md) monthly and when OpenRouter adds or retires relevant models. Routine evals pin every role to `openai/gpt-6.1-terra:low`, including follow-ups, coding and repairs. We qualify production effort settings separately. Compare [feedback targets](.contracts/verification/CONTRACT.md) only on complete runs with equivalent coverage.
 
 ## Review a change
 
@@ -31,7 +40,7 @@ Read adopted rules before copying a nearby example. For instance, the placement 
 
 By default, `tenet check` compares your working tree with `HEAD`, including staged, unstaged and untracked source. Use `tenet check --base origin/main` for a PR or `tenet check --all` for a whole-repository audit. A clean working tree means there are no changes to review.
 
-Each authored contract and each adopted standard rule gets one row. The `pi-durable` coordinator and parallel workers invoke deterministic scripts and probes as tools during live review. The coordinator can review a small edit directly or delegate related contracts to parallel workers. A compiler error appears as soon as the invoked probe confirms it. The coordinator still needs evidence for behavioral claims.
+Each authored contract and each adopted standard rule gets one row. The `pi-durable` coordinator can review a small edit directly or delegate related contracts to parallel workers. Only the coordinator and workers invoke deterministic scripts and probes during live review. A compiler error appears as soon as a probe confirms it.
 
 The terminal follows committed updates at up to 10 Hz. This example shows a worker tracing cancellation while the compiler reports a separate problem.
 
@@ -45,7 +54,7 @@ Tenet  R42   HEAD → working tree                   00:04.1
 … mail.delivery       W2 tracing cancellation
 ```
 
-Once a second reviewer confirms the cancellation defect, the finding explains how to reproduce it.
+A fresh worker investigates without seeing the first verdict or explanation. A behavioral finding blocks only when the worker independently confirms the same cause at the same occurrence. Here, both reviews trace the duplicate email to the missing cancellation check.
 
 ```text
 FAIL  mail.delivery#cancel                              R42/F7
@@ -137,9 +146,11 @@ Growth warnings list up to three suites by added test lines. Reconcile the chang
 
 A whole-tree audit ranks architectural campaigns. A `runtime-cycle` shows a closed chain of imports and a candidate edge to remove. For example, frequent edits to a shared dispatcher may suggest moving business decisions into each feature. Check the counterevidence first. A shared registration table can be the right design.
 
-During `--all`, two judges can assess frozen evidence alongside semantic review. They independently score each sampled maintainability criterion as 1 (met) or 0 (missed). Each judge must explain the subject and the effect on a cited consumer, test or implementation. Disagreements and unsupported answers leave a range. This advice cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls. When two audits cannot be compared, read `maintenance.trendAvailability.reason`.
+During `--all`, one worker judges each sampled criterion alongside semantic review. The worker uses only frozen evidence and must explain the effect on a cited consumer, test or implementation. A supported score is 1 (met) or 0 (missed). Missing or unsupported answers leave a gap and widen the score range.
 
-Use the audit run ID with `ask --json` to inspect both judges’ evidence references and reasons. A denied credential stops further requests on that credential. In a check report, `spend.actualUsd` measures usage and `spend.reservedUsd` records the full amount reserved. Only unresolved reservations count toward the budget alongside measured usage.
+Scores cannot settle a checklist row or change the exit code. Ordinary change checks make no rubric calls. Use the audit run ID with `ask --json` to inspect each judgment’s citations or gap. When two audits cannot be compared, read `maintenance.trendAvailability.reason`.
+
+A denied credential stops further requests on that credential. In a check report, `spend.actualUsd` measures usage and `spend.reservedUsd` records the full amount reserved. Only unresolved reservations count toward the budget alongside measured usage.
 
 Check time starts before discovery and runs through report preparation. Executed rows can overlap. Replayed, unchanged and unaffected rows take zero execution time. Use `--json` to inspect every gap and probe receipt. Look under `diagnostics.prePublication` for parser calls, summary hits and physical installation scans.
 
@@ -175,6 +186,8 @@ mise run build
 Put `workspaces/core/bin/tenet` on your PATH to use the standalone binary.
 
 Run `mise run check` to verify the standalone binary, repository policy and unit test suites (unit tests exercise core and grader internals via in-process dependency injection). End-to-end evaluations (`mise run eval`) always run live against OpenRouter with positive budgets; there is no offline eval mode.
+
+Routine evals run one candidate for findings (A) and policy changes (C). Track B compares coding assistance across B0–B4. Track D checks continuity across edits, warm runs and cold starts. Each attempt must match its planned fixture, executable, model and effort.
 
 The [eval contract](.contracts/verification/CONTRACT.md) distinguishes a plan’s worst-case exposure from the authorized cap. A global scheduler admits ready stages across tracks as their reservations fit. Authenticated inline OpenRouter billing releases unused funds immediately. Delayed generation records can be audited later with `reconcile`. Missing terminal usage blocks credit and contradictory receipts revoke it.
 

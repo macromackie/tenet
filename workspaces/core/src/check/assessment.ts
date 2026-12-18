@@ -21,8 +21,6 @@ export const RubricTask = S.Struct({
   id: Digest,
   criterion: CriterionId,
   subject: text,
-  packet: Digest,
-  tier: S.Literals(["fast", "decision"]),
 });
 export type RubricTask = typeof RubricTask.Type;
 

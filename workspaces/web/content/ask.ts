@@ -2,13 +2,12 @@ import { sample } from "../src/render.ts";
 import type { Walkthrough } from "../src/walkthrough/index.ts";
 
 export function ask({ scenes: { inspect }, followUp }: Walkthrough) {
-  return `<p>Use the run or finding ID from your check. The recorded evidence remains available after you edit the file.</p>
+  return `<p>Use a run or finding ID to see the original evidence, even after edits.</p>
     ${sample(inspect.command, inspect.output)}
-    <p>The citation points to the original helper. Placing it beside its owner satisfies the rule.</p>
-    <p>For an audit, look up its run ID with <code>--json</code>. The <code>rubric</code> shows each judge’s evidence references or why a decision is missing.</p>
-    <p>For the latest recorded assessment of a contract or clause, use its ID, such as <code>mail.delivery#retry</code>. In JSON, <code>verdict</code> belongs to the check. A successful lookup returns <code>exit</code> 0 even when the check failed.</p>
+    <p>For the latest assessment, use a contract or clause ID like <code>mail.delivery#retry</code>.</p>
+    <p>With <code>--json</code>, a successful lookup returns <code>exit</code> 0 even for a failed <code>verdict</code>. An audit’s <code>rubric</code> shows one worker’s evidence or gap per sampled criterion.</p>
     <h2>Ask a follow-up</h2>
     ${sample(followUp.command, followUp.output)}
-    <p><code>ask</code> requires <code>OPENROUTER_API_KEY</code> and positive limits (exit 3 otherwise); there is no offline mode.</p>
-    <p>Answers cite saved observations. A question cannot change the verdict or rerun tools. Only a <a href="/check">new check</a> can verify your edit.</p>`;
+    <p><code>ask</code> requires <code>OPENROUTER_API_KEY</code> and positive limits (exit 3 otherwise).</p>
+    <p>The coordinator cites saved observations. It cannot rerun probes or change the verdict. Verify edits with a <a href="/check">new check</a>.</p>`;
 }

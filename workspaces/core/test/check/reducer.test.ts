@@ -60,7 +60,7 @@ function act(doc: C.ChecklistDoc, cmd: Command, conversation = 1) {
   const op = C.operation(
     "R1",
     {
-      actor: conversation === 1 ? "root" : "reviewer",
+      actor: conversation === 1 ? "root" : "worker",
       conversation,
       task: conversation,
       callId: "call",
@@ -90,7 +90,8 @@ function assign(d: C.ChecklistDoc, parts: C.Part[], conversation = 2) {
     batch: {
       id: "B" + conversation,
       worker: "W" + conversation,
-      role: "reviewer",
+      role: "worker",
+      effort: "low",
       parts,
       proposal: null,
       conversation,
@@ -151,7 +152,7 @@ function observed(d: C.ChecklistDoc, conversation: number) {
   const op = C.operation(
     "R1",
     {
-      actor: conversation === 1 ? "root" : "challenger",
+      actor: conversation === 1 ? "root" : "worker",
       conversation,
       task: conversation,
       callId: "read",
@@ -166,13 +167,13 @@ function legacyProposal({ locus, ...proposal }: Proposal) {
   void locus;
   return proposal;
 }
-test("independent wording confirms a verified occurrence without suppressing a sibling gap", () => {
+test("independent corroboration requires the same cause and occurrence without suppressing a sibling gap", () => {
   const { decision, part, other } = allegation();
 
   function confirm(code: string, doc = other.doc, at = location) {
     const op = C.operation(
       "R1",
-      { actor: "challenger", conversation: 2, task: 2, callId: "report", step: "report", atMs: 5 },
+      { actor: "worker", conversation: 2, task: 2, callId: "report", step: "report", atMs: 5 },
       {
         kind: "report",
         batch: "B1",
@@ -181,7 +182,7 @@ test("independent wording confirms a verified occurrence without suppressing a s
             ...decision,
             part,
             proposal: "V1",
-            outcome: "confirmed",
+            outcome: "proposeFailure",
             refs: other.reply.ids,
             defects: [{ ...diagnostic, code, location: at }],
           },
@@ -197,14 +198,15 @@ test("independent wording confirms a verified occurrence without suppressing a s
     const evidence = other.doc.evidence.map((e) =>
       e.conversation === 2 && e.kind === "file" ? { ...e, location: at } : e,
     );
-    const rejected = confirm("renamed", { ...other.doc, evidence }, at);
-    expect(rejected.reply.errors).toContain("Different occurrence or mechanism");
+    const rejected = confirm("violation", { ...other.doc, evidence }, at);
+    expect(rejected.doc.proposals[0]?.status).toBe("disputed");
     expect(rejected.doc.findings).toBeEmpty();
   }
   const legacy = { ...other.doc, proposals: other.doc.proposals.map(legacyProposal) };
-  expect(confirm("renamed", legacy).reply.errors).toContain("Different occurrence or mechanism");
+  expect(confirm("renamed", legacy).doc.findings).toBeEmpty();
   expect(confirm("violation", legacy).reply.ok).toBeTrue();
   const confirmed = confirm("renamed");
+  expect(confirmed.doc.proposals[0]?.status).toBe("confirmed");
   expect(confirmed.doc.findings[0]?.id).toBe("F1");
   const close = C.reduce(
     plan,
@@ -239,7 +241,8 @@ function allegation() {
       id: "B1",
       worker: "W1",
       parts: [part],
-      role: "challenger",
+      role: "worker",
+      effort: "low",
       proposal: "V1",
       conversation: 2,
       task: 2,

@@ -31,6 +31,7 @@ function archive(s: Store, run: string): Archive {
   const { links, pi, sources } = proof;
   const { manifest, report, seal } = data;
   const result: Archive = {
+    ...(data.legacy ? { legacy: data.legacy } : {}),
     manifest,
     report,
     seal,

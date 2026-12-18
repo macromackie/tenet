@@ -36,7 +36,7 @@ for (const [status, reason] of [
   test(
     "a terminal " +
       status +
-      " stops admission across model tiers without reporting the reserve as spend",
+      " stops admission across models without reporting the reserve as spend",
     async () => {
       using repo = sender();
       const f = script(() =>
@@ -47,19 +47,19 @@ for (const [status, reason] of [
       );
       const result = await check(repo.root, f.stream, {
         ...options,
-        fast: { ...options.fast, modelId: "other" },
+        worker: { ...options.worker, modelId: "other" },
       });
       expect(f.state.callCount).toBe(1);
       expect(result.spend).toMatchObject({ requests: 1, actualUsd: 0 });
       expect(result.spend.actualTokens).toBe(result.spend.tokens - result.spend.uncertainTokens);
       expect(result.spend.reservedTokens).toBeGreaterThan(0);
       const row = result.maintenance?.results.find((r) => r.criterion === "decision-owner");
-      expect(row?.audit?.fast).toMatchObject({ state: "unattempted", reason });
+      expect(row?.audit?.judge).toMatchObject({ state: "unattempted", reason });
       expect(JSON.stringify(result)).not.toContain("private-detail");
     },
   );
 
-test("a denied judge stops other OpenRouter tiers", async () => {
+test("a denied judge stops further OpenRouter requests", async () => {
   using repo = sender();
   let denied = 0;
   const provider = script((...[ctx, , , model]) => {
@@ -74,15 +74,15 @@ test("a denied judge stops other OpenRouter tiers", async () => {
   });
   const result = await check(repo.root, provider.stream, {
     ...options,
-    fast: { ...options.fast, modelId: "other" },
+    worker: { ...options.worker, modelId: "other" },
     limits: { ...options.limits, maxConcurrency: 1 },
   });
   const rows = result.maintenance?.results ?? [];
   expect(denied).toBe(1);
   expect(rows.length).toBeGreaterThan(1);
+  expect(rows.slice(1).every(({ audit }) => audit?.judge.state === "unattempted")).toBeTrue();
   for (const { audit } of rows) {
-    expect(audit?.fast.reason).toBe("authentication");
-    expect(audit?.decision).toMatchObject({ state: "unattempted", reason: "authentication" });
+    expect(audit?.judge.reason).toBe("authentication");
   }
 }, 20000);
 

@@ -17,9 +17,7 @@ export const Verifier = S.Struct({
   settings: Digest,
   trust: Digest,
   coordinator: Choice,
-  fast: Choice,
-  standard: Choice,
-  challenger: Choice,
+  worker: Choice,
 });
 export type Verifier = typeof Verifier.Type;
 
@@ -78,7 +76,7 @@ export function frozenDigest(
     "baseSha" | "headSha" | "base" | "head" | "seed" | "plan" | "policy" | "scope"
   >,
   menu: Menu,
-  verifier: Verifier,
+  verifier: typeof import("./archived.ts").StoredVerifier.Type,
   limits: Limits,
   audit?: Digest,
 ) {

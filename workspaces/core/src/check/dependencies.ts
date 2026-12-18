@@ -237,9 +237,7 @@ function review(add: Add, verifier: Verifier) {
   ]);
   for (const [name, choice] of Object.entries({
     coordinator: verifier.coordinator,
-    fast: verifier.fast,
-    standard: verifier.standard,
-    challenger: verifier.challenger,
+    worker: verifier.worker,
   })) {
     add("model", name, [choice.provider, choice.modelId]);
     add("effort", name, choice.effort);
@@ -291,5 +289,7 @@ export const dependencies = Effect.fn("tenet.check.dependencies")(function* (
   };
 });
 function normalize(input: readonly Evidence[] | Observations): Observations {
-  return "evidence" in input ? input : { evidence: input, consultations: [], deliveries: [] };
+  return "evidence" in input
+    ? input
+    : { workers: [], evidence: input, consultations: [], deliveries: [] };
 }

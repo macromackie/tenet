@@ -5,7 +5,7 @@ import {
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { Effect } from "effect";
-import { reviewCodemode, frozenReviewer } from "./codemode.ts";
+import { reviewCodemode, frozenWorker } from "./codemode.ts";
 import { priorTools } from "./prior.ts";
 import { compact, policy } from "./compaction.ts";
 import { continuation, rootTurns } from "./continuation.ts";
@@ -26,15 +26,14 @@ function register(
   list: ToolRegistration[],
   maxTurns: number,
   hooks: NonNullable<import("@earendil-works/pi-durable").Extension["hooks"]> = [],
-  code?: Effect.Success<ReturnType<typeof reviewCodemode>>,
-): AgentChange {
+) {
   const extension = defineExtension({ name: role, tools: list, hooks });
   registry.install(extension);
   return {
     instructions: skills[role],
-    extensions: code ? [extension, code.extension] : [extension],
-    tools: code ? [...list, ...code.tools] : list,
-    modelTools: code ? [...list, ...code.modelTools] : list,
+    extensions: [extension],
+    tools: list,
+    modelTools: list,
     cwd: null,
     maxTurns,
   };
@@ -42,8 +41,8 @@ function register(
 function judges(assignments: Catalog["assignments"], options: ReviewOptions, deadline: number) {
   return rubricTask(
     assignments,
-    (tier) => ({
-      ...model(tier === "fast" ? options.fast : options.coordinator),
+    {
+      ...model(options.worker),
       instructions: skills.rubric,
       tools: [],
       modelTools: [],
@@ -51,7 +50,7 @@ function judges(assignments: Catalog["assignments"], options: ReviewOptions, dea
       cwd: null,
       maxTurns: 1,
       compaction: { enabled: false },
-    }),
+    },
     deadline,
   );
 }
@@ -65,17 +64,29 @@ export const agents = Effect.fnUntraced(function* ({
   const { assignments, models } = catalog();
   const services = yield* Effect.context<never>();
   const prior = yield* priorTools(job);
-  const code = yield* reviewCodemode(frozenReviewer(job));
+  const code = yield* reviewCodemode(frozenWorker(job));
   const registry = createRegistry();
   registry.install(code.extension);
   const task = judges(assignments, options, job.lease.deadlineMs);
   registry.install(defineExtension({ name: "rubric", tasks: [task] }));
-  const configs = new Map<Role, AgentChange>();
-  const agent: Agents = (role, tier = "fast") => {
-    const choice = options[role === "reviewer" ? tier : role];
+  const configs = new Map<Role, ReturnType<typeof register>>();
+  const agent: Agents = (assignment) => {
+    const role = assignment === "coordinator" ? assignment : assignment.role;
+    const choice =
+      assignment === "coordinator"
+        ? options.coordinator
+        : { ...options.worker, effort: assignment.effort };
     const resolved = models.getModel(choice.provider, choice.modelId);
     const compaction = resolved && policy(role, resolved);
-    return { ...configs.get(role), ...model(choice), compaction: compaction ?? { enabled: false } };
+    const config = configs.get(role);
+    const base = { ...config, ...model(choice), compaction: compaction ?? { enabled: false } };
+    if (!config || assignment === "coordinator" || assignment.proposal) return base;
+    return {
+      ...base,
+      extensions: [...config.extensions, code.extension],
+      tools: [...config.tools, ...code.tools],
+      modelTools: [...config.modelTools, ...code.modelTools],
+    };
   };
   for (const role of roles) {
     const list = tools({ job, role, options, agent, assignments, models }, services);
@@ -86,14 +97,7 @@ export const agents = Effect.fnUntraced(function* ({
     }
     configs.set(
       role,
-      register(
-        registry,
-        role,
-        list,
-        role === "coordinator" ? rootTurns : 12,
-        hooks,
-        role === "reviewer" ? code : undefined,
-      ),
+      register(registry, role, list, role === "coordinator" ? rootTurns : 12, hooks),
     );
   }
   return { agent, registry, task, models, assignments };

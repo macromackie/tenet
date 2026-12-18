@@ -72,13 +72,18 @@ export class Budget {
       Effect.flatMap((ok) => (ok ? Effect.void : Effect.fail(problem("Invalid budget ledger")))),
     );
   }
-  private headroom(role: string, estimate: Estimate) {
+  private headroom({ role, verification }: Attempt, estimate: Estimate) {
     if (role === "rubric" && !this.reviewing) return { calls: 0, tokens: 0, usd: 0 };
     const challenge = this.challenge ?? estimate;
-    return headroom(role, this.root ?? estimate, {
-      ...challenge,
-      input: Math.max(challenge.input, estimate.input),
-    });
+    return headroom(
+      role,
+      this.root ?? estimate,
+      {
+        ...challenge,
+        input: Math.max(challenge.input, estimate.input),
+      },
+      verification,
+    );
   }
   private wait(
     role: string,
@@ -99,7 +104,7 @@ export class Budget {
         const doc = await tx.doc(ledger);
         const started = Date.now();
         if (this.stopped || started >= this.deadline || this.failure) return null;
-        const reserve = this.headroom(attempt.role, estimate);
+        const reserve = this.headroom(attempt, estimate);
         const offer = allowance(
           this.limits,
           charges(doc),

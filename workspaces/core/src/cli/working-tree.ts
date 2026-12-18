@@ -218,15 +218,12 @@ function summarize(
   report: NonNullable<CheckReport["maintenance"]>,
 ): NonNullable<StatusReport["rubric"]> {
   const { score, trendAvailability, results } = report;
-  const tiers = results.flatMap((r) => (r.audit ? [r.audit.fast, r.audit.decision] : []));
+  const judges = results.flatMap((r) => r.audit?.judge ?? []);
   const unavailable = results.filter(
-    (r) =>
-      r.criterion !== "policy-relevance" &&
-      r.audit?.fast.state === "unavailable" &&
-      r.audit.decision.state === "unavailable",
+    (r) => r.criterion !== "policy-relevance" && r.audit?.judge.state === "unavailable",
   ).length;
-  const unattempted = tiers.filter((t) => t.state === "unattempted").length;
-  const reasons = tiers.flatMap((t) => (!("value" in t) ? [t.reason] : []));
+  const unattempted = judges.filter((t) => t.state === "unattempted").length;
+  const reasons = judges.flatMap((t) => (!("value" in t) ? [t.reason] : []));
   const reason =
     reasons.find((r) => r === "authentication" || r === "authorization") ?? reasons[0] ?? null;
   return {

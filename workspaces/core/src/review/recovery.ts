@@ -31,7 +31,7 @@ export const restore = Effect.fnUntraced(function* ({
       const assignment = judge
         ? { role: "rubric" as const, id: judge.rubric }
         : b
-          ? { role: b.role, id: String(b.task) }
+          ? { role: b.role, id: String(b.task), verification: !!b.proposal }
           : { role: "coordinator" as const, id: "root" };
       yield* durable(() =>
         h.commit((tx) => Effect.runPromise(assignments.bind(tx, record.id, assignment)), ctx),

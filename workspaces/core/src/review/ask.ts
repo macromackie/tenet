@@ -130,7 +130,16 @@ const modelAnswer = Effect.fnUntraced(function* (
   const opts = { models: createModels(), registry: createRegistry() };
   return yield* scopedHarness(null, opts, (ledger) => answer({ ...question, dir }, ledger));
 });
-function auditResults(target: string, report: Archive["report"]) {
+function auditResults(target: string, { report, legacy }: Archive) {
+  if (target === report.run && legacy)
+    return {
+      rubric: legacy.results.map(({ criterion, subject, value, reason }) => ({
+        criterion,
+        subject,
+        value,
+        reason,
+      })),
+    };
   if (target !== report.run || !report.maintenance) return {};
   return { rubric: report.maintenance.results };
 }
@@ -166,7 +175,7 @@ export const ask = Effect.fn("tenet.review.ask")(function* (
     );
   return yield* decode(AskReport, {
     schema: "tenet.ask/2",
-    ...auditResults(target, report),
+    ...auditResults(target, first.archive),
     run,
     target,
     question: question && redact(question),

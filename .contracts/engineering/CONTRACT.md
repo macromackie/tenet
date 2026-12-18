@@ -56,7 +56,9 @@ Tenet `check`, `ask` and evaluations require live OpenRouter LLMs with `OPENROUT
 
 ## Keep core defaults and evaluation models current. {#model-freshness}
 
-Use modern frontier and fast OpenRouter models for every core role, eval arm and actor. The current pair is `openai/gpt-6-luna` and `openai/gpt-6.1-terra`. Never select `gpt-5.4-mini` or `gpt-5.4-nano` as defaults, controls or fallbacks.
+Configure only two production roles. Default `TENET_COORDINATOR_MODEL` to `openai/gpt-6.1-terra:medium` for review and follow-up answers. Default `TENET_WORKER_MODEL` to `openai/gpt-6.1-terra:low` for all child assignments and maintenance judgments. Honor explicit worker effort pins. Bind the effort policy and effective assignment effort to recovery and evidence reuse.
+
+Pin every role in routine evals to `openai/gpt-6.1-terra:low`. Reserve other models for explicit comparisons. Never select `gpt-5.4-mini` or `gpt-5.4-nano` as defaults, controls or fallbacks.
 
 Review the catalog monthly and whenever a relevant model ships or retires. Compare live quality, completion, latency and cost on matched inputs. Record the date, resolved IDs by role and reasons to keep or replace them. Update defaults, eval settings, tests and guidance together when a better model qualifies. Preserve historical run identities.
 
@@ -76,7 +78,9 @@ Use one event-driven scheduler across eval tracks. Atomically admit each ready s
 
 Release worker permits before secondary `/api/v1/generation` audits. Run these asynchronously in a separate bounded queue. Stall a lookup and verify unrelated stages can start and settled work can publish without waiting for indexing.
 
-After live admission and replay checks, run `--all` maintenance rubric judges on frozen inputs alongside semantic review. Share the run budget, prioritize required review and reserve capacity for challenges and finalization. Reconcile both judge tiers exactly once before sealing.
+After live admission and replay checks, overlap `--all` maintenance scoring with semantic review. Assign one tool-free worker judgment per sampled criterion. Validate it against the frozen evidence and counterevidence, then seal one result. Missing or unsupported judgments leave gaps. Scores cannot settle rows or change exits.
+
+Share the run budget. Prioritize required review and reserve capacity for independent confirmation and finalization. A fresh worker must confirm each proposed behavioral blocker from primary evidence without seeing the original verdict or narrative.
 
 On warm rechecks, narrow invalidation only for provably path-local diffs. Revalidate the comparison and history seal, both file identities or absence, modes, renames, diff algorithm and observed hunks. Keep whole-snapshot dependencies for unrestricted listings or uncertain resolution. Verify that an unrelated edit preserves a valid pass and a transitive change reopens it.
 

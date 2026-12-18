@@ -82,25 +82,17 @@ export const ReadObject = S.Struct({
   path: S.optionalKey(Path),
   from: S.optionalKey(S.Literals(["base", "previous"])),
 });
+const effort = S.optionalKey(S.Literals(["low", "medium", "high"]));
 export const Delegate = S.Union([
-  S.Struct({
-    role: S.Literal("reviewer"),
-    claims: S.NonEmptyArray(ClaimRef),
-    tier: S.optionalKey(S.Literals(["fast", "standard"])),
-  }),
-  S.Struct({
-    role: S.Literal("reviewer"),
-    parts: S.NonEmptyArray(ToolPart),
-    tier: S.Literals(["fast", "standard"]),
-  }),
-  S.Struct({ role: S.Literal("challenger"), proposal: text }),
+  S.Struct({ claims: S.NonEmptyArray(ClaimRef), effort }),
+  S.Struct({ parts: S.NonEmptyArray(ToolPart), effort }),
+  S.Struct({ proposal: text, effort }),
 ]);
 export const DelegateObject = S.Struct({
-  role: S.Literals(["reviewer", "challenger"]),
   claims: S.optionalKey(S.NonEmptyArray(ClaimRef)),
   parts: S.optionalKey(S.NonEmptyArray(ToolPart)),
-  tier: S.optionalKey(S.Literals(["fast", "standard"])),
   proposal: S.optionalKey(text),
+  effort,
 });
 const citation = S.Struct({
   ref: text,
@@ -110,18 +102,17 @@ const citation = S.Struct({
   endColumn: position,
   quote: text,
 });
-const { outcome, reason, counterexample, receipts, defects } = Decision.fields;
+const { reason, counterexample, receipts, defects } = Decision.fields;
 export const Input = S.Struct({
   claim: S.optionalKey(ClaimRef),
   part: S.optionalKey(ToolPart),
-  outcome,
+  outcome: S.Literals(["pass", "proposeFailure", "inconclusive"]),
   reason,
   counterexample: S.optionalKey(counterexample),
   equivalence: Decision.fields.equivalence,
   refs: S.optionalKey(S.Array(S.Union([text, citation]))),
   receipts: S.optionalKey(receipts),
   defects: S.optionalKey(defects),
-  proposal: S.optionalKey(S.NullOr(text)),
 });
 export const Report = S.Struct({
   batch: text,

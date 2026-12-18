@@ -49,21 +49,21 @@ function independent(ctx: TranscriptContext) {
   const decision = {
     ...pass(claim, []),
     refs: [...policy.refs, span],
-    outcome: "confirmed",
+    outcome: "proposeFailure",
     defects: [defect],
   };
   return reply(call("report", { batch, decisions: [decision], final: true }));
 }
 
-test("parallel reviewers share one compiler target and a fresh challenger confirms the same occurrence", async () => {
+test("parallel workers share one compiler target and a fresh worker confirms the same occurrence", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
   compiler(repo.root);
   const seen: TranscriptContext[] = [];
+  const verifying = (ctx: TranscriptContext) =>
+    tools(ctx).includes("report") && !tools(ctx).includes("codemode");
   const f = script((ctx) => {
     seen.push(ctx);
-    return JSON.stringify(ctx).includes("Independently investigate")
-      ? independent(ctx)
-      : parallel(ctx);
+    return verifying(ctx) ? independent(ctx) : parallel(ctx);
   });
   const events: ChecklistDoc[] = [];
   const r = await check(repo.root, f.stream, options, events);
@@ -84,16 +84,52 @@ test("parallel reviewers share one compiler target and a fresh challenger confir
   expect(doc?.proposals[0]?.status).toBe("confirmed");
   expect(r.findings.some((f) => f.code === "duplicate-send")).toBe(true);
   expect(r.exit).toBe(1);
-  const blind = seen.filter((c) => JSON.stringify(c).includes("Independently investigate"));
+  const blind = seen.filter(verifying);
   expect(blind.length).toBeGreaterThan(0);
   for (const ctx of blind) {
     expect(tools(ctx)).toEqual(["read", "search", "probe", "read_tool_result", "report"]);
     expect(JSON.stringify(ctx)).not.toContain("PRIVATE_REVIEWER_NARRATIVE");
+    expect(JSON.stringify(ctx)).not.toContain("V1");
   }
   expect(events.some((d) => d.batches.filter((b) => b.status === "assigned").length === 2)).toBe(
     true,
   );
 }, 25000);
+
+test("a fresh worker can refute a proposal without accepting a pass for the coordinator", async () => {
+  using repo = fixture();
+  const events: ChecklistDoc[] = [];
+  const efforts = new Set<string>();
+  const f = script((ctx, config) => {
+    const names = tools(ctx);
+    if (names.includes("report")) {
+      if (names.includes("codemode")) return worker(ctx, true);
+      efforts.add(config?.reasoning ?? "off");
+      return worker(ctx, false);
+    }
+    const [original, verification] = parsedResults(ctx);
+    if (!original) return reply(call("delegate", { claims: ["C1"] }));
+    if (!verification) return reply(call("delegate", { proposal: "V1", effort: "high" }));
+    return reply(
+      call("finish", {
+        decide: [
+          { claim: "C1", outcome: "inconclusive", reason: "Cannot reconcile conflicting evidence" },
+        ],
+      }),
+    );
+  });
+  const result = await check(repo.root, f.stream, options, events);
+  expect(efforts).toEqual(new Set(["high"]));
+  const doc = events.at(-1);
+  expect(doc?.batches.map(({ proposal, effort }) => ({ proposal, effort }))).toEqual([
+    { proposal: null, effort: "off" },
+    { proposal: "V1", effort: "high" },
+  ]);
+  expect(doc?.proposals[0]?.status).toBe("refuted");
+  expect(result.findings).toBeEmpty();
+  expect(result.end).toBe("finished");
+  expect(result.exit).toBe(2);
+});
 
 test("blind confirmation stays within the claim and two lines of the proposed range", () => {
   const claim = fingerprint("reverse imports");
@@ -119,7 +155,9 @@ test("blind confirmation stays within the claim and two lines of the proposed ra
     occurrence: occurrence(original),
     locus: locus(original),
   };
-  const other = { ...original, anchor: "import", code: "layer-cycle", subject: "test" };
+  const other = { ...original, anchor: "import" };
+  expect(matchesProposal(proposal, claim, { ...other, code: "layer-cycle" })).toBeTrue();
+  expect(matchesProposal(proposal, claim, { ...other, subject: "test" })).toBeFalse();
   function match(line: number, endLine: number, file = path) {
     return matchesProposal(proposal, claim, {
       ...other,

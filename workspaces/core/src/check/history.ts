@@ -98,6 +98,7 @@ export const PriorClaim = S.Struct({
 export type PriorClaim = typeof PriorClaim.Type;
 
 export type Archive = {
+  legacy?: import("./archived.ts").OldMaintenance;
   report: CheckReport;
   manifest: Digest;
   seal: RunManifest;
@@ -112,6 +113,7 @@ import { Menu, ProbeReceipt } from "../tools/index.ts";
 import { fingerprint } from "../snapshot/index.ts";
 import { consistent, totals, exitCode, verification } from "./report.ts";
 import { Roots, rowRoots } from "./dependencies.ts";
+import { locus, matchesProposal, occurrence } from "./findings.ts";
 import { exact, covered, supportedPass } from "./coverage.ts";
 export const records = { plan: ArchivedPlan, policy: Policy, menu: Menu, receipt: ProbeReceipt };
 export function verifyRecord(
@@ -241,12 +243,21 @@ function validFindings(doc: ChecklistDoc) {
 function independent(doc: ChecklistDoc, v: ChecklistDoc["proposals"][number]) {
   const proposal = doc.decisions.find((d) => d.id === v.decision);
   const answer = doc.decisions.find((d) => d.id === v.challenge);
-  return (
-    proposal?.outcome === "proposeFailure" &&
-    answer?.outcome === "confirmed" &&
-    answer.worker !== proposal.worker &&
-    answer.proposal === v.id
+  if (
+    proposal?.outcome !== "proposeFailure" ||
+    answer?.outcome !== "confirmed" ||
+    answer.worker === proposal.worker ||
+    answer.proposal !== v.id
+  )
+    return false;
+  // Historical seals did not record a causal code on the proposal.
+  if (!v.locus?.code) return true;
+  const recorded = fingerprint(v.locus);
+  const original = proposal.defects.some(
+    (d) => occurrence(d) === v.occurrence && fingerprint(locus(d)) === recorded,
   );
+  if (!original) return false;
+  return answer.defects.some((d) => matchesProposal(v, answer.part.claim, d));
 }
 
 function samePlan(doc: ChecklistDoc, r: CheckReport, plan: ChecklistPlan) {
