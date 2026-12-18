@@ -157,7 +157,7 @@ test("OpenRouter key is required for check and ask", () => {
   ).toMatchObject({
     coordinator: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "medium" },
     pinWorkerEffort: false,
-    worker: { provider: "openrouter", modelId: "openai/gpt-6.1-terra", effort: "low" },
+    worker: { provider: "openrouter", modelId: "meta/muse-ember-1.1", effort: "low" },
     limits: {
       maxTokens: 20_000_000,
       maxWallMs: 300_000,

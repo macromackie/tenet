@@ -231,8 +231,8 @@ test("Pi receives Terra medium for coordination and low for both worker investig
   expect((await run("check", "--all")).exit).toBe(1);
   expect(Object.fromEntries(calls)).toEqual({
     coordinator: "openrouter/openai/gpt-6.1-terra:medium",
-    investigate: "openrouter/openai/gpt-6.1-terra:low",
-    verify: "openrouter/openai/gpt-6.1-terra:low",
+    investigate: "openrouter/meta/muse-ember-1.1:low",
+    verify: "openrouter/meta/muse-ember-1.1:low",
   });
 });
 

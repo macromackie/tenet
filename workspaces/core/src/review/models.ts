@@ -45,6 +45,18 @@ export function endpoint(value = process.env.OPENROUTER_BASE_URL) {
   return raw.replace(/\/+$/u, "");
 }
 
+const emberId = "meta/muse-ember-1.1";
+const emberCost = { input: 0.07, output: 0.35, cacheRead: 0.002, cacheWrite: 0 };
+
+function withEmber<T extends { id: string; name: string; cost: typeof emberCost }>(models: T[]) {
+  if (models.some((m) => m.id === emberId)) return models;
+  const template =
+    models.find((m) => m.id === emberId + ":free") ??
+    models.find((m) => m.id === "meta/muse-ember");
+  if (!template) return models;
+  return [...models, { ...template, id: emberId, name: "Meta: Muse Ember 1.1", cost: emberCost }];
+}
+
 export function resolve(choices: Choice[], source: ReviewProvider): Provider | null {
   const baseUrl = endpoint(source.endpoint);
   if (!baseUrl) return null;
@@ -59,7 +71,7 @@ export function resolve(choices: Choice[], source: ReviewProvider): Provider | n
     };
   }
   const router = openrouterProvider();
-  const models = router.getModels().map((m) => ({ ...m, baseUrl }));
+  const models = withEmber(router.getModels().map((m) => ({ ...m, baseUrl })));
   const extra = [...routes].flatMap((id) => {
     const base = id.replace(/:(batch|nitro)$/u, "");
     const model = models.find((m) => m.id === base);
@@ -69,7 +81,7 @@ export function resolve(choices: Choice[], source: ReviewProvider): Provider | n
     ...router,
     getModels: () => [...models, ...extra],
     getAllModels: () => [
-      ...(router.getAllModels?.() ?? models).map((m) => ({ ...m, baseUrl })),
+      ...withEmber((router.getAllModels?.() ?? models).map((m) => ({ ...m, baseUrl }))),
       ...extra,
     ],
   };

@@ -60,7 +60,7 @@ Investigate misses against the last comparable run. Identify the slowest depende
 
 Implements [Model freshness](../engineering/CONTRACT.md#model-freshness).
 
-Pin the coordinator, workers, rubric judgments, follow-up answers, coding and repairs to `openai/gpt-6.1-terra:low` in routine evals. At each refresh, compare the workflow and plan with the resolved model and effort for every role. Qualify the production coordinator and discretionary worker effort separately.
+Pin the coordinator, follow-up answers, coding and repairs to `openai/gpt-6.1-terra:low` and workers and rubric judgments to `meta/muse-ember-1.1:low` in routine evals. At each refresh, compare the workflow and plan with the resolved model and effort for every role. Qualify the production coordinator and discretionary worker effort separately.
 
 Run one candidate by default in Tracks A and C. Require distinct treatments and counterbalanced order for explicit comparisons. Keep Track B’s B0–B4 assistance conditions and pair B4 with B0 and B3. Preserve Track D’s ordered edits, delayed questions, warm and cold controls and recovery checks.
 

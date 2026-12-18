@@ -56,9 +56,9 @@ Tenet `check`, `ask` and evaluations require live OpenRouter LLMs with `OPENROUT
 
 ## Keep core defaults and evaluation models current. {#model-freshness}
 
-Configure only two production roles. Default `TENET_COORDINATOR_MODEL` to `openai/gpt-6.1-terra:medium` for review and follow-up answers. Default `TENET_WORKER_MODEL` to `openai/gpt-6.1-terra:low` for all child assignments and maintenance judgments. Honor explicit worker effort pins. Bind the effort policy and effective assignment effort to recovery and evidence reuse.
+Configure only two production roles. Default `TENET_COORDINATOR_MODEL` to `openai/gpt-6.1-terra:medium` for review and follow-up answers. Default `TENET_WORKER_MODEL` to `meta/muse-ember-1.1:low` for all child assignments and maintenance judgments. Honor explicit worker effort pins. Bind the effort policy and effective assignment effort to recovery and evidence reuse.
 
-Pin every role in routine evals to `openai/gpt-6.1-terra:low`. Reserve other models for explicit comparisons. Never select `gpt-5.4-mini` or `gpt-5.4-nano` as defaults, controls or fallbacks.
+Pin the coordinator, follow-up answers, coding and repairs to `openai/gpt-6.1-terra:low` and workers to `meta/muse-ember-1.1:low` in routine evals. Reserve other models for explicit comparisons. Never select `gpt-5.4-mini` or `gpt-5.4-nano` as defaults, controls or fallbacks.
 
 Review the catalog monthly and whenever a relevant model ships or retires. Compare live quality, completion, latency and cost on matched inputs. Record the date, resolved IDs by role and reasons to keep or replace them. Update defaults, eval settings, tests and guidance together when a better model qualifies. Preserve historical run identities.
 

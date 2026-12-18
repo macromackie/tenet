@@ -9,9 +9,9 @@ Running `tenet check` or `tenet ask` requires `OPENROUTER_API_KEY` and strictly 
 | Role | Environment variable | Default |
 | --- | --- | --- |
 | Coordinator · directs review and answers follow-ups | `TENET_COORDINATOR_MODEL` | `openai/gpt-6.1-terra:medium` |
-| Worker · investigates claims, verifies findings and scores maintenance | `TENET_WORKER_MODEL` | `openai/gpt-6.1-terra:low` |
+| Worker · investigates claims, verifies findings and scores maintenance | `TENET_WORKER_MODEL` | `meta/muse-ember-1.1:low` |
 
-By default, the coordinator can raise worker effort for a difficult assignment. An explicit suffix pins the effort. For example, `TENET_WORKER_MODEL=openai/gpt-6.1-terra:low` keeps every worker at low effort.
+By default, the coordinator can raise worker effort for a difficult assignment. An explicit suffix pins the effort. For example, `TENET_WORKER_MODEL=meta/muse-ember-1.1:low` keeps every worker at low effort.
 
 **Upgrading** — Replace `TENET_REVIEW_MODEL` and `TENET_CHALLENGE_MODEL` with one `TENET_WORKER_MODEL` setting. Tenet no longer reads either old variable.
 
@@ -25,7 +25,7 @@ Tenet targets **under 40 seconds** for a focused live check. The default limits 
 
 Set a lower positive limit to restrict spending or time. An exhausted budget can leave work inconclusive. Eval stages also need generous headroom within the authorized run cap.
 
-We review [model defaults](.contracts/engineering/CONTRACT.md) monthly and when OpenRouter adds or retires relevant models. Routine evals pin every role to `openai/gpt-6.1-terra:low`, including follow-ups, coding and repairs. We qualify production effort settings separately. Compare [feedback targets](.contracts/verification/CONTRACT.md) only on complete runs with equivalent coverage.
+We review [model defaults](.contracts/engineering/CONTRACT.md) monthly and when OpenRouter adds or retires relevant models. Routine evals pin the coordinator, follow-ups, coding and repairs to `openai/gpt-6.1-terra:low` and workers to `meta/muse-ember-1.1:low`. We qualify production effort settings separately. Compare [feedback targets](.contracts/verification/CONTRACT.md) only on complete runs with equivalent coverage.
 
 ## Review a change
 

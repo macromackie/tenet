@@ -15,10 +15,10 @@ Set `TENET_COORDINATOR_MODEL` for checks and follow-up questions. It defaults to
 `openai/gpt-6.1-terra:medium`. The single `TENET_WORKER_MODEL` setting replaces the
 separate review and challenge settings. The old settings have no effect.
 
-Workers default to `openai/gpt-6.1-terra:low`. Leave the setting unset or omit the effort
+Workers default to `meta/muse-ember-1.1:low`. Leave the setting unset or omit the effort
 suffix to let the coordinator choose low, medium or high for each delegation when the model
 supports it. An explicit suffix pins effort, even when it matches the default. For example,
-`TENET_WORKER_MODEL=openrouter/openai/gpt-6.1-terra:low` keeps every worker at low.
+`TENET_WORKER_MODEL=openrouter/meta/muse-ember-1.1:low` keeps every worker at low.
 
 The coordinator can investigate directly. A proposed behavioral failure needs a fresh worker
 to corroborate the cause and occurrence using its own evidence. For whole-tree audits, one

@@ -18,6 +18,7 @@ function cap(env: Env, name: string, fallback: number, integer = true) {
   return Effect.succeed(value);
 }
 const terra = "openai/gpt-6.1-terra";
+const ember = "meta/muse-ember-1.1";
 const effortSuffix = /:(off|minimal|low|medium|high|xhigh|max)$/u;
 function choice(raw: string = terra, level = "medium") {
   const route = raw.replace(/^openrouter[/:]/u, "");
@@ -25,7 +26,7 @@ function choice(raw: string = terra, level = "medium") {
   const modelId = suffix ? route.slice(0, suffix.index) : route;
   if (!/^[\w.-]+\/[\w.-]+(?:[/:][\w.-]+)*$/u.test(modelId) || /(^|[/:])sk-/iu.test(modelId))
     return Effect.fail(usage("Invalid OpenRouter model. Use vendor/model[:effort]."));
-  const effort = suffix?.[1] ?? (modelId === terra ? level : "off");
+  const effort = suffix?.[1] ?? (modelId === terra || modelId === ember ? level : "off");
   return Effect.succeed({ provider: "openrouter" as const, modelId, effort });
 }
 
@@ -59,7 +60,7 @@ export const reviewOptions = Effect.fn("tenet.cli.reviewOptions")(function* ({
   return {
     limits,
     coordinator: yield* choice(env.TENET_COORDINATOR_MODEL),
-    worker: yield* choice(env.TENET_WORKER_MODEL, "low"),
+    worker: yield* choice(env.TENET_WORKER_MODEL ?? ember, "low"),
     pinWorkerEffort: effortSuffix.test(env.TENET_WORKER_MODEL ?? ""),
     trust: fingerprint(["disclosure/2", true, process.getuid?.() ?? null]),
   } satisfies ReviewOptions;
