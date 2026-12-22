@@ -9,7 +9,7 @@ import { ancestors, type Metadata } from "./metadata.ts";
 import { hash, type Binary } from "./identity.ts";
 import { installationStamp, stamp } from "./stamps.ts";
 import { Identity } from "./model.ts";
-import type { Image } from "./fingerprint.ts";
+import { format } from "./fingerprint-tree.ts";
 
 const manifests = new WeakMap<Metadata, readonly string[]>();
 function roots(data: Metadata) {
@@ -63,7 +63,7 @@ const Hints = Schema.fromJsonString(
 const encode = Schema.encodeSync(Hints);
 const decode = Schema.decodeUnknownOption(Hints, { onExcessProperty: "error" });
 const producer = fingerprint(["installation/1", Bun.version, process.platform, process.arch]);
-const extractor = fingerprint(["tenet.installation/3", "tenet.files/2", "stamp/2"]);
+const extractor = fingerprint([format, "tenet.files/2", "stamp/2"]);
 
 function previous(raw: Uint8Array | null, key: string) {
   const prior = new Map<string, string>();
@@ -107,15 +107,3 @@ export const hints = Effect.fnUntraced(function* (binding: string | undefined) {
   });
   return { prior, current, save };
 });
-
-// Each file must have a high-resolution change identity. Coarse or missing stamps require hashing.
-export function contentKey(image: Image, files: Image["files"]) {
-  const parts = [];
-  for (const file of files) {
-    const stamp = image.stamps.get(file.source);
-    const change = stamp?.split("/")[4];
-    if (!change || change.endsWith("000000")) return;
-    parts.push([file.path, stamp]);
-  }
-  return hash(parts);
-}

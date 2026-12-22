@@ -34,7 +34,7 @@ function command(root: string, services: Services = {}) {
     return { exit, stdout, stderr, order };
   };
 }
-test("offline placement, history miss, preview and idempotent sync have separate write boundaries", async () => {
+test.concurrent("offline placement, history miss, preview and idempotent sync have separate write boundaries", async () => {
   using repo = fixture();
   const run = command(repo.root);
   expect((await run()).exit).toBe(0);
@@ -55,7 +55,7 @@ test("offline placement, history miss, preview and idempotent sync have separate
   expect((await run("sync", "--json")).exit).toBe(0);
   expect(JSON.parse((await run("sync", "--json")).stdout).outcome).toBe("unchanged");
 });
-test("budget gaps group by reason in text and retain every claim in JSON", async () => {
+test.concurrent("budget gaps group by reason in text and retain every claim in JSON", async () => {
   using repo = fixture("\n## Second {#two}\nKeep records.\n## Third {#three}\nKeep results.");
   const f = script(direct);
   const capped = command(repo.root, { options: zeroBudgetOptions, provider: { stream: f.stream } });
@@ -70,7 +70,7 @@ test("budget gaps group by reason in text and retain every claim in JSON", async
   expect(report.gaps.some((g) => g.code === "budget")).toBeTrue();
   expect(f.state.callCount).toBe(0);
 });
-test("exhausted budget is a gap, a direct pass exits 0 and fresh bypasses replay", async () => {
+test.concurrent("exhausted budget is a gap, a direct pass exits 0 and fresh bypasses replay", async () => {
   using repo = fixture();
   const f = script(direct);
   const disabled = command(repo.root, {
@@ -83,7 +83,7 @@ test("exhausted budget is a gap, a direct pass exits 0 and fresh bypasses replay
   expect((await run("check", "--all", "--fresh")).exit).toBe(0);
   expect(f.state.callCount).toBe(8);
 });
-test("confirmed red seals exact JSON, replays without generation, and stays addressable by finding after edits", async () => {
+test.concurrent("confirmed red seals exact JSON, replays without generation, and stays addressable by finding after edits", async () => {
   using repo = fixture();
   const f = script(parallel);
   const run = command(repo.root, { options, provider: { stream: f.stream } });
@@ -151,7 +151,7 @@ async function outcome(root: string, revision: number) {
     claims: report.claims.map((c) => [c.clause, c.state === "unchanged" ? "pass" : c.state]),
   };
 }
-test("two independently confirmed defects clear one at a time, cold checks agree and the first finding survives", async () => {
+test.concurrent("two independently confirmed defects clear one at a time, cold checks agree and the first finding survives", async () => {
   using warm = fixture(cancel);
   for (let revision = 0; revision < 6; revision++) {
     using cold = fixture(cancel);
@@ -168,8 +168,7 @@ test("two independently confirmed defects clear one at a time, cold checks agree
     ).toBeTrue();
   }
 }, 60000);
-
-test("stale publication keeps the frozen verdict and withholds obsolete annotations", async () => {
+test.concurrent("stale publication keeps the frozen verdict and withholds obsolete annotations", async () => {
   using repo = fixture();
   let edited = false;
   const f = script((ctx) => {
@@ -188,8 +187,7 @@ test("stale publication keeps the frozen verdict and withholds obsolete annotati
   expect(github(report).summary).toContain("Checkout changed");
   expect(JSON.parse((await run("status", "--json")).stdout).fresh).toBeFalse();
 });
-
-test("placement groups related paths by role and preserves every path in JSON", async () => {
+test.concurrent("placement groups related paths by role and preserves every path in JSON", async () => {
   using repo = fixture();
   const run = command(repo.root);
   const mail = readFileSync(join(repo.root, ".contracts/mail/CONTRACT.md"), "utf8");
@@ -207,8 +205,7 @@ test("placement groups related paths by role and preserves every path in JSON", 
   expect(edits).toContainEqual({ path: "routes.ts", reason: "generated consumer" });
   expect(human.stdout).toContain("client.ts · consumer");
 });
-
-test("Pi receives Terra medium for coordination and low for both worker investigations", async () => {
+test.concurrent("Pi receives Terra medium for coordination and low for both worker investigations", async () => {
   using repo = fixture();
   const provider = script(parallel);
   const calls = new Map<string, string>();
@@ -235,7 +232,6 @@ test("Pi receives Terra medium for coordination and low for both worker investig
     verify: "openrouter/meta/muse-ember-1.1:low",
   });
 });
-
 function examples(root: string) {
   const files: Record<string, string> = {
     "pkg/.contracts/local/CONTRACT.md":
@@ -255,9 +251,9 @@ function examples(root: string) {
   for (const [path, body] of Object.entries(files)) write(root, path, body);
   commit(root);
   write(root, "pkg/index.ts", "export function run() {return 1}");
+  write(root, "pkg/db.ts", "export function read() {sql.unsafe(text); obj[key](); return 1}");
 }
-
-test("status separates verified examples from transitive hazards", async () => {
+test.concurrent("status separates verified examples from transitive hazards", async () => {
   using repo = fixture();
   const { root } = repo;
   examples(root);

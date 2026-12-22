@@ -5,193 +5,273 @@ import {
   type RunManifest,
   consultationId,
   type ChecklistDoc,
-  type Consultation,
-  type Delivery,
+  Consultation,
+  type Evidence,
   EntryLink,
   problem,
   type CheckError,
 } from "../check/index.ts";
-import { Digest, fingerprint } from "../snapshot/index.ts";
+import { type Digest, fingerprint } from "../snapshot/index.ts";
 import { decode, published } from "./report.ts";
 import { atomic, type Store } from "./sqlite.ts";
 export type Scanner = (dir: string) => Effect.Effect<readonly EntryLink[], CheckError>;
 export const Links = Schema.Array(EntryLink);
-export function index(s: Store, id: string, links: readonly EntryLink[]) {
-  s.db.query("DELETE FROM entries WHERE run=?").run(id);
-  const entry = s.db.query("INSERT OR IGNORE INTO entries VALUES(?,?,?,?,?,?,?,?)");
-  const call = s.db.query("INSERT INTO entry_calls VALUES(?,?,?,?,?,?)");
-  const claim = s.db.query("INSERT OR IGNORE INTO entry_claims VALUES(?,?,?,?,?)");
+type IndexRequest = { store: Store; id: string; links: readonly EntryLink[] };
+export function index({ store, id, links }: IndexRequest) {
+  store.db.query("DELETE FROM entries WHERE run=?").run(id);
+  const insertEntry = store.db.query("INSERT OR IGNORE INTO entries VALUES(?,?,?,?,?,?,?,?)");
+  const call = store.db.query("INSERT INTO entry_calls VALUES(?,?,?,?,?,?)");
+  const insertClaim = store.db.query("INSERT OR IGNORE INTO entry_claims VALUES(?,?,?,?,?)");
   const ordinals = new Map<string, number>();
   const pinned = new Set<string>();
-  for (const l of links) {
-    if (l.history && !pinned.has(l.history.run)) {
-      const origin = published(s, l.history.run);
-      assert.equal(origin.manifest, l.history.manifest);
-      s.db.query("INSERT OR IGNORE INTO origins VALUES(?,?,?)").run(id, origin.seal.id, "history");
-      pinned.add(l.history.run);
+  for (const entry of links) {
+    if (entry.history && !pinned.has(entry.history.run)) {
+      const origin = published({ store, run: entry.history.run });
+      assert.equal(origin.manifest, entry.history.manifest);
+      store.db
+        .query("INSERT OR IGNORE INTO origins VALUES(?,?,?)")
+        .run(id, origin.seal.id, "history");
+      pinned.add(entry.history.run);
     }
-    const key = [id, l.conversation, l.entry] as const;
-    entry.run(...key, l.task, l.call, l.kind, l.worker, l.artifact);
-    if (l.call !== null) {
-      const n = ordinals.get(key.join("/")) ?? 0;
-      call.run(...key, n, l.call, l.task);
-      ordinals.set(key.join("/"), n + 1);
+    const key = [id, entry.conversation, entry.entry] as const;
+    insertEntry.run(...key, entry.task, entry.call, entry.kind, entry.worker, entry.artifact);
+    if (entry.call !== null) {
+      const ordinal = ordinals.get(key.join("/")) ?? 0;
+      call.run(...key, ordinal, entry.call, entry.task);
+      ordinals.set(key.join("/"), ordinal + 1);
     }
-    for (const row of l.rows) for (const c of l.claims) claim.run(...key, row, c);
+    for (const row of entry.rows)
+      for (const claim of entry.claims) insertClaim.run(...key, row, claim);
   }
 }
-export const rebuild = Effect.fn("tenet.storage.rebuild")(function* (
-  s: Store,
-  a: Archive,
-  scanner?: Scanner,
-) {
-  if (!scanner || !a.pi)
+export const rebuild = Effect.fn("tenet.storage.rebuild")(function* ({
+  store,
+  archive,
+  scanner,
+}: {
+  store: Store;
+  archive: Archive;
+  scanner?: Scanner | undefined;
+}) {
+  if (!scanner || !archive.pi)
     return yield* problem("Offline rebuild requires a closed archive scanner", "scanner");
-  const scanned = yield* scanner(a.pi);
-  if (fingerprint(scanned) !== fingerprint(a.links))
+  const scanned = yield* scanner(archive.pi);
+  if (fingerprint(scanned) !== fingerprint(archive.links))
     return yield* problem("Archive index disagrees with journal");
   yield* Effect.try({
     try: () =>
-      atomic(s, () => {
+      atomic(store, () => {
         assert(
-          s.db
+          store.db
             .query("SELECT id FROM runs WHERE id=? AND manifest=? AND state='published'")
-            .get(a.report.id, a.manifest),
+            .get(archive.report.id, archive.manifest),
         );
-        index(s, a.report.id, scanned);
+        index({ store, id: archive.report.id, links: scanned });
       }),
     catch: () => problem("Cannot rebuild entry links"),
   });
 });
 
-function verifyPage(doc: ChecklistDoc, l: EntryLink) {
-  assert.equal(l.run, doc.run);
-  const delivery = doc.deliveries?.find(
-    (d) =>
-      d.task === l.task &&
-      d.call === l.call &&
-      d.conversation === l.conversation &&
-      d.text === l.delivery,
-  );
-  if (l.delivery) assert(delivery, "Unbound delivered text");
-  const queries = doc.consultations?.filter((q) => l.consultations?.includes(q.id)) ?? [];
-  assert.equal(queries.length, l.consultations?.length ?? 0);
-  for (const q of queries) verifyQuery(l, q, delivery);
-  verifyArtifacts(l, queries, delivery);
-  if (l.observation) verifyReference(doc, l, delivery);
+type PageDelivery = {
+  owner: number;
+  consultations: Set<Digest>;
+  refs: Set<string>;
+};
+type Invocation = Pick<EntryLink, "conversation" | "task" | "call">;
+function deliveryKey({ entry, text }: { entry: Invocation; text: Digest }) {
+  return JSON.stringify([entry.conversation, entry.task, entry.call, text]);
 }
-function verifyArtifacts(
-  l: EntryLink,
-  queries: readonly Consultation[],
-  delivery: Delivery | undefined,
-) {
+function entryIndex(doc: ChecklistDoc) {
+  const evidence = new Map<string, Evidence>();
+  const observations = new Map<string, Evidence>();
+  for (const observation of doc.evidence) {
+    evidence.getOrInsert(observation.id, observation);
+    if (!observation.origin) observations.getOrInsert(observation.id, observation);
+  }
+  const consultations = new Map<Digest, { query: Consultation; ordinal: number }>();
+  for (const [ordinal, query] of (doc.consultations ?? []).entries()) {
+    assert(!consultations.has(query.id), "Duplicate consultation");
+    consultations.set(query.id, { query, ordinal });
+  }
+  const deliveries = new Map<string, PageDelivery>();
+  for (const delivery of doc.deliveries ?? []) {
+    deliveries.getOrInsert(deliveryKey({ entry: delivery, text: delivery.text }), {
+      owner: delivery.owner,
+      consultations: new Set(delivery.consultations),
+      refs: new Set(delivery.refs),
+    });
+  }
+  return { run: doc.run, evidence, observations, consultations, deliveries };
+}
+type EntryIndex = ReturnType<typeof entryIndex>;
+type Page = { entry: EntryLink; delivery: PageDelivery | undefined };
+function pageQueries({ index, entry, delivery }: Page & { index: EntryIndex }) {
+  const ids = new Set(entry.consultations);
+  assert.equal(ids.size, entry.consultations?.length ?? 0, "Duplicate consultation link");
   for (const id of delivery?.consultations ?? [])
-    assert(l.consultations?.includes(id), "Missing delivered consultation");
-  assert.deepEqual(
-    l.nested ?? [],
-    queries.flatMap((q) =>
-      q.nestedTask !== null ? [{ task: q.nestedTask, call: q.innerCall, consultation: q.id }] : [],
-    ),
-  );
-  assert.deepEqual(l.available ?? [], [...new Set(queries.map((q) => q.artifact))]);
-  assert.deepEqual(l.history, queries.find((q) => q.history)?.history);
+    assert(ids.has(id), "Missing delivered consultation");
+  const selected = [];
+  for (const id of ids) {
+    const item = index.consultations.get(id);
+    assert(item, "Unknown consultation");
+    selected.push(item);
+  }
+  selected.sort((left, right) => left.ordinal - right.ordinal);
+  return selected.map(({ query }) => query);
 }
-function verifyQuery(l: EntryLink, q: Consultation, delivery: Delivery | undefined) {
-  const sameCall = q.task === l.task && q.call === l.call;
+function verifyPage({ index, entry }: { index: EntryIndex; entry: EntryLink }) {
+  assert.equal(entry.run, index.run);
+  const delivery = entry.delivery
+    ? index.deliveries.get(deliveryKey({ entry, text: entry.delivery }))
+    : undefined;
+  if (entry.delivery) assert(delivery, "Unbound delivered text");
+  const queries = pageQueries({ index, entry, delivery });
+  for (const consultation of queries) verifyQuery({ entry, consultation, delivery });
+  verifyArtifacts({ entry, queries });
+  if (entry.observation)
+    verifyReference({ observation: index.evidence.get(entry.observation), delivery });
+}
+function verifyArtifacts({
+  entry,
+  queries,
+}: {
+  entry: EntryLink;
+  queries: readonly Consultation[];
+}) {
+  const nested = [];
+  const available = new Set<Digest>();
+  for (const { id, nestedTask, innerCall, artifact } of queries) {
+    available.add(artifact);
+    if (nestedTask !== null) nested.push({ task: nestedTask, call: innerCall, consultation: id });
+  }
+  assert.deepEqual(entry.nested ?? [], nested);
+  assert.deepEqual(entry.available ?? [], [...available]);
+  assert.deepEqual(entry.history, queries.find((query) => query.history)?.history);
+}
+function verifyQuery({ entry, consultation, delivery }: Page & { consultation: Consultation }) {
+  const sameCall = consultation.task === entry.task && consultation.call === entry.call;
   assert(
-    q.conversation === l.conversation && (sameCall || delivery?.consultations.includes(q.id)),
+    consultation.conversation === entry.conversation &&
+      (sameCall || delivery?.consultations.has(consultation.id)),
     "Unbound result",
   );
-  if (q.nestedTask !== null) assert(sameCall && q.innerCall, "Unbound nested call");
+  if (consultation.nestedTask !== null)
+    assert(sameCall && consultation.innerCall, "Unbound nested call");
 }
-function verifyReference(doc: ChecklistDoc, l: EntryLink, delivery: Delivery | undefined) {
-  const e = doc.evidence.find((e) => e.id === l.observation);
+function verifyReference({
+  observation,
+  delivery,
+}: {
+  observation: Evidence | undefined;
+  delivery: PageDelivery | undefined;
+}) {
   assert(
-    e &&
+    observation &&
       delivery &&
-      (e.parent || e.task === delivery.owner) &&
-      (!e.consultation || delivery.consultations.includes(e.consultation)) &&
-      (delivery.refs.includes(e.parent ?? e.id) ||
-        (e.receipt && delivery.refs.includes(e.receipt))),
+      (observation.parent || observation.task === delivery.owner) &&
+      (!observation.consultation || delivery.consultations.has(observation.consultation)) &&
+      (delivery.refs.has(observation.parent ?? observation.id) ||
+        (observation.receipt && delivery.refs.has(observation.receipt))),
     "Undelivered reference",
   );
 }
 
-type Read = (id: Digest) => Buffer;
-const ResultObject = Schema.Struct({
-  format: Schema.Literal("tenet.result/1"),
-  size: Schema.Natural,
-  chunks: Schema.Array(Digest),
-});
-export function verifyLinks(
-  s: Store,
-  read: Read,
-  m: RunManifest,
-  doc: ChecklistDoc,
-  links: readonly EntryLink[],
-) {
-  const queries = new Map(doc.consultations?.map((q) => [q.id, q]));
-  for (const { id, ...q } of queries.values()) {
+type LinkProof = {
+  store: Store;
+  read: (id: Digest) => Buffer;
+  seal: RunManifest;
+  doc: ChecklistDoc;
+  links: readonly EntryLink[];
+};
+function verifyConsultations({ store, read, seal, doc }: LinkProof) {
+  const results = new Set<Digest>();
+  const history = new Map<string, { manifest: Digest; trust: Digest }>();
+  for (const { id, ...consultation } of doc.consultations ?? []) {
     assert(
-      id === consultationId(q) && q.run === doc.run && q.plan === doc.plan,
+      id === consultationId(consultation) &&
+        consultation.run === doc.run &&
+        consultation.plan === doc.plan,
       "Unbound consultation",
     );
-    const manifest = decode(ResultObject, read(q.artifact));
-    assert.equal(
-      manifest.chunks.reduce((size, d) => size + read(d).length, 0),
-      manifest.size,
-    );
-    if (q.history) {
-      const prior = published(s, q.history.run);
-      assert.equal(prior.manifest, q.history.manifest);
-      assert.equal(prior.seal.trust, m.trust);
-      assert(Number(q.history.run.slice(1)) < Number(m.run.slice(1)));
+    if (!results.has(consultation.artifact)) {
+      const result = decode({
+        schema: Consultation.ResultManifest,
+        raw: read(consultation.artifact),
+      });
+      assert.equal(
+        result.chunks.reduce((size, digest) => size + read(digest).length, 0),
+        result.size,
+      );
+      results.add(consultation.artifact);
+    }
+    if (consultation.history) {
+      const prior = history.getOrInsertComputed(consultation.history.run, (run) => {
+        const { manifest, seal } = published({ store, run });
+        return { manifest, trust: seal.trust };
+      });
+      assert.equal(prior.manifest, consultation.history.manifest);
+      assert.equal(prior.trust, seal.trust);
+      assert(Number(consultation.history.run.slice(1)) < Number(seal.run.slice(1)));
     }
   }
-  for (const d of doc.deliveries ?? []) {
-    assert(
-      d.run === doc.run && d.plan === doc.plan && d.consultations.every((id) => queries.has(id)),
-    );
-    read(d.text);
-  }
-  assert.equal(doc.run, m.run);
-  observations(doc, read, links);
 }
-function observations(doc: ChecklistDoc, read: Read, links: readonly EntryLink[]) {
+export function verifyLinks(proof: LinkProof) {
+  const { doc, seal, read } = proof;
+  assert.equal(doc.run, seal.run);
+  const index = entryIndex(doc);
+  verifyConsultations(proof);
+  for (const delivery of doc.deliveries ?? []) {
+    assert(
+      delivery.run === doc.run &&
+        delivery.plan === doc.plan &&
+        delivery.consultations.every((id) => index.consultations.has(id)),
+    );
+    read(delivery.text);
+  }
+  observations({ ...proof, index });
+}
+function observations({ doc, read, links, index }: LinkProof & { index: EntryIndex }) {
   const seen = new Set<string>();
-  for (const l of links) {
-    if (l.artifact) read(l.artifact);
-    if (hasProvenance(doc, l)) verifyPage(doc, l);
-    if (!l.observation) continue;
-    verifyObservation(doc, l, seen);
+  for (const entry of links) {
+    if (entry.artifact) read(entry.artifact);
+    if (hasProvenance({ doc, entry })) verifyPage({ index, entry });
+    if (!entry.observation) continue;
+    verifyObservation({ observation: index.observations.get(entry.observation), entry, seen });
   }
   if (!doc.consultations) return;
-  const cited = new Set(doc.decisions.flatMap((d) => d.refs));
-  for (const e of doc.evidence)
-    if (!e.origin && e.conversation !== null && cited.has(e.id))
-      assert(seen.has(e.id), "Missing committed delivery");
+  const cited = new Set(doc.decisions.flatMap((decision) => decision.refs));
+  for (const observation of doc.evidence)
+    if (!observation.origin && observation.conversation !== null && cited.has(observation.id))
+      assert(seen.has(observation.id), "Missing committed delivery");
 }
-function hasProvenance(doc: ChecklistDoc, l: EntryLink) {
+function hasProvenance({ doc, entry }: { doc: ChecklistDoc; entry: EntryLink }) {
   return (
-    l.run ||
-    l.delivery ||
-    l.consultations ||
-    l.available ||
-    l.history ||
-    l.nested ||
-    (doc.consultations && l.observation)
+    entry.run ||
+    entry.delivery ||
+    entry.consultations ||
+    entry.available ||
+    entry.history ||
+    entry.nested ||
+    (doc.consultations && entry.observation)
   );
 }
-function verifyObservation(doc: ChecklistDoc, l: EntryLink, seen: Set<string>) {
-  const e = doc.evidence.find((e) => e.id === l.observation && !e.origin);
+function verifyObservation({
+  observation,
+  entry,
+  seen,
+}: {
+  observation: Evidence | undefined;
+  entry: EntryLink;
+  seen: Set<string>;
+}) {
   assert(
-    e &&
-      e.call === l.call &&
-      e.conversation === l.conversation &&
-      e.excerpt === l.artifact &&
-      l.claims.includes(e.claim) &&
-      !seen.has(e.id),
+    observation &&
+      observation.call === entry.call &&
+      observation.conversation === entry.conversation &&
+      observation.excerpt === entry.artifact &&
+      entry.claims.includes(observation.claim) &&
+      !seen.has(observation.id),
     "Unbound observation link",
   );
-  seen.add(e.id);
+  seen.add(observation.id);
 }

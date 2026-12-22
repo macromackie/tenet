@@ -1,7 +1,11 @@
 import { fixture, effectTest, write } from "../fixture.ts";
 import { expect } from "bun:test";
-import { Effect, Tracer } from "effect";
-import { SandboxLive } from "../../src/sandbox/index.ts";
+import { Effect, Layer, Tracer } from "effect";
+import { selectSubjects } from "../../src/contracts/index.ts";
+import { standards } from "../../src/tools/catalog.ts";
+import { prepare } from "../../src/tools/manifest.ts";
+import { nativeInvocation } from "../../src/tools/native.ts";
+import { defaults, SandboxLive, SandboxService } from "../../src/sandbox/index.ts";
 import { fake, output, inventory, config, memory, open, target } from "./probe.ts";
 
 const script = '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1;exit 0;fi\n';
@@ -103,6 +107,71 @@ effectTest(
     expect((yield* run()).diagnostics[0]?.code).toBe("TS1000");
   },
 );
+
+const compilerFiles = Effect.fnUntraced(function* (root: string) {
+  const { project } = yield* inventory(root);
+  const rule = standards.flatMap((s) => s.rules).find((r) => r.tool === "tsc");
+  if (!rule) throw Error("Missing compiler rule");
+  const { members } = yield* selectSubjects(project, "head/head", rule);
+  const app = members.find((m) => m.target === "app");
+  if (!app) throw Error("Missing app compiler");
+  const invocation = yield* nativeInvocation(project.head, "tsc", app);
+  const sandbox = yield* Effect.provide(SandboxService, yield* Layer.build(SandboxLive));
+  const prepared = yield* prepare(sandbox, root, "tsc", invocation, defaults);
+  return prepared.inv.files;
+});
+
+const appFiles = {
+  "tenet.toml": config("typescript@1"),
+  ".gitignore": "node_modules/\n",
+  "app/tsconfig.json": "{}",
+  "other/b.ts": "export {}",
+  "node_modules/.bin/tsc": script,
+};
+
+effectTest("subpaths require their package in the frozen installation", function* () {
+  const root = yield* fixture({ ...appFiles, "app/a.ts": 'import "@noble/hashes/blake3.js";' });
+  expect(yield* compilerFiles(root)).toContain("other/b.ts");
+  write(
+    root,
+    "node_modules/@noble/hashes/package.json",
+    '{"name":"@noble/hashes","exports":{"./blake3.js":"./blake3.js"}}',
+  );
+  write(root, "node_modules/@noble/hashes/blake3.js", "export {}");
+  expect(yield* compilerFiles(root)).not.toContain("other/b.ts");
+  write(root, "app/a.ts", 'import "@noble/hashes/../other";');
+  expect(yield* compilerFiles(root)).toContain("other/b.ts");
+  write(root, "app/a.ts", 'import "@noble/hashes/blake3.js";');
+  write(root, "other/package.json", '{"name":"@noble/hashes","exports":{}}');
+  expect(yield* compilerFiles(root)).toContain("other/b.ts");
+});
+
+effectTest("Bun built-ins and Markdown imports retain their compiler dependencies", function* () {
+  const root = yield* fixture({
+    ...appFiles,
+    "app/a.ts": 'import "bun:test"; import "bun:sqlite"; import "../other/guide.md";',
+    "other/guide.md": "# Guide",
+    "other/guide.d.md.ts": "export default 1;",
+  });
+  const files = yield* compilerFiles(root);
+  expect(files).not.toContain("other/b.ts");
+  expect(files).toContain("other/guide.d.md.ts");
+});
+
+effectTest("only compiler references widen a project with a references function", function* () {
+  const source = 'export function references() { return `\n/// <reference types="fake" />\n` }';
+  const root = yield* fixture({
+    ...appFiles,
+    "app/tsconfig.json": '{ /* references */ "exclude": ["references"], }',
+    "app/a.ts": source,
+  });
+  expect(yield* compilerFiles(root)).not.toContain("other/b.ts");
+  write(root, "app/a.ts", '/* header */\n/// <reference path="../other/b.ts" />\n' + source);
+  expect(yield* compilerFiles(root)).toContain("other/b.ts");
+  write(root, "app/a.ts", source);
+  write(root, "app/tsconfig.json", '{ "references": [{ "path": "../other" }], }');
+  expect(yield* compilerFiles(root)).toContain("other/b.ts");
+});
 
 effectTest(
   "inherited declarations and their imports mount without unrelated workspace sources",

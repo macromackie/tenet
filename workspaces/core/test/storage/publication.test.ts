@@ -1,13 +1,14 @@
 import { scoped } from "../fixture.ts";
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { Effect, Layer, Schema } from "effect";
+import { strict as assert } from "node:assert";
 import { join } from "node:path";
-import { readFileSync, writeFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { RunStore, type Lease, type Publication, problem, bytes } from "../../src/check/index.ts";
-import { Digest, fingerprint } from "../../src/snapshot/index.ts";
+import { Digest, fingerprint, hashBytes } from "../../src/snapshot/index.ts";
 import { check, fixture, budget } from "../check/driver.ts";
 import { open, one, type Store } from "../../src/storage/sqlite.ts";
-import { openHistory, rebuildHistory } from "../../src/storage/index.ts";
+import { openHistory } from "../../src/storage/index.ts";
 import {
   intent,
   writeStage,
@@ -16,6 +17,8 @@ import {
   visible,
 } from "../../src/storage/publication.ts";
 import { load } from "../../src/storage/report.ts";
+import { io } from "../../src/storage/errors.ts";
+import { put, get, references } from "../../src/storage/objects.ts";
 import { service } from "../../src/storage/runs.ts";
 import { locations } from "../../src/storage/sessions.ts";
 const key = fingerprint("receipt");
@@ -23,17 +26,21 @@ function die(step: string) {
   if (process.env.TENET_FIXTURE_BOUNDARY === step) process.kill(process.pid, "SIGKILL");
 }
 function interrupt(s: Store, l: Lease, p: Publication) {
-  const item = intent(s, l, p);
+  const item = intent({ store: s, lease: l, value: p });
   die("intent");
-  writeStage(s, l, item);
+  writeStage(item);
   die("files");
-  moveJournal(s, l);
+  moveJournal(item);
   die("pi");
-  install(s, l, item);
+  install(item);
   die("rename");
-  const data = load(locations(s, l.id).final, item.manifest, item.m.report);
+  const data = load({
+    dir: locations(s, l.id).final,
+    manifest: item.files.data.manifest,
+    report: item.files.data.seal.report,
+  });
   die("sql");
-  visible(s, l.id, l.epoch, data);
+  visible({ store: s, id: l.id, epoch: l.epoch, data });
   die("published");
 }
 const root = process.env.TENET_FIXTURE_ROOT;
@@ -67,7 +74,7 @@ if (root && process.env.TENET_FIXTURE_BOUNDARY)
                   stderr: null,
                 }),
               );
-              yield* store.rememberProbe(key, object);
+              yield* store.rememberProbes([{ target: key, object, hit: false }]);
               die("receipt");
             }
             interrupt(s, l, p);
@@ -78,12 +85,19 @@ if (root && process.env.TENET_FIXTURE_BOUNDARY)
     );
     await Effect.runPromise(check(root, { calls: 0, red: true }, layer));
   });
-function kill(root: string, boundary: string) {
-  const child = Bun.spawnSync(
+async function kill(root: string, boundary: string) {
+  const child = Bun.spawn(
     [process.execPath, "--no-env-file", "test", import.meta.path, "-t", "terminate fixture writer"],
-    { env: { ...process.env, TENET_FIXTURE_ROOT: root, TENET_FIXTURE_BOUNDARY: boundary } },
+    {
+      env: { ...process.env, TENET_FIXTURE_ROOT: root, TENET_FIXTURE_BOUNDARY: boundary },
+      stdout: "ignore",
+      stderr: "pipe",
+      timeout: 15000,
+    },
   );
-  expect(child.signalCode, child.stderr.toString()).toBe("SIGKILL");
+  const errors = await new Response(child.stderr).text();
+  await child.exited;
+  expect(child.signalCode, errors).toBe("SIGKILL");
 }
 const inspect = Effect.fnUntraced(function* (path: string, step: string) {
   const reader = yield* openHistory(path);
@@ -97,10 +111,10 @@ const inspect = Effect.fnUntraced(function* (path: string, step: string) {
       Schema.Struct({ identity: Digest, started: Schema.Natural, deadline: Schema.Natural }),
       "SELECT * FROM runs WHERE state='abandoned'",
     );
-    if (!row) throw Error("Lost run");
+    assert(row, "Lost run");
     const store = service(state);
     const lease = yield* store.acquire(row.identity, false, budget(100));
-    if ("joined" in lease) throw Error("Unexpected publication");
+    assert(!("joined" in lease), "Unexpected publication");
     expect(lease).toMatchObject({
       run: "R1",
       resumed: true,
@@ -108,68 +122,178 @@ const inspect = Effect.fnUntraced(function* (path: string, step: string) {
       startedMs: row.started,
     });
     expect(readFileSync(join(lease.directory, "log.jsonl"), "utf8")).toContain("content");
-    if (step === "receipt") expect(yield* store.lookupProbe(key)).not.toBeNull();
+    for (const id of references({ store: state, run: lease.id }))
+      expect(hashBytes(yield* store.get(id))).toBe(id);
+    if (step === "receipt") {
+      const receipt = (yield* store.lookupProbes([key])).get(key);
+      assert(receipt, "Lost receipt");
+      expect(hashBytes(yield* store.get(receipt))).toBe(receipt);
+    }
   } else {
     expect(yield* reader.latest()).toBe("R1");
     const a = yield* reader.read("R1");
+    const { active, final } = locations(state, a.report.id);
+    expect(existsSync(active + ".objects.log")).toBeFalse();
+    expect(existsSync(join(final, "objects.pack"))).toBeTrue();
     expect(a.report.exit).toBe(1);
     expect(a.report.spend.requests).toBe(1);
     expect(a.links.map((l) => l.call)).toEqual(["a", "b"]);
   }
 });
 for (const step of ["receipt", "intent", "files", "pi", "rename", "sql", "published"])
-  test("restart twice after death at " + step, async () => {
+  test.concurrent("restart twice after death at " + step, async () => {
     using repo = fixture();
-    kill(repo.root, step);
-    for (let i = 0; i < 2; i++) await Effect.runPromise(Effect.scoped(inspect(repo.root, step)));
+    await kill(repo.root, step);
+    if (["receipt", "intent", "files"].includes(step)) {
+      const log = await scoped(function* () {
+        const s = yield* open(repo.root);
+        const row = one(s, Schema.Struct({ id: Schema.String }), "SELECT id FROM runs");
+        assert(row, "Missing writer");
+        return locations(s, row.id).active + ".objects.log";
+      });
+      const size = statSync(log).size;
+      appendFileSync(log, readFileSync(log).subarray(0, 45));
+      await Effect.runPromise(Effect.scoped(inspect(repo.root, step)));
+      expect(statSync(log).size).toBe(size);
+    } else await Effect.runPromise(Effect.scoped(inspect(repo.root, step)));
+    await Effect.runPromise(Effect.scoped(inspect(repo.root, step)));
   });
-test("offline entry rebuild requires a matching scanner and preserves both tool calls", async () => {
+
+test("putMany commits one ordered batch and rolls back both the log and references", async () => {
   using repo = fixture();
-  await repo.run({ calls: 0, red: true });
   await scoped(function* () {
     const s = yield* open(repo.root);
-    const history = yield* openHistory(repo.root);
-    const archive = yield* history.read("R1");
-    expect((yield* history.resolve("R1/F1")).finding).toBe("F1");
-    expect((yield* history.resolve("mail#send")).run).toBe("R1");
-    s.db.exec("DELETE FROM entries");
-    expect((yield* Effect.result(rebuildHistory(repo.root, "R1")))._tag).toBe("Failure");
-    const forged = archive.links.map((l) => ({ ...l, task: 99, call: "foreign" }));
-    const refused = yield* Effect.result(
-      rebuildHistory(repo.root, "R1", () => Effect.succeed(forged)),
-    );
-    expect(refused._tag).toBe("Failure");
-    yield* rebuildHistory(repo.root, "R1", () => Effect.succeed(archive.links));
-    expect(s.db.query("SELECT call FROM entry_calls ORDER BY ordinal").all()).toEqual([
-      { call: "a" },
-      { call: "b" },
-    ]);
-    const copy = yield* history.copy(archive);
-    if (!copy || !archive.pi) throw Error("Missing archive");
-    const original = join(archive.pi, "log.jsonl");
-    const raw = readFileSync(original);
-    writeFileSync(join(copy, "log.jsonl"), "changed");
-    expect(readFileSync(original)).toEqual(raw);
-    expect(statSync(original).mode & 0o777).toBe(0o600);
+    const store = service(s);
+    const lease = yield* store.acquire(key, false, budget(30000));
+    assert(!("joined" in lease) && store.putMany);
+    const items = ["one", "two", "one"].map((text) => Buffer.from(text));
+    s.db.exec(`CREATE TEMP TRIGGER fail_batch BEFORE INSERT ON run_objects
+      WHEN NEW.digest='${hashBytes(Buffer.from("two"))}' BEGIN SELECT RAISE(ABORT, 'stop batch'); END`);
+    expect((yield* Effect.flip(store.putMany(items))).message).toContain("stop batch");
+    expect(references({ store: s, run: lease.id })).toEqual([]);
+    expect(s.db.query("SELECT * FROM objects").all()).toEqual([]);
+    expect(s.log?.records.size).toBe(0);
+    s.db.exec("DROP TRIGGER fail_batch");
+    const transaction = spyOn(s.db, "transaction");
+    const result = yield* store.putMany(items);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    transaction.mockRestore();
+    expect(result).toEqual(yield* Effect.forEach(items, store.put));
+    expect(result).toEqual(items.map(hashBytes));
+    expect(references({ store: s, run: lease.id })).toEqual([...new Set(result)].sort());
   });
 });
-for (const target of ["object", "links", "report", "session"])
-  test("corrupt " + target + " cannot be served", async () => {
+
+type Publisher = (
+  s: Store,
+  lease: Lease,
+  value: Publication,
+) => ReturnType<typeof RunStore.Service.publish>;
+function publishing(root: string, publish: Publisher) {
+  return Layer.effect(
+    RunStore,
+    Effect.gen(function* () {
+      const s = yield* open(root);
+      return { ...service(s), publish: (l: Lease, p: Publication) => publish(s, l, p) };
+    }),
+  );
+}
+
+test("live publication reuses a byte-matched plan and verified origin without reopening its pack", async () => {
+  using repo = fixture();
+  const layer = publishing(repo.root, (s, l, p) =>
+    Effect.gen(function* () {
+      const verified = s.verified;
+      assert(verified);
+      const lookup = spyOn(verified, "plan");
+      const { archiveLoads, originChecks } = verified;
+      const { objects } = verified.reader;
+      const report = yield* service(s).publish(l, p);
+      expect(lookup.mock.results[0]?.value).toMatchObject({ id: report.plan });
+      lookup.mockRestore();
+      expect(verified.archiveLoads).toBe(archiveLoads);
+      expect(verified.originChecks - originChecks).toBe(p.origins.length);
+      expect(verified.reader.objects).toBe(objects);
+      return report;
+    }),
+  );
+  const first = await Effect.runPromise(check(repo.root, { calls: 0 }, layer));
+  const second = await Effect.runPromise(check(repo.root, { calls: 0 }, layer));
+  expect(second.replayedFrom).toBe(first.run);
+  expect(second.spend.requests).toBe(0);
+  expect(second.claims[0]?.origin?.run).toBe(first.run);
+});
+
+function flipByte(file: string) {
+  const raw = readFileSync(file);
+  raw.writeUInt8(raw.readUInt8(0) ^ 1, 0);
+  writeFileSync(file, raw);
+}
+
+function changePlan(s: Store, p: Publication) {
+  const raw = get({ store: s, id: p.plan });
+  const changed = Buffer.from(raw.toString().replace('"gaps":[]', '"gaps":["changed"]'));
+  expect(raw.equals(changed)).toBeFalse();
+  expect(s.verified?.plan(p.plan, changed)).toBeUndefined();
+  return { ...p, plan: put({ store: s, data: changed }) };
+}
+
+function tamperStage(target: string, stage: string) {
+  if (target === "staged manifest") flipByte(join(stage, "manifest.json"));
+  if (target === "staged report") flipByte(join(stage, "report.json"));
+  if (target === "frame") flipByte(join(stage, "objects.pack"));
+  if (target === "journal") flipByte(join(stage, "pi/log.jsonl"));
+}
+
+function tamper(target: string, prior: string): Publisher {
+  return (s, l, p) =>
+    io(() => {
+      const { stage, final } = locations(s, l.id);
+      const origin = locations(s, prior).final;
+      const item = intent({ store: s, lease: l, value: target === "plan" ? changePlan(s, p) : p });
+      writeStage(item);
+      moveJournal(item);
+      tamperStage(target, stage);
+      if (target === "origin") flipByte(join(origin, "manifest.json"));
+      const installed = install(item);
+      if (target === "identity")
+        s.db.query("UPDATE runs SET identity=? WHERE id=?").run(key, prior);
+      if (target === "origin pack") flipByte(join(origin, "objects.pack"));
+      if (target === "moved manifest") flipByte(join(final, "manifest.json"));
+      if (target === "report") flipByte(join(final, "report.json"));
+      if (target === "moved pack") flipByte(join(final, "objects.pack"));
+      if (target === "moved journal") flipByte(join(final, "pi/log.jsonl"));
+      return visible({ store: s, id: l.id, epoch: l.epoch, data: installed.data, installed });
+    });
+}
+for (const [target, error] of [
+  ["staged manifest", /Corrupted record/],
+  ["staged report", /Corrupted record/],
+  ["moved manifest", /Corrupted record/],
+  ["frame", /Corrupt pack frame/],
+  ["plan", /Invalid checklist plan/],
+  ["journal", /Changed moved journal/],
+  ["origin", /Changed archive object/],
+  ["identity", /Run mismatch/],
+  ["origin pack", /Changed archive object/],
+  ["report", /Corrupted record/],
+  ["moved pack", /Changed moved pack/],
+  ["moved journal", /Changed moved journal/],
+] as const)
+  test.concurrent("publication rejects a changed " + target, async () => {
     using repo = fixture();
-    const report = await repo.run();
+    const first = await repo.run();
+    const layer = publishing(repo.root, tamper(target, first.id));
+    const fresh = target.endsWith("journal");
+    const failure = await Effect.runPromise(
+      Effect.flip(check(repo.root, { calls: 0, fresh }, layer)),
+    );
+    expect(failure.message).toMatch(error);
     await scoped(function* () {
-      const history = yield* openHistory(repo.root);
-      const a = yield* history.read("R1");
-      const base = join(repo.root, ".tenet/v2");
-      const files: Record<string, string> = {
-        object: join(base, "objects", a.seal.document.slice(3)),
-        links: join(base, "objects", a.seal.entries.slice(3)),
-        report: join(base, "runs", report.id, "report.json"),
-        session: join(base, "runs", report.id, "pi/log.jsonl"),
-      };
-      const file = files[target];
-      if (!file) throw Error("missing file");
-      writeFileSync(file, "tampered");
-      expect((yield* Effect.result(history.read("R1")))._tag).toBe("Failure");
+      const s = yield* open(repo.root);
+      expect(yield* service(s).latest()).toBe("R1");
+      expect(s.db.query("SELECT state FROM runs WHERE seq=2").get()).toEqual({
+        state: "publishing",
+      });
     });
   });

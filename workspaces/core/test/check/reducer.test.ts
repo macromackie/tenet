@@ -1,9 +1,9 @@
-import { Command } from "../../src/check/commands.ts";
-import { Proposal } from "../../src/check/evidence.ts";
-import { initial } from "../../src/check/reducer.ts";
+import { Command } from "../../src/check/checklist/commands.ts";
+import { Schema } from "effect";
+import { initial } from "../../src/check/checklist/reducer.ts";
 import { test, expect } from "bun:test";
 import { type ChecklistPlan, type PlanClaim } from "../../src/contracts/index.ts";
-import { type SubjectSet } from "../../src/contracts/bindings.ts";
+import { type SubjectSet } from "../../src/contracts/planning/plan-schema.ts";
 import { type Menu } from "../../src/tools/index.ts";
 import { fingerprint, hashBytes } from "../../src/snapshot/index.ts";
 import * as C from "../../src/check/index.ts";
@@ -57,16 +57,10 @@ const p: C.Part = { claim: id, attempt: 0, version: 0, subjects: both.id };
 const begin = C.host("R1", { kind: "begin", parts: [p] }, 1);
 const running = C.reduce(plan, menu, doc, begin).doc;
 function act(doc: C.ChecklistDoc, cmd: Command, conversation = 1) {
+  const actor = conversation === 1 ? "root" : "worker";
   const op = C.operation(
     "R1",
-    {
-      actor: conversation === 1 ? "root" : "worker",
-      conversation,
-      task: conversation,
-      callId: "call",
-      step: cmd,
-      atMs: 10,
-    },
+    { actor, conversation, task: conversation, callId: "call", step: cmd, atMs: 10 },
     cmd,
   );
   return C.reduce(plan, menu, doc, op);
@@ -83,6 +77,41 @@ test("atomic duplicate, stale part, retry, conflicting key and child escalation"
   expect(act(running, { kind: "finish", accept: [], decide: [] }).reply.outstanding).toEqual([id]);
   const duplicate = { ...running, rows: running.rows.map((r) => ({ ...r, claims: [id, id] })) };
   expect(act(duplicate, { kind: "finish", accept: [], decide: [] }).reply.ok).toBeFalse();
+});
+test("long histories index accepted and refused retries without changing prior snapshots", () => {
+  let reads = 0;
+  const first = running.operations[0];
+  if (!first) throw Error("Missing begin");
+  const tracked = {
+    ...first,
+    get key() {
+      reads++;
+      return begin.key;
+    },
+  };
+  const prior = { ...running, operations: [tracked] };
+  const before = JSON.stringify(prior);
+  const stale = C.host("R1", begin.command, 2, "stale");
+  const refused = C.reduce(plan, menu, prior, stale);
+  expect(refused.reply.ok).toBeFalse();
+  reads = 0;
+  let next = refused.doc;
+  for (let i = 0; i < 2048; i++) {
+    const spend = { ...next.activity.spend, requests: i + 1 };
+    const op = C.host("R1", { kind: "meter", spend }, i);
+    next = C.reduce(plan, menu, next, op).doc;
+  }
+  expect(next.version).toBe(prior.version + 2048);
+  expect(next.activity.spend.requests).toBe(2048);
+  expect(C.reduce(plan, menu, next, begin).reply).toBe(first.reply);
+  expect(C.reduce(plan, menu, next, stale).reply).toBe(refused.reply);
+  const conflict = C.reduce(plan, menu, next, { ...stale, args: id });
+  expect(conflict.reply.errors).toEqual(["Conflicting retry"]);
+  expect(conflict.doc).toBe(next);
+  expect(C.reduce(plan, menu, prior, stale).doc.operations).toHaveLength(2);
+  expect(reads).toBe(0);
+  expect(JSON.stringify(prior)).toBe(before);
+  expect(refused.doc.operations).toHaveLength(2);
 });
 function assign(d: C.ChecklistDoc, parts: C.Part[], conversation = 2) {
   return act(d, {
@@ -149,23 +178,13 @@ function observed(d: C.ChecklistDoc, conversation: number) {
     truncated: false,
     origin: null,
   }));
+  const actor = conversation === 1 ? "root" : "worker";
   const op = C.operation(
     "R1",
-    {
-      actor: conversation === 1 ? "root" : "worker",
-      conversation,
-      task: conversation,
-      callId: "read",
-      atMs: 1,
-      step: "read",
-    },
+    { actor, conversation, task: conversation, callId: "read", atMs: 1, step: "read" },
     { kind: "observe", evidence },
   );
   return C.reduce(plan, menu, d, op);
-}
-function legacyProposal({ locus, ...proposal }: Proposal) {
-  void locus;
-  return proposal;
 }
 function challengeFixture() {
   const { decision, part, other } = allegation();
@@ -219,10 +238,13 @@ test("a different defect on the same or adjacent line and a distant occurrence s
 
 test("independent corroboration requires the same cause and occurrence without suppressing a sibling gap", () => {
   const { confirm, other } = challengeFixture();
-  const legacy = { ...other.doc, proposals: other.doc.proposals.map(legacyProposal) };
+  const proposals = other.doc.proposals.map(({ locus, ...proposal }) => {
+    void locus;
+    return proposal;
+  });
+  const decode = Schema.decodeUnknownSync(C.StoredChecklist);
+  expect(() => decode({ ...other.doc, proposals })).toThrow("Missing causal code");
   const renamed = { ...diagnostic, code: "renamed" };
-  expect(confirm({ defect: renamed, doc: legacy }).doc.findings).toBeEmpty();
-  expect(confirm({ doc: legacy }).doc.proposals[0]?.status).toBe("confirmed");
   const confirmed = confirm({ defect: renamed });
   expect(confirmed.doc.proposals[0]?.status).toBe("confirmed");
   expect(confirmed.doc.findings[0]?.id).toBe("F1");

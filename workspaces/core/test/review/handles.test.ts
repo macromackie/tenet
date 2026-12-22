@@ -22,7 +22,7 @@ function clauses(n: number) {
     "",
   );
 }
-function review(ctx: TranscriptContext, inline = false) {
+function review(ctx: TranscriptContext) {
   const responses = parsedResults(ctx);
   if (responses.some((r) => r.errors?.length)) return fauxAssistantMessage("Rejected");
   if (tools(ctx).includes("delegate")) {
@@ -34,16 +34,14 @@ function review(ctx: TranscriptContext, inline = false) {
       );
     return reply(call("finish", { accept: responses.flatMap((r) => r.refs) }));
   }
-  const { batch, work, items } = JSON.parse(opening(ctx));
+  const { batch, work } = JSON.parse(opening(ctx));
   const claim = work[0].claim;
-  if (!responses.length && !inline)
+  if (!responses.length)
     return reply(
       call("read", { kind: "policy", claim }),
       call("read", { kind: "file", claim, path: "mail.ts" }),
     );
-  const refs = inline
-    ? items.map((item: { ref: string }) => item.ref)
-    : responses.flatMap((r) => r.refs);
+  const refs = responses.flatMap((r) => r.refs);
   const decisions = work.map(({ claim }: { claim: string }) => ({
     claim,
     refs,
@@ -53,10 +51,10 @@ function review(ctx: TranscriptContext, inline = false) {
   }));
   return reply(call("report", { batch, decisions, final: true }));
 }
-test("two parallel batches settle C1–C8 from deduplicated opening evidence on their first turn", async () => {
+test.concurrent("two parallel batches settle C1–C8 from one pair of reads each", async () => {
   using repo = fixture(clauses(8));
   const events: ChecklistDoc[] = [];
-  const provider = script((ctx) => review(ctx, true));
+  const provider = script(review);
   const r = await check(repo.root, provider.stream, options, events);
   expect(r.exit).toBe(0);
   expect(r.claims).toHaveLength(8);
@@ -65,13 +63,14 @@ test("two parallel batches settle C1–C8 from deduplicated opening evidence on 
     events.some((d) => d.batches.filter((b) => b.status === "assigned").length === 2),
   ).toBeTrue();
   const doc = events.at(-1);
-  expect(r.spend.requests).toBe(4);
+  expect(r.spend.requests).toBe(6);
+  expect(doc?.deliveries?.filter((d) => d.producer === "assignment")).toEqual([]);
   expect(
-    doc?.deliveries?.filter((d) => d.producer === "assignment").map((d) => d.refs.length),
-  ).toEqual([2, 2]);
+    doc?.deliveries?.filter((d) => d.producer === "file" || d.producer === "policy"),
+  ).toHaveLength(4);
   expect((await check(repo.root, provider.stream)).replayedFrom).toBe(r.run);
 });
-test("120 open claims fit in one bounded checklist without internal digests", async () => {
+test.concurrent("120 open claims fit in one bounded checklist without internal digests", async () => {
   using repo = fixture(clauses(120));
   const policy = join(repo.root, ".contracts/mail/CONTRACT.md");
   writeFileSync(policy, readFileSync(policy, "utf8").replace("mail.ts", "*.ts"));
@@ -106,36 +105,38 @@ test("120 open claims fit in one bounded checklist without internal digests", as
   expect(rest.refs).toEqual([]);
 });
 
-test("full IDs and legacy decisions survive new observations but cannot overwrite another attempt", async () => {
-  for (const reopen of [false, true]) {
-    using repo = fixture();
-    const events: ChecklistDoc[] = [];
-    const f = script((ctx) => {
-      const c = events.find((d) => d.claims[0]?.state === "running")?.claims[0];
-      if (!c) throw Error("Missing live claim");
-      const outputs = parsedResults(ctx);
-      if (!outputs.length)
-        return reply(
-          call("read", { kind: "policy", claim: c.id }),
-          call("search", { claim: "C1", side: "head", term: "send" }),
-        );
-      if (reopen && outputs.length === 2) return reply(call("update", { reopen: ["C1"] }));
-      if (outputs.some((r) => !r.complete || r.ok === false))
-        return fauxAssistantMessage("Rejected");
-      const decision = {
-        part: part(c),
-        refs: outputs.flatMap((r) => r.refs),
-        outcome: "pass",
-        reason: "A single send",
-        counterexample: "No retry path",
-      };
-      return reply(call("finish", { decide: [decision] }));
-    });
-    const r = await check(repo.root, f.stream, options, events);
-    expect(r.claims[0]?.attempt).toBe(Number(reopen));
-    expect(r.exit).toBe(reopen ? 2 : 0);
-    expect(r.claims[0]?.decisions).toHaveLength(reopen ? 0 : 1);
-  }
+test.concurrent("full IDs and legacy decisions survive new observations but cannot overwrite another attempt", async () => {
+  await Promise.all(
+    [false, true].map(async (reopen) => {
+      using repo = fixture();
+      const events: ChecklistDoc[] = [];
+      const f = script((ctx) => {
+        const c = events.find((d) => d.claims[0]?.state === "running")?.claims[0];
+        if (!c) throw Error("Missing live claim");
+        const outputs = parsedResults(ctx);
+        if (!outputs.length)
+          return reply(
+            call("read", { kind: "policy", claim: c.id }),
+            call("search", { claim: "C1", side: "head", term: "send" }),
+          );
+        if (reopen && outputs.length === 2) return reply(call("update", { reopen: ["C1"] }));
+        if (outputs.some((r) => !r.complete || r.ok === false))
+          return fauxAssistantMessage("Rejected");
+        const decision = {
+          part: part(c),
+          refs: outputs.flatMap((r) => r.refs),
+          outcome: "pass",
+          reason: "A single send",
+          counterexample: "No retry path",
+        };
+        return reply(call("finish", { decide: [decision] }));
+      });
+      const r = await check(repo.root, f.stream, options, events);
+      expect(r.claims[0]?.attempt).toBe(Number(reopen));
+      expect(r.exit).toBe(reopen ? 2 : 0);
+      expect(r.claims[0]?.decisions).toHaveLength(reopen ? 0 : 1);
+    }),
+  );
 });
 function legacyWorker(ctx: TranscriptContext, doc: ChecklistDoc | undefined, batch: string) {
   const assigned = doc?.batches[0]?.parts[0];
@@ -150,7 +151,7 @@ function legacyWorker(ctx: TranscriptContext, doc: ChecklistDoc | undefined, bat
   };
   return reply(call("report", { batch, decisions: [decision], final: true }));
 }
-test("a legacy worker cannot report another claim or reuse another batch's observations", async () => {
+test.concurrent("a legacy worker cannot report another claim or reuse another batch's observations", async () => {
   using repo = fixture(clauses(2));
   const events: ChecklistDoc[] = [];
   const f = script((ctx) => {
@@ -175,7 +176,7 @@ test("a legacy worker cannot report another claim or reuse another batch's obser
   expect(events.at(-1)?.batches[1]?.reports).toHaveLength(0);
 });
 
-test("one worker can page 956 members and settle ten claims from a compact assignment", async () => {
+test.concurrent("one worker can page 956 members and settle ten claims from a compact assignment", async () => {
   using repo = fixture(clauses(10));
   const policy = join(repo.root, ".contracts/mail/CONTRACT.md");
   writeFileSync(policy, readFileSync(policy, "utf8").replace("mail.ts", "*.ts"));
@@ -214,20 +215,23 @@ test("one worker can page 956 members and settle ten claims from a compact assig
   expect(JSON.parse(members)).toMatchObject({ total: 956, next: 50, complete: false });
 }, 25000);
 
-test("an expired batch retains its checkpoint and reopens only its unfinished claim", async () => {
+test.concurrent("an expired batch retains its checkpoint and reopens only its unfinished claim", async () => {
   using repo = fixture(clauses(2));
   const events: ChecklistDoc[] = [];
   const provider = script((ctx) => {
     const [first, second] = parsedResults(ctx);
     if (!tools(ctx).includes("delegate")) {
-      if (first) return fauxAssistantMessage("Unable to complete the second part");
-      const { batch, refs } = JSON.parse(opening(ctx));
+      if (!first) return review(ctx);
+      if (parsedResults(ctx).length > 2)
+        return fauxAssistantMessage("Unable to complete the second part");
+      const { batch } = JSON.parse(opening(ctx));
+      const refs = [...first.refs, ...second.refs];
       return reply(call("report", { batch, decisions: [pass("C1", refs)], final: false }));
     }
     if (!first) return reply(call("delegate", { claims: ["C1", "C2"] }));
-    if (!second) return reply(call("finish", {}));
+    expect(first).toMatchObject({ expired: true, unfinished: ["C2"], reports: [{ claim: "C1" }] });
     const decide = [{ claim: "C2", outcome: "inconclusive", reason: "Unresolved investigation" }];
-    return reply(call("finish", { accept: second.diagnostics[0].decisions, decide }));
+    return reply(call("finish", { accept: first.acceptableDecisions, decide }));
   });
   const r = await check(repo.root, provider.stream, options, events);
   expect(events.at(-1)?.batches[0]?.status).toBe("expired");
@@ -238,23 +242,38 @@ test("an expired batch retains its checkpoint and reopens only its unfinished cl
   expect(r.exit).toBe(2);
 }, 20000);
 
-test("explicit and pending probe batches deliver distinct verified receipts in target order", async () => {
+test.concurrent("explicit and pending probe batches deliver distinct verified receipts in target order", async () => {
   using repo = fixture();
   repo.write("tenet.toml", config("universal@1"));
   const receipts: string[] = [];
-  const provider = script((ctx) => {
-    const [list, explicit, pending] = parsedResults(ctx);
-    if (!list) return reply(call("checklist", {}));
-    if (!explicit)
-      return reply(
-        call("probe", {
-          targets: list.probes.slice(0, 2).map((p: { id: string }) => p.id),
-          wait: true,
-        }),
-      );
+  const settled = Promise.withResolvers<void>();
+  const events = new (class extends Array<ChecklistDoc> {
+    override push(doc: ChecklistDoc) {
+      if (doc.activity.targets.length && doc.settledProbes.length === doc.activity.targets.length)
+        settled.resolve();
+      return super.push(doc);
+    }
+  })();
+  const provider = script(async (ctx) => {
+    const [list, explicit, pending, remaining, rest] = parsedResults(ctx);
+    if (!list) {
+      await settled.promise;
+      return reply(call("checklist", {}));
+    }
+    if (!explicit) {
+      expect(list).toMatchObject({
+        pendingProbes: [],
+        activity: { pending: 0 },
+        probeCount: 0,
+        probes: [],
+      });
+      return reply(call("probe", { targets: list.undeliveredReceipts.slice(0, 2), wait: true }));
+    }
     if (!pending) return reply(call("probe", { pending: true, wait: true }));
-    const results = [...explicit.items, ...pending.items];
-    receipts.push(...results.map((r) => r.receipt));
+    if (!remaining) return reply(call("checklist", {}));
+    if (!rest) return reply(call("probe", { targets: remaining.undeliveredReceipts, wait: true }));
+    expect(pending.items).toEqual([]);
+    receipts.push(...[...explicit.items, ...rest.items].map((r) => r.receipt));
     return reply(
       call("finish", {
         decide: [
@@ -263,7 +282,6 @@ test("explicit and pending probe batches deliver distinct verified receipts in t
       }),
     );
   });
-  const events: ChecklistDoc[] = [];
   await check(repo.root, provider.stream, options, events);
   const doc = events.at(-1);
   expect(receipts.length).toBeGreaterThan(2);

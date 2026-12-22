@@ -1,11 +1,59 @@
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Tracer } from "effect";
 import { openProject, selectSubjects } from "../../src/contracts/index.ts";
 import { checks, standards } from "../../src/tools/catalog.ts";
 import { allowances, comparison, regressions } from "../../src/tools/regressions.ts";
-import { scenario } from "../fixture.ts";
+import { gitScenario, scenario } from "../fixture.ts";
 import { check } from "../check/driver.ts";
-import { config, fake, output } from "./probe.ts";
+import { config, fake, headProbe, inventory, open, output, receiptFor } from "./probe.ts";
+
+const cycles = "universal@1#acyclic-components";
+
+gitScenario("a comment edit leaves cycle discovery to the probe", function* (repo) {
+  yield* repo.write("tenet.toml", config("universal@1"));
+  yield* repo.write("a.ts", "export const a = 1");
+  yield* repo.commit();
+  yield* repo.write("a.ts", "export const a = 1 // unchanged");
+  const spans = new Set<string>();
+  const tracer = Tracer.make({
+    span(options) {
+      spans.add(options.name);
+      return Tracer.nativeTracer.span(options);
+    },
+  });
+  const input = yield* inventory(repo.root, "changed").pipe(Effect.withTracer(tracer));
+  expect(spans).not.toContain("tenet.graph.adjacency");
+  const receipt = yield* receiptFor(yield* open(input), cycles);
+  expect(receipt.result).toBe("pass");
+  yield* repo.write("a.ts", 'import "./missing"');
+  const { project, receipt: incomplete } = yield* headProbe(repo.root, cycles);
+  expect(incomplete.result).toBe("gap");
+  expect(incomplete.gaps).toEqual((yield* project.head.graph.runtimeComponents(".")).gaps);
+});
+
+gitScenario("the cycle probe distinguishes inherited cycles from new groups", function* (repo) {
+  yield* repo.write("tenet.toml", config("universal@1"));
+  yield* repo.write("a.ts", 'import "./b"');
+  yield* repo.write("b.ts", 'import "./a"');
+  yield* repo.write("x.ts", 'import "./y.ts, z.ts"');
+  yield* repo.write("y.ts, z.ts", 'import "./x"');
+  yield* repo.commit();
+  yield* repo.write("c.ts", 'import "./c"');
+  yield* repo.write("d.ts", 'import "./e"');
+  yield* repo.write("e.ts", 'import "./d"');
+  yield* repo.write("x.ts", 'import "./y"');
+  yield* repo.write("y.ts", 'import "./z"');
+  yield* repo.write("z.ts", 'import "./x"');
+  const { receipt } = yield* headProbe(repo.root, cycles);
+  expect(receipt.inheritedDiagnostics).toMatchObject([
+    { location: { path: "a.ts" }, observed: "Runtime import cycle involving a.ts, b.ts" },
+  ]);
+  expect(receipt.diagnostics).toMatchObject([
+    { location: { path: "c.ts" }, observed: "Runtime import cycle involving c.ts" },
+    { location: { path: "d.ts" }, observed: "Runtime import cycle involving d.ts, e.ts" },
+    { location: { path: "x.ts" }, observed: "Runtime import cycle involving x.ts, y.ts, z.ts" },
+  ]);
+});
 
 test("an unsatisfied compound demand consumes none of the old occurrences", () => {
   const take = allowances(["a", "b", "b"]);
@@ -19,7 +67,7 @@ const sandbox = fake(({ argv }) =>
 );
 const settings = '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}';
 scenario(
-  "only an exact move can transfer an occurrence, and a copy consumes no extra allowance",
+  "an exact move transfers an occurrence, and a copy consumes no extra allowance",
   function* (repo) {
     const text = "export function save(a,b){}";
     yield* repo.git("init", "-q");
@@ -38,6 +86,44 @@ scenario(
     const copy = yield* run();
     expect(copy.findings.filter((f) => f.blocking)).toMatchObject([
       { status: "new", addedLine: 1, location: { path: "copy.ts" } },
+    ]);
+  },
+);
+scenario(
+  "a split transfers each unchanged function occurrence once within its owner",
+  function* (repo) {
+    const save = "function save(a,b){\n  return a as User;\n}";
+    const kept = "export function load(){const save = [1].map(x => x); return save}";
+    yield* repo.git("init", "-q");
+    yield* repo.write(".gitignore", ".tenet/\n");
+    yield* repo.write("tenet.toml", config("typescript@2"));
+    yield* repo.write("tsconfig.json", settings);
+    yield* repo.write("app/package.json", '{"name":"app"}');
+    yield* repo.write("other/package.json", '{"name":"other"}');
+    yield* repo.write("app/plan.ts", kept + "\n" + save.replace("{\n", "{\n\n"));
+    yield* repo.commit();
+    const run = () => check(repo.root, { calls: 0, sandbox, scope: "changed" });
+    yield* repo.write("app/plan.ts", kept);
+    yield* repo.write("app/stage.ts", "export " + save);
+    const split = yield* run();
+    expect(split.findings).toMatchObject([
+      { status: "existing", blocking: false },
+      { status: "existing", blocking: false },
+    ]);
+    yield* repo.write("app/copy.ts", "export " + save);
+    const copied = yield* run();
+    expect(copied.findings.filter((f) => f.blocking)).toHaveLength(2);
+    yield* repo.write("app/copy.ts", "export " + save.replace("a,b", "a,c"));
+    yield* repo.write("app/stage.ts", "export " + save.replace("a,b", "a,b,c"));
+    yield* repo.write("other/stage.ts", "export " + save);
+    const changed = yield* run();
+    const blocking = changed.findings.filter(
+      (f) => f.blocking && f.code === "typescript@2#named-arguments",
+    );
+    expect(blocking.map((f) => f.subject).sort()).toEqual([
+      "app/copy.ts",
+      "app/stage.ts",
+      "other/stage.ts",
     ]);
   },
 );
@@ -107,10 +193,14 @@ scenario(
         local,
       });
       const select = () => Effect.die("Unnecessary baseline evaluation");
-      const result = yield* regressions(
-        { view: project.head, subjects, rule, changes: [], inspect },
-        { ...prior, select },
-      );
+      const result = yield* regressions({
+        view: project.head,
+        subjects,
+        rule,
+        changes: [],
+        inspect,
+        comparison: { ...prior, select },
+      });
       expect(result.covered).toEqual(["a.ts"]);
       return prior.key;
     });

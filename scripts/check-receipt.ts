@@ -1,3 +1,5 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { Data, Effect, FileSystem, Schema } from "effect";
@@ -92,6 +94,7 @@ const passed = Schema.Struct({
   "@tests": Schema.String.check(Schema.isPattern(/^[1-9]\d*$/u)),
   "@skipped": Schema.Literal("0"),
   "@failures": Schema.Literal("0"),
+  "@time": Schema.optionalKey(Schema.String),
 });
 const junit = Schema.Struct({
   testsuites: Schema.Struct({
@@ -101,10 +104,46 @@ const junit = Schema.Struct({
   }),
 });
 
-export function completedTests(xml: string) {
+export function decodeJUnit(xml: string) {
   const { testsuites } = Schema.decodeUnknownSync(junit)(Bun.XML.parse(xml));
   const suites = testsuites.testsuite;
-  return ("@file" in suites ? [suites] : suites).map((item) => item["@file"]).sort();
+  const completed: string[] = [];
+  const timings: Record<string, number> = {};
+  for (const item of "@file" in suites ? [suites] : suites) {
+    const file = item["@file"];
+    completed.push(file);
+    const seconds = Number(item["@time"]);
+    if (Number.isFinite(seconds) && seconds > 0) timings[file] = Math.round(seconds * 1000);
+  }
+  return { completed: completed.sort(), timings };
+}
+
+const timingsSchema = Schema.Struct({
+  version: Schema.Literal(1),
+  files: Schema.Record(Schema.String, Schema.Finite),
+});
+const timingsCache = join(tmpdir(), "tenet-check-timings.json");
+
+export function loadTimings(): Record<string, number> {
+  if (process.env.CI) return {};
+  try {
+    const raw = readFileSync(timingsCache, "utf8");
+    return { ...Schema.decodeUnknownSync(Schema.fromJsonString(timingsSchema))(raw).files };
+  } catch {
+    return {};
+  }
+}
+
+export function saveTimings(observed: Record<string, number>) {
+  if (process.env.CI || !Object.keys(observed).length) return;
+  try {
+    const merged = { version: 1, files: { ...loadTimings(), ...observed } };
+    const temp = join(tmpdir(), `tenet-check-timings-${process.pid}-${Date.now()}.json`);
+    writeFileSync(temp, JSON.stringify(merged));
+    renameSync(temp, timingsCache);
+  } catch {
+    // Timing hints are strictly best-effort and must never fail verification.
+  }
 }
 
 export const record = Effect.fn("check.record")(function* (options: {

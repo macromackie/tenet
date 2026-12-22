@@ -8,6 +8,15 @@ governs:
   - "src/**"
   - "content/**"
   - "public/**"
+scopes:
+  reference: ["build.ts", "src/{reference,render}.ts", "content/**"]
+  examples: ["build.ts", "src/walkthrough/**", "src/{terminal,reference,render}.ts", "content/**"]
+  playback:
+    - "src/{playback,terminal,render}.ts"
+    - "src/walkthrough/**"
+    - "content/{check,quickstart}.ts"
+    - "public/**"
+  pages: ["build.ts", "src/{render,reference,terminal}.ts", "content/**", "public/**"]
 ---
 
 # Public documentation

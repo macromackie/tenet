@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { graphOf } from "../graph/fixture.ts";
 import { committed, fixture, effectTest, write } from "../fixture.ts";
-import { inspectLegacy } from "../../src/contracts/legacy.ts";
-import { ContractConfigError, ContractValidationError } from "../../src/contracts/errors.ts";
+import { inspectLegacy } from "../../src/contracts/policy/legacy-policy.ts";
+import { ContractConfigError, ContractValidationError } from "../../src/contracts/policy/errors.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { status } from "../../src/cli/status.ts";
@@ -36,7 +38,7 @@ effectTest(
       "app/test/a.ts": "export {}",
       "app/gen.ts": "// @generated\nexport {}",
     });
-    const { report } = yield* status(root, "app/src/a.ts", false);
+    const { report } = yield* status(root, "app/src/a.ts");
     const view = yield* C.openPreview(root, standards);
     const { pressure, empty_scopes, unmatched_includes, ineffective_exclusions } =
       yield* C.health(view);
@@ -153,4 +155,23 @@ effectTest("migration retains conflicting legacy scope declarations as an issue"
   const result = yield* inspectLegacy(view);
   expect(result.issues.some((i) => i.path === path && i.message.includes("disagree"))).toBe(true);
   expect(view.policy.contracts).toHaveLength(0);
+});
+
+effectTest("the nominated scope and graph examples meet the named input rules", function* () {
+  const paths = ["contracts/policy/scope.ts", "graph/resolution/components.ts"];
+  const sources = paths.map((path) => [
+    path,
+    readFileSync(new URL("../../src/" + path, import.meta.url), "utf8"),
+  ]);
+  const graph = yield* graphOf(Object.fromEntries(sources));
+  for (const path of paths) {
+    const { value, gaps } = yield* graph.typescriptFacts(path);
+    expect(gaps).toEqual([]);
+    expect(value?.functions.length).toBeGreaterThan(0);
+    const violations = value?.functions.filter((fn) => {
+      const result = C.assessArguments(fn);
+      return result?.inputs || result?.options;
+    });
+    expect(violations?.map((fn) => fn.name)).toEqual([]);
+  }
 });

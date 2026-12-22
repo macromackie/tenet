@@ -46,6 +46,7 @@ const audit = Effect.fnUntraced(function* (graph: Graph) {
     automation: yield* graph.automationFacts("app.ts"),
     tests: yield* graph.testFacts("app.test.ts"),
     callers: yield* graph.reverse("policy.ts"),
+    closure: yield* graph.closure(["policy.ts"]),
     invalid: yield* graph.facts("broken.ts"),
     python: yield* graph.facts("worker.py"),
     rust: yield* graph.facts("main.rs"),
@@ -186,3 +187,94 @@ effectTest("fresh, unavailable and absent stores preserve the uncached result", 
   }
   expect([...bypass.reads, ...bypass.writes]).toEqual([]);
 });
+
+effectTest(
+  "import summaries survive unrelated edits and cannot replace declarations or metrics",
+  function* () {
+    const root = yield* fixture({
+      "a.ts": 'import "./b"; export function read(x: boolean) { if (x) return 1; }',
+      "b.ts": "export const b = 1;",
+      "bad.ts": 'import { from "./b";',
+    });
+    const store = new SummaryFiles(root);
+    const cold = yield* open(root, store);
+    yield* cold.graph.facts("b.ts");
+    const expected = yield* cold.graph.reverse("b.ts");
+    const broken = yield* cold.graph.imports("bad.ts");
+    expect(broken.gaps.length).toBeGreaterThan(0);
+    expect(cold.calls).toEqual(["b.ts", "a.ts", "bad.ts"]);
+    write(root, "extra.ts", "export const other = 1;");
+    const warm = yield* open(root, store);
+    expect(yield* warm.graph.reverse("b.ts")).toEqual(expected);
+    expect(yield* warm.graph.imports("bad.ts")).toEqual(broken);
+    expect(warm.calls).toEqual(["extra.ts"]);
+    const facts = yield* warm.graph.facts("a.ts");
+    expect(facts.value?.symbols[0]?.name).toBe("read");
+    expect(facts.value?.complexity[0]?.branches).toBe(1);
+    expect(warm.calls).toEqual(["extra.ts", "a.ts"]);
+    expect(facts).toEqual(yield* (yield* open(root)).graph.facts("a.ts"));
+  },
+);
+
+effectTest(
+  "local usage survives a registry edit while full facts follow the new rules",
+  function* () {
+    const root = yield* fixture({
+      "app.ts": `import * as ns from "./policy";
+      export { rules } from "./policy";
+      export const check = () => ns.run();`,
+      "policy.ts": 'export const rules = ["first"], run = () => 1',
+      "bad.ts": 'import { from "./policy";',
+    });
+    const store = new SummaryFiles(root);
+    const cold = yield* open(root, store);
+    const usage = yield* cold.graph.moduleUsage("app.ts");
+    expect(cold.calls).toEqual(["app.ts"]);
+    expect(usage.value?.imports[0]?.names).toEqual(["run"]);
+    expect(usage.value?.exports[0]).toMatchObject({ specifier: "./policy", imported: "rules" });
+    const full = yield* cold.graph.typescriptFacts("app.ts");
+    expect(full.value?.moduleUsage).toMatchObject({
+      ...usage.value,
+      registries: [{ rules: ["first"] }],
+    });
+    expect(cold.calls.filter((p) => p === "app.ts")).toHaveLength(1);
+    const broken = yield* cold.graph.moduleUsage("bad.ts");
+    expect(broken.gaps.length).toBeGreaterThan(0);
+
+    write(root, "policy.ts", 'export const rules = ["second"], run = () => 2');
+    const edited = yield* open(root, store);
+    expect(yield* edited.graph.moduleUsage("app.ts")).toEqual(usage);
+    expect(yield* edited.graph.moduleUsage("bad.ts")).toEqual(broken);
+    expect(edited.calls).toEqual([]);
+    const next = yield* edited.graph.typescriptFacts("app.ts");
+    expect(next.value?.moduleUsage.registries[0]?.rules).toEqual(["second"]);
+    const warm = yield* open(root, store);
+    expect(yield* warm.graph.typescriptFacts("app.ts")).toEqual(next);
+    expect(yield* warm.graph.moduleUsage("app.ts")).toEqual(usage);
+    expect(warm.calls).toEqual([]);
+  },
+);
+
+effectTest(
+  "repeated linked calls keep their identities and hazards after restoration",
+  function* () {
+    const root = yield* fixture({
+      "app.ts": 'import { run } from "./barrel"; export function invoke() { run("x"); run("y"); }',
+      "barrel.ts": 'export { exec as run } from "node:child_process";',
+    });
+    const store = new SummaryFiles(root);
+    const inspect = Effect.fnUntraced(function* (graph: Graph) {
+      return [yield* graph.operations("app.ts"), yield* graph.primitiveOperations("app.ts")];
+    });
+    const expected = yield* inspect((yield* open(root)).graph);
+    for (const result of expected) {
+      const sites = result.value?.operations;
+      expect(sites?.map((s) => s.kind)).toEqual(["child-process", "child-process"]);
+      expect(sites?.[0]?.id).not.toEqual(sites?.[1]?.id);
+    }
+    expect(yield* inspect((yield* open(root, store)).graph)).toEqual(expected);
+    const warm = yield* open(root, store);
+    expect(JSON.stringify(yield* inspect(warm.graph))).toBe(JSON.stringify(expected));
+    expect(warm.calls).toEqual([]);
+  },
+);

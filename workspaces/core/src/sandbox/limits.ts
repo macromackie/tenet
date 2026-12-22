@@ -92,8 +92,11 @@ const size = Effect.fnUntraced(function* (root: string) {
   return bytes;
 });
 
-export const checkAccounting = Effect.fnUntraced(function* (root: string) {
-  yield* processTable;
+export const checkAccounting = Effect.fnUntraced(function* (
+  root: string,
+  table: typeof processTable,
+) {
+  yield* table;
   yield* size(root);
 });
 

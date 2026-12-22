@@ -78,7 +78,7 @@ function compacted() {
   };
   return stream;
 }
-test("uncited pre-compaction child output remains addressable through a reset fork after edits", async () => {
+test.concurrent("uncited pre-compaction child output remains addressable through a reset fork after edits", async () => {
   using repo = fixture();
   const root = repo.root;
   writeFileSync(join(root, "other.ts"), "export const archivedMarker=7");
@@ -114,40 +114,42 @@ test("uncited pre-compaction child output remains addressable through a reset fo
   expect(sealed(root)).toEqual(before);
 }, 25000);
 
-test("failed and interrupted answer forks release their own copy and preserve every original byte", async () => {
+test.concurrent("failed and interrupted answer forks release their own copy and preserve every original byte", async () => {
   using repo = fixture();
   const r = await check(repo.root);
   const before = sealed(repo.root);
-  for (const cancel of [true, false]) {
-    const controller = new AbortController();
-    let copy: string | null = null;
-    const f = script(() => {
-      if (cancel) controller.abort();
-      return fauxAssistantMessage("unsupported claim [H900]");
-    });
-    const question = Effect.gen(function* () {
-      const store = yield* openHistory(repo.root, scanArchive);
-      const tracking: HistoryReader = {
-        ...store,
-        copy: (a) =>
-          store.copy(a).pipe(
-            Effect.tap((dir) =>
-              Effect.sync(() => {
-                copy = dir;
-              }),
+  await Promise.all(
+    [true, false].map(async (cancel) => {
+      const controller = new AbortController();
+      let copy: string | null = null;
+      const f = script(() => {
+        if (cancel) controller.abort();
+        return fauxAssistantMessage("unsupported claim [H900]");
+      });
+      const question = Effect.gen(function* () {
+        const store = yield* openHistory(repo.root, scanArchive);
+        const tracking: HistoryReader = {
+          ...store,
+          copy: (a) =>
+            store.copy(a).pipe(
+              Effect.tap((dir) =>
+                Effect.sync(() => {
+                  copy = dir;
+                }),
+              ),
             ),
-          ),
-      };
-      return yield* ask(tracking, r.run, "What happened?", options);
-    }).pipe(Effect.scoped, Effect.provide(reviewProviderLayer({ stream: f.stream })));
-    const exit = await Effect.runPromiseExit(question, { signal: controller.signal });
-    expect(f.state.callCount).toBe(1);
-    expect(copy).toBeString();
-    expect(existsSync(String(copy))).toBeFalse();
-    if (cancel) expect(exit._tag).toBe("Failure");
-    else expect(exit).toMatchObject({ _tag: "Success", value: { exit: 2 } });
-    expect(sealed(repo.root)).toEqual(before);
-  }
+        };
+        return yield* ask(tracking, r.run, "What happened?", options);
+      }).pipe(Effect.scoped, Effect.provide(reviewProviderLayer({ stream: f.stream })));
+      const exit = await Effect.runPromiseExit(question, { signal: controller.signal });
+      expect(f.state.callCount).toBe(1);
+      expect(copy).toBeString();
+      expect(existsSync(String(copy))).toBeFalse();
+      if (cancel) expect(exit._tag).toBe("Failure");
+      else expect(exit).toMatchObject({ _tag: "Success", value: { exit: 2 } });
+    }),
+  );
+  expect(sealed(repo.root)).toEqual(before);
 }, 15000);
 
 const invented = [
@@ -170,7 +172,7 @@ const invented = [
   "W44",
   "[H3]",
 ];
-test("finding answers cite the sealed record and actual reads, and reject invented references", async () => {
+test.concurrent("finding answers cite the sealed record and actual reads, and reject invented references", async () => {
   using repo = fixture();
   const r = await check(repo.root, script(parallel).stream);
   const target = r.run + "/F1";
@@ -178,11 +180,6 @@ test("finding answers cite the sealed record and actual reads, and reject invent
   const question = "Why question/only.ts and @question/only?";
   const askFinding = (text: string) =>
     run(repo.root, target, script(() => fauxAssistantMessage(text)).stream, question);
-  const plain = await askFinding("The worker found a duplicate send.");
-  expect(plain.exit).toBe(0);
-  expect(
-    plain.citations.some((c) => c.finding === "F1" && c.location?.path === "mail.ts"),
-  ).toBeTrue();
   let expected = 0,
     prompt = "";
   const f = script((ctx) => {
@@ -198,27 +195,30 @@ test("finding answers cite the sealed record and actual reads, and reject invent
       target + " records two sends in mail.ts:1 (W1, entry " + entry + ").",
     );
   });
-  const response = await run(repo.root, target, f.stream, "What happened?");
+  const structured = (citations: string[]) =>
+    JSON.stringify({ answer: "A duplicate send.", citations });
+  const [plain, response, citedTarget, citedPath, madeUp, ...bad] = await Promise.all([
+    askFinding("The worker found a duplicate send."),
+    run(repo.root, target, f.stream, "What happened?"),
+    askFinding(structured([target])),
+    askFinding(structured(["mail.ts:1"])),
+    askFinding(structured(["made-up"])),
+    ...invented.map((ref) => askFinding(target + " see " + ref)),
+  ]);
+  expect(plain.exit).toBe(0);
+  expect(
+    plain.citations.some((c) => c.finding === "F1" && c.location?.path === "mail.ts"),
+  ).toBeTrue();
   expect(response.exit).toBe(0);
   expect(prompt).toContain(target);
   expect(prompt).toMatch(/E\d+ R1 W1 conversation \d+ entry \d+/u);
   expect(response.citations.some((c) => c.worker === "W1" && c.entry === expected)).toBeTrue();
-  expect(
-    (await askFinding(JSON.stringify({ answer: "A duplicate send.", citations: [target] }))).exit,
-  ).toBe(0);
-  expect(
-    (await askFinding(JSON.stringify({ answer: "A duplicate send.", citations: ["mail.ts:1"] })))
-      .exit,
-  ).toBe(0);
-  expect(
-    (await askFinding(JSON.stringify({ answer: "A duplicate send.", citations: ["made-up"] })))
-      .exit,
-  ).toBe(2);
-  for (const ref of invented) expect((await askFinding(target + " see " + ref)).exit, ref).toBe(2);
+  expect([citedTarget.exit, citedPath.exit, madeUp.exit]).toEqual([0, 0, 2]);
+  for (const [i, item] of bad.entries()) expect(item.exit, invented[i]).toBe(2);
   expect(sealed(repo.root)).toEqual(before);
 }, 30000);
 
-test("each claim in a shared worker batch lists only its own observations", async () => {
+test.concurrent("each claim in a shared worker batch lists only its own observations", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
   const r = await check(repo.root, script(partial).stream);
   expect(r.exit).toBe(0);

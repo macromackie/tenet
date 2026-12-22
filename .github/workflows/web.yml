@@ -58,7 +58,8 @@ jobs:
           sha256sum --check candidate.sha256
           chmod 755 tenet
           test "$(./tenet --version)" = "$version"
-      - run: mise exec -- mise-tasks/check --web
+      - run: mise run web
+      - run: mise exec -- bun --no-env-file test workspaces/web/test/
       - id: verify
         run: |
           mise-tasks/deploy-web --verify > "$RUNNER_TEMP/site.sha256"

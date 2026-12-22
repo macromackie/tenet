@@ -1,14 +1,14 @@
 import { Schema } from "effect";
 import { join } from "node:path";
-import { rmSync } from "node:fs";
+import { readdirSync, rmSync } from "node:fs";
 import { strict as assert } from "node:assert";
 import { Digest, fingerprint } from "../snapshot/index.ts";
 import { type Store, one } from "./sqlite.ts";
 import { locations, tree } from "./sessions.ts";
 import { directory, stat, move, sync } from "./files.ts";
 import { load } from "./report.ts";
-import { visible } from "./publication.ts";
-import { verify } from "./manifest.ts";
+import { installStage, visible } from "./publication.ts";
+import { discardLog } from "./objects.ts";
 const Pending = Schema.Struct({
   run: Schema.String,
   epoch: Schema.Natural,
@@ -17,34 +17,48 @@ const Pending = Schema.Struct({
   report: Digest,
   piDigest: Digest,
 });
-export function recover(s: Store) {
-  const p = one(s, Pending, "SELECT * FROM pending");
-  if (!p) return;
-  const { stage, active, final, runs } = locations(s, p.run);
-  assert.equal(stage, p.stage);
+function cleanupLogs(store: Store) {
+  // A writer can die after committing visibility but before unlinking its log.
+  for (const name of readdirSync(directory(join(store.base, "sessions")))) {
+    if (!name.endsWith(".objects.log")) continue;
+    const id = name.slice(0, -".objects.log".length);
+    if (
+      store.db.query("SELECT id FROM runs WHERE id=? AND state IN ('published','retired')").get(id)
+    )
+      discardLog({ store, id });
+  }
+}
+
+export function recover(store: Store) {
+  cleanupLogs(store);
+  const pending = one(store, Pending, "SELECT * FROM pending");
+  if (!pending) return;
+  const { run: id, epoch, manifest, report } = pending;
+  const { stage, active, final, runs } = locations(store, id);
+  const record = (dir: string) => load({ dir, manifest, report });
+  assert.equal(stage, pending.stage);
   if (stat(final)) {
     assert(!stat(stage) && !stat(active), "Contradictory publication");
-    return visible(s, p.run, p.epoch, load(final, p.manifest, p.report));
+    return visible({ store, id, epoch, data: record(final) });
   }
   if (stat(stage)) {
     directory(stage);
     const pi = join(stage, "pi");
     if (stat(pi)) {
-      assert(!stat(active) && fingerprint(tree(pi)) === p.piDigest, "Damaged journal");
+      assert(!stat(active) && fingerprint(tree(pi)) === pending.piDigest, "Damaged journal");
       if (stat(join(stage, "manifest.json")) && stat(join(stage, "report.json"))) {
-        const data = load(stage, p.manifest, p.report);
-        verify({ ...s, verified: null }, stage, data);
-        move(stage, final);
-        return visible(s, p.run, p.epoch, data);
+        const data = record(stage);
+        const installed = installStage({ store, id, data });
+        return visible({ store, id, epoch, data: record(final), installed });
       }
       move(pi, active);
     }
-    assert.equal(fingerprint(tree(active)), p.piDigest);
+    assert.equal(fingerprint(tree(active)), pending.piDigest);
     rmSync(stage, { recursive: true });
     sync(runs);
   }
-  assert.equal(fingerprint(tree(active)), p.piDigest);
-  s.db.query("DELETE FROM pending WHERE run=?").run(p.run);
-  s.db.query("UPDATE runs SET state='abandoned' WHERE id=?").run(p.run);
+  assert.equal(fingerprint(tree(active)), pending.piDigest);
+  store.db.query("DELETE FROM pending WHERE run=?").run(id);
+  store.db.query("UPDATE runs SET state='abandoned' WHERE id=?").run(id);
   return;
 }

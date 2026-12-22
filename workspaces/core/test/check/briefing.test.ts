@@ -1,13 +1,14 @@
+import { parse, records } from "../../src/check/index.ts";
 import { scoped } from "../fixture.ts";
 import { test, expect } from "bun:test";
 import { Effect } from "effect";
-import { brief } from "../../src/check/briefing.ts";
+import { brief } from "../../src/check/run/briefing.ts";
 import { fixture, source } from "./driver.ts";
 import { type Change } from "../../src/snapshot/index.ts";
 function size(text: string) {
   return Buffer.byteLength(JSON.stringify(text));
 }
-test("20 revisions rebuild independent bounded sections and retain the original worker pointer", async () => {
+test.concurrent("20 revisions rebuild independent bounded sections and retain the original worker pointer", async () => {
   using repo = fixture();
   const prior = await repo.run({ calls: 0, red: true });
   const pointer = {
@@ -52,7 +53,7 @@ test("20 revisions rebuild independent bounded sections and retain the original 
     verify(packet, i);
   }
 });
-test("unsafe token counter falls back to a fixed packet", async () => {
+test.concurrent("unsafe token counter falls back to a fixed packet", async () => {
   const text = await Effect.runPromise(
     brief({ changes: [], prior: null, rows: [], pointers: [] }, () => NaN),
   );
@@ -77,7 +78,7 @@ function verify(packet: string, i: number) {
 }
 
 import { openHistory } from "../../src/storage/index.ts";
-test("twenty successive dirty snapshots keep original observations and reopen a recurrence", async () => {
+test.concurrent("twenty successive dirty snapshots keep original observations and reopen a recurrence", async () => {
   using repo = fixture();
   const run = (red: boolean) => repo.run({ calls: 0, red });
   const first = await run(true);
@@ -107,7 +108,7 @@ test("twenty successive dirty snapshots keep original observations and reopen a 
   });
 }, 60000);
 
-test("fresh changed and whole-tree assignments expose scope without prior hints", async () => {
+test.concurrent("fresh changed and whole-tree assignments expose scope without prior hints", async () => {
   for (const scope of ["changed", "all"] as const) {
     const packet = await Effect.runPromise(
       brief(
@@ -127,3 +128,42 @@ test("fresh changed and whole-tree assignments expose scope without prior hints"
     expect(packet).not.toMatch(/previous|history/iu);
   }
 });
+
+for (const red of [false, true])
+  test.concurrent("verified complete replay and cold parity, red=" + red, async () => {
+    using repo = fixture();
+    const script = { calls: 0, red };
+    const run = () => repo.run(script);
+    const first = await run();
+    expect(first.exit).toBe(red ? 1 : 0);
+    expect(first.complete).toBe(true);
+    expect(first.rows[0]?.elapsedMs).toBeGreaterThan(0);
+    const second = await run();
+    expect(second.replayedFrom).toBe("R1");
+    await scoped(function* () {
+      const history = yield* openHistory(repo.root);
+      const stored = Effect.fnUntraced(function* (run: string) {
+        const archive = yield* history.read(run);
+        const saved = yield* parse(records.plan, yield* archive.get(archive.seal.plan));
+        expect(saved.id).toBe(archive.report.plan);
+        expect(saved.attribution?.schema).toBe("tenet.impact/1");
+        return saved.attribution;
+      });
+      expect(yield* stored(second.run)).toEqual(yield* stored(first.run));
+    });
+    expect(second.rows[0]?.why).toEqual([]);
+    expect(second.rows[0]?.elapsedMs).toBe(0);
+    expect(second.rows[0]?.state).toBe(red ? "fail" : "unchanged");
+    expect(second.findings).toEqual(first.findings);
+    expect(second.probes.launches + second.spend.requests).toBe(0);
+    expect((await run()).claims[0]?.origin?.run).toBe("R1");
+    expect(script.calls).toBe(1);
+    repo.write("unrelated.md", "x");
+    const changed = await run();
+    expect(changed.replayedFrom).toBeNull();
+    expect(script.calls).toBe(red ? 2 : 1);
+    const fresh = await repo.run({ ...script, fresh: true });
+    expect(fresh.exit).toBe(changed.exit);
+    expect(fresh.spend.requests).toBe(1);
+    expect(fresh.findings).toEqual(changed.findings);
+  });

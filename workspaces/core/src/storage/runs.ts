@@ -4,7 +4,7 @@ import { Digest } from "../snapshot/index.ts";
 import type { RunStore } from "../check/index.ts";
 import { fence, one, atomic, type Store } from "./sqlite.ts";
 import { pack } from "./pack.ts";
-import { get, put, pin } from "./objects.ts";
+import { batch, flushObjects, get, put, putMany, pin } from "./objects.ts";
 import type { summaries } from "./summaries.ts";
 import { beginCheck } from "./verified.ts";
 import { lookupProbes } from "./probe-batch.ts";
@@ -17,13 +17,13 @@ import { io } from "./errors.ts";
 import type { Scanner } from "./entries.ts";
 type RunStoreShape = typeof RunStore.Service;
 type SummaryCache = ReturnType<typeof summaries>;
-export function service(s: Store, scanner?: Scanner, cache?: SummaryCache): RunStoreShape {
+export function service(store: Store, scanner?: Scanner, cache?: SummaryCache): RunStoreShape {
   const sources = new Map<Digest, Uint8Array>();
   return {
-    ...reader(s, scanner),
-    rechecks: (head) => rechecks({ s, head }),
+    ...reader({ store, scanner }),
+    rechecks: (head) => rechecks({ store, head }),
     counters: () => {
-      const registry = s.verified;
+      const registry = store.verified;
       assert(registry, "Expected an active check");
       const { archiveLoads, decodes, packWrites, originChecks, fsyncs, reader } = registry;
       const { objects, blake3Bytes } = reader;
@@ -40,13 +40,13 @@ export function service(s: Store, scanner?: Scanner, cache?: SummaryCache): RunS
       };
     },
     acquire: (id, fresh, timing) =>
-      acquire(s, id, fresh, timing).pipe(
+      acquire(store, id, fresh, timing).pipe(
         Effect.tap((lease) =>
           !cache || "joined" in lease ? Effect.void : cache.flush(lease).pipe(Effect.ignore),
         ),
       ),
     beginCheck: () =>
-      beginCheck(s).pipe(
+      beginCheck(store).pipe(
         Effect.tap(() =>
           Effect.sync(() => {
             sources.clear();
@@ -54,85 +54,111 @@ export function service(s: Store, scanner?: Scanner, cache?: SummaryCache): RunS
           }),
         ),
       ),
-    verifiedProof: (archive) => s.verified?.archives.get(archive),
-    verifiedReceipt: (object) => s.verified?.receipts.get(object),
-    lookupProbes: (keys) => lookupProbes(s, keys),
-    lookupProbe: (key) =>
-      lookupProbes(s, [key]).pipe(Effect.map((result) => result.get(key) ?? null)),
-    rememberProbe: (key, object) => io(() => remember(s, [{ target: key, object }])),
-    rememberProbes: (bindings) => io(() => remember(s, bindings)),
-    ...artifacts(s, sources, scanner),
-    packet: packet(s),
-    publish: publisher(s, cache),
+    verifiedProof: (archive) => store.verified?.archives.get(archive),
+    verifiedReceipt: (object) => store.verified?.receipts.get(object),
+    ...probeStorage(store),
+    ...artifacts({ store, sources, scanner }),
+    packet: packet(store),
+    publish: publisher({ store, cache }),
   };
 }
-function packet(s: Store): NonNullable<RunStoreShape["packet"]> {
+function probeStorage(store: Store): Pick<RunStoreShape, "lookupProbes" | "rememberProbes"> {
+  return {
+    lookupProbes: (keys) => lookupProbes(store, keys),
+    rememberProbes: (bindings) =>
+      io(() => {
+        if (!bindings.length) return;
+        flushObjects(store);
+        remember({ store, bindings });
+      }),
+  };
+}
+function packet(store: Store): NonNullable<RunStoreShape["packet"]> {
   return (lease, value) =>
-    io(() =>
-      atomic(s, () => {
-        const id = fence(s, lease);
+    io(() => {
+      if (value) flushObjects(store);
+      return atomic(store, () => {
+        const id = fence(store, lease);
         if (value) {
-          get(s, value);
-          s.db.query("UPDATE runs SET packet=coalesce(packet,?) WHERE id=?").run(value, id);
+          get({ store, id: value });
+          store.db.query("UPDATE runs SET packet=coalesce(packet,?) WHERE id=?").run(value, id);
         }
         const saved =
           one(
-            s,
+            store,
             Schema.Struct({ packet: Schema.NullOr(Digest) }),
             "SELECT packet FROM runs WHERE id=?",
             id,
           )?.packet ?? null;
         assert(!value || saved === value, "Packet changed");
         return saved;
-      }),
-    );
+      });
+    });
 }
 
-function artifacts(
-  s: Store,
-  sources: Map<Digest, Uint8Array>,
-  scanner?: Scanner,
-): Pick<RunStoreShape, "get" | "put" | "putSources" | "priorAudit" | "priors" | "stage"> {
+function artifacts({
+  store,
+  sources,
+  scanner,
+}: {
+  store: Store;
+  sources: Map<Digest, Uint8Array>;
+  scanner?: Scanner | undefined;
+}): Pick<
+  RunStoreShape,
+  "get" | "put" | "putMany" | "putSources" | "priorAudit" | "priors" | "stage"
+> {
   return {
     get: (key) =>
       io(() => {
         const file = sources.get(key);
-        return new Uint8Array(file ?? get(s, key));
+        return new Uint8Array(file ?? get({ store, id: key }));
       }),
     putSources: (files) =>
       io(() => {
-        const digest = put(s, pack(files));
-        if (s.verified) s.verified.packWrites++;
+        const digest = put({ store, data: pack(files) });
+        if (store.verified) store.verified.packWrites++;
         for (const [id, data] of files) sources.set(id, data);
         return digest;
       }).pipe(Effect.withSpan("tenet.storage.packSources")),
-    put: (data) => io(() => put(s, data)),
-    priorAudit: (match) => priorAudit(s, match, scanner),
-    priors: (plan, previous) => priors(s, plan, previous),
+    put: (data) => io(() => put({ store, data })),
+    putMany: (items) => io(() => putMany({ store, items })),
+    priorAudit: (match) => priorAudit({ store, match, scanner }),
+    priors: (plan, previous) => priors({ store, plan, previous }),
     stage: (lease, objects) =>
       io(() =>
-        atomic(s, () => {
-          const id = fence(s, lease);
-          for (const digest of objects) {
-            const file = sources.get(digest);
-            if (file) assert.equal(put(s, file), digest);
-            else get(s, digest);
-            pin(s, id, digest);
-          }
+        batch({
+          store,
+          work: ({ put: save, run: id }) => {
+            for (const digest of objects) {
+              const file = sources.get(digest);
+              if (file) assert.equal(save(file), digest);
+              else {
+                get({ store, id: digest });
+                pin({ store, run: id, digest });
+              }
+            }
+          },
+          lease,
         }),
       ),
   };
 }
-function publisher(s: Store, cache?: SummaryCache): RunStoreShape["publish"] {
+function publisher({
+  store,
+  cache,
+}: {
+  store: Store;
+  cache?: SummaryCache | undefined;
+}): RunStoreShape["publish"] {
   return (lease, value) =>
     Effect.andThen(
       cache ? cache.flush(lease).pipe(Effect.ignore) : Effect.void,
       Effect.gen(function* () {
         const { warning } = yield* io(() => {
-          fence(s, lease);
-          s.verified?.reader.fence();
-          s.verified?.release(s);
-          return collect(s, 49);
+          fence(store, lease);
+          store.verified?.unpin(store);
+          return collect({ store, maxRuns: 49 });
         }).pipe(Effect.withSpan("tenet.storage.preparePublication"));
         const report = value.report;
         if (warning)
@@ -140,7 +166,7 @@ function publisher(s: Store, cache?: SummaryCache): RunStoreShape["publish"] {
             ...value,
             report: { ...report, advisories: [...report.advisories, warning] },
           };
-        return yield* io(() => publish(s, lease, value)).pipe(
+        return yield* io(() => publish({ store, lease, value })).pipe(
           Effect.withSpan("tenet.storage.publishArchive"),
         );
       }),

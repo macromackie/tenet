@@ -2,14 +2,14 @@ import { parsedResults, check, fixture, pass, reply, script } from "./harness.ts
 import { expect, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall as call } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
-import { Roots } from "../../src/check/dependencies.ts";
+import { Roots } from "../../src/check/history/sealed-run.ts";
 import { ChecklistDoc, parse, records, verifyRecord } from "../../src/check/index.ts";
 import { ChecklistPlan } from "../../src/contracts/index.ts";
 import { openHistory } from "../../src/storage/index.ts";
-import { privateInput } from "../../src/check/disclosure.ts";
-import { redact } from "../../src/review/errors.ts";
+import { privateInput } from "../../src/check/evidence/disclosure.ts";
+import { redact } from "../../src/review/journal/review-errors.ts";
 
-test("an empty previous diff, a policy echo and an empty search cannot prove behavior", async () => {
+test.concurrent("an empty previous diff, a policy echo and an empty search cannot prove behavior", async () => {
   using repo = fixture();
   const idle = script(() => fauxAssistantMessage("Waiting"));
   await check(repo.root, idle.stream);
@@ -41,17 +41,17 @@ const verifyPairs = Effect.fnUntraced(function* (root: string, run: string) {
   const plan = yield* parse(ChecklistPlan, yield* archive.get(seal.plan));
   const menu = yield* parse(records.menu, yield* archive.get(seal.menu));
   const roots = yield* parse(Roots, yield* archive.get(seal.dependencyRoots));
-  expect(verifyRecord(doc, report, plan, menu, roots)).toBeTrue();
+  expect(verifyRecord({ doc, report, plan, menu, roots })).toBeTrue();
   const policy = doc.evidence.find((e) => e.kind === "policy");
   if (!policy) throw Error("Missing policy");
   for (const candidate of doc.evidence.filter((e) => e.kind !== "policy")) {
     const decisions = doc.decisions.map((d) => ({ ...d, refs: [policy.id, candidate.id] }));
-    const verified = verifyRecord({ ...doc, decisions }, report, plan, menu, roots);
+    const verified = verifyRecord({ doc: { ...doc, decisions }, report, plan, menu, roots });
     expect(verified).toBe(candidate.location?.path === "mail.ts");
   }
 });
 
-test("scoped search binds negative results without invalidating unrelated changes", async () => {
+test.concurrent("scoped search binds negative results without invalidating unrelated changes", async () => {
   using repo = fixture();
   const f = script((ctx) => {
     const seen = parsedResults(ctx);

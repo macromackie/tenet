@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { mkdirSync, readdirSync, rmSync, mkdtempSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { strict as assert } from "node:assert";
@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { hashBytes, fingerprint } from "../snapshot/index.ts";
 import type { RunManifest, Archive } from "../check/index.ts";
 import type { Store } from "./sqlite.ts";
-import { stat, regular, directory, sync, read } from "./files.ts";
+import { stamp, stat, regular, directory, sync, read } from "./files.ts";
 import { io } from "./errors.ts";
 export function locations(s: Store, id: string) {
   assert(Schema.is(Schema.String.check(Schema.isUUID()))(id), "Bad UUID");
@@ -19,11 +19,7 @@ export function locations(s: Store, id: string) {
     active: join(sessions, id),
   };
 }
-export function tree(
-  root: string,
-  flush = false,
-  reader?: import("./object-reader.ts").ObjectReader,
-) {
+export function tree(root: string, flush = false, reader?: { observe(path: string): void }) {
   const files: Array<RunManifest["pi"][number]> = [];
   function visit(dir: string, prefix: string) {
     reader?.observe(dir);
@@ -32,8 +28,8 @@ export function tree(
       const path = join(dir, name);
       if (stat(path)?.isDirectory()) visit(path, prefix + name + "/");
       else {
-        reader?.observe(path);
         const info = regular(path, flush);
+        reader?.observe(path);
         if (flush) sync(path);
         files.push({ path: prefix + name, size: info.size, digest: hashBytes(read(path)) });
       }
@@ -43,6 +39,34 @@ export function tree(
   visit(root, "");
   return files.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
+
+export function sealJournal(root: string) {
+  const versions = new Map<string, string>();
+  const before = stamp({ path: root });
+  const files = tree(root, true, {
+    observe(path) {
+      // Renaming changes the root's ctime. Descendants keep their full stamps.
+      versions.set(relative(root, path), stamp({ path, renaming: path === root }));
+    },
+  });
+  const digest = fingerprint(files);
+  return {
+    files,
+    digest,
+    beforeMove: () => assert.equal(stamp({ path: root }), before, "Changed active journal"),
+    confirm(dir: string) {
+      directory(dir);
+      for (const [name, version] of versions)
+        assert.equal(
+          stamp({ path: join(dir, name), renaming: !name }),
+          version,
+          "Changed moved journal",
+        );
+    },
+  };
+}
+export type Journal = ReturnType<typeof sealJournal>;
+
 export const copy = Effect.fn("tenet.storage.copy")(function* (a: Archive) {
   const source = a.pi;
   if (!source) return null;

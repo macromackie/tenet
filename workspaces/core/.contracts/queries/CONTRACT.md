@@ -2,13 +2,23 @@
 id: core.queries
 kind: machine
 owner: core
-example: { path: src/contracts/scope.ts, export: compileScope, shape: function }
+example: { path: src/contracts/policy/scope.ts, export: compileScope, shape: function }
 governs:
   - "src/snapshot/**"
   - "src/graph/**"
   - "src/contracts/**"
   - "src/check/**"
   - "src/storage/**"
+scopes:
+  tracked-inputs:
+    - "src/{snapshot,storage}/**"
+    - "src/contracts/policy/{project,project-view,discover,read-source}.ts"
+    - "src/check/**"
+  full-text: ["src/contracts/**", "src/check/**"]
+  comparisons: ["src/{snapshot,contracts,check,storage}/**"]
+  projections:
+    - "src/{contracts,graph,snapshot}/**"
+    - "src/check/**"
 ---
 
 # Frozen inputs and change impact
@@ -43,7 +53,7 @@ Rebuild the current graph and compare both sides. Include every governed file, t
 
 Implements [Change scope](../../../../.contracts/product/CONTRACT.md#scope).
 
-Resolve owners, placement, allowed imports and scope in `contracts`. Union positive `governs` globs and subtract negative matches regardless of order. Require a positive pattern. Bind roles, workspace-relative topology bytes, graph issues, rule implementations and approved decisions. Recompute on uncertain status freshness. Test a lost glob member, a hypothetical path and an auxiliary source that appears after an empty search.
+Resolve owners, placement, allowed imports and scope in `contracts`. Union positive `governs` globs and subtract negative matches regardless of order. Require a positive pattern. An optional `scopes` map binds a clause anchor to a list of globs relative to the same root. Intersect those matches with `governs` for that clause and its check. Reject unknown anchors, malformed globs and lists without a positive pattern. Keep unscoped clauses and shared text at contract scope. Bind roles, workspace-relative topology bytes, graph issues, rule implementations and approved decisions. Recompute on uncertain status freshness. Test a lost glob member, a hypothetical path and an auxiliary source that appears after an empty search.
 
 ## Preserve warm and cold parity. {#parity}
 

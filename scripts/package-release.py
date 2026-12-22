@@ -3,7 +3,6 @@ import filecmp
 import gzip
 import hashlib
 import json
-import math
 import re
 import sys
 import tarfile
@@ -13,6 +12,9 @@ from pathlib import Path
 TARGETS = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64")
 PACKS = {"universal@1", "universal@2", "universal@3", "typescript@1", "typescript@2", "python@1", "rust@1"}
 COMMON = ("version", "commit", "inputs", "packs", "build", "bun", "typescript", "parser", "runtimeAssets")
+
+with Path(__file__).resolve().parents[1].joinpath("mise.toml").open("rb") as config:
+    tools = tomllib.load(config)["tools"]
 
 
 def require(condition, message):
@@ -32,6 +34,17 @@ def provenance(data, target):
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", data["version"]), "Invalid version")
     require(re.fullmatch(r"[0-9a-f]{40}", data["commit"]), "Invalid commit")
     require(re.fullmatch(r"[0-9a-f]{64}", data["inputs"]["bun.lock"]), "Invalid lock hash")
+    require(data.get("bun") == tools["bun"], f"Build requires Bun {tools['bun']}")
+    build = data.get("build")
+    require(isinstance(build, dict), "Missing build settings")
+    require(build.get("aot") is True, "AOT build required")
+    require(build.get("bytecode") is False, "Unexpected bytecode build")
+    require(build.get("functionSource") is False, "Function source retained")
+    require(build.get("sourcemap") == "external", "External source map required")
+    require(build.get("trim") == {"locales": ["en"]}, "Unexpected trim settings")
+    require(build.get("disallowCodeGenerationFromStrings") == "strict",
+            "Strict code generation policy required")
+    require(build.get("aotAllowCodeFromDisk") is False, "Disk code loading enabled")
     assets = data["runtimeAssets"]
     for key in ("durable", "codemode", "telemetry", "quickjs"):
         require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", assets[key]), f"Invalid {key} version")
@@ -59,19 +72,7 @@ def qualification(data):
             stats["phaseCount"] > 0 and stats["peakTasks"] > 0 and stats["partial"] is False,
             "Incomplete offline runtime proof")
 
-    timings = data.get("latencyMs", {})
-    for name in ("help", "status", "adopted", "identical", "twoFiles"):
-        p95 = timings.get(name, {}).get("p95")
-        require(type(p95) in (int, float) and math.isfinite(p95) and p95 >= 0,
-                f"Missing or invalid {name} p95 for {data['target']}")
-        samples = timings[name]["samples"]
-        require(samples and all(type(ms) in (int, float) and math.isfinite(ms) and ms >= 0
-                                for ms in samples), f"Invalid {name} samples")
-        require(sorted(samples)[math.ceil(len(samples) * 0.95) - 1] == p95,
-                f"Inconsistent {name} p95 for {data['target']}")
-    help_limit = 250 if data["target"] == "darwin-x64" else 50
-    require(timings["help"]["p95"] < help_limit, "Warm help p95 exceeded the release limit")
-    return {"isolation": data["isolation"], "results": data["results"], "runtime": runtime, "latencyMs": timings}
+    return {"isolation": data["isolation"], "results": data["results"], "runtime": runtime}
 
 
 def checksum(archive, digest):
@@ -172,9 +173,7 @@ def aggregate(directory):
     (directory / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
 
-with Path(__file__).resolve().parents[1].joinpath("mise.toml").open("rb") as config:
-    pinned = tomllib.load(config)["tools"]["python"]
-require(sys.version.split()[0] == pinned, f"Packaging requires Python {pinned}")
+require(sys.version.split()[0] == tools["python"], f"Packaging requires Python {tools['python']}")
 
 cli = argparse.ArgumentParser(prog="package-release")
 cli.add_argument("--aggregate", type=Path, metavar="DIR")

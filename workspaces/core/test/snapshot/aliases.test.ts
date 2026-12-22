@@ -1,6 +1,6 @@
 import { fixture, effectTest, write } from "../fixture.ts";
 import { expect, test } from "bun:test";
-import { privateInput } from "../../src/check/disclosure.ts";
+import { privateInput } from "../../src/check/evidence/disclosure.ts";
 import { mkdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";

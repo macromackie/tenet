@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { resolveTsConfig, type ResolvedTsConfig, type PackageNode } from "../../graph/index.ts";
 import { compilerProjection, type View } from "../../contracts/index.ts";
 import { contents } from "../inspection.ts";
@@ -75,15 +75,32 @@ type Closure = {
   external: External[];
 };
 
+function localInput({ closure, path }: { closure: Closure; path: string }) {
+  const { available, selected } = closure;
+  if (available.has(path)) {
+    selected.add(path);
+    return true;
+  }
+  // Markdown assets are outside the compiler manifest. Preserve any sidecar types.
+  if (!path.endsWith(".md")) return false;
+  const candidates = [path.slice(0, -3) + ".d.md.ts"];
+  for (const suffix of [".d.ts", ".ts", ".tsx", ".js", ".jsx"]) candidates.push(path + suffix);
+  for (const file of candidates) if (available.has(file)) selected.add(file);
+  return true;
+}
+
 function follow(closure: Closure, record: Effect.Success<ReturnType<typeof inspect>>) {
-  const { selected, available, external, explicit } = closure;
+  const { external, explicit } = closure;
   if (!record || (record.global && !explicit.has(record.path))) return false;
   for (const edge of record.edges) {
-    if (edge.specifier.startsWith("node:")) continue;
-    if (edge.to && available.has(edge.to)) selected.add(edge.to);
-    else if (edge.external && packageName.test(edge.specifier))
-      external.push({ from: record.path, name: edge.specifier });
-    else return false;
+    if (/^(?:node|bun):/u.test(edge.specifier)) continue;
+    if (edge.to) {
+      if (!localInput({ closure, path: edge.to })) return false;
+      continue;
+    }
+    const name = edge.external && packageName(edge.specifier);
+    if (!name) return false;
+    external.push({ from: record.path, name });
   }
   return true;
 }
@@ -141,14 +158,40 @@ export const projectFiles = Effect.fnUntraced(function* (
   return { files: projection.files };
 });
 
-// Subpath exports and workspace aliases require separate resolution evidence.
-const packageName = /^(?:@[\w.-]+\/)?[\w-][\w.-]*$/u;
+// The sandbox verifies the package root and mounts the entire frozen installation.
+// tsc resolves the original subpath against that package's exports.
+function packageName(specifier: string) {
+  return /^((?:@[\w-][\w.-]*\/)?[\w-][\w.-]*)(?:\/[\w-][\w.-]*)*$/u.exec(specifier)?.[1];
+}
+
+function hasDirective(text: string) {
+  const trivia = /\s+|\/\/.*|\/\*[\s\S]*?\*\/|^#!.*/guy;
+  for (const [token] of text.matchAll(trivia)) {
+    if (/^\/\/\/\s*<reference\s+[^>]*\/>/iu.test(token)) return true;
+  }
+  return false;
+}
+
+const projectReferences = Schema.Struct({ references: Schema.optionalKey(Schema.Unknown) });
+const hasReferences = Effect.fnUntraced(
+  function* (text: string) {
+    const raw = yield* Effect.try((): unknown => Bun.JSONC.parse(text));
+    const config = yield* Schema.decodeUnknownEffect(projectReferences)(raw);
+    return Object.hasOwn(config, "references");
+  },
+  Effect.catch(() => Effect.succeed(true)),
+);
+
 const inspect = Effect.fnUntraced(function* ({ snapshot, graph }: View, path: string) {
   const entry = compilerProjection(snapshot).file(path);
   if (entry?.mode === "symlink") return;
   const text = yield* contents(snapshot, entry);
-  if (text === null || /<reference\s|\breferences\b/u.test(text)) return;
-  if (!source.test(path)) return { path, edges: [], global: false };
+  if (text === null) return;
+  if (!source.test(path)) {
+    if (yield* hasReferences(text)) return;
+    return { path, edges: [], global: false };
+  }
+  if (hasDirective(text)) return;
   const imports = yield* graph.imports(path);
   const global = "Global script scope in " + path + " may participate without explicit imports";
   if (imports.gaps.some((gap) => gap !== global)) return;

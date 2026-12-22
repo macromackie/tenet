@@ -25,11 +25,7 @@ const run = Effect.fnUntraced(function* (
   const root = yield* repository(cwd);
   switch (action.cmd) {
     case "status":
-      return yield* status(
-        root,
-        action.path ? relative(root, resolve(cwd, action.path)) : null,
-        action.format !== "json",
-      );
+      return yield* status(root, action.path ? relative(root, resolve(cwd, action.path)) : null);
     case "sync":
       return { report: yield* sync(root, action.dryRun) };
     case "ask":
@@ -50,10 +46,9 @@ export function dispatch(
   return Effect.gen(function* () {
     const result = yield* run(action, io, services, startedMs, progress);
     if (progress) yield* Effect.sync(progress.close);
-    const generated = "generated" in result ? result.generated : undefined;
     if (result.report.schema === "tenet.check/3") yield* checkAttributes(result.report);
     yield* Effect.suspend(() =>
-      render(result.report, action.format, io, progress?.snapshot(), generated),
+      render(result.report, action.format, io, progress?.snapshot()),
     ).pipe(Effect.withSpan("tenet.cli.render", { attributes: { format: action.format } }));
     yield* Effect.annotateCurrentSpan("elapsedMs", (yield* Clock.currentTimeMillis) - startedMs);
     return result.report.exit;

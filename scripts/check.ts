@@ -1,30 +1,23 @@
 import * as BunServices from "@effect/platform-bun/BunServices";
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
-import { Effect, FileSystem, Semaphore } from "effect";
+import { Deferred, Effect, FileSystem, type Scope } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { ok } from "node:assert";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
-import {
-  graph,
-  jobs,
-  publicProfile,
-  type Command,
-  type Profile,
-  type Step,
-} from "./check-graph.ts";
-import { capture, changedSince, type Revision } from "../workspaces/core/src/snapshot/index.ts";
+import { graph, publicProfile, type Command, type Profile, type Step } from "./check-graph.ts";
+import { capture, changedSince } from "../workspaces/core/src/snapshot/index.ts";
 import { profile as factory } from "./check-profile.ts";
 import {
-  completedTests,
+  decodeJUnit,
+  loadTimings,
   obligations,
   readReceipts,
   reconcile,
   record,
+  saveTimings,
   VerificationError,
 } from "./check-receipt.ts";
-
-const profile: Profile = factory ?? publicProfile;
 
 const launch = Effect.fn("check.launch")(function* ([program, ...args]: Command, fastIO = false) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -39,7 +32,11 @@ const launch = Effect.fn("check.launch")(function* ([program, ...args]: Command,
   if (code !== 0) return yield* new VerificationError({ message: program + " exited " + code });
 });
 
-const execute = Effect.fn("check.execute")(function* (step: Step) {
+const execute = Effect.fn("check.execute")(function* (
+  step: Step<string>,
+  timings: Readonly<Record<string, number>>,
+  observed: Record<string, number>,
+) {
   if (!("files" in step)) {
     yield* launch(step.argv);
     return step.selected;
@@ -47,62 +44,115 @@ const execute = Effect.fn("check.execute")(function* (step: Step) {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "tenet-tests-" });
   const output = join(directory, "junit.xml");
-  yield* launch([...step.argv, "--reporter=junit", "--reporter-outfile=" + output], !step.durable);
+  const flags = ["--reporter=junit", "--reporter-outfile=" + output];
+  if ((step.workers ?? 1) > 1 && step.files.length > 1 && step.files.some((f) => f in timings)) {
+    const hint = join(directory, "timings.json");
+    yield* fs.writeFileString(hint, JSON.stringify({ version: 1, files: timings }));
+    flags.push("--timings=" + hint);
+  }
+  yield* launch([...step.argv, ...flags], !step.durable);
   const xml = yield* fs.readFileString(output);
-  return yield* Effect.try({
-    try: () => completedTests(xml),
+  const result = yield* Effect.try({
+    try: () => decodeJUnit(xml),
     catch: (error) => new VerificationError({ message: step.id + ": " + String(error) }),
   });
+  Object.assign(observed, result.timings);
+  return result.completed;
 });
 
-type Work = Step & { expected: ReturnType<typeof obligations>[number] };
+type Work = Step<string> & { expected: ReturnType<typeof obligations>[number] };
 
-const critical = new Set(["evals-warm", "core-c", "core-d", "site", "web"]);
+const priority: Readonly<Record<string, number>> = {
+  build: 100,
+  "core-b": 90,
+  "core-a": 85,
+  "pi-review": 90,
+  "pi-cli": 85,
+  "pi-history": 75,
+  "core-storage": 70,
+  typecheck: 60,
+  verification: 30,
+};
 
-export function schedule<A extends Step, E, R>(
+const byPriority = (a: Step<string>, b: Step<string>) =>
+  (priority[b.id] ?? 0) - (priority[a.id] ?? 0);
+
+const stepCost = (step: Step<string>, permits: number) =>
+  Math.min("files" in step ? Math.min(step.workers ?? 1, step.files.length) : 1, permits);
+
+export function defaultPermits(
+  ci = Boolean(process.env.CI),
+  cpus = availableParallelism(),
+): number {
+  return ci ? 4 : Math.min(10, Math.max(4, Math.floor(cpus * 0.55)));
+}
+
+function unlockDependents<A extends Step<string>>(step: A, waiting: Set<A>, queue: A[]) {
+  let added = false;
+  for (const item of waiting) {
+    if (item.after === step.id) {
+      waiting.delete(item);
+      queue.push(item);
+      added = true;
+    }
+  }
+  if (added) queue.sort(byPriority);
+}
+
+export function schedule<A extends Step<string>, E, R>(
   steps: readonly A[],
   perform: (step: A) => Effect.Effect<boolean, E, R>,
-  permits = process.env.CI ? 4 : Math.min(6, Math.max(2, Math.floor(availableParallelism() / 2))),
+  permits = defaultPermits(),
 ) {
   return Effect.gen(function* () {
-    const pool = yield* Semaphore.make(permits);
-    const run = (step: A) => {
-      const cost = "files" in step ? Math.min(step.workers ?? 1, step.files.length) : 1;
-      return perform(step).pipe(pool.withPermits(Math.min(cost, permits)));
-    };
+    const queue = steps.filter((step) => step.after === undefined).sort(byPriority);
+    const waiting = new Set(steps.filter((step) => step.after !== undefined));
+    let available = permits;
+    let running = 0;
+    const done = yield* Deferred.make<void, E>();
 
-    // No other worker may compete with the standalone latency samples.
-    const pending = new Set(steps);
-    for (const id of ["build", "standalone"]) {
-      const step = steps.find((item) => item.id === id);
-      if (step) {
-        pending.delete(step);
-        if (!(yield* run(step)) && id === "build") return;
-      }
-    }
+    const dispatch = (): Effect.Effect<void, never, R | Scope.Scope> =>
+      Effect.gen(function* () {
+        let index = queue.findIndex((step) => stepCost(step, permits) <= available);
+        while (index !== -1) {
+          const [step] = queue.splice(index, 1);
+          if (!step) break;
+          const cost = stepCost(step, permits);
+          available -= cost;
+          running += 1;
+          yield* perform(step).pipe(
+            Effect.matchCauseEffect({
+              onFailure: (cause) => Deferred.failCause(done, cause),
+              onSuccess: (passed) =>
+                Effect.gen(function* () {
+                  available += cost;
+                  running -= 1;
+                  if (passed) unlockDependents(step, waiting, queue);
+                  yield* dispatch();
+                }),
+            }),
+            Effect.forkScoped,
+          );
+          index = queue.findIndex((item) => stepCost(item, permits) <= available);
+        }
+        if (running === 0 && !queue.some((step) => stepCost(step, permits) <= available)) {
+          yield* Deferred.succeed(done, undefined);
+        }
+      });
 
-    const ready = [...pending].filter((s) => !s.after);
-    ready.sort((a, b) => Number(critical.has(b.id)) - Number(critical.has(a.id)));
-    const dependents = [...pending].filter((s) => s.after);
-    const options = { concurrency: permits, discard: true } as const;
-    yield* Effect.forEach(
-      ready,
-      (step) =>
-        Effect.gen(function* () {
-          const passed = yield* run(step);
-          if (passed && step.id === "site") yield* Effect.forEach(dependents, run, options);
-        }),
-      options,
-    );
+    yield* dispatch();
+    yield* Deferred.await(done);
   }).pipe(Effect.scoped);
 }
 
 const run = Effect.fn("check.run")(function* (work: Work[], directory: string) {
   const fs = yield* FileSystem.FileSystem;
   yield* fs.makeDirectory(directory, { recursive: true });
+  const timings = loadTimings();
+  const observed: Record<string, number> = {};
   const perform = Effect.fnUntraced(function* (step: Work) {
     const started = performance.now();
-    const completed = yield* Effect.scoped(execute(step)).pipe(
+    const completed = yield* Effect.scoped(execute(step, timings, observed)).pipe(
       Effect.catch((error) =>
         Effect.sync(() => {
           console.error(error.message);
@@ -114,60 +164,34 @@ const run = Effect.fn("check.run")(function* (work: Work[], directory: string) {
     return result.outcome === "passed";
   });
   yield* schedule(work, perform);
+  saveTimings(observed);
 });
 
-function request(args: string[]) {
-  const [mode = "", value, output] = args;
-  const usage =
-    "Use --quick, --changed, --SUITE, --matrix, --job NAME DIRECTORY, --receipts DIRECTORY or --reconcile DIRECTORY";
-  if (mode === "--job") {
-    ok(value && output && args.length === 3, usage);
-    return { mode, job: value, directory: output, selection: "" };
-  }
-  if (["--receipts", "--reconcile"].includes(mode)) {
-    ok(value && args.length === 2, usage);
-    return { mode, directory: value, selection: "" };
-  }
-  ok(!args.length || (args.length === 1 && /^--[a-z-]+$/u.test(mode)), usage);
-  return { mode, selection: mode === "--matrix" ? "" : mode.slice(2) };
-}
+type Verification = {
+  profile: string;
+  graph: (paths: readonly string[]) => Step<string>[];
+  job?: string;
+  directory?: string;
+  reconcileOnly?: boolean;
+};
 
-function changedPaths(changes: Revision["changes"]) {
-  const paths = new Set<string>();
-  for (const { before, after } of changes) {
-    if (before) paths.add(before.path);
-    if (after) paths.add(after.path);
-  }
-  return [...paths];
-}
-
-const main = Effect.fn("check.main")(function* (args: string[]) {
-  const { mode, job, selection, directory: destination } = request(args);
+const verify = Effect.fn("check.verify")(function* (options: Verification) {
+  const { profile, job } = options;
   const revision = yield* capture(".", null);
-  const changes = selection === "changed" ? changedPaths(revision.changes) : [];
-  const steps = graph(revision.head.glob("**/*"), profile, selection, changes);
-  if (mode === "--matrix") {
-    console.log(JSON.stringify(jobs(steps)));
-    return;
-  }
-  const name = profile.name + "/" + (selection || "check");
-  const plan = obligations({ tree: revision.head.id, profile: name, steps });
-  const work = steps.flatMap((step, i) => {
-    const expected = plan[i];
-    ok(expected);
-    return !job || step.job === job ? [{ ...step, expected }] : [];
-  });
+  const steps = options.graph(revision.head.glob("**/*"));
+  const plan = obligations({ tree: revision.head.id, profile, steps });
+  const work = steps
+    .map((step, i) => {
+      const expected = plan[i];
+      ok(expected);
+      return { ...step, expected };
+    })
+    .filter((step) => !job || step.job === job);
   ok(work.length, "Unknown job " + job);
   const fs = yield* FileSystem.FileSystem;
-  const directory = destination ?? (yield* fs.makeTempDirectoryScoped({ prefix: "tenet-check-" }));
-  if (mode !== "--reconcile") {
-    if (job && job !== "standalone" && work.some((step) => step.binary)) {
-      const build = steps.find((s) => s.id === "build");
-      ok(build);
-      yield* launch(build.argv);
-    }
-    yield* run(work, directory);
-  }
+  const directory =
+    options.directory ?? (yield* fs.makeTempDirectoryScoped({ prefix: "tenet-check-" }));
+  if (!options.reconcileOnly) yield* run(work, directory);
   if (yield* changedSince(revision))
     return yield* new VerificationError({ message: "Checkout changed during verification" });
   const receipts = yield* readReceipts(directory);
@@ -175,10 +199,33 @@ const main = Effect.fn("check.main")(function* (args: string[]) {
     work.map((item) => item.expected),
     receipts,
   );
-  console.log("Verified", name, receipts.length, "guarantees");
+  console.log("Verified", profile, receipts.length, "guarantees");
 });
 
-if (import.meta.main)
-  BunRuntime.runMain(
-    main(process.argv.slice(2)).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
-  );
+export function runVerification(options: Verification) {
+  BunRuntime.runMain(verify(options).pipe(Effect.scoped, Effect.provide(BunServices.layer)));
+}
+
+function request(args: string[]) {
+  const [mode, value, output] = args;
+  const usage = "Use mise run check (or CI-only --job NAME DIRECTORY / --reconcile DIRECTORY)";
+  if (mode === "--job") {
+    ok(value && output && args.length === 3, usage);
+    return { job: value, directory: output };
+  }
+  if (mode === "--reconcile") {
+    ok(value && args.length === 2, usage);
+    return { reconcileOnly: true, directory: value };
+  }
+  ok(!args.length, usage);
+  return {};
+}
+
+if (import.meta.main) {
+  const profile: Profile = factory ?? publicProfile;
+  runVerification({
+    profile: profile.name + "/check",
+    graph: (paths) => graph(paths, profile),
+    ...request(process.argv.slice(2)),
+  });
+}

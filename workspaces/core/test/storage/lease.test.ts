@@ -1,8 +1,8 @@
 import { test, expect } from "bun:test";
 import { Effect, Fiber, Layer } from "effect";
-import { symlinkSync, mkdirSync } from "node:fs";
+import { symlinkSync, mkdirSync, linkSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fingerprint } from "../../src/snapshot/index.ts";
+import { fingerprint, hashBytes } from "../../src/snapshot/index.ts";
 import { RunStore, type Publication, type Lease } from "../../src/check/index.ts";
 import { open } from "../../src/storage/sqlite.ts";
 import { service } from "../../src/storage/runs.ts";
@@ -29,7 +29,7 @@ scenario("expired live owner stays exclusive and an abandoned lease is fenced", 
     (yield* Effect.result(contender.acquire(fingerprint("different"), false, budget(100))))._tag,
   ).toBe("Failure");
 });
-test("matching waiter receives exactly the writer's verified report", async () => {
+test.concurrent("matching waiter receives exactly the writer's verified report", async () => {
   using repo = fixture();
   const layer = Layer.effect(
     RunStore,
@@ -63,23 +63,20 @@ scenario("store rejects checkout-controlled symlinks", function* (repo) {
   expect((yield* Effect.result(open(repo.root)))._tag).toBe("Failure");
 });
 
-import { objectPath } from "../../src/storage/objects.ts";
-import { linkSync, existsSync } from "node:fs";
-import { randomUUID } from "node:crypto";
-scenario(
-  "CAS completes interrupted link installation and refuses an unrelated hard link",
-  function* (repo) {
-    const state = yield* open(repo.root);
-    const store = service(state);
-    yield* store.acquire(fingerprint("owner"), false, budget(100));
-    const data = Buffer.from("object");
-    const digest = yield* store.put(data);
-    const installed = objectPath(state, digest);
-    const temp = installed + "." + randomUUID();
-    linkSync(installed, temp);
-    expect(yield* store.put(data)).toBe(digest);
-    expect(existsSync(temp)).toBeFalse();
-    linkSync(installed, join(repo.root, "other"));
-    expect((yield* Effect.result(store.put(data)))._tag).toBe("Failure");
-  },
-);
+scenario("a writer ignores loose copies and leaves interrupted hard links alone", function* (repo) {
+  const state = yield* open(repo.root);
+  const store = service(state);
+  yield* store.acquire(fingerprint("owner"), false, budget(100));
+  const data = Buffer.from("object");
+  const digest = hashBytes(data);
+  const dir = join(state.base, "objects");
+  mkdirSync(dir, { mode: 0o700, recursive: true });
+  const installed = join(dir, digest.slice(3));
+  writeFileSync(installed, data, { mode: 0o600 });
+  const temp = installed + "." + crypto.randomUUID();
+  linkSync(installed, temp);
+  expect(yield* store.put(data)).toBe(digest);
+  expect(existsSync(temp)).toBeTrue();
+  expect(state.log?.records.has(digest)).toBeTrue();
+  expect(yield* store.get(digest)).toEqual(data);
+});

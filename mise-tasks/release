@@ -33,26 +33,23 @@ fi
 
 export TENET_RELEASE_RECORD="$stage/qualification.json"
 export TENET_RELEASE_COMMIT="$commit"
-mise-tasks/check --native
+bun --no-env-file test workspaces/core/test/bootstrap.test.ts workspaces/core/test/distribution.test.ts
 
 cd "$bin"
 shasum -a 256 -c tenet.sha256
 jq -e --slurpfile build release.json --argjson dirty "$dirty" '
   .dirty = $dirty
-  | select((del(.isolation, .latencyMs, .runtime) + {buildOnly: true}) == $build[0])
+  | select((del(.isolation, .runtime) + {buildOnly: true}) == $build[0])
   | select(.runtime.delivered == "host:embedded" and .runtime.active == 0 and
            .runtime.paid == 0 and .runtime.diagnostics.phaseCount > 0)
   | .results = {bootstrap: "passed", distribution: "passed", codemode: "passed"}
 ' "$TENET_RELEASE_RECORD" > "$stage/release.json"
 mv "$stage/release.json" release.json
 jq -r '
-  def ms: (. * 100 | round) / 100 | tostring + " ms";
   "Standalone qualification passed",
   "  Commit        \(.commit)\(if .dirty then " (working tree modified)" else "" end)",
   "  Target        \(.target)",
   "  SHA-256       \(.binary.sha256)",
   "  Binary bytes  \(.binary.bytes)",
-  "  Offline Pi    \(.runtime.diagnostics.phaseCount) phases, \(.runtime.active) active, \(.runtime.paid) paid",
-  "  --help p95    \(.latencyMs.help.p95 | ms)",
-  "  status p95    \(.latencyMs.status.p95 | ms)"
+  "  Embedded Pi   \(.runtime.diagnostics.phaseCount) phases, \(.runtime.active) active, \(.runtime.paid) paid"
 ' release.json

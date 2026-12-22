@@ -1,3 +1,4 @@
+import { Search } from "../../src/review/journal/protocol.ts";
 import { parsedResults, check, fixture, pass, options, reply, results, script } from "./harness.ts";
 import { test, expect, spyOn } from "bun:test";
 import { join } from "node:path";
@@ -5,13 +6,13 @@ import { unlinkSync, writeFileSync } from "node:fs";
 import { Effect } from "effect";
 import { fauxToolCall as call, fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { SearchSpec, decode, type ChecklistDoc } from "../../src/check/index.ts";
-import { matcher } from "../../src/check/search.ts";
+import { matcher } from "../../src/check/evidence/search.ts";
 
 const claim = "C1",
   side = "head";
 const regex = (term: string) => matcher({ mode: "regex", side, term });
 
-test("bounded regex rejects executable syntax and advances past empty scalar matches", async () => {
+test.concurrent("bounded regex rejects executable syntax and advances past empty scalar matches", async () => {
   for (const term of ["(a+)+$", "(?=a)", "a|b", "[", "a**", "\\1", "a".repeat(257)])
     expect((await Effect.runPromise(Effect.result(regex(term))))._tag).toBe("Failure");
   const anchored = await Effect.runPromise(regex("^send$"));
@@ -28,7 +29,7 @@ test("bounded regex rejects executable syntax and advances past empty scalar mat
   ).toBe("Failure");
 });
 
-test("frozen regex proof binds the actual hit, with independently bounded context", async () => {
+test.concurrent("frozen regex proof binds the actual hit, with independently bounded context", async () => {
   using repo = fixture();
   repo.write(
     "mail.ts",
@@ -67,7 +68,7 @@ test("frozen regex proof binds the actual hit, with independently bounded contex
   expect(events.at(-1)?.consultations?.filter((q) => q.kind === "search")).toHaveLength(4);
 });
 
-test("unreturned glob members invalidate on addition, hidden edits and deletion with fresh parity", async () => {
+test.concurrent("unreturned glob members invalidate on addition, hidden edits and deletion with fresh parity", async () => {
   using repo = fixture();
   const f = script((ctx) => {
     const [policy, file] = parsedResults(ctx);
@@ -93,8 +94,8 @@ test("unreturned glob members invalidate on addition, hidden edits and deletion 
   expect((await run()).counts.unchanged).toBe(1);
 }, 30000);
 
-import * as delegates from "../../src/review/delegate.ts";
-import { search } from "../../src/review/search-index.ts";
+import * as delegates from "../../src/review/agents/worker-lifecycle.ts";
+import { search } from "../../src/review/inspection/search-index.ts";
 
 test("concurrent queries and subsequent pages share one frozen scan", async () => {
   using repo = fixture();
@@ -132,4 +133,40 @@ test("concurrent queries and subsequent pages share one frozen scan", async () =
   } finally {
     mock.mockRestore();
   }
+});
+
+test("literal alternatives share a verified search and reject mixed modes or inputs", async () => {
+  using repo = fixture();
+  repo.write("mail.ts", "// a|b\nexport const send=1");
+  const terms: [string, string] = ["send", "a|b"];
+  const find = await Effect.runPromise(matcher({ side, terms }));
+  expect([...find("a|b send")]).toEqual([
+    { start: 0, end: 3 },
+    { start: 4, end: 8 },
+  ]);
+  const events: ChecklistDoc[] = [];
+  const f = script((ctx) => {
+    const [policy, hits] = parsedResults(ctx);
+    if (!hits)
+      return reply(
+        call("read", { claim, kind: "policy" }),
+        call("search", { claim, side, terms, scope: "mail.ts" }),
+      );
+    return reply(call("finish", { decide: [pass(claim, [...policy.refs, ...hits.refs])] }));
+  });
+  const run = await check(repo.root, f.stream, options, events);
+  expect(run.exit).toBe(0);
+  const matches = events.at(-1)?.evidence.filter((e) => e.kind === "search");
+  expect(matches?.map((e) => e.search?.match?.line)).toEqual([1, 2]);
+  expect(new Set(matches?.map((e) => e.consultation)).size).toBe(1);
+  for (const invalid of [
+    {},
+    { terms: [] },
+    { terms, term: "send" },
+    { terms, mode: "regex" },
+    { terms, mode: "glob" },
+  ])
+    expect(
+      (await Effect.runPromise(Effect.result(decode(Search, { claim, side, ...invalid }))))._tag,
+    ).toBe("Failure");
 });

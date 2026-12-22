@@ -1,9 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { expect } from "bun:test";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { release } from "node:os";
 import { patchedDependencies, devDependencies } from "../../../../package.json";
+import { buildSettings } from "../../build.ts";
 import { dependencies, version } from "../../package.json";
 import { standards } from "../../src/tools/index.ts";
 import { binary, manifest, type Project } from "./isolation.ts";
@@ -15,6 +16,8 @@ function sha256(path: string) {
 }
 
 export function identity(installed: string, { cwd, run, write }: Project) {
+  expect(existsSync(binary + ".map")).toBeFalse();
+  expect(existsSync(binary + ".map.js")).toBeFalse();
   const bytes = readFileSync(installed);
   const digest = sha256(binary);
   expect(Bun.SHA256.hash(bytes, "hex")).toBe(digest);
@@ -25,7 +28,6 @@ export function identity(installed: string, { cwd, run, write }: Project) {
   expect(run(0, "--help").stdout).toContain("tenet");
   const status: unknown = JSON.parse(run(0, "status", "src/providers/mail.ts", "--json").stdout);
   expect(status).toMatchObject({ guide: { hypothetical: true, path: "src/providers/mail.ts" } });
-  write("index.ts", "export const id = 1;");
   write(
     "tsconfig.json",
     JSON.stringify({ compilerOptions: { strict: true, noUncheckedIndexedAccess: true } }),
@@ -81,18 +83,9 @@ export function metadata(commit: string, hash: string) {
         sha256(join(root, path)),
       ]),
     ),
-    build: {
-      compile: true,
-      bytecode: true,
-      format: "esm",
-      minify: true,
-      autoloadDotenv: false,
-      autoloadBunfig: false,
-      webContainerFallback: false,
-    },
+    build: buildSettings,
     isolation: {
       smoke: process.env.TENET_RELEASE_SANDBOX === "1" ? "os" : "environment",
-      latency: "environment",
       cancellation: "environment",
     },
     binary: { sha256: hash, bytes: statSync(binary).size },

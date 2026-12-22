@@ -83,5 +83,8 @@ function describe(tool: Tool, workspace_root: string, root?: string) {
 function runtimeCheck(tool: Tool, cache: Cache, cmd: Command) {
   const node = tool.binaries.node;
   if (!node || !tool.pin) return Effect.void;
-  return cache.runtimes(hash([node, tool.pin, cmd.limits]), checkNode(node, tool.pin, cmd));
+  return cache.runtimes(
+    hash([node, tool.pin, cmd.limits]),
+    checkNode(node, tool.pin, cmd, cache.samples),
+  );
 }

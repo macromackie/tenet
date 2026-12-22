@@ -3,12 +3,12 @@ import { test, expect } from "bun:test";
 import { join } from "node:path";
 import { writeFileSync, statSync } from "node:fs";
 import { fixture, policyPath, policy } from "./driver.ts";
-import { Roots } from "../../src/check/dependencies.ts";
+import { Roots } from "../../src/check/history/sealed-run.ts";
 import { ChecklistDoc, parse } from "../../src/check/index.ts";
 import { ChecklistPlan } from "../../src/contracts/index.ts";
 import { openHistory } from "../../src/storage/index.ts";
 
-test("ignored generated input starts clean and its next frozen change reopens consumers", async () => {
+test.concurrent("ignored generated input starts clean and its next frozen change reopens consumers", async () => {
   using repo = fixture((root) => {
     writeFileSync(
       join(root, "tenet.toml"),
@@ -31,7 +31,7 @@ test("ignored generated input starts clean and its next frozen change reopens co
   expect(changed.rows.find((r) => r.id === "mail")?.state).toBe("inconclusive");
 });
 
-test("250 unresolved claims share one governed set and seal a compact checklist without reusable claims", async () => {
+test.concurrent("250 unresolved claims share one governed set and seal a compact checklist without reusable claims", async () => {
   using repo = fixture((root) => {
     const extra = Array.from(
       Array.from({ length: 249 }).keys(),
@@ -53,7 +53,7 @@ test("250 unresolved claims share one governed set and seal a compact checklist 
     expect(plan.paths).toHaveLength(1);
     expect(plan.sets).toHaveLength(1);
     expect(doc.operations.length).toBeLessThan(10);
-    const file = join(repo.root, ".tenet/v2/objects", seal.document.slice(3));
-    expect(statSync(file).size).toBeLessThan(150000);
+    const pack = join(repo.root, ".tenet/v2/runs", result.id, "objects.pack");
+    expect(statSync(pack).size).toBeLessThan(150000);
   });
 });

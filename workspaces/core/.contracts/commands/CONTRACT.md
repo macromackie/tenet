@@ -9,6 +9,20 @@ governs:
   - "src/check/**"
   - "src/contracts/**"
   - "schemas/**"
+scopes:
+  bootstrap: ["src/main.ts", "src/cli/{main,index,help,definitions,parse,program,io}.ts"]
+  live: ["src/cli/{check,progress,renderer,io,program,runtime}.ts", "src/check/**"]
+  renderers: ["src/cli/**", "src/check/**", "schemas/**"]
+  check-summary:
+    - "src/cli/{check,render/**}"
+    - "src/check/**"
+    - "src/contracts/planning/{plan,plan-schema,plan-tables,checklist}.ts"
+    - "schemas/**"
+  finding: ["src/cli/{check,render/**}", "src/check/**", "schemas/**"]
+  exit-status:
+    - "src/cli/{exit,failure,check,ask,sync,program,runtime,parse}.ts"
+    - "src/check/**"
+    - "schemas/**"
 ---
 
 # Command interface

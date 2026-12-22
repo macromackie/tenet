@@ -5,19 +5,23 @@ import { writeFileSync } from "node:fs";
 import { duplicate, mailSubject, votes, writeMail, writeTests } from "./mail-rubric.ts";
 import { fixture, verifier } from "./driver.ts";
 import { capture, fingerprint } from "../../src/snapshot/index.ts";
-import * as rubric from "../../src/check/rubric.ts";
-import { start } from "../../src/check/hotspots.ts";
-import { rubricPlan } from "../../src/check/rubric-plan.ts";
-import { counterpart, evidencePacket, type Subject } from "../../src/check/rubric-evidence.ts";
+import * as rubric from "../../src/check/maintenance/criteria.ts";
+import { start } from "../../src/check/maintenance/hotspots.ts";
+import { rubricPlan } from "../../src/check/maintenance/rubric-plan.ts";
+import {
+  counterpart,
+  evidencePacket,
+  type Subject,
+} from "../../src/check/maintenance/rubric-evidence.ts";
 import {
   maintenance,
   compareMaintenance,
   comparison,
   decodeReceipt,
-} from "../../src/check/maintenance.ts";
-import { score, settle } from "../../src/check/score.ts";
+} from "../../src/check/maintenance/maintenance-receipt.ts";
+import { score, settle } from "../../src/check/maintenance/score.ts";
 import { validateSpan } from "../../src/check/index.ts";
-import { Campaign } from "../../src/check/campaigns.ts";
+import { Campaign } from "../../src/check/maintenance/campaigns.ts";
 
 const { decodeAnswer, decodeJudgment, decodeResult, decodeTask, CriterionId } = rubric;
 const digest = fingerprint("fixture");
@@ -92,7 +96,7 @@ function inventory(criterion: rubric.CriterionId, name = subject): Subject {
     ],
   };
 }
-test("UTF-16 excerpts stop before a split surrogate and withhold credentials and invalid spans", async () => {
+test.concurrent("UTF-16 excerpts stop before a split surrogate and withhold credentials and invalid spans", async () => {
   const first = "x".repeat(1535) + "🚲";
   const contents = first + '\nconst apiKey = "private-key"\n🚲ok';
   using repo = fixture((root) => writeFileSync(join(root, subject), contents));
@@ -124,7 +128,7 @@ test("UTF-16 excerpts stop before a split surrogate and withhold credentials and
   for (const e of packet.excerpts)
     expect(validateSpan(Buffer.from(contents), e.location, e.quote)).toBeTrue();
 });
-test("sampling is deterministic with controls, recorded exclusions and one task per packet", async () => {
+test.concurrent("sampling is deterministic with controls, recorded exclusions and one task per packet", async () => {
   using repo = fixture();
   const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
   const population = CriterionId.literals.flatMap((id) => [inventory(id, "a"), inventory(id, "b")]);
@@ -164,7 +168,7 @@ function expectSingleJudgment(resolved: rubric.CriterionResult | undefined) {
   }
 }
 const origin = { scope: "all" as const, verified: true, seal: digest, run: "R1" };
-test("only compatible verified whole-tree samples contribute matched pairs to a trend", async () => {
+test.concurrent("only compatible verified whole-tree samples contribute matched pairs to a trend", async () => {
   using repo = fixture((root) => {
     writeMail(join(root, "src"), true);
     writeTests(join(root, "src"));
@@ -209,7 +213,7 @@ test("only compatible verified whole-tree samples contribute matched pairs to a 
     Exit.isFailure(Effect.runSyncExit(maintenance(inputs, next, [...judgments, ...judgments]))),
   ).toBeTrue();
 });
-test("risk order survives lexical inversions and matched controls respect owner, role and size", async () => {
+test.concurrent("risk order survives lexical inversions and matched controls respect owner, role and size", async () => {
   using repo = fixture();
   const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
   const risks = ["z", "a"].map((subject) =>
@@ -242,7 +246,7 @@ test("risk order survives lexical inversions and matched controls respect owner,
   expect(sample?.rationale).toBeTruthy();
   expect(sample?.exclusions).toContain("a");
 });
-test("comparison availability distinguishes absent, incompatible, unverifiable and undecided audits", async () => {
+test.concurrent("comparison availability distinguishes absent, incompatible, unverifiable and undecided audits", async () => {
   using repo = fixture();
   const snapshot = (await Effect.runPromise(capture(repo.root, null))).head;
   const plan = await Effect.runPromise(rubricPlan(snapshot, [inventory(criterion)]));

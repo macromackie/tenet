@@ -1,17 +1,20 @@
 import { fixture, effectTest, write, committed, commit } from "../fixture.ts";
 import { expect, test } from "bun:test";
-import { renameSync, rmSync } from "node:fs";
+import { Effect, Tracer } from "effect";
+import { chmodSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openProject } from "../../src/contracts/index.ts";
-import { testTrends, measureTrend, maintenanceWarning } from "../../src/contracts/trends.ts";
-import { captureHistory } from "../../src/snapshot/index.ts";
+import { testTrends, maintenanceWarning } from "../../src/contracts/trends/trend-report.ts";
+import { measureTrend } from "../../src/contracts/trends/churn.ts";
+import * as git from "../../src/snapshot/index.ts";
+import { SummaryFiles } from "../graph/summary-store.ts";
 import { standards } from "../../src/tools/index.ts";
 import { config } from "../tools/probe.ts";
 
 const rows = (n: number) => "// line\n".repeat(n);
 
 effectTest(
-  "Git windows count renames once and distinguish working changes and nonproduction inputs",
+  "Cached Git windows preserve renames and nonproduction inputs across working edits",
   function* () {
     const root = yield* committed({
       "tenet.toml": config("universal@3"),
@@ -30,8 +33,10 @@ effectTest(
     commit(root);
     write(root, "test/extra.ts", rows(254));
     const project = yield* openProject({ root, base: null }, standards);
-    const window = yield* captureHistory(project.revision);
-    const result = yield* testTrends(project, window);
+    const window = yield* git.captureHistory(project.revision);
+    const store = new SummaryFiles(yield* fixture({}));
+    const cached = Effect.provideService(git.DerivedSummaryStore, store);
+    const result = yield* testTrends(project, window).pipe(cached);
     expect(result.current.test.net).toBe(4);
     expect(result.trailing).toMatchObject({
       commits: 1,
@@ -46,38 +51,45 @@ effectTest(
       story: { net: 30 },
     });
     expect(result.warning).toBeTruthy();
-    expectSuite(result);
-    const shallow = yield* testTrends(project, {
-      ...window,
-      partial: true,
-      commits: [],
-      gaps: ["shallow"],
-    });
-    expect(shallow.gaps).toContain("shallow");
-    expect(shallow.trailing).toBeUndefined();
-    expect(shallow.warning).toBeNull();
-    expect(shallow).not.toHaveProperty("drilldown");
+    const suite = {
+      suite: "test",
+      filesAdded: 1,
+      filesRenamed: 1,
+      filesRemoved: 1,
+      test: { added: 250, deleted: 10 },
+      fixture: { added: 50 },
+      snapshot: { added: 45 },
+    };
+    expect(result).toMatchObject({ drilldown: { window: "trailing", suites: [suite] } });
+    yield* verifyReuse(root, window, store);
   },
 );
 
-function expectSuite(result: unknown) {
-  expect(result).toMatchObject({
-    drilldown: {
-      window: "trailing",
-      suites: [
-        {
-          suite: "test",
-          filesAdded: 1,
-          filesRenamed: 1,
-          filesRemoved: 1,
-          test: { added: 250, deleted: 10 },
-          fixture: { added: 50 },
-          snapshot: { added: 45 },
-        },
-      ],
-    },
-  });
-}
+const verifyReuse = Effect.fnUntraced(function* (
+  root: string,
+  history: git.ChangeWindow,
+  store: SummaryFiles,
+) {
+  const [key] = store.writes;
+  if (!key) throw new Error("Missing historical summary");
+  write(root, "test/extra.ts", rows(261));
+  const edited = yield* openProject({ root, base: null }, standards);
+  const cached = Effect.provideService(git.DerivedSummaryStore, store);
+  const warm = yield* testTrends(edited, history).pipe(cached);
+  expect(warm).toEqual(yield* testTrends(edited, history));
+  expect(warm.current.test.net).toBe(11);
+  expect(store.writes).toHaveLength(1);
+  expect(store.reads.at(-1)).toEqual(key);
+  writeFileSync(store.file(key), "corrupt");
+  expect(yield* testTrends(edited, history).pipe(cached)).toEqual(warm);
+  expect(store.writes).toHaveLength(2);
+  const partial = { ...history, partial: true, commits: [], gaps: ["shallow"] };
+  const shallow = yield* testTrends(edited, partial).pipe(cached);
+  expect(shallow.gaps).toContain("shallow");
+  expect(shallow.trailing).toBeUndefined();
+  expect(shallow.warning).toBeNull();
+  expect(shallow).not.toHaveProperty("drilldown");
+});
 
 function trend(start: number, added: number, deleted: number, commits: number) {
   const files = (lines: number) =>
@@ -85,12 +97,8 @@ function trend(start: number, added: number, deleted: number, commits: number) {
       ["test/a.ts", { group: "test" as const, lines }],
       ["src/main.ts", { group: "production" as const, lines: 1000 }],
     ]);
-  return measureTrend(
-    files(start),
-    files(start + added - deleted),
-    [{ path: "test/a.ts", added, deleted }],
-    commits,
-  );
+  const edits = [{ path: "test/a.ts", added, deleted }];
+  return measureTrend(files(start), files(start + added - deleted), edits, commits);
 }
 
 test("one advisory distinguishes persistent growth from small changes and substantial consolidation", () => {
@@ -133,8 +141,7 @@ effectTest(
     commit(root);
     write(root, "tenet.toml", config("universal@3") + '[roles]\ntest=["src/app.ts"]');
     const project = yield* openProject({ root, base: null }, standards);
-    const history = yield* captureHistory(project.revision);
-    const result = yield* testTrends(project, history);
+    const result = yield* testTrends(project);
     expect(result.partial).toBeFalse();
     expect(result.trailing?.test).toMatchObject({
       net: 188 - 12,
@@ -147,14 +154,9 @@ effectTest(
     expect(result.current.test.transfersIn).toBe(100);
     for (const window of [result.current, result.trailing, result.recent]) {
       if (!window) throw new Error("Missing window");
-      for (const { start, end, added, deleted, transfersIn, transfersOut } of [
-        window.test,
-        window.production,
-        window.story,
-        window.fixture,
-        window.snapshot,
-      ])
-        expect(end - start).toBe(added - deleted + transfersIn - transfersOut);
+      const { test, production, story, fixture, snapshot } = window;
+      for (const c of [test, production, story, fixture, snapshot])
+        expect(c.end - c.start).toBe(c.added - c.deleted + c.transfersIn - c.transfersOut);
     }
   },
 );
@@ -166,7 +168,7 @@ effectTest(
     write(root, "test/check.ts", rows(600));
     commit(root);
     const project = yield* openProject({ root, base: null }, standards);
-    const history = yield* captureHistory(project.revision);
+    const history = yield* git.captureHistory(project.revision);
     expect((yield* testTrends(project, history)).warning).toBeTruthy();
     const inconsistent = {
       ...history,
@@ -181,8 +183,18 @@ effectTest(
       warning: null,
     });
     write(root, "test/data.ts", "\0binary");
+    write(root, "src/data.ts", "\0binary");
+    write(root, "generated/data.ts", "\0binary");
+    writeFileSync(join(root, "test/invalid.ts"), Uint8Array.of(255));
     const binary = yield* openProject({ root, base: null }, standards);
-    expect(yield* testTrends(binary, history)).toMatchObject({
+    const report = yield* testTrends(binary, history);
+    expect(report.gaps).toEqual([
+      "Binary or unreadable source src/data.ts",
+      "Binary or unreadable source test/data.ts",
+      "Binary or unreadable source test/invalid.ts",
+    ]);
+    expect(report).not.toHaveProperty("drilldown");
+    expect(report).toMatchObject({
       partial: true,
       classificationComplete: false,
       warning: null,
@@ -201,7 +213,7 @@ effectTest(
     rmSync(join(root, ".gitattributes"));
     commit(root);
     const project = yield* openProject({ root, base: null }, standards);
-    const result = yield* testTrends(project, yield* captureHistory(project.revision));
+    const result = yield* testTrends(project, yield* git.captureHistory(project.revision));
     expect(result.partial).toBeFalse();
     expect(result.trailing?.production).toMatchObject({
       net: 4,
@@ -211,5 +223,78 @@ effectTest(
       transfersOut: 12,
     });
     expect(result.trailing?.test.start).toBe(0);
+  },
+);
+
+effectTest(
+  "shared blobs retain modes and snapshot identity while aliases stay out of churn",
+  function* () {
+    const root = yield* fixture({
+      "src/app.ts": rows(12),
+      "test/app.ts": rows(12),
+      "test/fixtures/app.ts": rows(12),
+      "pointer.txt": "src/app.ts",
+    });
+    chmodSync(join(root, "src/app.ts"), 0o644);
+    symlinkSync("src/app.ts", join(root, "alias.ts"));
+    symlinkSync("src", join(root, "alias"));
+    const before = (yield* git.capture(root, null)).head;
+    commit(root);
+    const { base } = yield* git.capture(root, null);
+    expect(base.id).toBe(before.id);
+    expect(base.file("src/app.ts")?.mode).toBe("file");
+    expect(base.file("test/app.ts")?.mode).toBe("executable");
+    expect(base.file("alias.ts")?.mode).toBe("symlink");
+    write(root, "src/app.ts", rows(15));
+    commit(root);
+    write(root, "test/app.ts", rows(15));
+    commit(root);
+    const project = yield* openProject({ root, base: null }, standards);
+    let reads = 0;
+    const tracer = Tracer.make({
+      span(options) {
+        if (options.name === "tenet.snapshot.bytes") reads++;
+        return Tracer.nativeTracer.span(options);
+      },
+    });
+    const report = yield* testTrends(project).pipe(Effect.withTracer(tracer));
+    expect(report.partial).toBeFalse();
+    expect(report.trailing).toMatchObject({
+      production: { start: 12, end: 15, added: 3 },
+      test: { start: 12, end: 15, added: 3 },
+      fixture: { start: 12, end: 12 },
+    });
+    expect(reads).toBe(2);
+  },
+);
+
+effectTest(
+  "role checkpoints reclassify identical content across languages and generated headers",
+  function* () {
+    const same = "#[test]\nfn check() {}\n";
+    const generated = "// @generated\n" + rows(2);
+    const root = yield* committed({
+      "src/a.ts": same,
+      "src/b.rs": same,
+      "src/c.ts": same,
+      "test/ignore.ts": generated,
+      "test/include.ts": generated,
+    });
+    write(root, "test/copy.ts", same);
+    commit(root);
+    const roles = '[roles]\ntest=["src/a.ts", "test/include.ts"]';
+    write(root, "tenet.toml", config("universal@3") + roles);
+    commit(root);
+    write(root, "src/d.rs", same);
+    commit(root);
+    write(root, "src/e.ts", same);
+    commit(root);
+    const project = yield* openProject({ root, base: null }, standards);
+    const report = yield* testTrends(project, yield* git.captureHistory(project.revision));
+    expect(report.partial).toBeFalse();
+    expect(report.trailing).toMatchObject({
+      production: { start: 4, end: 4, transfersOut: 2, added: 2 },
+      test: { start: 2, end: 11, transfersIn: 5, added: 4 },
+    });
   },
 );

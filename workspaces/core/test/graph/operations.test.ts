@@ -14,6 +14,13 @@ const operations = Effect.fnUntraced(function* (
   return yield* graph.operations("app.ts");
 });
 
+effectTest("only global disposal symbols resolve computed calls", function* () {
+  const calls = "value[Symbol.dispose](); value[Symbol.asyncDispose]();";
+  expect((yield* operations("export {};" + calls)).gaps).toEqual([]);
+  const shadow = yield* operations("function run(Symbol) {" + calls + "}");
+  expect(shadow.gaps.filter((g) => g.includes("dynamic member binding"))).toHaveLength(2);
+});
+
 effectTest(
   "nested literal exports preserve data through wrappers, aliases and spreads",
   function* () {

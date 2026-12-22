@@ -1,10 +1,10 @@
 import { Database } from "bun:sqlite";
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import { strict as assert } from "node:assert";
 import { io } from "./errors.ts";
-import { existing, read, stat } from "./files.ts";
-import { stamp } from "./object-reader.ts";
+import { stamp, existing, read, stat } from "./files.ts";
 import { validateIndex, type Store } from "./sqlite.ts";
+import { Verified } from "./verified.ts";
 
 // SQLite can create sidecars or update shared reader marks even on a read-only
 // connection. Give it a private image through the last committed WAL frame.
@@ -58,12 +58,12 @@ function committed({ wal, page }: { wal: Buffer; page: number }) {
 
 function capture(index: string) {
   const log = index + "-wal";
-  const before = stamp(index);
-  const generation = stat(log) ? stamp(log) : null;
+  const before = stamp({ path: index });
+  const generation = stat(log) ? stamp({ path: log }) : null;
   const db = read(index);
   const wal = generation ? read(log) : null;
-  assert.equal(stamp(index), before);
-  assert.equal(stat(log) ? stamp(log) : null, generation);
+  assert.equal(stamp({ path: index }), before);
+  assert.equal(stat(log) ? stamp({ path: log }) : null, generation);
   return { db, wal };
 }
 
@@ -86,22 +86,32 @@ function image(index: string) {
   return result;
 }
 
-function database(index: string) {
+function snapshotBytes(index: string) {
   assert(!stat(index + "-journal"));
   const bytes = image(index);
   // Deserialized databases have no WAL file. Only the private copy changes.
   bytes.writeUInt16BE(0x0101, 18);
-  return Database.deserialize(bytes, { readonly: true, strict: true });
+  return bytes;
 }
 
-export const snapshotIndex = Effect.fnUntraced(function* (root: string) {
+const openSnapshot = Effect.fnUntraced(function* (root: string) {
   const files = yield* io(() => existing(root));
   if (!files) return null;
+  const bytes = yield* io(() => snapshotBytes(files.index));
+  return { base: files.base, bytes };
+});
+
+export const snapshotIndex = Effect.fnUntraced(function* (root: string) {
+  // Retry briefly if a concurrent SQLite close checkpoints or removes -wal/-shm mid-read.
+  const captured = yield* openSnapshot(root).pipe(
+    Effect.retry({ times: 4, schedule: Schedule.spaced("10 millis") }),
+  );
+  if (!captured) return null;
   const db = yield* Effect.acquireRelease(
-    io(() => database(files.index)),
+    io(() => Database.deserialize(captured.bytes, { readonly: true, strict: true })),
     (db) => io(() => db.close()).pipe(Effect.orDie),
   );
-  const s: Store = { base: files.base, db, verified: null, lease: null };
+  const s: Store = { base: captured.base, db, verified: new Verified(), lease: null };
   yield* io(() => validateIndex(s));
   return s;
 });

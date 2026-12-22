@@ -15,11 +15,11 @@ import {
   reviewCodemode,
   type CodemodeAdapter,
   type FrozenSelection,
-} from "../../src/review/codemode.ts";
-import { reviewSandbox, source } from "../../src/review/sandbox.ts";
-import { reviewTelemetry } from "../../src/review/telemetry.ts";
-import { ctx, scopedHarness } from "../../src/review/harness.ts";
-import { durable } from "../../src/review/errors.ts";
+} from "../../src/review/inspection/codemode.ts";
+import { reviewSandbox, source } from "../../src/review/inspection/sandbox.ts";
+import { reviewTelemetry } from "../../src/review/provider/telemetry.ts";
+import { ctx, scopedHarness } from "../../src/review/journal/harness.ts";
+import { durable } from "../../src/review/journal/review-errors.ts";
 
 const read = 'const r = await tools.frozen_read({claim:"C1",side:"head",path:"a.ts"});';
 const choose = "return {key:r.key,id:r.items[1].id,start:1,end:3}";
@@ -185,12 +185,12 @@ test("admission clamps script limits and scope exit joins workers after abort an
     const b = pool.start("while(true){}", { ...start, timeoutMs: 50 });
     for (let i = 2; i < 6; i++) pool.start("while(true){}", start);
     const denied = pool.start("return 1", start);
-    expect(pool.active).toBe(6);
-    abort.abort();
     expect(yield* Effect.promise(() => denied.result)).toMatchObject({
       ok: false,
       error: { kind: "sandbox" },
     });
+    expect(pool.active).toBe(6);
+    abort.abort();
     expect(yield* Effect.promise(() => a.result)).toMatchObject({
       ok: false,
       error: { kind: "aborted" },

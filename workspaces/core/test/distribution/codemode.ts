@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { Schema as S } from "effect";
-import { CheckDiagnostics } from "../../src/check/diagnostics.ts";
+import { CheckDiagnostics } from "../../src/check/checklist/diagnostics.ts";
 import { manifest, project } from "./isolation.ts";
 
 const Probe = S.Struct({

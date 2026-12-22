@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
-import { type TypeScriptFacts, type PackageNode } from "../../graph/index.ts";
+import type { ModuleUsage, PackageNode } from "../../graph/index.ts";
 import type { Inspection } from "../inspection.ts";
 import {
   buildRoots,
@@ -11,8 +11,7 @@ import {
 } from "./workspace.ts";
 import { peerDemand } from "./peers.ts";
 
-type Usage = TypeScriptFacts["moduleUsage"];
-type Module = { usage: Usage; targets: Map<string, string> };
+type Module = { usage: ModuleUsage; targets: Map<string, string> };
 type Modules = Map<string, Module>;
 const namedOnly = Symbol("export * excludes default");
 type Name = string | typeof namedOnly;
@@ -106,7 +105,7 @@ function destinations(workspace: Workspace, path: string, demand: Demand) {
   }
   return targets;
 }
-function consumers(demand: Demand, targets: Map<string, string>, usage: Usage) {
+function consumers(demand: Demand, targets: Map<string, string>, usage: ModuleUsage) {
   for (const item of usage.imports)
     for (const name of item.names) request(demand, targets.get(item.specifier), name);
 }
@@ -117,15 +116,16 @@ const modules = Effect.fnUntraced(function* (
   demand: Demand,
 ) {
   const result: Modules = new Map();
+  let count = 0;
   for (const path of reached) {
+    if (++count % 16 === 0) yield* Effect.yieldNow;
     if (!javascript.test(path)) continue;
-    const facts = check.resolved(yield* check.ctx.graph.typescriptFacts(path));
-    if (!facts) {
+    const usage = check.resolved(yield* check.ctx.graph.moduleUsage(path));
+    if (!usage) {
       check.gaps.add("Missing export facts for " + path);
       continue;
     }
     const targets = destinations(workspace, path, demand);
-    const usage = facts.moduleUsage;
     consumers(demand, targets, usage);
     result.set(path, { targets, usage });
   }
@@ -145,15 +145,16 @@ const additionalDemand = Effect.fnUntraced(function* ({
   demand: Demand;
 }) {
   const { graph } = check.ctx;
-  for (const path of paths) {
+  for (const [index, path] of paths.entries()) {
+    if (index && index % 16 === 0) yield* Effect.yieldNow;
     if (!javascript.test(path)) continue;
     const targets = new Map<string, string>();
     for (const edge of (yield* graph.imports(path)).value) {
       if (edge.to && files.has(edge.to)) targets.set(edge.specifier, edge.to);
     }
     if (!targets.size) continue;
-    const facts = check.resolved(yield* graph.typescriptFacts(path));
-    if (facts) consumers(demand, targets, facts.moduleUsage);
+    const usage = check.resolved(yield* graph.moduleUsage(path));
+    if (usage) consumers(demand, targets, usage);
   }
 });
 

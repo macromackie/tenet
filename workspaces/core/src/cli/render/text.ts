@@ -253,9 +253,7 @@ function ask(r: AskReport) {
   }
   return [...lines, ...r.missing];
 }
-export function text(
-  ...[r]: [r: StatusReport | SyncReport | AskReport, generated?: ReadonlySet<string>]
-) {
+export function text(r: StatusReport | SyncReport | AskReport) {
   const lines =
     r.schema === "tenet.status/3" ? status(r) : r.schema === "tenet.sync/3" ? sync(r) : ask(r);
   return lines.map(clean).join("\n") + "\n";

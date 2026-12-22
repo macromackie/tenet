@@ -1,9 +1,9 @@
 import { gitScenario, scenario, type Repository } from "../fixture.ts";
-import { Contract, Range } from "../../src/contracts/policy.ts";
-import { ContractParseError, ContractValidationError } from "../../src/contracts/errors.ts";
-import { parseContract } from "../../src/contracts/markdown.ts";
-import { enforcementClaims } from "../../src/contracts/enforcement.ts";
-import { effectiveRequirement } from "../../src/contracts/changes.ts";
+import { Contract, Range } from "../../src/contracts/policy/policy-schema.ts";
+import { ContractParseError, ContractValidationError } from "../../src/contracts/policy/errors.ts";
+import { parseContract } from "../../src/contracts/policy/markdown.ts";
+import { enforcementClaims } from "../../src/contracts/policy/enforcement.ts";
+import { effectiveRequirement } from "../../src/contracts/policy/requirements.ts";
 import * as C from "../../src/contracts/index.ts";
 import { expect } from "bun:test";
 import { rmSync } from "node:fs";
@@ -207,3 +207,65 @@ scenario("only affirmative enforcement in live prose supplies claims", function*
   ]);
   expect(claims[2]).toMatchObject({ kind: "ast-grep", line: 18 });
 });
+
+gitScenario(
+  "clause scopes intersect workspace ownership and preserve claim IDs, deletions and scope losses",
+  function* ({ root, write, commit }) {
+    const file = "pkg/" + parent;
+    const doc = header.replace('["src/**"]', '["!src/skip.ts", "src/**"]') + body;
+    const scoped = doc.replace(
+      "kind:",
+      'scopes: {guard: ["**/*", "!src/b.ts"], end: ["src/b.ts"]}\nkind:',
+    );
+    yield* write(file, doc);
+    for (const name of ["src/a.ts", "src/b.ts", "src/skip.ts", "outside.ts"])
+      yield* write("pkg/" + name, "export const n = 1;");
+    yield* commit();
+    const plan = Effect.fnUntraced(function* () {
+      return yield* C.plan(yield* C.openProject({ root, base: null }, []));
+    });
+    yield* write(file, scoped);
+    const transition = yield* plan();
+    const change = (id: string) => transition.changes.find((c) => c.clause === "parent#" + id);
+    expect(change("guard")?.lostSubjects).toEqual(["pkg/src/b.ts"]);
+    expect(change("end")?.lostSubjects).toEqual(["pkg/src/a.ts"]);
+    yield* commit();
+    yield* write("pkg/src/a.ts", "export const n = 2;");
+    const result = yield* plan();
+    expect(result.claims).toHaveLength(2);
+    for (const claim of result.claims) {
+      const first = claim.clause === "parent#guard";
+      expect(transition.claims.some((c) => c.id === claim.id)).toBe(true);
+      expect(result.paths.find((p) => p.id === claim.governed)?.paths).toEqual([
+        first ? "pkg/src/a.ts" : "pkg/src/b.ts",
+      ]);
+      expect(claim.disposition).toBe(first ? "review" : "unaffected");
+    }
+    yield* commit();
+    rmSync(join(root, "pkg/src/b.ts"));
+    const deleted = yield* plan();
+    expect(deleted.claims.filter((c) => c.disposition === "review").map((c) => c.clause)).toEqual([
+      "parent#end",
+    ]);
+  },
+);
+
+scenario(
+  "discovery rejects unknown scope anchors and malformed glob lists",
+  function* ({ root, write }) {
+    for (const scopes of [
+      'missing: ["src/**"]',
+      'guard: ["../escape"]',
+      'guard: ["!src/**"]',
+      'guard: ["src/[bad"]',
+      'guard: ["src/{bad"]',
+      'guard: ["src/{}"]',
+      "guard: []",
+    ]) {
+      yield* write(parent, header.replace("kind:", "scopes: {" + scopes + "}\nkind:") + body);
+      expect(yield* Effect.flip(C.openProject({ root, base: null }, []))).toBeInstanceOf(
+        ContractParseError,
+      );
+    }
+  },
+);

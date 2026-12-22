@@ -3,11 +3,10 @@ import { dirname, join, posix } from "node:path";
 import { Effect, Scope } from "effect";
 import { scopedFlight } from "./cache.ts";
 import { hash } from "./identity.ts";
-import { install } from "./installation.ts";
+import { type Installation, install, stageImages } from "./installation.ts";
 import { temporary } from "./links.ts";
 import { remainingProbeTime } from "./process.ts";
 import { observe } from "./tracing.ts";
-import type { Toolchain } from "./toolchain.ts";
 import { hashBytes, type Snapshot } from "../snapshot/index.ts";
 import { io, materializeError } from "./errors.ts";
 import { manifestIndex } from "./manifest.ts";
@@ -51,14 +50,16 @@ const seal = Effect.fnUntraced(function* (tree: string) {
 const stage = Effect.fn("tenet.sandbox.materialize")(function* (
   view: Snapshot,
   cmd: Command,
-  chain: Toolchain,
+  images: readonly Installation[],
 ) {
   yield* Effect.annotateCurrentSpan("stage", true);
   const tree = join(yield* temporary(), "repo");
   yield* io(() => mkdir(join(tree, cmd.cwd), { recursive: true }));
   yield* remainingProbeTime;
-  yield* populate(view, cmd, tree);
-  const directories = yield* install(tree, chain.images);
+  const [staged] = yield* Effect.all([stageImages(images), populate(view, cmd, tree)], {
+    concurrency: 2,
+  });
+  const directories = yield* install(tree, staged);
   yield* seal(tree);
   yield* Effect.annotateCurrentSpan("materialized_files", cmd.files.length);
   return { tree, directories };
@@ -69,13 +70,19 @@ export type Staged = Effect.Success<ReturnType<typeof stage>>;
 export function materializations(scope: Scope.Scope) {
   const share = scopedFlight<Staged>(scope);
   const requests = new Map<string, number>();
-  return (view: Snapshot, cmd: Command, chain: Toolchain, digest: string, hasCwd: boolean) => {
+  return (
+    view: Snapshot,
+    cmd: Command,
+    images: readonly Installation[],
+    digest: string,
+    hasCwd: boolean,
+  ) => {
     // An otherwise absent working directory changes the observable tree.
     const extra = hasCwd || cmd.cwd === "." ? null : cmd.cwd;
-    const key = hash([digest, extra, chain.images.map((image) => image.logical)]);
+    const key = hash([digest, extra, images.map((image) => image.logical)]);
     requests.set(key, (requests.get(key) ?? 0) + 1);
     return Effect.suspend(() => {
-      const build = stage(view, cmd, chain);
+      const build = stage(view, cmd, images);
       // One-off commands with explicit mounts own those links only until exit.
       if (cmd.readOnlyLinks?.length && requests.get(key) === 1 && cmd.argv[0] !== "tsc")
         return build;

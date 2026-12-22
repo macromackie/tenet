@@ -1,7 +1,7 @@
 import { gitScenario, scenario, functionBody as body } from "../fixture.ts";
-import { adoptionPreview } from "../../src/contracts/adoption.ts";
-import { ContractDecisionError } from "../../src/contracts/errors.ts";
-import { effectiveRequirement } from "../../src/contracts/changes.ts";
+import { adoptionPreview } from "../../src/contracts/policy/ceiling-adoption.ts";
+import { ContractDecisionError } from "../../src/contracts/policy/errors.ts";
+import { effectiveRequirement } from "../../src/contracts/policy/requirements.ts";
 import { Effect } from "effect";
 import * as C from "../../src/contracts/index.ts";
 import { test, expect } from "bun:test";
@@ -11,6 +11,38 @@ import { config } from "../tools/probe.ts";
 import { standards } from "../../src/tools/index.ts";
 const open = (root: string) => C.openProject({ root, base: null }, standards);
 const decisions = ".contracts/decisions.yaml";
+scenario(
+  "preview policy digests preserve omitted legacy and ratchet fields",
+  function* ({ root, write }) {
+    const ceiling_ratchet = {
+      id: "debt",
+      owner: "team",
+      authority: "api#size",
+      from: fingerprint("from"),
+      seed: "a".repeat(40),
+      rules: [rule] as const,
+      reason: "Reduce debt",
+    };
+    for (const legacy of [false, true]) {
+      if (legacy) yield* write("tenet.toml", "[budget]\nusd=1");
+      for (const debt of [false, true]) {
+        const record = debt ? { ceiling_ratchet } : {};
+        yield* write(decisions, JSON.stringify({ decisions: [], ...record }));
+        const { policy } = yield* C.openPreview(root, []);
+        const expected = {
+          config: null,
+          ...(legacy ? { legacy_config: ["budget"] } : {}),
+          contracts: [],
+          packs: [],
+          topology: null,
+          decisions: [],
+          ...record,
+        };
+        expect(policy).toStrictEqual({ ...expected, digest: fingerprint(["policy/2", expected]) });
+      }
+    }
+  },
+);
 gitScenario(
   "only the authority workspace inherits the smaller seed and base measurement",
   function* ({ root, write, commit }) {
@@ -104,5 +136,32 @@ scenario(
     expect(Object.isFrozen(members[0])).toBe(true);
     const subset = yield* C.pathsFor(head, head.policy, ["a.ts"]);
     expect(subset[0]).toBe(members[0]);
+  },
+);
+
+gitScenario(
+  "changed ceilings measure only selected files and leave a later audit complete",
+  function* ({ root, write, commit }) {
+    yield* write("tenet.toml", config("universal@1"));
+    yield* write("a.ts", body(45));
+    yield* write("b.ts", body(72));
+    yield* commit();
+    yield* write("a.ts", body(51));
+    const project = yield* open(root);
+    const measured = new Set<string>();
+    const graph = project.head.graph;
+    const metrics = (path: string) => {
+      measured.add(path);
+      return graph.metrics(path);
+    };
+    const head = { ...project.head, graph: { ...graph, metrics } };
+    const subjects = Effect.fnUntraced(function* (scope: C.ChecklistPlan["scope"]) {
+      const plan = yield* C.plan({ ...project, head }, scope);
+      const id = plan.claims.find((claim) => claim.row === rule)?.subjects;
+      return plan.sets.find((set) => set.id === id)?.members.map((member) => member.path);
+    });
+    expect(yield* subjects("changed")).toEqual(["a.ts"]);
+    expect([...measured]).toEqual(["a.ts"]);
+    expect(yield* subjects("all")).toEqual(["a.ts", "b.ts"]);
   },
 );

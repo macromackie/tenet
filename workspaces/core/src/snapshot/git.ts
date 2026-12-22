@@ -42,8 +42,15 @@ function blobDigest(bytes: Uint8Array, oid: string) {
 function unpack(refs: BlobRef[], data: Uint8Array) {
   return Effect.gen(function* () {
     const tree = new Map<string, File>();
+    const verified = new Map<string, File>();
     let offset = 0;
     for (const { oid, path, mode } of refs) {
+      const known = verified.get(oid);
+      if (known) {
+        const entry = Object.freeze({ hash: known.entry.hash, mode });
+        tree.set(path, { entry, data: known.data });
+        continue;
+      }
       const newline = data.indexOf(10, offset);
       if (newline < 0) return yield* gitError(`Missing Git object for ${path}`);
       const header = yield* decode(data.subarray(offset, newline));
@@ -54,7 +61,9 @@ function unpack(refs: BlobRef[], data: Uint8Array) {
       }
       const bytes = data.subarray(newline + 1, end);
       if (blobDigest(bytes, oid) !== oid) return yield* gitError("Corrupt Git object for " + path);
-      tree.set(path, file(bytes, mode));
+      const blob = file(bytes, mode);
+      verified.set(oid, blob);
+      tree.set(path, blob);
       offset = end + 1;
     }
     if (offset !== data.length) return yield* gitError("Unexpected Git batch output");
@@ -79,9 +88,12 @@ export const resolveGitBase = Effect.fnUntraced(function* ({
   root: string;
   ref: string | null;
 }) {
-  const head = yield* resolve(root, "HEAD");
-  if (ref === null) return { head, base: head, refSha: head };
-  const commit = yield* resolve(root, ref);
+  const current = resolve(root, "HEAD");
+  if (ref === null) {
+    const head = yield* current;
+    return { head, base: head, refSha: head };
+  }
+  const [head, commit] = yield* Effect.all([current, resolve(root, ref)], { concurrency: 2 });
   if (!ref || !commit || !head)
     return yield* new SnapshotNotFoundError({ message: `Cannot resolve Git base: ${ref}` });
   const text = yield* decode(
@@ -92,102 +104,87 @@ export const resolveGitBase = Effect.fnUntraced(function* ({
   return { head, base, refSha: commit };
 });
 
-export class Git {
-  constructor(readonly root: string) {}
-
-  paths() {
-    return Effect.gen({ self: this }, function* () {
-      const data = yield* run({
-        repo: this.root,
-        args: ["ls-files", "-z", "-t", "--cached", "--others", "--exclude-standard"],
-      });
-      const tracked = new Set<string>();
-      const paths = new Set<string>();
-      for (const row of (yield* decode(data)).split("\0")) {
-        if (!row) continue;
-        if (row[1] !== " " || row.length < 3) return yield* gitError("Invalid Git path");
-        const path = row.slice(2);
-        if (excluded(path)) continue;
-        if (paths.has(path)) return yield* gitError("Ambiguous Git index path: " + path);
-        paths.add(path);
-        if (row[0] !== "?") tracked.add(path);
-      }
-      return { paths: [...paths], tracked };
-    });
+export const gitPaths = Effect.fnUntraced(function* (repo: string) {
+  const data = yield* run({
+    repo,
+    args: ["ls-files", "-z", "-t", "--cached", "--others", "--exclude-standard"],
+  });
+  const tracked = new Set<string>();
+  const paths = new Set<string>();
+  for (const row of (yield* decode(data)).split("\0")) {
+    if (!row) continue;
+    if (row[1] !== " " || row.length < 3) return yield* gitError("Invalid Git path");
+    const path = row.slice(2);
+    if (excluded(path)) continue;
+    if (paths.has(path)) return yield* gitError("Ambiguous Git index path: " + path);
+    paths.add(path);
+    if (row[0] !== "?") tracked.add(path);
   }
+  return { paths: [...paths], tracked };
+});
 
-  stagedDeletions() {
-    return Effect.gen({ self: this }, function* () {
-      const data = yield* run({
-        repo: this.root,
-        args: ["diff", "--cached", "--name-only", "--diff-filter=D", "--no-renames", "-z"],
-      });
-      return new Set((yield* decode(data)).split("\0"));
-    });
-  }
+export const stagedDeletions = Effect.fnUntraced(function* (repo: string) {
+  const data = yield* run({
+    repo,
+    args: ["diff", "--cached", "--name-only", "--diff-filter=D", "--no-renames", "-z"],
+  });
+  return new Set((yield* decode(data)).split("\0"));
+});
 
-  seed(oid: string, base: string) {
-    return Effect.gen({ self: this }, function* () {
-      if (!validOid(oid) || !validOid(base)) return yield* gitError("Expected full Git commit IDs");
-      const commit = yield* resolve(this.root, oid);
-      if (!commit) return null;
-      if (commit !== oid) return yield* gitError("Expected a commit, not a tag");
-      const common = yield* decode(
-        yield* run({
-          repo: this.root,
-          args: ["merge-base", oid, base],
-          options: { allowMissing: true },
-        }),
-      );
-      if (common.trim() !== oid) {
-        const shallow = yield* decode(
-          yield* run({ repo: this.root, args: ["rev-parse", "--is-shallow-repository"] }),
-        );
-        if (shallow.trim() === "true") return null;
-        return yield* gitError("Ceiling seed is not an ancestor of the comparison base");
-      }
-      return yield* this.tree(commit);
-    });
+export const seedTree = Effect.fnUntraced(function* (repo: string, oid: string, base: string) {
+  if (!validOid(oid) || !validOid(base)) return yield* gitError("Expected full Git commit IDs");
+  const commit = yield* resolve(repo, oid);
+  if (!commit) return null;
+  if (commit !== oid) return yield* gitError("Expected a commit, not a tag");
+  const common = yield* decode(
+    yield* run({
+      repo,
+      args: ["merge-base", oid, base],
+      options: { allowMissing: true },
+    }),
+  );
+  if (common.trim() !== oid) {
+    const shallow = yield* decode(
+      yield* run({ repo, args: ["rev-parse", "--is-shallow-repository"] }),
+    );
+    if (shallow.trim() === "true") return null;
+    return yield* gitError("Ceiling seed is not an ancestor of the comparison base");
   }
+  return yield* gitTree(repo, commit);
+});
 
-  tree(commit: string) {
-    return Effect.gen({ self: this }, function* () {
-      const output = yield* decode(
-        yield* run({ repo: this.root, args: ["ls-tree", "-rz", commit] }),
-      );
-      const refs = yield* inventory(output);
-      if (!refs.length) return new Map<string, File>();
-      const input = new Blob([refs.map(({ oid }) => oid).join("\n"), "\n"]);
-      return yield* unpack(
-        refs,
-        yield* run({ repo: this.root, args: ["cat-file", "--batch"], options: { input } }),
-      );
-    });
-  }
+export const gitTree = Effect.fnUntraced(function* (repo: string, commit: string) {
+  const output = yield* decode(yield* run({ repo, args: ["ls-tree", "-rz", commit] }));
+  const refs = yield* inventory(output);
+  if (!refs.length) return new Map<string, File>();
+  const ids = new Set(refs.map(({ oid }) => oid));
+  const input = new Blob([[...ids].join("\n"), "\n"]);
+  return yield* unpack(
+    refs,
+    yield* run({ repo, args: ["cat-file", "--batch"], options: { input } }),
+  );
+});
 
-  renames(commit: string) {
-    return Effect.gen({ self: this }, function* () {
-      const args = [
-        "diff",
-        "--cached",
-        "--no-ext-diff",
-        "--name-status",
-        "-z",
-        "-M",
-        "--diff-filter=R",
-        commit,
-        "--",
-      ];
-      const rows = (yield* decode(yield* run({ repo: this.root, args }))).split("\0");
-      const moves = new Map<string, string>();
-      for (let i = 0; i < rows.length - 1; i += 3) {
-        const from = rows[i + 1];
-        const path = rows[i + 2];
-        if (!from || !path || !/^R\d+$/u.test(rows[i] ?? ""))
-          return yield* gitError("Invalid Git rename");
-        if (!excluded(path) && !excluded(from)) moves.set(path, from);
-      }
-      return moves;
-    });
+export const gitRenames = Effect.fnUntraced(function* (repo: string, commit: string) {
+  const args = [
+    "diff",
+    "--cached",
+    "--no-ext-diff",
+    "--name-status",
+    "-z",
+    "-M",
+    "--diff-filter=R",
+    commit,
+    "--",
+  ];
+  const rows = (yield* decode(yield* run({ repo, args }))).split("\0");
+  const moves = new Map<string, string>();
+  for (let i = 0; i < rows.length - 1; i += 3) {
+    const from = rows[i + 1];
+    const path = rows[i + 2];
+    if (!from || !path || !/^R\d+$/u.test(rows[i] ?? ""))
+      return yield* gitError("Invalid Git rename");
+    if (!excluded(path) && !excluded(from)) moves.set(path, from);
   }
-}
+  return moves;
+});

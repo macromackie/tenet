@@ -51,10 +51,11 @@ function violation(claim: string, refs: string[], head: string) {
   };
 }
 function challenge(ctx: TranscriptContext) {
-  const { batch, work, items } = assignment(ctx);
-  const [part] = work;
-  const refs = [...part.requiredPolicyRefs.base, ...part.requiredPolicyRefs.head];
-  const head = items.find((i: { side: string }) => i.side === "head").ref;
+  const { batch, work } = assignment(ctx);
+  const [page] = parsedResults(ctx);
+  if (!page) return reply(call("policy", { claim: work[0].claim, all: true }));
+  const { refs } = page;
+  const head = page.items.find((item: { side: string }) => item.side === "head").ref;
   return reply(
     call("report", { batch, final: true, decisions: [violation(work[0].claim, refs, head)] }),
   );
@@ -102,7 +103,7 @@ function coordinate(ctx: TranscriptContext, weak: boolean) {
 }
 
 for (const weak of [false, true]) {
-  test(
+  test.concurrent(
     weak
       ? "unauthorized weakening needs independent confirmation and blocks as worsened"
       : "equivalence needs both frozen policies and trusted authority without an implementation path",

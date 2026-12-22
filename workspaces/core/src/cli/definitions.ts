@@ -38,6 +38,7 @@ export type Option = { name: string; value?: string; description: string };
 export type CommandSpec = {
   name: Command["cmd"];
   usage: string;
+  replyUsage?: string;
   description: string;
   options: readonly Option[];
   formats: readonly Format[];
@@ -53,7 +54,8 @@ const json = { name: "--json", description: "Write one structured result to stdo
 export const commands: readonly CommandSpec[] = [
   {
     name: "check",
-    usage: "check [R42/F7|R42/C12] [message] [--base <ref>] [--all] [--fresh] [--json | --github]",
+    usage: "check [--base <ref>] [--all] [--fresh] [--json | --github]",
+    replyUsage: "check <R42/F7|R42/C12> [message] [--json | --github]",
     description: "Review changes against HEAD with the coordinator, subagents and probes.",
     formats: ["text", "json", "github"],
     options: [
@@ -74,14 +76,14 @@ export const commands: readonly CommandSpec[] = [
   {
     name: "status",
     usage: "status [path] [--json]",
-    description: "Show health and freshness or plan an edit offline.",
+    description: "Show health and freshness or plan an edit locally.",
     formats: ["text", "json"],
     options: [json],
   },
   {
     name: "sync",
     usage: "sync [--dry-run] [--json]",
-    description: "Record explicit standards adoption offline in tenet.toml.",
+    description: "Record explicit standards adoption locally in tenet.toml.",
     formats: ["text", "json"],
     options: [
       { name: "--dry-run", description: "Preview adoption and conflicts without writing." },

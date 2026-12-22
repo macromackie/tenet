@@ -17,6 +17,19 @@ export function hashBytes(bytes: Uint8Array): Digest {
   return `b3:${bytesToHex(blake3(bytes))}`;
 }
 
+// Receipt and archive bytes follow JSON.stringify's integer-key ordering.
+export function jsonBytes(value: Json): Uint8Array {
+  return utf8.encode(
+    JSON.stringify(value, (key, item: unknown) => {
+      void key;
+      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+      return Object.fromEntries(
+        Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      );
+    }),
+  );
+}
+
 function isArray(value: Json): value is Schema.JsonArray {
   return Array.isArray(value);
 }

@@ -1,8 +1,24 @@
 import { expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
+import { directory } from "../fixture.ts";
 import * as S from "../../src/sandbox/index.ts";
 import { runProcess } from "../../src/sandbox/process.ts";
 import { sampleScratch } from "../../src/sandbox/limits.ts";
+const afterOutput = Effect.fnUntraced(function* (timeout: S.SandboxTimeoutError) {
+  using repo = directory();
+  const marker = Bun.file(repo.root + "/written");
+  const written = Effect.promise(() => marker.exists()).pipe(
+    Effect.repeat({ until: Boolean, schedule: Schedule.spaced(5) }),
+  );
+  return yield* Effect.flip(
+    runProcess(
+      { argv: ["/bin/sh", "-c", "echo diagnostic && : > written"], cwd: repo.root, env: {} },
+      S.defaults,
+      () => Effect.andThen(written, Effect.asVoid(sampleScratch(Effect.fail(timeout)))),
+    ),
+  );
+});
+
 test("accounting retries keep their budget and cannot certify a completed command", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -34,12 +50,7 @@ test("accounting retries keep their budget and cannot certify a completed comman
         timeout: { phase: "accounting", reason: "deadline", remainingMs: 0 },
       });
       expect(calls).toBe(2);
-      const monitor = () => Effect.asVoid(sampleScratch(Effect.fail(timeout)));
-      const parent = yield* Effect.flip(
-        runProcess({ argv: ["/bin/echo", "diagnostic"], cwd: "/", env: {} }, S.defaults, () =>
-          Effect.andThen(Effect.sleep(50), monitor()),
-        ),
-      );
+      const parent = yield* afterOutput(timeout);
       expect(parent).toMatchObject({
         _tag: "SandboxTimeoutError",
         timeout: timeout.timeout,

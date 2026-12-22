@@ -1,6 +1,6 @@
 {
   "name": "@tenet/core",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -25,9 +25,9 @@
     "@earendil-works/pi-codemode": "1.10.0",
     "@earendil-works/pi-durable": "1.10.0",
     "@earendil-works/pi-telemetry": "1.10.0",
-    "@noble/hashes": "2.4.0",
+    "@noble/hashes": "2.5.1",
     "effect": "4.2.1",
-    "oxc-parser": "0.162.0",
-    "quickjs-wasi": "3.6.2"
+    "oxc-parser": "0.163.0",
+    "quickjs-wasi": "3.10.0"
   }
 }

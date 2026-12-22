@@ -10,6 +10,32 @@ governs:
   - ".contracts/**/CONTRACT.md"
   - "workspaces/*/.contracts/**/CONTRACT.md"
   - "tenet.toml"
+scopes:
+  module-dag: ["workspaces/core/src/**", "workspaces/core/test/{effect-standard,hygiene}.test.ts"]
+  entry-points: ["workspaces/core/src/**", "workspaces/core/test/effect-standard.test.ts"]
+  source-reachability: ["workspaces/core/src/**", "workspaces/core/test/hygiene.test.ts"]
+  runtime-dependencies: ["workspaces/core/{src/**,build.ts,package.json,test/hygiene.test.ts}"]
+  model-freshness:
+    - "workspaces/core/{src,test}/{review,check}/**"
+    - "workspaces/core/src/cli/{review,definitions,help}.ts"
+    - "workspaces/evals/**"
+  fallback-budgets:
+    - "workspaces/core/{src,test}/{review,check}/**"
+    - "workspaces/core/src/cli/{review,definitions,help}.ts"
+    - "workspaces/evals/**"
+  review-progress:
+    - "workspaces/core/{src,test}/{review,check,tools}/**"
+    - "workspaces/core/src/cli/{check,progress,review}.ts"
+  test-isolation: ["workspaces/*/test/**", "workspaces/evals/src/**"]
+  skill-size: ["workspaces/core/src/review/skills/*.md", "workspaces/core/test/hygiene.test.ts"]
+  ceilings:
+    - "workspaces/*/src/**"
+    - "workspaces/core/build.ts"
+    - "workspaces/core/test/{contracts,tools,graph}/**"
+  policy-integrity:
+    - "**/.contracts/**/CONTRACT.md"
+    - "tenet.toml"
+    - "workspaces/core/{src,test}/{contracts,graph,tools,check}/**"
 ---
 
 # Engineering standard
@@ -50,13 +76,13 @@ For each entry in `workspaces/core/package.json` under `dependencies`, import th
 
 ## Keep retired offline modes and zero-budget bypasses out of the repository. {#retired-modes}
 
-Exclude `--offline`, `--mechanical`, `TENET_ALLOW_REVIEW`, `eval-offline`, `offline-dev`, `inputs.live`, `--mode offline`, `--live`, `sk-or-test-`, `TENET_MAX_TOKENS=0`, `TENET_MAX_USD=0` and `TENET_MAX_WALL_MS=0` across `workspaces/`, `scripts/`, `mise-tasks/` and `.github/workflows/`.
+The hygiene test checks a subset of these prohibited interfaces and bypasses. Exclude `--offline`, `--mechanical`, `TENET_ALLOW_REVIEW`, `eval-offline`, `offline-dev`, `inputs.live`, `--mode offline`, `--live`, `sk-or-test-`, `TENET_MAX_TOKENS=0`, `TENET_MAX_USD=0` and `TENET_MAX_WALL_MS=0` across `workspaces/`, `scripts/`, `mise-tasks/` and `.github/workflows/`.
 
-Tenet `check`, `ask` and evaluations require live OpenRouter LLMs with `OPENROUTER_API_KEY` and strictly positive token, USD and wall-clock limits. There is no offline version of Tenet or Tenet evals. Deterministic scripts and probes are tools invoked by the coordinator and subagents during live review, never a standalone pipeline running without LLMs. Fast unit tests of graders and core internals use in-process dependency injection only, never a CLI flag, workflow toggle or zero-budget bypass.
+Tenet `check`, `ask` and evaluation plans require live OpenRouter access with `OPENROUTER_API_KEY` and strictly positive token, USD and wall-clock limits. During live review, start approved required probes alongside the coordinator. Route reviewer requests for probes and scripts through the same shared service. Never expose an independent offline review pipeline. Fast unit tests of graders and core internals use in-process dependency injection only. Never add a CLI flag, workflow toggle or zero-budget bypass.
 
 ## Keep core defaults and evaluation models current. {#model-freshness}
 
-Configure only two production roles. Default `TENET_COORDINATOR_MODEL` to `openai/gpt-6.1-terra:medium` for review and follow-up answers. Default `TENET_WORKER_MODEL` to `meta/muse-ember-1.1:low` for all child assignments and maintenance judgments. Honor explicit worker effort pins. Bind the effort policy and effective assignment effort to recovery and evidence reuse.
+Configure only two production roles. Default `TENET_COORDINATOR_MODEL` to `openai/gpt-6.1-terra:medium` for review and follow-up answers. Default `TENET_WORKER_MODEL` to `meta/muse-ember-1.1:low` for all child assignments and maintenance judgments. An explicit worker effort suffix pins effort and disables discretionary increases. Bind the effort policy and effective assignment effort to recovery and evidence reuse.
 
 Pin the coordinator, follow-up answers, coding and repairs to `openai/gpt-6.1-terra:low` and workers to `meta/muse-ember-1.1:low` in routine evals. Reserve other models for explicit comparisons. Never select `gpt-5.4-mini` or `gpt-5.4-nano` as defaults, controls or fallbacks.
 
@@ -64,29 +90,33 @@ Review the catalog monthly and whenever a relevant model ships or retires. Compa
 
 ## Reserve generous limits for runaway protection. {#fallback-budgets}
 
-Default local checks to `TENET_MAX_USD=25`, `TENET_MAX_TOKENS=20000000` and `TENET_MAX_WALL_MS=300000` (five minutes). Size each eval stage and its enclosing plan with room above observed healthy usage, including concurrent delegations, retries, challenges and finalization. Never use a latency target as a cutoff or a tiny stage allowance to limit normal work.
+Default local checks to `TENET_MAX_USD=25`, `TENET_MAX_TOKENS=20000000` and `TENET_MAX_WALL_MS=300000` (five minutes). Size each eval stage and its enclosing plan with room above measured usage on successful runs, including concurrent delegations, retries, challenges and finalization. Never use a latency target as a cutoff or a tiny stage allowance to limit normal work.
 
-Honor explicit caller caps. Count settled usage plus active and unresolved reservations against the run limit exactly once. Exercise both a healthy delegated review that finishes and exhaustion that stops new work and records gaps.
+Honor explicit caller caps. Count settled usage plus active and unresolved reservations against the run limit exactly once. Exercise both a delegated review that finishes and exhaustion that stops new work and records gaps.
 
-For evals, require an authenticated inline billing receipt from the runner-owned OpenRouter transport. Record provider-reported terminal usage and cost, settle the charge and release the unused reservation immediately. Release the full reservation on proof of no dispatch. For missing terminal usage or contradictory receipts, retain full exposure and withhold credit until resolved.
+For evals, require authenticated inline billing receipts from the runner’s OpenRouter transport. Record provider usage and cost reported when the request finishes. Settle the charge and release unused funds immediately. Release the full reservation on proof of no dispatch. If final usage is missing or receipts conflict, retain the full reserved amount and withhold credit until resolved.
 
 ## Run independent work concurrently. {#parallel-work}
 
 Bound concurrency and verify independent jobs, repositories and eval arms overlap even when the first task stalls. Preserve seeded pair order and successive edits of one history.
 
-Use one event-driven scheduler across eval tracks. Atomically admit each ready stage when a worker is free and its full reservation fits both the provider allowance and the remaining run cap. Reconsider all ready work on settlement, completion or cancellation. Never block eligible stages behind proportional track shares or batch boundaries.
+Use one event-driven scheduler across eval tracks. Start a ready stage when a worker is available and both the provider allowance and remaining run cap cover its reservation. Reserve both budgets atomically. Reconsider all ready work on settlement, completion or cancellation. Never block eligible stages behind proportional track shares or batch boundaries.
 
 Release worker permits before secondary `/api/v1/generation` audits. Run these asynchronously in a separate bounded queue. Stall a lookup and verify unrelated stages can start and settled work can publish without waiting for indexing.
 
 After live admission and replay checks, overlap `--all` maintenance scoring with semantic review. Assign one tool-free worker judgment per sampled criterion. Validate it against the frozen evidence and counterevidence, then seal one result. Missing or unsupported judgments leave gaps. Scores cannot settle rows or change exits.
 
-Share the run budget. Prioritize required review and reserve capacity for independent confirmation and finalization. A fresh worker must confirm each proposed behavioral blocker from primary evidence without seeing the original verdict or narrative.
+Share the run budget. Maintenance work yields to required review. Reserve capacity for independent confirmation and finalization. A fresh worker must confirm each proposed behavioral blocker from primary evidence without seeing the original verdict or narrative.
 
 On warm rechecks, narrow invalidation only for provably path-local diffs. Revalidate the comparison and history seal, both file identities or absence, modes, renames, diff algorithm and observed hunks. Keep whole-snapshot dependencies for unrestricted listings or uncertain resolution. Verify that an unrelated edit preserves a valid pass and a transitive change reopens it.
 
+Build the reverse caller index from imports. Keep method dependencies within the enclosing class or interface’s file-level caller analysis. Never treat a method name as an independent global symbol. Narrow caller impact by symbol only when syntax and dependency evidence permit it. Widen on ambiguous imports, side effects or parse errors. Test ordinary comments, directive comments, unrelated re-exports, ambiguous imports and changed methods.
+
+Index archived evidence and deliveries without skipping any consultation’s original manifest or trust checks.
+
 ## Minimize model turns without losing evidence. {#review-progress}
 
-Keep OpenAI `prompt_cache_key` active on OpenRouter requests and stable across compatible prefixes. Inline compact, disclosable frozen policy and diff excerpts in worker assignments. Keep full evidence available by reference. Batch independent agent-invoked probes and share identical targets. Inspect the outgoing request and count actual launches.
+Keep OpenAI `prompt_cache_key` active on OpenRouter requests and stable across compatible prefixes. Give coordinators and workers compact pointers to claims, clauses, changes and required probes so they can request verified, citable excerpts on demand. Keep full evidence available by reference. Batch independent required and reviewer-requested probes and share identical targets. Inspect the outgoing request and count actual launches.
 
 Force a batch deadline after a worker commits `report({final:false})`. Never discard that progress. Preserve proposals and evidence for coordinator validation, retain confirmed findings and mark unfinished claims as gaps. A partial report alone cannot settle a row.
 
@@ -112,7 +142,7 @@ Enable TypeScript strict mode and `noUncheckedIndexedAccess`. Reject implicit or
 
 Use strict Effect 4.2.1 in core, evals and web build tooling. Keep `workspaces/web/src/playback.ts` dependency-free DOM code. Answer help and version before constructing a `Layer`.
 
-Return `Effect<A, E, R>` for effects and fallible work. Declare capabilities with `Context.Service` and supply only required services through `Layer`. Confine raw promises and exceptions to small adapters at the I/O boundary.
+Return `Effect<A, E, R>` for effects and fallible work. Declare capabilities with `Context.Service` and supply only required services through `Layer`. Supply each service’s dependencies when constructing its layer. Confine raw promises and exceptions to small adapters at the I/O boundary.
 
 Tie acquisition and cleanup to an Effect `Scope` with `Effect.acquireRelease`. Use scoped fibers, `Effect.forEach`, `Semaphore` and `Deferred` for bounded concurrency and `Schedule` for retries. Verify cleanup on success, failure and interruption under load.
 

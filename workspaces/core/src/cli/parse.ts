@@ -84,12 +84,15 @@ const check = Effect.fnUntraced(function* ({
 });
 export const parse: (args: readonly string[]) => Effect.Effect<Action, CliUsageError> = (args) => {
   const immediate = bootstrap(args);
-  if (immediate) return Effect.succeed(immediate);
+  return immediate ? Effect.succeed(immediate) : parseCommand(args);
+};
+
+export function parseCommand(args: readonly string[]) {
   const [name = globals.bare, ...rest] = args;
   const spec = commands.find((s) => s.name === name);
   if (!spec) return Effect.fail(usage("Unknown command. Try tenet --help."));
   return command({ spec, args: rest });
-};
+}
 
 const reply = Effect.fnUntraced(function* ({
   operands,

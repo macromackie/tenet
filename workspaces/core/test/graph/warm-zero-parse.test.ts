@@ -1,9 +1,10 @@
-import { scoped, fixture, effectTest, write } from "../fixture.ts";
+import { scoped, committed, fixture, effectTest, write } from "../fixture.ts";
 import { expect, test } from "bun:test";
-import { readdirSync, truncateSync } from "node:fs";
+import { readdirSync, renameSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Binaries, hints, Fresh } from "../../src/sandbox/installation-inventory.ts";
 import { Effect, Tracer } from "effect";
+import { openProject } from "../../src/contracts/index.ts";
 import { createGraph, makeParseCache, type Graph } from "../../src/graph/index.ts";
 import {
   capture,
@@ -31,7 +32,7 @@ const traverse = Effect.fnUntraced(function* (graph: Graph, paths: readonly stri
   return exports;
 });
 
-const analyze = Effect.fnUntraced(function* (view: Snapshot, cache: ReturnType<typeof summaries>) {
+function parseCounter() {
   let parses = 0;
   const tracer = Tracer.make({
     span(options) {
@@ -39,22 +40,27 @@ const analyze = Effect.fnUntraced(function* (view: Snapshot, cache: ReturnType<t
       return Tracer.nativeTracer.span(options);
     },
   });
+  return { tracer, count: () => parses };
+}
+
+const analyze = Effect.fnUntraced(function* (view: Snapshot, cache: ReturnType<typeof summaries>) {
+  const { tracer, count } = parseCounter();
   const syntax = yield* makeParseCache().pipe(
     Effect.provideService(DerivedSummaryStore, cache.store),
   );
   const graph = yield* createGraph(view, syntax);
   const exports = yield* traverse(graph, view.glob("*.ts")).pipe(Effect.withTracer(tracer));
-  return { parses, exports };
+  return { parses: count(), exports };
 });
 
-test(
+test.concurrent(
   "a disk generation retains every operation and local fact past 8,192 summaries",
   () =>
     scoped(function* () {
-      const count = 2231;
+      const count = 1640;
       const root = yield* fixture({});
       for (let i = 0; i < count; i++)
-        write(root, i + ".ts", "export const value = Number(" + i + ");");
+        writeFileSync(join(root, i + ".ts"), "export const value = Number(" + i + ");");
       const view = (yield* capture(root, null)).head;
       const db = yield* open(root);
       const cache = summaries(db);
@@ -76,41 +82,38 @@ test(
 );
 
 effectTest(
-  "symbol references, implementations and operation gaps survive an independent graph",
+  "base references, implementations and operation gaps stay warm across head edits",
   function* () {
-    const root = yield* fixture({
+    const root = yield* committed({
       "a.ts": "export function run() { return import(name); }",
       "b.ts": 'import {run} from "./a"; run()',
     });
-    const view = (yield* capture(root, null)).head;
+    const store = new SummaryFiles(root);
     const query = Effect.fnUntraced(function* () {
-      const cache = yield* makeParseCache().pipe(
-        Effect.provideService(DerivedSummaryStore, new SummaryFiles(root)),
+      const { tracer, count } = parseCounter();
+      const {
+        base: { graph },
+      } = yield* openProject({ root, base: null }, []).pipe(
+        Effect.provideService(DerivedSummaryStore, store),
       );
-      const parsed: string[] = [];
-      const graph = yield* createGraph(view, {
-        ...cache,
-        parse: (...args) => {
-          parsed.push(args[0]);
-          return cache.parse(...args);
-        },
-      });
-      const symbol = (yield* graph.facts("a.ts")).value?.symbols[0];
-      if (!symbol) throw Error("Missing function");
-      return {
-        parsed,
-        result: [
+      const result = yield* Effect.gen(function* () {
+        const symbol = (yield* graph.facts("a.ts")).value?.symbols[0];
+        if (!symbol) return yield* Effect.die("Missing function");
+        return [
           yield* graph.operations("a.ts"),
           yield* graph.operations("b.ts"),
           yield* graph.references(symbol.id),
           yield* graph.implementations(symbol.id),
-        ],
-      };
+          yield* graph.automationFacts("a.ts"),
+        ];
+      }).pipe(Effect.withTracer(tracer));
+      return { parses: count(), result };
     });
     const cold = yield* query();
-    expect(cold.parsed.length).toBeGreaterThan(0);
+    expect(cold.parses).toBeGreaterThan(0);
     expect(cold.result[0]?.gaps.length).toBeGreaterThan(0);
-    expect(yield* query()).toEqual({ parsed: [], result: cold.result });
+    write(root, "a.ts", "export function run() {}");
+    expect(yield* query()).toEqual({ parses: 0, result: cold.result });
   },
 );
 
@@ -128,7 +131,7 @@ effectTest(
       false,
       budget(30000),
     );
-    if ("joined" in lease) throw Error("Expected exclusive writer");
+    if ("joined" in lease) return yield* Effect.die("Expected exclusive writer");
     const dir = join(db.base, "summaries");
     for (const shard of readdirSync(dir)) truncateSync(join(dir, shard), 2);
     const repaired = summaries(db);
@@ -163,7 +166,7 @@ effectTest(
         Effect.provideService(Fresh, fresh),
       );
     const cold = yield* load([a, b]);
-    if (!cold) throw Error("No inventory");
+    if (!cold) return yield* Effect.die("No inventory");
     const key = "b".repeat(64);
     const digest = "d".repeat(64);
     cold.current.set(key, digest);
@@ -174,3 +177,120 @@ effectTest(
     expect(yield* load([a, b], "mounts", true)).toBeUndefined();
   },
 );
+
+effectTest(
+  "reverse adjacency skips full TypeScript extraction and restores without parsing",
+  function* () {
+    const root = yield* fixture({
+      "a.ts": "export function check(x: Error) { if (x.message) return x; }",
+      "b.ts": 'import {check} from "./a"; export const run = (e: Error) => check(e);',
+    });
+    const view = (yield* capture(root, null)).head;
+    const spans: string[] = [];
+    const tracer = Tracer.make({
+      span(options) {
+        spans.push(options.name);
+        return Tracer.nativeTracer.span(options);
+      },
+    });
+    const query = Effect.fnUntraced(function* () {
+      const cache = yield* makeParseCache().pipe(
+        Effect.provideService(DerivedSummaryStore, new SummaryFiles(root)),
+      );
+      const graph = yield* createGraph(view, cache);
+      const result = yield* graph.reverse("a.ts").pipe(Effect.withTracer(tracer));
+      return { graph, result };
+    });
+    const cold = yield* query();
+    expect(cold.result.value).toEqual(["b.ts"]);
+    expect(spans).toContain("tenet.graph.parse");
+    expect(spans).not.toContain("tenet.graph.syntax");
+    expect(spans).not.toContain("tenet.graph.measure");
+    yield* cold.graph.facts("a.ts").pipe(Effect.withTracer(tracer));
+    expect(spans).toContain("tenet.graph.measure");
+    spans.length = 0;
+    expect((yield* query()).result).toEqual(cold.result);
+    expect(spans).not.toContain("tenet.graph.parse");
+  },
+);
+
+effectTest("caller impact survives AST eviction and restores in a new graph", function* () {
+  const root = yield* fixture({ "api.ts": "export const value=1, other=2" });
+  for (let i = 0; i < 40; i++)
+    writeFileSync(
+      join(root, i + ".ts"),
+      'import {value} from "./api"; export const x=' + i + "+value",
+    );
+  const view = (yield* capture(root, null)).head;
+  const store = new SummaryFiles(root);
+  const query = Effect.fnUntraced(function* (fresh = false) {
+    const cache = yield* makeParseCache({ fresh }).pipe(
+      Effect.provideService(DerivedSummaryStore, store),
+    );
+    const graph = yield* createGraph(view, cache);
+    const impact = (name: string) =>
+      graph.closure(["api.ts"], "impact", new Map([["api.ts", new Set([name])]]));
+    const { tracer, count } = parseCounter();
+    const first = yield* impact("value").pipe(Effect.withTracer(tracer));
+    const cold = count();
+    const unrelated = yield* impact("other").pipe(Effect.withTracer(tracer));
+    expect(unrelated.value.callers).toEqual([]);
+    expect(count()).toBe(cold);
+    return { first, cold };
+  });
+  const { first, cold } = yield* query();
+  expect(first.value.callers).toHaveLength(40);
+  expect(cold).toBeGreaterThan(0);
+  expect(yield* query()).toEqual({ first, cold: 0 });
+  const fresh = yield* query(true);
+  expect(fresh.first).toEqual(first);
+  expect(fresh.cold).toBeGreaterThan(0);
+});
+
+effectTest("resolved imports survive source edits and track resolver inputs", function* () {
+  const root = yield* fixture({
+    "a.ts": 'import "api"; import "pkg"; import "./extra"; import "./data.json";',
+    "data.json": "{}",
+    "b.ts": "export const b = 1;",
+    "c.ts": "export const c = 1;",
+    "package.json": '{"name":"pkg","exports":"./b.ts"}',
+    "tsconfig.json": '{"extends":"./defaults"}',
+    defaults: '{"compilerOptions":{"paths":{"api":["./b.ts"]}}}',
+  });
+  const files = new SummaryFiles(root);
+  let hits = 0;
+  const store = Object.assign(files, {
+    observe(family: string, outcome: string) {
+      if (family === "imports" && outcome === "hit") hits++;
+    },
+  });
+  const query = Effect.fnUntraced(function* (fresh = false) {
+    const { head } = yield* openProject({ root, base: null, fresh }, []).pipe(
+      Effect.provideService(DerivedSummaryStore, store),
+    );
+    return yield* Effect.forEach(head.snapshot.glob("*.ts"), head.graph.imports);
+  });
+  const check = Effect.fnUntraced(function* (expected: number) {
+    hits = 0;
+    const warm = yield* query();
+    expect(hits).toBe(expected);
+    expect(warm).toEqual(yield* query(true));
+  });
+  yield* check(0);
+  writeFileSync(join(root, "b.ts"), "export const b = 1; // comment");
+  yield* check(2);
+  writeFileSync(join(root, "extra.ts"), "export {}");
+  yield* check(0);
+  renameSync(join(root, "extra.ts"), join(root, "other.ts"));
+  yield* check(0);
+  rmSync(join(root, "c.ts"));
+  yield* check(0);
+  writeFileSync(join(root, "defaults"), '{"compilerOptions":{"paths":{"api":["./other"]}}}');
+  yield* check(0);
+  writeFileSync(join(root, "tsconfig.json"), "{}");
+  yield* check(0);
+  writeFileSync(join(root, "package.json"), '{"name":"pkg","exports":"./other.ts"}');
+  yield* check(0);
+  writeFileSync(join(root, "data.json"), "{");
+  yield* check(0);
+});

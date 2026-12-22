@@ -32,8 +32,6 @@ test("only four commands, bare status and offline bootstrap without cwd", async 
     question: null,
   });
   expect(decode("sync", "--dry-run")).toMatchObject({ dryRun: true });
-  for (const c of commands)
-    expect(quickOutput(["help", c.name], "9")).toEqual(quickOutput([c.name, "-h"], "9"));
   for (const arg of ["help", "-h", "--help", "-V", "--version"]) {
     const out: string[] = [];
     expect(
@@ -48,6 +46,25 @@ test("only four commands, bare status and offline bootstrap without cwd", async 
     expect(out).toHaveLength(1);
   }
 });
+test("help separates reply rechecks and limits version to the top level", () => {
+  for (const c of commands) {
+    const help = quickOutput(["help", c.name], "9");
+    expect(help).toEqual(quickOutput([c.name, "-h"], "9"));
+    expect(help).not.toContain("--version");
+    expect(Effect.runSyncExit(parse([c.name, "--version"]))._tag).toBe("Failure");
+  }
+  expect(quickOutput(["--help"], "9")).toContain("--version");
+  for (const args of [["--help"], ["check", "--help"]]) {
+    const usage = quickOutput(args, "9")
+      ?.split("\n")
+      .filter((line) => line.includes("tenet check "));
+    expect(usage?.[0]).toContain("--base");
+    expect(usage?.[0]).not.toContain("[message]");
+    expect(usage?.[1]).toMatch(/R42\/F7\|R42\/C12> \[message\] \[--json \| --github\]/u);
+    expect(usage?.[1]).not.toMatch(/--base|--all|--fresh/u);
+  }
+});
+
 test("retired options, duplicate flags, partial and ambiguous requests fail before dispatch", async () => {
   const retired = [
     "mechanical",

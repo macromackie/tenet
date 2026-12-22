@@ -38,6 +38,7 @@ const ChecklistPayload = Schema.fromJsonString(
   Schema.Struct({
     items: Schema.Array(ClaimEntry),
     probes: Schema.optionalKey(Schema.Array(ProbeEntry)),
+    undeliveredReceipts: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
     next: Schema.NullOr(Schema.Number),
   }),
 );
@@ -120,7 +121,10 @@ function collectPending(
   seen: Set<string>,
 ) {
   const latest = finishes.at(-1)?.probes ?? checklists.at(-1)?.probes ?? [];
-  return latest.map((probe) => probe.id).filter((id) => !seen.has(id));
+  const unread = checklists.at(-1)?.undeliveredReceipts ?? [];
+  return [...new Set([...latest.map((probe) => probe.id), ...unread])].filter(
+    (id) => !seen.has(id),
+  );
 }
 
 function openClaims(

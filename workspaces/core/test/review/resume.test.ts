@@ -17,7 +17,7 @@ if (childRoot)
       return worker(ctx, false);
     });
     await check(childRoot, provider.stream);
-  });
+  }, 15000);
 async function crash(root: string, reminder = false) {
   const child = Bun.spawn(
     [
@@ -39,7 +39,7 @@ async function crash(root: string, reminder = false) {
   await child.exited;
   expect(child.signalCode, errors).toBe("SIGKILL");
 }
-test("process death during a parked delegate preserves root, task, committed observation and conservative spend", async () => {
+test.concurrent("process death during a parked delegate preserves root, task, committed observation and conservative spend", async () => {
   using repo = fixture();
   await crash(repo.root);
   const events: ChecklistDoc[] = [];
@@ -53,12 +53,13 @@ test("process death during a parked delegate preserves root, task, committed obs
   expect(events[0]?.batches[0]?.submission).toBeNumber();
   expect(r.diagnostics?.partial).toBeTrue();
   expect(events.at(-1)?.batches).toHaveLength(1);
-  expect(events.at(-1)?.evidence.filter((e) => e.call !== "assignment/B1")).toHaveLength(2);
-  expect(events.at(-1)?.evidence).toHaveLength(4);
+  const evidence = events.at(-1)?.evidence;
+  expect(evidence?.map((e) => e.kind)).toEqual(["policy", "file"]);
+  expect(evidence?.[0]).toEqual(events[0]?.evidence[0]);
   expect(r.spend.uncertainTokens).toBeGreaterThan(0);
   expect(r.spend.requests).toBe(f.state.callCount + 4);
 }, 25000);
-test("an edit after process death requires a different run", async () => {
+test.concurrent("an edit after process death requires a different run", async () => {
   using repo = fixture();
   await crash(repo.root);
   repo.write("mail.ts", "export const send=2");
@@ -71,7 +72,7 @@ test("an edit after process death requires a different run", async () => {
   expect(r.spend.uncertainTokens).toBe(0);
 }, 25000);
 
-test("death after the committed root reminder never grants a second continuation", async () => {
+test.concurrent("death after the committed root reminder never grants a second continuation", async () => {
   using repo = fixture();
   await crash(repo.root, true);
   const f = script(() => fauxAssistantMessage("second yield"));

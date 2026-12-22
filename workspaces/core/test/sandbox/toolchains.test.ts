@@ -80,6 +80,7 @@ test("expiry during the isolation probe keeps the deadline cause", async () => {
       { root, scratch: root, cwd: root },
       { entry, argv: [entry], binaries: {}, directories: [] },
       command(),
+      processSamples(),
     ).pipe(Effect.provideService(S.ProbeDeadline, 0), Effect.flip),
   );
   expect(result).toBeInstanceOf(S.SandboxDeadlineError);
@@ -257,7 +258,7 @@ sandbox("an installed launcher that cannot start fails its isolated preflight", 
 });
 
 import { execError } from "../../src/sandbox/errors.ts";
-import { sampleScratch, accountingError } from "../../src/sandbox/limits.ts";
+import { sampleScratch, accountingError, processSamples } from "../../src/sandbox/limits.ts";
 test("scratch monitoring retries a disappearing compiler temporary and requires a complete sample", async () => {
   const missing = accountingError("du: /scratch/target.tmp: No such file or directory");
   let calls = 0;

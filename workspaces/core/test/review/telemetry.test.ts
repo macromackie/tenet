@@ -1,12 +1,18 @@
 import { expect, test } from "bun:test";
 import { Effect, Metric, Tracer, Schema } from "effect";
-import { reviewTelemetry } from "../../src/review/telemetry.ts";
-import { CheckDiagnostics } from "../../src/check/diagnostics.ts";
+import { reviewTelemetry } from "../../src/review/provider/telemetry.ts";
+import { CheckDiagnostics } from "../../src/check/checklist/diagnostics.ts";
 
 const secret = "private/path-and-token";
 const phase = {
   name: "pi.durable.phase",
-  attributes: { phase: "call", "task.name": "pi.tool", "task.id": 42, path: secret },
+  attributes: {
+    phase: "call",
+    "task.name": "pi.tool",
+    "task.id": 42,
+    "conversation.id": 7,
+    path: secret,
+  },
 };
 function recorder(spans: Tracer.Span[]) {
   return Tracer.make({
@@ -48,6 +54,7 @@ test("Pi attributes, status, links and propagation preserve parentage without pr
   expect(child.parent).toMatchObject({ _tag: "Some", value: { spanId: submit.spanId } });
   expect(child.status).toMatchObject({ _tag: "Ended", exit: { _tag: "Failure" } });
   expect(child.attributes.get("task.id")).toBeUndefined();
+  expect(child.attributes.get("conversation.id")).toBe(7);
   expect(child.attributes.get("outcome")).toBe("other");
   expect(Bun.inspect(spans, { depth: 10 })).not.toContain(secret);
   expect(run.diagnostics().compactions).toBe(1);

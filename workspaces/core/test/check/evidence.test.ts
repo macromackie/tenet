@@ -1,8 +1,8 @@
 import { scoped } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { validateSpan } from "../../src/check/index.ts";
-import { validateCommand } from "../../src/check/commands.ts";
-import { probeStore } from "../../src/check/ports.ts";
+import { validateCommand } from "../../src/check/checklist/commands.ts";
+import { probeStore } from "../../src/check/history/run-store.ts";
 import { Effect } from "effect";
 import { fingerprint } from "../../src/snapshot/index.ts";
 import { open } from "../../src/storage/sqlite.ts";
@@ -24,7 +24,10 @@ test("strict commands and corrupt receipt objects grant no proof", async () => {
     const key = fingerprint("key");
     yield* store.acquire(key, false, budget(500));
     const object = yield* store.put(Buffer.from("{}"));
-    const cache = probeStore({ ...store, lookupProbe: () => Effect.succeed(object) });
+    const cache = probeStore({
+      ...store,
+      lookupProbes: () => Effect.succeed(new Map([[key, object]])),
+    });
     expect(yield* cache.get(key)).toBeNull();
     expect(
       (yield* Effect.result(validateCommand({ kind: "begin", parts: [], forged: true })))._tag,

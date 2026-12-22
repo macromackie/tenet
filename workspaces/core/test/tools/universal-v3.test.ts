@@ -71,19 +71,46 @@ effectTest("a paired check can report a deletion with no absolute head diagnosti
     scope: "changed",
   });
   const input = { view, subjects, rule, changes: [], inspect: () => Effect.void };
-  const result = yield* regressions(input, prior, (head, { base }) =>
-    Effect.sync(() => {
-      if (base.policy.digest !== view.policy.digest) return;
-      if (base.snapshot.file(path) && !head.ctx.snapshot.file(path))
-        head.fail(path, "Lost check", "No remaining coverage");
-    }),
-  );
+  const result = yield* regressions({
+    ...input,
+    comparison: prior,
+    paired: (head, { base }) =>
+      Effect.sync(() => {
+        if (base.policy.digest !== view.policy.digest) return;
+        if (base.snapshot.file(path) && !head.ctx.snapshot.file(path))
+          head.fail(path, "Lost check", "No remaining coverage");
+      }),
+  });
   expect(result.diagnostics.map((d) => d.location?.path)).toEqual([path]);
-  const unavailable = yield* regressions(
-    input,
-    { ...prior, gaps: ["Missing base"] },
-    () => Effect.void,
-  );
+  const unavailable = yield* regressions({
+    ...input,
+    comparison: { ...prior, gaps: ["Missing base"] },
+    paired: () => Effect.void,
+  });
   expect(unavailable.gaps).toContain("Missing base");
   expect(unavailable.covered).toEqual([]);
 });
+
+effectTest(
+  "reclassifying a hazardous production file as test preserves base-policy discovery",
+  function* () {
+    const root = yield* committed({
+      "tenet.toml": config("universal@2"),
+      "src/app.ts": "export function ok() { return 1 }",
+      "test/runner.test.ts": 'Bun.spawnSync(["git", "status"]); obj[k]();',
+    });
+    write(root, "src/app.ts", 'export function run() { return Bun.spawn(["ls"]) }');
+    write(root, "tenet.toml", config("universal@2") + '[roles]\ntest = ["src/app.ts"]\n');
+    const probes = yield* open(yield* inventory(root, "changed"));
+    const targets = probes.menu.targets.filter((t) => t.tool === "universal@2#hazard-discovery");
+    const results = yield* Effect.forEach(targets, (t) => probes.await(t.id));
+    expect(
+      results.some((r) => r.receipt.diagnostics.some((d) => d.location?.path === "src/app.ts")),
+    ).toBeTrue();
+    expect(
+      results.every(
+        (r) => !r.receipt.diagnostics.some((d) => d.location?.path === "test/runner.test.ts"),
+      ),
+    ).toBeTrue();
+  },
+);

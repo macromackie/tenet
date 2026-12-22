@@ -29,7 +29,7 @@ function investigate(ctx: TranscriptContext) {
   return reply(call("finish", { decide: [pass(claim, [...policy.refs, ...file.refs])] }));
 }
 
-test("scoped consultations survive unrelated edits but reopen for transitive inputs and new search hits", async () => {
+test.concurrent("scoped consultations survive unrelated edits but reopen for transitive inputs and new search hits", async () => {
   using repo = fixture();
   repo.write("bridge.ts", 'export {value} from "./input";');
   repo.write("input.ts", "export const value = 1;");
@@ -77,12 +77,22 @@ function batchReview(ctx: TranscriptContext) {
     return reply(call("finish", { accept: second.refs }));
   }
   if (!first) return reply(call("read", { claim, kind: "diff" }));
-  const { batch, refs } = assignment(ctx);
-  const decisions = claims.map((id) => pass(id, refs));
+  const { batch } = assignment(ctx);
+  const reads = parsedResults(ctx).slice(1);
+  if (!reads.length)
+    return reply(
+      ...claims.flatMap((claim) => [
+        call("read", { claim, kind: "policy" }),
+        call("read", { claim, kind: "file", path: "mail.ts" }),
+      ]),
+    );
+  const decisions = claims.map((id, i) =>
+    pass(id, [...reads[2 * i].refs, ...reads[2 * i + 1].refs]),
+  );
   return reply(call("report", { batch, decisions, final: true }));
 }
 
-test("a worker's unrestricted listing reopens its claim without invalidating a sibling", async () => {
+test.concurrent("a worker's unrestricted listing reopens its claim without invalidating a sibling", async () => {
   using repo = fixture("\n## Retry {#retry}\nAvoid retries.");
   commit(repo.root);
   await check(repo.root, script(batchReview).stream, options, [], false, "changed");

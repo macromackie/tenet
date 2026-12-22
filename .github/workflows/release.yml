@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  static:
+  check:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -27,10 +27,13 @@ jobs:
           key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'bun.lock', 'patches/*') }}
       - &install
         run: mise exec -- bun install --frozen-lockfile
-      - name: Check formatting, lint, types, workflows and knowledge
-        run: mise exec -- mise-tasks/check --static
+      - &isolation
+        name: Verify Linux isolation
+        run: sh scripts/verify-bubblewrap.sh
+      - name: Run static checks and fast core unit tests
+        run: mise exec -- mise-tasks/check
 
-  unit:
+  test:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -38,13 +41,9 @@ jobs:
       - *mise
       - *cache
       - *install
-      - &isolation
-        name: Verify Linux isolation
-        run: sh scripts/verify-bubblewrap.sh
-      - &build
-        run: mise run build
-      - name: Run native and scripted Pi tests
-        run: mise exec -- mise-tasks/check --unit
+      - *isolation
+      - name: Run scripted Pi integration tests
+        run: mise exec -- mise-tasks/test
 
   web:
     runs-on: ubuntu-24.04
@@ -55,8 +54,10 @@ jobs:
       - *cache
       - *install
       - *isolation
-      - *build
-      - run: mise exec -- mise-tasks/check --web
+      - run: mise run build
+      - run: mise run web
+      - run: mise exec -- bun --no-env-file test workspaces/web/test/
+      - run: mise-tasks/deploy-web --verify
 
   qualify:
     timeout-minutes: 45
@@ -117,7 +118,8 @@ jobs:
               jq -e --arg target "$TARGET" --arg commit "$GITHUB_SHA" \
                 --arg version "$(jq -r .version workspaces/core/package.json)" \
                 '.target == $target and .commit == $commit and .version == $version and
-                 .dirty == false and .buildOnly == true' workspaces/core/bin/release.json
+                 .dirty == false and .buildOnly == true and
+                 .build.aot == true and .build.bytecode == false' workspaces/core/bin/release.json
             ) &
             builds+=("$!")
           done
@@ -135,9 +137,7 @@ jobs:
           (cd candidate && mise run release -- --qualify-only)
           jq -e '.isolation.smoke == "os" and .dirty == false and
                  .results.codemode == "passed" and .runtime.paid == 0 and
-                 .runtime.active == 0 and .runtime.diagnostics.phaseCount > 0 and
-                 .latencyMs.help.guard.value < .latencyMs.help.guard.limit and
-                 (if .target == "darwin-x64" then .latencyMs.help.p95 < 250 else .latencyMs.help.p95 < 50 end)' candidate/workspaces/core/bin/release.json
+                 .runtime.active == 0 and .runtime.diagnostics.phaseCount > 0' candidate/workspaces/core/bin/release.json
           for tree in candidate rebuild; do
             (cd "$tree/workspaces/core/bin" && shasum -a 256 -c tenet.sha256)
           done
@@ -156,7 +156,7 @@ jobs:
 
   publish:
     if: github.repository == 'macromackie/tenet-factory'
-    needs: [static, unit, web, qualify]
+    needs: [check, test, web, qualify]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release

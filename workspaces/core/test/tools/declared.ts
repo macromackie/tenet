@@ -11,6 +11,8 @@ export function git(root: string, ...args: string[]) {
       "user.email=test@example.invalid",
       "-c",
       "core.hooksPath=/dev/null",
+      "-c",
+      "maintenance.auto=false",
       ...args,
     ],
     {

@@ -4,8 +4,8 @@ import { expect, test, spyOn } from "bun:test";
 import { Effect, Schema } from "effect";
 import { fauxToolCall as call, fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { type ChecklistDoc, decode } from "../../src/check/index.ts";
-import { parameters } from "../../src/review/declarations.ts";
-import { Report } from "../../src/review/protocol.ts";
+import { parameters } from "../../src/review/inspection/declarations.ts";
+import { Report } from "../../src/review/journal/protocol.ts";
 import { openHistory } from "../../src/storage/index.ts";
 import { hashBytes } from "../../src/snapshot/index.ts";
 
@@ -28,7 +28,21 @@ const read = () =>
 const raw = (text: string) => text.replace(/^\d+(?::\d+)?\|/gmu, "");
 const source = "\uFEFF//" + '"\\😀'.repeat(2700) + "\r\nexport const send=1";
 
-test("a spill preserves escaped source, UTF-16 continuation and sealed model bytes", async () => {
+function filePublication(events: ChecklistDoc[], refs: string[]) {
+  const index = events.findIndex((d) => d.consultations?.some((q) => q.kind === "file"));
+  const before = events[index - 1];
+  const published = events[index];
+  const q = published?.consultations?.find((item) => item.kind === "file");
+  if (!before || !published || !q) throw Error("Missing file publication");
+  expect(published.version).toBe(before.version + 1);
+  expect(published.operations).toHaveLength(before.operations.length + 1);
+  expect(published.operations.at(-1)?.reply.ids).toEqual(refs);
+  expect(published.deliveries?.at(-1)?.consultations).toEqual([q.id]);
+  expect(published.evidence.at(-1)?.consultation).toBe(q.id);
+  return q.id;
+}
+
+test("one atomic file observation supports UTF-16 continuation, sealed citations and replay", async () => {
   using repo = fixture();
   repo.write("mail.ts", source);
   const events: ChecklistDoc[] = [];
@@ -52,6 +66,7 @@ test("a spill preserves escaped source, UTF-16 continuation and sealed model byt
   expect(last.cursor).toBeNull();
   expect(last.location.column).toBe(first.location.endColumn);
   expect(raw(first.text) + raw(last.text)).toBe(source);
+  const consultation = filePublication(events, first.refs);
   const doc = events.at(-1);
   expect(doc?.consultations?.filter((q) => q.kind === "file")).toHaveLength(1);
   verifyBytes(doc, raw(first.text));
@@ -59,6 +74,9 @@ test("a spill preserves escaped source, UTF-16 continuation and sealed model byt
   expect(doc?.deliveries?.some((d) => d.text === digest)).toBeTrue();
   await scoped(function* () {
     const archive = yield* (yield* openHistory(repo.root)).read(report.run);
+    expect(archive.links.find((l) => l.observation === first.refs[0])?.consultations).toEqual([
+      consultation,
+    ]);
     expect(new TextDecoder().decode(yield* archive.get(digest))).toBe(outputs[2] ?? "");
     expect(archive.links.find((l) => l.observation === last.refs[0])?.delivery).toBe(digest);
   });
@@ -123,9 +141,9 @@ test("numbered labels never become quoted bytes", async () => {
   ]);
 });
 
-import { batch } from "../../src/review/challenge.ts";
-import * as delegates from "../../src/review/delegate.ts";
-import { deliverDelegate, readToolResult } from "../../src/review/delivery.ts";
+import { batch } from "../../src/review/agents/worker-assignment.ts";
+import * as delegates from "../../src/review/agents/worker-lifecycle.ts";
+import { deliverDelegate, readToolResult } from "../../src/review/inspection/deliver-result.ts";
 
 test("a delegate spill can be replayed and filtered without rerunning settlement", async () => {
   using repo = fixture();
@@ -134,7 +152,20 @@ test("a delegate spill can be replayed and filtered without rerunning settlement
     { id: "D2", reason: "last decision" },
   ];
   const summary = { batch: "B1", reports, proposals: [], expired: false };
-  const mock = spyOn(delegates, "delegate").mockImplementation((c) => deliverDelegate(c, summary));
+  const mock = spyOn(delegates, "delegate").mockImplementation((c) =>
+    Effect.gen(function* () {
+      const before = c.doc;
+      const oversized = { ...summary, reports: [{ id: "D".repeat(17000) }] };
+      const failed = yield* Effect.result(deliverDelegate(c, oversized));
+      expect(failed._tag).toBe("Failure");
+      expect(c.doc).toBe(before);
+      const first = yield* deliverDelegate(c, summary);
+      const version = c.doc.version;
+      expect(yield* deliverDelegate(c, summary)).toEqual(first);
+      expect(c.doc.version).toBe(version);
+      return first;
+    }),
+  );
   let responses: string[] = [];
   const f = script((ctx) => {
     responses = results(ctx);

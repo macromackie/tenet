@@ -1,9 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CriterionId, Judgment } from "../../src/check/rubric.ts";
-import type { RubricPlan } from "../../src/check/rubric-plan.ts";
-import { start } from "../../src/check/hotspots.ts";
-import { counterpart, type Subject } from "../../src/check/rubric-evidence.ts";
+import type { CriterionId, Judgment } from "../../src/check/maintenance/criteria.ts";
+import type { RubricPlan } from "../../src/check/maintenance/rubric-plan.ts";
+import { start } from "../../src/check/maintenance/hotspots.ts";
+import { counterpart, type Subject } from "../../src/check/maintenance/rubric-evidence.ts";
 
 export function writeMail(root: string, fallback = false) {
   const send = "export function send(sent:boolean){if(sent)return 0;return 1}";

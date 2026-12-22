@@ -10,7 +10,7 @@ import {
   type SnapshotError,
 } from "./errors.ts";
 import { extendRules, ignored, type Rule } from "./ignore.ts";
-import type { Git } from "./git.ts";
+import { gitPaths } from "./git.ts";
 import { file, type File, type Tree } from "./inputs.ts";
 import { decode, excluded, uniquePath } from "./paths.ts";
 
@@ -186,13 +186,23 @@ export function regularFile(path: string, name: string, info: Stats, limit?: num
   );
 }
 
-export function workingTree(root: string, git?: Git, prior?: Tree) {
+export function workingTree({
+  root,
+  versioned,
+  prior,
+}: {
+  root: string;
+  versioned: boolean;
+  prior: Tree;
+}) {
   return Effect.gen(function* () {
-    const listing = git ? yield* git.paths() : { paths: yield* unversioned(root), tracked: null };
+    const listing = versioned
+      ? yield* gitPaths(root)
+      : { paths: yield* unversioned(root), tracked: null };
     const seen = new Set<string>();
     const paths = yield* Effect.forEach(listing.paths, (raw) => uniquePath(raw, seen));
     const rows = yield* Effect.forEach(paths.sort(), (path) =>
-      read(root, path, prior?.get(path)).pipe(
+      read(root, path, prior.get(path)).pipe(
         Effect.catchTag("SnapshotNotFoundError", () => Effect.succeed(undefined)),
         Effect.map((item) => ({ path, item })),
       ),

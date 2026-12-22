@@ -11,6 +11,7 @@ import {
   type Execution,
   task,
   resolveCommand,
+  siblingDirectories,
   roleAssignment,
   packageOwner,
   type Graph,
@@ -28,17 +29,6 @@ type File = {
 };
 type Crossing = { edge: ImportEdge; from: string; to: string; target: string };
 
-function siblings(edge: ImportEdge, target: string) {
-  const from = edge.path.split("/"),
-    to = target.split("/");
-  from.pop();
-  to.pop();
-  let i = 0;
-  while (i < from.length && from[i] === to[i]) i++;
-  if (i === from.length || i === to.length) return null;
-  return { edge, from: from.slice(0, i + 1).join("/"), to: to.slice(0, i + 1).join("/"), target };
-}
-
 function crossings(files: Map<string, File>) {
   const result: Crossing[] = [];
   for (const [path, file] of files) {
@@ -47,10 +37,11 @@ function crossings(files: Map<string, File>) {
       if (!edge.to) continue;
       const dest = files.get(edge.to);
       if (!dest || dest.build || dest.owner !== file.owner) continue;
-      const sibling = siblings(edge, edge.to);
-      result.push(
-        sibling ?? { edge, from: posix.dirname(path), to: posix.dirname(edge.to), target: edge.to },
-      );
+      const dirs = siblingDirectories(edge.path, edge.to) ?? {
+        from: posix.dirname(path),
+        to: posix.dirname(edge.to),
+      };
+      result.push({ edge, ...dirs, target: edge.to });
     }
   }
   return result;

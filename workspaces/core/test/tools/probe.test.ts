@@ -13,12 +13,85 @@ import {
 } from "./probe.ts";
 import { fixture, effectTest, write } from "../fixture.ts";
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Deferred, Effect, Exit, Fiber } from "effect";
 import * as C from "../../src/contracts/index.ts";
 import * as T from "../../src/tools/index.ts";
 import * as S from "../../src/sandbox/index.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
 import { coverage } from "../../src/tools/coverage.ts";
+import { inventory as sourceInventory, probeDigests } from "../../src/tools/implementation.ts";
+import { header } from "../../src/tools/key.ts";
+import { implementation } from "../../src/tools/catalog.ts";
+
+function hashes(sources: Map<string, string>) {
+  return [...sources]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([path, source]) => ({ path, hash: Bun.SHA256.hash(source, "hex") }));
+}
+
+test("a new unclassified tool changes the shared digest", () => {
+  const prefix = "workspaces/core/src/tools/";
+  const read = () => new Uint8Array();
+  const original = sourceInventory([prefix + "native.ts"], read);
+  const added = sourceInventory([prefix + "new.ts", prefix + "native.ts"], read);
+  expect(added.shared).not.toBe(original.shared);
+  expect(added.files).toEqual(original.files);
+});
+
+test("only implementations consuming a changed source lose their receipts", () => {
+  const prefix = "workspaces/core/src/tools/";
+  function invalidated(file: string) {
+    const paths = [prefix + file];
+    const before = sourceInventory(paths, () => new Uint8Array([1]));
+    const after = sourceInventory(paths, () => new Uint8Array([2]));
+    expect(after.shared).toBe(before.shared);
+    const original = probeDigests(fingerprint(before.shared), before.files);
+    const next = probeDigests(fingerprint(after.shared), after.files);
+    return [...original.keys()].filter((name) => original.get(name) !== next.get(name)).sort();
+  }
+  expect(invalidated("universal/ceiling.ts")).toEqual(["universal"]);
+  expect(invalidated("typescript/arguments.ts")).toEqual(["typescript"]);
+  expect(invalidated("typescript/tsc.ts")).toEqual(["tsc"]);
+  for (const file of ["embedded.ts", "occurrences.ts", "example-facts.ts"])
+    expect(invalidated(file)).toEqual(["python", "rust", "typescript", "universal"]);
+  for (const file of ["requirements.ts", "examples.ts"])
+    expect(invalidated(file)).toEqual(["universal"]);
+  expect(invalidated("native.ts")).toEqual([
+    "cargo",
+    "clippy",
+    "oxfmt",
+    "oxlint",
+    "ruff",
+    "rustfmt",
+    "tsc",
+    "ty",
+  ]);
+  const original = probeDigests(fingerprint("snapshot"), []);
+  const next = probeDigests(fingerprint("new snapshot implementation"), []);
+  for (const [family, value] of original) expect(next.get(family)).not.toBe(value);
+});
+
+test("probe headers bind the implementation for the selected adapter or pack", () => {
+  const cwd = resolve(import.meta.dir, "../../src/tools");
+  const paths = new Bun.Glob("**/*.ts").scanSync({ cwd });
+  const sources = new Map([...paths].map((p) => [p, readFileSync(resolve(cwd, p), "utf8")]));
+  const digests = probeDigests(implementation, hashes(sources));
+  for (const adapter of [
+    "oxfmt",
+    "oxlint",
+    "tsc",
+    "declared",
+    "typescript@2#named-arguments",
+    "universal@1#file-ceiling",
+  ]) {
+    const family = adapter.split("@")[0] ?? adapter;
+    const receipt = header(adapter, fingerprint("input"), S.defaults);
+    expect(digests.get(family)).toBe(receipt.implementation);
+    expect(receipt.implementation).not.toBe(implementation);
+  }
+});
 
 const typescript = {
   "tenet.toml": config("typescript@1"),

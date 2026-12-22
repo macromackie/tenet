@@ -147,6 +147,8 @@ effectTest("Exo raw SQL, subprocesses and eval are discovered without declaratio
     "tenet.toml": pack,
     "src/db.ts":
       'import {spawn} from "node:child_process";sql.unsafe(text);spawn("ls");eval(code);fetch(url);',
+    "test/runner.test.ts": 'Bun.spawnSync(["git", "status"]); obj[k]();',
+    "scripts/release.ts": 'Bun.spawn(["echo", "ok"]);',
   });
   const bad = yield* check(root, "hazard-discovery");
   expect(bad.diagnostics.map((d) => d.observed.split(" ")[1]).sort()).toEqual([
@@ -154,6 +156,7 @@ effectTest("Exo raw SQL, subprocesses and eval are discovered without declaratio
     "eval",
     "raw-sql",
   ]);
+  expect(bad.gaps).toEqual([]);
   write(root, "src/db.ts", "export function send(url:string){return fetch(url)}");
   expect((yield* check(root, "hazard-discovery")).result).toBe("pass");
   write(

@@ -1,9 +1,13 @@
 import { expect } from "bun:test";
-import { Effect } from "effect";
+import { Effect, Tracer } from "effect";
 import { chmodSync, lstatSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { status } from "../../src/cli/status.ts";
-import { fingerprint, hashBytes } from "../../src/snapshot/index.ts";
+import { workingTree } from "../../src/cli/working-tree.ts";
+import { openProject } from "../../src/contracts/index.ts";
+import { publishedHistory } from "../../src/storage/index.ts";
+import { standards } from "../../src/tools/index.ts";
+import { DerivedSummaryStore, fingerprint, hashBytes } from "../../src/snapshot/index.ts";
 import { open } from "../../src/storage/sqlite.ts";
 import { service } from "../../src/storage/runs.ts";
 import { scenario, type Repository } from "../fixture.ts";
@@ -21,7 +25,7 @@ function inventory(root: string) {
 
 const inspect = Effect.fnUntraced(function* (root: string, path: string | null = null) {
   const before = inventory(root);
-  const { report } = yield* Effect.scoped(status(root, path, true));
+  const { report } = yield* Effect.scoped(status(root, path));
   expect(inventory(root)).toEqual(before);
   return report;
 });
@@ -51,6 +55,85 @@ scenario("status leaves checkout, Git, summaries and sealed history untouched", 
   expect((yield* inspect(root, "src/mail.ts")).latest).toBe(run.run);
 });
 
+scenario("status reuses checked Git windows without writing on hits or misses", function* (repo) {
+  yield* setup(repo);
+  const { root } = repo;
+  yield* repo.write("test/mail.ts", "// committed\n");
+  yield* repo.commit();
+  const reads: string[] = [];
+  const tracer = Tracer.make({
+    span(options) {
+      if (["tenet.snapshot.captureHistory", "tenet.snapshot.historyBlobs"].includes(options.name))
+        reads.push(options.name);
+      return Tracer.nativeTracer.span(options);
+    },
+  });
+  const read = () =>
+    inspect(root).pipe(
+      Effect.withTracer(tracer),
+      Effect.provideService(DerivedSummaryStore, {
+        read: () => Effect.succeed(null),
+        write: () => Effect.die("Status used a writable summary store"),
+      }),
+    );
+  const cold = yield* read();
+  expect(reads).toContain("tenet.snapshot.historyBlobs");
+  reads.length = 0;
+  yield* check(root, { calls: 0 });
+  yield* repo.write("test/mail.ts", "// committed\n// proposed\n");
+  const warm = yield* read();
+  expect(warm.testTrends?.current?.test.net).toBe(1);
+  expect(warm.testTrends?.recent).toEqual(cold.testTrends?.recent);
+  expect(warm.testTrends?.trailing).toEqual(cold.testTrends?.trailing);
+  expect(reads).toEqual([]);
+  yield* repo.write(policyPath, policy + "\nDelivery must be idempotent.");
+  expect((yield* read()).testTrends?.current?.test.net).toBe(1);
+  expect(reads).toContain("tenet.snapshot.historyBlobs");
+  yield* repo.write(policyPath, policy);
+  yield* repo.git("add", "test/mail.ts");
+  yield* repo.git("commit", "--no-gpg-sign", "-qm", "promote edit");
+  const next = yield* read();
+  expect(next.testTrends).toMatchObject({
+    trailing: { test: { net: 2 } },
+    current: { test: { net: 0 } },
+  });
+});
+
+scenario(
+  "status verifies only matching prior audits and rejects damaged evidence",
+  function* (repo) {
+    yield* setup(repo);
+    const { root } = repo;
+    const audit = yield* check(root, { calls: 0 });
+    const skipped = yield* check(root, { calls: 0, scope: "changed" });
+    const latest = yield* check(root, { calls: 0, scope: "changed", fresh: true });
+    const project = yield* openProject({ root, base: null, browse: true }, standards);
+    const store = yield* publishedHistory(root);
+    if (!store) throw new Error("Missing published history");
+    const verified: string[] = [];
+    const tree = yield* workingTree(project, null, {
+      ...store,
+      read(run) {
+        verified.push(run);
+        return store.read(run);
+      },
+    });
+    expect(latest.previous).toBe(skipped.run);
+    expect(tree.rubric?.run).toBe(audit.run);
+    expect(verified).toEqual([audit.run]);
+    const runs = join(root, ".tenet/v2/runs");
+    const metadata = join(runs, skipped.id, "report.json");
+    const original = readFileSync(metadata);
+    writeFileSync(metadata, Buffer.concat([original, Buffer.from(" ")]));
+    expect((yield* inspect(root)).rubric).toBeUndefined();
+    writeFileSync(metadata, original);
+    writeFileSync(join(runs, audit.id, "pi/log.jsonl"), "corrupt");
+    const damaged = yield* inspect(root);
+    expect(damaged.latest).toBe(latest.run);
+    expect(damaged.rubric).toBeUndefined();
+  },
+);
+
 scenario(
   "status sees committed WAL frames but ignores an active writer's private changes",
   function* (repo) {
@@ -75,8 +158,7 @@ scenario("status refuses stale and damaged evidence without repairing it", funct
   expect(yield* inspect(root)).toMatchObject({ latest: run.run, fresh: false, latestClaims: [] });
   yield* repo.write("src/mail.ts", source);
   const base = join(root, ".tenet/v2");
-  const manifest = JSON.parse(readFileSync(join(base, "runs", run.id, "manifest.json"), "utf8"));
-  writeFileSync(join(base, "objects", manifest.plan.slice(3)), "corrupt");
+  writeFileSync(join(base, "runs", run.id, "objects.pack"), "corrupt");
   expect(yield* inspect(root, "src/mail.ts")).toMatchObject({
     fresh: false,
     latest: null,

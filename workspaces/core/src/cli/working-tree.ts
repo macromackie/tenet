@@ -4,7 +4,6 @@ import {
   parse,
   MaintenanceReceipt,
   type StatusReport,
-  type PublishedHistoryReader,
   verifyReceipt,
   type Archive,
   type Claim,
@@ -13,20 +12,21 @@ import {
 import {
   type ChecklistPlan,
   ArchivedPlan,
-  openProject,
   type Project,
   type View,
   exampleRule,
   exampleClaimId,
   type ExampleEvidence,
 } from "../contracts/index.ts";
-import { standards } from "../tools/index.ts";
+import type { publishedHistory } from "../storage/index.ts";
+
+type PublishedHistoryReader = NonNullable<Effect.Success<ReturnType<typeof publishedHistory>>>;
+
 export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (
-  root: string,
+  project: Project,
   path: string | null,
   store: PublishedHistoryReader | null,
 ) {
-  const project = yield* openProject({ root, base: null, browse: true }, standards);
   const { head } = project;
   const observation = yield* Effect.result(inspect({ project, path, store }));
   if (observation._tag === "Failure")
@@ -186,30 +186,37 @@ function current({ project, report: r }: { project: Project; report: CheckReport
   );
 }
 
+function eligible(project: Project, report: CheckReport) {
+  return (
+    report.scope === "all" &&
+    report.end === "finished" &&
+    report.maintenance &&
+    current({ project, report })
+  );
+}
+
 const priorSummary = Effect.fnUntraced(function* (
   project: Project,
   store: PublishedHistoryReader,
   latest: Archive,
 ) {
-  let candidate: Archive | null = latest;
+  let report: CheckReport | null = latest.report;
   const seen = new Set<string>();
-  while (candidate && !seen.has(candidate.report.run)) {
-    const report: CheckReport = candidate.report;
+  while (report && !seen.has(report.run)) {
     seen.add(report.run);
-    if (
-      report.scope === "all" &&
-      report.end === "finished" &&
-      current({ project, report }) &&
-      report.maintenance
-    ) {
-      const receipt = yield* parse(
-        MaintenanceReceipt,
-        yield* candidate.get(report.maintenance.receipt),
-      );
-      if (MaintenanceReceipt.compatible(receipt)) return summarize(report.run, report.maintenance);
+    if (eligible(project, report)) {
+      const archive =
+        report.run === latest.report.run
+          ? latest
+          : yield* store.read(report.run).pipe(Effect.orElseSucceed(() => null));
+      if (!archive) break;
+      const { maintenance } = archive.report;
+      if (!maintenance) break;
+      const receipt = yield* parse(MaintenanceReceipt, yield* archive.get(maintenance.receipt));
+      if (MaintenanceReceipt.compatible(receipt)) return summarize(report.run, maintenance);
     }
     if (!report.previous || report.head !== project.head.snapshot.id) break;
-    candidate = yield* store.read(report.previous).pipe(Effect.catch(() => Effect.succeed(null)));
+    report = yield* store.peekReport(report.previous).pipe(Effect.orElseSucceed(() => null));
   }
   return null;
 });

@@ -83,7 +83,7 @@ function evidence(ctx: TranscriptContext) {
     call("finish", { decide: [pass(claim, [...policy.refs, ...file.refs, ...guard.refs])] }),
   );
 }
-test("a real hint can resolve a gap and the new observation invalidates on edit", async () => {
+test.concurrent("a real hint can resolve a gap and the new observation invalidates on edit", async () => {
   using repo = fixture();
   repo.write("auth.ts", "export const authorized=true");
   const run = client(repo.root);
@@ -115,7 +115,7 @@ function archive(dir: string) {
     .filter((f) => f.isFile())
     .map((f) => readFileSync(join(f.parentPath, f.name)));
 }
-test("persuasion cannot erase a confirmed finding and repeated challenges stop", async () => {
+test.concurrent("persuasion cannot erase a confirmed finding and repeated challenges stop", async () => {
   using repo = fixture();
   const run = client(repo.root);
   const { report: first } = await run(parallel);
@@ -154,7 +154,7 @@ test("persuasion cannot erase a confirmed finding and repeated challenges stop",
   await expect(run(direct, "R1/F1")).rejects.toThrow("Cannot verify");
 }, 20000);
 
-test("confirmed probe failures are checked again and survive prose", async () => {
+test.concurrent("confirmed probe failures are checked again and survive prose", async () => {
   using repo = fixture();
   repo.write("tenet.toml", 'version=1\n[pack]\nuse=["universal@1"]\n[policy]\nprofile="strict"');
   repo.write("long.ts", "export const n=1;\n" + "// extra\n".repeat(305));
@@ -178,7 +178,7 @@ function independentlyVerify(ctx: TranscriptContext) {
   return reply(call("report", { batch, decisions: [decision], final: true }));
 }
 
-test("a fresh worker can overturn a failure with new evidence while other passes stay warm", async () => {
+test.concurrent("a fresh worker can overturn a failure with new evidence while other passes stay warm", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
   repo.write("auth.ts", "export const authorized=true");
   const run = client(repo.root);
@@ -195,7 +195,7 @@ test("a fresh worker can overturn a failure with new evidence while other passes
   expect(report.exit).toBe(0);
 }, 15000);
 
-test("a reply inherits whole-tree scope and reopens a failure after an edit", async () => {
+test.concurrent("a reply inherits whole-tree scope and reopens a failure after an edit", async () => {
   using repo = fixture();
   const run = client(repo.root);
   const { report: first } = await run(parallel, "--all");
@@ -208,7 +208,7 @@ test("a reply inherits whole-tree scope and reopens a failure after an edit", as
   await expect(run(direct, "R99/F1")).rejects.toThrow("Cannot verify");
 }, 15000);
 
-test("an unresolved claim stays open at the challenge limit without another model request", async () => {
+test.concurrent("an unresolved claim stays open at the challenge limit without another model request", async () => {
   using repo = fixture();
   const run = client(repo.root);
   await run(gap);
@@ -224,7 +224,7 @@ test("an unresolved claim stays open at the challenge limit without another mode
   });
 }, 15000);
 
-test("an unrelated failure remains grounded when only a passing sibling is challenged", async () => {
+test.concurrent("an unrelated failure remains grounded when only a passing sibling is challenged", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
   const run = client(repo.root);
   const { report: first } = await run(parallel);

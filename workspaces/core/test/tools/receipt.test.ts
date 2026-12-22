@@ -2,9 +2,20 @@ import { receiptFor, config, fake, inventory, memory, open, output, target } fro
 import { write, fixture, effectTest, committed } from "../fixture.ts";
 import { plan } from "../../src/contracts/index.ts";
 
-import { expect } from "bun:test";
+import { bytes } from "../../src/check/index.ts";
+import { fingerprint, hashBytes, jsonBytes } from "../../src/snapshot/index.ts";
+import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { MissingToolError } from "../../src/sandbox/index.ts";
+
+test("receipt and archive bytes agree on nested keys while fingerprints sort lexically", () => {
+  const escaped = '\n"\\';
+  const value = { z: [{ "10": "雪", "2": escaped, a: "🌱" }], a: true };
+  expect(jsonBytes(value)).toEqual(bytes(value));
+  const lexical = `{"a":true,"z":[{"10":"雪","2":${JSON.stringify(escaped)},"a":"🌱"}]}`;
+  expect(fingerprint(value)).toBe(hashBytes(new TextEncoder().encode(lexical)));
+  expect(hashBytes(jsonBytes(value))).not.toBe(fingerprint(value));
+});
 
 const files = {
   "tenet.toml": config("universal@1", "typescript@1"),

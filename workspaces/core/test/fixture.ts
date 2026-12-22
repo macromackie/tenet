@@ -73,12 +73,12 @@ export function scoped<A>(body: Body<A>) {
   return Effect.runPromise(Effect.scoped(Effect.gen(body)));
 }
 export function effectTest(name: string, body: Body) {
-  test(name, () => scoped(body), 30000);
+  test.concurrent(name, () => scoped(body), 30000);
 }
 
 type Scenario = (repo: Repository) => Effect.fn.Return<void, unknown, Scope.Scope>;
 export function scenario(name: string, run: Scenario) {
-  test(name, () =>
+  test.concurrent(name, () =>
     scoped(function* () {
       yield* run(yield* repository());
     }),

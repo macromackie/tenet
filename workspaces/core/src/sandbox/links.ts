@@ -1,14 +1,11 @@
 import { chmod, lstat, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { join } from "node:path";
 import { Effect } from "effect";
 import { io, type SandboxMaterializeError } from "./errors.ts";
 import { remainingProbeTime } from "./process.ts";
 
-export function inside(root: string, target: string) {
-  const path = relative(root, target);
-  return path !== "" && path !== ".." && !path.startsWith("../") && !isAbsolute(path);
-}
+export { inside } from "./dependency.ts";
 
 // A tool can revoke access to output directories. Never chmod a linked dependency.
 function restoreAccess(dir: string): Effect.Effect<void, SandboxMaterializeError> {

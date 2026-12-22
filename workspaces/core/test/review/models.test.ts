@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { resolve } from "../../src/review/models.ts";
+import { resolve } from "../../src/review/provider/model-catalog.ts";
 
 test("OpenRouter routes and their aliases use only validated base URLs", () => {
   const prior = process.env.OPENROUTER_BASE_URL;

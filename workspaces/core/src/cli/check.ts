@@ -1,10 +1,12 @@
 import { Effect, Layer } from "effect";
 import { Progress, driver, problem } from "../check/index.ts";
+import { SandboxLive } from "../sandbox/index.ts";
 import { storageLayer } from "../storage/index.ts";
 import { reviewLayer, reviewProviderLayer, scanArchive } from "../review/index.ts";
 import { ProbeLive, defaults } from "../tools/index.ts";
-import { SandboxLive } from "../sandbox/index.ts";
+import { isolatedAnalysisLayer } from "./analysis-client.ts";
 import type { ConfiguredCommand, Services } from "./definitions.ts";
+import { tracePublication } from "./trace-sidecar.ts";
 import type { Renderer } from "./progress.ts";
 function progressLayer(io: Pick<Renderer, "emit">) {
   return Layer.succeed(Progress, {
@@ -19,8 +21,11 @@ export const check = Effect.fn("tenet.cli.verify")(function* (
   progress: Renderer,
   startedMs: number,
 ) {
+  const analysis = services.provider?.stream
+    ? ProbeLive.pipe(Layer.provide(services.sandbox ?? SandboxLive))
+    : isolatedAnalysisLayer(root, services);
   const layers = Layer.mergeAll(
-    ProbeLive.pipe(Layer.provide(services.sandbox ?? SandboxLive)),
+    analysis,
     storageLayer(root, scanArchive, { fresh: action.fresh }),
     reviewLayer(action.options).pipe(Layer.provide(reviewProviderLayer(services.provider))),
     progressLayer(progress),
@@ -36,5 +41,5 @@ export const check = Effect.fn("tenet.cli.verify")(function* (
       ...(action.reply ? { reply: action.reply } : {}),
     },
     startedMs,
-  ).pipe(Effect.provide(layers));
+  ).pipe(tracePublication(root, startedMs), Effect.provide(layers));
 });

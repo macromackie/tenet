@@ -1,6 +1,6 @@
 import { fixture, effectTest, committed } from "../fixture.ts";
 import { inventory, config, open, target } from "./probe.ts";
-import { languageCoverage } from "../../src/contracts/languages.ts";
+import { languageCoverage } from "../../src/contracts/guidance/language-coverage.ts";
 import { expect } from "bun:test";
 import { automation } from "../../src/contracts/index.ts";
 import { resolveCommand, roleAssignment } from "../../src/graph/index.ts";

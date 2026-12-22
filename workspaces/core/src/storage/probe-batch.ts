@@ -41,13 +41,13 @@ function producer(s: Store, run: string) {
   if (registry && !registry.pins.has(run)) {
     const token = randomUUID();
     atomic(s, () => {
-      const { id } = locate(s, run);
+      const { id } = locate({ store: s, run });
       s.db.query("INSERT INTO pins VALUES(?,?,?,'probe')").run(token, id, String(process.pid));
     });
     registry.pins.set(run, token);
   }
-  const data = published(s, run);
-  return verify(s, data.dir, data).receipts;
+  const data = published({ store: s, run });
+  return verify({ store: s, dir: data.dir, data }).receipts;
 }
 
 export const lookupProbes = Effect.fn("tenet.storage.lookupProbes")(

@@ -1,4 +1,6 @@
 import { graphAt } from "./fixture.ts";
+import { capture, captureGenerated } from "../../src/snapshot/index.ts";
+import { createGraph, makeParseCache } from "../../src/graph/index.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import { scenario } from "../fixture.ts";
@@ -88,5 +90,59 @@ scenario(
     const local = yield* graph.imports("local.ts");
     expect(local.gaps.join()).toContain("missing.json");
     expect(local.gaps.join()).toContain("invalid JSON");
+  },
+);
+
+scenario(
+  "import-only adjacency matches full diagnostics, provenance and missing candidates",
+  function* ({ root, write }) {
+    yield* write("api.ts", "export interface T {}");
+    yield* write("broken.ts", 'import { from "./api";');
+    yield* write("global.ts", "const local = 1");
+    yield* write(
+      "test/load.ts",
+      [
+        'import "../api"; export type {T} from "../api"; export * from "../api";',
+        'type T = import("../api").T; import api = require("../api");',
+        'require("../api"); import("../api"); import "../absent";',
+        "const bundle = process.argv[2]; import(bundle); import(pathToFileURL(name)); require(name);",
+        'import ""; class C { [key]() {} } interface I { [key](): void }',
+      ].join("\n"),
+    );
+    const { head } = yield* captureGenerated(yield* capture(root, null), ["absent.ts"]);
+    const narrow = yield* createGraph(head, yield* makeParseCache());
+    const full = yield* createGraph(head, yield* makeParseCache());
+    const paths = ["api.ts", "broken.ts", "global.ts", "test/load.ts"];
+    for (const path of paths) yield* full.facts(path);
+    expect((yield* narrow.reverse("absent.ts")).value).toEqual(["test/load.ts"]);
+    for (const path of paths) {
+      expect(yield* narrow.imports(path)).toEqual(yield* full.imports(path));
+      expect(yield* narrow.reverse(path)).toEqual(yield* full.reverse(path));
+    }
+    expect((yield* narrow.imports("broken.ts")).issues[0]?.kind).toBe("parse");
+    expect((yield* narrow.imports("global.ts")).gaps.join()).toContain("Global script");
+    const { value, issues } = yield* narrow.imports("test/load.ts");
+    expect(value.map((edge) => edge.kind)).toEqual([
+      "static",
+      "reexport",
+      "reexport",
+      "static",
+      "require",
+      "require",
+      "dynamic",
+      "static",
+    ]);
+    expect(value.every((edge) => edge.usage === "test")).toBeTrue();
+    expect(issues.slice(0, 2).map((i) => i.detail)).toEqual([
+      "unsupported computed method",
+      "unsupported computed method",
+    ]);
+    expect(issues.map((i) => i.origin).filter(Boolean)).toEqual([
+      "argv_bundle",
+      "file_url",
+      "declared_generated",
+    ]);
+    expect(value.at(-1)?.issue).toMatchObject({ kind: "generated_input", input: "absent.ts" });
+    expect(issues.map((i) => i.detail)).toContain("invalid import specifier");
   },
 );

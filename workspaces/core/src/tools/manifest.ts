@@ -1,8 +1,10 @@
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import { fingerprint, type Snapshot } from "../snapshot/index.ts";
-import type { Subject, Tool } from "../contracts/index.ts";
+import { executionTargets, type Project, type Subject, type Tool } from "../contracts/index.ts";
 import {
   Result,
+  inventoryBatch,
+  remainingFor,
   validateManifest,
   SandboxDeadlineError,
   SandboxTimeoutError,
@@ -18,7 +20,7 @@ import { header } from "./key.ts";
 import { declaredOutput } from "./declared.ts";
 import { nativeOutput, type NativeInvocation } from "./native.ts";
 import type { ProbeStore } from "./types.ts";
-import { invalid, validate } from "./errors.ts";
+import { invalid, validate, toolsError, type ReadError } from "./errors.ts";
 import type { Outcome, Evidence } from "./receipt.ts";
 
 export function gap(
@@ -34,6 +36,45 @@ export function gap(
     stdout: null,
     stderr: null,
   };
+}
+
+const Inventory = Context.Reference<{ project: Project; fresh: boolean } | null>(
+  "tenet/tools/Inventory",
+  {
+    defaultValue: () => null,
+  },
+);
+
+// The outer inventory validates every shared installation before returning the menu.
+export function withProbeInventory<A, E extends ReadError | SandboxError, R>(
+  project: Project,
+  fresh: boolean,
+  work: Effect.Effect<A, E, R>,
+) {
+  return Effect.gen(function* () {
+    const active = yield* Inventory;
+    if (active?.project === project && active.fresh === fresh) return yield* work;
+    const batch = Effect.provideService(work, Inventory, { project, fresh });
+    return yield* inventoryBatch(batch, fresh).pipe(Effect.mapError(toolsError));
+  });
+}
+
+export function prewarmInstallation(sandbox: SandboxService["Service"]) {
+  const warm = Effect.fnUntraced(function* (project: Project, limits: Limits) {
+    if (!sandbox.prewarm) return;
+    yield* remainingFor("admission");
+    const { snapshot, policy } = project.head;
+    const projectRoot = project.revision.root;
+    for (const { tool } of policy.packs.flatMap((p) => p.rules)) {
+      if (tool !== "oxlint" && tool !== "oxfmt" && tool !== "tsc") continue;
+      const cwd = executionTargets(tool, snapshot.glob("**/*")).keys().next().value;
+      if (!cwd) continue;
+      const cmd: Command = { projectRoot, cwd, argv: [tool], files: [], limits };
+      if (yield* Effect.isSuccess(sandbox.prewarm(snapshot, cmd))) return;
+    }
+  });
+  return (project: Project, fresh: boolean, limits: Limits) =>
+    withProbeInventory(project, fresh, warm(project, limits)).pipe(Effect.ignore);
 }
 
 const describe = Effect.fnUntraced(function* (

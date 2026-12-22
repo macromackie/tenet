@@ -19,12 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         job:
-          - standalone
           - static
-          - review
-          - core-c
-          - core-d
-          - web
+          - core-a
+          - core-b
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

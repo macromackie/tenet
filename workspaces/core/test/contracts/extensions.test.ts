@@ -1,5 +1,5 @@
 import { fixture, effectTest, write } from "../fixture.ts";
-import { ContractConfigError, ContractValidationError } from "../../src/contracts/errors.ts";
+import { ContractConfigError, ContractValidationError } from "../../src/contracts/policy/errors.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import * as C from "../../src/contracts/index.ts";

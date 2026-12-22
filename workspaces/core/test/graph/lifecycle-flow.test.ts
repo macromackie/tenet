@@ -2,11 +2,11 @@ import { fixture, effectTest, write, committed } from "../fixture.ts";
 import { config, inventory, open, target } from "../tools/probe.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
-import { hotspots } from "../../src/check/hotspots.ts";
+import { hotspots } from "../../src/check/maintenance/hotspots.ts";
 import { createGraph, makeParseCache } from "../../src/graph/index.ts";
 import { plan } from "../../src/contracts/index.ts";
-import { lifecycleQuery } from "../../src/graph/lifecycle.ts";
-import { parser } from "../../src/graph/parse.ts";
+import { lifecycleQuery } from "../../src/graph/operations/lifecycle.ts";
+import { parser } from "../../src/graph/resolution/parser.ts";
 import { capture } from "../../src/snapshot/index.ts";
 
 const analyze = Effect.fnUntraced(function* (text: string, files: Record<string, string> = {}) {

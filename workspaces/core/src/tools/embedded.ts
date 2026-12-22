@@ -1,13 +1,97 @@
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import type * as C from "../contracts/index.ts";
 import { checks } from "./catalog.ts";
-import { discoveries } from "./example-scope.ts";
-import type { Inspection, Check } from "./inspection.ts";
-import { invalid, toolsError } from "./errors.ts";
-import { identifySites } from "./inspection.ts";
-import { regressions, type Comparison } from "./regressions.ts";
+import { existingEvidence } from "./example-scope.ts";
+import {
+  immutable,
+  reusable,
+  type Evidence,
+  type Outcome,
+  type Header,
+  type ProbeStore,
+  type Settled,
+} from "./receipt.ts";
+import { identifySites, type Inspection, type Check, type RegressionCheck } from "./inspection.ts";
+import { invalid, toolsError, type ToolsError } from "./errors.ts";
+import { fingerprint, type Digest } from "../snapshot/index.ts";
+import { withinDeadline, type Limits } from "../sandbox/index.ts";
+import type { Use } from "./requirements.ts";
+import { header } from "./key.ts";
+import { comparison, regressions, type Comparison } from "./regressions.ts";
 
-function replay(check: Inspection, proof: Inspection) {
+type Embedded = {
+  run?(header: Header, prior: readonly Settled[]): Effect.Effect<Settled | null, ToolsError>;
+  prerequisites?: ReadonlyMap<Digest, Settled>;
+};
+export const EmbeddedExecution = Context.Reference<Embedded>("tenet/tools/EmbeddedExecution", {
+  defaultValue: () => ({}),
+});
+
+type RemoteRequest = {
+  run: NonNullable<Embedded["run"]>;
+  header: Header;
+  prior: readonly Settled[];
+  store: ProbeStore;
+};
+export const remoteProbe = Effect.fnUntraced(function* ({
+  run,
+  header,
+  prior,
+  store,
+}: RemoteRequest) {
+  const remote = yield* withinDeadline("embedded", run(header, prior));
+  if (!remote) return null;
+  if (reusable(remote.receipt)) yield* store.remember(header.key, remote.object);
+  return immutable(remote);
+});
+
+type WorkRequest = {
+  ctx: { project: C.Project; plan: C.ChecklistPlan; limits: Limits };
+  view: C.View;
+  use: Use;
+  name: string;
+};
+export const embeddedWork = Effect.fnUntraced(function* ({ ctx, view, use, name }: WorkRequest) {
+  const { claim, subjects } = use;
+  const changes = name === "universal@1#policy-authority" ? ctx.plan.changes : [];
+  const problem = use.problem ?? null;
+  const { project, plan } = ctx;
+  const { cell } = claim;
+  const builtin = checks.get(name);
+  if (!builtin) return yield* invalid("Missing implementation " + name);
+  const { rule } = builtin;
+  const baseline = yield* comparison({
+    project,
+    scope: plan.scope,
+    cell,
+    subjects,
+    rule,
+    paired: !!builtin.paired,
+    local: builtin.local,
+    mode: builtin.mode,
+  });
+  const inputs = fingerprint([
+    "embedded/5",
+    baseline.key,
+    use.example ? [cell, [...use.example.files], [...use.example.gaps]] : null,
+    problem,
+    name,
+    view.policy.digest,
+    claim.requirement,
+    claim.subjects,
+    changes,
+  ]);
+  return {
+    header: header(name, inputs, ctx.limits),
+    native: false,
+    available: true,
+    validate: () => Effect.void,
+    run: (subjects: readonly C.Subject[]) =>
+      embedded({ view, builtin, subjects, changes, problem, baseline }),
+  };
+});
+
+function replay({ check, proof }: { check: Inspection; proof: Inspection }) {
   for (const [reason, id] of proof.macroSites) check.macroSites.set(reason, id);
   const status = proof.disposition();
   for (const gap of proof.gaps) {
@@ -20,46 +104,48 @@ function replay(check: Inspection, proof: Inspection) {
   return Effect.void;
 }
 
-export const embedded = Effect.fn("tenet.tools.embedded")(function* ({
+const embedded = Effect.fn("tenet.tools.embedded")(function* ({
   view,
-  rule,
+  builtin,
   subjects,
   changes,
   problem,
-  prior,
+  baseline,
 }: {
   view: C.View;
-  rule: C.Rule;
+  builtin: RegressionCheck & { rule: C.Rule };
   subjects: readonly C.Subject[];
   changes: readonly C.PolicyChange[];
   problem: string | null;
-  prior: Comparison;
+  baseline: Comparison;
 }) {
-  const builtin = checks.get(rule.clause);
-  if (!builtin) return yield* invalid("No embedded check " + rule.clause);
-  const { inspect: run, paired } = builtin;
-  const task = discoveries.get(view.graph)?.get(view.policy);
-  const evidence = task ? yield* task : undefined;
+  const { rule, inspect: run, paired } = builtin;
+  const evidence = yield* existingEvidence(view);
   const proof = evidence ? yield* evidence.observe(rule.clause) : undefined;
   const batch = ["file", "symbol", "package"].includes(rule.domain);
   const inspected = new Map<string, Inspection>();
   const inspect: Check = (check) => {
     if (check.ctx !== view) return run(check);
-    if (proof) return replay(check, proof);
+    if (proof) return replay({ check, proof });
     if (evidence && batch && !problem) inspected.set(check.item.id, check);
     return run(check);
   };
-  const result = yield* regressions({ view, subjects, rule, inspect, changes }, prior, paired);
+  const result = yield* regressions({
+    view,
+    subjects,
+    rule,
+    inspect,
+    changes,
+    comparison: baseline,
+    paired,
+  });
   if (result.gaps.length && inspected.size) evidence?.local.set(rule.clause, inspected);
-  const outcome = finish(result, problem);
+  const outcome = finish({ result, problem });
   const { macroSites: known, ...receipt } = outcome;
-  const sites = yield* identifySites(view, prior.base, outcome.gaps, known);
+  const sites = yield* identifySites(view, baseline.base, outcome.gaps, known);
   return sites.length ? { ...receipt, macroSites: sites } : receipt;
 }, Effect.mapError(toolsError));
-function finish(
-  result: import("./receipt.ts").Evidence,
-  problem: string | null,
-): import("./receipt.ts").Outcome {
+function finish({ result, problem }: { result: Evidence; problem: string | null }): Outcome {
   const gaps = problem ? [...new Set([...result.gaps, problem])] : result.gaps;
   const disposition = problem
     ? ("missing-prerequisite" as const)

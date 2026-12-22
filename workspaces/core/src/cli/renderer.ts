@@ -1,6 +1,6 @@
-import type { ChecklistDoc } from "../check/index.ts";
-export function clean(s: string) {
-  return Bun.stripANSI(s)
+import { reduce, type ChecklistDoc } from "../check/index.ts";
+export function clean(text: string) {
+  return Bun.stripANSI(text)
     .replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .replaceAll("::", "∶∶")
     .replaceAll("##[", "＃＃[");
@@ -8,15 +8,17 @@ export function clean(s: string) {
 export function fit(text: string, width: number) {
   const line = clean(text);
   if (Bun.stringWidth(line) <= width) return line;
-  let s = "";
+  let prefix = "";
   for (const { segment } of new Intl.Segmenter().segment(line)) {
-    if (Bun.stringWidth(s + segment) + 1 > width) break;
-    s += segment;
+    if (Bun.stringWidth(prefix + segment) + 1 > width) break;
+    prefix += segment;
   }
-  return s + "…";
+  return prefix + "…";
 }
 export function elapsed(ms: number) {
-  const two = (n: number) => String(n).padStart(2, "0");
+  function two(value: number) {
+    return String(value).padStart(2, "0");
+  }
   return (
     two(Math.floor(ms / 60000)) +
     ":" +
@@ -27,76 +29,73 @@ export function elapsed(ms: number) {
 }
 export function counts(rows: ChecklistDoc["rows"]) {
   const count = { unchanged: 0, passed: 0, failed: 0, checking: 0, unaffected: 0, inconclusive: 0 };
-  for (const r of rows) {
-    if (r.state === "fail") count.failed++;
-    else if (r.state === "pass") count.passed++;
-    else if (r.state === "pending" || r.state === "running") count.checking++;
-    else count[r.state]++;
+  for (const row of rows) {
+    if (row.state === "fail") count.failed++;
+    else if (row.state === "pass") count.passed++;
+    else if (row.state === "pending" || row.state === "running") count.checking++;
+    else count[row.state]++;
   }
   return Object.entries(count)
-    .map(([name, n]) => n + " " + name)
+    .map(([name, total]) => total + " " + name)
     .join(" · ");
 }
-export function diagnostic(d: ChecklistDoc) {
-  return d.findings
-    .filter((f) => f.blocking)
-    .map((f) => {
-      const l = f.location;
-      return {
-        id: f.id,
-        line: clean(
-          "FAIL  " +
-            d.run +
-            "/" +
-            f.id +
-            "  " +
-            (l ? l.path + ":" + l.line + "  " : "") +
-            f.observed,
-        ),
-      };
+export function diagnostic(checklist: ChecklistDoc) {
+  return checklist.findings
+    .filter((finding) => finding.blocking)
+    .map(({ id, location, observed }) => {
+      const at = location ? location.path + ":" + location.line + "  " : "";
+      return { id, line: clean("FAIL  " + checklist.run + "/" + id + "  " + at + observed) };
     });
 }
-export function frame(d: ChecklistDoc, ms: number, width: number, height: number) {
-  const { rows, activity: a } = d;
-  const n = rows.filter((r) => r.settled).length;
+
+function progressBar({ settled, total, width }: { settled: number; total: number; width: number }) {
   const size = Math.max(1, Math.min(26, width - 16));
-  const done = Math.floor((n * size) / Math.max(1, rows.length));
-  const pending = a.targets.filter((t) => !d.settledProbes.some((p) => p.target === t));
-  const active = d.batches.filter((b) => b.status === "assigned" || b.status === "reported");
-  const lines = [
-    d.run + "  " + elapsed(ms) + "  " + a.scope + " against " + a.comparison,
-    n + "/" + rows.length + "  " + "━".repeat(done) + "─".repeat(size - done),
-    counts(rows),
-  ];
-  lines.push(...diagnostic(d).map((f) => f.line));
-  lines.push(
-    active.length +
-      " workers · " +
-      pending.length +
-      " pending probes · $" +
-      a.spend.usd.toFixed(2) +
-      " / $" +
-      a.maxUsd +
-      " · " +
-      a.spend.tokens +
-      "/" +
-      a.maxTokens +
-      " tokens",
+  const filled = Math.floor((settled * size) / Math.max(1, total));
+  return settled + "/" + total + "  " + "━".repeat(filled) + "─".repeat(size - filled);
+}
+
+function budget({ spend, maxUsd, maxTokens }: ChecklistDoc["activity"]) {
+  const cost = "$" + spend.usd.toFixed(2) + " / $" + maxUsd;
+  return cost + " · " + spend.tokens + "/" + maxTokens + " tokens";
+}
+
+type FrameRequest = { checklist: ChecklistDoc; elapsedMs: number; width: number };
+function frameLines({ checklist, elapsedMs, width }: FrameRequest) {
+  const { rows, activity, run } = checklist;
+  const settled = rows.filter((row) => row.settled).length;
+  const pending = reduce.pendingRequiredTargets(checklist);
+  const active = checklist.batches.filter(
+    (batch) => batch.status === "assigned" || batch.status === "reported",
   );
-  for (const b of active) {
-    const names = b.parts.map((p) => d.claims.find((x) => x.id === p.claim)?.clause);
-    lines.push(b.worker + "  " + b.role + "  " + b.status + "  " + names.join(", "));
+  const lines = [
+    run + "  " + elapsed(elapsedMs) + "  " + activity.scope + " against " + activity.comparison,
+    progressBar({ settled, total: rows.length, width }),
+    counts(rows),
+    ...diagnostic(checklist).map((finding) => finding.line),
+    active.length + " workers · " + pending.length + " pending probes · " + budget(activity),
+  ];
+  if (active.length) {
+    const clauses = new Map(checklist.claims.map((claim) => [claim.id, claim.clause]));
+    for (const batch of active) {
+      const names = batch.parts.map((part) => clauses.get(part.claim));
+      lines.push(batch.worker + "  " + batch.role + "  " + batch.status + "  " + names.join(", "));
+    }
   }
-  const running = rows.filter((r) => r.activity && !r.settled);
+  const running = rows.filter((row) => row.activity && !row.settled);
   const packs = new Set<string>();
   for (const row of running) {
     if (row.kind === "standard") packs.add(row.id.split("#")[0] ?? row.id);
     else lines.push("  " + row.activity + "  " + row.id);
   }
   if (packs.size) lines.push("  Checking  " + [...packs].join(", "));
-  if (!active.length && n < rows.length)
+  if (!active.length && settled < rows.length)
     lines.push(pending.length ? "Waiting for probes" : "Resolving checklist");
-  return lines
+  return lines;
+}
+
+type FrameArgs = [checklist: ChecklistDoc, elapsedMs: number, width: number, height: number];
+export function frame(...[checklist, elapsedMs, width, height]: FrameArgs) {
+  return frameLines({ checklist, elapsedMs, width })
     .slice(0, Math.max(1, height - 1))
     .map((line) => fit(line, width))
     .join("\n");

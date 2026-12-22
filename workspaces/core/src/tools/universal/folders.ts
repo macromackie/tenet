@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { fingerprint } from "../../snapshot/index.ts";
 import { Effect } from "effect";
-import { stronglyConnected, type ImportEdge } from "../../graph/index.ts";
+import { shortestCycle, stronglyConnected, type ImportEdge } from "../../graph/index.ts";
 import { type Inspection } from "../inspection.ts";
 import type { View } from "../../contracts/index.ts";
 import { importGaps, workspaceFor, workspaceIndex, type Workspace } from "./workspace.ts";
@@ -35,34 +35,16 @@ function connections(workspace: Workspace) {
   return edges;
 }
 
-function shortest(start: string, group: Set<string>, edges: Edges) {
-  const queue = [start];
-  const previous = new Map<string, string>();
-  for (const node of queue) {
-    for (const to of [...(edges.get(node)?.keys() ?? [])].sort()) {
-      if (!group.has(to) || previous.has(to)) continue;
-      if (to === start) {
-        const path = [start, node];
-        for (let parent = previous.get(node); parent; parent = previous.get(parent))
-          path.push(parent);
-        return path.reverse();
-      }
-      previous.set(to, node);
-      queue.push(to);
-    }
-  }
-  return [];
-}
-
-function component(members: string[], graph: Edges): RuntimeFolderComponent {
+function component(
+  members: string[],
+  graph: Edges,
+  neighbors: Map<string, string[]>,
+): RuntimeFolderComponent {
   const group = new Set(members);
   const edges: RuntimeFolderEdge[] = [];
-  let witness: string[] = [];
+  const witness = shortestCycle({ members: group, neighbors: (node) => neighbors.get(node) ?? [] });
   for (const member of members) {
     for (const [to, links] of graph.get(member) ?? []) if (group.has(to)) edges.push(...links);
-    if (witness.length === 3) continue;
-    const path = shortest(member, group, graph);
-    if (!witness.length || path.length < witness.length) witness = path;
   }
   return { members, witness, edges };
 }
@@ -80,10 +62,10 @@ export const runtimeFolderComponents = Effect.fn("tenet.tools.runtimeFolderCompo
 
 function cycles(workspace: Workspace) {
   const edges = connections(workspace);
-  const graph = new Map([...edges].map(([dir, targets]) => [dir, targets.keys()]));
+  const graph = new Map([...edges].map(([dir, targets]) => [dir, [...targets.keys()].sort()]));
   return stronglyConnected({ nodes: graph.keys(), edges: graph })
     .filter((group) => group.length > 1)
-    .map((group) => component(group, edges));
+    .map((group) => component(group, edges, graph));
 }
 
 export const folderDag = Effect.fnUntraced(function* (check: Inspection) {

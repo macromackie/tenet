@@ -1,9 +1,9 @@
 import { graphAt } from "./fixture.ts";
 import { createGraph, makeParseCache, stronglyConnected } from "../../src/graph/index.ts";
-import { capture } from "../../src/snapshot/index.ts";
+import { capture, fingerprint } from "../../src/snapshot/index.ts";
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
-import { scenario } from "../fixture.ts";
+import { scenario, effectTest } from "../fixture.ts";
 
 scenario(
   "one parse binds independent symbol IDs, roles and positions across paths and views",
@@ -235,24 +235,36 @@ scenario(
   },
 );
 
-scenario(
-  "evicting syntax preserves compact facts and later AST queries",
-  function* ({ root, write }) {
-    for (let i = 0; i < 80; i++)
-      yield* write(i + ".ts", "export function f(){ return " + i + " as number }");
-    const view = (yield* capture(root, null)).head;
-    const cache = yield* makeParseCache();
-    const graph = yield* createGraph(view, cache);
-    const first = yield* graph.facts("0.ts");
-    for (const path of view.glob("**/*")) yield* graph.metrics(path);
-    expect(cache.size).toBe(32);
-    expect(yield* graph.facts("0.ts")).toBe(first);
-    expect((yield* graph.typescriptFacts("0.ts")).value?.assertions).toHaveLength(1);
-    const fresh = yield* createGraph(view, yield* makeParseCache());
-    expect(yield* graph.metrics("0.ts")).toEqual(yield* fresh.metrics("0.ts"));
-    expect(yield* graph.typescriptFacts("0.ts")).toEqual(yield* fresh.typescriptFacts("0.ts"));
-  },
-);
+effectTest("both syntax limits evict the least recently read program", function* () {
+  for (const limits of [{ maxEntries: 2 }, { maxUnits: 4 }]) {
+    const cache = yield* makeParseCache(limits);
+    const read = (text: string) => cache.parse("x.ts", fingerprint(text), "typescript", text);
+    const [first, second] = yield* Effect.all([read("aa"), read("bb")]);
+    yield* read("aa");
+    yield* read("cc");
+    expect(yield* read("aa")).toBe(first);
+    expect(yield* read("bb")).not.toBe(second);
+  }
+});
+
+scenario("eviction preserves facts and AST queries", function* ({ root, write }) {
+  for (let i = 0; i < 80; i++)
+    yield* write(i + ".ts", "export function f(){ return " + i + " as number }");
+  const view = (yield* capture(root, null)).head;
+  const cache = yield* makeParseCache({ maxEntries: 3 });
+  const graph = yield* createGraph(view, cache);
+  const first = yield* graph.facts("0.ts");
+  for (const path of view.glob("**/*")) yield* graph.metrics(path);
+  expect(cache.size).toBe(3);
+  expect(yield* graph.facts("0.ts")).toBe(first);
+  expect((yield* graph.typescriptFacts("0.ts")).value?.assertions).toHaveLength(1);
+  const large = yield* makeParseCache();
+  const fresh = yield* createGraph(view, large);
+  for (const path of view.glob("**/*")) yield* fresh.metrics(path);
+  expect(large.size).toBe(80);
+  expect(yield* graph.metrics("0.ts")).toEqual(yield* fresh.metrics("0.ts"));
+  expect(yield* graph.typescriptFacts("0.ts")).toEqual(yield* fresh.typescriptFacts("0.ts"));
+});
 
 scenario(
   "overloads have one runtime target and local classifiers do not execute SQL",

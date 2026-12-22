@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { runtimeFolderComponents } from "../../src/tools/index.ts";
 import { parseConfig } from "../../src/contracts/index.ts";
-import { payload } from "../../src/graph/embedded-programs.ts";
+import { payload } from "../../src/graph/automation/embedded-programs.ts";
 
 const inspect = Effect.fnUntraced(function* (
   files: Record<string, string>,

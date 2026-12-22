@@ -1,3 +1,5 @@
+import { Effect, Tracer } from "effect";
+import { check, policy as mail, policyPath, source } from "../check/driver.ts";
 import { status } from "../../src/cli/status.ts";
 import { text } from "../../src/cli/render/text.ts";
 import { expect } from "bun:test";
@@ -7,16 +9,16 @@ import { scenario } from "../fixture.ts";
 scenario("path status shows failure rules without repo scans", function* ({ root, write }) {
   yield* write("tenet.toml", config("universal@3", "typescript@2"));
   yield* write("src/deployment-errors.ts", "export function recover() {}");
-  const { report } = yield* status(root, "src/deployment-errors.ts", true);
+  const { report } = yield* status(root, "src/deployment-errors.ts");
   const output = text(report);
   expect(output).toContain("universal@3#stable-failure-dispatch");
   expect(output).toContain("Policy weight");
   expect(output).not.toMatch(/Policy scope|Test maintenance/u);
   expect(report.testTrends).toBeUndefined();
   expect(report.health.pressure).toBeUndefined();
-  const python = yield* status(root, "src/error.py", true);
+  const python = yield* status(root, "src/error.py");
   expect(text(python.report)).not.toMatch(/typescript@|stable-failure-dispatch/u);
-  const all = yield* status(root, null, true);
+  const all = yield* status(root, null);
   expect(text(all.report)).toContain("Policy scope");
   expect(text(all.report)).toContain("Test maintenance");
 });
@@ -51,7 +53,7 @@ scenario(
     yield* write("pkg/src/main.ts", "export {}");
     yield* write("pkg/src/send.ts", "export function send() {}");
     yield* write("tenet.toml", config("universal@3", "typescript@2"));
-    const { report } = yield* status(root, null, true);
+    const { report } = yield* status(root, null);
     if (!report.inventory) throw new Error("Missing inventory");
     const doc = report.inventory.contracts.find((c) => c.id === "send");
     expect(doc).toMatchObject({
@@ -78,10 +80,10 @@ scenario(
     const view = text(report);
     for (const { rule } of report.inventory.packs.flatMap((p) => p.rules))
       expect(view).toContain(rule.clause);
-    const drill = text((yield* status(root, child, true)).report);
+    const drill = text((yield* status(root, child)).report);
     for (const token of ["base#retry", "send#cancel", "pkg/check-helper.ts", "Nominated"])
       expect(drill).toContain(token);
-    const source = (yield* status(root, "pkg/src/next.ts", true)).report;
+    const source = (yield* status(root, "pkg/src/next.ts")).report;
     expect(source.guide?.clauses).toEqual(["send#once", "send#cancel", "base#retry"]);
     expect(source.guide?.example).toBeNull();
     expect(source.edits).toContainEqual({ path: "pkg/src/main.ts", reason: "runtime entry" });
@@ -106,19 +108,44 @@ scenario(
       "// ⚠ HAZARD\n" + source,
     ]) {
       if (body) yield* write(path, body);
-      const { report } = yield* status(root, "src/new.ts", false);
+      const { report } = yield* status(root, "src/new.ts");
       expect(report.inventory?.contracts[0]).toMatchObject(withheld);
       expect(report.guide?.example).toBeNull();
     }
     yield* write(path, source);
     yield* write(contract, spec.replace("src/**", "src/new.ts"));
-    expect((yield* status(root, null, false)).report.inventory?.contracts[0]).toMatchObject(
-      withheld,
-    );
+    expect((yield* status(root, null)).report.inventory?.contracts[0]).toMatchObject(withheld);
     yield* write(contract, spec);
     yield* write("src/package.json", '{"name":"foreign"}');
-    expect((yield* status(root, contract, false)).report.inventory?.contracts[0]).toMatchObject(
-      withheld,
-    );
+    expect((yield* status(root, contract)).report.inventory?.contracts[0]).toMatchObject(withheld);
+  },
+);
+
+scenario(
+  "changed checks warm Git trends for bare status without freezing local edits",
+  function* (repo) {
+    const { root, write, commit } = repo;
+    yield* repo.git("init", "-q");
+    yield* write(policyPath, mail);
+    yield* write("src/mail.ts", source);
+    yield* commit();
+    yield* write("test/mail.ts", "// committed\n");
+    yield* commit();
+    const cold = yield* Effect.scoped(status(root, null));
+    const run = yield* check(root, { calls: 0, scope: "changed" });
+    expect(run.maintenance).toBeUndefined();
+    yield* write("test/mail.ts", "// committed\n// proposed\n");
+    const reads: string[] = [];
+    const tracer = Tracer.make({
+      span(options) {
+        if (options.name === "tenet.snapshot.captureHistory") reads.push(options.name);
+        return Tracer.nativeTracer.span(options);
+      },
+    });
+    const warm = yield* status(root, null).pipe(Effect.withTracer(tracer));
+    expect(warm.report.testTrends?.recent).toEqual(cold.report.testTrends?.recent);
+    expect(warm.report.testTrends?.trailing).toEqual(cold.report.testTrends?.trailing);
+    expect(warm.report.testTrends?.current?.test.net).toBe(1);
+    expect(reads).toEqual([]);
   },
 );

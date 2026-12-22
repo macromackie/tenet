@@ -1,6 +1,7 @@
 import { scoped, directory } from "../fixture.ts";
 import {
   chmodSync,
+  lstatSync,
   mkdirSync,
   writeFileSync,
   symlinkSync,
@@ -9,7 +10,7 @@ import {
 } from "node:fs";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { Deferred, Effect, Fiber, Tracer } from "effect";
+import { Deferred, Effect, Fiber, Latch, Tracer } from "effect";
 import { compilerProjection } from "../../src/contracts/index.ts";
 import { capture, captureGenerated } from "../../src/snapshot/index.ts";
 import {
@@ -20,6 +21,7 @@ import {
 } from "../../src/sandbox/index.ts";
 import { freeze, rebase, stageInstallation } from "../../src/sandbox/installation.ts";
 import { batchInstallations, pool } from "../../src/sandbox/mounts.ts";
+import { validation } from "../../src/sandbox/stamps.ts";
 import { temporary } from "../../src/sandbox/links.ts";
 
 function setup(root: string) {
@@ -138,6 +140,48 @@ test("fallback copy rebases redirects, omits volatile files and validates member
     expect(yield* Effect.flip(scan.validate)).toBeInstanceOf(ChangedIdentityError);
   });
 });
+
+test("a one-nanosecond stamp mismatch invalidates the installation", () =>
+  scoped(function* () {
+    const root = yield* temporary();
+    const path = join(root, "helper");
+    writeFileSync(path, "original");
+    const scope = yield* Effect.scope;
+    for (const field of ["mtimeNs", "ctimeNs", "birthtimeNs"] as const) {
+      const prior = lstatSync(path, { bigint: true });
+      prior[field] += 1n;
+      const stamps = new Map([[path, prior]]);
+      const scan = yield* validation(root, stamps, new Map(), scope, new Map());
+      expect(yield* Effect.flip(scan.validate)).toMatchObject({
+        _tag: "ChangedIdentityError",
+        path,
+      });
+      expect(yield* Effect.flip(scan.live)).toBeInstanceOf(ChangedIdentityError);
+    }
+  }));
+
+test("a closing fence rechecks files visited before an overlapping validation yielded", () =>
+  scoped(function* () {
+    const root = yield* temporary();
+    const target = join(root, "node_modules");
+    mkdirSync(target);
+    for (let i = 0; i < 160; i++) writeFileSync(join(target, String(i)), "original");
+    const scan = yield* freeze(root, target, true, yield* Effect.scope);
+    const started = yield* Latch.make();
+    const tracer = Tracer.make({
+      span(options) {
+        if (options.name === "tenet.sandbox.physicalValidation")
+          queueMicrotask(() => started.openUnsafe());
+        return Tracer.nativeTracer.span(options);
+      },
+    });
+    const first = yield* Effect.forkScoped(scan.validate.pipe(Effect.withTracer(tracer)));
+    yield* started.await;
+    writeFileSync(join(target, "0"), "changed");
+    expect(yield* Effect.flip(scan.validate)).toBeInstanceOf(ChangedIdentityError);
+    yield* Fiber.await(first);
+    expect(yield* Effect.flip(scan.live)).toBeInstanceOf(ChangedIdentityError);
+  }));
 
 function preparer(
   service: SandboxService["Service"],

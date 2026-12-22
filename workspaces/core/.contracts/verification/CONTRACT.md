@@ -2,13 +2,25 @@
 id: core.verification
 kind: boundary
 owner: core
-example: { path: src/graph/components.ts, export: componentsOf, shape: function }
+example: { path: src/graph/resolution/components.ts, export: componentsOf, shape: function }
 governs:
   - "src/graph/**"
   - "src/contracts/**"
   - "src/sandbox/**"
   - "src/tools/**"
   - "src/check/**"
+scopes:
+  probe: ["src/{tools,check,contracts}/**"]
+  native-reuse: ["src/{tools,sandbox,graph}/**", "src/check/**"]
+  native-tools:
+    - "src/{tools,sandbox}/**"
+    - "src/contracts/**"
+    - "src/check/**"
+  bindings: ["src/{contracts,tools,sandbox}/**", "src/check/**"]
+  isolation: ["src/{sandbox,tools}/**"]
+  incomplete: ["src/{tools,sandbox,check,graph}/**"]
+  measurements: ["src/{graph,contracts,tools}/**"]
+  compiler-inputs: ["src/{graph,contracts,tools,sandbox}/**"]
 ---
 
 # Shared read-only tools

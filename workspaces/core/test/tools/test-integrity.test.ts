@@ -4,7 +4,7 @@ import { expect } from "bun:test";
 import { Effect } from "effect";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { curation } from "../../src/check/curation.ts";
+import { curation } from "../../src/check/evidence/curation.ts";
 
 const policy = config("universal@3");
 const path = "test/recovery.test.ts";

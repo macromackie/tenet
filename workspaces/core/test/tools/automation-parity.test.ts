@@ -4,7 +4,7 @@ import { expect } from "bun:test";
 import { Effect } from "effect";
 import { openProject } from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
-import { semanticChanges } from "../../src/contracts/automation.ts";
+import { semanticChanges } from "../../src/contracts/automation/runner-inventory.ts";
 
 const policy = config("universal@3");
 const ci = ".github/workflows/check.yml";

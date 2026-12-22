@@ -2,7 +2,7 @@ import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { SnapshotInvalidError } from "./errors.ts";
-import { Git } from "./git.ts";
+import { stagedDeletions } from "./git.ts";
 import { content, snapshot, type File } from "./inputs.ts";
 import type { Snapshot } from "./model.ts";
 
@@ -51,7 +51,7 @@ const split = Effect.fnUntraced(function* (
   declarations: string[],
   tracked: ReadonlySet<string> | null,
 ) {
-  const deleted = tracked ? yield* new Git(repo).stagedDeletions() : new Set<string>();
+  const deleted = tracked ? yield* stagedDeletions(repo) : new Set<string>();
   const auxiliary = new Map<string, File | null>();
   for (const path of declarations) {
     const visible = tree.get(path);

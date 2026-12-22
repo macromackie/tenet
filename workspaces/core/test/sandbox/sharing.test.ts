@@ -2,7 +2,10 @@ import { scoped } from "../fixture.ts";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Latch } from "effect";
+import { freeze, rebase } from "../../src/sandbox/installation.ts";
+import { manifestIndex, validateScope } from "../../src/sandbox/manifest.ts";
+import { materializations } from "../../src/sandbox/materialize.ts";
 import { capture, type Snapshot } from "../../src/snapshot/index.ts";
 import {
   ChangedIdentityError,
@@ -33,6 +36,39 @@ function command(root: string, view: Snapshot, name: string): Command {
     cwd: ".",
   };
 }
+
+test("installation staging and frozen source reads can each wait for the other to start", () =>
+  scoped(function* () {
+    const scope = yield* Effect.scope;
+    const root = yield* temporary();
+    const target = join(root, "node_modules");
+    mkdirSync(target);
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src/a"), "source");
+    writeFileSync(join(target, "dep"), "installed");
+    const snapshot = (yield* capture(root, null)).head;
+    const reading = yield* Latch.make();
+    const staging = yield* Latch.make();
+    const view: Snapshot = {
+      ...snapshot,
+      bytes: (hash) =>
+        reading.open.pipe(Effect.andThen(staging.await), Effect.andThen(snapshot.bytes(hash))),
+    };
+    const commandA = yield* validateScope(view, command(root, view, "a"));
+    const { digest } = yield* manifestIndex(view, commandA.files);
+    const scan = yield* freeze(root, target, true, scope);
+    const image = rebase(scan, { path: "node_modules", target });
+    const directory = staging.open.pipe(
+      Effect.andThen(reading.await),
+      Effect.andThen(image.directory),
+    );
+    const stage = materializations(scope)(view, commandA, [{ ...image, directory }], digest, true);
+    const { tree } = yield* stage.pipe(Effect.timeout(2000));
+    expect(yield* Effect.promise(() => Bun.file(join(tree, "src/a")).text())).toBe("source");
+    expect(yield* Effect.promise(() => Bun.file(join(tree, "node_modules/dep")).text())).toBe(
+      "installed",
+    );
+  }));
 
 const exercise = Effect.fnUntraced(function* (root: string) {
   const service = yield* SandboxService;

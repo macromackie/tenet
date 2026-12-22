@@ -4,7 +4,7 @@ import { github } from "../../src/cli/render/github.ts";
 import { report } from "../../src/cli/render/report.ts";
 import { exampleRule } from "../../src/contracts/index.ts";
 import { type ChecklistDoc } from "../../src/check/index.ts";
-import { delta } from "../../src/check/invalidation.ts";
+import { delta } from "../../src/check/history/invalidation.ts";
 import { renderer, discover } from "../../src/cli/progress.ts";
 import { clean, fit, frame, elapsed } from "../../src/cli/renderer.ts";
 import { direct, check, options, fixture, script } from "../review/harness.ts";
@@ -24,7 +24,7 @@ function terminal() {
   };
   return { chunks, state, io };
 }
-test("committed snapshots coalesce, drop stale versions and keep confirmed defects through close", async () => {
+test.concurrent("committed snapshots coalesce, drop stale versions and keep confirmed defects through close", async () => {
   using repo = fixture();
   const docs: ChecklistDoc[] = [];
   const { io, state, chunks } = terminal();
@@ -86,7 +86,7 @@ test("display cell clipping and workflow commands are safe", () => {
   expect(clean("\x1b[2J::error\r\n##[warning]")).not.toMatch(/::|##\[|\p{Cc}/u);
   expect(fit("a界界", 4)).toBe("a界…");
 });
-test("scoped interruption restores an interactive terminal", async () => {
+test.concurrent("scoped interruption restores an interactive terminal", async () => {
   const t = terminal();
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -102,7 +102,7 @@ test("scoped interruption restores an interactive terminal", async () => {
   expect(t.chunks.at(-1)).toContain("\x1b[?25h");
 });
 
-test("reopen summaries retain the probe reason without printing internal keys", async () => {
+test.concurrent("reopen summaries retain the probe reason without printing internal keys", async () => {
   using repo = fixture();
   const r = await check(repo.root);
   const key = r.plan + "/predicate";
@@ -115,7 +115,7 @@ test("reopen summaries retain the probe reason without printing internal keys", 
   expect(why[0]?.key).toBe(key);
 });
 
-test("reopening explains paired snapshot and probe changes and prefers a specific affected path", async () => {
+test.concurrent("reopening explains paired snapshot and probe changes and prefers a specific affected path", async () => {
   using repo = fixture();
   const r = await check(repo.root);
   const probe = { kind: "probe", key: r.plan + "/predicate", value: r.plan };
@@ -143,7 +143,7 @@ test("reopening explains paired snapshot and probe changes and prefers a specifi
   expect(why.some((w) => w.key === probe.key)).toBeTrue();
 });
 
-test("probe summaries count distinct claims, bound examples and retain separate causes", async () => {
+test.concurrent("probe summaries count distinct claims, bound examples and retain separate causes", async () => {
   using repo = fixture("\n## Second {#two}\nKeep records.");
   const r = await check(repo.root, script(direct).stream, {
     ...options,
@@ -172,7 +172,7 @@ test("probe summaries count distinct claims, bound examples and retain separate 
   expect(output.match(/Missing compiler/gu)).toHaveLength(1);
 });
 
-test("only confirmed regressions annotate the first added line within a range", async () => {
+test.concurrent("only confirmed regressions annotate the first added line within a range", async () => {
   using repo = fixture();
   const r = await check(repo.root, script(parallel).stream, options, []);
   const [first] = r.findings;

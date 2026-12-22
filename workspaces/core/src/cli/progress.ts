@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import type { ChecklistDoc } from "../check/index.ts";
+import { reduce, type ChecklistDoc } from "../check/index.ts";
 import type { IO } from "./definitions.ts";
 import { frame, diagnostic, clean } from "./renderer.ts";
 import { ioError } from "./io.ts";
@@ -71,9 +71,7 @@ function summary(doc: ChecklistDoc) {
     (b) => b.status === "assigned" || b.status === "reported",
   ).length;
   const settled = doc.rows.filter((r) => r.settled).length;
-  const probes = doc.activity.targets.filter(
-    (t) => !doc.settledProbes.some((p) => p.target === t),
-  ).length;
+  const probes = reduce.pendingRequiredTargets(doc).length;
   return `${doc.run}  ${settled}/${doc.rows.length} settled · ${active} active workers · ${probes} pending probes\n`;
 }
 function milestone(io: IO, doc: ChecklistDoc, seen: Set<string>, prior?: ChecklistDoc) {
@@ -114,8 +112,9 @@ function countsChanged(doc: ChecklistDoc, prior?: ChecklistDoc) {
 }
 function workers(doc: ChecklistDoc, prior?: ChecklistDoc) {
   const events = [];
+  const previous = new Map(prior?.batches.map((b) => [b.id, b]));
   for (const b of doc.batches) {
-    const before = prior?.batches.find((p) => p.id === b.id);
+    const before = previous.get(b.id);
     if (!before) events.push(`${b.worker} started ${b.role} ${b.id} (${b.parts.length} claims)`);
     if (before?.status === b.status || (b.status !== "done" && b.status !== "expired")) continue;
     const status = b.status === "done" ? "completed" : "expired";

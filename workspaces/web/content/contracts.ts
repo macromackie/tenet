@@ -12,21 +12,5 @@ governs: ["src/providers/**"]
 The mail provider owns its retry logic.`;
 
 export function contracts() {
-  return `<p>Add a semantic rule in <code>.contracts/delivery/CONTRACT.md</code>.</p>
-    ${block(contract)}
-    <p>Link parent guarantees with <code>Implements</code>. Globs start beside <code>.contracts/</code>. Exclusions like <code>!**/*.test.ts</code> subtract from all includes. Bind package maps with <code>topology: dependencies.json</code>. In mixed npm/Cargo maps, identify packages by manifest. Only matching test sources can use test-only imports.</p>
-    <h2>Generated inputs</h2>
-    <p>Lockfiles default to generated. List ignored compiler inputs in tenet.toml and generate them before checking. Lint and format skip them. Narrowing production coverage requires root approval of both role digests.</p>
-    ${block('[roles]\ngenerated = ["apps/web/src/routeTree.gen.ts"]')}
-    <h2>Adopt rules</h2>
-    <p>Upgrades preserve selections. Choose one version per family.</p>
-    ${block('[pack]\nuse = ["universal@3", "typescript@2"]')}
-    <p>These 33 rules cover test integrity, automation, stable error handling and ownership. Audit inherited debt with <a href="/check">check --all</a>.</p>
-    <h2>Filename suffixes</h2>
-    <p>For <code>typescript@2</code>, select suffixes under <code>[policy]</code>.</p>
-    ${block('filenameRoles = ["schemas", "constants", "errors", "types"]')}
-    <p><code>mail-queue.types.ts</code> keeps its suffix. Stems and folders still use kebab-case. Production checks still apply.</p>
-    <h2>Limits and hazards</h2>
-    <p>Bind the sync preview’s <code>from</code> digest to <code>ceiling_ratchet</code> in the root <code>.contracts/decisions.yaml</code>. Only the owning workspace inherits debt. Shrinking a function to 60 lines caps it there. Limit new files to 300 lines and functions to 50.</p>
-    <p>Isolate hazards behind one safe entry in <code>unsafe/</code>. Give each <code>[[hazard]]</code> a unique ID, path, rule, owner, reason and removal condition. Nominate a safe <a href="/status">example</a>.</p>`;
+  return `<p>Add rules in <code>.contracts/delivery/CONTRACT.md</code>.</p>${block(contract)}<p>Link parents with <code>Implements</code>; globs resolve beside <code>.contracts/</code>. Exclusions like <code>!**/*.test.ts</code> subtract from includes. Bind maps with <code>topology: dependencies.json</code>. Only matching test files can use test-only imports.</p><h2>Generated inputs</h2><p>Lockfiles default to generated. List ignored compiler inputs under <code>[roles]</code> and generate them first; lint and format skip them. Narrowing production coverage needs root approval of both role digests.</p>${block('[roles]\ngenerated = ["apps/web/src/routeTree.gen.ts"]')}<h2>Packs</h2><p>Upgrades preserve selections. Pick one version per family (available: <code>universal@1</code>–<code>3</code>, <code>typescript@1</code>–<code>2</code>, <code>python@1</code>, <code>rust@1</code>).</p>${block('[pack]\nuse = ["universal@3", "typescript@2"]')}<p>These 33 rules cover tests, automation, errors and ownership. Audit debt with <a href="/check">check --all</a>.</p><h2>Suffixes</h2><p>Under <code>[policy]</code>, allow <code>typescript@2</code> suffixes.</p>${block('filenameRoles = ["schemas", "constants", "errors", "types"]')}<p><code>mail-queue.types.ts</code> keeps its suffix; stems and folders stay kebab-case.</p><h2>Limits and hazards</h2><p>New files stay ≤300 lines and functions ≤50. To keep debt, bind the preview’s <code>from</code> digest to <code>ceiling_ratchet</code> in root <code>.contracts/decisions.yaml</code>; shrinking lowers the cap.</p><p>Isolate hazards in <code>unsafe/</code> with a <code>[[hazard]]</code> entry (ID, path, rule, owner, reason, removal). Nominate a safe <a href="/status">example</a>.</p>`;
 }

@@ -1,32 +1,29 @@
 import { Effect } from "effect";
-import {
-  selectSubjects,
-  type ChecklistPlan,
-  type Project,
-  type Rule,
-  type Subject,
-  type View,
-  type PolicyChange,
-  type Cell,
-} from "../contracts/index.ts";
+import * as C from "../contracts/index.ts";
 import { Inspection, type Check, type RegressionCheck } from "./inspection.ts";
 import type { Diagnostic, Evidence, ComputationDisposition, Basis } from "./receipt.ts";
 import { fingerprint, type Digest } from "../snapshot/index.ts";
-import { toolsError } from "./errors.ts";
+import type { ReadError } from "./errors.ts";
+import {
+  movedOccurrence,
+  occurrenceKeys,
+  transferCandidates,
+  verifiedMoves,
+} from "./occurrences.ts";
 import { coverage } from "./coverage.ts";
 
 type Request = {
-  project: Project;
-  scope: ChecklistPlan["scope"];
-  cell: Cell;
-  subjects: readonly Subject[];
-  rule: Rule;
+  project: C.Project;
+  scope: C.ChecklistPlan["scope"];
+  cell: C.Cell;
+  subjects: readonly C.Subject[];
+  rule: C.Rule;
   paired: boolean;
   local?: boolean | undefined;
   mode?: "authority" | "ceiling" | undefined;
 };
 
-function manifests({ view, paths }: { view: View; paths: Set<string> }) {
+function manifests({ view, paths }: { view: C.View; paths: Set<string> }) {
   const files = view.snapshot.manifest.members.filter(
     (m) =>
       paths.has(m.path) ||
@@ -34,26 +31,6 @@ function manifests({ view, paths }: { view: View; paths: Set<string> }) {
   );
   return fingerprint(files);
 }
-
-const verifiedMoves = Effect.fnUntraced(function* ({
-  project,
-  paths,
-}: {
-  project: Project;
-  paths: Set<string>;
-}) {
-  const moves = new Map<string, string>();
-  for (const { before, after, match } of project.revision.changes) {
-    if (match !== "exact" || !before || !after || !paths.has(after.path)) continue;
-    const old = yield* project.base.graph.owner(before.path);
-    const next = yield* project.head.graph.owner(after.path);
-    if (old.gaps.length + next.gaps.length || old.value?.manifest !== next.value?.manifest)
-      continue;
-    moves.set(after.path, before.path);
-    paths.add(before.path);
-  }
-  return moves;
-}, Effect.mapError(toolsError));
 
 export const comparison = Effect.fnUntraced(function* (request: Request) {
   const { project, scope, cell, subjects, rule, paired, local } = request;
@@ -67,7 +44,7 @@ export const comparison = Effect.fnUntraced(function* (request: Request) {
   const changes = paired ? project.revision.changes : [];
   if (paired && head && !project.revision.baseSha)
     gaps.push("Unavailable comparison for " + rule.clause);
-  const identity = (view: View) => (local ? manifests({ view, paths }) : view.snapshot.id);
+  const identity = (view: C.View) => (local ? manifests({ view, paths }) : view.snapshot.id);
   const key = fingerprint([
     scope,
     cell,
@@ -81,7 +58,7 @@ export const comparison = Effect.fnUntraced(function* (request: Request) {
   ]);
   const select = Effect.fnUntraced(function* () {
     if (!project.revision.baseSha) return { members: [], gaps };
-    const result = yield* selectSubjects(project, baseline, rule, local ? paths : undefined);
+    const result = yield* C.selectSubjects(project, baseline, rule, local ? paths : undefined);
     const problem = "gap" in result && result.gap;
     return { members: result.members, gaps: problem ? [...gaps, problem] : gaps };
   });
@@ -89,198 +66,189 @@ export const comparison = Effect.fnUntraced(function* (request: Request) {
 });
 export type Comparison = Effect.Success<ReturnType<typeof comparison>>;
 
-type Evaluation = {
-  changes: readonly PolicyChange[];
-  view: View;
-  subjects: readonly Subject[];
-  rule: Rule;
+type Evaluation = Pick<Request, "subjects" | "rule"> & {
+  changes: readonly C.PolicyChange[];
+  view: C.View;
   inspect: Check;
 };
-function combine(
-  ...results: readonly (ComputationDisposition | undefined)[]
-): ComputationDisposition {
+function combine(...results: (ComputationDisposition | undefined)[]): ComputationDisposition {
   if (results.includes("invalid")) return "invalid";
   if (results.includes("interrupted")) return "interrupted";
   if (results.includes("missing-prerequisite")) return "missing-prerequisite";
   return results.includes("deterministic-limitation") ? "deterministic-limitation" : "complete";
 }
-const evaluate = Effect.fnUntraced(function* ({
-  view,
-  subjects,
-  rule,
-  inspect,
-  changes,
-}: Evaluation) {
+const evaluate = Effect.fnUntraced(function* (input: Evaluation) {
+  const { view, subjects, rule, inspect, changes } = input;
   const observations = [];
   const sites = new Map<string, Digest>();
   const sizes = new Map<string, number>();
-  const keys = new Map<Diagnostic, readonly string[]>();
+  const identities = new Map<Diagnostic, readonly string[]>();
   for (const item of subjects) {
     const check = new Inspection(view, item, rule, changes);
     yield* inspect(check).pipe(Effect.catch((e) => Effect.sync(() => check.reject(e.message))));
-    for (const [d, ids] of check.identities) keys.set(d, ids);
+    for (const [diagnostic, triggers] of check.identities) identities.set(diagnostic, triggers);
     if (check.size !== undefined) sizes.set(item.id, check.size);
     observations.push(check.result());
     for (const [reason, id] of check.macroSites) sites.set(reason, id);
   }
-  const evidence = coverage(
-    subjects.map((s) => s.id),
-    observations,
-  );
+  const ids = subjects.map((s) => s.id);
+  const evidence = coverage(ids, observations);
   const incomplete = new Set(observations.filter((o) => o.gaps.length).map((o) => o.id));
   const disposition = combine(...new Set(observations.map((o) => o.disposition)));
   const status =
     evidence.gaps.length && disposition === "complete" ? ("invalid" as const) : disposition;
   const macroSites = Array.from(sites, ([reason, id]) => ({ reason, id }));
-  return { evidence: { ...evidence, macroSites, disposition: status }, keys, sizes, incomplete };
+  const result = { ...evidence, macroSites, disposition: status };
+  return { view, evidence: result, identities, sizes, incomplete };
 });
 
 type Observations = Effect.Success<ReturnType<typeof evaluate>>;
 
-function counts(keys: readonly string[]) {
+function counts(occurrences: readonly string[]) {
   const tally = new Map<string, number>();
-  for (const key of keys) tally.set(key, (tally.get(key) ?? 0) + 1);
+  for (const key of occurrences) tally.set(key, (tally.get(key) ?? 0) + 1);
   return tally;
 }
 
-export function allowances(keys: readonly string[]) {
-  const available = counts(keys);
+export function allowances(baseline: readonly string[]) {
+  const available = counts(baseline);
   return (wanted: readonly string[]): Basis => {
     const required = counts(wanted);
     const remaining = (key: string) => available.get(key) ?? 0;
     if (!required.size) return "inconclusive";
-    if ([...required].some(([key, n]) => remaining(key) < n))
+    if ([...required].some(([key, count]) => remaining(key) < count))
       return wanted.some(remaining) ? "worsened" : "absent";
-    for (const [key, n] of required) available.set(key, remaining(key) - n);
+    for (const [key, count] of required) available.set(key, remaining(key) - count);
     return "equivalent";
   };
 }
 
-type Match = { head: Observations; base: Observations; prior: Comparison; gaps: readonly string[] };
-function identity({
-  d,
-  keys,
-  path,
-  subject,
-}: {
-  d: Diagnostic;
-  keys: Observations["keys"];
-  path: string | undefined;
-  subject: string;
-}) {
-  const parts = keys.get(d);
-  const location = d.code === "universal@2#folder-dag" ? null : path;
-  const anchor = d.anchor.trim().replace(/\s+/gu, " ");
-  return (parts ?? [anchor]).map((k) =>
-    JSON.stringify([subject, location, d.code, d.consequence, k]),
-  );
-}
+type Match = {
+  candidate: Observations;
+  baseline: Observations;
+  comparison: Comparison;
+  gaps: readonly string[];
+};
+type Classifier = Match & { consumeAllowance: ReturnType<typeof allowances> };
 
-function moved({ base, subject, d }: { base: Observations; subject: string; d: Diagnostic }) {
-  return base.evidence.diagnostics.find(
-    (old) =>
-      old.subject === subject &&
-      old.code === d.code &&
-      old.location?.line === d.location?.line &&
-      old.location?.column === d.location?.column &&
-      old.observed === d.observed,
-  );
-}
-function classify({ head, base, prior, gaps, keys }: Match & { keys: readonly string[] }) {
-  const take = allowances(keys);
-  if (gaps.length + base.evidence.gaps.length) return (): Basis => "inconclusive";
-  return (d: Diagnostic): Basis => {
-    const path = d.location?.path ?? "";
-    const from = prior.moves.get(path);
-    const subject = from ? from + d.subject.slice(path.length) : d.subject;
-    if (prior.mode === "ceiling") {
-      const old = base.sizes.get(subject),
-        actual = head.sizes.get(d.subject);
-      if (old === undefined) return "absent";
-      if ((actual ?? Infinity) > old) return "worsened";
+function classify({ candidate, baseline, comparison, gaps, consumeAllowance }: Classifier) {
+  if (gaps.length + baseline.evidence.gaps.length) return (): Basis => "inconclusive";
+  return (diagnostic: Diagnostic): Basis => {
+    const path = diagnostic.location?.path ?? "";
+    const from = comparison.moves.get(path);
+    const subject = from ? from + diagnostic.subject.slice(path.length) : diagnostic.subject;
+    if (comparison.mode === "ceiling") {
+      const previousSize = baseline.sizes.get(subject);
+      const actualSize = candidate.sizes.get(diagnostic.subject);
+      if (previousSize === undefined) return "absent";
+      if ((actualSize ?? Infinity) > previousSize) return "worsened";
     }
     if (from) {
-      const peer = moved({ base, subject, d });
-      if (!peer) return "absent";
-      return take(identity({ d: peer, keys: base.keys, path: from, subject }));
+      const original = movedOccurrence({ baseline, subject, diagnostic });
+      if (!original) return "absent";
+      return consumeAllowance(occurrenceKeys({ diagnostic: original, observations: baseline }));
     }
-    return take(identity({ d, keys: head.keys, path, subject }));
+    return consumeAllowance(occurrenceKeys({ diagnostic, observations: candidate }));
   };
 }
 
-function compare(input: Match): Evidence {
-  const { head, base, gaps, prior } = input;
-  const keys = base.evidence.diagnostics.flatMap((d) =>
-    identity({ d, keys: base.keys, path: d.location?.path ?? "", subject: d.subject }),
+const matches = Effect.fnUntraced(function* (input: Match) {
+  const { candidate, baseline, comparison } = input;
+  const occurrences = baseline.evidence.diagnostics.flatMap((diagnostic) =>
+    occurrenceKeys({ diagnostic, observations: baseline }),
   );
-  const match = classify({ ...input, keys });
-  const diagnostics: Diagnostic[] = [],
-    inheritedDiagnostics: Diagnostic[] = [];
-  const comparisons: Basis[] = [];
-  for (const d of head.evidence.diagnostics) {
-    const basis = match(d);
-    if (basis === "equivalent" && prior.scope === "changed") inheritedDiagnostics.push(d);
-    else {
-      comparisons.push(basis);
-      diagnostics.push(d);
+  const consumeAllowance = allowances(occurrences);
+  const classifyDirect = classify({ ...input, consumeAllowance });
+  const results = candidate.evidence.diagnostics.map((diagnostic) => ({
+    diagnostic,
+    basis: classifyDirect(diagnostic),
+  }));
+
+  // Direct matches have first claim on each baseline occurrence.
+  if (!candidate.evidence.gaps.length && results.some((result) => result.basis === "absent")) {
+    const findTransfer = yield* transferCandidates({
+      candidate,
+      baseline,
+      moves: comparison.moves,
+    });
+    for (const result of results) {
+      if (result.basis !== "absent") continue;
+      const original = yield* findTransfer(result.diagnostic);
+      if (original)
+        result.basis = consumeAllowance(
+          occurrenceKeys({ diagnostic: original, observations: baseline }),
+        );
     }
   }
+  return { occurrences, results };
+});
+
+const compare = Effect.fnUntraced(function* (input: Match): Effect.fn.Return<Evidence, ReadError> {
+  const { candidate, baseline, gaps, comparison } = input;
+  const { occurrences, results } = yield* matches(input);
+  const diagnostics: Diagnostic[] = [];
+  const inheritedDiagnostics: Diagnostic[] = [];
+  const comparisons: Basis[] = [];
+  for (const { diagnostic, basis } of results) {
+    if (basis === "equivalent" && comparison.scope === "changed")
+      inheritedDiagnostics.push(diagnostic);
+    else {
+      comparisons.push(basis);
+      diagnostics.push(diagnostic);
+    }
+  }
+  const baseGaps = baseline.evidence.gaps.map((gap) => "Base: " + gap);
   return {
-    ...head.evidence,
-    baseline: { key: prior.key, occurrences: keys.map((key) => fingerprint(key)) },
+    ...candidate.evidence,
+    baseline: { key: comparison.key, occurrences: occurrences.map((key) => fingerprint(key)) },
     disposition: gaps.length
       ? "missing-prerequisite"
-      : combine(head.evidence.disposition, base.evidence.disposition),
+      : combine(candidate.evidence.disposition, baseline.evidence.disposition),
     diagnostics,
     comparisons,
     inheritedDiagnostics,
     macroSites: [
-      ...head.evidence.macroSites,
-      ...base.evidence.macroSites.map((s) => ({ ...s, reason: "Base: " + s.reason })),
+      ...candidate.evidence.macroSites,
+      ...baseline.evidence.macroSites.map((site) => ({ ...site, reason: "Base: " + site.reason })),
     ],
-    gaps: [
-      ...new Set([...head.evidence.gaps, ...gaps, ...base.evidence.gaps.map((g) => "Base: " + g)]),
-    ],
+    gaps: [...new Set([...candidate.evidence.gaps, ...gaps, ...baseGaps])],
   };
-}
+});
 
-export const regressions = Effect.fnUntraced(function* (
-  input: Evaluation,
-  prior: Comparison,
-  paired?: RegressionCheck["paired"],
-) {
-  const head = yield* evaluate(input);
-  const { evidence } = head;
-  if (!prior.cell.endsWith("/head"))
+type RegressionRequest = Evaluation & {
+  comparison: Comparison;
+  paired?: RegressionCheck["paired"];
+};
+export const regressions = Effect.fnUntraced(function* (input: RegressionRequest) {
+  const { comparison, paired } = input;
+  const candidate = yield* evaluate(input);
+  const { evidence } = candidate;
+  if (!comparison.cell.endsWith("/head"))
     return { ...evidence, diagnostics: [], inheritedDiagnostics: evidence.diagnostics };
-  if (prior.mode === "authority")
+  if (comparison.mode === "authority")
     return { ...evidence, comparisons: evidence.diagnostics.map(() => "worsened" as const) };
   const observed = evidence.diagnostics.length + evidence.gaps.length;
-  if (!paired && !observed && !prior.gaps.length) return evidence;
-  const { members, gaps: problems } = yield* prior.select();
-  const gaps = [...new Set([...prior.gaps, ...problems])];
-  const base = yield* evaluate({
+  if (!paired && !observed && !comparison.gaps.length) return evidence;
+  const { members, gaps: problems } = yield* comparison.select();
+  const gaps = [...new Set([...comparison.gaps, ...problems])];
+  const baseline = yield* evaluate({
     ...input,
-    view: prior.base,
+    view: comparison.base,
     subjects: observed ? members : [],
   });
-  const result = compare({ head, base, gaps, prior });
+  const result = yield* compare({ candidate, baseline, gaps, comparison });
   if (!paired) return result;
   if (gaps.length) return { ...result, covered: [] };
   // A deleted check may have no head diagnostic. A paired finding is already a delta.
-  const pair = yield* evaluate({
-    ...input,
-    inspect: (check) => paired(check, { ...prior, members }),
-  });
+  const inspect: Check = (check) => paired(check, { ...comparison, members });
+  const pair = yield* evaluate({ ...input, inspect });
+  const worsened = pair.evidence.diagnostics.map(() => "worsened" as const);
   return {
     ...result,
     disposition: combine(result.disposition, pair.evidence.disposition),
     covered: result.covered.filter((id) => !pair.incomplete.has(id)),
     diagnostics: [...result.diagnostics, ...pair.evidence.diagnostics],
-    comparisons: [
-      ...(result.comparisons ?? []),
-      ...pair.evidence.diagnostics.map(() => "worsened" as const),
-    ],
+    comparisons: [...(result.comparisons ?? []), ...worsened],
     gaps: [...new Set([...result.gaps, ...pair.evidence.gaps])],
   };
 });

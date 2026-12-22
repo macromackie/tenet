@@ -6,7 +6,11 @@ export const sync = Effect.fn("tenet.cli.sync")(function* (root: string, dryRun:
   const view = yield* openPreview(root, standards);
   const plan = yield* planSync(view, { details: true });
   const blocked = plan.blocking_conflicts.length > 0;
-  const outcome = blocked ? "blocked" : dryRun ? "preview" : yield* applySync(root, plan);
+  let outcome: SyncReport["outcome"];
+  if (blocked) outcome = "blocked";
+  else if (dryRun) outcome = "preview";
+  else outcome = yield* applySync(root, plan);
+
   return yield* decode(SyncReport, {
     ...plan,
     schema: "tenet.sync/3",

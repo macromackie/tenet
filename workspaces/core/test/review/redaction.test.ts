@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { fauxToolCall as call } from "@earendil-works/pi-ai";
 import { hashBytes } from "../../src/snapshot/index.ts";
 import { type ChecklistDoc } from "../../src/check/index.ts";
-import { redact } from "../../src/review/errors.ts";
+import { redact } from "../../src/review/journal/review-errors.ts";
 import { check, fixture, options, pass, reply, results, script } from "./harness.ts";
 
 const controls = [

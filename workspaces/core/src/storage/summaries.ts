@@ -10,6 +10,7 @@ import {
   SnapshotInvalidError,
 } from "../snapshot/index.ts";
 import { atomic, fence, type Store } from "./sqlite.ts";
+import { existing } from "./files.ts";
 import type { Lease } from "../check/index.ts";
 import { Shards, compress, expand, maxRecords, rowBytes } from "./summary-shards.ts";
 
@@ -20,7 +21,7 @@ function invalid(cause: unknown) {
   return new SnapshotInvalidError({ message: "Invalid derived summary", cause });
 }
 
-export function summaryReader(s: Store, pending?: ReadonlyMap<Digest, Buffer>) {
+export function summaryReader(s: Pick<Store, "base">, pending?: ReadonlyMap<Digest, Buffer>) {
   const base = join(s.base, "summaries");
   let shards = new Shards(base);
   const read: DerivedSummaryStoreShape["read"] = (identity, corrupt) =>
@@ -49,19 +50,66 @@ export function summaryReader(s: Store, pending?: ReadonlyMap<Digest, Buffer>) {
   };
 }
 
+function buffer(limit: number) {
+  const pending = new Map<Digest, Buffer>();
+  let size = 0;
+  function put(key: Digest, data: Buffer) {
+    const old = pending.get(key);
+    const next = size + data.length + (old ? -old.length : rowBytes);
+    assert(next <= limit && (old || pending.size < maxRecords), "Summary capacity exceeded");
+    pending.set(key, data);
+    size = next;
+  }
+  function clear() {
+    pending.clear();
+    size = 0;
+  }
+  return { pending, put, clear };
+}
+
+function writer(put: (key: Digest, data: Buffer) => void) {
+  return (input: DerivedSummaryIdentity, bytes: Uint8Array) =>
+    Effect.try({
+      try: () => {
+        const key = fingerprint(identityOf(input));
+        put(key, compress(key, bytes));
+        return hashBytes(bytes);
+      },
+      catch: invalid,
+    });
+}
+
+// The analysis process has no database, lease or publication capability.
+export function analysisSummaries(root: string, emit: (key: Digest, data: Buffer) => void) {
+  return Effect.try({
+    try: () => {
+      const { pending, put } = buffer(capacity);
+      const disk = existing(root);
+      const reader = disk && summaryReader(disk, pending);
+      return {
+        read: reader?.read ?? (() => Effect.succeed(null)),
+        write: writer((key, data) => {
+          put(key, data);
+          emit(key, data);
+        }),
+      } satisfies DerivedSummaryStoreShape;
+    },
+    catch: invalid,
+  });
+}
+
 function record(misses: Map<string, number>, family: string, outcome: string) {
   const reason = family + "." + outcome;
   misses.set(reason, (misses.get(reason) ?? 0) + 1);
 }
 export function summaries(s: Store, limit = capacity) {
-  const pending = new Map<Digest, Buffer>();
-  let size = 0;
+  const { pending, put, clear } = buffer(limit);
   let hits = 0;
   const misses = new Map<string, number>();
   const reader = summaryReader(s, pending);
   function reset() {
-    pending.clear();
-    size = hits = 0;
+    clear();
+    hits = 0;
     misses.clear();
     reader.reset();
   }
@@ -71,18 +119,10 @@ export function summaries(s: Store, limit = capacity) {
       if (outcome === "hit") hits++;
       else record(misses, family, outcome);
     },
-    write: (input, bytes) =>
+    write: writer(put),
+    ingest: (key, compressed) =>
       Effect.try({
-        try: () => {
-          const key = fingerprint(identityOf(input));
-          const data = compress(key, bytes);
-          const old = pending.get(key);
-          const next = size + data.length + (old ? -old.length : rowBytes);
-          assert(next <= limit && (old || pending.size < maxRecords), "Summary capacity exceeded");
-          pending.set(key, data);
-          size = next;
-          return hashBytes(bytes);
-        },
+        try: () => put(key, Buffer.from(compressed)),
         catch: invalid,
       }),
   } satisfies DerivedSummaryStoreShape;
@@ -93,8 +133,7 @@ export function summaries(s: Store, limit = capacity) {
         atomic(s, () => {
           fence(s, lease);
           reader.publish(pending, limit);
-          pending.clear();
-          size = 0;
+          clear();
         });
       },
       catch: invalid,

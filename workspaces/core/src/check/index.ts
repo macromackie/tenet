@@ -1,53 +1,55 @@
-export { changes } from "./diff.ts";
-export { driver } from "./driver.ts";
-export { Op, host, operation } from "./commands.ts";
-export { validate, validateSpan } from "./validation.ts";
-export { CheckError, problem, decode, parse } from "./errors.ts";
+export { changes } from "./history/diff.ts";
+export { prewarmRelations } from "./history/dependencies.ts";
+export { driver } from "./run/driver.ts";
+export { Op, host, operation } from "./checklist/commands.ts";
+export { validate } from "./checklist/validate-operation.ts";
+export { validateSpan } from "./evidence/source-spans.ts";
+export { CheckError, problem, decode, parse } from "./evidence/check-errors.ts";
+export { Claim, Batch, Finding, ChecklistDoc } from "./checklist/checklist-document.ts";
 export {
-  Claim,
-  Batch,
-  Finding,
-  ChecklistDoc,
   CheckReport,
   AskReport,
   SyncReport,
   StatusReport,
   ErrorReport,
-} from "./types.ts";
-export { Choice, Verifier, bytes, Proofs } from "./identity.ts";
+} from "./history/report-schemas.ts";
+export { Choice, Verifier } from "./evidence/verifier.ts";
+export { jsonBytes as bytes } from "../snapshot/index.ts";
+export { Proofs } from "./history/identity.ts";
 
 export {
-  Coordinator,
+  AnalysisEngine,
   RunStore,
-  Progress,
   verifyReceipt,
+  type AnalysisEngineShape,
   type HistoryReader,
   type PublishedHistoryReader,
-  type Session,
-  type ReviewJob,
-} from "./ports.ts";
-export { part, emptySpend } from "./plan.ts";
-export { Part, Evidence, Decision, Reply, HistoryCitation } from "./evidence.ts";
-export { missingEvidence } from "./coverage.ts";
-export { availableReport } from "./challenge.ts";
-export { reduce } from "./reducer.ts";
-export { standardEvidence } from "./curation.ts";
+} from "./history/run-store.ts";
+export { Coordinator, Progress, type Session, type ReviewJob } from "./run/coordination.ts";
+export { part, emptySpend } from "./checklist/initial-checklist.ts";
+export { Part, Evidence, Decision, Reply, HistoryCitation } from "./evidence/evidence-records.ts";
+export { missingEvidence } from "./checklist/decision-support.ts";
+export { availableReport } from "./checklist/decision-acceptance.ts";
+export { reduce } from "./checklist/reducer.ts";
+export { standardEvidence, StandardEvidence, StandardSummary } from "./evidence/curation.ts";
 
 export {
   records,
-  verifyRecord,
+  StoredChecklist,
+  archivedChecklist,
   Lease,
   EntryLink,
   RunManifest,
   Publication,
   type Archive,
-} from "./history.ts";
-export { StoredChecklist, archivedChecklist, StoredReport, archivedReport } from "./archived.ts";
-export { verifyInputs } from "./verify-inputs.ts";
-export { MaintenanceReceipt } from "./maintenance.ts";
-export { Consultation, Delivery, consultationId } from "./consultations.ts";
-export { SearchSpec, prepareSearch } from "./search.ts";
+} from "./history/sealed-run.ts";
+export { verifyRecord } from "./history/verify-record.ts";
+export { verifyInputs } from "./history/reuse.ts";
+export { warmStatus } from "./run/dispatch.ts";
+export { MaintenanceReceipt } from "./maintenance/maintenance-receipt.ts";
+export { Consultation, Delivery, consultationId } from "./evidence/consultation-records.ts";
+export { SearchSpec, prepareSearch } from "./evidence/search.ts";
 
-export { RubricTask, Answer, Judgment } from "./assessment.ts";
-export { RubricReason } from "./rubric-audit.ts";
-export { Packet as RubricPacket } from "./rubric-evidence.ts";
+export { RubricTask, Answer, Judgment } from "./maintenance/assessment.ts";
+export { RubricReason } from "./maintenance/rubric-audit.ts";
+export { Packet as RubricPacket } from "./maintenance/rubric-grounding.ts";

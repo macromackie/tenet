@@ -7,6 +7,44 @@ governs:
   - "workspaces/core/schemas/**"
   - "workspaces/web/content/**"
   - "README.md"
+scopes:
+  four-commands:
+    - "workspaces/core/src/{main.ts,cli/**,check/checklist/commands.ts}"
+    - "workspaces/core/schemas/**"
+    - "workspaces/web/content/**"
+    - "README.md"
+  scope:
+    - "workspaces/core/src/{snapshot,graph,contracts,check}/**"
+    - "workspaces/core/src/cli/{check,parse,definitions,working-tree}.ts"
+    - "workspaces/core/schemas/**"
+    - "workspaces/web/content/**"
+    - "README.md"
+  recheck:
+    - "workspaces/core/src/{check,storage,review,snapshot}/**"
+    - "workspaces/core/src/cli/{check,ask,parse,working-tree}.ts"
+    - "workspaces/core/schemas/**"
+    - "workspaces/web/content/**"
+    - "README.md"
+  authority:
+    - "workspaces/core/src/{contracts,check,review,tools}/**"
+    - "workspaces/core/schemas/**"
+    - "workspaces/web/content/**"
+    - "README.md"
+  roles:
+    - "workspaces/core/src/{contracts,graph,tools,check}/**"
+    - "workspaces/core/schemas/**"
+    - "workspaces/web/content/**"
+    - "README.md"
+  ratchet:
+    - "workspaces/core/src/{contracts,graph,tools,snapshot}/**"
+    - "workspaces/core/schemas/**"
+    - "workspaces/web/content/**"
+    - "README.md"
+  generated-sources:
+    - "workspaces/core/src/{snapshot,contracts,graph,tools,check}/**"
+    - "workspaces/core/schemas/**"
+    - "workspaces/web/content/**"
+    - "README.md"
 ---
 
 # One check, one checklist
@@ -26,16 +64,17 @@ Derive help and reference material from these command definitions. Bare `tenet` 
 ```text
 tenet status [path] [--json]
 tenet check [--base <ref>] [--all] [--fresh] [--json | --github]
-tenet ask <run[/finding] | contract[#clause]> [question] [--json]
+tenet check <R42/F7|R42/C12> [message] [--json | --github]
+tenet ask <R42|R42/F7|contract[#clause]> [question] [--json]
 tenet sync [--dry-run] [--json]
 ```
 
 - `status` inspects local configuration, repository health, contract scope, last check freshness and placement for an existing or hypothetical path (owner, verified example when available, imports, hazards, clauses and expected edits). It does not run checks or reviews.
-- `check` runs live LLM coordinator and subagent review across the requested scope on one durable checklist, with deterministic scripts and probes invoked by the agents as tools. `--fresh` forces a new evaluation.
-- `ask` runs live LLM follow-up to explain a recorded run, finding, contract or clause, identifying the selected snapshot, distinguishing policy from advice and citing what reviewers observed.
+- `check` runs live review on one durable checklist. The host starts required probes alongside the coordinator, who can investigate directly or delegate to workers. Reviewers share probes and approved scripts. `--fresh` forces a new evaluation.
+- `ask` retrieves a verified historical record and uses live inference when answering a supplied question. Identify the snapshot for the run, finding, contract or clause. Distinguish policy from advice and cite what reviewers observed.
 - `sync` previews or records explicit pack adoption in `tenet.toml`. A dry run leaves configuration untouched. It does not run checks or reviews.
 
-`tenet check` and `tenet ask` require `OPENROUTER_API_KEY` and strictly positive `TENET_MAX_TOKENS`, `TENET_MAX_USD` and `TENET_MAX_WALL_MS` limits. Missing credentials or any non-positive limit must fail fast at startup with exit 3. There is no offline check mode, no offline ask mode and no zero-budget bypass.
+`tenet check` and `tenet ask` require `OPENROUTER_API_KEY`. Unset `TENET_MAX_TOKENS`, `TENET_MAX_USD` and `TENET_MAX_WALL_MS` receive strictly positive defaults. Exit 3 at startup for missing credentials or invalid limits, including non-positive values. Never offer an offline mode or zero-budget bypass.
 
 ## Review the effects of the current change by default. {#scope}
 
@@ -51,13 +90,15 @@ Implements [Lifecycle ownership](../engineering/CONTRACT.md#cohesion).
 
 After validating live credentials and positive limits, replay an identical, validated complete live result without redundant LLM calls. Preserve any failures. After edits, mark verified passes such as `✓ unchanged since R41` with their original run. Explain each reopened row. Start a linked coordinator with the exact change since the last check available separately from the Git comparison. Preserve the original evidence for `ask`. Test a partial fix, a new caller and recurrence over at least 15 edits.
 
+A reply inherits its recorded comparison and scope. Reject `--base`, `--all` and `--fresh` on replies. Treat the caller’s message as an untrusted lead. Require independent evidence before reversing a behavioral finding.
+
 ## Preserve authority across projections. {#authority}
 
 Implements [Policy integrity](../engineering/CONTRACT.md#policy-integrity).
 
 Evaluate affected combinations of base and proposed policy against base and proposed code. Accept equivalent implementations. Trace removed requirements, missing projections, obsolete checks, owners and consumers. Keep removed rows visible through comparison. Group lost coverage once per subject and revision with all relevant clause IDs. Distinguish inherited failures from new defects.
 
-Require a decision from the trusted base owner for weaker intent. Validate the scoped `.contracts/decisions.yaml` record against that authority, prior digest, reason and exact successors. Reassess relevant edits. A proposed owner cannot authorize itself. A demonstrated unauthorized weakening fails. Unavailable comparison or approval evidence leaves a gap. Exercise an authorized replacement and a deletion that hides a defect.
+Require a decision from the trusted base owner for weaker intent. Validate the scoped `.contracts/decisions.yaml` record against that authority, prior digest, reason and exact successors. For nonempty replacements require successor digests or the approved disposition digest. Reassess relevant edits. A proposed owner cannot authorize itself. A demonstrated unauthorized weakening fails. Unavailable comparison or approval evidence leaves a gap. Exercise an authorized replacement and a deletion that hides a defect.
 
 ## Require root approval for lost production coverage. {#roles}
 
@@ -69,7 +110,7 @@ Default recognized lockfiles to generated. Reject conflicting explicit roles. Id
 
 Implements [Production ceilings](../engineering/CONTRACT.md#ceilings).
 
-Allow a single root `ceiling_ratchet` bound to the authorizing clause’s owner and effective `from` digest in both policies. Its scope starts at the directory containing that contract’s `.contracts/`. Keep the Git seed fixed and prohibit adding rules to an active allowance. Retain prior violations when assessing new allowances. Test siblings, new subjects and regrowth after a committed reduction.
+Allow a single root `ceiling_ratchet` bound to the authorizing clause’s owner and effective `from` digest in both policies. Its scope starts at the directory containing that contract’s `.contracts/`. Keep the Git seed fixed and prohibit adding rules to an active allowance. An allowance cannot erase violations already present when it was introduced. Test siblings, new subjects and regrowth after a committed reduction.
 
 ## Capture explicitly declared generated sources. {#generated-sources}
 

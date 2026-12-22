@@ -1,6 +1,6 @@
 import { gitScenario, scenario } from "../fixture.ts";
-import { PackId } from "../../src/contracts/config.ts";
-import { ContractParseError, ContractSnapshotError } from "../../src/contracts/errors.ts";
+import { PackId } from "../../src/contracts/policy/tenet-config.ts";
+import { ContractParseError, ContractSnapshotError } from "../../src/contracts/policy/errors.ts";
 import * as C from "../../src/contracts/index.ts";
 import { expect } from "bun:test";
 import { rmSync } from "node:fs";
@@ -73,6 +73,21 @@ gitScenario(
     expect(plan.paths.find((s) => s.id === claim?.impact)?.paths).toEqual(["src/p1.ts"]);
     expect(plan.sets.find((s) => s.id === claim?.subjects)?.members).toHaveLength(79);
     const audit = yield* C.plan(project, "all");
+    const json = JSON.stringify(plan);
+    expect(json.split('"src/p5.ts"')).toHaveLength(2);
+    const archived = Schema.decodeUnknownSync(Schema.fromJsonString(C.ArchivedPlan))(json);
+    const worker = Schema.decodeUnknownSync(C.ChecklistPlan, { onExcessProperty: "error" })(
+      structuredClone(plan),
+    );
+    expect(archived.id).toBe(plan.id);
+    expect(archived.sets).toEqual(plan.sets);
+    expect(worker.paths).toEqual(plan.paths);
+    expect(worker.claims).toEqual(plan.claims);
+    const { id, ...body } = plan;
+    const missing = { ...body, subjectSets: [] };
+    const changed = fingerprint(["tenet.plan/4", missing]);
+    expect(changed).not.toBe(id);
+    expect(() => Schema.decodeUnknownSync(C.ArchivedPlan)({ ...missing, id: changed })).toThrow();
     const all = audit.claims.find((c) => c.id === claim?.id);
     expect(audit.paths.find((s) => s.id === all?.impact)?.paths).toHaveLength(79);
     expect(Schema.is(C.ChecklistPlan)(plan)).toBe(true);
@@ -80,7 +95,7 @@ gitScenario(
   },
 );
 scenario(
-  "existing inline plans retain their sealed identity after path interning",
+  "only compact wire plans can enter history, even with valid earlier fingerprints",
   function* ({ root, write }) {
     yield* write(path, policy);
     yield* write("src/file.ts", "export const value=1");
@@ -96,11 +111,23 @@ scenario(
     const payload = { schema: "tenet.plan/2", claims: inline, rows, scope, sets, changes, gaps };
     const id = fingerprint(["tenet.plan/2", payload]);
     const decode = Schema.decodeUnknownSync(C.ArchivedPlan);
-    const archived = decode({ ...payload, id });
-    expect(archived.id).toBe(id);
-    expect(archived.claims).toEqual(claims);
-    expect(archived.paths).toEqual(paths);
-    expect(() => decode({ ...payload, id, gaps: ["changed"] })).toThrow();
+    expect(() => decode({ ...payload, id })).toThrow();
+    const prior = sets.map(({ members }) => ({
+      members,
+      id: fingerprint(["subjects/2", members]),
+    }));
+    const runtime = {
+      ...payload,
+      schema: "tenet.plan/3",
+      paths,
+      sets: prior,
+      claims: claims.map((c) => ({ ...c, subjects: prior[0]?.id ?? c.subjects })),
+    };
+    const seal = fingerprint(["tenet.plan/3", runtime]);
+    const validate = Schema.decodeUnknownSync(C.ChecklistPlan);
+    expect(validate({ ...runtime, id: seal }).id).toBe(seal);
+    expect(() => validate({ ...runtime, id: seal, paths: [] })).toThrow();
+    expect(() => decode({ ...runtime, id: seal })).toThrow();
   },
 );
 

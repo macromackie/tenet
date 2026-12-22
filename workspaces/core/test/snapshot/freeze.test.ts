@@ -1,10 +1,32 @@
-import { gitScenario, scenario } from "../fixture.ts";
+import { gitScenario, scenario, write } from "../fixture.ts";
 import * as S from "../../src/snapshot/index.ts";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Tracer } from "effect";
 
 import { symlinkSync, truncateSync } from "node:fs";
+
+scenario("capture retries one concurrent edit and rejects continued changes", function* (repo) {
+  yield* repo.write("a.ts", "initial");
+  function capture(continuous: boolean) {
+    let scans = 0;
+    const tracer = Tracer.make({
+      span(options) {
+        if (options.name === "tenet.snapshot.current") {
+          scans++;
+          if (scans === 2 || (continuous && scans === 4)) write(repo.root, "a.ts", "edit " + scans);
+        }
+        return Tracer.nativeTracer.span(options);
+      },
+    });
+    return S.capture(repo.root, null).pipe(Effect.withTracer(tracer));
+  }
+  const stable = yield* capture(false);
+  expect(yield* S.changedSince(stable)).toBeFalse();
+  yield* repo.write("a.ts", "reset");
+  expect(yield* Effect.flip(capture(true))).toBeInstanceOf(S.SnapshotInvalidError);
+});
+
 gitScenario(
   "Git captures the working bytes over staged changes and defends the frozen objects",
   function* ({ git, root, write, commit }) {

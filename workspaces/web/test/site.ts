@@ -64,6 +64,7 @@ function links(path: string, source: string) {
 
 function snippets(source: string, executed: Set<string>) {
   const usage = new Set(commands.map((spec) => "tenet " + spec.usage));
+  for (const { replyUsage } of commands) if (replyUsage) usage.add("tenet " + replyUsage);
   const text = source
     .replaceAll(/<[^>]*>/g, "\n")
     .replaceAll("&lt;", "<")
@@ -100,10 +101,11 @@ function reference() {
     sync: "tenet.sync/3",
   };
   assert(page.includes("tenet.error/1"));
-  for (const { name, usage, options, description, formats } of commands) {
+  for (const { name, usage, replyUsage, options, description, formats } of commands) {
     const section = page.split('<section id="' + name + '">')[1]?.split("</section>")[0];
     assert(section);
     assert(section.includes(escape("tenet " + usage)));
+    if (replyUsage) assert(section.includes(escape("tenet " + replyUsage)));
     assert(section.includes(escape(description)));
     for (const option of options) assert(section.includes(escape(option.description)));
     assert(section.includes(formats.join(", ")));

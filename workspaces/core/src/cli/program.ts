@@ -1,11 +1,10 @@
 import { Clock, Cause, Effect, Exit, Fiber } from "effect";
 import { type Exit as ExitCode, type IO, type Services } from "./definitions.ts";
-import { write, ioError } from "./io.ts";
+import { ioError, write } from "./io.ts";
 import { reviewOptions } from "./review.ts";
-import { parse } from "./parse.ts";
+import { parseCommand } from "./parse.ts";
 import { failure } from "./failure.ts";
 import { discover } from "./progress.ts";
-import { help } from "./help.ts";
 export function main(
   args: readonly string[],
   version: string,
@@ -14,11 +13,7 @@ export function main(
 ): Effect.Effect<ExitCode> {
   const json = args.includes("--json");
   return Effect.gen(function* () {
-    const action = yield* parse(args);
-    if (action.cmd === "help" || action.cmd === "version") {
-      yield* write(io.out, action.cmd === "help" ? help(action.command) : version + "\n");
-      return 0 as const;
-    }
+    const action = yield* parseCommand(args);
     const command =
       action.cmd === "check" || action.cmd === "ask"
         ? {
@@ -33,6 +28,18 @@ export function main(
       try: () => import("./runtime.ts"),
       catch: ioError,
     });
+    if (
+      action.cmd === "status" &&
+      Bun.embeddedFiles.length &&
+      process.env.TENET_RELEASE_PROBE === "1"
+    ) {
+      const { qualifyAnalysis } = yield* Effect.tryPromise({
+        try: () => import("./analysis-client.ts"),
+        catch: ioError,
+      });
+      const proof = yield* qualifyAnalysis(io.cwd()).pipe(Effect.mapError(ioError));
+      yield* write(io.err, "tenet.analysis " + JSON.stringify(proof) + "\n");
+    }
     return yield* dispatch(command, version, io, services, startedMs, progress);
   }).pipe(
     Effect.scoped,
@@ -62,4 +69,10 @@ export async function runProcess(
   } finally {
     process.off("SIGINT", interrupt);
   }
+}
+export async function analysisProcess(): Promise<ExitCode> {
+  const { runAnalysisWorker } = await import("./analysis-worker.ts");
+  const result = await Effect.runPromiseExit(runAnalysisWorker());
+  if (process.connected) process.disconnect?.();
+  return Exit.isSuccess(result) ? 0 : 3;
 }

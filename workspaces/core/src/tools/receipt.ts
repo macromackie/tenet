@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { Effect, Schema } from "effect";
-import { Digest, Path, hashBytes } from "../snapshot/index.ts";
+import { Digest, Path, hashBytes, jsonBytes } from "../snapshot/index.ts";
 import { invalid, validationError } from "./errors.ts";
 import type { ToolsError } from "./errors.ts";
 import { checks } from "./catalog.ts";
@@ -191,15 +191,11 @@ export function immutable<T>(value: T): T {
   return value;
 }
 
-function encode(value: unknown) {
-  return new TextEncoder().encode(
-    JSON.stringify(value, function (key, item: unknown) {
-      void key;
-      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
-      return Object.fromEntries(
-        Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-      );
-    }),
+export function matchesHeader(receipt: ProbeReceipt, expected: Header) {
+  const { key, adapter, version, implementation, identity, inputs, targets } = receipt;
+  return isDeepStrictEqual(
+    { key, adapter, version, implementation, identity, inputs, targets },
+    expected,
   );
 }
 
@@ -239,7 +235,7 @@ export const persist = Effect.fn("tenet.tools.persist")(function* (
       result,
     }).pipe(Effect.mapError(validationError)),
   );
-  const bytes = encode(receipt);
+  const bytes = jsonBytes(receipt);
   const object = hashBytes(bytes);
   if ((yield* store.put(bytes)) !== object) return yield* invalid("Receipt object hash mismatch");
   if (reusable(receipt)) yield* store.remember(header.key, object);
@@ -264,11 +260,7 @@ export const lookup = Effect.fn("tenet.tools.lookup")(function* (
   const receipt = decoded.success;
   if (!reusable(receipt) || native !== (receipt.exit !== null)) return null;
   if ([receipt.stdout, receipt.stderr].some((a) => a && a.kept > cap)) return null;
-  const { key, adapter, version, implementation, identity, inputs, targets } = receipt;
-  if (
-    !isDeepStrictEqual({ key, adapter, version, implementation, identity, inputs, targets }, header)
-  )
-    return null;
-  const object = hashBytes(encode(receipt));
+  if (!matchesHeader(receipt, header)) return null;
+  const object = hashBytes(jsonBytes(receipt));
   return { state: "settled", receipt: immutable(receipt), hit: true, object } satisfies Settled;
 });

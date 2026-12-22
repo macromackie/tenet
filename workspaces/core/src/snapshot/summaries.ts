@@ -19,6 +19,7 @@ export type DerivedSummaryStoreShape = {
     corrupt?: () => void,
   ): Effect.Effect<Uint8Array | null, SnapshotError>;
   write?(identity: DerivedSummaryIdentity, bytes: Uint8Array): Effect.Effect<Digest, SnapshotError>;
+  ingest?(key: Digest, compressed: Uint8Array): Effect.Effect<void, SnapshotError>;
 };
 export class DerivedSummaryStore extends Context.Service<
   DerivedSummaryStore,

@@ -14,11 +14,11 @@ import { ProbeService, ProbeLive, standards, defaults } from "../../src/tools/in
 import { SandboxLive } from "../../src/sandbox/index.ts";
 import { storageLayer } from "../../src/storage/index.ts";
 import { Coordinator, RunStore, problem, type ReviewJob } from "../../src/check/index.ts";
-import { initial } from "../../src/check/reducer.ts";
-import { probeStore } from "../../src/check/ports.ts";
+import { initial } from "../../src/check/checklist/reducer.ts";
+import { probeStore } from "../../src/check/history/run-store.ts";
 import { mailSubject, resilience, writeMail, writeTests } from "../check/mail-rubric.ts";
-import { rubricPlan } from "../../src/check/rubric-plan.ts";
-import { storeMaintenance } from "../../src/check/maintenance.ts";
+import { rubricPlan } from "../../src/check/maintenance/rubric-plan.ts";
+import { storeMaintenance } from "../../src/check/maintenance/maintenance-receipt.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
 
 function fixture() {
@@ -66,7 +66,7 @@ const prepare = Effect.fnUntraced(function* (root: string, count: number) {
       activity: { ...doc.activity, deadlineMs: lease.deadlineMs },
     },
     progress: { emit: () => Effect.void },
-    commitProbe: () => Effect.fail(problem("Unplanned probe")),
+    commitProbes: () => Effect.fail(problem("Unplanned probe")),
   };
   const subjects = criteria.slice(0, count).map((criterion) => mailSubject(criterion));
   const planned = yield* rubricPlan(project.head.snapshot, subjects);
@@ -126,7 +126,7 @@ function vote(ctx: TranscriptContext, value: 0 | 1, ref?: string) {
   return fauxAssistantMessage(JSON.stringify({ kind: "judgment", value, refs, ...explanation }));
 }
 
-test("one tool-free worker judgment settles under the original Pi assignment", async () => {
+test.concurrent("one tool-free worker judgment settles under the original Pi assignment", async () => {
   using repo = fixture();
   const seen: string[] = [];
   const result = await audit(repo.root, (ctx, config, state, model) => {
@@ -153,7 +153,7 @@ test("one tool-free worker judgment settles under the original Pi assignment", a
   }
 });
 
-test("concurrent judgments settle in reverse order for their own criteria", async () => {
+test.concurrent("concurrent judgments settle in reverse order for their own criteria", async () => {
   using repo = fixture();
   const gates = Array.from({ length: 2 }, () => Promise.withResolvers<void>());
   const arrived: string[] = [];
@@ -183,7 +183,7 @@ test("concurrent judgments settle in reverse order for their own criteria", asyn
   expect(result.calls).toBe(2);
 }, 20000);
 
-test("bad JSON, duplicate fields, invented refs and model-supplied identities stay gaps", async () => {
+test.concurrent("bad JSON, duplicate fields, invented refs and model-supplied identities stay gaps", async () => {
   using repo = fixture();
   const result = await audit(
     repo.root,
@@ -208,7 +208,7 @@ test("bad JSON, duplicate fields, invented refs and model-supplied identities st
   ).toBeTrue();
 });
 
-test("an exhausted shared budget admits no additional judge calls", async () => {
+test.concurrent("an exhausted shared budget admits no additional judge calls", async () => {
   using repo = fixture();
   const result = await audit(repo.root, (ctx) => vote(ctx, 1), 2, {
     ...options.limits,
@@ -219,7 +219,7 @@ test("an exhausted shared budget admits no additional judge calls", async () => 
   expect(result.receipt.score).toMatchObject({ met: 1, gaps: 1 });
 });
 
-test("an unavailable provider and a spawn limit leave advisory gaps", async () => {
+test.concurrent("an unavailable provider and a spawn limit leave advisory gaps", async () => {
   using repo = fixture();
   const result = await audit(
     repo.root,
@@ -249,7 +249,7 @@ if (crashRoot)
   });
 
 for (const phase of ["settled", "admitted"]) {
-  test(
+  test.concurrent(
     "process death after " + phase + " preserves charges and committed judgments",
     async () => {
       using repo = fixture();

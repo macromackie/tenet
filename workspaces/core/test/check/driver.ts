@@ -1,5 +1,5 @@
-import { Command } from "../../src/check/commands.ts";
-import { silent } from "../../src/check/ports.ts";
+import { Command } from "../../src/check/checklist/commands.ts";
+import { silent } from "../../src/check/run/coordination.ts";
 import { commit, directory } from "../fixture.ts";
 import { expect } from "bun:test";
 import { Effect, Layer } from "effect";
@@ -75,12 +75,22 @@ const defect = {
 function harness(job: C.ReviewJob) {
   let doc = job.initial,
     step = 0;
-  const commit = (op: C.Op) =>
-    Effect.sync(() => {
-      const next = C.reduce(job.plan, job.probes.menu, doc, op);
-      doc = next.doc;
-      return next.reply;
-    });
+  const commitBatch = Effect.fnUntraced(function* (ops: readonly C.Op[]) {
+    let draft = doc;
+    const replies = [];
+    for (const op of ops) {
+      const next = C.reduce(job.plan, job.probes.menu, draft, op);
+      if (!next.reply.ok) return yield* C.problem(next.reply.errors.join(", "));
+      replies.push(next.reply);
+      draft = next.doc;
+    }
+    doc = draft;
+    return replies;
+  });
+  const commit = Effect.fnUntraced(function* (op: C.Op) {
+    const [reply] = yield* commitBatch([op]);
+    return reply ?? (yield* C.problem("Missing operation reply"));
+  });
   const send = Effect.fnUntraced(function* (cmd: Command, conversation = 1) {
     const op =
       conversation === 0
@@ -104,10 +114,10 @@ function harness(job: C.ReviewJob) {
   });
   function current(id: string) {
     const c = doc.claims.find((x) => x.id === id);
-    if (!c) throw Error("missing");
+    if (!c) return expect.unreachable("Missing claim " + id);
     return C.part(c);
   }
-  return { current, send, commit, snapshot: () => doc };
+  return { current, send, commit, commitBatch, snapshot: () => doc };
 }
 type Harness = ReturnType<typeof harness>;
 function observe(job: C.ReviewJob, send: Harness["send"], c: C.Claim, conversation: number) {
@@ -115,7 +125,7 @@ function observe(job: C.ReviewJob, send: Harness["send"], c: C.Claim, conversati
     const evidence: C.Evidence[] = [];
     for (const path of [policyPath, "src/mail.ts"]) {
       const file = job.project.head.snapshot.file(path);
-      if (!file) throw Error(path);
+      if (!file) return expect.unreachable(path);
       const text = new TextDecoder().decode(yield* job.store.get(file.hash));
       const lines = text.split("\n");
       evidence.push({
@@ -186,15 +196,15 @@ const challenge = Effect.fnUntraced(function* (
   yield* send({ kind: "settleBatch", batch: "B1", answer: 5, expired: false }, 0);
 });
 const settleProbes = Effect.fnUntraced(function* (job: C.ReviewJob, h: Harness) {
+  const ready = [];
   for (const target of h.snapshot().activity.targets) {
     if (h.snapshot().settledProbes.some((p) => p.target === target)) continue;
     const settled = yield* job.probes
       .await(target)
       .pipe(Effect.mapError((e) => C.problem(e.message)));
-    if (settled.state !== "settled") continue;
-    const reply = yield* h.commit(yield* job.commitProbe(target, settled));
-    expect(reply.errors).toEqual([]);
+    if (settled.state === "settled") ready.push({ target, settled });
   }
+  if (ready.length) yield* h.commitBatch(yield* job.commitProbes(ready));
 });
 function scripted(job: C.ReviewJob, script: Script): C.Session {
   const h = harness(job),
@@ -234,6 +244,7 @@ function scripted(job: C.ReviewJob, script: Script): C.Session {
   return {
     snapshot: () => Effect.sync(h.snapshot),
     commit,
+    commitBatch: h.commitBatch,
     coordinate: script.unavailable
       ? () => C.problem("Review provider unavailable", "provider")
       : coordinate,

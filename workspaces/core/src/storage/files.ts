@@ -47,10 +47,10 @@ export function sync(path: string) {
   void file;
   fs.fsyncSync(fd);
 }
-export function create(path: string, data: Uint8Array) {
+export function create(path: string, data: Uint8Array, flush = true) {
   directory(dirname(path));
   fs.writeFileSync(path, data, { flag: "wx", mode: 0o600 });
-  sync(path);
+  if (flush) sync(path);
 }
 export function move(from: string, to: string) {
   directory(from);
@@ -58,7 +58,7 @@ export function move(from: string, to: string) {
   assert(!stat(to), "Destination already exists");
   fs.renameSync(from, to);
   sync(dirname(from));
-  sync(dirname(to));
+  if (dirname(to) !== dirname(from)) sync(dirname(to));
 }
 function inRepository(root: string) {
   for (let dir = root; ; dir = dirname(dir)) {
@@ -90,7 +90,7 @@ function storage({ root, create }: { root: string; create: boolean }) {
     "Unsafe .tenet",
   );
   const base = directory(join(parent, "v2"), create);
-  for (const name of ["objects", "sessions", "runs"]) directory(join(base, name), create);
+  for (const name of ["sessions", "runs"]) directory(join(base, name), create);
   const index = join(base, "index.sqlite");
   for (const suffix of ["", "-shm", "-wal", "-journal"])
     if (stat(index + suffix)) regular(index + suffix);
@@ -113,4 +113,38 @@ export function prepare(root: string) {
     sync(base);
   }
   return base;
+}
+
+export function handle(path: string, flags: number) {
+  const fd = fs.openSync(path, flags | fs.constants.O_NOFOLLOW, 0o600);
+  return {
+    fd,
+    [Symbol.dispose]() {
+      fs.closeSync(fd);
+    },
+  };
+}
+
+export function readRange(fd: number, offset: number, length: number) {
+  const bytes = Buffer.alloc(length);
+  let done = 0;
+  while (done < length) {
+    const count = fs.readSync(fd, bytes, done, length - done, offset + done);
+    assert(count > 0, "Truncated record");
+    done += count;
+  }
+  return bytes;
+}
+
+export function stamp({ path, renaming = false }: { path: string; renaming?: boolean }) {
+  const info = fs.lstatSync(path, { bigint: true });
+  return [
+    info.dev,
+    info.ino,
+    info.size,
+    info.mode,
+    info.nlink,
+    info.mtimeNs,
+    renaming ? "" : info.ctimeNs,
+  ].join("/");
 }

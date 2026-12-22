@@ -1,6 +1,9 @@
 import { scoped } from "../fixture.ts";
-import { ComparisonEvidence, VerificationCompleteness } from "../../src/check/evidence.ts";
-import { exitCode } from "../../src/check/report.ts";
+import {
+  ComparisonEvidence,
+  VerificationCompleteness,
+} from "../../src/check/evidence/evidence-records.ts";
+import { exitCode } from "../../src/check/history/report-invariants.ts";
 import { test, expect } from "bun:test";
 import { Schema } from "effect";
 import Ajv from "ajv/dist/2020.js";
@@ -8,7 +11,7 @@ import { join } from "node:path";
 import { fixture, policy, policyPath } from "./driver.ts";
 import * as C from "../../src/check/index.ts";
 import { openPreview, placement } from "../../src/contracts/index.ts";
-import { ExampleVisibility } from "../../src/contracts/policy.ts";
+import { ExampleVisibility } from "../../src/contracts/policy/policy-schema.ts";
 import { planSync, standards } from "../../src/tools/index.ts";
 import { fingerprint } from "../../src/snapshot/index.ts";
 

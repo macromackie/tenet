@@ -5,6 +5,7 @@ import { strict as assert } from "node:assert";
 import { Digest } from "../snapshot/index.ts";
 import { type Lease, problem, type CheckReport, type CheckError } from "../check/index.ts";
 import { atomic, one, type Store } from "./sqlite.ts";
+import { ObjectLog } from "./objects.ts";
 import { directory } from "./files.ts";
 import { locations } from "./sessions.ts";
 import { published } from "./report.ts";
@@ -121,8 +122,8 @@ function claim(s: Store, identity: Digest, fresh: boolean, timing: Timing, waiti
       waiting &&
       s.db.query("SELECT id FROM runs WHERE seq=? AND state='published'").get(waiting)
     ) {
-      const data = published(s, "R" + waiting);
-      verify(s, data.dir, data);
+      const data = published({ store: s, run: "R" + waiting });
+      verify({ store: s, dir: data.dir, data });
       return { joined: data.report };
     }
     const w = writer(s);
@@ -156,8 +157,12 @@ export const acquire = Effect.fn("tenet.storage.acquire")(function* (
         return yield* Effect.acquireRelease(Effect.succeed(step), (r) =>
           io(() => {
             if (typeof r === "object" && "token" in r) {
+              if (s.lease?.token === r.token) {
+                s.log?.close();
+                delete s.log;
+                s.lease = null;
+              }
               atomic(s, () => abandon(s, r.id, r.token));
-              if (s.lease?.token === r.token) s.lease = null;
             }
           }).pipe(Effect.orDie),
         );
@@ -165,7 +170,12 @@ export const acquire = Effect.fn("tenet.storage.acquire")(function* (
     );
     if (result === "busy") return yield* problem("Repository writer is busy", "busy");
     if (typeof result === "object") {
-      if ("token" in result) s.lease = result;
+      if ("token" in result) {
+        s.lease = result;
+        const log = new ObjectLog(result.directory + ".objects.log");
+        s.log = log;
+        if (result.resumed) yield* io(() => log.replay());
+      }
       return result;
     }
     if (typeof result === "number") waiting = result;

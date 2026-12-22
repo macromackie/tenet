@@ -19,7 +19,7 @@ function review(ctx: TranscriptContext, path?: string, from = "base") {
   return reply(call("finish", { decide: [pass(claim, [...policy.refs, ...file.refs])] }));
 }
 
-test("a previous comparison stays pinned to the consulted run across replay and unrelated edits", async () => {
+test.concurrent("a previous comparison stays pinned to the consulted run across replay and unrelated edits", async () => {
   using repo = fixture();
   const path = "other.ts";
   repo.write(path, "export const value=1;");
@@ -44,7 +44,7 @@ test("a previous comparison stays pinned to the consulted run across replay and 
   repo.write(path, "export const value=3;");
   expect((await run()).spend.requests).toBeGreaterThan(0);
 }, 20000);
-test("a rename keeps its broad comparison dependency", async () => {
+test.concurrent("a rename keeps its broad comparison dependency", async () => {
   using repo = fixture();
   repo.write("old.ts", "export const value=3;");
   commit(repo.root);
@@ -68,7 +68,7 @@ test("a rename keeps its broad comparison dependency", async () => {
   expect((await run()).spend.requests).toBeGreaterThan(0);
 }, 20000);
 for (const path of ["worker,prep.ts", undefined]) {
-  test(
+  test.concurrent(
     "only exact path diffs survive unrelated edits and both reopen on transitive edits: " +
       (path ?? "listing"),
     async () => {

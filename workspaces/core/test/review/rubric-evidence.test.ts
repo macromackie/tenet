@@ -5,18 +5,19 @@ import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { fixture, verifier } from "../check/driver.ts";
 import { openProject } from "../../src/contracts/index.ts";
-import { rubricPlan } from "../../src/check/rubric-plan.ts";
+import { rubricPlan } from "../../src/check/maintenance/rubric-plan.ts";
 import {
   maintenance,
   MaintenanceReceipt,
   comparison,
   decodeReceipt,
-} from "../../src/check/maintenance.ts";
-import { criteria } from "../../src/check/rubric.ts";
+} from "../../src/check/maintenance/maintenance-receipt.ts";
+import { criteria } from "../../src/check/maintenance/criteria.ts";
 import { capture, fingerprint } from "../../src/snapshot/index.ts";
-import { evidencePacket, Packet, type Site } from "../../src/check/rubric-evidence.ts";
-import { at, start } from "../../src/check/hotspots.ts";
-import { parseAnswer } from "../../src/review/rubric-task.ts";
+import { evidencePacket, type Site } from "../../src/check/maintenance/rubric-evidence.ts";
+import { Packet } from "../../src/check/maintenance/rubric-grounding.ts";
+import { at, start } from "../../src/check/maintenance/hotspots.ts";
+import { parseAnswer } from "../../src/review/agents/rubric-task.ts";
 
 test("merge overlapping windows before filling slots and reserve the consumer", async () => {
   const source = "export function send(ok){return ok}";

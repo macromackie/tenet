@@ -6,6 +6,10 @@ export function quickOutput(args: readonly string[], version: string) {
   return;
 }
 export async function runProcess(args: readonly string[], version: string, io: IO): Promise<Exit> {
+  if (process.env.TENET_ANALYSIS_WORKER === "1" && typeof process.send === "function") {
+    const program = await import("./program.ts");
+    return program.analysisProcess();
+  }
   const output = quickOutput(args, version);
   if (output !== undefined) {
     io.out(output);

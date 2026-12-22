@@ -1,5 +1,5 @@
 import { write } from "../fixture.ts";
-import { opportunities } from "../../src/check/opportunities.ts";
+import { opportunities } from "../../src/check/maintenance/opportunities.ts";
 import { openProject } from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
 
@@ -10,9 +10,9 @@ import { writeFileSync } from "node:fs";
 import { fixture } from "./driver.ts";
 import { capture, fingerprint, type ChangeWindow } from "../../src/snapshot/index.ts";
 import { createGraph, makeParseCache, type FileFacts } from "../../src/graph/index.ts";
-import { cohesion } from "../../src/graph/cohesion.ts";
-import { cochange } from "../../src/check/cochange.ts";
-import { campaigns, rankCampaigns, type Candidate } from "../../src/check/campaigns.ts";
+import { cohesion } from "../../src/graph/resolution/cohesion.ts";
+import { cochange } from "../../src/check/maintenance/cochange.ts";
+import { campaigns, rankCampaigns, type Candidate } from "../../src/check/maintenance/campaigns.ts";
 
 const inventory = Effect.fnUntraced(function* (root: string) {
   const { head } = yield* capture(root, null);

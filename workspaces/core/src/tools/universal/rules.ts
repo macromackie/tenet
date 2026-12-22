@@ -15,22 +15,15 @@ import { fileSize, functionSize } from "./ceiling.ts";
 const components = Effect.fn("tenet.tools.components")(function* (check: Inspection) {
   const { graph } = check.ctx;
   const groups = check.resolved(yield* graph.runtimeComponents("."), true);
-  const group = groups.find(
-    (paths) => paths[0] === check.path && JSON.stringify(paths) === check.item.id,
-  );
-  if (!group) {
-    check.gaps.add("Missing component for " + check.path);
-    return;
-  }
-  cycle(check, check.path, group);
+  for (const group of groups) cycle(check, group[0] ?? ".", group);
 });
 
 function cycle(check: Inspection, path: string, group: readonly string[]) {
-  check.fail(
-    path,
-    "Runtime import cycle involving " + group.join(", "),
-    "The files depend on each other.",
-  );
+  const observed = "Runtime import cycle involving " + group.join(", ");
+  check.fail(path, observed, "The files depend on each other.", {
+    id: observed,
+    keys: [JSON.stringify(group)],
+  });
 }
 
 const fileCeiling = Effect.fn("tenet.tools.fileCeiling")(function* (check: Inspection) {
@@ -79,7 +72,7 @@ export const universal1 = {
     topology,
   ],
   "acyclic-components": [
-    "component",
+    "repository",
     "Break runtime import cycles, including self-imports.",
     components,
   ],

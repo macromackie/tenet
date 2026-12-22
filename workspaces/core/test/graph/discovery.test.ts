@@ -1,3 +1,4 @@
+import { testRun } from "../../src/graph/automation/test-selection.ts";
 import { graphAt, graphOf } from "./fixture.ts";
 import { fixture, effectTest, write } from "../fixture.ts";
 import { expect } from "bun:test";
@@ -197,5 +198,91 @@ effectTest(
     expect(original?.[1]).not.toContain("./b.test.ts");
     expect(expanded?.[0]).toContain("release.yml");
     expect(expanded?.[1]).toContain("./b.test.ts");
+  },
+);
+
+effectTest(
+  "copied commands are data while child processes and configured suites are invocations",
+  function* () {
+    const graph = yield* graphOf({
+      "run.ts": `import {spawn as start} from "node:child_process";
+      let argv; argv = [...clause.command];
+      const copy = clause => ({command: [...clause.command], cmd: ["node","data.js"]});
+      const suites = [{id:"check", job:"static", command:["node", script]}];
+      Bun.spawn([bin, ...args]);
+      Bun.spawn({cmd:["node","configured.js"], stdout:"inherit"});
+      start("node", ["real.js"]);`,
+    });
+    const facts = yield* graph.automationFacts("run.ts");
+    expect(facts.value?.commands.map((c) => c.argv)).toEqual([
+      ["node", "$"],
+      ["$", "$"],
+      ["node", "configured.js"],
+      ["node", "real.js"],
+    ]);
+  },
+);
+
+effectTest("workflow inputs require a complete frozen selection with no mutations", function* () {
+  const source = `export function graph(paths) {
+    const workflows = paths.filter(p => p.startsWith(".github/workflows/"));
+    ok(workflows.length);
+    const suites = [{id:"lint",job:"static",command:["actionlint",...workflows]}];
+    return suites.map(compileStep);
+  }`;
+  const inspect = Effect.fnUntraced(function* (code: string, input: string) {
+    const graph = yield* graphOf({
+      "plan.ts": code,
+      "runner.ts": 'import {graph} from "./plan";graph(' + input + ");",
+      ".github/workflows/a.yml": "",
+      ".github/workflows/b.yml": "",
+      "other.yml": "",
+    });
+    return (yield* graph.automationFacts("plan.ts")).value?.commands[0]?.argv;
+  });
+  const all = 'snapshot.glob("**/*")';
+  expect(yield* inspect(source, all)).toEqual([
+    "actionlint",
+    ".github/workflows/a.yml",
+    ".github/workflows/b.yml",
+  ]);
+  expect(yield* inspect(source, "choose()")).toEqual(["actionlint", "$"]);
+  for (const mutation of ["workflows.pop()", "adjust(workflows)"])
+    expect(yield* inspect(source.replace("const suites", mutation + ";const suites"), all)).toEqual(
+      ["actionlint", "$"],
+    );
+});
+
+effectTest(
+  "sorted suite commands require an intact membership proof and unchanged inputs",
+  function* () {
+    const source = runner
+      .replace(
+        "String(2000)];",
+        'String(2000),"--max-concurrency="+n];flags.push("--parallel="+workers);',
+      )
+      .replace(
+        'paths.filter(p=>p.endsWith(".test.ts"))',
+        'paths.filter(p=>p.endsWith(".test.ts")).sort()',
+      )
+      .replace("const steps=select(all,mode).map(step);\n return steps;", "return all.map(step);");
+    const run = Effect.fnUntraced(function* (code: string) {
+      const graph = yield* graphOf({ "plan.ts": code, "b.test.ts": "", "a.test.ts": "" });
+      const command = (yield* graph.automationFacts("plan.ts")).value?.commands.at(-1);
+      if (!command) throw Error("missing test command");
+      return testRun(command);
+    });
+    expect(yield* run(source)).toMatchObject({ include: ["./a.test.ts", "./b.test.ts"], gaps: [] });
+    for (const change of [
+      source.replace("all.map(step)", "all.slice(1).map(step)"),
+      source.replace("union.sort()", "union.slice(1).sort()"),
+      source.replace("argv=[", "selected[0]=other;argv=["),
+      source.replace("argv=[", "mutate(selected);argv=["),
+      source.replace("return all.map", "mutate(all);return all.map"),
+      source.replace("suite.files", "suite.files.filter(keep)"),
+      source.replace("--max-concurrency=", "--exclude="),
+      source.replace("deepStrictEqual(union.sort(),tests);", ""),
+    ])
+      expect((yield* run(change))?.gaps.join()).toContain("dynamic test selection");
   },
 );

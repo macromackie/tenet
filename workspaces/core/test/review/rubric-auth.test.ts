@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { providerReason } from "../../src/review/models.ts";
+import { providerReason } from "../../src/review/provider/guard-stream.ts";
 import { tools } from "./challenge.ts";
 import { check, direct, fixture, options, script } from "./harness.ts";
 

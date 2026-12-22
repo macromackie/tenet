@@ -1,4 +1,4 @@
-import { ContractValidationError } from "../../src/contracts/errors.ts";
+import { ContractValidationError } from "../../src/contracts/policy/errors.ts";
 import * as C from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
 import { config } from "../tools/probe.ts";

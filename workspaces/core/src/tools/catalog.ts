@@ -1,4 +1,4 @@
-import { implementationDigest } from "./implementation.ts" with { type: "macro" };
+import { implementationInventory } from "./implementation.ts" with { type: "macro" };
 import { fingerprint } from "../snapshot/index.ts";
 import type * as C from "../contracts/index.ts";
 
@@ -10,8 +10,19 @@ import { typescript1, typescript2, adapters as ts } from "./typescript/rules.ts"
 import { python1, adapters as python } from "./python/rules.ts";
 import { rust1, adapters as rust } from "./rust/rules.ts";
 
-export const implementation = fingerprint(["implementation/2", implementationDigest()]);
-export const adapters: Record<C.Tool, Adapter> = { ...ts, ...python, ...rust };
+const inventory = implementationInventory();
+export const implementation = fingerprint(["implementation/2", inventory.shared]);
+export const familySources = inventory.files;
+export const adapters: Record<C.Tool, Adapter> = {
+  oxlint: ts.oxlint,
+  oxfmt: ts.oxfmt,
+  tsc: ts.tsc,
+  ruff: python.ruff,
+  ty: python.ty,
+  clippy: rust.clippy,
+  rustfmt: rust.rustfmt,
+  cargo: rust.cargo,
+};
 type Registered = Builtin & { rule: C.Rule };
 const dispatch = new Map<string, Registered>();
 export const checks: ReadonlyMap<string, Registered> = dispatch;

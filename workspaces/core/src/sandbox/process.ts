@@ -10,7 +10,7 @@ import { type Invocation, type Limits, type Timeout, type Phase, Result } from "
 export const ProbeDeadline = Context.Reference<number>("tenet/sandbox/DeadlineMs", {
   defaultValue: () => Infinity,
 });
-type Budget = Pick<Limits, "ms" | "bytes">;
+type Budget = Pick<Limits, "ms" | "bytes"> & { stdoutBytes?: number };
 export type ProcessError = SandboxExecError | SandboxDeadlineError | SandboxTimeoutError;
 export type Monitor = (pid: number) => Effect.Effect<void, ProcessError>;
 
@@ -174,9 +174,9 @@ export function runProcess(
           const child = yield* Effect.acquireRelease(spawn(invocation), (proc) =>
             terminate(proc).pipe(Effect.orDie),
           );
-          const read = (stream: ReadableStream<Uint8Array>) =>
-            Effect.forkIn(Effect.scoped(collect(stream, limits.bytes)), readers);
-          const out = yield* read(child.stdout);
+          const read = (stream: ReadableStream<Uint8Array>, cap = limits.bytes) =>
+            Effect.forkIn(Effect.scoped(collect(stream, cap)), readers);
+          const out = yield* read(child.stdout, limits.stdoutBytes);
           const err = yield* read(child.stderr);
           const left = end - (yield* Clock.currentTimeMillis);
           const outcome = left > 0 ? yield* Effect.result(wait(child, left, monitor)) : null;

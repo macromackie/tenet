@@ -1,9 +1,27 @@
-import { parsedResults, pass, reply, source } from "./harness.ts";
+import { Effect } from "effect";
+import { config, fake, output } from "../tools/probe.ts";
+import { parsedResults, pass, reply, source, type fixture } from "./harness.ts";
 import {
   fauxAssistantMessage,
   fauxToolCall as call,
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
+
+export function compiler(repo: ReturnType<typeof fixture>) {
+  repo.write("tenet.toml", config("typescript@1"));
+  repo.write(
+    "tsconfig.json",
+    '{"compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}',
+  );
+  const launches: string[] = [];
+  const sandbox = fake(({ argv }) => {
+    if (argv[0] === "tsc") launches.push(argv[1] ?? "");
+    const count = argv.filter((arg) => arg.endsWith(".ts")).length;
+    const json = JSON.stringify({ diagnostics: [], number_of_files: count });
+    return Effect.succeed(output(argv[0] === "oxlint" ? json : ""));
+  });
+  return { launches, sandbox };
+}
 
 export function runProbes(ctx: TranscriptContext) {
   const [list, ...rest] = parsedResults(ctx);

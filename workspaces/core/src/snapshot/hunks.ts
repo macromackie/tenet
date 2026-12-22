@@ -34,79 +34,89 @@ const load = Effect.fnUntraced(function* (member: Member | null, read: SideBytes
 function split(s: string) {
   return s.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/gu) ?? [];
 }
-function line(raw: string, op: Line["op"], a: number, b: number): Line {
+type Cursor = { oldIndex: number; newIndex: number };
+type Sides = { oldLines: string[]; newLines: string[] };
+const maxCells = 1_000_000;
+
+function line({ raw, op, oldIndex, newIndex }: Cursor & { raw: string; op: Line["op"] }): Line {
   const ending = /(\r\n|\r|\n)$/u.exec(raw)?.[0] ?? "";
   const eol = ending === "\r\n" ? "crlf" : ending === "\n" ? "lf" : ending ? "cr" : "none";
   return {
     op,
-    old: op === "+" ? null : a + 1,
-    new: op === "-" ? null : b + 1,
+    old: op === "+" ? null : oldIndex + 1,
+    new: op === "-" ? null : newIndex + 1,
     text: raw.slice(0, raw.length - ending.length),
     eol,
   };
 }
 
-// Bound the LCS table. A large middle window becomes an exact replacement.
-function table(a: readonly string[], b: readonly string[]) {
-  const width = b.length + 1;
-  const size = (a.length + 1) * width;
-  if (size > 1_000_000 || !a.length || !b.length) return () => 0;
+function window({ oldLines, newLines }: Sides) {
+  let start = 0;
+  let oldEnd = oldLines.length;
+  let newEnd = newLines.length;
+  while (start < oldEnd && start < newEnd && oldLines[start] === newLines[start]) start++;
+  if (start === oldEnd && start === newEnd) return null;
+  while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  const size = (oldEnd - start + 1) * (newEnd - start + 1);
+  return { start, oldEnd, newEnd, size };
+}
+
+type Window = NonNullable<ReturnType<typeof window>>;
+
+// Outside the LCS bound, prefer deletions on every tie to emit an exact replacement.
+function table({ oldLines, newLines, start, oldEnd, newEnd, size }: Sides & Window) {
+  if (size > maxCells || start === oldEnd || start === newEnd) return () => 0;
+  const width = newEnd - start + 1;
   const cells = new Uint32Array(size);
-  const at = (i: number, j: number) => cells[i * width + j] ?? 0;
-  for (let i = a.length - 1; i >= 0; i--) {
-    for (let j = b.length - 1; j >= 0; j--) {
-      cells[i * width + j] =
-        a[i] === b[j] ? 1 + at(i + 1, j + 1) : Math.max(at(i + 1, j), at(i, j + 1));
+  const at = ({ oldIndex, newIndex }: Cursor) =>
+    cells[(oldIndex - start) * width + newIndex - start] ?? 0;
+  for (let oldIndex = oldEnd - 1; oldIndex >= start; oldIndex--) {
+    for (let newIndex = newEnd - 1; newIndex >= start; newIndex--) {
+      const index = (oldIndex - start) * width + newIndex - start;
+      cells[index] =
+        oldLines[oldIndex] === newLines[newIndex]
+          ? 1 + (cells[index + width + 1] ?? 0)
+          : Math.max(cells[index + width] ?? 0, cells[index + 1] ?? 0);
     }
   }
   return at;
 }
 
-function window(a: string[], b: string[]) {
-  let i = 0,
-    j = 0,
-    n = a.length,
-    m = b.length;
-  while (i < n && j < m && a[i] === b[j]) {
-    i++;
-    j++;
-  }
-  if (i === n && j === m) return null;
-  while (n > i && m > j && a[n - 1] === b[m - 1]) {
-    n--;
-    m--;
-  }
-  return { start: i, n, m };
-}
-function deleted(i: number, j: number, n: number, m: number, at: (i: number, j: number) => number) {
-  return j === m || (i < n && at(i + 1, j) >= at(i, j + 1));
-}
-function same(a: string[], b: string[], i: number, j: number, n: number, m: number) {
-  return i < n && j < m && a[i] === b[j];
-}
-function changes(a: string[], b: string[]) {
-  const span = window(a, b);
+function changes(sides: Sides) {
+  const span = window(sides);
   if (!span) return [];
-  const { start, n, m } = span;
-  let i = start,
-    j = start;
-
-  const length = table(a.slice(i, n), b.slice(j, m));
-  const at = (x: number, y: number) => length(x - start, y - start);
-  const left = (x: number) => a[x] ?? "";
-  const right = (x: number) => b[x] ?? "";
+  const { oldLines, newLines } = sides;
+  const { start, oldEnd, newEnd } = span;
+  const length = table({ ...sides, ...span });
   const result: Line[] = [];
-  for (let k = Math.max(0, i - 3); k < i; k++) result.push(line(left(k), " ", k, k));
-  while (i < n || j < m) {
-    if (same(a, b, i, j, n, m)) {
-      result.push(line(left(i), " ", i++, j++));
-    } else if (deleted(i, j, n, m, at)) {
-      result.push(line(left(i), "-", i++, j));
-    } else result.push(line(right(j), "+", i, j++));
+  let oldIndex = Math.max(0, start - 3);
+  let newIndex = oldIndex;
+  function emit(op: Line["op"]) {
+    const raw = op === "+" ? newLines[newIndex] : oldLines[oldIndex];
+    result.push(line({ raw: raw ?? "", op, oldIndex, newIndex }));
+    if (op !== "+") oldIndex++;
+    if (op !== "-") newIndex++;
   }
-  for (let k = 0; k < 3 && i < a.length; k++) result.push(line(left(i), " ", i++, j++));
+
+  while (oldIndex < start) emit(" ");
+  while (oldIndex < oldEnd || newIndex < newEnd) {
+    if (oldIndex === oldEnd) emit("+");
+    else if (newIndex === newEnd) emit("-");
+    else if (oldLines[oldIndex] === newLines[newIndex]) emit(" ");
+    else {
+      const afterDeletion = length({ oldIndex: oldIndex + 1, newIndex });
+      const afterInsertion = length({ oldIndex, newIndex: newIndex + 1 });
+      emit(afterDeletion >= afterInsertion ? "-" : "+");
+    }
+  }
+  const contextEnd = Math.min(oldEnd + 3, oldLines.length);
+  while (oldIndex < contextEnd) emit(" ");
   return result.filter(
-    ({ op }, k) => op !== " " || result.slice(Math.max(0, k - 3), k + 4).some((l) => l.op !== " "),
+    ({ op }, index) =>
+      op !== " " || result.slice(Math.max(0, index - 3), index + 4).some((item) => item.op !== " "),
   );
 }
 
@@ -118,16 +128,15 @@ function mode(change: Change): Line[] {
 }
 // A bounded LCS can emit a replacement for a large window. Only lines absent
 // from the old window are safe annotation coordinates in that fallback.
-function additions({ a, b }: { a: string[]; b: string[] }) {
-  const span = window(a, b);
+function additions(sides: Sides) {
+  const span = window(sides);
   if (!span) return [];
-  const { start, n, m } = span;
-  if ((n - start + 1) * (m - start + 1) <= 1_000_000)
-    return changes(a, b).filter((l) => l.op === "+");
-  const old = new Set(a.slice(start, n));
+  const { start, oldEnd, newEnd, size } = span;
+  if (size <= maxCells) return changes(sides).filter((item) => item.op === "+");
+  const old = new Set(sides.oldLines.slice(start, oldEnd));
   const added: Line[] = [];
-  for (const [index, raw] of b.slice(start, m).entries())
-    if (!old.has(raw)) added.push(line(raw, "+", 0, start + index));
+  for (const [index, raw] of sides.newLines.slice(start, newEnd).entries())
+    if (!old.has(raw)) added.push(line({ raw, op: "+", oldIndex: 0, newIndex: start + index }));
   return added;
 }
 
@@ -155,14 +164,15 @@ export const hunks = Effect.fn("tenet.snapshot.hunks")(function* (
     return { kind: "missing", lines: [], next: null, gaps: [left ?? "Missing object"] };
   if (left === null || right === null)
     return { kind: "binary", lines: mode(change), next: null, gaps: [] };
+  const sides = { oldLines: split(left), newLines: split(right) };
   if (cursor && typeof cursor === "object")
     return {
       kind: "text",
-      lines: additions({ a: split(left), b: split(right) }),
+      lines: additions(sides),
       next: null,
       gaps: [],
     };
-  const all = changes(split(left), split(right));
+  const all = changes(sides);
   all.unshift(...mode(change));
   if (start >= Math.max(1, all.length))
     return yield* new SnapshotInvalidError({ message: "Expired diff cursor" });

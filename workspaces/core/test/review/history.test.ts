@@ -10,7 +10,7 @@ import {
 } from "./harness.ts";
 import { scoped, commit } from "../fixture.ts";
 import { test, expect } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, type Scope } from "effect";
 import {
   createModels,
   fauxProvider,
@@ -19,16 +19,16 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import { createRegistry, defineExtension, type ToolRegistration } from "@earendil-works/pi-durable";
-import { Coordinator, driver, type ReviewJob } from "../../src/check/index.ts";
-import { silent } from "../../src/check/ports.ts";
+import { Coordinator, driver, type ReviewJob, type CheckError } from "../../src/check/index.ts";
+import { silent } from "../../src/check/run/coordination.ts";
 import { scanArchive } from "../../src/review/index.ts";
-import { priorTools } from "../../src/review/prior.ts";
-import { load } from "../../src/review/history.ts";
-import { links } from "../../src/review/archive-links.ts";
-import { claims } from "../../src/review/handles.ts";
-import { seed, snapshot } from "../../src/review/document.ts";
-import { ctx, scopedHarness } from "../../src/review/harness.ts";
-import { durable } from "../../src/review/errors.ts";
+import { priorTools } from "../../src/review/history/prior.ts";
+import { load } from "../../src/review/history/load-archive.ts";
+import { links } from "../../src/review/journal/archive-links.ts";
+import { claims } from "../../src/review/journal/handles.ts";
+import { seed, snapshot } from "../../src/review/journal/pi-document.ts";
+import { ctx, scopedHarness } from "../../src/review/journal/harness.ts";
+import { durable } from "../../src/review/journal/review-errors.ts";
 import { openHistory } from "../../src/storage/index.ts";
 
 import { defaults } from "../../src/tools/index.ts";
@@ -42,7 +42,7 @@ function finding(ctx: TranscriptContext): ReturnType<typeof parallel> {
     JSON.stringify(message).replaceAll('"twice"', JSON.stringify(names.join(" and "))),
   );
 }
-test("quoted packages and relative paths grant neither citation nor location authority", async () => {
+test.concurrent("quoted packages and relative paths grant neither citation nor location authority", async () => {
   using repo = fixture();
   const r = await check(repo.root, script(finding).stream);
   const target = r.run + "/F1";
@@ -58,27 +58,28 @@ test("quoted packages and relative paths grant neither citation nor location aut
   );
   expect(positive.exit).toBe(0);
   expect(positive.citations.some((c) => names.includes(c.location?.path ?? ""))).toBeFalse();
-  for (const name of names) {
-    expect(positive.record).toContain(name);
-    expect((await ask(name + ":1")).exit).toBe(2);
-    expect((await ask(JSON.stringify({ answer: "Quoted.", citations: [name] }))).exit).toBe(2);
-  }
-  for (const bad of [
-    "@exo/web-old",
-    "platform/package.json",
-    "web/src/server/platform.ts",
-    "@question/only",
-  ])
-    expect((await ask(bad)).exit, bad).toBe(2);
+  for (const name of names) expect(positive.record).toContain(name);
   const worker = positive.citations.find((c) => c.worker === "W1");
   if (!worker) throw Error("Missing original worker");
   const other = positive.citations.find((c) => c.worker === "W2" && c.entry !== worker.entry);
   if (!other) throw Error("Missing verification worker");
-  expect((await ask("W1, entry " + other.entry)).exit).toBe(2);
-  expect((await ask("entry " + other.entry + " from W1")).exit).toBe(2);
+  const rejected = [
+    ...names.flatMap((name) => [
+      name + ":1",
+      JSON.stringify({ answer: "Quoted.", citations: [name] }),
+    ]),
+    "@exo/web-old",
+    "platform/package.json",
+    "web/src/server/platform.ts",
+    "@question/only",
+    "W1, entry " + other.entry,
+    "entry " + other.entry + " from W1",
+  ];
+  const answers = await Promise.all(rejected.map((answer) => ask(answer)));
+  for (const [i, result] of answers.entries()) expect(result.exit, rejected[i]).toBe(2);
 });
 
-test("a result requires its original task, call, conversation, run and delivered text", async () => {
+test.concurrent("a result requires its original task, call, conversation, run and delivered text", async () => {
   using repo = fixture();
   const r = await check(repo.root);
   await scoped(function* () {
@@ -89,7 +90,9 @@ test("a result requires its original task, call, conversation, run and delivered
     if (!d) throw Error("No delivered page");
     const rows = [...h.index.values()];
     const linked = (page: typeof d) =>
-      links({ ...h.doc, deliveries: [page] }, rows, {}).filter((l) => l.observation);
+      links({ doc: { ...h.doc, deliveries: [page] }, records: rows, saved: {} }).filter(
+        (l) => l.observation,
+      );
     expect(linked(d)).toHaveLength(d.refs.length);
     for (const change of [
       { task: 0 },
@@ -151,7 +154,7 @@ const exercise = Effect.fnUntraced(function* (job: ReviewJob, list: ToolRegistra
 function inspectJob(
   root: string,
   fresh: boolean,
-  observe: (job: ReviewJob, list: ToolRegistration[]) => ReturnType<typeof exercise>,
+  observe: (job: ReviewJob) => Effect.Effect<void, CheckError, Scope.Scope>,
   scope: "changed" | "all" = "all",
   step: Parameters<typeof script>[0] = direct,
 ) {
@@ -161,7 +164,7 @@ function inspectJob(
     Effect.gen(function* () {
       const coordinator = yield* Coordinator;
       const open = Effect.fnUntraced(function* (job: ReviewJob) {
-        yield* observe(job, yield* priorTools(job));
+        yield* observe(job);
         return yield* coordinator.open(job);
       });
       return yield* driver({ root, scope, base: null, fresh, limits: defaults }).pipe(
@@ -171,22 +174,44 @@ function inspectJob(
   );
 }
 
-test("coordinator history follows a pinned original and is absent from fresh checks", async () => {
+test.concurrent("coordinator history follows a pinned original and is absent from fresh checks", async () => {
   using repo = fixture();
   await check(repo.root);
   await check(repo.root);
   repo.write("mail.ts", "// reminder\nexport const send=1");
-  const r = await inspectJob(repo.root, false, exercise);
+  const r = await inspectJob(repo.root, false, (job) =>
+    Effect.gen(function* () {
+      const reads: string[] = [];
+      const tracked = {
+        ...job,
+        store: {
+          ...job.store,
+          read(run: string) {
+            reads.push(run);
+            return job.store.read(run);
+          },
+        },
+      };
+      const list = yield* priorTools(tracked);
+      expect(reads).toEqual([]);
+      yield* exercise(tracked, list);
+      expect(reads.filter((run) => run === job.lease.previous)).toHaveLength(1);
+      if (!job.previous) throw Error("Missing previous archive");
+      const expired = { ...job.previous, missing: ["expired"] };
+      expect(yield* priorTools({ ...job, previous: expired })).toHaveLength(0);
+    }),
+  );
   expect(r.exit).toBe(0);
-  const cold = await inspectJob(repo.root, true, (job, list) => {
-    expect(job.previous).toBeNull();
-    expect(list).toHaveLength(0);
-    return Effect.void;
-  });
+  const cold = await inspectJob(repo.root, true, (job) =>
+    Effect.gen(function* () {
+      expect(job.previous).toBeNull();
+      expect(yield* priorTools(job)).toHaveLength(0);
+    }),
+  );
   expect(cold.exit).toBe(r.exit);
 });
 
-test("overlap hints preserve C handles and separate unrelated investigations", async () => {
+test.concurrent("overlap hints preserve C handles and separate unrelated investigations", async () => {
   using repo = fixture("\n## Delivery {#other}\nNo retries.");
   repo.write(
     ".contracts/billing/CONTRACT.md",
@@ -203,7 +228,7 @@ test("overlap hints preserve C handles and separate unrelated investigations", a
   });
 });
 
-test("a comment gets an evidenced scoped pass and a behavior edit gets a fresh challenge", async () => {
+test.concurrent("a comment gets an evidenced scoped pass and a behavior edit gets a fresh challenge", async () => {
   using repo = fixture();
   commit(repo.root);
   const assignments = new Set<string>();
@@ -238,7 +263,7 @@ test("a comment gets an evidenced scoped pass and a behavior edit gets a fresh c
   expect(assignments).toEqual(new Set(["changed", "all"]));
 }, 30000);
 
-test("a search hit beyond the delivered preview grants an artifact citation only", async () => {
+test.concurrent("a search hit beyond the delivered preview grants an artifact citation only", async () => {
   using repo = fixture();
   repo.write("mail.ts", "//" + "x".repeat(14000) + "archiveTail");
   const r = await check(repo.root);

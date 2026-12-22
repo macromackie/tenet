@@ -1,40 +1,85 @@
+import type { ModuleUsage, TypeScriptFacts, OperationProfile } from "./syntax/typescript-schema.ts";
+import type { Lookup, FileQueries } from "./resolution/file-queries.ts";
+import { FileOperations, Local } from "./syntax/operation-schema.ts";
+import { type Span, type SymbolRef, Path, PackageNode } from "./syntax/file-schema.ts";
 import { Effect, Schema } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
-import { grouped, type GraphError } from "./errors.ts";
-import { discover, packageOwner } from "./packages.ts";
-import { parser, syntaxQueries, type ParseFile } from "./parse.ts";
-import { lookup, makeParseCache, type ParseCache } from "./cache.ts";
-import { typescriptQuery } from "./typescript-facts.ts";
-import { contents, within } from "./source.ts";
-import { adjacency, Adjacency, incoming, componentsOf } from "./components.ts";
-import { symbolQueries } from "./symbols.ts";
-import { lifecycleQuery } from "./lifecycle.ts";
-import { cohesion } from "./cohesion.ts";
-import { automationQueries } from "./automation-facts.ts";
-import { closure } from "./closure.ts";
-import type { Graph } from "./model.ts";
-import { dataMethod } from "./resolve.ts";
-import { Operations, typescriptOperations } from "./operations.ts";
-import { deferredQuery } from "./deferred-query.ts";
-import { dispatchKeys } from "./dispatch-keys.ts";
-import { primitiveScope } from "./primitive-flow.ts";
-import { link } from "./link.ts";
-import { pythonOperations } from "./python.ts";
-import { rustOperations } from "./rust.ts";
+import { grouped, type GraphError } from "./syntax/errors.ts";
+import { nodeMetadata as readNodeMetadata } from "./resolution/node-manifest.ts";
+import { discover, packageOwner } from "./resolution/packages.ts";
+import { impactParser } from "./impact/caller-model.ts";
+import { syntaxQueries } from "./resolution/syntax-queries.ts";
+import type { ParseFile } from "./resolution/parser.ts";
+import { lookup, makeParseCache, type ParseCache } from "./resolution/parse-cache.ts";
+import { typescriptQueries } from "./operations/typescript-facts.ts";
+import { contents, within } from "./syntax/source.ts";
+import {
+  adjacency,
+  Adjacency,
+  incoming,
+  componentsOf,
+  siblingDirectories as directoriesFor,
+} from "./resolution/components.ts";
+import { symbolQueries } from "./impact/symbol-queries.ts";
+import { lifecycleQuery } from "./operations/lifecycle.ts";
+import { cohesion, type CapabilityCluster } from "./resolution/cohesion.ts";
+import { automationQueries, type AutomationQueries } from "./automation/automation-facts.ts";
+import { executionCommands } from "./automation/command-sinks.ts";
+import { closure, type Closure } from "./impact/closure.ts";
+import { dataMethod } from "./resolution/resolve-imports.ts";
+import { Operations } from "./operations/operation-log.ts";
+import { typescriptOperations } from "./operations/typescript-operations.ts";
+import { deferredQuery } from "./operations/deferred-query.ts";
+import { dispatchKeys } from "./operations/dispatch-keys.ts";
+import { primitiveScope } from "./operations/primitive-flow.ts";
+import { link, linkSchema, operations } from "./operations/link-operations.ts";
+import { pythonOperations } from "./operations/python-operations.ts";
+import { rustOperations } from "./operations/rust-operations.ts";
 
-import * as D from "./decode.ts";
+/** File queries take snapshot paths. Package and component roots accept ".". */
+export type Graph = FileQueries &
+  AutomationQueries & {
+    lifecycle: Lookup<readonly OperationProfile[]>;
+    closure: Closure;
+    cohesion: Lookup<readonly CapabilityCluster[]>;
+    moduleUsage: Lookup<ModuleUsage | null>;
+    typescriptFacts: Lookup<TypeScriptFacts | null>;
+    operations: Lookup<FileOperations | null>;
+    deferred: ReturnType<typeof deferredQuery>;
+    primitiveOperations: Lookup<FileOperations | null>;
+    /** References and implementations take a SymbolRef.id, including its path. */
+    references: Lookup<readonly Span[]>;
+    implementations: Lookup<readonly SymbolRef[]>;
+    search: Lookup<readonly Span[]>;
+    components: Lookup<readonly (readonly string[])[]>;
+    orderedComponents: Lookup<readonly (readonly string[])[]>;
+    runtimeComponents: Lookup<readonly (readonly string[])[]>;
+  };
 
-export { nodeMetadata } from "./metadata.ts";
-export { configurationInputs } from "./closure.ts";
-export { TypeScriptFacts } from "./typescript-schema.ts";
-export { rustCode } from "./rust-macros.ts";
-export { stronglyConnected } from "./components.ts";
-export { extractorVersion } from "./summaries.ts";
-export { publicEntry } from "./javascript.ts";
-export { diagnostic, type GraphError } from "./errors.ts";
-export { packageOwner, packageMatches } from "./packages.ts";
-export { OperationProfile } from "./lifecycle.ts";
-export type { TestFact } from "./test-facts.ts";
+export const nodeMetadata: (input: {
+  path: string;
+  graph: Graph;
+}) => ReturnType<typeof readNodeMetadata> = readNodeMetadata;
+export { configurationInputs } from "./impact/closure.ts";
+export { changedExports } from "./impact/symbol-impact.ts";
+export { type ModuleUsage, TypeScriptFacts } from "./syntax/typescript-schema.ts";
+export { testOnly as rustTestOnly } from "./syntax/rust-items.ts";
+export { rustCode } from "./syntax/rust-macros.ts";
+
+export { shortestCycle, stronglyConnected } from "./resolution/components.ts";
+export function siblingDirectories(
+  ...edge: [path: string, target: string] | [pair: { path: string; target: string }]
+) {
+  if (edge.length === 1) return directoriesFor(edge[0]);
+  const [path, target] = edge;
+  return directoriesFor({ path, target });
+}
+export { extractorVersion } from "./resolution/summaries.ts";
+export { publicEntry } from "./resolution/javascript-imports.ts";
+export { diagnostic, type GraphError } from "./syntax/errors.ts";
+export { packageOwner, packageMatches } from "./resolution/packages.ts";
+export { OperationProfile } from "./syntax/typescript-schema.ts";
+export type { TestFact } from "./automation/test-facts.ts";
 export {
   Execution,
   executable,
@@ -45,51 +90,55 @@ export {
   workflowPath,
   entry,
   resolveCommand,
-} from "./automation.ts";
-export { miseFiles, configRoot, fileTask } from "./mise-discovery.ts";
-export { matches, task, type Command } from "./commands.ts";
-export { configured, discovered, runnerConfig, type Selection } from "./test-selection.ts";
-export { environmentFacts, type ConfigurationFact } from "./configuration.ts";
-export { type OwnershipFact } from "./ownership.ts";
-export { compilerIncludes, resolveTsConfig, type ResolvedTsConfig } from "./tsconfig.ts";
-export { Boundary } from "./model.ts";
+} from "./automation/execution-graph.ts";
+export { miseFiles, configRoot, fileTask } from "./automation/mise-discovery.ts";
+export { matches, task, type Command } from "./automation/shell-commands.ts";
+export {
+  configured,
+  discovered,
+  runnerConfig,
+  type Selection,
+} from "./automation/test-selection.ts";
+export { environmentFacts, type ConfigurationFact } from "./automation/configuration-facts.ts";
+export { type OwnershipFact } from "./automation/ownership-facts.ts";
+export { compilerIncludes, resolveTsConfig, type ResolvedTsConfig } from "./resolution/tsconfig.ts";
+export { Boundary } from "./impact/closure.ts";
 export type {
   GraphIssue,
-  Graph,
-  Resolution,
   LocalMetrics,
   RoleAssignment,
   EdgeUsage,
   FileFacts,
-  FileOperations,
-  OperationRef,
-  ExportOrigin,
   Span,
   SymbolRef,
   ImportEdge,
   PackageNode,
-} from "./model.ts";
+} from "./syntax/file-schema.ts";
+export type { Resolution } from "./resolution/file-queries.ts";
+export type { FileOperations, OperationRef, ExportOrigin } from "./syntax/operation-schema.ts";
 export { makeParseCache, type ParseCache };
 export {
+  generatedHeader,
   roleAssignment,
   readGeneratedPatterns,
   detectLanguageManifests,
   type FileRole,
-} from "./roles.ts";
+} from "./syntax/roles.ts";
 
 export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
   view: Snapshot,
   cache: ParseCache,
 ): Effect.fn.Return<Graph, GraphError> {
   yield* Effect.annotateCurrentSpan({ snapshot: view.id });
-  const parse = parser(view, cache);
+  const parse = impactParser(view, cache);
+  const paths = view.glob("**/*");
   const auxiliary = new Set(
     view.manifest.members.filter((m) => m.lane === "generated").map((m) => m.path),
   );
-  const packages = lookup("packages", Schema.Array(D.PackageNode), function* (root) {
+  const packages = lookup("packages", Schema.Array(PackageNode), function* (root) {
     return yield* discover(view, root);
   });
-  const owner: Graph["owner"] = lookup("owner", Schema.NullOr(D.PackageNode), function* (path) {
+  const owner: Graph["owner"] = lookup("owner", Schema.NullOr(PackageNode), function* (path) {
     if (auxiliary.has(path)) return { value: null, gaps: [] };
     const { value, issues, warnings } = yield* packages(".");
     const relevant = issues.filter(
@@ -108,32 +157,34 @@ export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
     return { value: yield* contents({ view, path, gaps }), gaps };
   });
   const { rust, ...queries } = syntaxQueries({ view, parse, owner, packages });
+  const { relations, ...symbols } = symbolQueries({ view, parse, cache, ...queries });
   const graph = {
     ...queries,
     deferred: deferredQuery({ parse, imports: queries.imports }),
-    ...automationQueries({ parse, paths: view.glob("**/*") }),
+    ...automationQueries({ parse, paths }),
     lifecycle: lifecycleQuery(parse),
     cohesion: cohesion(view, queries.linked),
-    typescriptFacts: typescriptQuery(parse, queries.imports),
+    ...typescriptQueries(parse, queries.imports),
     source,
     ...(yield* operationScopes({ view, parse, linked: queries.linked })),
     owner,
     packages,
     ...edgeQueries(view, queries.imports),
-    ...symbolQueries(view, parse, queries.linked),
+    ...symbols,
   };
-  return { ...graph, closure: closure(view, graph) };
+  const automationFacts = executionCommands({ ...graph, parse, paths });
+  return { ...graph, automationFacts, closure: closure(view, graph, parse, relations) };
 });
 
 function edgeQueries(view: Snapshot, imports: Graph["imports"]) {
   const edges = lookup("adjacency", Adjacency, function* () {
     return yield* adjacency({ view, imports });
   });
-  const reverse = lookup("reverse", Schema.Array(D.Path), function* (path) {
+  const reverse = lookup("reverse", Schema.Array(Path), function* (path) {
     return incoming({ graph: yield* edges("."), path });
   });
   function groups(name: string, mode: "all" | "ordered" | "runtime") {
-    return lookup(name, Schema.Array(Schema.Array(D.Path)), function* (path) {
+    return lookup(name, Schema.Array(Schema.Array(Path)), function* (path) {
       return componentsOf({ graph: yield* edges("."), root: path, projection: mode });
     });
   }
@@ -167,7 +218,7 @@ function operationQueries({
 }: OperationInput & { primitive?: boolean }) {
   const syntax = lookup(
     primitive ? "primitiveSites" : "sites",
-    Schema.NullOr(D.Local),
+    Schema.NullOr(Local),
     function* (path) {
       const { value: file, ...coverage } = yield* linked(path);
       if (!file) return { value: null, ...coverage };
@@ -183,22 +234,28 @@ function operationQueries({
       const { sites, exports } = log;
       const { dataExports, dataChecks } = log.data;
       return {
-        value: { file, sites, exports, dataExports, dataChecks, operationGaps: source.gaps },
+        value: {
+          path,
+          language: file.language,
+          sites,
+          exports,
+          dataExports,
+          dataChecks,
+          operationGaps: source.gaps,
+        },
         ...coverage,
       };
     },
     parse.linked,
   );
-  return lookup(
-    primitive ? "primitiveOperations" : "operations",
-    Schema.NullOr(D.FileOperations),
-    function* (path) {
-      const { value, ...coverage } = yield* syntax(path);
-      if (!value) return { value: null, ...coverage };
-      return yield* link(value, coverage, syntax, (file, name) =>
-        dataMethod({ view, path: file, symbol: name }),
-      );
-    },
-    parse.linked,
-  );
+  const name = primitive ? "primitiveOperations" : "operations";
+  return lookup(name, Schema.NullOr(FileOperations), function* (path) {
+    const { value, ...coverage } = yield* syntax(path);
+    if (!value) return { value: null, ...coverage };
+    const compute = link(value, coverage, syntax, (file, name) =>
+      dataMethod({ view, path: file, symbol: name }),
+    );
+    const result = yield* parse.linked?.(name, path, linkSchema(value), compute) ?? compute;
+    return { ...result, value: operations(value, result.value) };
+  });
 }

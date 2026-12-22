@@ -1,6 +1,6 @@
 import { gitScenario } from "../fixture.ts";
-import { roleAuthority } from "../../src/contracts/decisions.ts";
-import { effectiveRequirement } from "../../src/contracts/changes.ts";
+import { roleAuthority } from "../../src/contracts/policy/decision-validation.ts";
+import { effectiveRequirement } from "../../src/contracts/policy/requirements.ts";
 import * as C from "../../src/contracts/index.ts";
 import { expect } from "bun:test";
 import { fingerprint } from "../../src/snapshot/index.ts";

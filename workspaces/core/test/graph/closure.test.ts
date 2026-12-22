@@ -1,12 +1,89 @@
 import { graphAt } from "./fixture.ts";
 import { gitScenario, scenario } from "../fixture.ts";
-import { AttributedImpact } from "../../src/contracts/bindings.ts";
-import { impact } from "../../src/contracts/impact.ts";
+import { AttributedImpact } from "../../src/contracts/planning/plan-schema.ts";
+import { impact } from "../../src/contracts/planning/change-impact.ts";
 import * as C from "../../src/contracts/index.ts";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Tracer } from "effect";
 import { createGraph, makeParseCache } from "../../src/graph/index.ts";
-import { capture, captureGenerated } from "../../src/snapshot/index.ts";
+import { capture, captureGenerated, fingerprint } from "../../src/snapshot/index.ts";
 import { expect } from "bun:test";
+
+scenario("impact resolves the same edges without full extraction", function* ({ root, write }) {
+  yield* write("api.ts", 'import "./dep"; export const value = 1');
+  yield* write("caller.ts", 'import "./api"');
+  yield* write("dep.ts", 'import "./missing"');
+  const graph = yield* graphAt(root);
+  const spans = new Set<string>();
+  const tracer = Tracer.make({
+    span(options) {
+      spans.add(options.name);
+      return Tracer.nativeTracer.span(options);
+    },
+  });
+  const result = yield* graph.closure(["api.ts"], "impact").pipe(Effect.withTracer(tracer));
+  expect(spans).toContain("tenet.graph.imports");
+  for (const query of ["linked", "syntax", "metrics", "measure"])
+    expect(spans).not.toContain("tenet.graph." + query);
+  expect(result.value.callers).toEqual(["caller.ts"]);
+  expect(result.value.imports).toEqual(["api.ts", "dep.ts"]);
+  expect(result.value.candidates).toContain("missing.ts");
+  expect(result.value.widened).toBe("repo");
+
+  const full = yield* graphAt(root);
+  const edges = [];
+  for (const path of ["api.ts", "caller.ts", "dep.ts"]) {
+    const linked = yield* full.linked(path);
+    const callers = path === "api.ts" ? ["caller.ts"] : [];
+    edges.push([path, fingerprint(["relations/2", linked.value?.imports ?? [], callers])]);
+    if (path === "dep.ts") expect(result.issues).toEqual(linked.issues);
+  }
+  expect(result.value.edges).toBe(fingerprint(["edges/2", edges]));
+  expect(result).toEqual(yield* full.closure(["api.ts"], "impact"));
+});
+
+scenario(
+  "closure fingerprints preserve ordered individual symbol queries",
+  function* ({ root, write }) {
+    yield* write("api.ts", "export interface Api { start(): void } export default class Base {}");
+    yield* write(
+      "bar.ts",
+      'import {Api as A} from "./api"; export {A as B}; export {default as Root} from "./api"',
+    );
+    yield* write(
+      "impl.ts",
+      'import * as lib from "./bar"; export class Impl extends lib.Root implements lib.B {start(){}}',
+    );
+    yield* write("ns.ts", 'export * as api from "./api"');
+    const graph = yield* graphAt(root);
+    const paths = ["api.ts", "bar.ts", "impl.ts", "ns.ts"];
+    const symbols = [];
+    const edges = [];
+    const gaps = new Set<string>();
+    for (const path of paths) {
+      const file = (yield* graph.linked(path)).value;
+      const sets = [];
+      for (const symbol of file?.symbols ?? []) {
+        if (symbol.shape === "method") continue;
+        const refs = yield* graph.references(symbol.id);
+        const matches = yield* graph.implementations(symbol.id);
+        sets.push([symbol.id, refs.value, matches.value]);
+        for (const gap of refs.gaps) gaps.add(gap);
+      }
+      symbols.push([path, fingerprint(["symbolSets/2", sets])]);
+      edges.push([
+        path,
+        fingerprint(["relations/2", file?.imports ?? [], (yield* graph.reverse(path)).value]),
+      ]);
+    }
+    const result = yield* graph.closure(["api.ts"]);
+    expect(result.value.symbolSets).toBe(fingerprint(["symbols/2", symbols]));
+    expect(result.value.edges).toBe(fingerprint(["edges/2", edges]));
+    expect(result.value.callers).toEqual(paths.slice(1));
+    expect(result.value.implementations).toEqual(["impl.ts"]);
+    expect(result.gaps).toContain("ns.ts: unsupported namespace re-export");
+    expect(result.gaps).toEqual([...gaps].sort());
+  },
+);
 
 scenario(
   "a shared library does not connect a test edit to another app's dynamic import",

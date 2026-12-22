@@ -40,6 +40,8 @@ export type Store = {
   base: string;
   verified: Verified | null;
   lease: Lease | null;
+  log?: import("./objects.ts").ObjectLog;
+  packs?: import("./pack.ts").PackReader;
 };
 export function one<A>(
   s: Store,

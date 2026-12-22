@@ -10,12 +10,22 @@ import {
   source,
 } from "./harness.ts";
 import { test, expect } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { fauxToolCall as call, type TranscriptContext } from "@earendil-works/pi-ai";
-import { sameOccurrence } from "../../src/check/findings.ts";
+import {
+  fauxAssistantMessage,
+  fauxToolCall as call,
+  type TranscriptContext,
+} from "@earendil-works/pi-ai";
+import { sameOccurrence } from "../../src/check/checklist/findings.ts";
 import { type ChecklistDoc } from "../../src/check/index.ts";
-import { assignment, coordinator, parallel, partial, tools, worker } from "./challenge.ts";
+import {
+  assignment,
+  compiler,
+  coordinator,
+  parallel,
+  partial,
+  tools,
+  worker,
+} from "./challenge.ts";
 
 function independent(ctx: TranscriptContext) {
   const { batch, work } = assignment(ctx);
@@ -53,9 +63,9 @@ function independent(ctx: TranscriptContext) {
   return reply(call("report", { batch, decisions: [decision], final: true }));
 }
 
-test("parallel workers share one compiler target and a fresh worker confirms the same occurrence", async () => {
+test.concurrent("parallel workers share one compiler target and a fresh worker confirms the same occurrence", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
-  compiler(repo.root);
+  const { launches, sandbox } = compiler(repo);
   const seen: TranscriptContext[] = [];
   const verifying = (ctx: TranscriptContext) =>
     tools(ctx).includes("report") && !tools(ctx).includes("codemode");
@@ -64,7 +74,8 @@ test("parallel workers share one compiler target and a fresh worker confirms the
     return verifying(ctx) ? independent(ctx) : parallel(ctx);
   });
   const events: ChecklistDoc[] = [];
-  const r = await check(repo.root, f.stream, options, events);
+  const r = await check(repo.root, f.stream, options, events, false, "all", sandbox);
+  expect(launches).toEqual(["--noEmit"]);
   const doc = events.at(-1);
   expect(
     doc?.evidence
@@ -85,7 +96,7 @@ test("parallel workers share one compiler target and a fresh worker confirms the
   const blind = seen.filter(verifying);
   expect(blind.length).toBeGreaterThan(0);
   for (const ctx of blind) {
-    expect(tools(ctx)).toEqual(["read", "search", "probe", "read_tool_result", "report"]);
+    expect(tools(ctx)).toEqual(["policy", "read", "search", "probe", "read_tool_result", "report"]);
     expect(JSON.stringify(ctx)).not.toContain("PRIVATE_REVIEWER_NARRATIVE");
     expect(JSON.stringify(ctx)).not.toContain("V1");
   }
@@ -94,20 +105,22 @@ test("parallel workers share one compiler target and a fresh worker confirms the
   );
 }, 25000);
 
-test("a fresh worker can refute a proposal without accepting a pass for the coordinator", async () => {
+test.concurrent("a fresh worker can refute a proposal without accepting a pass for the coordinator", async () => {
   using repo = fixture();
   const events: ChecklistDoc[] = [];
-  const efforts = new Set<string>();
+  const summaries: unknown[] = [];
   const f = script((ctx, config) => {
     const names = tools(ctx);
     if (names.includes("report")) {
       if (names.includes("codemode")) return worker(ctx, true);
-      efforts.add(config?.reasoning ?? "off");
+      if (config?.reasoning !== "high") return fauxAssistantMessage("No report");
       return worker(ctx, false);
     }
     const [original, verification] = parsedResults(ctx);
     if (!original) return reply(call("delegate", { claims: ["C1"] }));
-    if (!verification) return reply(call("delegate", { proposal: "V1", effort: "high" }));
+    if (!verification)
+      return reply(call("delegate", { proposal: original.openProposals[0], effort: "high" }));
+    summaries.push(original, verification);
     return reply(
       call("finish", {
         decide: [
@@ -117,10 +130,15 @@ test("a fresh worker can refute a proposal without accepting a pass for the coor
     );
   });
   const result = await check(repo.root, f.stream, options, events);
-  expect(efforts).toEqual(new Set(["high"]));
+  expect(summaries[0]).toMatchObject({
+    openProposals: ["V1"],
+    failed: [{ claim: "C1", proposal: "V1", attempts: 1 }],
+  });
+  expect(summaries[1]).toMatchObject({ refuted: ["V1"], ready: [], acceptableDecisions: [] });
   const doc = events.at(-1);
   expect(doc?.batches.map(({ proposal, effort }) => ({ proposal, effort }))).toEqual([
     { proposal: null, effort: "off" },
+    { proposal: "V1", effort: "off" },
     { proposal: "V1", effort: "high" },
   ]);
   expect(doc?.proposals[0]?.status).toBe("refuted");
@@ -193,7 +211,7 @@ test("independent lease release diagnoses can use different freeform codes", () 
   expect(sameOccurrence({ original, candidate })).toBeTrue();
 });
 
-test("one worker submits partial reports without closing a row and only the coordinator accepts them", async () => {
+test.concurrent("one worker submits partial reports without closing a row and only the coordinator accepts them", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
   const events: ChecklistDoc[] = [];
   const seen: TranscriptContext[] = [];
@@ -213,6 +231,7 @@ test("one worker submits partial reports without closing a row and only the coor
   if (!first) throw Error("No coordinator");
   expect(tools(first)).toEqual([
     "checklist",
+    "policy",
     "read",
     "search",
     "probe",
@@ -224,22 +243,9 @@ test("one worker submits partial reports without closing a row and only the coor
   for (const ctx of root) expect(ctx.messages[0]).toEqual(first.messages[0]);
 });
 
-function compiler(root: string) {
-  writeFileSync(
-    join(root, "tenet.toml"),
-    'version=1\n[pack]\nuse=["typescript@1"]\n[policy]\nprofile="strict"',
-  );
-  writeFileSync(join(root, "tsconfig.json"), "{}");
-  mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
-  writeFileSync(
-    join(root, "node_modules/.bin/tsc"),
-    '#!/bin/sh\nif [ "$1" = --version ]; then echo 1; exit 0; fi\n[ "$1" = --noEmit ]\n',
-    { mode: 0o755 },
-  );
-}
-test("compiler proofs survive receiver uncertainty and reopen consulted claims on input changes", async () => {
+test.concurrent("compiler proofs survive receiver uncertainty and reopen consulted claims on input changes", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
-  compiler(repo.root);
+  const { launches, sandbox } = compiler(repo);
   const edit = (n: number) =>
     repo.write("loose.ts", "export function run(client: Client){ client.deliver(" + n + ") }");
   edit(1);
@@ -248,7 +254,7 @@ test("compiler proofs survive receiver uncertainty and reopen consulted claims o
       ? coordinator(ctx)
       : worker(ctx, false, assignment(ctx).work[0].clause === "mail#send"),
   );
-  const run = () => check(repo.root, provider.stream);
+  const run = () => check(repo.root, provider.stream, options, [], false, "all", sandbox);
   const first = await run();
   const tsc = (r: typeof first) => r.claims.find((c) => c.row === "typescript@1#tsc");
   const mail = (r: typeof first) => r.claims.find((c) => c.clause === "mail#send");
@@ -260,6 +266,7 @@ test("compiler proofs survive receiver uncertainty and reopen consulted claims o
   expect(mail(warm)?.state).toBe("unchanged");
   edit(2);
   const changed = await run();
+  expect(launches).toEqual(["--noEmit", "--noEmit"]);
   expect(tsc(changed)?.state).toBe("pass");
   expect(mail(changed)?.state).toBe("pass");
   expect(changed.claims.find((c) => c.clause === "mail#cancel")?.state).toBe("unchanged");

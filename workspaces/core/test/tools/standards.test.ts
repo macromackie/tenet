@@ -1,6 +1,6 @@
 import { receiptFor, config, fake, inventory, open, output, target } from "./probe.ts";
 import { committed, fixture, effectTest, write, commit, functionBody as body } from "../fixture.ts";
-import { effectiveRequirement } from "../../src/contracts/changes.ts";
+import { effectiveRequirement } from "../../src/contracts/policy/requirements.ts";
 import { expect } from "bun:test";
 import { Effect } from "effect";
 import * as C from "../../src/contracts/index.ts";

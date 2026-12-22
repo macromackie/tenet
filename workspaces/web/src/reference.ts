@@ -16,9 +16,11 @@ function schema(name: keyof typeof schemas) {
   return schemas[name].properties.schema.enum.join(", ");
 }
 
-function section({ name, usage, description, options, formats }: CommandSpec) {
+function section({ name, usage, replyUsage, description, options, formats }: CommandSpec) {
+  const lines = ["tenet " + usage];
+  if (replyUsage) lines.push("tenet " + replyUsage);
   return `<section id="${name}"><h2>${name}</h2><p>${escape(description)}</p>
-    ${block("tenet " + usage)}
+    ${block(lines.join("\n"))}
     <dl>${options.map(option).join("")}
     ${definition("Formats", formats.join(", "))}
     ${definition("JSON schema", schema(name))}</dl></section>`;

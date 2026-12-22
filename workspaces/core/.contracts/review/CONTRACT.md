@@ -2,11 +2,23 @@
 id: core.review
 kind: machine
 owner: core
-example: { path: src/review/execute.ts, export: execute, shape: function }
+example: { path: src/review/agents/execute.ts, export: execute, shape: function }
 governs:
   - "src/review/**"
   - "src/check/**"
   - "src/storage/**"
+scopes:
+  coordinator:
+    - "src/{review,check}/**"
+    - "src/storage/{history,verified,read-index,sessions,retention}.ts"
+  updates: ["src/{review,check}/**", "src/storage/{sessions,lease,recovery,publication,entries}.ts"]
+  prompt-prefix: ["src/review/**", "src/check/**"]
+  challenge: ["src/{review,check}/**"]
+  fixes: ["src/{review,check}/**"]
+  answer:
+    - "src/review/{history/**,agents/{ask,review-session,register-tools}.ts,journal/archive-links.ts,journal/delivery-links.ts,provider/{review-options,ledger,meter}.ts,inspection/{deliver-result,nested-selection,citations,read}.ts}"
+    - "src/review/skills/**"
+    - "src/{storage,check}/**"
 ---
 
 # Coordinated review

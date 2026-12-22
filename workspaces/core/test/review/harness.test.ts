@@ -26,7 +26,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { type ChecklistDoc } from "../../src/check/index.ts";
 
-test("Pi commits a direct decision, terminates on finish and replays with zero generation", async () => {
+test.concurrent("Pi commits a direct decision, terminates on finish and replays with zero generation", async () => {
   using repo = fixture();
   const events: ChecklistDoc[] = [];
   const f = script(direct);
@@ -40,7 +40,7 @@ test("Pi commits a direct decision, terminates on finish and replays with zero g
   expect(f.state.callCount).toBe(4);
 });
 
-test("long frozen UTF-8 lines page without splitting a character or changing the cited columns", async () => {
+test.concurrent("long frozen UTF-8 lines page without splitting a character or changing the cited columns", async () => {
   using repo = fixture();
   const text = "//" + "🌒".repeat(3000);
   repo.write("mail.ts", text);
@@ -71,7 +71,7 @@ test("long frozen UTF-8 lines page without splitting a character or changing the
 function offered(ctx: TranscriptContext) {
   return ctx.messages.flatMap((m) => (m.role === "system" ? (m.toolsAdded ?? []) : []));
 }
-test("composed worker can cite a nested frozen selection and the coordinator can accept it", async () => {
+test.concurrent("composed worker can cite a nested frozen selection and the coordinator can accept it", async () => {
   using repo = fixture();
   const events: ChecklistDoc[] = [];
   const seen = new Set<string>();
@@ -115,7 +115,7 @@ test("composed worker can cite a nested frozen selection and the coordinator can
   expect(r.diagnostics?.partial).toBeFalse();
 }, 15000);
 
-test("verified history tools enter only linked coordinator prompts", async () => {
+test.concurrent("verified history tools enter only linked coordinator prompts", async () => {
   using repo = fixture();
   await check(repo.root);
   repo.write("mail.ts", source + "\n// edited");
@@ -137,7 +137,7 @@ function sender(root: string) {
   writeMail(root, true);
   commit(root);
 }
-test("one denied judge stops subsequent votes for that credential", async () => {
+test.concurrent("one denied judge stops subsequent votes for that credential", async () => {
   using repo = fixture();
   sender(repo.root);
   let children = 0;
@@ -165,7 +165,7 @@ test("one denied judge stops subsequent votes for that credential", async () => 
   );
 }, 20000);
 
-test("a missing consumer records a gap without dispatching that question", async () => {
+test.concurrent("a missing consumer records a gap without dispatching that question", async () => {
   using repo = fixture();
   repo.write("mail.ts", "export function send(ok:boolean){if(ok)return 1;return 0}");
   const questions: string[] = [];
@@ -197,7 +197,7 @@ function auditReason(criterion: string, value: number) {
   };
 }
 
-test("whole-tree misses survive zero-call replay and never change the checklist", async () => {
+test.concurrent("whole-tree misses survive zero-call replay and never change the checklist", async () => {
   using repo = fixture();
   sender(repo.root);
   const settings = { ...options, worker: { ...options.worker, modelId: "quick" } };
@@ -217,7 +217,7 @@ test("whole-tree misses survive zero-call replay and never change the checklist"
   const calls = provider.state.callCount;
   const pr = await check(repo.root, provider.stream, settings, [], false, "changed");
   expect(pr.maintenance).toBeUndefined();
-  const read = () => Effect.runPromise(Effect.scoped(status(repo.root, null, false)));
+  const read = () => Effect.runPromise(Effect.scoped(status(repo.root, null)));
   expect((await read()).report.rubric).toMatchObject({
     run: first.run,
     score: first.maintenance.score,
@@ -242,7 +242,7 @@ test("whole-tree misses survive zero-call replay and never change the checklist"
   expect((await read()).report.rubric).toBeUndefined();
 }, 30000);
 
-test("a deletion needs the frozen standard and original source on each semantic claim", async () => {
+test.concurrent("a deletion needs the frozen standard and original source on each semantic claim", async () => {
   using repo = fixture();
   const path = "mail.test.ts";
   repo.write("tenet.toml", config("universal@3"));

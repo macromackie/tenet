@@ -1,8 +1,12 @@
 import type { Requirements } from "./examples.ts";
 import { fingerprint, type Digest } from "../snapshot/index.ts";
 import type { Command, Limits, Prepared } from "../sandbox/index.ts";
-import { implementation } from "./catalog.ts";
 import type { Header, Settled } from "./receipt.ts";
+import { familySources, implementation as shared } from "./catalog.ts";
+import { probeDigests } from "./implementation.ts";
+
+const families = probeDigests(shared, familySources);
+const unknown = fingerprint(["unclassified/1", shared, [...families]]);
 
 export function header(
   adapter: string,
@@ -11,6 +15,8 @@ export function header(
   launch?: { command: Command; prepared: Prepared; checker: Digest | null; config: Digest },
 ): Omit<Header, "targets"> {
   const version = adapter + "/2";
+  const [family = adapter] = adapter.split("@", 1);
+  const implementation = families.get(family) ?? unknown;
   const identity = launch?.prepared.identity ?? implementation;
   const key = fingerprint([
     "probe/2",
