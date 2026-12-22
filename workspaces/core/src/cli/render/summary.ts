@@ -1,5 +1,5 @@
 import type { CheckReport } from "../../check/index.ts";
-import { elapsed } from "../renderer.ts";
+import { clean, elapsed, fit } from "../renderer.ts";
 
 function distinct({ gaps }: CheckReport) {
   // Example checks forward the underlying adapter's reason under their own receipt.
@@ -72,6 +72,28 @@ export function usage(r: CheckReport) {
   const lines = [metrics.join(" · ")];
   if (details.length) lines.push(details.join(" · "));
   return lines;
+}
+
+function turns(n: number) {
+  return n === 1 ? "turn" : "turns";
+}
+
+export function health({ diagnostics, elapsedMs }: CheckReport): string[] {
+  if (!diagnostics) return [];
+  const { lengthTruncations, reportRejections, workerRetries, slowestWorker: worker } = diagnostics;
+  const issues = [];
+  if (lengthTruncations)
+    issues.push(`${lengthTruncations} truncated ${turns(lengthTruncations)} (length)`);
+  if (reportRejections && reportRejections >= 5)
+    issues.push(reportRejections + " report rejections");
+  if (workerRetries)
+    issues.push(workerRetries === 1 ? "1 worker retry" : workerRetries + " worker retries");
+  if (worker && worker.elapsedMs >= Math.max(30_000, elapsedMs / 2)) {
+    const seconds = (worker.elapsedMs / 1000).toFixed(1);
+    const name = clean(worker.batch) + " " + fit(worker.label, 60);
+    issues.push(`slowest ${name} (${seconds}s, ${worker.turns} ${turns(worker.turns)})`);
+  }
+  return issues.length ? ["Health · " + issues.join(" · ")] : [];
 }
 
 type Diagnostics = NonNullable<CheckReport["diagnostics"]>;

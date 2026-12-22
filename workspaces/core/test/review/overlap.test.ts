@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall as call } from "@earendil-works/pi-ai";
 import { scoped } from "../fixture.ts";
 import { openHistory } from "../../src/storage/index.ts";
 import { scanArchive } from "../../src/review/index.ts";
@@ -12,10 +12,11 @@ import {
   fixture,
   options,
   parsedResults,
+  reply,
   script,
   reviewServices,
 } from "./harness.ts";
-import { tools } from "./challenge.ts";
+import { assignment, tools, worker } from "./challenge.ts";
 
 function sender() {
   const repo = fixture();
@@ -115,4 +116,58 @@ test("a tight call limit protects coordinator completion before advisory calls",
   expect(result.exit).toBe(0);
   expect(result.spend.requests).toBe(limits.maxCalls);
   expect(result.maintenance?.results.every((r) => r.audit?.judge.reason === "budget")).toBeTrue();
+}, 20000);
+
+test.concurrent("delegate retries a missing report while a sibling is still working", async () => {
+  using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
+  const retried = Promise.withResolvers<void>();
+  const events: ChecklistDoc[] = [];
+  const summaries: unknown[] = [];
+  const provider = script(async (ctx, config) => {
+    if (tools(ctx).includes("delegate")) {
+      const [summary] = parsedResults(ctx);
+      if (!summary) return reply(call("delegate", { selection: "pending-semantic" }));
+      summaries.push(summary);
+      return reply(call("finish", { accept: summary.acceptableDecisions }));
+    }
+    const { work } = assignment(ctx);
+    if (work[0].claim === "C2") await retried.promise;
+    else if (config?.reasoning !== "high") return fauxAssistantMessage("No report");
+    else retried.resolve();
+    return worker(ctx, false);
+  });
+  const result = await check(repo.root, provider.stream, options, events);
+  expect(summaries).toMatchObject([
+    {
+      readyToFinish: true,
+      complete: true,
+      errors: [],
+      failed: [],
+      missing: 0,
+      reportCount: 2,
+    },
+  ]);
+  expect(events.at(-1)?.batches.map((b) => b.effort)).toEqual(["off", "off", "high"]);
+  expect(result.exit).toBe(0);
+}, 20000);
+
+test.concurrent("finish accepts all available decisions with acceptAll and rejects combining with accept", async () => {
+  using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
+  let conflict: unknown;
+  const provider = script((ctx) => {
+    if (!tools(ctx).includes("delegate")) return worker(ctx, false);
+    const [summary, rejected] = parsedResults(ctx);
+    if (!summary) return reply(call("delegate", { selection: "pending-semantic" }));
+    if (!rejected)
+      return reply(call("finish", { accept: summary.acceptableDecisions, acceptAll: true }));
+    conflict = rejected;
+    return reply(call("finish", { acceptAll: true }));
+  });
+  const result = await check(repo.root, provider.stream, options);
+  expect(conflict).toMatchObject({
+    ok: false,
+    errors: ["Use either accept or acceptAll, not both"],
+  });
+  expect(result.exit).toBe(0);
+  expect(result.claims.map((c) => c.state)).toEqual(["pass", "pass"]);
 }, 20000);

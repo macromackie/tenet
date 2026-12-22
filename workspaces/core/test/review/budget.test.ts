@@ -1,5 +1,5 @@
 import { pass, parsedResults, check, direct, fixture, options, script, reply } from "./harness.ts";
-import { estimate } from "../../src/review/provider/estimate.ts";
+import { estimate, generationLimit } from "../../src/review/provider/estimate.ts";
 import { allowance, headroom } from "../../src/review/provider/charges.ts";
 import { emptySpend } from "../../src/check/index.ts";
 
@@ -88,15 +88,16 @@ test.concurrent("pending reservations wait for sibling settlement and preserve f
       }),
     );
   });
+  const maxTokens = 240_000;
   const r = await check(repo.root, f.stream, {
     ...options,
-    limits: { ...options.limits, maxConcurrency: 8, maxTokens: 200_000 },
+    limits: { ...options.limits, maxConcurrency: 8, maxTokens },
   });
   expect(r.counts.pass).toBe(1);
   expect(r.claims.filter((c) => c.complete)).toHaveLength(12);
-  expect(r.spend.tokens).toBeLessThanOrEqual(200_000);
-  expect(r.spend.reservedTokens).toBeGreaterThan(200_000);
-  expect(r.diagnostics?.peakExposure?.tokens).toBeLessThanOrEqual(200_000);
+  expect(r.spend.tokens).toBeLessThanOrEqual(maxTokens);
+  expect(r.spend.reservedTokens).toBeGreaterThan(maxTokens);
+  expect(r.diagnostics?.peakExposure?.tokens).toBeLessThanOrEqual(maxTokens);
   expect(r.diagnostics?.peakPending?.tokens).toBeGreaterThan(0);
 }, 20000);
 
@@ -114,7 +115,7 @@ test.concurrent("unused roles cannot block direct review and generation has room
     { ...options, worker: bad },
   );
   expect(r.exit).toBe(0);
-  expect(outputs[0]).toBe(4096);
+  expect(outputs[0]).toBe(8192);
 });
 test.concurrent("a turn limit and a failed provider remain distinguishable in the report", async () => {
   using repo = fixture();
@@ -133,10 +134,13 @@ test.concurrent("a turn limit and a failed provider remain distinguishable in th
 
 test.concurrent("a worker reaching its call allowance leaves the coordinator room to inspect and accept a sibling", async () => {
   using repo = fixture("\n## Cancellation {#cancel}\nStop on cancellation.");
-  const f = script((ctx) => {
+  let workerLimit: number | undefined;
+  let batches = 0;
+  const f = script((ctx, config) => {
     if (tools(ctx).includes("delegate")) {
       const [summary, checklist] = parsedResults(ctx);
       if (!summary) return reply(fauxToolCall("delegate", { selection: "pending-semantic" }));
+      batches = summary.batches;
       if (!checklist) return reply(fauxToolCall("checklist", {}));
       const accept = checklist.acceptableDecisions;
       return reply(
@@ -146,6 +150,7 @@ test.concurrent("a worker reaching its call allowance leaves the coordinator roo
         }),
       );
     }
+    workerLimit ??= config?.maxTokens;
     const assignment = ctx.messages.find((m) => m.role === "user");
     if (JSON.stringify(assignment).includes("C2"))
       return reply(fauxToolCall("read", { kind: "policy", claim: "C2" }));
@@ -156,7 +161,9 @@ test.concurrent("a worker reaching its call allowance leaves the coordinator roo
     limits: { ...options.limits, maxCalls: 14 },
   });
   expect(r.exit).toBe(2);
+  expect(batches).toBe(2);
   expect(r.spend.requests).toBe(11);
+  expect(workerLimit).toBe(8192);
   expect(r.diagnostics?.terminalDenial).toMatchObject({
     role: "worker",
     dimension: "calls",
@@ -252,7 +259,7 @@ test.concurrent("cache-only overruns stop new calls and absent usage remains res
 test("the near-limit byte bound denies a coordinator with only 19,455 tokens left", () => {
   const total = { ...emptySpend, tokens: 19_980_545 };
   const root = {
-    ...estimate({ messages: [] }, cost, 4096),
+    ...estimate({ messages: [] }, cost, generationLimit.coordinator),
     input: 14427,
     measured: 9066,
     trailing: 4439,
@@ -267,22 +274,27 @@ test("the near-limit byte bound denies a coordinator with only 19,455 tokens lef
     conservative: true,
   });
   expect(allowance({ ...limits, maxTokens: 200_000_000 }, total, root, direct)).toMatchObject({
-    maxTokens: 4096,
+    maxTokens: generationLimit.coordinator,
   });
 });
 
 test("a large delegation protects inspection, acceptance pages and independent confirmation together", () => {
-  const root = { ...estimate({ messages: [] }, cost, 4096), input: 9066 };
-  const challenge = { ...root, output: 2048 };
+  const root = { ...estimate({ messages: [] }, cost, generationLimit.coordinator), input: 9066 };
+  const challenge = { ...root, output: generationLimit.worker };
   const work = { summaries: 1, decisions: 186 };
   const reserve = headroom("worker", root, challenge, false, work);
   const finish = headroom("worker", root, challenge, true, work);
   expect(finish.calls).toBeGreaterThanOrEqual(4);
   expect(finish.tokens).toBeGreaterThan(24577 + 27042 + 8192);
   expect(reserve.calls - finish.calls).toBe(3);
-  expect(reserve.tokens - finish.tokens).toBe(3 * (9066 + 2048));
-  expect(reserve.usd - finish.usd).toBeCloseTo((3 * (9066 + 4096)) / 1e6, 10);
+  expect(reserve.tokens - finish.tokens).toBe(3 * (9066 + challenge.output));
+  expect(reserve.usd - finish.usd).toBeCloseTo(
+    (3 * (9066 + challenge.output * cost.output)) / 1e6,
+    10,
+  );
   const caps = { ...options.limits, maxUsd: reserve.usd };
   expect(allowance(caps, emptySpend, challenge, reserve)).toMatchObject({ dimension: "usd" });
-  expect(allowance(caps, emptySpend, challenge, finish)).toMatchObject({ maxTokens: 2048 });
+  expect(allowance(caps, emptySpend, challenge, finish)).toMatchObject({
+    maxTokens: challenge.output,
+  });
 });

@@ -12,7 +12,10 @@ export function missingEvidence(plan: ChecklistPlan, rule: PlanClaim, refs: read
     return missingPolicies(rule, refs).map((p) => "policy " + p.side + " " + p.path);
   const missing = [];
   if (!policy(rule, refs)) missing.push("policy");
-  if (!coveredSource(plan, rule, rule.subjects, seenPaths(rule, refs)))
+  if (
+    !refs.some((e) => e.kind === "file" || e.kind === "search") ||
+    sourceIssue(plan, rule, rule.subjects, refs)
+  )
     missing.push("governed file or search");
   return missing;
 }
@@ -61,29 +64,28 @@ export function support(tx: Tx, c: Claim, d: Decision, conversation: number) {
 function argument(tx: Tx, c: Claim, d: Decision, refs: Evidence[]) {
   if (d.outcome === "inconclusive" || d.outcome === "disputed") return;
   const rule = tx.rules.get(c.id);
-  if (rule?.scope === "equivalence") {
-    const issue = policyProof(rule, d, refs);
-    if (issue) return issue;
+  if (!rule) return "Unknown claim";
+  const issue = judgment(tx.plan, rule, d, refs);
+  if (issue) return issue;
+  if (rule.scope === "equivalence")
     return occurrences(
       tx,
       d,
       refs.filter((e) => policySide(rule, e) && e.side === "head"),
     );
-  }
-  if (!rule) return "Unknown claim";
-  return behavior(tx, rule, d, refs);
-}
-function behavior(tx: Tx, rule: PlanClaim, d: Decision, refs: Evidence[]) {
-  if (!d.reason.trim() || !policy(rule, refs)) return "Missing policy or argument";
   const sources = refs.filter(
     (e) => e.kind !== "policy" && e.kind !== "probe" && behaviorSide(rule, e),
   );
-  if (d.outcome === "pass" || d.outcome === "refuted") {
-    if (!positive(tx.plan, rule, d, refs))
-      return "Cite a complete governed source observation and a counterexample";
-  }
   if (!sources.length) return "Missing behavior evidence";
   return occurrences(tx, d, sources);
+}
+function judgment(plan: ChecklistPlan, rule: PlanClaim, d: Decision, refs: readonly Evidence[]) {
+  if (rule.scope === "equivalence") return policyProof(rule, d, refs);
+  if (!d.reason.trim()) return "Explain the review judgment in reason";
+  if (!policy(rule, refs)) return "Missing complete policy on " + rule.cell.split("/")[0];
+  if (d.outcome !== "pass" && d.outcome !== "refuted") return;
+  if (!d.counterexample?.trim()) return "Supply a concrete counterexample";
+  return sourceIssue(plan, rule, d.part.subjects, refs);
 }
 function behaviorSide(rule: PlanClaim, e: Evidence) {
   if (rule.cell.endsWith("/" + e.side)) return true;
@@ -105,9 +107,7 @@ function policy(rule: PlanClaim, refs: readonly Evidence[]) {
       rule.cell.startsWith(e.side + "/"),
   );
 }
-function implementation(rule: PlanClaim, path: string) {
-  return !rule.policyPaths.includes(path) && !/(^|\/)\.contracts\/|(^|\/)tenet\.toml$/u.test(path);
-}
+const policyFile = /(^|\/)\.contracts\/|(^|\/)tenet\.toml$/u;
 function seenPaths(rule: PlanClaim, refs: readonly Evidence[]) {
   const seen = new Set<string>();
   for (const e of completeRanges(refs)) {
@@ -118,29 +118,62 @@ function seenPaths(rule: PlanClaim, refs: readonly Evidence[]) {
   }
   return seen;
 }
-function positive(plan: ChecklistPlan, rule: PlanClaim, d: Decision, refs: readonly Evidence[]) {
-  if (rule.scope === "equivalence") return !policyProof(rule, d, refs);
-  if (!d.reason.trim() || !d.counterexample?.trim() || !policy(rule, refs)) return false;
-  return coveredSource(plan, rule, d.part.subjects, seenPaths(rule, refs));
-}
-function coveredSource(plan: ChecklistPlan, rule: PlanClaim, subjects: Digest, seen: Set<string>) {
-  const observed = (path: string | null) =>
-    path !== null && seen.has(path) && implementation(rule, path);
-  const set = plan.sets.find((s) => s.id === subjects);
-  if (semanticStandard(rule)) {
-    const impacted = plan.paths.find((s) => s.id === rule.impact);
-    return impacted?.paths.some(observed) ?? false;
-  }
-  if (rule.quantifier === "each")
-    return (
-      set !== undefined && set.members.length > 0 && set.members.every((m) => observed(m.path))
+function sourceIssue(
+  plan: ChecklistPlan,
+  rule: PlanClaim,
+  subjects: Digest,
+  refs: readonly Evidence[],
+) {
+  const seen = seenPaths(rule, refs);
+  if (rule.quantifier === "each") {
+    const members = plan.sets.find((s) => s.id === subjects)?.members ?? [];
+    const uncovered = members.filter((m) => !m.path || !seen.has(m.path));
+    if (members.length && !uncovered.length) return;
+    return sourceAdvice(
+      rule,
+      refs,
+      uncovered.slice(0, 3).map((m) => m.path ?? m.id),
     );
-  return (
-    (set && set.members.some((m) => observed(m.path))) ||
-    plan.paths.some(
-      (s) => (s.id === rule.governed || s.id === rule.impact) && s.paths.some(observed),
-    )
-  );
+  }
+
+  const missing = new Set<string>();
+  for (const path of sourcePaths(plan, rule, subjects)) {
+    if (seen.has(path)) return;
+    if (missing.size < 3) missing.add(path);
+  }
+  return sourceAdvice(rule, refs, [...missing]);
+}
+
+function* sourcePaths(plan: ChecklistPlan, rule: PlanClaim, subjects: Digest) {
+  const paths = (id: Digest) => plan.paths.find((s) => s.id === id)?.paths ?? [];
+  if (!semanticStandard(rule)) {
+    const set = plan.sets.find((s) => s.id === subjects);
+    for (const member of set?.members ?? []) if (member.path) yield member.path;
+    yield* paths(rule.governed);
+  }
+  const policy = new Set(rule.policyPaths);
+  for (const path of paths(rule.impact)) {
+    if (!policy.has(path) && !policyFile.test(path)) yield path;
+  }
+}
+
+function sourceAdvice(rule: PlanClaim, refs: readonly Evidence[], missing: string[]) {
+  const side = rule.cell.split("/")[1];
+  const reads = refs.filter((e) => e.kind === "file" || e.kind === "search");
+  const details = [];
+  if (missing.length) {
+    const prefix = rule.quantifier === "each" ? "uncovered members " : "missing e.g. ";
+    const removed = semanticStandard(rule)?.removed;
+    const paths = missing.map((path) => (removed?.includes(path) ? "base " + path : path));
+    details.push(prefix + paths.join(", "));
+  }
+  const wrong = reads.find((e) => !behaviorSide(rule, e));
+  if (wrong) details.push(wrong.id + " is on the wrong side");
+  const complete = new Set(completeRanges(reads).map((e) => e.range?.key));
+  const partial = reads.find((e) => (e.range ? !complete.has(e.range.key) : e.truncated));
+  if (partial) details.push(partial.id + " is truncated or missing pages");
+  const request = "Cite a complete " + side + " source observation";
+  return details.length ? request + " (" + details.join(", ") + ")" : request;
 }
 function matchesCoveredPart(claim: Claim, subjects: Digest, decision: Decision) {
   return (
@@ -168,7 +201,7 @@ function supportsDecision(
     exact(
       decision.refs,
       refs.map((item) => item.id),
-    ) && positive(plan, rule, decision, refs)
+    ) && !judgment(plan, rule, decision, refs)
   );
 }
 

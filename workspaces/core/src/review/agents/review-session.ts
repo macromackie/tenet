@@ -3,6 +3,7 @@ import {
   Coordinator,
   decode,
   type Delivery,
+  type Batch,
   type ReviewJob,
   type Session,
 } from "../../check/index.ts";
@@ -15,6 +16,7 @@ import { agents } from "./prompt.ts";
 import { verifier } from "./instructions.ts";
 import { settings, open, close } from "../journal/harness.ts";
 import { snapshot, seed, commit, commitBatch, watchChecklist } from "../journal/pi-document.ts";
+import { access } from "../provider/guard-stream.ts";
 import { reviewTelemetry } from "../provider/telemetry.ts";
 import { redact } from "../journal/review-errors.ts";
 import { opening } from "../journal/handles.ts";
@@ -38,16 +40,67 @@ function recordDeliveries(
     }
   });
 }
+
+function workerTimes(requests: Budget["timings"]) {
+  const times = new Map<number, { start: number; end: number; turns: number }>();
+  for (const { role, conversation, startedMs, endedMs } of requests) {
+    if (role === "coordinator" || conversation === null || endedMs === null) continue;
+    const time = times.getOrInsertComputed(conversation, () => ({
+      start: startedMs,
+      end: startedMs,
+      turns: 0,
+    }));
+    time.start = Math.min(time.start, startedMs);
+    time.end = Math.max(time.end, endedMs);
+    time.turns++;
+  }
+  return times;
+}
+
+function workerLabel(batch: Batch, job: ReviewJob) {
+  const claim = job.plan.claims.find((c) => c.id === batch.parts[0]?.claim);
+  return claim?.clause.split("#").at(-1) || "worker";
+}
+
+function workerHealth(batches: readonly Batch[], requests: Budget["timings"], job: ReviewJob) {
+  if (!batches.length) return {};
+  let retries = 0;
+  const byConversation = workerTimes(requests);
+  let slowest;
+  for (const batch of batches) {
+    if (batch.status === "expired") retries++;
+    const time = byConversation.get(batch.conversation);
+    if (!time) continue;
+    const elapsedMs = time.end - time.start;
+    if (!slowest || elapsedMs > slowest.elapsedMs)
+      slowest = { batch, elapsedMs, turns: time.turns };
+  }
+  const health = retries ? { workerRetries: retries } : {};
+  if (!slowest) return health;
+  const { batch, elapsedMs, turns } = slowest;
+  const label = workerLabel(batch, job);
+  return { ...health, slowestWorker: { batch: batch.id, label, elapsedMs, turns } };
+}
+
 function observe(
   run: Effect.Success<ReturnType<typeof reviewTelemetry>>,
   budget: Budget,
   job: ReviewJob,
 ) {
+  let batches: readonly Batch[] = [];
   return {
+    snapshot: () =>
+      snapshot(budget.h, job).pipe(
+        Effect.map((doc) => {
+          if (doc.phase === "closed") batches = doc.batches;
+          return doc;
+        }),
+      ),
     timings: () => budget.timings,
     diagnostics: () => ({
       ...run.diagnostics(),
       ...budget.counts,
+      ...workerHealth(batches, budget.timings, job),
       ...budget.diagnostics.report(budget.limits),
     }),
     commit: (op: Parameters<Session["commit"]>[0]) => {
@@ -63,8 +116,10 @@ const session = Effect.fn("tenet.review.session")(function* (
   source: ReviewProvider,
 ) {
   const options = yield* decode(ReviewOptions, raw);
-  const { registry, ...models } = yield* agents({ job, options });
   const run = yield* reviewTelemetry(job.lease.resumed);
+  const { onReportRejected } = run;
+  const { registry, ...models } = yield* agents({ job, options, onReportRejected });
+  access(models.models).onLength = run.onLength;
   const { directory, resumed, deadlineMs } = job.lease;
   if (resumed) yield* preflight(job);
   const h = yield* open(directory, {
@@ -91,7 +146,6 @@ const session = Effect.fn("tenet.review.session")(function* (
     return {
       resumeTargets,
       ...observe(run, budget, job),
-      snapshot: () => snapshot(h, job),
       commitBatch: (ops) => commitBatch(h, job, ops),
       opening: (doc) => opening(job, doc),
       coordinate: (content) => budget.coordinate(execute({ runtime, job, content })),

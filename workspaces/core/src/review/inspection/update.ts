@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import type { PlanClaim } from "../../contracts/index.ts";
 import { committed } from "../journal/assignment-entry.ts";
 import { policies } from "./excerpts.ts";
-import { actions, listing } from "./checklist-view.ts";
+import { acceptableIds, actions, listing } from "./checklist-view.ts";
 import { select } from "../journal/claim-parts.ts";
 import { handle, pendingProbes } from "../journal/handles.ts";
 import {
@@ -17,12 +17,20 @@ import {
 import { submit } from "../journal/pi-document.ts";
 import { op, decisions } from "./citations.ts";
 import { Finish, Update, Report, Input, result, page, type Call } from "../journal/protocol.ts";
+const accepted = Effect.fnUntraced(function* (
+  c: Call,
+  input: Pick<typeof Finish.Type, "accept" | "acceptAll">,
+) {
+  if (input.acceptAll && input.accept?.length)
+    return yield* problem("Use either accept or acceptAll, not both");
+  return input.acceptAll ? acceptableIds(c.doc) : (input.accept ?? []);
+});
 const applyUpdate = Effect.fnUntraced(function* (c: Call, raw: unknown, finish: boolean) {
   const input = finish
     ? { ...(yield* decode(Finish, raw)), reopen: [] }
     : yield* decode(Update, raw);
   const decide = yield* decisions(c, input.decide ?? []);
-  const accept = input.accept ?? [];
+  const accept = yield* accepted(c, input);
   const reopen = yield* selections(c, input.reopen);
   const command = !finish
     ? { kind: "update" as const, accept, decide, reopen }
@@ -124,10 +132,8 @@ const deliveredPolicies = Effect.fnUntraced(function* (c: Call, part: Part) {
   return delivered;
 });
 
-function policyAdvice(c: Call, rule: PlanClaim, delivered: Evidence[], refs: readonly string[]) {
+function policyAdvice(c: Call, rule: PlanClaim, delivered: Evidence[], omitted: string[]) {
   const missing = new Set(missingEvidence(c.job.plan, rule, delivered));
-  const cited = delivered.filter((e) => refs.includes(e.id));
-  const omitted = new Set(missingEvidence(c.job.plan, rule, cited));
   const ready = [];
   const needed = [];
   for (const { side, path } of policies(rule)) {
@@ -140,7 +146,7 @@ function policyAdvice(c: Call, rule: PlanClaim, delivered: Evidence[], refs: rea
     const ids = policyRefs(c, rule, matches);
     if (ids)
       ready.push(
-        label + " " + ids + (omitted.has("policy " + label) ? " (missing from refs)" : ""),
+        label + " " + ids + (omitted.includes("policy " + label) ? " (missing from refs)" : ""),
       );
   }
   const advice = [];
@@ -168,9 +174,15 @@ const rejected = Effect.fnUntraced(function* (
 ) {
   const rule = c.job.plan.claims.find((r) => r.id === part?.claim);
   const [first, ...rest] = errors;
-  if (first && rule && part && /\b(?:policy|policies|delivered E ref)\b/iu.test(first)) {
-    const advice = policyAdvice(c, rule, yield* deliveredPolicies(c, part), refs);
-    if (advice) errors = [first.replace(/\.?$/u, ". ") + advice, ...rest];
+  if (first && rule && part) {
+    const cited = c.doc.evidence.filter(
+      (e) => e.kind === "policy" && e.conversation === c.api.conversationId && refs.includes(e.id),
+    );
+    const omitted = missingEvidence(c.job.plan, rule, cited);
+    if (omitted.some((item) => item.startsWith("policy")) || first.includes("delivered E ref")) {
+      const advice = policyAdvice(c, rule, yield* deliveredPolicies(c, part), omitted);
+      if (advice) errors = [first.replace(/\.?$/u, ". ") + advice, ...rest];
+    }
   }
   return result({ ok: false, ids: [], complete: false, errors });
 });

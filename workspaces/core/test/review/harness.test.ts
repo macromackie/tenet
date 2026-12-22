@@ -259,7 +259,7 @@ test.concurrent("a deletion needs the frozen standard and original source on eac
   const report = await check(repo.root, provider.stream, options, [], false, "changed");
   expect(report.exit, JSON.stringify(report.gaps)).toBe(0);
   expect(report.maintenance).toBeUndefined();
-  expect(errors).toContain("Missing policy or argument");
+  expect(errors).toContain("Missing complete policy on head");
   for (const name of ["durable-tests", "configuration-lifecycle", "behavior-ownership"]) {
     const rule = standards.flatMap((s) => s.rules).find((r) => r.clause === "universal@3#" + name);
     expect(policies.get("universal@3#" + name)).toMatchObject({

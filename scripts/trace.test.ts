@@ -15,14 +15,9 @@ import { perfetto, readTrace, traceCli } from "./trace.ts";
 const started = 1_700_000_000_000;
 
 function turn(conversation: number, entry: number, start: number, end: number) {
-  return {
-    status: "settled" as const,
-    role: conversation === 1 ? "coordinator" : "worker",
-    conversation,
-    entry,
-    startedMs: started + start,
-    endedMs: started + end,
-  };
+  const role = conversation === 1 ? "coordinator" : "worker";
+  const times = { startedMs: started + start, endedMs: started + end };
+  return { status: "settled" as const, role, conversation, entry, ...times };
 }
 
 const requests = [
@@ -65,6 +60,9 @@ const tool = { id: "t", name: "read", argsRef: 2, resultRef: 3, durationMs: 6, i
 function fixture(): Source {
   const tools = [{ ...tool, claims: [], decisions: [] }];
   const parts = [{ claim: "C1" }];
+  const link = { conversation: 2, entry: 13, kind: "pi.assistant" };
+  const prePublication = { probes: { elapsedMs: 140 }, finalization: { elapsedMs: 80 } };
+  const spend = { requests: 6, usd: 0.01 };
   return {
     started,
     transcript: {
@@ -72,15 +70,7 @@ function fixture(): Source {
       conversations: { 2: { promptRefs: [1], systemRefs: [], compactions: [] } },
       turns: { "2/7": { conversation: 2, entry: 7, textRefs: [0], tools } },
     },
-    report: {
-      run: "R7",
-      elapsedMs: 1000,
-      gaps: [],
-      spend: { requests: 6, usd: 0.01 },
-      diagnostics: {
-        prePublication: { probes: { elapsedMs: 140 }, finalization: { elapsedMs: 80 } },
-      },
-    },
+    report: { run: "R7", elapsedMs: 1000, gaps: [], spend, diagnostics: { prePublication } },
     plan: { claims: [{ id: "C1", clause: "policy#configuration-lifecycle" }] },
     doc: {
       timings: { requests: [...requests].reverse(), spans },
@@ -93,12 +83,7 @@ function fixture(): Source {
       consultations: [{ conversation: 2, call: "inspect" }],
     },
     probes: ["native"],
-    links: ["read", "report"].map((call) => ({
-      conversation: 2,
-      entry: 13,
-      kind: "pi.assistant",
-      call,
-    })),
+    links: ["read", "report"].map((call) => ({ ...link, call })),
   };
 }
 
@@ -114,6 +99,7 @@ test("recorded boundaries and proposal ownership determine the critical path", (
     ["publish", "Coordinator/2", "seal"],
   ]);
   expect(trace.straggler).toBe("B3");
+  expect(trace.insights).toEqual([]);
   const bars = trace.lanes.flatMap((l) => l.bars);
   expect(bars.find((b) => b.id === "startup")?.end).toBe(100);
   expect(bars.find((b) => b.id === "seal")?.start).toBe(930);
@@ -185,15 +171,25 @@ test("an early probe kickoff cannot point backwards from startup", () => {
 
 test("later waves originate from the coordinator turn that requested them", () => {
   const source = fixture();
-  source.doc.timings = {
-    requests: [...requests, turn(5, 19, 910, 930), turn(1, 21, 935, 950)],
-    finalizationMs: 50,
-  };
+  const second = [turn(1, 18, 10000, 10200), turn(5, 19, 10300, 20300), turn(1, 21, 20400, 20500)];
+  source.doc.timings = { requests: [...requests.slice(0, -1), ...second], finalizationMs: 50 };
+  const parts = ["C2", "C3", "C4", "C5", "C6"].map((claim) => ({ claim }));
+  const rejected = { ...tool, name: "report", isError: true, claims: [], decisions: [] };
+  const tools = [rejected, rejected, rejected];
+  const worker = { conversation: 5, entry: 19, textRefs: [], tools };
+  source.transcript!.turns["5/19"] = { ...worker, stopReason: "length" };
   source.doc.batches = [
     ...source.doc.batches,
-    { id: "B4", conversation: 5, answer: 19, proposal: null, parts: [], reports: [] },
+    { id: "B4", conversation: 5, answer: 19, proposal: null, parts, reports: [] },
   ];
-  const { edges } = buildTrace(source);
+  const { edges, insights } = buildTrace(source);
+  expect(Object.fromEntries(insights.map((i) => [i.kind, i.laneId]))).toEqual({
+    serialization: "Coordinator",
+    waves: "Coordinator",
+    straggler: "B4",
+    length: "B4",
+    rejections: "B4",
+  });
   expect(edges.find((e) => e.toId === "B4/1")?.fromId).toBe("Coordinator/2");
   expect(edges.find((e) => e.toId === "Coordinator/3")?.fromId).toBe("B4/1");
 });
@@ -203,6 +199,7 @@ test("the viewer embeds inert trace data and executable pinch and arrow controls
   source.plan.claims = [{ id: "C1", clause: "</script><script>bad()</script>" }];
   const trace = buildTrace(source);
   const html = renderTrace(trace);
+  expect(html).not.toContain('id="insights"');
   function content(selector: string) {
     let value = "";
     new HTMLRewriter()

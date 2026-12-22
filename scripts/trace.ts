@@ -75,6 +75,12 @@ export type Lane = {
   reads?: number;
   background?: boolean;
 };
+export type Insight = {
+  kind: "length" | "rejections" | "serialization" | "waves" | "straggler";
+  label: string;
+  detail: string;
+  laneId: string;
+};
 export type Edge = { fromId: string; toId: string; kind: string; label: string };
 
 const read = Effect.fn("trace.read")(function* (root: string, target: string) {
@@ -198,7 +204,21 @@ async function write(path: string, data: string) {
 
 const files = { read: readTrace, write };
 
-export async function traceCli(args: string[], io = files) {
+function summary(insights: Insight[]) {
+  const groups = Map.groupBy(insights, (i) => i.kind);
+  const lines = [];
+  for (const [kind, items] of groups) {
+    if (kind === "rejections" && items.length > 1) {
+      const lanes = items.slice(0, 3).map((i) => i.label);
+      if (items.length > 3) lanes.push("and " + (items.length - 3) + " more lanes");
+      lines.push(lanes.join(", "));
+    } else lines.push(items[0]!.detail);
+  }
+  if (lines.length === 1) lines.unshift("Bottlenecks");
+  return lines.map((line) => Bun.stripANSI(line).replace(/[\p{Cc}\p{Cf}]/gu, " "));
+}
+
+async function generate(args: string[], io: typeof files) {
   const { positionals, values } = parseArgs({
     args,
     allowPositionals: true,
@@ -220,12 +240,17 @@ export async function traceCli(args: string[], io = files) {
     throw new Error("Choose distinct HTML and JSON paths");
   await io.write(out, renderTrace(trace));
   if (values.perfetto) await io.write(values.perfetto, JSON.stringify(perfetto(trace)));
-  return out;
+  return { out, trace };
+}
+
+export async function traceCli(args: string[], io = files) {
+  return (await generate(args, io)).out;
 }
 
 if (import.meta.main) {
   try {
-    console.log(await traceCli(process.argv.slice(2)));
+    const { out, trace } = await generate(process.argv.slice(2), files);
+    console.log([out, ...summary(trace.insights)].join("\n"));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

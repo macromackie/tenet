@@ -94,10 +94,12 @@ function coordinate(ctx: TranscriptContext, weak: boolean) {
     const refs = [...before, ...after];
     if (scope !== "equivalence") return pass(id, refs);
     if (weak) return violation(id, refs, after[0]);
-    return {
-      ...pass(id, attempt === 0 ? after : refs),
-      equivalence: attempt === 1 ? { ...equivalence, authority: "proposed" } : equivalence,
-    };
+    const proof = { ...pass(id, refs), equivalence };
+    if (attempt === 0) return { ...proof, refs: after };
+    if (attempt === 1) return { ...proof, equivalence: { ...equivalence, authority: "proposed" } };
+    if (attempt === 2) return { ...proof, equivalence: { ...equivalence, obligations: " " } };
+    if (attempt === 3) return { ...proof, counterexample: " " };
+    return proof;
   });
   return reply(call(weak ? "update" : "finish", { decide }));
 }
@@ -131,7 +133,12 @@ for (const weak of [false, true]) {
           comparison: { basis: "worsened" },
         });
       } else {
-        expect(doc?.operations.filter((o) => !o.reply.ok)).toHaveLength(2);
+        expect(doc?.operations.flatMap((o) => o.reply.errors)).toEqual([
+          expect.stringContaining("base " + path),
+          expect.stringContaining('equivalence.authority to "team"'),
+          expect.stringContaining("equivalence.obligations"),
+          expect.stringContaining("counterexample"),
+        ]);
         const proof = doc?.decisions.find((d) => d.equivalence);
         expect(doc?.evidence.filter((e) => proof?.refs.includes(e.id)).map((e) => e.kind)).toEqual([
           "policy",

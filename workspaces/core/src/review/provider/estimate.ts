@@ -8,8 +8,8 @@ import { tokens as chargedTokens } from "./ledger.ts";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 
 export const generationLimit = {
-  coordinator: 4096,
-  worker: 2048,
+  coordinator: 8192,
+  worker: 8192,
   ask: 4096,
   rubric: 512,
 } as const;

@@ -17,6 +17,7 @@ import type { Fanout } from "./worker-summary.ts";
 import type { Assignments, Role } from "../journal/tracing.ts";
 type Setup = Fanout & {
   agent: Agents;
+  onReportRejected: () => void;
   job: ReviewJob;
   role: Role;
   assignments: Assignments;
@@ -38,6 +39,7 @@ function invoke(c: Call, setup: Setup, name: string, raw: unknown) {
       return report({ c, raw }).pipe(
         Effect.tap((response) =>
           Effect.sync(() => {
+            if (rejected(response)) return setup.onReportRejected();
             const notify = c.batch && setup.confirmations.get(c.batch.task);
             if (notify && S.is(Reported)(response.details))
               for (const id of response.details.refs) if (id.startsWith("V")) notify(id);
@@ -72,13 +74,14 @@ export function tools(setup: Setup, services: Services.Context<never>): ToolRegi
           const call = yield* authorize(setup, api, context);
           return yield* invoke(call, setup, d.name, raw);
         }).pipe(
-          Effect.catch((e) =>
-            Effect.succeed(
+          Effect.catch((e) => {
+            if (d.name === "report") setup.onReportRejected();
+            return Effect.succeed(
               d.name === "dispatch"
                 ? { structuredOutput: { errors: [redact(e.message)] }, isError: true }
                 : result({ ok: false, complete: false, errors: [e.message] }),
-            ),
-          ),
+            );
+          }),
         );
         return run(work, { signal: context.abortSignal });
       },
@@ -88,6 +91,14 @@ export function tools(setup: Setup, services: Services.Context<never>): ToolRegi
       },
     }),
   );
+}
+
+const failure = S.Struct({ ok: S.Literal(false) });
+const failedOutput = S.decodeUnknownOption(S.fromJsonString(failure));
+function rejected(response: ReturnType<typeof result>) {
+  if (response.isError || S.is(failure)(response.details)) return true;
+  const block = response.output?.[0];
+  return block?.type === "text" && failedOutput(block.text)._tag === "Some";
 }
 
 const Reported = S.Struct({ refs: S.Array(S.String) });

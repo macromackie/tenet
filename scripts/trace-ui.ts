@@ -1,36 +1,97 @@
+import type { Transcript } from "../workspaces/core/src/review/index.ts";
+import type { Bar, Lane, Source, TraceSpan } from "./trace.ts";
+
+export function recorded({ doc, started, sidecar }: Source) {
+  const raw: TraceSpan[] = [...(doc.timings?.spans ?? []), ...(sidecar?.spans ?? [])];
+  const index = new Map(raw.map((s) => [s.id, s]));
+  return raw
+    .sort((a, b) => a.startedMs - b.startedMs)
+    .map((s) => {
+      let p = s;
+      const seen = new Set<string>();
+      while (p.conversation == null && p.parent && !seen.has(p.id)) {
+        seen.add(p.id);
+        p = index.get(p.parent) ?? p;
+      }
+      const start = Math.max(0, s.startedMs - started);
+      const end = Math.max(start, s.endedMs - started);
+      const parent = s.parent ? "span/" + s.parent : null;
+      const span = { ...s, id: "span/" + s.id, parent, label: s.label ?? s.name, start, end };
+      if (p.conversation != null) span.conversation = p.conversation;
+      return span;
+    });
+}
+export type Span = ReturnType<typeof recorded>[number];
+
+function kind(s: Span) {
+  if (s.name === "tenet.review.delegate" || s.label === "delegate") return "wait";
+  if (s.name === "pi.durable.submit" && s.label === "input") return "prep";
+  if (/^(read|consult|report|finish|update|checklist|search|probe)$/.test(s.label)) return "tool";
+  if (/\.(read|consult|report|submit|validate)$/.test(s.name) || s.detail?.includes("pi.tool"))
+    return "tool";
+  return "prep";
+}
+function segments(turns: Bar[], spans: Span[], transcript: Transcript) {
+  const parts: Bar[] = spans
+    .filter((s) => s.name !== "tenet.check.coordinate")
+    .map((s) => ({ ...s, barKind: kind(s) }));
+  const rank = { wait: 0, tool: 1, prep: 2, llm: 3 };
+  parts.sort((a, b) => rank[a.barKind!] - rank[b.barKind!] || a.end - a.start - (b.end - b.start));
+  // Tool calls can overlap. Use the longest duration only where no recorded interval exists.
+  for (const [i, turn] of turns.entries()) {
+    const tools = transcript.turns[turn.turnKey!]?.tools ?? [];
+    const ms = Math.max(0, ...tools.map((t) => t.durationMs ?? 0));
+    const start = turn.end;
+    const next = turns[i + 1]?.start ?? Infinity;
+    if (!ms || parts.some((s) => s.barKind !== "prep" && s.start < next && s.end > start)) continue;
+    const end = Math.min(start + ms, next);
+    const id = turn.id + "/tools";
+    const wait = tools.some((t) => t.name === "delegate");
+    const label = wait ? "Delegation" : "Tool execution";
+    const barKind = wait ? "wait" : "tool";
+    parts.unshift({ id, label, barKind, start, end, estimated: true });
+  }
+  return parts;
+}
+
+export function fill(
+  lane: Lane,
+  spans: Span[],
+  transcript: Transcript,
+  start: number,
+  end: number,
+  limit = end,
+) {
+  lane.spanIds = spans.map((s) => s.id);
+  const parts = segments(lane.bars, spans, transcript);
+  end = Math.max(end, ...parts.map((p) => Math.min(p.end, limit)));
+  const bars: Bar[] = [];
+  const fallback = { label: "Prep / commit", barKind: "prep", estimated: true } as const;
+  function gap(a: number, b: number) {
+    const cuts = parts.flatMap((s) => [s.start, s.end]).filter((t) => t > a && t < b);
+    let previous;
+    for (const stop of [...cuts.sort((x, y) => x - y), b]) {
+      if (stop <= a) continue;
+      const part = parts.find((p) => p.start <= a && p.end >= stop) ?? fallback;
+      const { label, barKind = "prep", estimated = false } = part;
+      const id = lane.id + "/gap/" + bars.length;
+      if (previous === part) bars.at(-1)!.end = stop;
+      else bars.push({ id, start: a, end: stop, label, barKind, estimated });
+      previous = part;
+      a = stop;
+    }
+  }
+  for (const t of lane.bars) {
+    gap(start, t.start);
+    bars.push(t);
+    start = Math.max(start, t.end);
+  }
+  gap(start, end);
+  lane.bars = bars;
+}
+
 export const controls = `
 const pressed=id=>$(id).getAttribute('aria-pressed')==='true'
-function view(a,s){
-  span=clamp(s,Math.min(10,D),D);left=clamp(a,0,D-span);hover=null;tip.hidden=true;draw()
-}
-function zoomTo(a,b,pad=0){
-  cancelAnimationFrame(frame)
-  const start=performance.now(),from=left,old=span,w=Math.max(10,b-a),goal=Math.min(D,w*(1+2*pad))
-  const dest=clamp(a-w*pad,0,D-goal)
-  function animate(now){
-    const t=1-(1-clamp((now-start)/200,0,1))**3
-    view(from+(dest-from)*t,old+(goal-old)*t)
-    if(t<1)frame=requestAnimationFrame(animate)
-  }
-  frame=requestAnimationFrame(animate)
-}
-function zoom(f,p=width/2){
-  cancelAnimationFrame(frame)
-  const s=clamp(span*f,Math.min(D,10),D);view(left+(span-s)*p/width,s)
-}
-function pan(dx){cancelAnimationFrame(frame);view(left+span*dx/width,span)}
-plot.addEventListener('wheel',e=>{
-  if(!e.ctrlKey&&!e.shiftKey&&Math.abs(e.deltaY)>=Math.abs(e.deltaX))return
-  e.preventDefault()
-  if(e.ctrlKey){if(!gesture)zoom(Math.exp(e.deltaY*.012),local(e))}
-  else pan(e.shiftKey&&e.deltaY?e.deltaY:e.deltaX)
-},{passive:false})
-plot.addEventListener('gesturestart',e=>{e.preventDefault();gesture=1})
-plot.addEventListener('gesturechange',e=>{
-  e.preventDefault()
-  if(gesture&&e.scale>0){zoom(gesture/e.scale,Number.isFinite(e.clientX)?local(e):width/2);gesture=e.scale}
-})
-plot.addEventListener('gestureend',e=>{e.preventDefault();gesture=0})
 plot.onpointerdown=e=>{
   if(e.button!==0)return
   cancelAnimationFrame(frame);plot.setPointerCapture(e.pointerId);plot.style.cursor='grabbing'
@@ -63,7 +124,18 @@ window.onkeydown=e=>{
     ArrowLeft:()=>pan(-width/5),ArrowRight:()=>pan(width/5),Escape:()=>{hoverAt(null);inspect(null)}}[e.key]
   if(typeof action==='function'){e.preventDefault();action()}
 }
-$('slow').onclick=()=>lanes.find(l=>l.id===data.straggler)?.el.scrollIntoView({block:'center',behavior:'smooth'})
+for(const item of data.insights){
+  const lane=lanes.find(l=>l.id===item.laneId)
+  const chip=add($('insights'),'button',item.label)
+  chip.title=item.detail
+  chip.setAttribute('aria-label',item.detail)
+  const match=lane.turns.find(b=>{
+    const t=turns[b.turnKey]
+    if(item.kind==='length')return t?.stopReason==='length'
+    if(item.kind==='rejections')return t?.tools.some(tool=>tool.name==='report'&&tool.isError)
+  })
+  chip.onclick=()=>jump(match||lane.turns[0]||lane.bars[0])
+}
 ribbon();layout();window.onresize=layout;window.addEventListener('themechange',layout)
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',layout)
 `;

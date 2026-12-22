@@ -56,8 +56,8 @@ function judges(assignments: Catalog["assignments"], options: ReviewOptions, dea
     deadline,
   );
 }
-type AgentInput = { job: ReviewJob; options: ReviewOptions };
-export const agents = Effect.fnUntraced(function* ({ job, options }: AgentInput) {
+type AgentInput = { job: ReviewJob; options: ReviewOptions; onReportRejected: () => void };
+export const agents = Effect.fnUntraced(function* ({ job, options, onReportRejected }: AgentInput) {
   const { assignments, models } = catalog();
   const services = yield* Effect.context<never>();
   const prior = yield* priorTools(job);
@@ -87,12 +87,12 @@ export const agents = Effect.fnUntraced(function* ({ job, options }: AgentInput)
     };
   };
   for (const role of roles) {
-    const list = tools({ job, confirmations, role, options, agent, assignments, models }, services);
-    const hooks = [compact(job, role, options.limits)];
-    if (role === "coordinator") {
-      list.push(...prior);
-      hooks.push(continuation(job));
-    }
+    const list = tools(
+      { job, confirmations, role, options, agent, assignments, models, onReportRejected },
+      services,
+    );
+    const hooks = [compact(job, role, options.limits), continuation(job)];
+    if (role === "coordinator") list.push(...prior);
     const turns = role === "coordinator" ? rootTurns : Math.max(rootTurns, 64);
     configs.set(role, register(registry, role, list, turns, hooks));
   }

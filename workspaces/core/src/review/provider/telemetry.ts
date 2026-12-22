@@ -132,6 +132,8 @@ export const reviewTelemetry = Effect.fnUntraced(function* (resumed = false) {
   return {
     telemetry: bridge.root,
     diagnostics: () => metrics.snapshot(),
+    onLength: () => metrics.count("lengthTruncations"),
+    onReportRejected: () => metrics.count("reportRejections"),
     active: () => metrics.active,
     delivery: (kind: "spills" | "retrievals") => metrics.delivery(kind),
   };

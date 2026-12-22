@@ -271,25 +271,26 @@ test.concurrent("two missing reports require manual review or explicit escalatio
   using repo = fixture();
   const summaries: unknown[] = [];
   const events: ChecklistDoc[] = [];
-  const provider = script((ctx, config) => {
-    if (!tools(ctx).includes("delegate"))
-      return config?.reasoning === "high" ? worker(ctx, false) : fauxAssistantMessage("No report");
+  const provider = script((ctx) => {
+    if (!tools(ctx).includes("delegate")) {
+      if (assignment(ctx).batch === "B3") return worker(ctx, false);
+      return fauxAssistantMessage("No report");
+    }
     const outputs = parsedResults(ctx);
-    if (outputs.length < 3) return reply(call("delegate", { selection: "pending-semantic" }));
-    if (outputs.length === 3) return reply(call("delegate", { claims: ["C1"], effort: "high" }));
+    if (outputs.length < 2) return reply(call("delegate", { selection: "pending-semantic" }));
+    if (outputs.length === 2) return reply(call("delegate", { claims: ["C1"], effort: "high" }));
     summaries.push(...outputs);
-    return reply(call("finish", { accept: outputs[3].acceptableDecisions }));
+    return reply(call("finish", { accept: outputs[2].acceptableDecisions }));
   });
   const result = await check(repo.root, provider.stream, options, events);
   const failure = { claim: "C1", reason: "Worker returned without reporting this claim" };
-  expect(summaries[0]).toMatchObject({ failed: [{ ...failure, attempts: 1 }], manual: [] });
-  expect(summaries[1]).toMatchObject({ manual: [{ ...failure, attempts: 2 }] });
-  expect(summaries[2]).toMatchObject({
+  expect(summaries[0]).toMatchObject({ complete: false, manual: [{ ...failure, attempts: 2 }] });
+  expect(summaries[1]).toMatchObject({
     batches: 0,
     complete: false,
     manual: [{ ...failure, attempts: 2 }],
   });
-  expect(summaries[3]).toMatchObject({ ready: [{ claim: "C1", outcome: "pass" }], manual: [] });
-  expect(events.at(-1)?.batches.map((b) => b.effort)).toEqual(["off", "off", "high"]);
+  expect(summaries[2]).toMatchObject({ ready: [{ claim: "C1", outcome: "pass" }], manual: [] });
+  expect(events.at(-1)?.batches.map((b) => b.effort)).toEqual(["off", "high", "high"]);
   expect(result.exit).toBe(0);
 }, 20000);

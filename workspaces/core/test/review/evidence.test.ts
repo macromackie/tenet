@@ -2,8 +2,17 @@ import { parsedResults, check, fixture, pass, reply, script } from "./harness.ts
 import { expect, test } from "bun:test";
 import { fauxAssistantMessage, fauxToolCall as call } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
+import { commit, directory } from "../fixture.ts";
+import { config } from "../tools/probe.ts";
+import { assignment, coordinator, tools } from "./challenge.ts";
 import { Roots } from "../../src/check/history/sealed-run.ts";
-import { ChecklistDoc, parse, records, verifyRecord } from "../../src/check/index.ts";
+import {
+  ChecklistDoc,
+  missingEvidence,
+  parse,
+  records,
+  verifyRecord,
+} from "../../src/check/index.ts";
 import { ChecklistPlan } from "../../src/contracts/index.ts";
 import { openHistory } from "../../src/storage/index.ts";
 import { privateInput } from "../../src/check/evidence/disclosure.ts";
@@ -44,12 +53,105 @@ const verifyPairs = Effect.fnUntraced(function* (root: string, run: string) {
   expect(verifyRecord({ doc, report, plan, menu, roots })).toBeTrue();
   const policy = doc.evidence.find((e) => e.kind === "policy");
   if (!policy) throw Error("Missing policy");
+  const rule = plan.claims.find((r) => r.id === policy.claim);
+  const file = doc.evidence.find((e) => e.kind === "file" && e.location?.path === "mail.ts");
+  if (!rule || !file?.location) throw Error("Missing mail evidence");
+  const paths = [".contracts/mail/CONTRACT.md", ".contracts/other/CONTRACT.md", "tenet.toml"];
+  const triggered = { ...plan, sets: plan.sets, paths: [...plan.paths, { id: rule.id, paths }] };
+  for (const path of paths) {
+    const echo = { ...file, location: { ...file.location, path } };
+    expect(missingEvidence(triggered, { ...rule, impact: rule.id }, [policy, echo])).toEqual([
+      "governed file or search",
+    ]);
+  }
   for (const candidate of doc.evidence.filter((e) => e.kind !== "policy")) {
     const decisions = doc.decisions.map((d) => ({ ...d, refs: [policy.id, candidate.id] }));
     const verified = verifyRecord({ doc: { ...doc, decisions }, report, plan, menu, roots });
     expect(verified).toBe(candidate.location?.path === "mail.ts");
   }
 });
+
+const maintenance = ".contracts/contract-maintenance/CONTRACT.md";
+for (const path of [".contracts/other/notes.md", maintenance, "tenet.toml"]) {
+  test.concurrent(
+    "contract maintenance needs a separate source observation of " + path,
+    async () => {
+      using repo = directory();
+      repo.write(
+        maintenance,
+        `---
+id: contract-maintenance
+kind: machine
+owner: team
+governs: [".contracts/**/*.md", "tenet.toml"]
+---
+## Ownership {#owner}
+Record the owner.`,
+      );
+      repo.write("tenet.toml", config());
+      if (path.endsWith("notes.md")) repo.write(path, "owner: team");
+      const claim = "C1";
+      let error = "";
+      const provider = script((ctx) => {
+        const [policy, source, rejected] = parsedResults(ctx);
+        if (!policy)
+          return reply(
+            call("read", { claim, kind: "policy" }),
+            path === "tenet.toml"
+              ? call("search", { claim, side: "head", scope: path, term: "version" })
+              : call("read", { claim, kind: "file", path }),
+          );
+        if (!rejected) return reply(call("finish", { decide: [pass(claim, policy.refs)] }));
+        error = rejected.errors[0];
+        return reply(call("finish", { decide: [pass(claim, [...policy.refs, ...source.refs])] }));
+      });
+      const report = await check(repo.root, provider.stream);
+      expect(report.exit, JSON.stringify(report.gaps)).toBe(0);
+      expect(error).toContain(path);
+      expect((await check(repo.root, provider.stream)).replayedFrom).toBe(report.run);
+    },
+  );
+}
+
+test.concurrent("report identifies missing fields, policy refs and unusable source reads", async () => {
+  using repo = fixture();
+  commit(repo.root);
+  repo.write("mail.ts", "//" + "x".repeat(16000));
+  const errors: string[] = [];
+  const provider = script((ctx) => {
+    if (tools(ctx).includes("delegate")) return coordinator(ctx);
+    const { batch, work } = assignment(ctx);
+    const claim = work[0].claim;
+    const file = { claim, kind: "file", path: "mail.ts" };
+    const [policy, base, first, last, ...attempts] = parsedResults(ctx);
+    if (!policy)
+      return reply(
+        call("read", { claim, kind: "policy" }),
+        call("read", { ...file, side: "base" }),
+        call("read", file),
+      );
+    if (!last)
+      return reply(call("read_tool_result", { handle: first.handle, cursor: first.cursor }));
+    const decision = pass(claim, [...policy.refs, ...first.refs, ...last.refs]);
+    const retry = [
+      { ...pass(claim, []), reason: " " },
+      pass(claim, first.refs),
+      { ...decision, counterexample: " " },
+      pass(claim, [...policy.refs, ...base.refs]),
+      pass(claim, [...policy.refs, ...first.refs]),
+    ];
+    if (attempts.length) errors.push(attempts.at(-1).errors[0]);
+    const decisions = [retry[attempts.length] ?? decision];
+    return reply(call("report", { batch, decisions, final: true }));
+  });
+  const report = await check(repo.root, provider.stream);
+  expect(report.exit).toBe(0);
+  expect(errors[0]).toMatch(/reason.*head \.contracts\/mail\/CONTRACT.md E\d+/u);
+  expect(errors[1]).toMatch(/policy on head.*head \.contracts\/mail\/CONTRACT.md E\d+/u);
+  expect(errors[2]).toContain("counterexample");
+  expect(errors[3]).toMatch(/head.*mail\.ts.*wrong side/iu);
+  expect(errors[4]).toMatch(/head.*mail\.ts.*truncated/iu);
+}, 20000);
 
 test.concurrent("scoped search binds negative results without invalidating unrelated changes", async () => {
   using repo = fixture();

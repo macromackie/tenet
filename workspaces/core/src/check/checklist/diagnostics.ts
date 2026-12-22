@@ -82,6 +82,17 @@ export const CheckDiagnostics = S.Struct({
   phaseDurationMs: count,
   peakTasks: count,
   reports: count,
+  lengthTruncations: S.optionalKey(count),
+  reportRejections: S.optionalKey(count),
+  workerRetries: S.optionalKey(count),
+  slowestWorker: S.optionalKey(
+    S.Struct({
+      batch: S.NonEmptyString,
+      label: S.NonEmptyString,
+      elapsedMs: count,
+      turns: count,
+    }),
+  ),
   compactions: count,
   spills: count,
   retrievals: count,

@@ -214,6 +214,7 @@ export const Report = S.Struct({
 });
 export const Finish = S.Struct({
   accept: S.optionalKey(S.Array(text)),
+  acceptAll: S.optionalKey(S.Boolean),
   decide: S.optionalKey(S.Array(Input)),
 });
 export const Update = S.Struct({

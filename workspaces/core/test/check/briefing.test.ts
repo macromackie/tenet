@@ -167,3 +167,18 @@ for (const red of [false, true])
     expect(fresh.spend.requests).toBe(1);
     expect(fresh.findings).toEqual(changed.findings);
   });
+
+test("a prior failure only takes priority over broad fanout on an explicit reply", async () => {
+  const input = {
+    changes: [],
+    prior: null,
+    open: ["C1", "C2", "C3"],
+    independent: ["C2"],
+    rows: [],
+    pointers: [],
+  };
+  const regular = await Effect.runPromise(brief(input, Buffer.byteLength));
+  expect(regular).toContain('delegate({selection:"pending-semantic",partition:"auto"');
+  const reply = await Effect.runPromise(brief({ ...input, recheck: true }, Buffer.byteLength));
+  expect(reply).toContain('delegate({claims:["C2"],partition:"claim"');
+});

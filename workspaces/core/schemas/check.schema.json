@@ -534,6 +534,46 @@
           "minimum": 0,
           "maximum": 9007199254740991
         },
+        "lengthTruncations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "reportRejections": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "workerRetries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "slowestWorker": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            },
+            "elapsedMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "turns": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["batch", "label", "elapsedMs", "turns"],
+          "additionalProperties": false
+        },
         "compactions": {
           "type": "integer",
           "minimum": 0,

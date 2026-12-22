@@ -40,27 +40,28 @@ export function missingPolicies(rule: PlanClaim, refs: readonly Evidence[]) {
   });
 }
 
-function preservation(d: Decision, authority: string) {
-  return (
-    d.equivalence?.authority === authority &&
-    d.equivalence.obligations.trim() &&
-    d.counterexample?.trim()
-  );
-}
-
 export function policyProof(rule: PlanClaim, d: Decision, refs: readonly Evidence[]) {
   const target = comparison(rule);
   if (
     !target ||
     !target.policies.some((p) => p.side === "base") ||
-    !target.policies.some((p) => p.side === "head") ||
-    missingPolicies(rule, refs).length
+    !target.policies.some((p) => p.side === "head")
   )
     return "Cite complete predecessor and successor policies on their bound sides";
-  if (!d.reason.trim()) return "Explain the policy comparison";
-  if (d.outcome === "pass" || d.outcome === "refuted") {
-    if (!preservation(d, target.authority))
-      return "Supply equivalence.authority (base owner), equivalence.obligations and counterexample";
+  const missing = missingPolicies(rule, refs);
+  if (missing.length) {
+    const labels = missing.slice(0, 4).map((p) => p.side + " " + p.path);
+    return "Cite complete predecessor and successor policies (missing " + labels.join(", ") + ")";
   }
+  if (!d.reason.trim()) return "Explain the policy comparison";
+  if (d.outcome === "pass" || d.outcome === "refuted") return preservation(d, target.authority);
+  return;
+}
+
+function preservation(d: Decision, authority: string) {
+  if (d.equivalence?.authority !== authority)
+    return "Set equivalence.authority to " + JSON.stringify(authority);
+  if (!d.equivalence.obligations.trim()) return "Supply equivalence.obligations";
+  if (!d.counterexample?.trim()) return "Supply a concrete counterexample";
   return;
 }

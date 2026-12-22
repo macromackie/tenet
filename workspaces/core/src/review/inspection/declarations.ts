@@ -87,12 +87,12 @@ function root(pinned: boolean) {
     delegate(pinned),
     tool(
       "update",
-      "Accept only acceptableDecisions, decide for decisions keyed by claim (C1), or reopen for unresolved claims.",
+      "Accept current acceptableDecisions with accept or acceptAll:true, decide for decisions keyed by claim (C1), or reopen for unresolved claims.",
       Update,
     ),
     tool(
       "finish",
-      "Call alone. Use accept only for current acceptableDecisions. Confirmed proposals already count. Use {} if done, or decide with claim (C1), outcome, reason and E refs. Include a counterexample for each pass.",
+      "Call alone. Accept current acceptableDecisions with accept or acceptAll:true. Confirmed proposals already count. Use {} if done, or decide with claim (C1), outcome, reason and E refs. Include a counterexample for each pass.",
       Finish,
     ),
   ];

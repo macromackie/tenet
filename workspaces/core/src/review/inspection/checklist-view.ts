@@ -20,18 +20,22 @@ import {
 } from "../journal/handles.ts";
 import { Page, page, result, type Call } from "../journal/protocol.ts";
 
-export function actions(
-  doc: ChecklistDoc,
-  pending: ReturnType<typeof pendingProbes>,
-  limit = 4096,
-) {
+export function acceptableIds(doc: ChecklistDoc) {
   const claims = new Map(doc.claims.map((c) => [c.id, c]));
-  const acceptableDecisions = doc.decisions
+  return doc.decisions
     .filter((d) => {
       const claim = claims.get(d.part.claim);
       return claim && availableReport(doc, claim, d);
     })
     .map((d) => d.id);
+}
+
+export function actions(
+  doc: ChecklistDoc,
+  pending: ReturnType<typeof pendingProbes>,
+  limit = 4096,
+) {
+  const acceptableDecisions = acceptableIds(doc);
   const settled = new Set(doc.claims.flatMap((c) => c.decisions));
   for (const p of doc.proposals) if (p.status !== "open") settled.add(p.decision);
   const state = {

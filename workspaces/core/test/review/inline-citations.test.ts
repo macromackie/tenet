@@ -201,6 +201,10 @@ test("a rejected batch names the unsupported claim and leaves its sibling report
   });
   const result = await check(repo.root, provider.stream);
   expect(result.exit).toBe(0);
+  expect(result.diagnostics).toMatchObject({
+    reportRejections: 2,
+    slowestWorker: { batch: "B1", label: "send", turns: 4 },
+  });
   expect(errors).toEqual([
     expect.stringMatching(/C2.*anchor.*quote/u),
     expect.stringMatching(/C2.*policy/u),

@@ -17,9 +17,10 @@ header{height:44px;border-bottom:1px solid var(--border);padding:0 14px;backgrou
 button{font:inherit;cursor:pointer;color:inherit;border:0;background:none;border-radius:5px;padding:4px 8px}
 button:hover,button[aria-pressed=true],#run{background:var(--sidebar);color:var(--foreground)}
 #run{padding:2px 7px;border-radius:5px;font:600 12px ui-monospace,monospace}
-#headline,#slow,#labels button{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#slow,nav,#axis{color:var(--muted-foreground)}
-#slow{margin-left:12px;font-size:12px;cursor:pointer}#slow:hover{text-decoration:underline}
+#headline,#labels button{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+nav,#axis{color:var(--muted-foreground)}
+#insights{display:flex;align-items:center;gap:6px;overflow:auto;white-space:nowrap;padding:8px 14px 0;color:var(--muted-foreground)}
+#insights button{border:1px solid var(--border);border-radius:14px;padding:2px 10px;color:var(--primary)}
 nav{margin-left:auto;gap:3px;font-size:12px;flex:none}
 nav button[aria-pressed=true]::before{content:'✓ ';color:var(--chart-1)}
 #top{position:sticky;top:0;z-index:2;background:var(--background)}
@@ -32,7 +33,7 @@ nav button[aria-pressed=true]::before{content:'✓ ';color:var(--chart-1)}
 main{position:relative;user-select:none;-webkit-user-select:none}
 #labels{position:absolute;width:var(--gutter);background:var(--card);border-right:1px solid var(--border)}
 #labels button{display:block;width:100%;text-align:left;border-radius:0;height:36px;line-height:35px;
- border-bottom:1px solid var(--border);padding:0 12px;scroll-margin-top:100px}
+ border-bottom:1px solid var(--border);padding:0 12px;scroll-margin-block:128px 48vh}
 #labels .child{padding-left:24px;color:var(--muted-foreground)}
 #labels .legacy{white-space:normal;font-size:11px;line-height:14px}
 #labels .critical{box-shadow:inset 3px 0 var(--error);font-weight:600}
@@ -65,7 +66,7 @@ article summary{font-weight:400;color:var(--primary);padding:2px 0}
 .interval{display:block;text-align:left;margin-top:3px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--sidebar);padding:10px;border-radius:5px;
  font:12px/1.6 ui-monospace,monospace;margin:4px 0}
-@media(max-width:760px){#slow{display:none}header{padding:0 6px;gap:4px}}
+@media(max-width:760px){header{padding:0 6px;gap:4px}}
 @media(max-width:520px){body{--gutter:125px}nav button{padding:4px}#headline{font-size:11px}}
 `;
 
@@ -96,9 +97,7 @@ for(const lane of lanes){
     bars.set(b.id,b); owner.set(b.id,lane)
     if(i) chain.push({fromId:lane.bars[i-1].id,toId:b.id})
   })
-  if(lane.id===data.straggler) $('slow').textContent='· Straggler: '+lane.label+' ('+time(length(range(lane)))+')'
 }
-$('slow').hidden=!data.straggler
 $('background').disabled=!lanes.some(l=>l.background)
 function criticalWorkers(){
   const path=new Set(lanes.filter(l=>l.id===data.straggler))
@@ -140,12 +139,44 @@ function related(id){
 `;
 
 const paint = `
+function view(a,s){
+  span=clamp(s,Math.min(10,D),D);left=clamp(a,0,D-span);hover=null;tip.hidden=true;draw()
+}
+function zoomTo(a,b,pad=0){
+  cancelAnimationFrame(frame)
+  const start=performance.now(),from=left,old=span,w=Math.max(10,b-a),goal=Math.min(D,w*(1+2*pad))
+  const dest=clamp(a-w*pad,0,D-goal)
+  function animate(now){
+    const t=1-(1-clamp((now-start)/200,0,1))**3
+    view(from+(dest-from)*t,old+(goal-old)*t)
+    if(t<1)frame=requestAnimationFrame(animate)
+  }
+  frame=requestAnimationFrame(animate)
+}
+function zoom(f,p=width/2){
+  cancelAnimationFrame(frame)
+  const s=clamp(span*f,Math.min(D,10),D);view(left+(span-s)*p/width,s)
+}
+function pan(dx){cancelAnimationFrame(frame);view(left+span*dx/width,span)}
+plot.addEventListener('wheel',e=>{
+  if(!e.ctrlKey&&!e.shiftKey&&Math.abs(e.deltaY)>=Math.abs(e.deltaX))return
+  e.preventDefault()
+  if(e.ctrlKey){if(!gesture)zoom(Math.exp(e.deltaY*.012),local(e))}
+  else pan(e.shiftKey&&e.deltaY?e.deltaY:e.deltaX)
+},{passive:false})
+plot.addEventListener('gesturestart',e=>{e.preventDefault();gesture=1})
+plot.addEventListener('gesturechange',e=>{
+  e.preventDefault()
+  if(gesture&&e.scale>0){zoom(gesture/e.scale,Number.isFinite(e.clientX)?local(e):width/2);gesture=e.scale}
+})
+plot.addEventListener('gestureend',e=>{e.preventDefault();gesture=0})
+
 function layout(){
   rows=lanes.filter(l=>!l.background||pressed('background'))
   $('labels').replaceChildren()
   rows.forEach((l,i)=>{
     const el=add($('labels'),'button',short(l.label)); el.title=l.label; l.y=i*H+H/2; l.el=el
-    if(l.id===data.straggler)el.className='critical'
+    if(data.insights.some(i=>i.kind==='straggler'&&i.laneId===l.id))el.className='critical'
     if(l.kind==='probe')el.className='child'
     if(l.id==='seal'&&l.label.includes('unmeasured'))el.className='legacy'
     el.disabled=!l.bars.length
@@ -240,9 +271,11 @@ export function renderTrace(trace: Trace) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Tenet trace</title><style>${style}</style></head><body>
-<div id="top"><header><b id="run"></b><span id="headline"></span><button id="slow"></button>
+<div id="top"><header><b id="run"></b><span id="headline"></span>
 <nav><button id="arrows" aria-pressed="true">Arrows</button><button id="background" aria-pressed="false">Background</button>
-<button id="reset" hidden>Reset</button></nav></header><div id="ribbon"></div><div id="axis"></div></div>
+<button id="reset" hidden>Reset</button></nav></header>
+${trace.insights.length ? '<div id="insights">Bottlenecks</div>' : ""}
+<div id="ribbon"></div><div id="axis"></div></div>
 <main><div id="labels"></div><div id="plot"><canvas id="canvas" aria-label="Run timeline"></canvas>
 <svg id="arrows-layer" aria-hidden="true"><defs><marker id="head" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
 <path d="M0 0L6 3L0 6Z" fill="var(--foreground)"/></marker></defs>

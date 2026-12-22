@@ -42,7 +42,7 @@ export function failedClaims(doc: ChecklistDoc, failures: Failures = {}) {
   return attempts;
 }
 
-function automatic(doc: ChecklistDoc, failures?: Failures) {
+export function automatic(doc: ChecklistDoc, failures?: Failures) {
   const pending = pendingClaims(doc);
   for (const [id, failure] of failedClaims(doc, failures))
     if (failure.attempts >= 2) pending.delete(id);

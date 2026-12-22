@@ -41,6 +41,7 @@ export const packet = Effect.fn("tenet.check.packet")(function* (run: Run) {
   const content = yield* brief(
     {
       ...files,
+      recheck: !!run.recheck,
       independent: independent(run, doc, previous),
       hint: hint({ request: run.recheck, plan: run.plan }),
       scope: run.plan.scope,

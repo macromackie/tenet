@@ -96,6 +96,10 @@ export function attributes(raw?: SpanAttributes) {
 export class ReviewMetrics implements TelemetryMetrics {
   private readonly current = new Map<string, number>();
   private readonly run;
+  private readonly anomalies: { lengthTruncations?: number; reportRejections?: number } = {};
+  count(kind: keyof typeof this.anomalies) {
+    this.anomalies[kind] = (this.anomalies[kind] ?? 0) + 1;
+  }
   private readonly data = {
     phaseCount: 0,
     phaseDurationMs: 0,
@@ -127,6 +131,7 @@ export class ReviewMetrics implements TelemetryMetrics {
   snapshot() {
     return Object.freeze({
       ...this.data,
+      ...this.anomalies,
       phaseDurationMs: Math.round(this.data.phaseDurationMs),
       partial: this.data.partial || this.active !== 0,
     });

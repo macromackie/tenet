@@ -4,7 +4,7 @@ import { reasons } from "./reasons.ts";
 import type { CheckReport, ChecklistDoc } from "../../check/index.ts";
 import { counts, clean, fit } from "../renderer.ts";
 import { finding, groupFindings } from "./findings.ts";
-import { exhaustion, totals, usage } from "./summary.ts";
+import { exhaustion, health, totals, usage } from "./summary.ts";
 export function heading(r: CheckReport) {
   if (r.exit === 1) return r.scope === "all" ? "Violations found" : "Changes requested";
   if (r.exit !== 0) return "Verification incomplete";
@@ -52,6 +52,7 @@ export function report({
     ...totals(r),
     ...overview(r, "text"),
     ...usage(r),
+    ...health(r),
     ...exhaustion(r),
   ];
   lines.push(...summary(r));

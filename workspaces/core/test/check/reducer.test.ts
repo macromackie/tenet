@@ -113,7 +113,7 @@ test("long histories index accepted and refused retries without changing prior s
   expect(JSON.stringify(prior)).toBe(before);
   expect(refused.doc.operations).toHaveLength(2);
 });
-function assign(d: C.ChecklistDoc, parts: C.Part[], conversation = 2) {
+function assign(d: C.ChecklistDoc, parts: C.Part[], conversation = 2, proposal?: string) {
   return act(d, {
     kind: "assign",
     batch: {
@@ -122,10 +122,10 @@ function assign(d: C.ChecklistDoc, parts: C.Part[], conversation = 2) {
       role: "worker",
       effort: "low",
       parts,
-      proposal: null,
+      proposal: proposal ?? null,
       conversation,
       task: conversation,
-      submission: null,
+      submission: proposal ? 3 : null,
       answer: null,
       status: "assigned",
       reports: [],
@@ -186,6 +186,18 @@ function observed(d: C.ChecklistDoc, conversation: number) {
   );
   return C.reduce(plan, menu, d, op);
 }
+test("each names the member still missing evidence", () => {
+  const read = observed(running, 1);
+  const decision: C.Decision = {
+    ...judgment(read.reply.ids),
+    outcome: "pass",
+    defects: [],
+    counterexample: "No retry",
+  };
+  const result = act(read.doc, { kind: "finish", decide: [decision], accept: [] });
+  expect(result.reply.errors[0]).toContain("uncovered members b");
+});
+
 function challengeFixture() {
   const { decision, part, other } = allegation();
 
@@ -195,7 +207,7 @@ function challengeFixture() {
       { actor: "worker", conversation: 2, task: 2, callId: "report", step: "report", atMs: 5 },
       {
         kind: "report",
-        batch: "B1",
+        batch: "B2",
         decisions: [
           {
             ...decision,
@@ -258,41 +270,29 @@ test("independent corroboration requires the same cause and occurrence without s
   expect(close.doc.rows[0]?.elapsedMs).toBe(29);
 });
 
-function allegation() {
-  const read = observed(running, 1);
-  const decision: C.Decision = {
+function judgment(refs: readonly string[]) {
+  return {
     part: { ...p, version: 2 },
     id: "ignored",
     worker: "ignored",
     proposal: null,
+    receipts: [],
+    refs,
+    reason: "trace",
+  };
+}
+function allegation() {
+  const read = observed(running, 1);
+  const decision: C.Decision = {
+    ...judgment(read.reply.ids),
     outcome: "proposeFailure",
     defects: [diagnostic, { ...diagnostic, code: "second" }],
-    receipts: [],
-    refs: read.reply.ids,
-    reason: "trace",
     counterexample: null,
   };
   const proposed = act(read.doc, { kind: "update", decide: [decision], accept: [], reopen: [] });
   expect(proposed.doc.proposals).toHaveLength(2);
   const part = { ...p, version: 3 };
-  const assigned = act(proposed.doc, {
-    kind: "assign",
-    batch: {
-      id: "B1",
-      worker: "W1",
-      parts: [part],
-      role: "worker",
-      effort: "low",
-      proposal: "V1",
-      conversation: 2,
-      task: 2,
-      submission: 3,
-      answer: null,
-      status: "assigned",
-      reports: [],
-      deadlineMs: 100,
-    },
-  });
+  const assigned = assign(proposed.doc, [part], 2, "V1");
   const other = observed(assigned.doc, 2);
   return { decision, part, other };
 }

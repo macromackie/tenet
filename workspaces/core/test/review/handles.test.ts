@@ -42,13 +42,7 @@ function review(ctx: TranscriptContext) {
       call("read", { kind: "file", claim, path: "mail.ts" }),
     );
   const refs = responses.flatMap((r) => r.refs);
-  const decisions = work.map(({ claim }: { claim: string }) => ({
-    claim,
-    refs,
-    outcome: "pass",
-    reason: "One exported send constant.",
-    counterexample: "No retry path.",
-  }));
+  const decisions = work.map(({ claim }: { claim: string }) => pass(claim, refs));
   return reply(call("report", { batch, decisions, final: true }));
 }
 test.concurrent("two parallel batches settle C1–C8 from one pair of reads each", async () => {
@@ -215,31 +209,42 @@ test.concurrent("one worker can page 956 members and settle ten claims from a co
   expect(JSON.parse(members)).toMatchObject({ total: 956, next: 50, complete: false });
 }, 25000);
 
-test.concurrent("an expired batch retains its checkpoint and reopens only its unfinished claim", async () => {
+test.concurrent("an expired batch retains its checkpoint and retries only its unfinished claim at pinned effort", async () => {
   using repo = fixture(clauses(2));
   const events: ChecklistDoc[] = [];
+  let summary: unknown;
   const provider = script((ctx) => {
     const [first, second] = parsedResults(ctx);
     if (!tools(ctx).includes("delegate")) {
-      if (!first) return review(ctx);
+      const { batch, work } = JSON.parse(opening(ctx));
+      if (!first || work.length === 1) return review(ctx);
       if (parsedResults(ctx).length > 2)
         return fauxAssistantMessage("Unable to complete the second part");
-      const { batch } = JSON.parse(opening(ctx));
       const refs = [...first.refs, ...second.refs];
       return reply(call("report", { batch, decisions: [pass("C1", refs)], final: false }));
     }
     if (!first) return reply(call("delegate", { claims: ["C1", "C2"] }));
-    expect(first).toMatchObject({ expired: true, unfinished: ["C2"], reports: [{ claim: "C1" }] });
-    const decide = [{ claim: "C2", outcome: "inconclusive", reason: "Unresolved investigation" }];
-    return reply(call("finish", { accept: first.acceptableDecisions, decide }));
+    summary = first;
+    return reply(call("finish", { accept: first.acceptableDecisions }));
   });
-  const r = await check(repo.root, provider.stream, options, events);
-  expect(events.at(-1)?.batches[0]?.status).toBe("expired");
-  expect(r.claims.map(({ attempt, state }) => [attempt, state])).toEqual([
-    [0, "pass"],
-    [1, "inconclusive"],
+  const r = await check(repo.root, provider.stream, { ...options, pinWorkerEffort: true }, events);
+  const claims = r.claims.map(({ attempt, state }) => [attempt, state]);
+  expect(summary).toMatchObject({
+    readyToFinish: true,
+    reports: [{ claim: "C1" }, { claim: "C2" }],
+  });
+  expect(events.at(-1)?.batches).toMatchObject([
+    { status: "expired", effort: "off" },
+    { status: "done", effort: "off" },
   ]);
-  expect(r.exit).toBe(2);
+  expect({ exit: r.exit, retries: r.diagnostics?.workerRetries, claims }).toEqual({
+    exit: 0,
+    retries: 1,
+    claims: [
+      [0, "pass"],
+      [1, "pass"],
+    ],
+  });
 }, 20000);
 
 test.concurrent("explicit and pending probe batches deliver distinct verified receipts in target order", async () => {

@@ -1,29 +1,9 @@
-import type { Transcript } from "../workspaces/core/src/review/index.ts";
-import type { Bar, Batch, Edge, Lane, Request, Source, TraceSpan } from "./trace.ts";
+import { Schema as S } from "effect";
+import type { Transcript, TranscriptTool } from "../workspaces/core/src/review/index.ts";
+import type { Bar, Batch, Edge, Lane, Request, Source, Insight } from "./trace.ts";
+import { recorded, fill, type Span } from "./trace-ui.ts";
 export type { Source } from "./trace.ts";
 export type Trace = ReturnType<typeof buildTrace>;
-
-function recorded({ doc, started, sidecar }: Source) {
-  const raw: TraceSpan[] = [...(doc.timings?.spans ?? []), ...(sidecar?.spans ?? [])];
-  const index = new Map(raw.map((s) => [s.id, s]));
-  return raw
-    .sort((a, b) => a.startedMs - b.startedMs)
-    .map((s) => {
-      let p = s;
-      const seen = new Set<string>();
-      while (p.conversation == null && p.parent && !seen.has(p.id)) {
-        seen.add(p.id);
-        p = index.get(p.parent) ?? p;
-      }
-      const start = Math.max(0, s.startedMs - started);
-      const end = Math.max(start, s.endedMs - started);
-      const parent = s.parent ? "span/" + s.parent : null;
-      const span = { ...s, id: "span/" + s.id, parent, label: s.label ?? s.name, start, end };
-      if (p.conversation != null) span.conversation = p.conversation;
-      return span;
-    });
-}
-type Span = ReturnType<typeof recorded>[number];
 
 function empty(id: string, kind: string): Lane {
   return { id, label: id, kind, bars: [], spanIds: [] };
@@ -55,18 +35,9 @@ function turnLanes({ doc, links, plan, started, transcript }: Source, spans: Spa
     const end = Math.max(start, (r.endedMs ?? r.startedMs) - started);
     const turnKey = conversation + "/" + entry;
     const label = r.endedMs === null ? "Unfinished" : "Turn";
-    bars.push({
-      id: id + "/" + (bars.length + 1),
-      label,
-      start,
-      end,
-      barKind: "llm",
-      conversation,
-      entry,
-      status,
-      turnKey,
-      tools: toolCount(turnKey),
-    });
+    const turn = { conversation, entry, status, turnKey, tools: toolCount(turnKey) };
+    const bar = { id: id + "/" + (bars.length + 1), label, start, end };
+    bars.push({ ...bar, barKind: "llm", ...turn });
   }
   for (const { bars } of lanes.values())
     bars.forEach((b, i) => (b.label += " " + (i + 1) + "/" + bars.length));
@@ -88,73 +59,6 @@ function workerLane(b: Batch, claims: Map<string, string>, doc: Source["doc"]) {
 }
 
 const coordinator = /^tenet\.(check\.coordinate|review\.(prepare|execute|delegate))$/;
-function kind(s: Span) {
-  if (s.name === "tenet.review.delegate" || s.label === "delegate") return "wait";
-  if (s.name === "pi.durable.submit" && s.label === "input") return "prep";
-  if (/^(read|consult|report|finish|update|checklist|search|probe)$/.test(s.label)) return "tool";
-  if (/\.(read|consult|report|submit|validate)$/.test(s.name) || s.detail?.includes("pi.tool"))
-    return "tool";
-  return "prep";
-}
-function segments(turns: Bar[], spans: Span[], transcript: Transcript) {
-  const parts: Bar[] = spans
-    .filter((s) => s.name !== "tenet.check.coordinate")
-    .map((s) => ({ ...s, barKind: kind(s) }));
-  const rank = { wait: 0, tool: 1, prep: 2, llm: 3 };
-  parts.sort((a, b) => rank[a.barKind!] - rank[b.barKind!] || a.end - a.start - (b.end - b.start));
-  // Tool calls can overlap. Use the longest duration only where no recorded interval exists.
-  for (const [i, turn] of turns.entries()) {
-    const tools = transcript.turns[turn.turnKey!]?.tools ?? [];
-    const ms = Math.max(0, ...tools.map((t) => t.durationMs ?? 0));
-    const start = turn.end;
-    const next = turns[i + 1]?.start ?? Infinity;
-    if (!ms || parts.some((s) => s.barKind !== "prep" && s.start < next && s.end > start)) continue;
-    const end = Math.min(start + ms, next);
-    const id = turn.id + "/tools";
-    const wait = tools.some((t) => t.name === "delegate");
-    const label = wait ? "Delegation" : "Tool execution";
-    const barKind = wait ? "wait" : "tool";
-    parts.unshift({ id, label, barKind, start, end, estimated: true });
-  }
-  return parts;
-}
-
-function fill(
-  lane: Lane,
-  spans: Span[],
-  transcript: Transcript,
-  start: number,
-  end: number,
-  limit = end,
-) {
-  lane.spanIds = spans.map((s) => s.id);
-  const parts = segments(lane.bars, spans, transcript);
-  end = Math.max(end, ...parts.map((p) => Math.min(p.end, limit)));
-  const bars: Bar[] = [];
-  const fallback = { label: "Prep / commit", barKind: "prep", estimated: true } as const;
-  function gap(a: number, b: number) {
-    const cuts = parts.flatMap((s) => [s.start, s.end]).filter((t) => t > a && t < b);
-    let previous;
-    for (const stop of [...cuts.sort((x, y) => x - y), b]) {
-      if (stop <= a) continue;
-      const part = parts.find((p) => p.start <= a && p.end >= stop) ?? fallback;
-      const { label, barKind = "prep", estimated = false } = part;
-      const id = lane.id + "/gap/" + bars.length;
-      if (previous === part) bars.at(-1)!.end = stop;
-      else bars.push({ id, start: a, end: stop, label, barKind, estimated });
-      previous = part;
-      a = stop;
-    }
-  }
-  for (const t of lane.bars) {
-    gap(start, t.start);
-    bars.push(t);
-    start = Math.max(start, t.end);
-  }
-  gap(start, end);
-  lane.bars = bars;
-}
-
 function single(bar: Bar, spans: Span[], background = false, kind = bar.id): Lane {
   const spanIds = spans.map((s) => s.id);
   return { id: bar.id, label: bar.label, kind, bars: [bar], spanIds, background };
@@ -210,12 +114,9 @@ function connect(source: Source, lanes: Map<string, Lane>, coord: Bar[], bg: Lan
   }
   const startup = { id: "startup" };
   link(startup, coord[0], "dispatch", "Start review");
-  link(
-    startup,
-    bg.find((l) => l.id === "probes"),
-    "prestart",
-    "Start probes",
-  );
+  const probes = bg.find((l) => l.id === "probes");
+  link(startup, probes, "prestart", "Start probes");
+  const delegated = new Map<Bar, Set<string>>();
   const waits = new Map<Bar | undefined, Lane>();
   for (const b of source.doc.batches) {
     const lane = lanes.get(b.id);
@@ -225,7 +126,11 @@ function connect(source: Source, lanes: Map<string, Lane>, coord: Bar[], bg: Lan
     const parent = reportingTurn(source, lanes, b, first);
     const caller = coord.findLast((t) => t.end <= first.start);
     if (parent) link(parent, first, "confirm", "Confirm " + b.proposal);
-    else link(caller, first, "delegate", "Delegate " + b.id);
+    else if (caller) {
+      link(caller, first, "delegate", "Delegate " + b.id);
+      const claims = delegated.getOrInsertComputed(caller, () => new Set());
+      b.parts.forEach((part) => claims.add(part.claim));
+    }
     const next = coord.find((t) => t.start >= last.end);
     const prior = waits.get(next);
     if (!prior || prior.bars.at(-1)!.end < last.end) waits.set(next, lane);
@@ -235,7 +140,7 @@ function connect(source: Source, lanes: Map<string, Lane>, coord: Bar[], bg: Lan
   link(coord.at(-1), { id: "seal" }, "publish", "Seal report");
   const length = (lane: Lane) => lane.bars.at(-1)!.end - lane.bars[0]!.start;
   const straggler = [...waits.values()].sort((a, b) => length(b) - length(a))[0];
-  return { edges, straggler: straggler?.id };
+  return { delegated, edges, straggler: straggler?.id };
 }
 
 const finishing =
@@ -277,7 +182,9 @@ export function buildTrace(source: Source) {
   const duration = Math.max(1, elapsedMs, finish, ...requests, ...spans.map((s) => s.end));
   const { startup, seal, review, reviewStart, reviewEnd } = phases(source, spans, coord, duration);
   const bg = background(source, reviewStart, spans);
-  const links = connect(source, turns, coord.bars, bg);
+  const { delegated, ...links } = connect(source, turns, coord.bars, bg);
+  const insights = bottlenecks(turns, transcript, duration);
+  insights.push(...waves(coord, transcript, delegated));
   turns.delete("Coordinator");
   fill(coord, review, transcript, reviewStart, reviewEnd);
   for (const lane of turns.values()) {
@@ -291,5 +198,100 @@ export function buildTrace(source: Source) {
   }
   const lanes = [startup, coord, ...turns.values(), ...bg, seal];
   const summary = { run, duration, calls: spend.requests, usd: spend.usd, gaps: gaps.length };
-  return { ...summary, lanes, spans, transcript, ...links };
+  return { ...summary, lanes, spans, transcript, insights, ...links };
+}
+
+function seconds(ms: number) {
+  return (ms / 1000).toFixed(1) + "s";
+}
+
+const claimList = S.decodeUnknownOption(S.fromJsonString(S.Struct({ claims: S.Array(S.String) })));
+function delegatedClaims(t: TranscriptTool, chunks: string[]) {
+  const args = claimList(chunks[t.argsRef]);
+  return args._tag === "Some" ? args.value.claims : t.claims;
+}
+
+function waves(coord: Lane, transcript: Transcript, delegated: Map<Bar, Set<string>>) {
+  const insights: Insight[] = [];
+  const laneId = coord.id;
+  const starts: Bar[] = [];
+  const counts = coord.bars.map((bar) => {
+    const tools = transcript.turns[bar.turnKey!]?.tools ?? [];
+    const calls = tools.filter((t) => t.name === "delegate" && !t.isError);
+    if (calls.length || delegated.has(bar)) starts.push(bar);
+    const claims = new Set(calls.flatMap((t) => delegatedClaims(t, transcript.chunks)));
+    return claims.size || delegated.get(bar)?.size || 0;
+  });
+  if (counts[0] === 1 && (counts[1] ?? 0) >= 5) {
+    const detail = `The coordinator delegated 1 claim on turn 1, then ${counts[1]} on turn 2.`;
+    insights.push({ kind: "serialization", laneId, label: "1 claim on turn 1", detail });
+  }
+  let gap = 0;
+  for (let i = 1; i < starts.length; i++) gap = Math.max(gap, starts[i]!.end - starts[i - 1]!.end);
+  if (gap >= 10_000) {
+    const label = seconds(gap) + " between waves";
+    const detail = `The coordinator started the next delegation wave ${seconds(gap)} later.`;
+    insights.push({ kind: "waves", laneId, label, detail });
+  }
+  return insights;
+}
+
+const failed = S.decodeUnknownOption(S.fromJsonString(S.Struct({ ok: S.Literal(false) })));
+function rejected(tool: TranscriptTool, chunks: string[]) {
+  if (tool.name !== "report") return false;
+  return (
+    tool.isError || (tool.resultRef !== null && failed(chunks[tool.resultRef])._tag === "Some")
+  );
+}
+
+function workerDuration(kind: string, bars: Bar[]) {
+  if (!bars.length || (kind !== "worker" && kind !== "confirm")) return 0;
+  return Math.max(...bars.map((b) => b.end)) - bars[0]!.start;
+}
+
+function bottlenecks(lanes: Map<string, Lane>, transcript: Transcript, duration: number) {
+  const insights: Insight[] = [];
+  const truncated = new Set<string>();
+  let count = 0;
+  let longest: Worker | undefined;
+  for (const { id: laneId, bars, kind } of lanes.values()) {
+    const turns = bars.map((b) => transcript.turns[b.turnKey!]);
+    const cuts = turns.filter((t) => t?.stopReason === "length").length;
+    if (cuts) truncated.add(laneId);
+    count += cuts;
+    const tools = turns.flatMap((t) => t?.tools ?? []);
+    const rejections = tools.filter((t) => rejected(t, transcript.chunks)).length;
+    if (rejections >= 3) {
+      const label = laneId + " · " + rejections + " report rejections";
+      const detail = `${laneId} had ${rejections} reports rejected.`;
+      insights.push({ kind: "rejections", laneId, label, detail });
+    }
+    const ms = workerDuration(kind, bars);
+    if (ms >= duration * 0.4 && ms > (longest?.ms ?? 0))
+      longest = { ms, laneId, tools, n: bars.length };
+  }
+  if (count) {
+    const laneId = truncated.values().next().value!;
+    const label = count + " truncated " + turnsLabel(count);
+    const detail = label + " (length) on " + [...truncated].join(", ") + ".";
+    insights.unshift({ kind: "length", laneId, label, detail });
+  }
+  if (longest) insights.unshift(straggler(longest));
+  return insights;
+}
+
+function turnsLabel(n: number) {
+  return n === 1 ? "turn" : "turns";
+}
+
+type Worker = { ms: number; laneId: string; tools: TranscriptTool[]; n: number };
+function straggler({ ms, laneId, tools, n }: Worker): Insight {
+  const top = [...Map.groupBy(tools, (t) => t.name)]
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, 3)
+    .map(([name, calls]) => name + " ×" + calls.length);
+  const label = laneId + " · " + seconds(ms);
+  const stats = [n + " " + turnsLabel(n), ...top].join(", ");
+  const detail = `${laneId} took ${seconds(ms)} (${stats}).`;
+  return { kind: "straggler", laneId, label, detail };
 }

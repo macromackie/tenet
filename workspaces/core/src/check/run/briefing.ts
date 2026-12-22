@@ -7,6 +7,7 @@ import { problem } from "../evidence/check-errors.ts";
 
 type BriefInput = {
   hint?: string;
+  recheck?: boolean;
   independent?: readonly string[];
   scope?: CheckReport["scope"];
   changes: readonly Change[];
@@ -102,24 +103,28 @@ function byRow(open: NonNullable<BriefInput["open"]>) {
   }
   return [...counts].map(([row, n]) => row + " × " + n);
 }
-function firstAction({ open, probes = [], independent }: BriefInput) {
+function independentAction({ independent, recheck }: BriefInput, count: number) {
+  if (!independent?.length || (count > 2 && !recheck)) return;
+  const targets =
+    independent.length <= 16
+      ? "claims:" + JSON.stringify(independent)
+      : 'selection:"pending-semantic"';
+  return (
+    "First have fresh workers independently check the trigger and a neighboring case. " +
+    "delegate({" +
+    targets +
+    ',partition:"claim",probes:"start-required",confirmation:"on-proposal"})\n'
+  );
+}
+function firstAction(input: BriefInput) {
+  const { open, probes = [] } = input;
   if (!open) return "";
   if (!open.length)
     return probes.length
       ? "Await probe({pending:true,wait:true}), then call finish({}) alone.\n"
       : "Call finish({}) alone.\n";
-  if (independent?.length) {
-    const targets =
-      independent.length <= 16
-        ? "claims:" + JSON.stringify(independent)
-        : 'selection:"pending-semantic"';
-    return (
-      "First have fresh workers independently check the trigger and a neighboring case. " +
-      "delegate({" +
-      targets +
-      ',partition:"claim",probes:"start-required",confirmation:"on-proposal"})\n'
-    );
-  }
+  const targeted = independentAction(input, open.length);
+  if (targeted) return targeted;
   if (open.length <= 2)
     return probes.length
       ? "Review directly. Batch policy and source reads with probe({pending:true,wait:false}) on turn one.\n"

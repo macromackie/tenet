@@ -26,7 +26,7 @@ const denied = defineDoc<{ reason: Denial | null }>({
   initial: () => ({ reason: null }),
   checkpointWhen: () => true,
 });
-type Gate = { blocked: Denial | null; errors: Map<string, RubricReason> };
+type Gate = { onLength?: () => void; blocked: Denial | null; errors: Map<string, RubricReason> };
 const gates = new WeakMap<Catalog["models"], Gate>();
 export function access(models: Catalog["models"]): Gate {
   return gates.getOrInsertComputed(models, () => ({ blocked: null, errors: new Map() }));
@@ -81,6 +81,10 @@ async function block(gate: Gate, budget: Budget, reason: Denial) {
     (await tx.doc(denied)).reason = reason;
   }, ctx);
 }
+function observeLength(gate: Gate, event: AssistantMessageEvent) {
+  if (event.type === "done" && event.message.stopReason === "length") gate.onLength?.();
+}
+
 function monitored(stream: StreamFn, catalog: Catalog, budget: Budget): StreamFn {
   const { models, assignments } = catalog;
   const gate = access(models);
@@ -92,6 +96,7 @@ function monitored(stream: StreamFn, catalog: Catalog, budget: Budget): StreamFn
     const source = openStream(stream, args);
     for await (const event of source) {
       if (event.type !== "error") {
+        observeLength(gate, event);
         yield event;
         continue;
       }

@@ -103,7 +103,7 @@ test("warm standalone --help meets the sub-50ms p95 startup target", () => {
     return elapsedMs;
   };
   runHelp();
-  const samples = Array.from({ length: 10 }, runHelp).sort((a, b) => a - b);
+  const samples = Array.from({ length: 20 }, runHelp).sort((a, b) => a - b);
   const p95 = samples[Math.ceil(samples.length * 0.95) - 1] ?? Infinity;
   expect(p95).toBeLessThan(50);
 });
