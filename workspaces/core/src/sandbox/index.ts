@@ -1,4 +1,4 @@
-import { Context, type Effect, Layer, type Scope } from "effect";
+import { Context, type Effect, type Latch, Layer, type Scope } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import type { SandboxError } from "./errors.ts";
 import type { Command } from "./model.ts";
@@ -18,7 +18,7 @@ export {
   LaunchFailedError,
 } from "./errors.ts";
 export { ProbeDeadline, withinDeadline, remainingFor } from "./process.ts";
-export { batchInstallations, inventoryBatch } from "./mounts.ts";
+export { batchInstallations, inventoryBatch, frozenExecution } from "./validation-batch.ts";
 export { Capture, defaults, Command, Identity, Limits, Result } from "./model.ts";
 
 export { validateManifest } from "./manifest.ts";
@@ -27,7 +27,12 @@ export type { Prepared } from "./runner.ts";
 export class SandboxService extends Context.Service<
   SandboxService,
   {
-    prewarm?(view: Snapshot, command: Command): Effect.Effect<void, SandboxError>;
+    prewarmBinary?(view: Snapshot, command: Command): Effect.Effect<void, SandboxError>;
+    prewarm?(
+      view: Snapshot,
+      command: Command,
+      started?: Latch.Latch,
+    ): Effect.Effect<void, SandboxError>;
     readonly prepare: (
       view: Snapshot,
       command: Command,

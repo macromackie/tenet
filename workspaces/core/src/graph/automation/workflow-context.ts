@@ -12,7 +12,9 @@ const options = {
 const defaults = Schema.optionalKey(
   Schema.Struct({ run: Schema.optionalKey(Schema.Struct(options)) }),
 );
+const env = Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown));
 const Common = {
+  env,
   uses: Schema.optionalKey(Schema.String),
   "continue-on-error": Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.String])),
   if: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.String])),
@@ -30,7 +32,7 @@ const Job = Schema.Struct({
   steps: Schema.optionalKey(Schema.Array(Step)),
   strategy: Schema.optionalKey(Schema.Struct({ matrix: Schema.optionalKey(Schema.Unknown) })),
 });
-const Workflow = Schema.Struct({ defaults, jobs: Schema.Record(Schema.String, Job) });
+const Workflow = Schema.Struct({ defaults, env, jobs: Schema.Record(Schema.String, Job) });
 type Action = { at: Span; uses: string; inputs: Readonly<Record<string, unknown>> };
 export type WorkflowFacts = {
   path: string;
@@ -40,17 +42,47 @@ export type WorkflowFacts = {
   gaps: string[];
 };
 
+const scalar = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
+const matrixEntries = Schema.Array(Schema.Record(Schema.String, scalar));
+type MatrixRow = Record<string, string>;
+
+function entries(raw: unknown) {
+  if (!Schema.is(matrixEntries)(raw) || raw.length > 256) return [];
+  return raw.map((row) =>
+    Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value)])),
+  );
+}
+
 function matrix(job: typeof Job.Type) {
-  const scalar = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
-  const schema = Schema.Record(Schema.String, Schema.Array(scalar));
   const values = job.strategy?.matrix;
-  let rows: Record<string, string>[] = [{}];
-  if (!Schema.is(schema)(values)) return rows;
-  for (const [key, items] of Object.entries(values)) {
-    if (rows.length * items.length > 256) return [{}];
+  if (!Schema.is(Schema.Record(Schema.String, Schema.Unknown))(values)) return [{}];
+  const { include, exclude, ...dimensions } = values;
+  let rows: MatrixRow[] = [{}];
+  for (const [key, items] of Object.entries(dimensions)) {
+    if (!Schema.is(Schema.Array(scalar))(items) || rows.length * items.length > 256) return [{}];
     rows = rows.flatMap((row) => items.map((item) => ({ ...row, [key]: String(item) })));
   }
-  return rows;
+  const excluded = entries(exclude);
+  const filtered = rows.filter(
+    (row) => !excluded.some((match) => Object.entries(match).every(([k, v]) => row[k] === v)),
+  );
+  return includeRows(filtered, entries(include), dimensions);
+}
+function includeRows(
+  filtered: MatrixRow[],
+  additions: MatrixRow[],
+  dimensions: Record<string, unknown>,
+) {
+  if (!Object.keys(dimensions).length && additions.length) return additions;
+  const extra: MatrixRow[] = [];
+  for (const addition of additions) {
+    const compatible = filtered.filter((row) =>
+      Object.entries(addition).every(([k, v]) => !Object.hasOwn(dimensions, k) || v === row[k]),
+    );
+    if (!compatible.length) extra.push(addition);
+    for (const row of compatible) Object.assign(row, addition);
+  }
+  return [...filtered, ...extra];
 }
 
 type Defaults = NonNullable<typeof Workflow.Type.defaults>["run"];
@@ -68,11 +100,21 @@ function context(id: string, job: JobSpec, step: StepSpec, row: Record<string, s
   return {
     job: id,
     matrix: JSON.stringify([job.strategy?.matrix, row]),
-    predicate: JSON.stringify([job.if, step.if]),
+    predicate: JSON.stringify([job, step].map((item) => predicate(item.if, row))),
     artifacts: JSON.stringify(artifacts),
     runner: JSON.stringify(job["runs-on"] ?? null),
   };
 }
+function predicate(condition: typeof Step.Type.if, row: Record<string, string>) {
+  if (typeof condition !== "string") return condition === false ? false : null;
+  const match = /^(?:\$\{\{\s*)?matrix\.([\w-]+)\s*([!=]=)\s*['"]([^'"]+)['"](?:\s*\}\})?$/u.exec(
+    condition.trim(),
+  );
+  const value = match?.[1] && row[match[1]];
+  if (!match || value === undefined) return condition;
+  return (value === match[3]) === (match[2] === "==") ? null : false;
+}
+
 function runStep(
   result: WorkflowFacts,
   id: string,
@@ -81,7 +123,7 @@ function runStep(
   defaults: Defaults,
   at: Span,
 ) {
-  if (!step.run || [job, step].some((s) => s.if === false)) return;
+  if (!step.run) return;
   const ignored = [job, step].some((s) => s["continue-on-error"] === true);
   const { dir, shell } = inherited(step, job, defaults);
   for (const row of matrix(job)) {
@@ -90,6 +132,10 @@ function runStep(
         /\$\{\{\s*matrix\.([\w-]+)\s*\}\}/gu,
         (match, key: string) => row[key] ?? match,
       );
+    if ([step, job].some((item) => predicate(item.if, row) === false)) continue;
+    const env = Object.fromEntries(
+      Object.entries({ ...job.env, ...step.env }).map(([k, v]) => [k, expand(String(v))]),
+    );
     const location = expand(dir);
     const temp = /^\$\{\{\s*runner\.temp\s*\}\}(?=\/|$)/u;
     const cwd = temp.test(location)
@@ -102,7 +148,8 @@ function runStep(
     }
     const block = payload(expand(step.run), at, cwd ?? "$", ignored, interpreter);
     const execution = context(id, job, step, row);
-    for (const command of block.commands) result.commands.push({ ...command, context: execution });
+    for (const command of block.commands)
+      result.commands.push({ ...command, env: { ...env, ...command.env }, context: execution });
     result.programs.push(...block.programs);
     result.gaps.push(...block.gaps);
   }
@@ -138,6 +185,12 @@ export const workflow = Effect.fnUntraced(function* (path: string, text: string)
     return { path, line: Math.max(0, i) + 1, column: 1 };
   }
   for (const [id, job] of Object.entries(data.jobs))
-    inspectJob(result, id, job, data.defaults?.run, locate);
+    inspectJob(
+      result,
+      id,
+      { ...job, env: { ...data.env, ...job.env } },
+      data.defaults?.run,
+      locate,
+    );
   return result;
 });

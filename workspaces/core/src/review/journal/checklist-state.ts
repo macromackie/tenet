@@ -1,4 +1,6 @@
+import { isRecord, sameBatch, matchesGuard } from "./checklist-guard.ts";
 import { copyJson, isJsonValue, type JsonValue } from "@earendil-works/chord/json";
+import { extendIndex } from "./checklist-index.ts";
 import { Schema } from "effect";
 import { type ChecklistDoc, archivedChecklist } from "../../check/index.ts";
 
@@ -12,86 +14,6 @@ type SessionCache = {
 
 const verifiedObjects = new WeakMap<object, ChecklistDoc>();
 const sessions = new WeakMap<object, SessionCache>();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function arrayLen(value: unknown) {
-  return Array.isArray(value) ? value.length : -1;
-}
-
-function optionalArrayLen(value: unknown) {
-  if (value === undefined) return undefined;
-  return Array.isArray(value) ? value.length : -1;
-}
-
-const LIST_KEYS = [
-  "rows",
-  "claims",
-  "proposals",
-  "decisions",
-  "evidence",
-  "findings",
-  "settledProbes",
-  "gaps",
-] as const;
-const OPTIONAL_LIST_KEYS = ["consultations", "deliveries"] as const;
-const SCALAR_KEYS = ["schema", "identity", "run", "plan", "version", "phase"] as const;
-const SPEND_KEYS = ["requests", "tokens", "usd", "uncertainTokens", "compactions"] as const;
-const BATCH_KEYS = ["id", "role", "effort", "status", "submission", "answer"] as const;
-
-function sameBatch(raw: unknown, batch: ChecklistDoc["batches"][number]) {
-  return (
-    isRecord(raw) &&
-    BATCH_KEYS.every((k) => raw[k] === batch[k]) &&
-    arrayLen(raw.reports) === batch.reports.length
-  );
-}
-
-function matchesBatches(raw: unknown, expected: ChecklistDoc["batches"]) {
-  return (
-    Array.isArray(raw) &&
-    raw.length === expected.length &&
-    expected.every((b, i) => sameBatch(raw[i], b))
-  );
-}
-
-function matchesActivity(raw: unknown, expected: ChecklistDoc["activity"]) {
-  if (!isRecord(raw) || !isRecord(raw.spend)) return false;
-  const spend = raw.spend;
-  return (
-    raw.deadlineMs === expected.deadlineMs &&
-    raw.scope === expected.scope &&
-    SPEND_KEYS.every((k) => spend[k] === expected.spend[k])
-  );
-}
-
-function matchesOperations(raw: unknown, expected: ChecklistDoc["operations"]) {
-  if (!Array.isArray(raw) || raw.length !== expected.length) return false;
-  if (!expected.length) return true;
-  const last = expected.at(-1);
-  const actual = raw.at(-1);
-  return !!last && isRecord(actual) && actual.key === last.key && actual.args === last.args;
-}
-
-function matchesLengths(raw: Record<string, unknown>, doc: ChecklistDoc) {
-  return (
-    LIST_KEYS.every((k) => arrayLen(raw[k]) === doc[k].length) &&
-    OPTIONAL_LIST_KEYS.every((k) => optionalArrayLen(raw[k]) === doc[k]?.length)
-  );
-}
-
-function matchesGuard(raw: Record<string, unknown>, doc: ChecklistDoc) {
-  return (
-    Object.keys(raw).length === Object.keys(doc).length &&
-    SCALAR_KEYS.every((k) => raw[k] === doc[k]) &&
-    matchesLengths(raw, doc) &&
-    matchesBatches(raw.batches, doc.batches) &&
-    matchesOperations(raw.operations, doc.operations) &&
-    matchesActivity(raw.activity, doc.activity)
-  );
-}
 
 function rememberSession({
   owner,
@@ -210,6 +132,7 @@ function fields(
   old: Record<string, JsonValue>,
   next: Readonly<Record<string, unknown>>,
   previous?: Readonly<Record<string, unknown>>,
+  skip?: ReadonlySet<string>,
 ) {
   for (const key of Object.keys(old)) if (!Object.hasOwn(next, key)) delete old[key];
   for (const [key, item] of Object.entries(next)) {
@@ -218,7 +141,8 @@ function fields(
       continue;
     }
     const before = previous?.[key];
-    if (previous && before === item) continue;
+    if (before === item) continue;
+    if (skip?.has(key)) continue;
     const value = update(old[key], item, before);
     if (old[key] !== value) old[key] = value;
   }
@@ -232,16 +156,35 @@ export function writeState(draft: { state: JsonValue }, doc: ChecklistDoc, owner
   if (state !== draft.state) draft.state = state;
 }
 
+function patchRows<T>(
+  target: JsonValue[],
+  items: readonly T[],
+  before: readonly T[],
+  same: (a: T, b: T) => boolean,
+) {
+  for (const [i, item] of items.entries()) {
+    const prior = before[i];
+    if (prior === item || (prior && same(item, prior))) continue;
+    if (i >= target.length) target.push(copyJson(checked(item)));
+    else {
+      const value = update(target[i], item, prior);
+      if (target[i] !== value) target[i] = value;
+    }
+  }
+  if (items.length < target.length) target.splice(items.length);
+}
 // Only the active transaction owns both the draft and its detached pre-reduction state.
 export function writeReduction({
   owner,
   draft,
   previous,
   doc,
+  appendEvidence = false,
 }: {
   owner: object;
   draft: { state: JsonValue };
   previous: ChecklistDoc;
+  appendEvidence?: boolean;
   doc: ChecklistDoc;
 }) {
   const old = draft.state;
@@ -250,6 +193,40 @@ export function writeReduction({
     rememberSession({ owner, doc, pending: true, replaced: previous });
     return;
   }
-  fields(old, doc, previous);
+  const skip = appendLogs(old, doc, appendEvidence);
+  if (Array.isArray(old.claims)) {
+    patchRows(
+      old.claims,
+      doc.claims,
+      previous.claims,
+      (a, b) => a.id === b.id && a.version === b.version,
+    );
+    skip.add("claims");
+  }
+  if (Array.isArray(old.batches)) {
+    patchRows(
+      old.batches,
+      doc.batches,
+      previous.batches,
+      (a, b) => a.parts === b.parts && sameBatch(a, b),
+    );
+    skip.add("batches");
+  }
+  fields(old, doc, previous, skip);
+  extendIndex(previous, doc);
   rememberSession({ owner, doc, pending: true, replaced: previous });
+}
+
+function appendLogs(old: Record<string, JsonValue>, doc: ChecklistDoc, appendEvidence: boolean) {
+  const keys: (keyof ChecklistDoc)[] = ["operations", "consultations", "deliveries"];
+  if (appendEvidence) keys.push("evidence");
+  const skip = new Set<string>();
+  for (const key of keys) {
+    const items = doc[key];
+    const target = old[key];
+    if (!Array.isArray(target) || !Array.isArray(items)) continue;
+    for (let i = target.length; i < items.length; i++) target.push(copyJson(checked(items[i])));
+    skip.add(key);
+  }
+  return skip;
 }

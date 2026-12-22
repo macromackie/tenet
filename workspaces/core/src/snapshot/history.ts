@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { fingerprint, type Digest } from "./digest.ts";
 import { gitError, run } from "./git-process.ts";
-import { GitOid } from "./git.ts";
+import { blobDigest, GitOid } from "./git.ts";
 import { Path, type Revision } from "./model.ts";
 import { decode, excluded } from "./paths.ts";
 
@@ -126,13 +126,13 @@ function parse(output: string, head: string) {
   return commits.every(aligned) ? commits : null;
 }
 
-const read = Effect.fnUntraced(function* (root: string, head: string) {
-  const args = [
+function logArgs(head: string, count: number) {
+  return [
     "log",
     "--first-parent",
     "--diff-merges=first-parent",
     "--root",
-    "--max-count=" + limit,
+    "--max-count=" + count,
     "--no-ext-diff",
     "--no-textconv",
     "--no-show-signature",
@@ -148,9 +148,33 @@ const read = Effect.fnUntraced(function* (root: string, head: string) {
     head,
     "--",
   ];
-  const data = yield* run({ repo: root, args, options: { maxBytes: 8 * 1024 * 1024 } });
-  const commits = parse(yield* decode(data), head);
-  if (!commits?.length) return yield* gitError("Invalid Git history");
+}
+
+// First-parent diffs are independent. Keep one byte budget and validate the
+// parent chain across all batches before exposing any of the window.
+const readCommits = Effect.fnUntraced(function* (root: string, head: string) {
+  const args = ["rev-list", "--first-parent", "--max-count=" + limit, head, "--"];
+  const list = yield* run({ repo: root, args, options: { maxBytes: limit * 66 } });
+  const ids = (yield* decode(list)).trim().split("\n");
+  if (ids[0] !== head || ids.length > limit || !ids.every(validOid))
+    return yield* gitError("Invalid Git revisions");
+  const maxBytes = { remaining: 8 * 1024 * 1024 };
+  const batch = 10;
+  const starts: string[] = [];
+  for (const [i, oid] of ids.entries()) if (i % batch === 0) starts.push(oid);
+  const chunks = yield* Effect.forEach(
+    starts,
+    (oid) => run({ repo: root, args: logArgs(oid, batch), options: { maxBytes } }),
+    { concurrency: 6 },
+  );
+  const commits = parse(yield* decode(Buffer.concat(chunks)), head);
+  if (commits?.length !== ids.length || commits.some((c, i) => c.oid !== ids[i]))
+    return yield* gitError("Invalid Git history");
+  return commits;
+});
+
+const read = Effect.fnUntraced(function* (root: string, head: string) {
+  const commits = yield* readCommits(root, head);
   const gaps: string[] = [];
   if (commits.at(-1)?.parent === null) {
     const shallow = yield* run({
@@ -194,7 +218,7 @@ const blobs = Effect.fn("tenet.snapshot.historyBlobs")(function* (
   const input = new Blob([[...ids].join("\n"), "\n"]);
   const data = yield* run({
     repo: root,
-    args: ["cat-file", "--batch"],
+    args: ["cat-file", "--batch", "--buffer"],
     options: { input, maxBytes: 128 * 1024 * 1024 },
   });
   let offset = 0;
@@ -207,10 +231,7 @@ const blobs = Effect.fn("tenet.snapshot.historyBlobs")(function* (
     if (!validHeader(header, oid, size) || data[end] !== 10)
       return yield* gitError("Invalid history blob");
     const bytes = data.subarray(lf + 1, end);
-    const hash = new Bun.CryptoHasher(oid.length === 40 ? "sha1" : "sha256");
-    hash.update("blob " + size + "\0");
-    hash.update(bytes);
-    if (hash.digest("hex") !== oid) return yield* gitError("Corrupt history blob");
+    if (blobDigest(bytes, oid) !== oid) return yield* gitError("Corrupt history blob");
     values.set(oid, bytes);
     offset = end + 1;
   }

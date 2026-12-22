@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { Effect, Scope } from "effect";
+import { hash } from "./identity.ts";
 import { scopedFlight } from "./cache.ts";
 import { inside, temporary } from "./links.ts";
 import { remainingProbeTime } from "./process.ts";
@@ -30,7 +31,7 @@ export const freeze = Effect.fn("tenet.sandbox.fingerprint")(function* (
     stamps: new Map(),
     destinations: new Map(),
   };
-  const cache = yield* hints(binding);
+  const cache = yield* hints(binding ? { physical: binding } : undefined);
   const digest = yield* fingerprint(image, concurrency, cache);
   const checks = yield* validation(target, image.stamps, image.members, scope, image.destinations);
   if (cache) checks.validate = Effect.andThen(checks.validate, yield* Effect.cached(cache.save()));
@@ -38,21 +39,24 @@ export const freeze = Effect.fn("tenet.sandbox.fingerprint")(function* (
   else yield* checks.validate;
   const storage = yield* Scope.fork(scope, "sequential");
   const stage = scopedFlight<string>(scope);
-  const shared = stage(target, stageOnce(image, checks.validate).pipe(Scope.provide(storage)));
+  const shared = stage(target, stageOnce(image, checks).pipe(Scope.provide(storage)));
   return { image, digest, ...checks, shared, layout: layout(image) };
 });
 
 const stageOnce = Effect.fn("tenet.sandbox.installation")(function* (
   image: Image,
-  validate: Effect.Success<ReturnType<typeof validation>>["validate"],
+  checks: Effect.Success<ReturnType<typeof validation>>,
 ) {
   const root = yield* temporary();
   const target = image.mount.target;
   const path = relative(image.root, target);
   const copy = project(image, { path, target }).projection();
-  const result = yield* Effect.exit(stageInstallation(root, copy));
-  yield* validate;
-  yield* result;
+  yield* stageInstallation(root, copy).pipe(
+    Effect.tapError((error) =>
+      error._tag === "ChangedIdentityError" ? checks.poison : Effect.void,
+    ),
+  );
+  yield* checks.current;
   return join(root, path);
 });
 
@@ -122,8 +126,9 @@ export function rebase(scan: Scan, mount: Mount) {
     links,
     shared,
     directory: scan.shared,
-    logical: [mount.path, mount.target, scan.digest, redirects],
+    logical: hash([mount.path, mount.target, scan.digest, redirects]),
     validate: scan.validate,
+    current: scan.current,
     live: scan.live,
   };
 }
@@ -146,13 +151,15 @@ function* attach(tree: string, image: Installation, directory: string) {
 }
 
 export const stageImages = Effect.fnUntraced(function* (images: readonly Installation[]) {
-  const staged = [];
-  for (const image of images) {
-    yield* remainingProbeTime;
-    yield* image.live;
-    staged.push({ image, directory: yield* image.directory });
-  }
-  return staged;
+  return yield* Effect.forEach(
+    images,
+    Effect.fnUntraced(function* (image: Installation) {
+      yield* remainingProbeTime;
+      yield* image.live;
+      return { image, directory: yield* image.directory };
+    }),
+    { concurrency: 4 },
+  );
 });
 
 export const install = Effect.fnUntraced(function* (

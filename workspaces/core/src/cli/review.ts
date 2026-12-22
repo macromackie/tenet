@@ -50,11 +50,11 @@ export const reviewOptions = Effect.fn("tenet.cli.reviewOptions")(function* ({
       "Invalid OPENROUTER_BASE_URL. Use HTTPS or a loopback HTTP URL with a port.",
     );
   const limits = {
-    maxTokens: yield* cap(env, "TENET_MAX_TOKENS", 20_000_000),
+    maxTokens: yield* cap(env, "TENET_MAX_TOKENS", 200_000_000),
     maxUsd: yield* cap(env, "TENET_MAX_USD", 25, false),
-    maxWallMs: yield* cap(env, "TENET_MAX_WALL_MS", 300_000),
-    maxCalls: 4096,
-    maxConcurrency: 64,
+    maxWallMs: yield* cap(env, "TENET_MAX_WALL_MS", 900_000),
+    maxCalls: 8192,
+    maxConcurrency: 96,
     maxSpawns: 1024,
   };
   return {

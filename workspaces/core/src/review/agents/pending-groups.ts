@@ -4,6 +4,7 @@ import {
   type ReviewJob,
   type Claim,
 } from "../../check/index.ts";
+import { planIndex, changedPaths } from "../journal/handles.ts";
 import { liveBatch, type Call, type Failures } from "../journal/protocol.ts";
 
 export function pendingClaims(doc: ChecklistDoc) {
@@ -48,7 +49,12 @@ function automatic(doc: ChecklistDoc, failures?: Failures) {
   return pending;
 }
 
-type Candidate = { id: string; paths: readonly string[]; probes: readonly string[] };
+type Candidate = {
+  id: string;
+  weight: number;
+  paths: readonly string[];
+  probes: readonly string[];
+};
 function related(group: Candidate[], remaining: Set<Candidate>) {
   const paths = new Set(group.flatMap((c) => c.paths));
   const probes = new Set(group.flatMap((c) => c.probes));
@@ -79,18 +85,30 @@ function cluster(items: Candidate[]) {
       remaining.delete(next);
       group.push(next);
     }
-    groups.push(group.map((item) => item.id));
+    groups.push({
+      ids: group.map((item) => item.id),
+      weight: group.reduce((sum, c) => sum + c.weight, 0),
+    });
   }
   return groups;
 }
 
-function candidates(plan: ReviewJob["plan"], doc: ChecklistDoc) {
-  const paths = new Map(plan.paths.map((p) => [p.id, p.paths]));
+type Planning = Pick<ReviewJob, "plan"> & Partial<Pick<ReviewJob, "project">>;
+function candidates({ plan, project }: Planning, doc: ChecklistDoc) {
+  const { paths, sets } = planIndex(plan);
+  const changed = project && changedPaths({ project });
   const probes = new Map(doc.claims.map((c) => [c.id, c.required]));
+  function footprint(rule: ReviewJob["plan"]["claims"][number]) {
+    const result = new Set(rule.policyPaths);
+    for (const id of [rule.governed, rule.impact])
+      for (const path of paths.get(id) ?? []) if (changed?.has(path)) result.add(path);
+    return result.size;
+  }
   return (rule: ReviewJob["plan"]["claims"][number], index: number): Candidate => {
     const impact = paths.get(rule.impact);
     const evidence = impact?.length ? impact : paths.get(rule.governed);
     return {
+      weight: 1 + (sets.get(rule.subjects)?.length ?? 0) + footprint(rule),
       id: "C" + (index + 1),
       paths: evidence?.length ? evidence : rule.policyPaths,
       probes: probes.get(rule.id) ?? [],
@@ -106,14 +124,14 @@ export function pendingGroups({
   claims,
   partition,
 }: Pick<Call, "doc" | "failures"> & {
-  job: Pick<ReviewJob, "plan">;
+  job: Planning;
   rows?: readonly string[] | undefined;
   claims?: ReadonlySet<string> | undefined;
   partition?: "auto" | "claim" | undefined;
 }) {
   const selected = new Set(rows);
   const pending = claims ?? automatic(doc, failures);
-  const candidate = candidates(job.plan, doc);
+  const candidate = candidates(job, doc);
   const groups = new Map<string, Candidate[]>();
   for (const [i, rule] of job.plan.claims.entries()) {
     if (!pending.has(rule.id) || rule.binding.kind !== "semantic") continue;
@@ -121,5 +139,9 @@ export function pendingGroups({
     const key = partition === "auto" ? rule.row : rule.id;
     groups.getOrInsertComputed(key, () => []).push(candidate(rule, i));
   }
-  return [...groups.values()].flatMap(cluster);
+  // Stable sorting preserves plan order for ties and keeps memoized child keys reproducible.
+  return [...groups.values()]
+    .flatMap(cluster)
+    .sort((a, b) => b.weight - a.weight)
+    .map((group) => group.ids);
 }

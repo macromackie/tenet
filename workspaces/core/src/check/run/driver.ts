@@ -1,7 +1,7 @@
-import { Clock, Fiber, Cause, Effect, Exit } from "effect";
+import { Clock, Fiber, Cause, Effect, Exit, Latch } from "effect";
 import { assessAudit, prepareAudit, replaySource } from "./audit.ts";
-import { Manifest } from "../../snapshot/index.ts";
-import { openProject, plan } from "../../contracts/index.ts";
+import { capture } from "../../snapshot/index.ts";
+import { openProject, parseConfig, plan } from "../../contracts/index.ts";
 import { ProbeDeadline, ProbeService, standards, withProbeInventory } from "../../tools/index.ts";
 import { host } from "../checklist/commands.ts";
 import { resolveReply } from "./reply-target.ts";
@@ -16,7 +16,7 @@ import {
   type ReviewJob,
 } from "./coordination.ts";
 import { RunStore, probeStore, verifyReceipt } from "../history/run-store.ts";
-import { decode, parse, failure, problem, type CheckError } from "../evidence/check-errors.ts";
+import { decode, failure, problem, type CheckError } from "../evidence/check-errors.ts";
 import { pendingRequiredTargets } from "../checklist/probes.ts";
 import { initial } from "../checklist/initial-checklist.ts";
 import { dispatch, type Run } from "./dispatch.ts";
@@ -152,43 +152,44 @@ const execute = Effect.fn("tenet.check.execute")(function* (
     }),
   );
 });
-const baseline = Effect.fnUntraced(function* (
-  store: ReviewJob["store"],
-  project: Inputs["project"],
-) {
-  if (!project.head.snapshot.manifest.members.some((m) => m.lane === "generated")) return;
-  const last = yield* store.latest();
-  if (!last) return;
-  return yield* store.read(last).pipe(
-    Effect.flatMap((archive) =>
-      Effect.gen(function* () {
-        const head = yield* parse(Manifest, yield* archive.get(archive.seal.head));
-        return { archive, head };
-      }),
-    ),
-    // Missing proof is different from the first observation. Recheck every declared input.
-    Effect.catch(() => Effect.succeed({ archive: null, head: project.base.snapshot.manifest })),
-  );
-});
-
 const openTools = Effect.fnUntraced(function* (
   project: Inputs["project"],
+  verifier: Verifier,
   { req, source }: Effect.Success<ReturnType<typeof resolveReply>>,
   phases: Phases,
-  previous?: Manifest,
 ) {
   const store = yield* RunStore;
   const service = yield* ProbeService;
-  const planning = plan(project, req.scope, previous, source?.claims);
   const receipts = probeStore(store, { bypass: source?.required });
-  const warming = service.prewarm?.(project, req.fresh, req.limits) ?? Effect.void;
+  const generated =
+    req.scope === "changed" &&
+    project.head.snapshot.manifest.members.some((m) => m.lane === "generated");
+  const last = generated ? yield* store.latest() : null;
+  const started = yield* Latch.make();
+  const warming = service.prewarm?.(project, req.fresh, req.limits, started) ?? Effect.void;
   const opening = Effect.gen(function* () {
-    const checklist = yield* planning;
+    yield* started.await;
+    phases.mark("native");
+    // Missing proof differs from a first observation. Recheck all generated inputs.
+    const head = last
+      ? yield* store
+          .baseline(last, verifier.trust)
+          .pipe(Effect.catch(() => Effect.succeed(project.base.snapshot.manifest)))
+      : undefined;
+    phases.mark("storage");
+    const planning = plan(project, req.scope, head, source?.claims);
+    const history =
+      last && !req.fresh
+        ? store.read(last).pipe(Effect.catch(() => Effect.succeed(null)))
+        : Effect.succeed(null);
+    const [checklist, archive] = yield* Effect.all([planning, history], { concurrency: 2 });
     phases.mark("analysis");
     const probes = yield* service.open(project, checklist, receipts, req.fresh, req.limits);
-    return { checklist, probes };
+    return { checklist, probes, archive };
   });
-  const startup = Effect.all([warming, opening], { concurrency: 2 });
+  const startup = Effect.all([warming.pipe(Effect.ensuring(started.open)), opening], {
+    concurrency: 2,
+  });
   const [, opened] = yield* withProbeInventory(project, req.fresh, startup);
   return opened;
 });
@@ -201,11 +202,18 @@ const prepare = Effect.fnUntraced(function* (request: Request, phases: Phases) {
   const project = yield* openProject(
     { root: req.root, base: req.base, missingBase: "gap", fresh: req.fresh },
     standards,
+  ).pipe(
+    capture.withGenerated((source) =>
+      Effect.map(parseConfig(source), (config) => config.roles?.generated ?? []),
+    ),
   );
   phases.mark("analysis");
-  const previous = req.scope === "changed" ? yield* baseline(store, project) : undefined;
-  phases.mark("storage");
-  const { checklist, probes } = yield* openTools(project, { req, source }, phases, previous?.head);
+  const { checklist, probes, archive } = yield* openTools(
+    project,
+    verifier,
+    { req, source },
+    phases,
+  );
   phases.mark("native");
   const audit = req.scope === "all" ? yield* prepareAudit(project) : null;
   const { menu } = probes;
@@ -224,7 +232,7 @@ const prepare = Effect.fnUntraced(function* (request: Request, phases: Phases) {
     phases,
     audit,
     recheck,
-    archive: previous?.archive ?? null,
+    archive,
   };
 
   return { ctx, digest, store, req };

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { status } from "../../src/cli/status.ts";
 import { workingTree } from "../../src/cli/working-tree.ts";
 import { openProject } from "../../src/contracts/index.ts";
-import { publishedHistory } from "../../src/storage/index.ts";
+import { statusHistory } from "../../src/storage/index.ts";
 import { standards } from "../../src/tools/index.ts";
 import { DerivedSummaryStore, fingerprint, hashBytes } from "../../src/snapshot/index.ts";
 import { open } from "../../src/storage/sqlite.ts";
@@ -108,7 +108,7 @@ scenario(
     const skipped = yield* check(root, { calls: 0, scope: "changed" });
     const latest = yield* check(root, { calls: 0, scope: "changed", fresh: true });
     const project = yield* openProject({ root, base: null, browse: true }, standards);
-    const store = yield* publishedHistory(root);
+    const store = yield* statusHistory(root);
     if (!store) throw new Error("Missing published history");
     const verified: string[] = [];
     const tree = yield* workingTree(project, null, {
@@ -147,6 +147,8 @@ scenario(
     expect((yield* inspect(root)).latest).toBe(run.run);
     expect((yield* inspect(root, "src/mail.ts")).fresh).toBeTrue();
     writer.db.exec("ROLLBACK");
+    writer.db.query("UPDATE runs SET head=? WHERE id=?").run(fingerprint("different head"), run.id);
+    expect((yield* inspect(root)).latest).toBeNull();
   },
 );
 
@@ -158,7 +160,14 @@ scenario("status refuses stale and damaged evidence without repairing it", funct
   expect(yield* inspect(root)).toMatchObject({ latest: run.run, fresh: false, latestClaims: [] });
   yield* repo.write("src/mail.ts", source);
   const base = join(root, ".tenet/v2");
-  writeFileSync(join(base, "runs", run.id, "objects.pack"), "corrupt");
+  const dir = join(base, "runs", run.id);
+  const journal = join(dir, "pi/log.jsonl");
+  const original = readFileSync(journal);
+  writeFileSync(journal, Buffer.alloc(original.length));
+  expect((yield* inspect(root)).latest).toBeNull();
+  writeFileSync(journal, original);
+  expect((yield* inspect(root)).fresh).toBeTrue();
+  writeFileSync(join(dir, "objects.pack"), "corrupt");
   expect(yield* inspect(root, "src/mail.ts")).toMatchObject({
     fresh: false,
     latest: null,
@@ -179,9 +188,9 @@ scenario(
     expect((yield* inspect(root)).latest).toBeNull();
     chmodSync(index, 0o600);
     const writer = yield* open(root);
-    writer.db.exec("PRAGMA user_version=3");
+    writer.db.exec("PRAGMA user_version=4");
     expect((yield* inspect(root)).latest).toBeNull();
-    writer.db.exec("PRAGMA user_version=2; DROP TABLE pins");
+    writer.db.exec("PRAGMA user_version=3; DROP TABLE pins");
     expect((yield* inspect(root)).latest).toBeNull();
   },
 );

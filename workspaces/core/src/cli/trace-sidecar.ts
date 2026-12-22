@@ -24,6 +24,16 @@ export const TraceSidecar = S.Struct({
   run: CheckReport.fields.run,
   startedMs: time,
   finishedMs: time,
+  elapsedMs: S.optionalKey(time),
+  eventLoopLag: S.optionalKey(
+    S.Struct({
+      intervalMs: time,
+      samples: time,
+      maxMs: time,
+      over50Ms: time,
+    }),
+  ),
+  droppedPublicationSpans: S.optionalKey(time),
   spans: S.NonEmptyArray(PublicationSpan).check(S.isMaxLength(3)),
 }).check(
   S.makeFilter(({ startedMs, finishedMs, spans }) => {
@@ -127,30 +137,65 @@ function spans(observed: Tracer.Span[]) {
   return result;
 }
 
+function monitor() {
+  const intervalMs = 10;
+  const start = performance.now();
+  let previous = start,
+    samples = 0,
+    maxMs = 0,
+    over50Ms = 0;
+  function tick() {
+    const now = performance.now();
+    const delay = now - previous - intervalMs;
+    previous = now;
+    samples++;
+    maxMs = Math.max(maxMs, Math.round(delay));
+    if (delay >= 50) over50Ms++;
+  }
+  const timer = setInterval(tick, intervalMs);
+  function snapshot() {
+    if (performance.now() - previous >= intervalMs) tick();
+    return {
+      elapsedMs: Math.round(performance.now() - start),
+      eventLoopLag: { intervalMs, samples, maxMs, over50Ms },
+    };
+  }
+  return { snapshot, stop: () => clearInterval(timer) };
+}
+
 export function tracePublication(root: string, startedMs: number) {
   return <E, R>(work: Effect.Effect<CheckReport, E, R>) =>
     Effect.gen(function* () {
       const parent = yield* Effect.tracer;
-      const observed: Tracer.Span[] = [];
+      const observed = new Map<string, Tracer.Span>();
+      let droppedPublicationSpans = 0;
+      const lag = yield* Effect.acquireRelease(Effect.sync(monitor), (clock) =>
+        Effect.sync(clock.stop),
+      );
       const tracer = Tracer.make({
         context: parent.context,
         span(options) {
           const span = parent.span(options);
-          if (isPublication(span.name)) observed.push(span);
+          if (isPublication(span.name)) {
+            if (observed.has(span.name)) droppedPublicationSpans++;
+            observed.set(span.name, span);
+          }
           return span;
         },
       });
       const report = yield* work.pipe(Effect.withTracer(tracer));
       const finishedMs = Date.now();
       // Joining an existing run must preserve the publisher's timing.
-      const [first, ...rest] = spans(observed);
+      const [first, ...rest] = spans([...observed.values()]);
       if (first)
         yield* writeTraceSidecar(root, {
           run: report.run,
           startedMs,
           finishedMs,
+          ...lag.snapshot(),
+          droppedPublicationSpans,
           spans: [first, ...rest],
         });
       return report;
-    });
+    }).pipe(Effect.scoped);
 }

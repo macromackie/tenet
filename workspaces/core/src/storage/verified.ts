@@ -123,7 +123,7 @@ class ObjectReader {
   private readonly blobs = new Map<Digest, { path: string | undefined; data: Buffer }>();
   private readonly packs = new Map<Digest, Map<Digest, Uint8Array>>();
   private readonly versions = new Map<string, string>();
-  private remaining = 64 * 1024 ** 2;
+  private remaining = 224 * 1024 ** 2;
   objects = 0;
   blake3Bytes = 0;
 
@@ -161,6 +161,7 @@ class ObjectReader {
     this.observe(path);
     const data = load();
     this.observe(path);
+    this.blake3Bytes += data.length;
     this.remember(id, path, data);
     return data;
   }
@@ -171,7 +172,6 @@ class ObjectReader {
 
   private remember(id: Digest, path: string, data: Buffer) {
     this.objects++;
-    this.blake3Bytes += data.length;
     const known = this.blobs.get(id);
     if (known) {
       if (!known.path && known.data.equals(data)) known.path = path;
@@ -197,6 +197,13 @@ class ObjectReader {
     return this.blobs.get(id)?.data.equals(data) ?? false;
   }
 
+  sourcePack(files: ReadonlyMap<Digest, Uint8Array>) {
+    for (const [id, known] of this.packs) {
+      if (sameSources(files, known) && this.has(id)) return { id, files: known };
+    }
+    return;
+  }
+
   unpack(id: Digest, data: Buffer, sources: Map<Digest, Uint8Array>) {
     const matched = this.matches(id, data);
     let pack = matched ? this.packs.get(id) : undefined;
@@ -220,4 +227,18 @@ class ObjectReader {
   fence() {
     for (const path of this.versions.keys()) this.observe(path);
   }
+}
+
+function sameSources(
+  files: ReadonlyMap<Digest, Uint8Array>,
+  known: ReadonlyMap<Digest, Uint8Array>,
+) {
+  if (known.size !== files.size) return false;
+  const entries = known.entries();
+  for (const [digest, data] of files) {
+    const next = entries.next();
+    if (next.done || next.value[0] !== digest || Buffer.compare(next.value[1], data) !== 0)
+      return false;
+  }
+  return true;
 }

@@ -46,7 +46,37 @@ export const PrePublicationDiagnostics = S.Struct({
   finalization: phase("packWrites", "originChecks", "fsyncs"),
 });
 export type PrePublicationDiagnostics = typeof PrePublicationDiagnostics.Type;
+const usd = S.Finite.check(S.isGreaterThanOrEqualTo(0));
+const exposure = S.Struct({ tokens: count, usd });
+const capacity = S.Struct({ ...exposure.fields, calls: count });
+const dimension = S.Literals(["tokens", "usd", "calls", "spawns", "context", "deadline"]);
+const role = S.Literals(["coordinator", "worker", "confirmation", "rubric", "ask"]);
+const denials = S.Record(dimension, count).annotate({ identifier: "Denials" });
+const denial = S.Struct({
+  role,
+  dimension,
+  available: S.optionalKey(capacity),
+  protected: S.optionalKey(capacity),
+  estimatedInput: S.optionalKey(count),
+  requestedOutput: S.optionalKey(count),
+  conservative: S.optionalKey(S.Boolean),
+});
 export const CheckDiagnostics = S.Struct({
+  effectiveLimits: S.optionalKey(
+    S.Struct({
+      maxTokens: count,
+      maxUsd: usd,
+      maxCalls: count,
+      maxSpawns: count,
+      maxWallMs: count,
+      maxConcurrency: count,
+    }),
+  ),
+  peakPending: S.optionalKey(exposure),
+  peakExposure: S.optionalKey(exposure),
+  denialsByDimension: S.optionalKey(denials),
+  denialsByRole: S.optionalKey(S.Record(role, denials)),
+  terminalDenial: S.optionalKey(denial),
   prePublication: S.optionalKey(PrePublicationDiagnostics),
   phaseCount: count,
   phaseDurationMs: count,

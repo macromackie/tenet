@@ -2,8 +2,9 @@ import { exampleRule } from "../../contracts/index.ts";
 import { maintenance } from "./maintenance.ts";
 import { reasons } from "./reasons.ts";
 import type { CheckReport, ChecklistDoc } from "../../check/index.ts";
-import { elapsed, counts, clean, fit } from "../renderer.ts";
-import { finding } from "./findings.ts";
+import { counts, clean, fit } from "../renderer.ts";
+import { finding, groupFindings } from "./findings.ts";
+import { exhaustion, totals, usage } from "./summary.ts";
 export function heading(r: CheckReport) {
   if (r.exit === 1) return r.scope === "all" ? "Violations found" : "Changes requested";
   if (r.exit !== 0) return "Verification incomplete";
@@ -13,21 +14,30 @@ export function heading(r: CheckReport) {
 export function inherited({ r, f }: { r: CheckReport; f: CheckReport["findings"][number] }) {
   return r.scope === "changed" && f.status === "existing" && !f.blocking;
 }
-export function overview(r: CheckReport) {
+const debtNotice = /^\d+ inherited findings?\b/u;
+
+function comparison(r: CheckReport) {
   const base = r.baseSha?.slice(0, 10) ?? r.base.slice(3, 13);
   const head = r.head.slice(3, 13) + "…";
   const scope = r.scope === "all" ? "Audit" : "Changes";
-  const lines = [
-    scope + " · " + base + " → " + head + " · " + (r.complete ? "complete" : "incomplete"),
-  ];
-  const debt = r.findings.filter(
-    (f) => f.status === "existing" && !f.blocking && f.cell.endsWith("/head"),
-  ).length;
-  const inherited = r.advisories.some((a) => /^\d+ inherited findings?\b/u.test(a));
-  if (debt && !inherited) lines.push(debt + " inherited findings · tenet check --all");
+  return scope + " · " + base + " → " + head + " · " + (r.complete ? "complete" : "incomplete");
+}
+
+export function overview(r: CheckReport, format: "github" | "text" = "github") {
+  const lines = [comparison(r)];
+  let notices = r.advisories;
+  if (format === "text") {
+    notices = notices.filter((line) => !debtNotice.test(line));
+    if (r.findings.some((f) => inherited({ r, f }))) lines.push("Full backlog · tenet check --all");
+  } else if (!notices.some((line) => debtNotice.test(line))) {
+    const debt = r.findings.filter(
+      (f) => f.status === "existing" && !f.blocking && f.cell.endsWith("/head"),
+    ).length;
+    if (debt) lines.push(debt + " inherited findings · tenet check --all");
+  }
   if (r.stale && !r.advisories.some((a) => a.includes("Checkout changed")))
     lines.push("Checkout changed during this run.");
-  return [...lines, ...r.advisories.map(clean)];
+  return [...lines, ...notices.map(clean)];
 }
 export function report({
   result: r,
@@ -37,16 +47,23 @@ export function report({
   doc?: ChecklistDoc | undefined;
 }) {
   const sealed = doc?.run === r.run && doc.phase === "closed" ? doc : undefined;
-  const lines = ["Tenet · " + heading(r), ...overview(r)];
+  const lines = [
+    "Tenet · " + heading(r) + " · " + r.run,
+    ...totals(r),
+    ...overview(r, "text"),
+    ...usage(r),
+    ...exhaustion(r),
+  ];
   lines.push(...summary(r));
   if (r.replayedFrom) lines.push("Verified replay of " + r.replayedFrom);
-  const visible = r.findings.filter((f) => !inherited({ r, f }));
+  const grouped = groupFindings(r);
+  lines.push(...grouped.lines);
+  const visible = grouped.remaining.filter((f) => !inherited({ r, f }));
   const limit = r.scope === "all" ? visible.length : 12;
-  for (const f of visible.sort((a, b) => Number(b.blocking) - Number(a.blocking)).slice(0, limit))
-    lines.push("", finding(r.run, f, sealed));
+  for (const f of visible.slice(0, limit)) lines.push("", finding(r.run, f, sealed));
   if (visible.length > limit)
     lines.push("", visible.length - limit + " more findings · tenet ask " + r.run);
-  lines.push(...gapLines(r));
+  lines.push(...gapLines({ ...r, gaps: grouped.gaps }));
   reasons(r, lines);
   if (r.maintenance) {
     const shown = new Set(
@@ -56,25 +73,8 @@ export function report({
     lines.push(...maintenance({ ...r.maintenance, gaps }).map(clean));
   }
   lines.push("", r.counts.total + " rows   " + counts(r.rows));
-  lines.push([r.run, elapsed(r.elapsedMs), cost(r.spend), "exit " + r.exit].join("   "));
+  lines.push(r.run + "   exit " + r.exit);
   return lines.join("\n").replace(/b3:([a-f0-9]{10})[a-f0-9]{54}/gu, "$1…") + "\n";
-}
-
-function cost({
-  actualUsd,
-  reservedUsd,
-  uncertainUsd,
-  uncertainTokens,
-  usd,
-}: CheckReport["spend"]) {
-  if (actualUsd === undefined || reservedUsd === undefined)
-    return "$" + usd.toFixed(2) + (uncertainTokens ? " (includes uncertain usage)" : "");
-  const amounts = [
-    "$" + actualUsd.toFixed(2) + " actual",
-    "$" + reservedUsd.toFixed(2) + " reserved",
-  ];
-  if (uncertainTokens || uncertainUsd) amounts.push("$" + uncertainUsd.toFixed(2) + " uncertain");
-  return amounts.join(" · ");
 }
 
 type Gap = CheckReport["gaps"][number];

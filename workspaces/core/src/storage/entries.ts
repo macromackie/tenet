@@ -21,7 +21,8 @@ export function index({ store, id, links }: IndexRequest) {
   store.db.query("DELETE FROM entries WHERE run=?").run(id);
   const insertEntry = store.db.query("INSERT OR IGNORE INTO entries VALUES(?,?,?,?,?,?,?,?)");
   const call = store.db.query("INSERT INTO entry_calls VALUES(?,?,?,?,?,?)");
-  const insertClaim = store.db.query("INSERT OR IGNORE INTO entry_claims VALUES(?,?,?,?,?)");
+  const insertRow = store.db.query("INSERT OR IGNORE INTO entry_rows VALUES(?,?,?,?)");
+  const insertClaim = store.db.query("INSERT OR IGNORE INTO entry_claims VALUES(?,?,?,?)");
   const ordinals = new Map<string, number>();
   const pinned = new Set<string>();
   for (const entry of links) {
@@ -40,8 +41,8 @@ export function index({ store, id, links }: IndexRequest) {
       call.run(...key, ordinal, entry.call, entry.task);
       ordinals.set(key.join("/"), ordinal + 1);
     }
-    for (const row of entry.rows)
-      for (const claim of entry.claims) insertClaim.run(...key, row, claim);
+    for (const row of entry.rows) insertRow.run(...key, row);
+    for (const claim of entry.claims) insertClaim.run(...key, claim);
   }
 }
 export const rebuild = Effect.fn("tenet.storage.rebuild")(function* ({

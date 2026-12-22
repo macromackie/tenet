@@ -1,3 +1,4 @@
+import { claimById } from "../journal/checklist-index.ts";
 import { recorded } from "./probe-receipts.ts";
 import { Effect } from "effect";
 import { problem, decode, reduce, verifyReceipt, type Claim } from "../../check/index.ts";
@@ -5,15 +6,16 @@ import { fingerprint, type Digest } from "../../snapshot/index.ts";
 import { submitBatch } from "../journal/pi-document.ts";
 import { publish } from "./deliver-result.ts";
 import { logical } from "./results.ts";
-import { handle, resolve, permittedProbes } from "../journal/handles.ts";
+import { handle, resolve, permittedProbes, menuIndex } from "../journal/handles.ts";
 import { Probe, result, type Call } from "../journal/protocol.ts";
 
 function assignment(c: Call, id: Digest) {
-  return c.job.probes.menu.consumers.filter((x) => x.claim === id).map((x) => x.target);
+  return (menuIndex(c.job).byClaim.get(id) ?? []).map((x) => x.target);
 }
 export function allowed(c: Call, id: Digest) {
   if (c.batch && !c.batch.parts.some((p) => p.claim === id)) return;
-  return c.doc.claims.find((x) => x.id === id && !x.settled);
+  const claim = claimById(c.doc, id);
+  return claim?.settled ? undefined : claim;
 }
 
 const receipt = Effect.fnUntraced(function* (c: Call, target: Digest, claim?: Claim, cursor = 0) {
@@ -31,10 +33,8 @@ const receipt = Effect.fnUntraced(function* (c: Call, target: Digest, claim?: Cl
   };
   const claims =
     claim || c.batch
-      ? c.job.probes.menu.consumers
-          .filter(
-            (x) => x.target === target && x.use === "context" && (!claim || x.claim === claim.id),
-          )
+      ? (menuIndex(c.job).byTarget.get(target) ?? [])
+          .filter((x) => x.use === "context" && (!claim || x.claim === claim.id))
           .flatMap((x) => allowed(c, x.claim) ?? [])
       : [];
   const request = { target, cursor, claim: claim?.id ?? null };

@@ -66,6 +66,8 @@ function references(flow: Flow): VisitorObject {
       if (
         !called.has(node) &&
         (name === "exec" ||
+          name === "unsafe" ||
+          name === "raw" ||
           classify({ target: name, language: "typescript", origin: "local" }) === "raw-sql")
       )
         flow.escapes = true;
@@ -82,7 +84,7 @@ function references(flow: Flow): VisitorObject {
   };
 }
 
-function primitiveName({ ref, name }: { ref: Binding | null | undefined; name: string }) {
+export function primitiveName({ ref, name }: { ref: Binding | null | undefined; name: string }) {
   if (ref === undefined) return globals.test(name);
   return !!ref?.specifier && modules.test(ref.specifier);
 }
@@ -107,7 +109,7 @@ function nonValues(safe: WeakSet<object>): VisitorObject {
 
 // A direct invocation is recorded by the ordinary operation visitor. A primitive
 // used as a value can travel through an arbitrary table, argument or export.
-function closed(program: Program) {
+export function closed(program: Program) {
   const scopes = syntaxScopes(program);
   const called = new WeakSet<object>();
   const safe = new WeakSet<object>();
@@ -137,8 +139,38 @@ function closed(program: Program) {
   return !flow.escapes;
 }
 
-type Project = { view: Snapshot; parse: ParseFile };
-export const primitiveScope = Effect.fnUntraced(function* ({ view, parse }: Project) {
+type Project = {
+  view: Snapshot;
+  parse: ParseFile;
+  linked: import("../resolution/file-queries.ts").FileQueries["linked"];
+};
+
+// A parser belongs to one snapshot. The query gate and the dispatch scan share its proof.
+const eligible = new WeakMap<ParseFile, ReadonlySet<string>>();
+export function closedFor(parse: ParseFile, path: string) {
+  return eligible.get(parse)?.has(path) === true;
+}
+
+function connect(
+  adjacent: Map<string, Set<string>>,
+  file: import("../syntax/file-schema.ts").FileFacts,
+) {
+  const targets = adjacent.getOrInsertComputed(file.path, () => new Set());
+  for (const edge of file.imports) {
+    if (!edge.to || edge.erased) continue;
+    targets.add(edge.to);
+    adjacent.getOrInsertComputed(edge.to, () => new Set()).add(file.path);
+  }
+}
+
+function isolated(adjacent: Map<string, Set<string>>, excluded: Set<string>) {
+  // Values can escape through both imported arguments and returned bindings.
+  for (const path of excluded)
+    for (const neighbor of adjacent.get(path) ?? []) excluded.add(neighbor);
+  return new Set(adjacent.keys()).difference(excluded);
+}
+
+export const primitiveScope = Effect.fnUntraced(function* ({ view, parse, linked }: Project) {
   const inspect = lookup(
     "primitiveFlow",
     Schema.Boolean,
@@ -151,6 +183,8 @@ export const primitiveScope = Effect.fnUntraced(function* ({ view, parse }: Proj
   );
   return yield* Effect.cached(
     Effect.gen(function* () {
+      const excluded = new Set<string>();
+      const adjacent = new Map<string, Set<string>>();
       let nextYield = (yield* Clock.currentTimeMillis) + 20;
       for (const path of sources(view)) {
         if ((yield* Clock.currentTimeMillis) >= nextYield) {
@@ -158,9 +192,14 @@ export const primitiveScope = Effect.fnUntraced(function* ({ view, parse }: Proj
           nextYield = (yield* Clock.currentTimeMillis) + 20;
         }
         if (!/\.[cm]?[jt]sx?$/u.test(path)) continue;
-        if (!(yield* inspect(path)).value) return false;
+        const result = yield* linked(path);
+        if (!result.value || result.gaps.length || !(yield* inspect(path)).value)
+          excluded.add(path);
+        if (result.value) connect(adjacent, result.value);
       }
-      return true;
+      const safe = isolated(adjacent, excluded);
+      eligible.set(parse, safe);
+      return safe.size > 0;
     }),
   );
 });

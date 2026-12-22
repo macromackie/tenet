@@ -1,7 +1,6 @@
 import { Schema } from "effect";
-import type { Entry } from "../../snapshot/index.ts";
-import { extractorVersion, type SymbolRef, type RoleAssignment } from "../../graph/index.ts";
-import { fingerprint } from "../../snapshot/index.ts";
+import type { SymbolRef } from "../../graph/index.ts";
+import { fingerprint, type Digest } from "../../snapshot/index.ts";
 import { Text } from "./policy-values.ts";
 
 const Lines = Schema.NullOr(Schema.Natural);
@@ -71,7 +70,7 @@ export type SizeSubject = {
   nominal: 300 | 50;
   lines: number;
   key: string;
-  signature: string | null;
+  signature: Digest | null;
   reason: string;
 };
 
@@ -95,16 +94,6 @@ function identity(symbol: SymbolRef, owners: (string | null)[][], lines: readonl
       ? fingerprint([owner, body[0]?.replace(symbol.name, "") ?? "", ...body.slice(1)])
       : null;
   return { key, signature };
-}
-
-export function sizeKey(
-  root: string,
-  path: string,
-  entry: Entry,
-  reason: string,
-  role: RoleAssignment | null,
-) {
-  return JSON.stringify([1, extractorVersion, root, path, entry.mode, entry.hash, reason, role]);
 }
 
 export function sizeSubjects(
@@ -163,14 +152,25 @@ function priorPath(path: string, before: Sizes, after: Sizes) {
   return movedFile(signature, before, after);
 }
 
+const signatures = new WeakMap<Sizes, Map<string, string | null>>();
+function bySignature(sizes: Sizes) {
+  return signatures.getOrInsertComputed(sizes, () => {
+    const index = new Map<string, string | null>();
+    for (const [path, rows] of sizes.files) {
+      const signature = rows[0]?.signature;
+      if (signature) index.set(signature, index.has(signature) ? null : path);
+    }
+    return index;
+  });
+}
+
 function movedFile(signature: string, before: Sizes, after: Sizes) {
-  const same = ([, rows]: [string, SizeSubject[]]) => rows[0]?.signature === signature;
-  const prior = unique([...before.files].filter(same))?.[0];
+  const prior = bySignature(before).get(signature);
   if (
     prior &&
     !after.files.has(prior) &&
     !after.gaps.has(prior) &&
-    unique([...after.files].filter(same))
+    bySignature(after).get(signature)
   )
     return prior;
   return;

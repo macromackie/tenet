@@ -1,3 +1,4 @@
+import { assignments, Branches, type Branch, type Frame } from "./shell-branches.ts";
 import { directory, effectiveDirectory } from "./mise-discovery.ts";
 import { posix } from "node:path";
 import type { Span } from "../syntax/file-schema.ts";
@@ -7,6 +8,9 @@ export type Command = {
   cwd: string;
   argv: string[];
   suppressed: boolean;
+  branches?: readonly Branch[];
+  dependency?: boolean;
+  env?: Record<string, string>;
   context?: { job: string; matrix: string; predicate: string; artifacts: string; runner: string };
 };
 
@@ -48,7 +52,7 @@ export function unwrap(argv: string[]) {
   return argv;
 }
 const lex =
-  /\d*(?:<<<|<<-?|<&|<>|>>|>&|>\||[<>])|&&|\|\||\|&|&>>?|[;|&()]|(?:\\.|\$\([^()]*\)|\$(?!\()|[^\s;$|&()'"<>\\]+|"(?:\\.|[^"\\])*"|'[^']*')+/gu;
+  /\d*(?:<<<|<<-?|<&|<>|>>|>&|>\||[<>])|&&|\|\||\|&|&>>?|;;|[;|&()]|(?:\\.|\$\([^()]*\)|\$(?!\()|[^\s;$|&()'"<>\\]+|"(?:\\.|[^"\\])*"|'[^']*')+/gu;
 const redirect = /^(\d*)([<>]|<<<|<<-?|<&|<>|>>|>&|>\||&>>?)$/u;
 export type Redirect = {
   fd: string;
@@ -82,7 +86,7 @@ function* simpleCommands(line: string) {
       if (operand !== undefined) redirects.push(redirection(op, match[1], operand));
     } else if (/^[;|&()]+$/u.test(raw)) {
       yield { words, redirects, tail: line.slice(token.index) };
-      if (["(", ")"].includes(raw)) yield { words: [raw], redirects: [], tail: "" };
+      if (["(", ")", ";;"].includes(raw)) yield { words: [raw], redirects: [], tail: "" };
       words = [];
       redirects = [];
     } else words.push(raw);
@@ -153,7 +157,7 @@ function logicalLine(input: SourceLine) {
   return { line, end: i };
 }
 type Instruction = { words: string[]; at: Span; redirects: Redirect[]; tail: string };
-type Frame = { cwd: string; vars: Map<string, string> };
+
 type Loop = { start: number; name: string; values: string[]; next: number };
 
 function scriptDirectory({ line, path }: { line: string; path: string }) {
@@ -209,13 +213,16 @@ type Step = { frame: Frame; item: Instruction; args: string[]; ignored: boolean;
 function execute({ frame, item, args, ignored, gaps }: Step) {
   const { at, redirects, tail } = item;
   if (assign({ frame, args })) return;
+  const env = assignments(args);
   const argv = unwrap(args);
   const prior = frame.cwd;
   if (argv[0] === "cd") frame.cwd = directory(prior, argv[argv[1] === "--" ? 2 : 1] ?? "") ?? "$";
   const cwd = effectiveDirectory(argv, frame.cwd) ?? "$";
   if (cwd === "$" && prior !== "$")
     gaps.push(at.path + ":" + at.line + " unresolved working directory");
-  return step({ argv: unwrap(argv), cwd, at, suppressed: ignored }, redirects, tail);
+  const command: Command = { argv: unwrap(argv), cwd, at, suppressed: ignored };
+  if (Object.keys(env).length) command.env = env;
+  return step(command, redirects, tail);
 }
 
 type Iteration = { i: number; loops: Loop[]; frame: Frame; args: string[] };
@@ -244,6 +251,7 @@ export function shellSteps(text: string, at: Span, dir: string, ignored: boolean
   const parents: Frame[] = [],
     loops: Loop[] = [];
   let frame: Frame = { cwd: dir, vars: new Map() };
+  const branches = new Branches(at.path + ":" + at.line);
   let budget = list.length + 4096;
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
@@ -253,15 +261,19 @@ export function shellSteps(text: string, at: Span, dir: string, ignored: boolean
       break;
     }
     const args = expand({ words: item.words, vars: frame.vars });
+    const condition = /^(if|elif)$/u.test(String(args[0]));
+    if (branches.consume(args, frame)) continue;
     const [op] = args;
     if (op === "(") {
       parents.push(frame);
       frame = { cwd: frame.cwd, vars: new Map(frame.vars) };
-    } else if (op === ")") frame = parents.pop() ?? frame;
-    else if (op === "for" || op === "done") i = iterate({ i, loops, frame, args });
+    } else if (op === ")") frame = pop(parents, frame);
+    else if (/^(for|done)$/u.test(String(op))) i = iterate({ i, loops, frame, args });
     else {
       const result = execute({ frame, item, args, ignored, gaps });
-      if (result) steps.push(result);
+      if (!result) continue;
+      branches.annotate(result.command, condition);
+      steps.push(result);
     }
   }
   return { steps, gaps: [...new Set(gaps)] };
@@ -281,4 +293,8 @@ export function matches(path: string, cwd: string, pattern: string) {
     path.startsWith(target + "/") ||
     new Bun.Glob(target).match(path)
   );
+}
+
+function pop(parents: Frame[], frame: Frame) {
+  return parents.pop() ?? frame;
 }

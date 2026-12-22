@@ -46,7 +46,7 @@ function invocation(data: Automation, cmd: Command) {
 }
 
 function prerequisite(cmd: Command) {
-  if (cmd.suppressed) return true;
+  if (cmd.suppressed || (cmd.argv[0] === "test" && cmd.argv[1] === "$?")) return true;
   if (
     /^(?:then|fi|else|do|done|esac|in|continue|break|return|exit|local|export|unset|set|true|false|:|\{|\})$/u.test(
       cmd.argv[0] ?? "",
@@ -58,54 +58,28 @@ function prerequisite(cmd: Command) {
   );
 }
 
-function unresolved(check: Inspection, cmd: Command, key: string | undefined, seen: Set<string>) {
-  if (key && seen.has(key)) {
-    check.limitation(cmd.at.path + ": recursive task " + key);
-    return true;
-  }
-  if (!key && cmd.argv[0] === "mise" && cmd.argv[1] === "run") {
-    check.limitation(cmd.at.path + ": unresolved mise task in " + cmd.cwd);
-    return true;
-  }
-  return false;
-}
+type Run = ReturnType<Automation["graph"]["expand"]>[number];
 
-function exhausted(remaining: number, depth: number) {
-  return remaining < 0 || depth > 64;
-}
-function atInvocation(cmd: Command) {
-  return (child: Command) => ({
-    ...child,
-    ...(cmd.context && { at: cmd.at, context: cmd.context }),
-  });
-}
-
-function expand(
-  check: Inspection,
-  data: Automation,
-  commands: Command[],
-  seen = new Set<string>(),
-  budget = { remaining: 32768 },
-): Command[] {
-  const result: Command[] = [];
-  for (const cmd of commands) {
-    if (exhausted(--budget.remaining, seen.size)) {
-      check.limitation(cmd.at.path + ": task expansion limit");
-      break;
+// Sequential blocks add executions. Only one arm of a conditional can contribute.
+function simultaneous(runs: Run[], depth = 0): Run[] {
+  const result: Run[] = [];
+  const groups = new Map<string, Map<number, Run[]>>();
+  for (const run of runs) {
+    const choice = run.branches[depth];
+    if (!choice) result.push(run);
+    else
+      groups
+        .getOrInsertComputed(choice.id, () => new Map())
+        .getOrInsertComputed(choice.arm, () => [])
+        .push(run);
+  }
+  for (const arms of groups.values()) {
+    let longest: Run[] = [];
+    for (const arm of arms.values()) {
+      const path = simultaneous(arm, depth + 1);
+      if (path.length > longest.length) longest = path;
     }
-    if (prerequisite(cmd)) continue;
-    const key = invocation(data, cmd);
-    if (unresolved(check, cmd, key, seen)) continue;
-    if (!key) {
-      result.push(cmd);
-      continue;
-    }
-    const nested = data.graph.commands.get(key);
-    if (nested?.length)
-      result.push(
-        ...expand(check, data, nested, new Set([...seen, key]), budget).map(atInvocation(cmd)),
-      );
-    else result.push(cmd);
+    result.push(...longest);
   }
   return result;
 }
@@ -138,52 +112,56 @@ function shards(check: Inspection, runs: Command[]) {
 }
 
 function compare(check: Inspection, data: Automation, root: string, workflows: WorkflowFacts[]) {
-  const expected = expand(check, data, data.graph.commands.get(root) ?? [], new Set([root]));
+  let unresolved = false;
+  function gap(reason: string) {
+    unresolved = true;
+    check.limitation(reason);
+  }
+  const options = { skip: prerequisite, gap };
+  const expected = data.graph.expand(data.graph.commands.get(root) ?? [], { ...options, root });
   const scheduled = workflows.flatMap((w) => w.commands).filter((c) => !c.suppressed);
   const runs = scheduled.filter((c) => invocation(data, c) === root);
   if (runs.some((c) => c.argv.some((a) => /^--(?:job|reconcile|matrix)$/u.test(a)))) {
     shards(check, runs);
     return;
   }
-  const actual = expand(check, data, scheduled);
+  const actual = data.graph.expand(scheduled, options);
   reconcile(
     check,
     expected,
     actual,
-    workflows.some((w) => w.gaps.some((g) => g.includes("directory"))),
+    unresolved || workflows.some((w) => w.gaps.some((g) => g.includes("directory"))),
   );
 }
-function scheduledCounts(check: Inspection, actual: Command[], counts: Map<string, number>) {
-  const expectedCounts = new Map(counts);
-  const contexts = new Map<string, number>();
-  for (const cmd of actual.filter((c) => !c.suppressed)) {
-    const key = equivalent(cmd);
-    const count = counts.get(key);
-    if (count === undefined) continue;
-    const context = key + guarantee(cmd);
-    const repeated = contexts.get(context) ?? 0;
-    contexts.set(context, repeated + 1);
-    if (repeated >= (expectedCounts.get(key) ?? 0))
-      check.fail(cmd.at, "CI repeats a selected guarantee", parity, "duplicate:" + key);
-    counts.set(key, count - 1);
+function reconcile(check: Inspection, expected: Run[], actual: Run[], dynamic: boolean) {
+  const selected = Map.groupBy(actual, equivalent);
+  const missing: [Run, string][] = [];
+  for (const [key, local] of Map.groupBy(expected, equivalent)) {
+    const required = simultaneous(local);
+    const jobs = Map.groupBy(selected.get(key) ?? [], guarantee);
+    let count = 0;
+    for (const group of jobs.values()) {
+      const runs = simultaneous(group);
+      count += runs.length;
+      for (const duplicate of runs.slice(required.length)) {
+        const paths = [runs[0], duplicate].map((run) => run?.trace.join(" → ")).join(" and ");
+        check.fail(
+          duplicate.at,
+          "CI repeats a selected guarantee via " + paths,
+          parity,
+          "duplicate:" + key,
+        );
+      }
+    }
+    const absent = required[count];
+    if (absent) missing.push([absent, key]);
   }
-}
-function reconcile(check: Inspection, expected: Command[], actual: Command[], dynamic: boolean) {
-  const counts = new Map<string, number>();
-  for (const cmd of expected) {
-    const key = equivalent(cmd);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  scheduledCounts(check, actual, counts);
-  for (const cmd of expected) {
-    const key = equivalent(cmd);
-    if ((counts.get(key) ?? 0) <= 0) continue;
+  for (const [cmd, key] of missing) {
     if (dynamic || actual.some((c) => c.argv.some((a) => a.includes("$")))) {
       check.limitation(cmd.at.path + ": dynamic CI selection");
       continue;
     }
     check.fail(cmd.at, "CI omits a check from " + cmd.at.path, parity, "missing:" + key);
-    counts.set(key, 0);
   }
 }
 

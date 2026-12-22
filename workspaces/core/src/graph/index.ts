@@ -10,12 +10,11 @@ import { discover, packageOwner } from "./resolution/packages.ts";
 import { impactParser } from "./impact/caller-model.ts";
 import { syntaxQueries } from "./resolution/syntax-queries.ts";
 import type { ParseFile } from "./resolution/parser.ts";
-import { lookup, makeParseCache, type ParseCache } from "./resolution/parse-cache.ts";
+import { memo, lookup, makeParseCache, type ParseCache } from "./resolution/parse-cache.ts";
 import { typescriptQueries } from "./operations/typescript-facts.ts";
 import { contents, within } from "./syntax/source.ts";
+import { adjacency, type Imports } from "./resolution/adjacency.ts";
 import {
-  adjacency,
-  Adjacency,
   incoming,
   componentsOf,
   siblingDirectories as directoriesFor,
@@ -41,6 +40,8 @@ export type Graph = FileQueries &
   AutomationQueries & {
     lifecycle: Lookup<readonly OperationProfile[]>;
     closure: Closure;
+    reconcile: NonNullable<ParseCache["summaries"]>["reconcile"] | undefined;
+    moduleFacts: ReturnType<typeof impactParser>["moduleFacts"];
     cohesion: Lookup<readonly CapabilityCluster[]>;
     moduleUsage: Lookup<ModuleUsage | null>;
     typescriptFacts: Lookup<TypeScriptFacts | null>;
@@ -128,6 +129,7 @@ export {
 export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
   view: Snapshot,
   cache: ParseCache,
+  side: "base" | "head" = "head",
 ): Effect.fn.Return<Graph, GraphError> {
   yield* Effect.annotateCurrentSpan({ snapshot: view.id });
   const parse = impactParser(view, cache);
@@ -152,34 +154,37 @@ export const createGraph = Effect.fn("tenet.graph.createGraph")(function* (
     if (owners.size > 1) return { value: null, gaps: [path + ": ambiguous Cargo ownership"] };
     return { value: [...owners][0] ?? physical, warnings, ...grouped(relevant) };
   });
-  const source = lookup("source", Schema.NullOr(Schema.String), function* (path) {
-    const gaps: string[] = [];
-    return { value: yield* contents({ view, path, gaps }), gaps };
-  });
   const { rust, ...queries } = syntaxQueries({ view, parse, owner, packages });
   const { relations, ...symbols } = symbolQueries({ view, parse, cache, ...queries });
   const graph = {
     ...queries,
+    reconcile: cache.summaries?.reconcile,
+    moduleFacts: parse.moduleFacts,
     deferred: deferredQuery({ parse, imports: queries.imports }),
     ...automationQueries({ parse, paths }),
     lifecycle: lifecycleQuery(parse),
     cohesion: cohesion(view, queries.linked),
     ...typescriptQueries(parse, queries.imports),
-    source,
+    source: sourceQuery(view),
     ...(yield* operationScopes({ view, parse, linked: queries.linked })),
     owner,
     packages,
-    ...edgeQueries(view, queries.imports),
+    ...edgeQueries(view, queries.imports, side),
     ...symbols,
   };
   const automationFacts = executionCommands({ ...graph, parse, paths });
   return { ...graph, automationFacts, closure: closure(view, graph, parse, relations) };
 });
 
-function edgeQueries(view: Snapshot, imports: Graph["imports"]) {
-  const edges = lookup("adjacency", Adjacency, function* () {
-    return yield* adjacency({ view, imports });
+function sourceQuery(view: Snapshot) {
+  return lookup("source", Schema.NullOr(Schema.String), function* (path) {
+    const gaps: string[] = [];
+    return { value: yield* contents({ view, path, gaps }), gaps };
   });
+}
+
+function edgeQueries(view: Snapshot, imports: Imports, side: "base" | "head") {
+  const edges = memo(() => adjacency({ view, imports, side }));
   const reverse = lookup("reverse", Schema.Array(Path), function* (path) {
     return incoming({ graph: yield* edges("."), path });
   });

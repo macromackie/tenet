@@ -175,3 +175,26 @@ effectTest("the nominated scope and graph examples meet the named input rules", 
     expect(violations?.map((fn) => fn.name)).toEqual([]);
   }
 });
+
+effectTest("pressure counts applicable clause text separately from whole documents", function* () {
+  const policy =
+    document("app", ["src/**"]).replace(
+      "owner: team",
+      'owner: team\nscopes: {extra: ["src/a.ts"]}',
+    ) + "\n## Extra rule {#extra}\nOnly here.";
+  const root = yield* fixture({
+    "tenet.toml": config("typescript@2"),
+    ".contracts/app/CONTRACT.md": policy,
+    "src/a.ts": "export {}",
+    "src/b.ts": "export {}",
+  });
+  const { pressure } = yield* C.health(yield* C.openPreview(root, standards));
+  expect(pressure.wordsPerFile.max).toBe(policy.split(/\s+/u).length);
+  expect(pressure).toMatchObject({
+    applicableClauseWordsPerFile: { files: 2, median: 5, p95: 7, max: 7 },
+    heaviestFiles: [
+      { path: "src/a.ts", applicableClauseWords: 7 },
+      { path: "src/b.ts", applicableClauseWords: 3 },
+    ],
+  });
+});

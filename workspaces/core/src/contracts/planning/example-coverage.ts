@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { Effect } from "effect";
 import { packageOwner, type PackageNode } from "../../graph/index.ts";
-import { production } from "../policy/ceiling-adoption.ts";
+import { production } from "../policy/ceiling-inventory.ts";
 import type { Policy, Contract } from "../policy/policy-schema.ts";
 import type { View } from "../policy/project-view.ts";
 import { governed } from "../policy/scope.ts";

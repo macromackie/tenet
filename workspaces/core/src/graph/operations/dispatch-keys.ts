@@ -1,3 +1,4 @@
+import { closedFor } from "./primitive-flow.ts";
 import { Effect } from "effect";
 import { Visitor, type Program, type CallExpression, type Expression } from "oxc-parser";
 import { syntaxScopes } from "../syntax/scope-visitor.ts";
@@ -82,6 +83,10 @@ export const dispatchKeys = Effect.fnUntraced(function* ({
   log: Operations;
   parse: ParseFile;
 }) {
+  if (!closedFor(parse, log.file.path)) {
+    log.data.primitive = false;
+    return;
+  }
   const requests = new Map<Expression, { path: string; name: string; key: string }>();
   const written = new Set<string>();
   new Visitor({

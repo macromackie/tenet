@@ -160,7 +160,7 @@ export const projectFiles = Effect.fnUntraced(function* (
 
 // The sandbox verifies the package root and mounts the entire frozen installation.
 // tsc resolves the original subpath against that package's exports.
-function packageName(specifier: string) {
+export function packageName(specifier: string) {
   return /^((?:@[\w-][\w.-]*\/)?[\w-][\w.-]*)(?:\/[\w-][\w.-]*)*$/u.exec(specifier)?.[1];
 }
 

@@ -4,6 +4,7 @@ import { changedSince, type Digest } from "../../snapshot/index.ts";
 import { retainFailures } from "./recheck-policy.ts";
 import { commit, settle, type Run } from "./dispatch.ts";
 import { failure } from "../evidence/check-errors.ts";
+import type { EntryLink } from "../history/sealed-run.ts";
 import type { ChecklistDoc } from "../checklist/checklist-document.ts";
 import { report, withAddedLines } from "./report.ts";
 import type { Timings } from "../checklist/diagnostics.ts";
@@ -71,7 +72,7 @@ export const finalize = Effect.fn("tenet.check.publish")(function* (
   const entries = yield* run.session.close();
 
   const checkout = changedSince(run.project.revision).pipe(Effect.mapError(failure));
-  const evidence = stageEvidence(run, doc, assessment);
+  const evidence = stageEvidence(run, doc, entries, assessment);
   const [stale, objects] = yield* Effect.all([checkout, evidence], { concurrency: 2 });
 
   const now = yield* Clock.currentTimeMillis;
@@ -126,11 +127,13 @@ const diagnostics = Effect.fnUntraced(function* (run: Run, doc: ChecklistDoc) {
 const stageEvidence = Effect.fn("tenet.check.stageEvidence")(function* (
   run: Run,
   doc: ChecklistDoc,
+  entries: readonly EntryLink[],
   assessment?: Assessment,
 ) {
   const excerpts = doc.evidence.map((item) => item.excerpt);
   const objects = [...new Set([...excerpts, ...(assessment?.objects ?? [])])];
   yield* run.store.stage(run.lease, objects);
+  if (run.store.closeJournal) yield* run.store.closeJournal(run.lease, { doc, entries });
   if (run.probes.fence)
     yield* run.probes
       .fence(doc.settledProbes.map((probe) => probe.target))

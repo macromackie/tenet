@@ -62,3 +62,35 @@ export function discoverTask(
     if (target || root === ".") return target;
   }
 }
+
+type Registry = { tasks: Map<string, string>; searched: Set<string> };
+export function selectors(argv: string[]) {
+  const runs: string[][] = [[]];
+  for (const word of argv.slice(2)) {
+    if (word === ":::") runs.push([]);
+    else runs.at(-1)?.push(word);
+  }
+  return runs;
+}
+
+export function targets(graph: Registry, cwd: string, name: string) {
+  if (!name.startsWith("//")) {
+    const key = discoverTask(graph.tasks, graph.searched, cwd, name);
+    return key ? [key] : [];
+  }
+  return monorepo(graph, cwd, name);
+}
+function monorepo(graph: Registry, cwd: string, name: string) {
+  const match = /^\/\/([\w./*-]*):([\w.:-]+)$/u.exec(name);
+  if (!match || !directory(".", cwd)) return [];
+  const root = match[1] || ".";
+  if (root.split("/").includes("..") || root.startsWith("/")) return [];
+  const pattern = new Bun.Glob(root);
+  const result = [];
+  for (const [key, target] of graph.tasks) {
+    const [, dir] = key.split(":");
+    if (!dir || key !== "mise:" + dir + ":" + match[2]) continue;
+    if (pattern.match(dir)) result.push(target);
+  }
+  return result;
+}

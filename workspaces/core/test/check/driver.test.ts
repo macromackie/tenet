@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { Context, Effect, Latch, Layer, Option, Schema } from "effect";
+import { Context, Effect, Latch, Layer, Option, Schema, Tracer } from "effect";
 import * as C from "../../src/check/index.ts";
 import { DependencyManifest } from "../../src/check/history/dependencies.ts";
 import { Roots } from "../../src/check/history/sealed-run.ts";
@@ -12,6 +12,34 @@ import { config, fake, output } from "../tools/probe.ts";
 import { direct, reviewServices, script } from "../review/harness.ts";
 import { scoped, write } from "../fixture.ts";
 import { check, fixture, policy, policyPath, source } from "./driver.ts";
+
+test.concurrent("installation workers start before generated history verification and planning", async () => {
+  using repo = fixture((root) => {
+    write(root, "tenet.toml", config("typescript@1") + '[roles]\ngenerated=["types.ts"]\n');
+    write(root, ".gitignore", "node_modules/\ntypes.ts\n");
+    for (let i = 0; i < 24; i++) write(root, "node_modules/.bun/pkg" + i + "/lib", "ok");
+  });
+  const script = { calls: 0, scope: "changed" as const };
+  const first = await repo.run(script);
+  const events: string[] = [];
+  const tracer = Tracer.make({
+    span(options) {
+      events.push(options.name);
+      return Tracer.nativeTracer.span(options);
+    },
+  });
+  const second = await Effect.runPromise(check(repo.root, script).pipe(Effect.withTracer(tracer)));
+  expect(second.replayedFrom).toBe(first.run);
+  const launch = events.indexOf("tenet.sandbox.workerLaunch");
+  expect(launch).toBeGreaterThanOrEqual(0);
+  const baseline = events.indexOf("tenet.storage.baseline");
+  const planning = events.indexOf("tenet.contracts.plan");
+  expect(baseline).toBeGreaterThan(launch);
+  expect(planning).toBeGreaterThan(baseline);
+  expect(events.indexOf("tenet.storage.read")).toBeGreaterThan(planning);
+  const beforePlan = events.slice(0, events.indexOf("tenet.contracts.plan"));
+  expect(beforePlan.filter((name) => name === "tenet.snapshot.current")).toHaveLength(2);
+});
 
 test.concurrent("an installation edit during planning prevents review under a stale tool identity", async () => {
   using repo = fixture((root) => {

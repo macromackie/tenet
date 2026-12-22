@@ -1,6 +1,6 @@
 import { chmod, mkdir, readdir, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
-import { Effect, Scope } from "effect";
+import { Effect, Scope, Semaphore } from "effect";
 import { scopedFlight } from "./cache.ts";
 import { hash } from "./identity.ts";
 import { type Installation, install, stageImages } from "./installation.ts";
@@ -68,6 +68,7 @@ const stage = Effect.fn("tenet.sandbox.materialize")(function* (
 export type Staged = Effect.Success<ReturnType<typeof stage>>;
 
 export function materializations(scope: Scope.Scope) {
+  const lanes = Semaphore.makeUnsafe(4);
   const share = scopedFlight<Staged>(scope);
   const requests = new Map<string, number>();
   return (
@@ -86,7 +87,7 @@ export function materializations(scope: Scope.Scope) {
       // One-off commands with explicit mounts own those links only until exit.
       if (cmd.readOnlyLinks?.length && requests.get(key) === 1 && cmd.argv[0] !== "tsc")
         return build;
-      return share(key, build.pipe(Scope.provide(scope)));
+      return share(key, build.pipe(lanes.withPermits(1), Scope.provide(scope)));
     });
   };
 }

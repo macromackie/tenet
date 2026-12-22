@@ -272,3 +272,24 @@ test.concurrent("compiler proofs survive receiver uncertainty and reopen consult
   expect(changed.claims.find((c) => c.clause === "mail#cancel")?.state).toBe("unchanged");
   expect(mail(changed)?.why.some((w) => w.kind === "probe")).toBeTrue();
 }, 20000);
+
+test("a waiting confirmation gets the next free slot ahead of queued reviews", async () => {
+  using repo = fixture();
+  repo.write(
+    ".contracts/other/CONTRACT.md",
+    '---\nid: other\nkind: machine\nowner: team\ngoverns: ["mail.ts"]\n---\n## Delivery {#send}\nOnly send once.',
+  );
+  const events: ChecklistDoc[] = [];
+  const provider = script((ctx) => {
+    if (!tools(ctx).includes("delegate"))
+      return worker(ctx, assignment(ctx).work[0].claim === "C1");
+    const [summary] = parsedResults(ctx);
+    if (!summary)
+      return reply(call("delegate", { selection: "pending-semantic", partition: "claim" }));
+    return reply(call("finish", { accept: summary.acceptableDecisions }));
+  });
+  const limits = { ...options.limits, maxConcurrency: 1 };
+  const report = await check(repo.root, provider.stream, { ...options, limits }, events);
+  expect(events.at(-1)?.batches.map((batch) => batch.proposal)).toEqual([null, "V1", null]);
+  expect(report.exit).toBe(1);
+});

@@ -1,7 +1,12 @@
 import { block } from "../src/render.ts";
 
 export function architecture() {
-  return `<p>Each check saves the Git diff, files and rules. Modules import only earlier layers:</p>${block(`snapshot → graph → contracts
+  return `<p>Tenet saves the files, rules and Git comparison for each check. The coordinator and workers see the same snapshot.</p>
+${block(`snapshot → graph → contracts
          → sandbox → tools → check
-         → review → storage → cli`)}<h2>One checklist</h2><p>Coordinator and workers run compilers and linters on identical saved files in temp dirs. Text, JSON and Actions match. BLAKE3-verified syntax and graph summaries speed reruns; unresolved import gaps stay inconclusive.</p><h2>Suggestions</h2><p>Audits list up to five fixes. For runtime import cycles (not type-only), verify the suggested edge against callers. <a href="/check">Scores</a> stay advisory.</p><h2>After a move</h2><p>Moving the <a href="/quickstart">helper</a> updates imports. Tenet compares edits with the last run and Git base; new callers can reopen passes. Keep <code>.tenet/v2/</code> private; deleting it clears history and cache.</p>`;
+         → review → storage → cli`)}
+<h2>Parallel review</h2>
+<p>Compilers and linters start alongside the coordinator. Workers share their results and can read up to eight file or diff excerpts at once. Larger assignments start first. A second worker must independently confirm the cause and location of a behavioral failure.</p>
+<h2>After an edit</h2>
+<p>Tenet computes the diff once and reuses verified summaries of unchanged files. It follows imports through re-exports and constant file URLs. A new caller can reopen a passing row. One writer records the evidence for <a href="/ask">later questions</a>. Keep <code>.tenet/v2/</code> private. Deleting it clears history and cache.</p>`;
 }

@@ -58,17 +58,20 @@ function release(child: Bun.Subprocess) {
   });
 }
 
-type Options = { input?: Blob; allowMissing?: boolean; maxBytes?: number };
+type Budget = number | { remaining: number };
+type Options = { input?: Blob; allowMissing?: boolean; maxBytes?: Budget };
 
-const read = Effect.fnUntraced(function* (stream: ReadableStream<Uint8Array>, limit?: number) {
+const read = Effect.fnUntraced(function* (stream: ReadableStream<Uint8Array>, limit?: Budget) {
   const bytes = yield* Effect.tryPromise({
     try: async () => {
       if (limit === undefined) return Bun.readableStreamToBytes(stream);
+      const budget = typeof limit === "number" ? { remaining: limit } : limit;
       const chunks: Uint8Array[] = [];
       let size = 0;
       for await (const chunk of stream) {
         size += chunk.length;
-        if (size > limit) return null;
+        budget.remaining -= chunk.length;
+        if (budget.remaining < 0) return null;
         chunks.push(chunk);
       }
       return Buffer.concat(chunks, size);

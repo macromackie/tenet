@@ -1,3 +1,4 @@
+import { consultationByKey } from "../journal/checklist-index.ts";
 import { Effect, Schema as S } from "effect";
 import { bytes, decode, problem } from "../../check/index.ts";
 import type { Consultation } from "../../check/index.ts";
@@ -93,11 +94,8 @@ const information = Effect.fnUntraced(function* (
 });
 
 function nested(c: Call, input: Selection) {
-  return c.doc.consultations?.find(
-    (x) =>
-      x.task === c.api.taskId &&
-      x.call === c.api.callId &&
-      x.nestedTask === input.nestedTask &&
-      x.innerCall === c.api.callId + "/" + input.key,
+  return consultationByKey(
+    c.doc,
+    JSON.stringify([c.api.taskId, c.api.callId, input.nestedTask, c.api.callId + "/" + input.key]),
   );
 }

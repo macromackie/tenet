@@ -1,3 +1,4 @@
+import type { Constructions, Requirement } from "./data-construction.ts";
 import type { Binding } from "../syntax/scopes.ts";
 import type { DataCheck } from "../syntax/operation-schema.ts";
 import type { Source } from "../syntax/source.ts";
@@ -35,15 +36,29 @@ function dependencies(binding: Binding, imports: Set<Binding>, seen: Set<Binding
   return safe === true;
 }
 
+function knownMembers(binding: Binding) {
+  const values = new Set([binding]);
+  for (const value of values) {
+    if (value.open || value.dynamic || value.driver) return false;
+    if (value.members) {
+      for (const child of value.members.values()) {
+        if (values.has(child)) return false;
+        values.add(child);
+      }
+    } else if (!value.scalar && !value.callable) return false;
+  }
+  return true;
+}
+
 export class DataBindings {
   readonly dataExports: string[] = [];
   readonly dataChecks: DataCheck[] = [];
+  constructions?: Constructions;
 
   private readonly source: Source;
   private readonly paths: Map<string, string | null>;
-  // This mode is available only after the frozen project proves that all
-  // primitive uses are accounted for at their invocation sites.
-  private readonly primitive: boolean;
+  // Only connected modules with no primitive escapes may use this shortcut.
+  primitive: boolean;
   constructor({
     source,
     paths,
@@ -58,6 +73,49 @@ export class DataBindings {
     this.primitive = primitive;
   }
 
+  construct(local: string, exported: string, start: number, binding?: Binding | null) {
+    const analysis = this.constructions;
+    if (!analysis) return;
+    const proof = analysis.summary(local, binding);
+    if (!proof) {
+      if (analysis.wrapped(local))
+        this.source.gap(start, "unresolved aggregate export " + exported);
+      return;
+    }
+    if (["wrapper", "component"].includes(proof.kind)) return proof.kind;
+    const checks = this.requirements(proof.needs, exported, start);
+    if (!checks) return;
+    this.recordChecks(checks, !!binding?.members || analysis.wrapped(local));
+    if (!checks.length && proof.kind !== "story") this.dataExports.push(exported);
+    return proof.kind;
+  }
+
+  private recordChecks(checks: DataCheck[], aggregate: boolean) {
+    // A scalar factory needs evidence only when a consumer relies on it as data.
+    for (const check of checks)
+      this.dataChecks.push(aggregate ? check : { ...check, deferred: true });
+  }
+
+  private requirements(needs: readonly Requirement[], exported: string, start: number) {
+    const checks: DataCheck[] = [];
+    const at = this.source.at(start);
+    const gap =
+      at.path + ":" + at.line + ":" + at.column + " unresolved aggregate export " + exported;
+    for (const {
+      binding: { specifier, name },
+      expects,
+    } of needs) {
+      const path = specifier && this.paths.get(specifier);
+      if (!path) return;
+      if (path.endsWith(".json")) {
+        if (expects !== "data") return;
+        continue;
+      }
+      checks.push({ path, name, expects, exported, gap });
+    }
+    return checks;
+  }
+
   exported(name: string, binding: Binding) {
     const imports = new Set<Binding>();
     if (dependencies(binding, imports, new Set()) && !imports.size) this.dataExports.push(name);
@@ -65,7 +123,7 @@ export class DataBindings {
 
   checkExport(start: number, name: string, binding: Binding) {
     if (!binding.members && !binding.dynamic && !binding.open) return;
-    if (this.primitive && binding.members && !binding.index) return;
+    if (this.primitive && binding.members && !binding.index && knownMembers(binding)) return;
     const message = "unresolved aggregate export " + name;
     if (binding.index && !binding.local) {
       const gap = {

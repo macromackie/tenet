@@ -15,9 +15,10 @@ import { locate, resolveTool, rustTool, type Location, type Tool } from "./tools
 export function caches(scope: Scope.Scope) {
   return {
     metadata: singleFlight<Metadata>(),
-    tools: singleFlight<Tool>(),
-    locations: singleFlight<Location>(),
-    binaries: singleFlight<Binary>(),
+    tools: singleFlight<Tool>("success"),
+    identities: singleFlight<Effect.Success<ReturnType<typeof binaries>>>("success"),
+    locations: singleFlight<Location>("success"),
+    binaries: singleFlight<Binary>("success"),
     pool: pool(scope),
     cargo: singleFlight<Effect.Success<ReturnType<typeof cargoInputs>>>(),
     runtimes: singleFlight<void>(),
@@ -27,7 +28,17 @@ export function caches(scope: Scope.Scope) {
 }
 export type Cache = ReturnType<typeof caches>;
 
-export const toolchain = Effect.fnUntraced(function* (
+export const prewarmMounts = Effect.fnUntraced(function* (
+  view: Snapshot,
+  input: Command,
+  cache: Cache,
+) {
+  const cmd = yield* normalizeRoot(input, cache.pool);
+  const data = yield* cache.metadata(hash([view.id, false]), inventory(view, false));
+  yield* mounts(cmd, input.projectRoot, data, cache.pool, true);
+});
+
+export const resolveBinaries = Effect.fnUntraced(function* (
   view: Snapshot,
   input: Command,
   cache: Cache,
@@ -42,8 +53,26 @@ export const toolchain = Effect.fnUntraced(function* (
   const data = yield* cache.metadata(hash([view.id, rust]), inventory(view, rust));
   const key = hash([data.hashes, cmd.formatter, root, cwd, name, name === "cargo" ? action : null]);
   const location = yield* cache.locations(key, locate(cmd, data));
-  const tool: Tool = yield* cache.tools(hash([root, location]), resolveTool(location, root));
-  const binary = yield* binaries(tool, (path) => cache.binaries(path, digest(path)));
+  const id = hash([root, location]);
+  const tool = yield* cache.tools(id, resolveTool(location, root));
+  const binary = yield* cache.identities(
+    id,
+    binaries(tool, (path) => cache.binaries(path, digest(path))),
+  );
+  return { cmd, data, location, tool, binary };
+});
+
+export const toolchain = Effect.fnUntraced(function* (
+  view: Snapshot,
+  input: Command,
+  cache: Cache,
+) {
+  const { cmd, data, location, tool, binary } = yield* resolveBinaries(view, input, cache);
+  const {
+    projectRoot: root,
+    cwd,
+    argv: [name, action],
+  } = cmd;
   const runtime = runtimeCheck(tool, cache, cmd);
   const observed = yield* mounts(
     cmd,

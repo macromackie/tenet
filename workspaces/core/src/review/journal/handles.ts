@@ -1,28 +1,75 @@
 import { reduce, type ChecklistDoc, type Claim, type ReviewJob } from "../../check/index.ts";
 import type { Digest } from "../../snapshot/index.ts";
+import { claimById } from "./checklist-index.ts";
 import type { Call } from "./protocol.ts";
 
 type Identified = { id: Digest };
+const positions = new WeakMap<readonly Identified[], Map<string, number>>();
+function position(items: readonly Identified[], id: string) {
+  const index = positions.getOrInsertComputed(
+    items,
+    () => new Map(items.map((item, i) => [item.id, i])),
+  );
+  return index.get(id) ?? -1;
+}
 export function handle(items: readonly Identified[], id: Digest, prefix = "C") {
-  return prefix + (items.findIndex((item) => item.id === id) + 1);
+  return prefix + (position(items, id) + 1);
 }
 export function resolve<T extends Identified>(items: readonly T[], ref: string) {
-  if (ref.startsWith("b3:")) return items.find((item) => item.id === ref);
+  if (ref.startsWith("b3:")) return items[position(items, ref)];
   return items[Number(ref.slice(1)) - 1];
 }
+type Plan = ReviewJob["plan"];
+const plans = new WeakMap<Plan, ReturnType<typeof buildPlan>>();
+function buildPlan(plan: Plan) {
+  const paths = new Map(plan.paths.map((p) => [p.id, p.paths]));
+  const sets = new Map(
+    plan.sets.map((s) => [s.id, s.members.map(({ id, path }) => ({ id, path }))]),
+  );
+  return { paths, sets, rows: new Set(plan.claims.map((r) => r.row)) };
+}
+export function planIndex(plan: Plan) {
+  return plans.getOrInsertComputed(plan, buildPlan);
+}
+type Menu = ReviewJob["probes"]["menu"];
+const menus = new WeakMap<Menu, ReturnType<typeof buildMenu>>();
+function buildMenu({ targets, consumers }: Menu) {
+  const byClaim = Map.groupBy(consumers, (c) => c.claim);
+  const byTarget = Map.groupBy(consumers, (c) => c.target);
+  const links = new Map<Digest, { id: string; name: string }[]>();
+  for (const [i, t] of targets.entries()) {
+    const claims = new Set(byTarget.get(t.id)?.map((c) => c.claim));
+    const ref = { id: "P" + (i + 1), name: t.tool };
+    for (const claim of claims) links.getOrInsertComputed(claim, () => []).push(ref);
+  }
+  return { byClaim, byTarget, links };
+}
+export function menuIndex(job: ReviewJob) {
+  return menus.getOrInsertComputed(job.probes.menu, buildMenu);
+}
+type Revision = ReviewJob["project"]["revision"];
+const edits = new WeakMap<Revision, ReturnType<typeof indexChanges>>();
+function indexChanges({ changes }: Revision) {
+  const paths = new Map<string, number>();
+  for (const [i, c] of changes.entries()) {
+    if (c.before) paths.set(c.before.path, i);
+    if (c.after) paths.set(c.after.path, i);
+  }
+  return paths;
+}
+export function changedPaths(job: Pick<ReviewJob, "project">) {
+  return edits.getOrInsertComputed(job.project.revision, indexChanges);
+}
 export function claims(job: ReviewJob, doc: ChecklistDoc, state?: Claim["state"]) {
-  const current = new Map(doc.claims.map((c) => [c.id, c]));
   const items = [];
   for (const [i, rule] of job.plan.claims.entries()) {
-    const claim = current.get(rule.id);
+    const claim = claimById(doc, rule.id);
     if (!claim) continue;
     if (state ? claim.state !== state : claim.settled || rule.binding.kind !== "semantic") continue;
     items.push({ id: "C" + (i + 1), rule, claim });
   }
-  const paths = new Map(job.plan.paths.map((p) => [p.id, p.paths]));
-  const changed = new Set(
-    job.project.revision.changes.flatMap((c) => [c.before?.path, c.after?.path]),
-  );
+  const { paths } = planIndex(job.plan);
+  const changed = changedPaths(job);
   const groups = new Map<string, string[]>();
   const keyed = items.map((item) => {
     const { rule, id } = item;
@@ -59,10 +106,11 @@ export function pendingProbes(job: ReviewJob, doc: ChecklistDoc) {
 }
 export function permittedProbes({ job, doc, batch }: Call) {
   const targets = new Set(batch ? [] : doc.activity.targets);
-  const assigned = batch && new Set(batch.parts.map((p) => p.claim));
-  const open = new Set(doc.claims.filter((c) => !c.settled).map((c) => c.id));
-  for (const { target, claim } of job.probes.menu.consumers) {
-    if (open.has(claim) && (!assigned || assigned.has(claim))) targets.add(target);
+  const assigned = batch ? batch.parts.flatMap((p) => claimById(doc, p.claim) ?? []) : doc.claims;
+  const { byClaim } = menuIndex(job);
+  for (const claim of assigned) {
+    if (claim.settled) continue;
+    for (const { target } of byClaim.get(claim.id) ?? []) targets.add(target);
   }
   return targets;
 }
@@ -100,7 +148,7 @@ export function sides(rule: ReviewJob["plan"]["claims"][number]) {
   };
 }
 export function opening(job: ReviewJob, doc: ChecklistDoc) {
-  const paths = new Map(job.plan.paths.map((p) => [p.id, p.paths]));
+  const { paths } = planIndex(job.plan);
   const open = claims(job, doc).map(({ id, rule, overlap }) => {
     const { row, clause, scope } = rule;
     return {
@@ -118,14 +166,11 @@ export function opening(job: ReviewJob, doc: ChecklistDoc) {
   return { open, probes };
 }
 export function subjects(job: ReviewJob, id: Digest) {
-  const set = job.plan.sets.find((s) => s.id === id);
-  return set?.members.map(({ id, path }) => ({ id, path })) ?? [];
+  return planIndex(job.plan).sets.get(id) ?? [];
 }
 export function required(job: ReviewJob, claim: Claim) {
   return claim.required.map((id) => handle(job.probes.menu.targets, id, "P"));
 }
 export function probes(job: ReviewJob, id: Digest) {
-  const { targets, consumers } = job.probes.menu;
-  const linked = new Set(consumers.filter((c) => c.claim === id).map((c) => c.target));
-  return targets.flatMap((t, i) => (linked.has(t.id) ? [{ id: "P" + (i + 1), name: t.tool }] : []));
+  return menuIndex(job).links.get(id) ?? [];
 }

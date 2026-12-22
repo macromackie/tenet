@@ -1,8 +1,14 @@
 import { Schema } from "effect";
-import { Digest, fingerprint } from "./digest.ts";
+import { Digest, hashBytes } from "./digest.ts";
 import { Member } from "./model.ts";
 function identity(members: readonly Member[]) {
-  return fingerprint(["tenet.tree/2", members]);
+  // Manifest keys are fixed. Emit them in fingerprint order without sorting each file.
+  const rows = members.map(({ entry, lane, path }) => ({
+    entry: entry && { hash: entry.hash, mode: entry.mode },
+    lane,
+    path,
+  }));
+  return hashBytes(new TextEncoder().encode(JSON.stringify(["tenet.tree/2", rows])));
 }
 export const Manifest = Schema.Struct({
   schema: Schema.Literal("tenet.tree/2"),

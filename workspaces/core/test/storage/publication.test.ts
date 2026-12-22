@@ -3,19 +3,13 @@ import { test, expect, spyOn } from "bun:test";
 import { Effect, Layer, Schema } from "effect";
 import { strict as assert } from "node:assert";
 import { join } from "node:path";
-import { appendFileSync, existsSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import * as fs from "node:fs";
 import { RunStore, type Lease, type Publication, problem, bytes } from "../../src/check/index.ts";
 import { Digest, fingerprint, hashBytes } from "../../src/snapshot/index.ts";
 import { check, fixture, budget } from "../check/driver.ts";
 import { open, one, type Store } from "../../src/storage/sqlite.ts";
 import { openHistory } from "../../src/storage/index.ts";
-import {
-  intent,
-  writeStage,
-  moveJournal,
-  install,
-  visible,
-} from "../../src/storage/publication.ts";
+import * as publication from "../../src/storage/publication.ts";
 import { load } from "../../src/storage/report.ts";
 import { io } from "../../src/storage/errors.ts";
 import { put, get, references } from "../../src/storage/objects.ts";
@@ -26,13 +20,15 @@ function die(step: string) {
   if (process.env.TENET_FIXTURE_BOUNDARY === step) process.kill(process.pid, "SIGKILL");
 }
 function interrupt(s: Store, l: Lease, p: Publication) {
-  const item = intent({ store: s, lease: l, value: p });
+  const item = publication.intent({ store: s, lease: l, value: p });
+  if (process.env.TENET_FIXTURE_BOUNDARY === "lost") fs.unlinkSync(join(l.directory, "log.jsonl"));
+  die("lost");
   die("intent");
-  writeStage(item);
+  publication.writeStage(item);
   die("files");
-  moveJournal(item);
+  publication.moveJournal(item);
   die("pi");
-  install(item);
+  publication.install(item);
   die("rename");
   const data = load({
     dir: locations(s, l.id).final,
@@ -40,7 +36,7 @@ function interrupt(s: Store, l: Lease, p: Publication) {
     report: item.files.data.seal.report,
   });
   die("sql");
-  visible({ store: s, id: l.id, epoch: l.epoch, data });
+  publication.visible({ store: s, id: l.id, epoch: l.epoch, data });
   die("published");
 }
 const root = process.env.TENET_FIXTURE_ROOT;
@@ -104,7 +100,7 @@ const inspect = Effect.fnUntraced(function* (path: string, step: string) {
   const state = yield* open(path);
   expect(state.db.query("SELECT * FROM pending").get()).toBeNull();
   expect(state.db.query("SELECT count(*) AS n FROM runs").get()).toEqual({ n: 1 });
-  if (["receipt", "intent", "files"].includes(step)) {
+  if (["receipt", "lost", "intent", "files"].includes(step)) {
     expect(yield* reader.latest()).toBeNull();
     const row = one(
       state,
@@ -121,7 +117,7 @@ const inspect = Effect.fnUntraced(function* (path: string, step: string) {
       deadlineMs: row.deadline,
       startedMs: row.started,
     });
-    expect(readFileSync(join(lease.directory, "log.jsonl"), "utf8")).toContain("content");
+    expect(fs.readFileSync(join(lease.directory, "log.jsonl"), "utf8")).toContain("content");
     for (const id of references({ store: state, run: lease.id }))
       expect(hashBytes(yield* store.get(id))).toBe(id);
     if (step === "receipt") {
@@ -133,28 +129,28 @@ const inspect = Effect.fnUntraced(function* (path: string, step: string) {
     expect(yield* reader.latest()).toBe("R1");
     const a = yield* reader.read("R1");
     const { active, final } = locations(state, a.report.id);
-    expect(existsSync(active + ".objects.log")).toBeFalse();
-    expect(existsSync(join(final, "objects.pack"))).toBeTrue();
+    expect(fs.existsSync(active + ".objects.log")).toBeFalse();
+    expect(fs.existsSync(join(final, "objects.pack"))).toBeTrue();
     expect(a.report.exit).toBe(1);
     expect(a.report.spend.requests).toBe(1);
     expect(a.links.map((l) => l.call)).toEqual(["a", "b"]);
   }
 });
-for (const step of ["receipt", "intent", "files", "pi", "rename", "sql", "published"])
+for (const step of ["receipt", "lost", "intent", "files", "pi", "rename", "sql", "published"])
   test.concurrent("restart twice after death at " + step, async () => {
     using repo = fixture();
     await kill(repo.root, step);
-    if (["receipt", "intent", "files"].includes(step)) {
+    if (["receipt", "lost", "intent", "files"].includes(step)) {
       const log = await scoped(function* () {
         const s = yield* open(repo.root);
         const row = one(s, Schema.Struct({ id: Schema.String }), "SELECT id FROM runs");
         assert(row, "Missing writer");
         return locations(s, row.id).active + ".objects.log";
       });
-      const size = statSync(log).size;
-      appendFileSync(log, readFileSync(log).subarray(0, 45));
+      const size = fs.statSync(log).size;
+      fs.appendFileSync(log, fs.readFileSync(log).subarray(0, 45));
       await Effect.runPromise(Effect.scoped(inspect(repo.root, step)));
-      expect(statSync(log).size).toBe(size);
+      expect(fs.statSync(log).size).toBe(size);
     } else await Effect.runPromise(Effect.scoped(inspect(repo.root, step)));
     await Effect.runPromise(Effect.scoped(inspect(repo.root, step)));
   });
@@ -225,9 +221,9 @@ test("live publication reuses a byte-matched plan and verified origin without re
 });
 
 function flipByte(file: string) {
-  const raw = readFileSync(file);
+  const raw = fs.readFileSync(file);
   raw.writeUInt8(raw.readUInt8(0) ^ 1, 0);
-  writeFileSync(file, raw);
+  fs.writeFileSync(file, raw);
 }
 
 function changePlan(s: Store, p: Publication) {
@@ -250,12 +246,14 @@ function tamper(target: string, prior: string): Publisher {
     io(() => {
       const { stage, final } = locations(s, l.id);
       const origin = locations(s, prior).final;
-      const item = intent({ store: s, lease: l, value: target === "plan" ? changePlan(s, p) : p });
-      writeStage(item);
-      moveJournal(item);
+      const value = target === "plan" ? changePlan(s, p) : p;
+      const item = publication.intent({ store: s, lease: l, value });
+      if (target === "object log") flipByte(l.directory + ".objects.log");
+      publication.writeStage(item);
+      publication.moveJournal(item);
       tamperStage(target, stage);
       if (target === "origin") flipByte(join(origin, "manifest.json"));
-      const installed = install(item);
+      const installed = publication.install(item);
       if (target === "identity")
         s.db.query("UPDATE runs SET identity=? WHERE id=?").run(key, prior);
       if (target === "origin pack") flipByte(join(origin, "objects.pack"));
@@ -263,7 +261,8 @@ function tamper(target: string, prior: string): Publisher {
       if (target === "report") flipByte(join(final, "report.json"));
       if (target === "moved pack") flipByte(join(final, "objects.pack"));
       if (target === "moved journal") flipByte(join(final, "pi/log.jsonl"));
-      return visible({ store: s, id: l.id, epoch: l.epoch, data: installed.data, installed });
+      const { id, epoch } = l;
+      return publication.visible({ store: s, id, epoch, data: installed.data, installed });
     });
 }
 for (const [target, error] of [
@@ -271,6 +270,7 @@ for (const [target, error] of [
   ["staged report", /Corrupted record/],
   ["moved manifest", /Corrupted record/],
   ["frame", /Corrupt pack frame/],
+  ["object log", /Changed object log/],
   ["plan", /Invalid checklist plan/],
   ["journal", /Changed moved journal/],
   ["origin", /Changed archive object/],

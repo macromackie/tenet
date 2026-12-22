@@ -150,6 +150,176 @@
     "diagnostics": {
       "type": "object",
       "properties": {
+        "effectiveLimits": {
+          "type": "object",
+          "properties": {
+            "maxTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "maxUsd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maxCalls": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "maxSpawns": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "maxWallMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "maxConcurrency": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "maxTokens",
+            "maxUsd",
+            "maxCalls",
+            "maxSpawns",
+            "maxWallMs",
+            "maxConcurrency"
+          ],
+          "additionalProperties": false
+        },
+        "peakPending": {
+          "type": "object",
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": ["tokens", "usd"],
+          "additionalProperties": false
+        },
+        "peakExposure": {
+          "type": "object",
+          "properties": {
+            "tokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": ["tokens", "usd"],
+          "additionalProperties": false
+        },
+        "denialsByDimension": {
+          "$ref": "#/$defs/Denials"
+        },
+        "denialsByRole": {
+          "type": "object",
+          "properties": {
+            "coordinator": {
+              "$ref": "#/$defs/Denials"
+            },
+            "worker": {
+              "$ref": "#/$defs/Denials"
+            },
+            "confirmation": {
+              "$ref": "#/$defs/Denials"
+            },
+            "rubric": {
+              "$ref": "#/$defs/Denials"
+            },
+            "ask": {
+              "$ref": "#/$defs/Denials"
+            }
+          },
+          "required": ["coordinator", "worker", "confirmation", "rubric", "ask"],
+          "additionalProperties": false
+        },
+        "terminalDenial": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string",
+              "enum": ["coordinator", "worker", "confirmation", "rubric", "ask"]
+            },
+            "dimension": {
+              "type": "string",
+              "enum": ["tokens", "usd", "calls", "spawns", "context", "deadline"]
+            },
+            "available": {
+              "type": "object",
+              "properties": {
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "calls": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["tokens", "usd", "calls"],
+              "additionalProperties": false
+            },
+            "protected": {
+              "type": "object",
+              "properties": {
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "calls": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["tokens", "usd", "calls"],
+              "additionalProperties": false
+            },
+            "estimatedInput": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "requestedOutput": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "conservative": {
+              "type": "boolean"
+            }
+          },
+          "required": ["role", "dimension"],
+          "additionalProperties": false
+        },
         "prePublication": {
           "type": "object",
           "properties": {
@@ -3493,6 +3663,43 @@
   ],
   "additionalProperties": false,
   "$defs": {
+    "Denials": {
+      "type": "object",
+      "properties": {
+        "tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "usd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "calls": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "spawns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "context": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "deadline": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": ["tokens", "usd", "calls", "spawns", "context", "deadline"],
+      "additionalProperties": false
+    },
     "RubricJudgeAudit": {
       "anyOf": [
         {

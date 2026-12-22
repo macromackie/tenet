@@ -132,6 +132,19 @@ effectTest(
         Effect.withSpan("tenet.review.assignment"),
         Effect.withSpan("tenet.review.read"),
       );
+      for (let i = 0; i < 800; i++) {
+        yield* Effect.void.pipe(Effect.withSpan("tenet.check.validatePrior"));
+        yield* Effect.void.pipe(Effect.withSpan("tenet.check.dependencies"));
+      }
+      for (const name of [
+        "tenet.snapshot.captureGenerated",
+        "tenet.sandbox.prewarm",
+        "tenet.tools.executeProbe",
+      ])
+        yield* Effect.void.pipe(Effect.withSpan(name));
+      yield* Effect.annotateCurrentSpan({ shards: 2366, reused: 2366 }).pipe(
+        Effect.withSpan("tenet.sandbox.fingerprint"),
+      );
       for (let i = 0; i < 520; i++)
         yield* Effect.void.pipe(Effect.withSpan("tenet.sandbox.execute"));
       return { child, parent: yield* Effect.currentSpan };
@@ -141,7 +154,17 @@ effectTest(
       Effect.withTracer(phases.trace(Tracer.nativeTracer)),
     );
     const { spans } = phases.timings([]);
-    expect(spans).toHaveLength(512 + 768);
+    const names = spans.map((s) => s.name);
+    expect(names).toContain("tenet.snapshot.captureGenerated");
+    expect(names).toContain("tenet.sandbox.prewarm");
+    expect(names).toContain("tenet.tools.executeProbe");
+    expect(names.filter((name) => name === "tenet.check.validatePrior")).toHaveLength(8);
+    expect(spans.find((s) => s.name === "tenet.sandbox.fingerprint")?.detail).toContain(
+      '"reused":2366',
+    );
+    const summary = spans.find((s) => s.name === "tenet.trace.summary")?.detail;
+    expect(summary).toContain('"count":800');
+    expect(summary).toContain('"pi.durable.phase":12');
     expect(spans.filter((s) => s.name === "pi.durable.phase")).toHaveLength(768);
     expect(spans.find((s) => s.id === child.spanId)?.parent).toBe(parent.spanId);
     expect(spans).toEqual(
@@ -184,6 +207,8 @@ effectTest("only publication spans go into private traces and retire with their 
   const trace = yield* readTraceSidecar(repo.root, first.run);
   if (!trace) throw Error("Missing publication trace");
   expect(trace.startedMs).toBe(startedMs);
+  expect(trace.eventLoopLag?.samples).toBeGreaterThan(0);
+  expect(trace.droppedPublicationSpans).toBe(0);
   yield* Effect.succeed(first).pipe(tracePublication(repo.root, Date.now()));
   expect(yield* readTraceSidecar(repo.root, first.run)).toEqual(trace);
   expect(trace.finishedMs).toBeLessThanOrEqual(Date.now());

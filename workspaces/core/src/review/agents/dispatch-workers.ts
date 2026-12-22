@@ -1,21 +1,25 @@
-import { type Cause, Effect, Queue, Schema as S, Semaphore, Stream } from "effect";
-import { decode, problem, type ChecklistDoc, type ReviewJob } from "../../check/index.ts";
+import { Effect, Exit, Queue, Schema as S } from "effect";
+import {
+  decode,
+  problem,
+  type CheckError,
+  type ChecklistDoc,
+  type ReviewJob,
+} from "../../check/index.ts";
 import { durable, redact } from "../journal/review-errors.ts";
 import { document } from "../journal/pi-document.ts";
-import { resolve } from "../journal/handles.ts";
+import { resolve, planIndex } from "../journal/handles.ts";
 import { draftState } from "../journal/checklist-state.ts";
 import { pendingGroups, unreported } from "./pending-groups.ts";
+import { ordinaryLimit } from "../provider/budget.ts";
 import { startRequired } from "../inspection/probe.ts";
 import { liveBatch, DispatchResult, type Call } from "../journal/protocol.ts";
 import { summary, type Request, type Invocation, type Dispatch } from "./worker-summary.ts";
 
-function reviewSlots(limit: number) {
-  return limit > 2 ? limit - 1 : limit;
-}
 export function atCapacity(doc: ChecklistDoc, limit: number, verification: boolean) {
   const active = doc.batches.filter(liveBatch);
   if (active.length >= limit) return true;
-  return !verification && active.filter((b) => !b.proposal).length >= reviewSlots(limit);
+  return !verification && active.filter((b) => !b.proposal).length >= ordinaryLimit(limit);
 }
 
 const Groups = S.Array(S.NonEmptyArray(S.String));
@@ -31,7 +35,7 @@ const explicitClaims = Effect.fnUntraced(function* (job: ReviewJob, claims: read
 });
 const groups = Effect.fnUntraced(function* ({ c, input }: { c: Call; input: Request }) {
   const { rows, partition, claims } = input;
-  if (rows?.some((row) => !c.job.plan.claims.some((rule) => rule.row === row)))
+  if (rows?.some((row) => !planIndex(c.job.plan).rows.has(row)))
     return yield* problem("Unknown row");
   if (claims && !partition) return [claims];
   if (input.parts || input.proposal) return [[]];
@@ -67,7 +71,9 @@ const launch = Effect.fnUntraced(function* ({
   if (!input.proposal) {
     setup.confirmations.set(child.taskId, notify);
     const old = c.doc.batches.find((b) => b.task === child.taskId);
-    if (old) for (const p of c.doc.proposals) if (old.reports.includes(p.decision)) notify(p.id);
+    if (old)
+      for (const p of c.doc.proposals)
+        if (p.status === "open" && old.reports.includes(p.decision)) notify(p.id);
   }
   const response = yield* durable(() => child.result(c.context)).pipe(
     Effect.ensuring(Effect.sync(() => setup.confirmations.delete(child.taskId))),
@@ -79,40 +85,74 @@ const launch = Effect.fnUntraced(function* ({
     yield* recordFailure(parent, child.taskId, claims, errors.join(", "));
   }
 });
+type Event = "wake" | { ordinary: boolean; exit: Exit.Exit<void, CheckError> };
+function queueWork(
+  parent: Dispatch,
+  work: readonly (readonly string[])[],
+  confirmations: string[],
+) {
+  const width = ordinaryLimit(parent.setup.options.limits.maxConcurrency);
+  let next = 0;
+  return (ordinary: number) => {
+    const proposal = confirmations.shift();
+    if (proposal) return { parent: { ...parent, input: { proposal } }, claims: [], key: proposal };
+    const claims = work[next];
+    if (!claims || ordinary >= width) return;
+    return { parent, claims, key: "group-" + next++ };
+  };
+}
+const schedule = Effect.fnUntraced(function* (
+  next: ReturnType<typeof queueWork>,
+  events: Queue.Queue<Event>,
+  limit: number,
+) {
+  let active = 0,
+    ordinary = 0;
+  for (;;) {
+    while (active < limit) {
+      const task = next(ordinary);
+      if (!task) break;
+      const review = !task.parent.input.proposal;
+      active++;
+      if (review) ordinary++;
+      yield* launch(task).pipe(
+        Effect.onExit((exit) => Queue.offer(events, { ordinary: review, exit })),
+        Effect.forkScoped,
+      );
+    }
+    if (!active) return;
+    const event = yield* Queue.take(events);
+    if (event === "wake") continue;
+    if (Exit.isFailure(event.exit)) return yield* Effect.failCause(event.exit.cause);
+    active--;
+    if (event.ordinary) ordinary--;
+  }
+}, Effect.scoped);
+
 export const fanout = Effect.fnUntraced(function* ({
   c,
   setup,
   input,
 }: Invocation & { input: Request }) {
   const work = yield* groups({ c, input });
-  const concurrency = setup.options.limits.maxConcurrency;
-  const queue = yield* Queue.make<string, Cause.Done>();
+  const events = yield* Queue.make<Event>();
   const seen = new Set<string>();
-  const notify = (id: string) => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    Queue.offerUnsafe(queue, id);
+  const confirmations: string[] = [];
+  const notify = (proposal: string) => {
+    if (seen.has(proposal)) return;
+    seen.add(proposal);
+    confirmations.push(proposal);
+    Queue.offerUnsafe(events, "wake");
   };
   const parent = { c, setup, input, notify, owners: new Set<number>(), errors: new Set<string>() };
-  const slots = yield* Semaphore.make(concurrency);
-  const run = (task: Parameters<typeof launch>[0]) => launch(task).pipe(slots.withPermits(1));
-  const width = reviewSlots(concurrency);
-  const workers = Effect.forEach(
-    work,
-    (claims, index) => run({ parent, claims, key: "group-" + index }),
-    { concurrency: width, discard: true },
-  ).pipe(Effect.ensuring(Queue.end(queue)));
-  const confirmations = Stream.fromQueue(queue).pipe(
-    Stream.mapEffect(
-      (proposal) => run({ parent: { ...parent, input: { proposal } }, claims: [], key: proposal }),
-      { concurrency, unordered: true },
-    ),
-    Stream.runDrain,
-  );
   const probes = input.probes ? startRequired(c) : Effect.succeed([]);
-  const [, , started] = yield* Effect.all([workers, confirmations, probes], {
-    concurrency: "unbounded",
-  });
+  const next = queueWork(parent, work, confirmations);
+  const [, started] = yield* Effect.all(
+    [schedule(next, events, setup.options.limits.maxConcurrency), probes],
+    {
+      concurrency: 2,
+    },
+  );
   for (const { outcome } of started)
     if (outcome._tag === "Failure") parent.errors.add(outcome.failure.message.slice(0, 256));
   return yield* summary(parent, started.length);

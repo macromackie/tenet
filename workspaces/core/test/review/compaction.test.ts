@@ -54,6 +54,7 @@ test.concurrent("an oversized prefix without a legal cut stops before dispatch",
   );
   expect(r.spend.requests).toBe(1);
   expect(r.end).toBe("budget");
+  expect(r.diagnostics?.terminalDenial?.dimension).toBe("context");
 });
 async function* largeWithoutCut(source: AsyncIterable<AssistantMessageEvent>) {
   for await (const event of source) {

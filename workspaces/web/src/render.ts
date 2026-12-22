@@ -43,19 +43,18 @@ export const render = Effect.fn("tenet.web.render")(function (page: Page, pages:
   const content = home
     ? page.body
     : `<nav class="topics" aria-label="Topics">${nav.join("")}</nav>
-    <article><h1>${escape(page.title)}</h1>${page.body}
-    ${page.path === "/reference" ? "" : '<footer><a href="/reference">Command reference →</a></footer>'}</article>`;
+    <article><h1>${escape(page.title)}</h1>${page.body}</article>`;
   const html = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(page.title)} · Tenet</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css">
 ${home ? '<script defer src="/playback.js"></script>' : ""}
 </head><body>
 <header><a class="logo" href="/"><img width="28" height="28" src="/favicon.svg" alt="">Tenet</a>
-<nav aria-label="Main"><a href="/quickstart">Quickstart</a><a href="/reference">Reference</a></nav></header>
+${home ? '<nav aria-label="Main"><a href="/quickstart">Quickstart</a><a href="/reference">Reference</a></nav>' : ""}</header>
 <main class="${home ? "home" : "docs"}">${content}</main>
 </body></html>`;
   return Schema.encodeEffect(publicHtml)(html).pipe(

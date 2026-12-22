@@ -1,3 +1,4 @@
+import { importPaths } from "./import-path.ts";
 import type * as Oxc from "oxc-parser";
 import type { Expression, VisitorObject } from "oxc-parser";
 import type { Source } from "./source.ts";
@@ -65,9 +66,10 @@ function dependency(node: Expression, origins: Origins): Origin | undefined {
   }
 }
 
-// These hints describe the expression only. They never establish a resolved edge.
-export function dynamicImports(s: Source): VisitorObject {
+// Use provenance hints only after constant resolution fails.
+export function dynamicImports(s: Source, program: Oxc.Program): VisitorObject {
   const origins = new Map<string, Origin>();
+  const paths = importPaths(program);
   return {
     VariableDeclarator(node) {
       if (!node.init) return;
@@ -82,6 +84,8 @@ export function dynamicImports(s: Source): VisitorObject {
       s.effects.add("dynamic-import");
       if (node.source.type === "Literal" && typeof node.source.value === "string")
         return s.edge(node.start, node.source.value, "dynamic");
+      const specifier = paths(node.source);
+      if (specifier) return s.edge(node.start, specifier, "dynamic");
       const origin = dependency(node.source, origins);
       let detail = "non-literal import()";
       if (origin === "argv_bundle")

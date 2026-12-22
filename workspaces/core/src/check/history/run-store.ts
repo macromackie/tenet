@@ -2,6 +2,7 @@ import { Effect, Context, Request, RequestResolver, type Scope } from "effect";
 import type { Project, ChecklistPlan } from "../../contracts/index.ts";
 import {
   type Digest,
+  type Manifest,
   hashBytes,
   type DerivedSummaryReader,
   jsonBytes,
@@ -35,6 +36,7 @@ export type RunStoreShape = {
   put(data: Uint8Array): Fx<Digest>;
   putMany?(items: readonly Uint8Array[]): Fx<readonly Digest[]>;
   putSources(data: ReadonlyMap<Digest, Uint8Array>): Fx<Digest>;
+  baseline(run: string, trust: Digest): Fx<Manifest>;
   read(run: string): Fx<Archive, Scope.Scope>;
   resolve(target: string): Fx<{ run: string; finding: string | null; claims: readonly Digest[] }>;
   copy(archive: Archive): Fx<string | null, Scope.Scope>;
@@ -47,6 +49,7 @@ export type RunStoreShape = {
     fresh: boolean,
     timing: Pick<Lease, "startedMs" | "deadlineMs">,
   ): Fx<Lease | { joined: CheckReport }, Scope.Scope>;
+  closeJournal?(lease: Lease, closed: Pick<Publication, "doc" | "entries">): Fx<void>;
   stage(lease: Lease, objects: readonly Digest[]): Fx<void>;
   publish(lease: Lease, value: Publication): Fx<CheckReport>;
   packet?(lease: Lease, value?: Digest): Fx<Digest | null>;

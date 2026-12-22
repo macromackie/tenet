@@ -151,7 +151,8 @@ test("a delegate spill can be replayed and filtered without rerunning settlement
     { id: "D1", reason: '"🌒'.repeat(2700) },
     { id: "D2", reason: "last decision" },
   ];
-  const summary = { batch: "B1", reports, proposals: [], expired: false };
+  const actions = { acceptableDecisions: ["D2"], openProposals: ["V1"], unfinished: ["C3"] };
+  const summary = { ...actions, batch: "B1", reports, proposals: [], expired: false };
   const mock = spyOn(delegates, "delegate").mockImplementation((c) =>
     Effect.gen(function* () {
       const before = c.doc;
@@ -184,6 +185,7 @@ test("a delegate spill can be replayed and filtered without rerunning settlement
     await check(repo.root, f.stream);
     expect(mock).toHaveBeenCalledTimes(1);
     const [first, filtered, next, repeated] = responses.map((s) => JSON.parse(s));
+    expect(first).toMatchObject(actions);
     expect(first.refs).toEqual(["D1", "D2"]);
     expect(filtered.text).toContain("last decision");
     expect(filtered.text).not.toContain("🌒");
@@ -236,3 +238,36 @@ function verifyBytes(doc: ChecklistDoc | undefined, first: string) {
   expect(pages?.[1]?.startByte).toBe(Buffer.byteLength(first));
   expect(pages?.[1]?.endByte).toBe(Buffer.byteLength(source));
 }
+
+import { objectBatch, loadResult } from "../../src/review/inspection/artifacts.ts";
+import { problem } from "../../src/check/index.ts";
+import type { Digest } from "../../src/snapshot/index.ts";
+
+test("chunks and their manifest persist in one ordered batch and round-trip exactly", async () => {
+  const objects = new Map<Digest, Uint8Array>();
+  const writes: number[][] = [];
+  const store = {
+    put: () => problem("Unexpected single write"),
+    putMany: (items: readonly Uint8Array[]) =>
+      Effect.sync(() => {
+        writes.push(items.map((item) => item.length));
+        return items.map((item) => {
+          const key = hashBytes(item);
+          objects.set(key, item);
+          return key;
+        });
+      }),
+    get: (id: Digest) => Effect.succeed(objects.get(id) ?? new Uint8Array()),
+  };
+  const data = Buffer.alloc(131073, 7);
+  data[65536] = 19;
+  const batch = objectBatch();
+  const id = batch.result(data);
+  batch.text("excerpt");
+  batch.text("page");
+  await Effect.runPromise(batch.flush(store));
+  expect(writes).toEqual([[65536, 65536, 1, objects.get(id)?.length ?? 0, 7, 4]]);
+  expect(await Effect.runPromise(loadResult(store, id))).toEqual(data);
+  objects.delete(hashBytes(data.subarray(65536, 131072)));
+  expect((await Effect.runPromise(Effect.result(loadResult(store, id))))._tag).toBe("Failure");
+});

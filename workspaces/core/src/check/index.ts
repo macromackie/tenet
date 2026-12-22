@@ -30,7 +30,7 @@ export { part, emptySpend } from "./checklist/initial-checklist.ts";
 export { Part, Evidence, Decision, Reply, HistoryCitation } from "./evidence/evidence-records.ts";
 export { missingEvidence } from "./checklist/decision-support.ts";
 export { availableReport } from "./checklist/decision-acceptance.ts";
-export { reduce } from "./checklist/reducer.ts";
+export { reduce } from "./checklist/reduce.ts";
 export { standardEvidence, StandardEvidence, StandardSummary } from "./evidence/curation.ts";
 
 export {
@@ -44,6 +44,7 @@ export {
   type Archive,
 } from "./history/sealed-run.ts";
 export { verifyRecord } from "./history/verify-record.ts";
+export { verifyRequest } from "./history/verify-inputs.ts";
 export { verifyInputs } from "./history/reuse.ts";
 export { warmStatus } from "./run/dispatch.ts";
 export { MaintenanceReceipt } from "./maintenance/maintenance-receipt.ts";

@@ -46,6 +46,7 @@ function invocationOrigin(binding?: Binding | null) {
 export class Operations {
   readonly keys = new WeakMap<Oxc.Expression, string[]>();
   readonly sites: Site[] = [];
+  readonly sqlite = new Map<string, string[]>();
   readonly exports: ExportOrigin[] = [];
   private readonly paths = new Map<string, string | null>();
   readonly data: DataBindings;
@@ -53,7 +54,9 @@ export class Operations {
 
   readonly source: Source;
   readonly file: FileFacts;
-  readonly primitive: boolean;
+  get primitive() {
+    return this.data.primitive;
+  }
   constructor({
     source,
     file,
@@ -65,7 +68,6 @@ export class Operations {
   }) {
     this.source = source;
     this.file = file;
-    this.primitive = primitive;
     for (const edge of file.imports) this.paths.set(edge.specifier, edge.to);
     this.data = new DataBindings({ source, paths: this.paths, primitive });
   }
@@ -88,6 +90,14 @@ export class Operations {
     return binding?.specifier ? (this.paths.get(binding.specifier) ?? null) : null;
   }
 
+  private owner(start: number, at: Span) {
+    if (this.file.language !== "python") return this.source.enclosing(start);
+    const fn = this.file.symbols.findLast(
+      (s) => s.shape === "def" && s.line <= at.line && at.line < s.line + s.lines,
+    );
+    return fn?.name ?? "<top>";
+  }
+
   record(
     start: number,
     kind: OperationRef["kind"],
@@ -97,19 +107,18 @@ export class Operations {
     factory = false,
   ) {
     const at = this.source.at(start);
-    let owner = this.source.enclosing(start);
-    if (this.file.language === "python") {
-      const fn = this.file.symbols.findLast(
-        (s) => s.shape === "def" && s.line <= at.line && at.line < s.line + s.lines,
-      );
-      owner = fn?.name ?? "<top>";
-    }
+    const owner = this.owner(start, at);
     const targetPath = this.origin(binding);
     if (!targetPath && this.isImportedJson(binding))
       this.source.gap(start, "Unsupported external JSON invocation " + target);
     let symbol = null;
     if (binding?.specifier) symbol = binding.name === "*" ? "default" : binding.name;
-    this.sites.push({ ...at, kind, target, callee, owner, targetPath, symbol, factory });
+    const site = { ...at, kind, target, callee, owner, targetPath, symbol, factory };
+    this.sites.push(
+      binding?.callback && binding.name.endsWith(".exec")
+        ? { ...site, callback: binding.callback }
+        : site,
+    );
   }
 
   invoke(
@@ -134,18 +143,28 @@ export class Operations {
     this.record(start, forced ?? kind, target, callee, binding, factory);
   }
 
+  private localFacts(name: string, summary: ExportOrigin["summary"], specifier?: string | null) {
+    if (specifier) return {};
+    const sqlite = this.sqlite.get(name);
+    if (sqlite?.length) return { sqlite };
+    return summary ? { summary } : {};
+  }
+
   expose(
     at: Span,
     localName: string,
     exportedName: string,
     binding?: Binding | null,
     type = false,
+    summary?: ExportOrigin["summary"],
   ) {
     const sourcePath = this.origin(binding);
     const specifier = binding?.specifier;
     const sourceName = specifier ? binding.name : null;
     const typeOnly = type || !!binding?.typeOnly;
+
     this.exports.push({
+      ...this.localFacts(localName, summary, specifier),
       path: at.path,
       line: at.line,
       column: at.column,

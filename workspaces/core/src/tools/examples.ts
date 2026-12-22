@@ -1,11 +1,12 @@
 import { posix } from "node:path";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Option } from "effect";
 import { Tool } from "../contracts/index.ts";
 import { reusable, type ProbeReceipt, type Outcome, type Diagnostic } from "./receipt.ts";
 import { containment } from "./hazards.ts";
 import { missingEntry } from "./example-facts.ts";
 import type { ExampleScope } from "./example-scope.ts";
 import type { ProbeRequirements } from "./requirements.ts";
+import { groupSites } from "./universal/examples.ts";
 import { checks } from "./catalog.ts";
 
 export type { Use, RequiredSubjects as Requirements } from "./requirements.ts";
@@ -77,11 +78,33 @@ function fileRelevant({ adapter, path, scope }: FileCheck) {
   return true;
 }
 
-function describe(diagnostic: Diagnostic) {
-  const location = diagnostic.location
-    ? diagnostic.location.path + ":" + diagnostic.location.line + " · "
-    : "";
-  return location + diagnostic.observed;
+function describe({ location, observed }: Diagnostic) {
+  if (!location) return observed;
+  return `${location.path}:${location.line}:${location.column} · ${observed}`;
+}
+
+const exportAnchor = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.Literal("export"), Schema.String])),
+);
+function descriptions(diagnostics: readonly Diagnostic[]) {
+  const groups = new Map<string, Map<string, string>>();
+  const messages = new Set<string>();
+  for (const diagnostic of diagnostics) {
+    const message = describe(diagnostic);
+    messages.add(message);
+    const { code, anchor, location } = diagnostic;
+    if (code !== "universal@2#zero-junk" || !location) continue;
+    const entry = Option.getOrUndefined(exportAnchor(anchor));
+    if (!entry) continue;
+    const group = groups.getOrInsertComputed(entry[0], () => new Map());
+    group.set(message, `${entry[2]} at ${location.line}:${location.column}`);
+  }
+  for (const [path, sites] of groups) {
+    if (sites.size < 2) continue;
+    for (const message of sites.keys()) messages.delete(message);
+    messages.add(path + " · Unconsumed exports " + [...sites.values()].join(", "));
+  }
+  return [...messages];
 }
 
 type Coverage = {
@@ -91,13 +114,13 @@ type Coverage = {
 };
 function violations({ receipt, expected, scope }: Coverage) {
   const { adapter, diagnostics, inheritedDiagnostics = [] } = receipt;
-  const reasons: string[] = [];
+  const failures: Diagnostic[] = [];
   for (const diagnostic of [...diagnostics, ...inheritedDiagnostics]) {
     if (!expected.has(diagnostic.subject) || (scope && !relevant({ scope, adapter, diagnostic })))
       continue;
-    reasons.push(adapter + " · " + describe(diagnostic));
+    failures.push(diagnostic);
   }
-  return reasons;
+  return descriptions(failures).map((reason) => adapter + " · " + reason);
 }
 
 function coverageGaps({ scope, receipt, expected }: Coverage) {
@@ -116,8 +139,8 @@ function coverageGaps({ scope, receipt, expected }: Coverage) {
     const problems: string[] = [];
     for (const id of expected) {
       const check = local.get(id);
-      if (!check) return ["Missing " + adapter + " coverage for " + id];
-      problems.push(...check.gaps, ...check.failures.map(describe));
+      if (!check) problems.push("Missing " + adapter + " coverage for " + id);
+      else problems.push(...check.gaps, ...check.failures.map(describe));
     }
     return problems;
   }
@@ -129,13 +152,14 @@ function graphGaps({ scope, receipt }: { scope: ExampleScope; receipt: ProbeRece
   const problems = gaps.filter((gap) => !unrelatedGap({ scope, rule: adapter, gap }));
   const proof = scope.evidence.proofs.get(adapter);
   if (!proof) return problems;
-  for (const diagnostic of proof.failures)
-    if (relevant({ scope, adapter, diagnostic })) problems.push(describe(diagnostic));
+  const applies = (diagnostic: Diagnostic) => relevant({ scope, adapter, diagnostic });
+  problems.push(...descriptions(proof.failures.filter(applies)));
   const resolved = scope.evidence.resolution();
   if (adapter === "universal@2#zero-junk" && resolved && !problems.length) {
-    problems.push(...resolved.gaps);
-    for (const diagnostic of resolved.failures)
-      if (relevant({ scope, adapter, diagnostic })) problems.push(describe(diagnostic));
+    problems.push(
+      ...[...resolved.gaps].filter((gap) => !unrelatedGap({ scope, rule: adapter, gap })),
+    );
+    problems.push(...descriptions(resolved.failures.filter(applies)));
   }
   return problems;
 }
@@ -186,6 +210,9 @@ function exampleGaps({ outcome, requirements, receipts }: Result) {
   for (const receipt of receipts) {
     for (const reason of blockers({ requirements, receipt, seen })) gaps.add(reason);
   }
+  const sites = new Set(outcome.macroSites?.map((site) => site.reason));
+  for (const receipt of receipts)
+    if (graphRules.has(receipt.adapter)) groupSites(receipt, gaps, sites);
   return gaps;
 }
 

@@ -29,6 +29,8 @@ export function tokens(value: {
     value.input + value.output + value.cacheRead + value.cacheWrite,
   );
 }
+const Completion = S.Struct({ decisions: S.Natural, summaries: S.Natural });
+export type Completion = typeof Completion.Type;
 const Request = S.Struct({
   id: S.NonEmptyString,
   bucket: S.NonEmptyString,
@@ -51,6 +53,7 @@ const Request = S.Struct({
   status: S.Literals(["pending", "settled", "uncertain"]),
   entry: S.NullOr(S.Struct({ conversation: S.Natural, id: S.Natural })),
   turn: S.Boolean,
+  completion: S.optionalKey(Completion),
 });
 export const Ledger = S.Struct({
   deadline: S.Natural,
@@ -58,6 +61,7 @@ export const Ledger = S.Struct({
   requests: S.Record(S.String, Request),
 });
 export type Ledger = typeof Ledger.Type;
+export type Ticket = typeof Request.Type;
 export function timings(book: Ledger) {
   return Object.values(book.requests).map(({ role, started, ended, entry, status }) => ({
     role,
@@ -94,11 +98,8 @@ export function reservation(
   started: number,
   estimate: { measured: number; trailing: number },
   offer: { input: number; maxTokens: number; usd: number },
-  book: Ledger,
+  last: Pick<Ticket, "id" | "request"> | undefined,
 ): typeof Request.Type {
-  const last = Object.values(book.requests).findLast(
-    (r) => r.session === attempt.session && r.bucket === attempt.bucket,
-  );
   const { measured, trailing } = estimate;
   return {
     ...attempt,

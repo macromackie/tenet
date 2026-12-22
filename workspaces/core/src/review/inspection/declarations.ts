@@ -2,7 +2,6 @@ import { Schema } from "effect";
 import { copyJson, type JsonValue } from "@earendil-works/chord/json";
 import {
   Page,
-  ReadObject,
   Policy,
   ReadResult,
   Search,
@@ -14,6 +13,7 @@ import {
   Finish,
 } from "../journal/protocol.ts";
 import type { Role } from "../journal/tracing.ts";
+import { ReadTool } from "./read-schema.ts";
 function inline(item: JsonValue, definitions: Record<string, JsonValue>): JsonValue {
   if (!item || typeof item !== "object") return item;
   if (Array.isArray(item)) return item.map((v) => inline(v, definitions));
@@ -57,8 +57,8 @@ const common = [
   ),
   tool(
     "read",
-    "Always pass claim (e.g. C1) and kind. policy defaults to the owning document, optional path for a bound parent. file requires path. Both take optional startLine/endLine. diff takes from (base or previous), optional path for hunks. graph requires op (e.g. imports) and input (path or symbol). subjects lists assigned member IDs and paths, including those outside the preview. probe takes input (P number). Only graph and probe use input. Omit side for policy and file to use policySide and codeSide. For equivalence use kind policy with all:true to read both sides and parents. Continue with cursor=next.",
-    ReadObject,
+    "Pass claim and kind, or only items (1–8 distinct file or diff requests, each with claim, kind and path). Keep batches under 16 KiB. Cite ranges by ref. Diffs are context only. policy defaults to the owning document, optional path for a bound parent. file requires path. Both take optional startLine/endLine. diff takes from (base or previous), optional path for hunks. graph requires op (e.g. imports) and input (path or symbol). subjects lists assigned member IDs and paths, including those outside the preview. probe takes input (P number). Only graph and probe use input. Omit side for policy and file to use policySide and codeSide. For equivalence use kind policy with all:true to read both sides and parents. Continue with cursor=next.",
+    ReadTool,
   ),
   tool(
     "search",

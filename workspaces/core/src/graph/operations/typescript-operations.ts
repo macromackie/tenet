@@ -1,3 +1,5 @@
+import { sqliteMethods, sqliteCallbacks } from "./sqlite-callbacks.ts";
+import { databaseType } from "../syntax/scopes.ts";
 import type * as Oxc from "oxc-parser";
 import { Visitor } from "oxc-parser";
 import { lexicalScopes } from "../syntax/scope-visitor.ts";
@@ -55,12 +57,15 @@ function assignProperty(
 
 function privateFields(body: Oxc.ClassBody, scope: Scope) {
   for (const item of body.body) {
-    if (item.type !== "PropertyDefinition" || item.key.type !== "PrivateIdentifier" || !item.value)
-      continue;
+    if (item.type !== "PropertyDefinition" || item.key.type !== "PrivateIdentifier") continue;
     const name = "#" + item.key.name;
     const field = scope.privateMember(name);
+    if (!field) continue;
+    const instance = databaseType(scope, item.typeAnnotation?.typeAnnotation);
+    if (instance?.workspace) field.binding.instance = instance;
+    if (!item.value) continue;
     const binding = valueBinding(item.value, scope, name);
-    if (field && binding) field.binding = binding;
+    if (binding) field.binding = binding;
   }
 }
 
@@ -79,7 +84,10 @@ function callSites(
     current.noteCallback(target, log.callbacks);
     calls.push(() => invocation(log, current, node));
     if (node.type === "CallExpression")
-      calls.push(() => transaction(node, current, scopes.functions));
+      calls.push(() => {
+        transaction(node, current, scopes.functions);
+        sqliteCallbacks({ log, node, scope: current, functions: scopes.functions });
+      });
   }
   return {
     CallExpression: collect,
@@ -101,7 +109,11 @@ export function typescriptOperations(log: Operations, program: Oxc.Program) {
   );
   const calls: (() => void)[] = [];
   const scopes = lexicalScopes((node, current) => {
-    calls.push(() => superclass(log, current, node));
+    calls.push(() => {
+      superclass(log, current, node);
+      if (node.type === "ClassDeclaration" && node.id && current.parent === scopes.scope())
+        log.sqlite.set(node.id.name, sqliteMethods(node, current));
+    });
   });
   const { visitor, scope } = scopes;
   new Visitor({

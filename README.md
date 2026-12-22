@@ -53,36 +53,36 @@ tenet check
 
 By default, `tenet check` compares your working tree with `HEAD`, including staged, unstaged, and untracked files. Use `--all` to audit the whole repository even when the working tree is clean.
 
-Each contract and adopted rule gets one checklist row. Tenet starts required probes, such as TypeScript and Oxlint checks, alongside live review. The coordinator handles small investigations directly and can delegate larger ones to parallel workers. Compiler errors appear as soon as a probe confirms them.
+Each contract and adopted rule gets one checklist row. Tenet starts compilers and linters alongside the coordinator. Workers share tool results and can read up to eight file or diff excerpts in one request. Larger assignments start first. As soon as a reviewer proposes a behavioral failure, a fresh worker can investigate independently. Both must identify the same cause at the same location for the finding to block.
 
-**Illustrative output**
+### Read the result
 
-```text
-Tenet  R42   HEAD → working tree                   00:04.1
-3/4 settled   1 unaffected · 1 unchanged · 1 failed
-
-  billing.invoices    unaffected
-✓ mail.templates      unchanged since R41
-✗ typescript@1#tsc    TS2322   src/providers/send.ts:42:9
-… mail.delivery       W2 tracing cancellation
-```
-
-A fresh worker investigates a proposed behavioral failure without seeing the first verdict or explanation. The finding blocks only if the original reviewer and the fresh worker identify the same cause at the same location.
-
-**Illustrative output**
+Progress goes to stderr. In the [website example](workspaces/web/content/quickstart.ts), Tenet reports a misplaced helper while other checks are still running.
 
 ```text
-FAIL  mail.delivery#cancel                              R42/F7
-      src/providers/mail.ts:84:5
-
-      Cancelling during backoff still sends a second email.
-      retry() checks the signal before sleeping. If the caller cancels
-      during the wait, line 84 sends again before checking the signal.
-      Check cancellation after the wait and before sending.
-
-      Evidence  mail.ts:76–85 · send.ts:31–39 · confirmed by W3
-      Ask       tenet ask R42/F7 "Did the worker check retries?"
+FAIL  R1/F1  src/shared/retry.ts:1  Unowned directory src/shared/
+R1  8/8 settled
 ```
+
+The final report starts with the verdict, finding counts and gaps. The same check exits `1` because the helper violates a rule. A separate row remains inconclusive because the project lacks a dependency map.
+
+```text
+Tenet · Changes requested · R1
+1 blocking · 1 new/regressed · 0 inherited · 0 comparison unknown
+1 inconclusive row · 1 gap (1 distinct)
+```
+
+The report then shows the comparison, elapsed time, tokens, probe cache hits and spend. For automation, read `findings[].blocking` and `complete` separately in [`tenet check --json`](workspaces/core/schemas/check.schema.json).
+
+| Finding `status` | What the comparison established |
+| --- | --- |
+| `new` | The violation appeared or got worse. |
+| `existing` | An equivalent violation was already present. Change checks set it aside. Whole-repository audits include it. |
+| `unknown` | Tenet could not establish a baseline. A confirmed violation in the current code can still block. |
+
+Tenet keeps gaps in the baseline local when it can identify the affected files. For example, missing evidence for one import need not hide a regression in another package. Inspect `comparison.basis` and `comparison.reason` on a finding when available.
+
+For TypeScript error `TS2307`, Tenet groups imports by missing dependency or generated file when it can verify the cause. Install the declared package or run the project’s generator, then check again. JSON keeps each affected location. A misspelled import can still be a code defect.
 
 ### Fix or challenge a result
 
@@ -128,7 +128,7 @@ Keep `.tenet/v2/` private and out of Git. It stores saved snapshots, reports, to
 tenet check --base origin/main
 ```
 
-Run this locally with `OPENROUTER_API_KEY` before merging. Keep PR CI credential-free. With `--github`, Tenet prints escaped annotations to stdout and writes the summary to `GITHUB_STEP_SUMMARY` when configured. Otherwise both go to stdout. Tenet never posts PR comments.
+Run this locally with `OPENROUTER_API_KEY` before merging. Tenet compares your working tree with the Git merge base of `HEAD` and `origin/main`. Keep PR CI credential-free.
 
 ## Using Tenet with coding agents
 
@@ -161,7 +161,9 @@ filenameRoles = ["schemas", "constants", "errors", "types"]
 
 Choose one version per family from `universal@1`–`3`, `typescript@1`–`2`, `python@1`, and `rust@1`. Later versions include earlier rules.
 
-Together, `universal@3` and `typescript@2` enable 33 rules covering test integrity, automation safety, durable tests, configuration lifecycle, behavior ownership, and failure dispatch.
+Together, `universal@3` and `typescript@2` enable 33 rules. For example, `verification-parity` follows shell branches, CI matrix choices and mise task selectors to check which tests actually run. For example, running the same test in both arms of an if/else counts once per invocation.
+
+Tenet follows constant file URLs in dynamic imports and traces exported data through re-exports and functions that return their input. Hazard checks recognize raw SQL calls through typed SQLite callbacks. If a value cannot be resolved safely, look for a gap in the report.
 
 With `filenameRoles`, a file like `mail-queue.types.ts` keeps its suffix while its stem stays kebab-case. Check planned paths with `tenet status src/mail-queue.types.ts`.
 
@@ -180,7 +182,13 @@ governs: ["src/providers/**"]
 The mail provider owns its retry logic.
 ```
 
-Check `tenet status` for identical current scopes and stale checker bindings. Tenet ranks contracts by document words times the number of production files they govern. After editing policy, inspect `scopePreview` in `tenet sync --dry-run --json`.
+Use `tenet status` to find overlapping contracts and stale checks. Tenet ranks contracts by total words times the number of production files they govern. Inspect one path to see how much of that text applies.
+
+```sh
+tenet status src/providers/mail.ts --json
+```
+
+In `guide.policyWeight`, `words` counts whole documents and `applicableClauseWords` counts only matching clauses. For the distribution across production files, see `health.pressure.applicableClauseWordsPerFile` in `tenet status --json`. After editing policy, inspect `scopePreview` in `tenet sync --dry-run --json`.
 
 The adopted size rules limit each production file to 300 lines and each function or method to 50 lines. An approved `ceiling_ratchet` in `.contracts/decisions.yaml` can preserve existing debt, and committed reductions lower the cap. If a ceiling approval goes stale, `status` and `check` exit `3`. Run `tenet sync --dry-run` to inspect the digests with the owner.
 
@@ -201,7 +209,7 @@ Run `--all` to audit the whole repository, including inherited violations. `stat
 
 Audits highlight runtime import cycles and dependencies you could remove. One worker per sampled maintenance criterion scores the saved evidence as `1` (met) or `0` (missed). Scores never settle a row or change the exit code. Ordinary change checks skip scoring.
 
-In `tenet check --all --json`, use `maintenance.trend` for comparisons. If no comparison is available, see `maintenance.trendAvailability.reason`.
+In `tenet check --all --json`, use `maintenance.testTrends` for test growth and `maintenance.trend` to compare maintenance scores. If no comparison is available, see `maintenance.trendAvailability.reason`.
 
 ## Models, limits, and CLI reference
 
@@ -219,10 +227,20 @@ Tenet targets **under 40 seconds** for a focused live check. Default limits guar
 | Limit | Default |
 | --- | ---: |
 | `TENET_MAX_USD` | $25 |
-| `TENET_MAX_TOKENS` | 20,000,000 tokens |
-| `TENET_MAX_WALL_MS` | 300,000 ms (5 minutes) |
+| `TENET_MAX_TOKENS` | 200,000,000 tokens |
+| `TENET_MAX_WALL_MS` | 900,000 ms (15 minutes) |
 
-Set lower positive limits to cap spend or time. Non-positive limits exit `3`, and exhausted budgets can leave rows inconclusive. A denied credential stops further requests on that credential.
+Both `check` and `ask` honor explicit overrides. Use positive whole numbers for tokens and milliseconds. USD may be fractional. Invalid limits exit `3`. A rejected credential stops further requests on that credential.
+
+A run allows up to 8,192 model calls and 1,024 worker starts. Ordinary work can use 81 of 96 concurrent requests. The other 15 stay available for confirmations and the coordinator. Tenet estimates each request using the price tiers it could reach and reserves calls, tokens and spend to process the expected results. This reserve changes as work progresses.
+
+### Understand a limit
+
+In `tenet check --json`, compare peak usage with `diagnostics.effectiveLimits` when available.
+
+- `spend.actualUsd` and `spend.actualTokens` count settled usage. `spend.reservedUsd` and `spend.reservedTokens` include every reservation, even after release. These cumulative totals can exceed the caps.
+- `diagnostics.peakPending` shows the most tokens and dollars reserved at once for requests in flight. `diagnostics.peakExposure` also accounts for settled usage and unresolved charges.
+- `diagnostics.terminalDenial.dimension` identifies the constraint when Tenet refuses a request. Check `denialsByRole` and `denialsByDimension` under `diagnostics` for all refusals. A request can exceed the remaining budget before actual spend reaches the cap.
 
 We review [model defaults](.contracts/engineering/CONTRACT.md) monthly and when OpenRouter adds or retires relevant models. Compare [verification targets](.contracts/verification/CONTRACT.md) only on complete runs with equivalent coverage.
 
@@ -238,8 +256,8 @@ tenet sync [--dry-run] [--json]
 ```
 
 - Bare `tenet` runs `tenet status`.
-- `--json` writes one structured document to stdout and progress to stderr. For `check --json`, inspect `spend.actualUsd`, `spend.reservedUsd`, `elapsedMs`, gaps, probe receipts, and optional `diagnostics.prePublication`.
-- `--github` prints escaped annotations and writes the summary to `GITHUB_STEP_SUMMARY` when configured. Otherwise both go to stdout.
+- `--json` writes one structured document to stdout and progress to stderr. See the [published schemas](workspaces/core/schemas) for each command and for errors. In check reports, `elapsedMs` and optional `diagnostics.prePublication` describe timing before publication.
+- `--github` prints escaped annotations and writes the summary to `GITHUB_STEP_SUMMARY` when configured. Otherwise both go to stdout. Tenet never posts PR comments.
 - Missing project-native tools leave gaps wherever review still needs them.
 
 ### Exit codes
@@ -248,8 +266,8 @@ tenet sync [--dry-run] [--json]
 | --- | --- |
 | `130` | The caller cancelled. |
 | `3` | Invalid invocation or configuration, missing required credentials, invalid limits, or operational failure including publication. |
-| `1` | A confirmed violation (even with gaps), or a blocked sync. |
-| `2` | Incomplete review with no confirmed violation, or requested historical evidence is unavailable. |
+| `1` | A blocking violation (even with gaps), or a blocked sync. |
+| `2` | Incomplete review with no blocking violation, or requested historical evidence is unavailable. |
 | `0` | The requested check is complete and clean, or another command succeeded. A successful `ask` can describe a failed check. |
 
 ## Build from source

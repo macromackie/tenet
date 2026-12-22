@@ -1,9 +1,10 @@
-import { Context, Effect } from "effect";
+import { Context, Effect, type Latch, type Semaphore } from "effect";
 import { fingerprint, type Snapshot } from "../snapshot/index.ts";
 import { executionTargets, type Project, type Subject, type Tool } from "../contracts/index.ts";
 import {
   Result,
   inventoryBatch,
+  withinDeadline,
   remainingFor,
   validateManifest,
   SandboxDeadlineError,
@@ -15,6 +16,7 @@ import {
   type Prepared,
   type Capture,
 } from "../sandbox/index.ts";
+import { warmBinaries } from "./prewarm.ts";
 import { artifact, decodeStream } from "./artifacts.ts";
 import { header } from "./key.ts";
 import { declaredOutput } from "./declared.ts";
@@ -60,7 +62,11 @@ export function withProbeInventory<A, E extends ReadError | SandboxError, R>(
 }
 
 export function prewarmInstallation(sandbox: SandboxService["Service"]) {
-  const warm = Effect.fnUntraced(function* (project: Project, limits: Limits) {
+  const warm = Effect.fnUntraced(function* (
+    project: Project,
+    limits: Limits,
+    started?: Latch.Latch,
+  ) {
     if (!sandbox.prewarm) return;
     yield* remainingFor("admission");
     const { snapshot, policy } = project.head;
@@ -70,11 +76,21 @@ export function prewarmInstallation(sandbox: SandboxService["Service"]) {
       const cwd = executionTargets(tool, snapshot.glob("**/*")).keys().next().value;
       if (!cwd) continue;
       const cmd: Command = { projectRoot, cwd, argv: [tool], files: [], limits };
-      if (yield* Effect.isSuccess(sandbox.prewarm(snapshot, cmd))) return;
+      if (yield* Effect.isSuccess(sandbox.prewarm(snapshot, cmd, started))) return;
     }
   });
-  return (project: Project, fresh: boolean, limits: Limits) =>
-    withProbeInventory(project, fresh, warm(project, limits)).pipe(Effect.ignore);
+  return (project: Project, fresh: boolean, limits: Limits, started?: Latch.Latch) =>
+    withProbeInventory(
+      project,
+      fresh,
+      Effect.all(
+        [
+          warm(project, limits, started).pipe(Effect.ensuring(started?.open ?? Effect.void)),
+          warmBinaries(sandbox, project, limits),
+        ],
+        { concurrency: 2, discard: true },
+      ),
+    ).pipe(Effect.ignore);
 }
 
 const describe = Effect.fnUntraced(function* (
@@ -181,8 +197,21 @@ function interrupted(error: SandboxError) {
   return;
 }
 
+export class NativePermits extends Context.Service<NativePermits, Semaphore.Semaphore>()(
+  "tenet/tools/NativePermits",
+) {}
+
+const admitted = Effect.fnUntraced(function* (prepared: Prepared) {
+  const permits = yield* NativePermits;
+  if (prepared.stage) yield* prepared.stage();
+  yield* withinDeadline("admission", permits.takeScoped(1)).pipe(
+    Effect.withSpan("tenet.tools.admission"),
+  );
+  return yield* prepared.run();
+}, Effect.scoped);
+
 const execute = Effect.fnUntraced(function* (prepared: Prepared, cap: number) {
-  const result = yield* Effect.result(prepared.run());
+  const result = yield* Effect.result(admitted(prepared));
   if (result._tag === "Failure") {
     const captured = interrupted(result.failure);
     if (!captured) return yield* result.failure;

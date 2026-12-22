@@ -8,7 +8,7 @@ import type { Run } from "./dispatch.ts";
 import { problem, parse } from "../evidence/check-errors.ts";
 import type { RunStoreShape } from "../history/run-store.ts";
 import type { Claim, ChecklistDoc } from "../checklist/checklist-document.ts";
-import { observations } from "../history/observed-inputs.ts";
+import { observationIndex } from "../history/observation-index.ts";
 
 function reusable(claim: Claim) {
   return (
@@ -38,18 +38,19 @@ function originReader(run: Pick<Run, "previous" | "store">) {
 }
 const stageClaim = Effect.fnUntraced(function* (
   ctx: Inputs,
-  doc: ChecklistDoc,
+  select: ReturnType<typeof observationIndex>,
   claim: Claim,
   rule: PlanClaim,
 ) {
-  const refs = observations(doc, claim);
-  const manifest = yield* dependencies(ctx, rule, refs);
+  let refs: ReturnType<typeof select> | undefined;
+  const observations = () => (refs ??= select(claim));
+  const manifest = yield* dependencies(ctx, rule, { stage: observations });
   if (!manifest.closed) return;
   return {
     id: claim.id,
     root: claimRoot(manifest),
     record: jsonBytes(manifest),
-    observations: jsonBytes(refs),
+    observations: jsonBytes(observations()),
   };
 });
 type Pending = ReturnType<typeof stageClaim>;
@@ -81,6 +82,7 @@ export const stageClaims = Effect.fn("tenet.check.stageClaims")(function* (
   run: Run,
   doc: ChecklistDoc,
 ) {
+  const select = observationIndex(doc);
   const originRoots = originReader(run);
   const ctx: Inputs = { ...run, policyCache: new Map() };
   const carried = new Set<Digest>();
@@ -92,7 +94,7 @@ export const stageClaims = Effect.fn("tenet.check.stageClaims")(function* (
     if (!rule) return yield* problem("Unknown claim");
     if (!reusable(claim)) continue;
     if (!claim.origin) {
-      pending.push(stageClaim(ctx, doc, claim, rule));
+      pending.push(stageClaim(ctx, select, claim, rule));
       continue;
     }
     const entry = (yield* originRoots(claim.origin.run)).get(claim.id);

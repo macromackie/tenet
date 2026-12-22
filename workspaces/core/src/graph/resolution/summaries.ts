@@ -2,15 +2,12 @@ import { Effect, Option, Schema } from "effect";
 import {
   type DerivedSummaryIdentity,
   type DerivedSummaryStoreShape,
-  type Digest,
   type Json,
   type Snapshot,
-  canonicalPath,
   fingerprint,
   hashBytes,
 } from "../../snapshot/index.ts";
 import type { Language } from "../syntax/file-schema.ts";
-import { resolveTsConfig } from "./tsconfig.ts";
 import { summaryRows } from "./summary-rows.ts";
 import { analysisSources } from "./analysis-digest.ts" with { type: "macro" };
 
@@ -38,13 +35,13 @@ export function freeze(value: unknown) {
 }
 
 const strict = { onExcessProperty: "error" } as const;
-const stringify = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Json));
+
 function pack<A>({ identity, family, path, schema }: SummaryInput<A>, value: A) {
   if (Option.isNone(Schema.encodeOption(schema, strict)(value))) return "schema-encode";
-  const json = stringify(summaryRows(family, path, value, "encode"));
-  if (Option.isNone(json)) return "not-json";
-  if (json.value.length > limit) return "oversized";
-  const body = encoder.encode(json.value);
+  const json = JSON.stringify(summaryRows(family, path, value, "encode"));
+  if (json === undefined) return "not-json";
+  if (json.length > limit) return "oversized";
+  const body = encoder.encode(json);
   const header = encoder.encode(fingerprint([identity, hashBytes(body)]));
   if (header.length + body.length > limit) return "oversized";
   const bytes = new Uint8Array(header.length + body.length);
@@ -57,13 +54,16 @@ const reuse = Effect.fnUntraced(function* <A, E>(
   input: SummaryInput<A>,
   compute: Effect.Effect<A, E>,
 ) {
-  const { store, family, identity } = input;
   const known = yield* restore(input);
   if (known) {
     freeze(known.value);
     return known.value;
   }
-  const value = yield* compute;
+  return yield* save(input, yield* compute);
+});
+
+const save = Effect.fnUntraced(function* <A>(input: SummaryInput<A>, value: A) {
+  const { store, family, identity } = input;
   if (!store.write) return value;
   const packed = yield* Effect.try(() => pack(input, value)).pipe(
     Effect.orElseSucceed(() => "encode-failed"),
@@ -109,49 +109,28 @@ export function summaries(store: DerivedSummaryStoreShape) {
   function local(view: Snapshot, languageOf: (path: string) => Language | null) {
     return localSummaries(store, view, languageOf);
   }
-  return { bind, local };
-}
-
-// Import edges depend on candidate presence, role settings and JSON validation.
-// Rust also resolves symbols and inline modules across source files.
-const resolverFile =
-  /\.json$|(?:^|\/)(?:\.gitattributes|tenet\.toml|Cargo\.toml|pyproject\.toml)$/u;
-const resolutionInputs = Effect.fnUntraced(function* (view: Snapshot) {
-  const inherited = new Set<string>();
-  for (const path of view.glob("**/tsconfig.json")) {
-    const config = yield* resolveTsConfig(view, path);
-    if (config.gaps.length) return { common: view.id, rust: view.id };
-    for (const input of config.inputs ?? []) inherited.add(canonicalPath(view, input));
-  }
-  const rust: Digest[] = [];
-  const topology = view.manifest.members.map(({ path, lane, entry }) => {
-    if (!entry) return [path, lane, null];
-    if (path.endsWith(".rs")) rust.push(entry.hash);
-    const bind = entry.mode === "symlink" || resolverFile.test(path) || inherited.has(path);
-    return [path, lane, entry.mode, bind ? entry.hash : null];
-  });
-  return { common: fingerprint(topology), rust: fingerprint(rust) };
-});
-
-function importSummaries(store: DerivedSummaryStoreShape, view: Snapshot) {
-  let inputs: Effect.Success<ReturnType<typeof resolutionInputs>> | undefined;
-  const load = resolutionInputs(view).pipe(
-    Effect.orElseSucceed(() => ({ common: view.id, rust: view.id })),
-  );
-  return Effect.fnUntraced(function* <A, E>(
+  // The key selects a prior index. Its owner must validate every reused row against this view.
+  const reconcile = Effect.fnUntraced(function* <A, E>(
     family: string,
     path: string,
+    inputs: Json,
     schema: Schema.Codec<A>,
-    compute: Effect.Effect<A, E>,
+    update: (prior: A | undefined) => Effect.Effect<A, E>,
+    resident?: Map<string, A>,
   ) {
-    const entry = view.projectedFile(path);
-    if (!entry || canonicalPath(view, path) !== path) return yield* compute;
-    inputs ??= yield* load;
-    const rust = path.endsWith(".rs") ? inputs.rust : null;
-    const key = fingerprint(["imports/1", inputs.common, rust, path, entry]);
+    const key = fingerprint(["index/1", family, path, inputs]);
     const id = identity({ schema: "tenet.analysis/1", key });
-    return yield* reuse({ store, family, identity: id, schema, path }, compute);
+    const input = { store, family, identity: id, schema, path };
+    const prior = resident?.get(key) ?? (yield* restore(input, false))?.value;
+    const value = yield* update(prior);
+    resident?.set(key, value);
+    if (prior !== undefined) {
+      store.observe?.(family, prior === value ? "hit" : "changed");
+      if (prior === value) return value;
+    }
+    return yield* save(input, value);
   });
+  return { bind, local, reconcile };
 }
 
 function localSummaries(
@@ -184,12 +163,7 @@ function localSummaries(
     const id = localIdentity(mode, path);
     return id ? reuse({ store, family: mode, identity: id, schema, path }, compute) : compute;
   }
-  function read<A>(mode: string, path: string, schema: Schema.Codec<A>) {
-    const id = localIdentity(mode, path);
-    if (!id) return Effect.succeed(undefined);
-    return restore({ store, family: mode, identity: id, schema, path });
-  }
-  return Object.assign(syntax, { read, imports: importSummaries(store, view) });
+  return syntax;
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -225,7 +199,7 @@ function unpack<A>({
   if (!valid(value)) return "schema";
   return { value };
 }
-const restore = Effect.fnUntraced(function* <A>(input: SummaryInput<A>) {
+const restore = Effect.fnUntraced(function* <A>(input: SummaryInput<A>, observeHit = true) {
   const { store, family, identity } = input;
   let reason = "absent";
   const result = yield* Effect.result(
@@ -241,36 +215,10 @@ const restore = Effect.fnUntraced(function* <A>(input: SummaryInput<A>) {
   const decoded = yield* Effect.try(() => unpack({ ...input, bytes })).pipe(
     Effect.orElseSucceed(() => "invalid-encoding"),
   );
-  store.observe?.(family, typeof decoded === "string" ? decoded : "hit");
-  return typeof decoded === "string" ? undefined : decoded;
+  if (typeof decoded === "string") {
+    store.observe?.(family, decoded);
+    return;
+  }
+  if (observeHit) store.observe?.(family, "hit");
+  return decoded;
 });
-
-const names = Schema.Array(Schema.String);
-const imported = { specifier: Schema.String, imported: Schema.String };
-export const CallerSummary = Schema.NullOr(
-  Schema.Struct({
-    imports: Schema.Array(
-      Schema.Struct({ ...imported, local: Schema.String, namespace: Schema.Boolean }),
-    ),
-    typeImports: Schema.Array(Schema.Struct(imported)),
-    wildcards: names,
-    exports: Schema.Array(
-      Schema.Struct({
-        exported: Schema.String,
-        local: Schema.NullOr(Schema.String),
-        specifier: Schema.NullOr(Schema.String),
-        imported: Schema.NullOr(Schema.String),
-      }),
-    ),
-    dependents: Schema.Array(Schema.Tuple([Schema.String, names])),
-    effects: names,
-  }),
-);
-
-export function restoreCaller(data: typeof CallerSummary.Type) {
-  if (!data) return null;
-  const { dependents, effects, ...facts } = data;
-  return { ...facts, dependents: new Map(dependents), effects: new Set(effects) };
-}
-
-export type CallerModel = NonNullable<ReturnType<typeof restoreCaller>>;

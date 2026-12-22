@@ -126,7 +126,7 @@ function verifyJournal({
     journal.confirm(pi);
     assert.deepEqual(journal.files, seal.pi, "Archive session mismatch");
   } else {
-    assert.deepEqual(tree(pi, false, store.verified?.reader), seal.pi, "Archive session mismatch");
+    assert.deepEqual(tree(pi, store.verified?.reader), seal.pi, "Archive session mismatch");
   }
   return seal.pi.reduce((sum, file) => sum + file.size, 0);
 }

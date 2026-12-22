@@ -209,6 +209,8 @@ async function diagnostics(report: C.CheckReport) {
     { prePublication: { storage: { ...storage, blake3Bytes: -1 } } },
     { prePublication: { publication: { elapsedMs: 1 } } },
     { phaseCount: -1 },
+    { peakExposure: { tokens: 2, usd: -1 } },
+    { terminalDenial: { role: "worker", dimension: "unknown" } },
     { peakTasks: Number.MAX_SAFE_INTEGER + 1 },
     { path: "private" },
   ]) {

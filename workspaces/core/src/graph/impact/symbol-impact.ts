@@ -1,9 +1,7 @@
 import { Effect } from "effect";
-import { parseSync } from "oxc-parser";
-import { GraphParseError, type ReadError } from "../syntax/errors.ts";
-import { grammar, parserOptions, type CallerModel } from "../resolution/summaries.ts";
-import { directiveComments, stripSpans } from "../syntax/ast-scan.ts";
-import { analyzeModule, localFlow, propagateLocals, type ModuleModel } from "./module-bindings.ts";
+import type { ReadError } from "../syntax/errors.ts";
+import type { ModuleFacts } from "./module-summary.ts";
+import { propagateLocals } from "./module-bindings.ts";
 import type { FileQueries } from "../resolution/file-queries.ts";
 import type { ImpactParser } from "./caller-model.ts";
 
@@ -17,18 +15,7 @@ type CallerPropagation =
   | { readonly affected: false }
   | { readonly affected: true; readonly tainted: Taint };
 
-function sameList(a: readonly string[], b: readonly string[]) {
-  return a.length === b.length && a.every((v, i) => v === b[i]);
-}
-
-function sameComments(
-  a: readonly (readonly [string, string])[],
-  b: readonly (readonly [string, string])[],
-) {
-  return a.length === b.length && a.every(([t, v], i) => t === b[i]?.[0] && v === b[i]?.[1]);
-}
-
-function orderFlipped(name: string, base: ModuleModel, head: ModuleModel) {
+function orderFlipped(name: string, base: ModuleFacts, head: ModuleFacts) {
   const b = base.bindings.get(name);
   const h = head.bindings.get(name);
   if (!b || !h) return false;
@@ -41,93 +28,45 @@ function orderFlipped(name: string, base: ModuleModel, head: ModuleModel) {
   return false;
 }
 
-function topLevelCompatible(base: ModuleModel, head: ModuleModel) {
-  if (base.opaque || head.opaque) return false;
-  return (
-    sameList(
-      base.wildcardReexports.map((w) => w.ast),
-      head.wildcardReexports.map((w) => w.ast),
-    ) &&
-    sameList(
-      base.statements.map((s) => s.ast),
-      head.statements.map((s) => s.ast),
-    )
-  );
-}
-
-function diffBindings(base: ModuleModel, head: ModuleModel) {
+function changedBindings(base: ModuleFacts, head: ModuleFacts) {
   const locals = new Set<string>();
   for (const name of new Set([...base.bindings.keys(), ...head.bindings.keys()])) {
-    const ba = base.bindings.get(name)?.asts ?? [];
-    const ha = head.bindings.get(name)?.asts ?? [];
-    if (!sameList(ba, ha) || orderFlipped(name, base, head)) locals.add(name);
+    const before = base.bindings.get(name)?.syntax;
+    const after = head.bindings.get(name)?.syntax;
+    if (before !== after || orderFlipped(name, base, head)) locals.add(name);
   }
   return locals;
 }
 
-function collectExported(
-  models: readonly ModuleModel[],
-  locals: ReadonlySet<string>,
-  names: Set<string>,
-) {
-  for (const model of models) {
-    for (const [exp, entries] of model.exports) {
-      if (entries.some((e) => e.local !== null && locals.has(e.local))) names.add(exp);
+function affectedNames(base: ModuleFacts, head: ModuleFacts, locals: ReadonlySet<string>) {
+  const names = new Set<string>();
+  for (const model of [base, head]) {
+    for (const { exported, local } of model.exports) {
+      if (
+        base.declarations.get(exported) !== head.declarations.get(exported) ||
+        (local !== null && locals.has(local))
+      )
+        names.add(exported);
     }
   }
+  return names;
 }
 
-function diffModels(base: ModuleModel, head: ModuleModel): ExportDiff {
-  if (!topLevelCompatible(base, head)) return { kind: "all" };
-  const locals = diffBindings(base, head);
-  const names = new Set<string>();
-  for (const exp of new Set([...base.exports.keys(), ...head.exports.keys()])) {
-    const ba = (base.exports.get(exp) ?? []).map((e) => e.ast);
-    const ha = (head.exports.get(exp) ?? []).map((e) => e.ast);
-    if (!sameList(ba, ha)) names.add(exp);
-  }
-  if (propagateLocals([localFlow(base), localFlow(head)], locals)) return { kind: "all" };
-  collectExported([base, head], locals, names);
+export function changedExports(base: ModuleFacts | null, head: ModuleFacts | null): ExportDiff {
+  if (!base || !head || base.directives !== head.directives) return { kind: "all" };
+  if (base.program === head.program) return { kind: "none" };
+  if (!base.topLevel || base.topLevel !== head.topLevel) return { kind: "all" };
+  const locals = changedBindings(base, head);
+  if (propagateLocals([base, head], locals)) return { kind: "all" };
+  const names = affectedNames(base, head, locals);
   return { kind: "symbols", names };
 }
-
-export const changedExports = Effect.fnUntraced(function* ({
-  path,
-  base,
-  head,
-}: {
-  path: string;
-  base: string;
-  head: string;
-}): Effect.fn.Return<ExportDiff, GraphParseError> {
-  const { suffix } = grammar(path, "typescript");
-  const parsed = yield* Effect.try({
-    try: () => ({
-      before: parseSync("file" + suffix, base, parserOptions),
-      after: parseSync("file" + suffix, head, parserOptions),
-    }),
-    catch: (cause) => new GraphParseError({ message: path, cause }),
-  });
-  const { before, after } = parsed;
-  if (before.errors.length || after.errors.length) return { kind: "all" };
-  if (
-    before.program.sourceType !== after.program.sourceType ||
-    before.program.hashbang?.value !== after.program.hashbang?.value ||
-    !sameComments(directiveComments(path, before.comments), directiveComments(path, after.comments))
-  )
-    return { kind: "all" };
-  if (stripSpans(before.program) === stripSpans(after.program)) return { kind: "none" };
-  return diffModels(
-    analyzeModule(path, before.program, "diff"),
-    analyzeModule(path, after.program, "diff"),
-  );
-});
 
 function matchTaint(tainted: Taint, name: string) {
   return tainted === "all" || tainted.has(name);
 }
 
-function escalatesCaller(model: CallerModel, specifiers: ReadonlySet<string>, tainted: Taint) {
+function escalatesCaller(model: ModuleFacts, specifiers: ReadonlySet<string>, tainted: Taint) {
   if (model.wildcards.some((w) => specifiers.has(w))) return true;
   if (model.imports.some((imp) => specifiers.has(imp.specifier) && imp.namespace)) return true;
   return model.typeImports.some(
@@ -135,7 +74,7 @@ function escalatesCaller(model: CallerModel, specifiers: ReadonlySet<string>, ta
   );
 }
 
-function reexports(model: CallerModel, specifiers: ReadonlySet<string>, tainted: Taint) {
+function reexports(model: ModuleFacts, specifiers: ReadonlySet<string>, tainted: Taint) {
   const exports = new Set<string>();
   for (const e of model.exports) {
     if (e.specifier && specifiers.has(e.specifier) && e.imported && matchTaint(tainted, e.imported))
@@ -145,7 +84,7 @@ function reexports(model: CallerModel, specifiers: ReadonlySet<string>, tainted:
 }
 
 function matchCallerModel(
-  model: CallerModel,
+  model: ModuleFacts,
   specifiers: ReadonlySet<string>,
   tainted: Taint,
 ): CallerPropagation {
@@ -184,8 +123,8 @@ const propagateCaller = Effect.fnUntraced(function* ({
   if (candidate || !exact.length) return { affected: true, tainted: "all" };
   if (exact.some((e) => e.kind === "require" || e.kind === "dynamic" || e.sideEffectOnly))
     return { affected: true, tainted: "all" };
-  const model = yield* parse.callerModel(caller);
-  if (!model) return { affected: true, tainted: "all" };
+  const model = yield* parse.moduleFacts(caller);
+  if (!model?.topLevel) return { affected: true, tainted: "all" };
   const specifiers = new Set(exact.map((e) => e.specifier));
   return matchCallerModel(model, specifiers, tainted);
 });

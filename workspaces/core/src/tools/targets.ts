@@ -11,8 +11,9 @@ import { containment, focused, hazardInvocation } from "./hazards.ts";
 import { declaredInvocation } from "./declared.ts";
 import { nativeInvocation } from "./native.ts";
 import type { Invocation } from "./diagnostics.ts";
+import { consumersFor, reviewIndex } from "./consumers.ts";
 import { externalWork, mount } from "./external.ts";
-import { failureReason, unavailable, prepare } from "./manifest.ts";
+import { type NativePermits, failureReason, unavailable, prepare } from "./manifest.ts";
 import { embeddedWork } from "./embedded.ts";
 import { checks } from "./catalog.ts";
 import { exampleScope } from "./example-scope.ts";
@@ -30,7 +31,7 @@ type Work = {
   native: boolean;
   available: boolean;
   validate: (receipt?: ProbeReceipt) => Effect.Effect<void, ToolsError>;
-  run: (subjects: readonly Subject[]) => Effect.Effect<Outcome, ToolsError>;
+  run: (subjects: readonly Subject[]) => Effect.Effect<Outcome, ToolsError, NativePermits>;
 };
 type Group = { work: Work; uses: Use[]; subjects: Map<string, Subject> };
 export type Job = Work & {
@@ -53,7 +54,10 @@ const predicates = Effect.fnUntraced(function* (plan: ChecklistPlan) {
     if (!subjects) return yield* invalid("Missing subjects");
     if (!subjects.length && claim.quantifier === "each") continue;
     const problem = discoveryGap({ claim, subjects });
-    result.push({ claim, subjects, use: "predicate", problem });
+    if (claim.binding.kind === "native") {
+      for (const item of subjects)
+        result.push({ claim, subjects: [item], use: "predicate", problem });
+    } else result.push({ claim, subjects, use: "predicate", problem });
   }
   return result;
 });
@@ -98,8 +102,7 @@ const external = Effect.fnUntraced(function* ({
     const cached = ctx.native.get(key);
     if (cached) task = cached;
     else {
-      task = yield* Effect.cached(task);
-      ctx.native.set(key, task);
+      task = ctx.native.getOrInsert(key, yield* Effect.cached(task));
     }
   }
   const result = yield* Effect.result(task);
@@ -138,11 +141,14 @@ const requestedWork = Effect.fnUntraced(function* ({ ctx, use }: Request) {
     case "semantic":
       return requests;
     case "native":
-      for (const item of subjects) {
-        const invocation = nativeInvocation(view, binding.tool, item);
-        requests.push(yield* external({ ctx, use: { ...use, subjects: [item] }, invocation }));
-      }
-      return requests;
+      if (!subjects[0]) return requests;
+      return [
+        yield* external({
+          ctx,
+          use,
+          invocation: nativeInvocation(view, binding.tool, subjects[0]),
+        }),
+      ];
     case "declared": {
       const invocation = declaredInvocation(project, claim, subjects);
       return [yield* external({ ctx, use, invocation })];
@@ -168,43 +174,6 @@ const requestedWork = Effect.fnUntraced(function* ({ ctx, use }: Request) {
     }
   }
 });
-
-function reviewIndex(plan: ChecklistPlan) {
-  const sets = new Map(plan.paths.map((s) => [s.id, new Set(s.paths)]));
-  const reviews = new Map<string, Map<Digest, Digest[]>>();
-  for (const claim of plan.claims) {
-    if (claim.binding.kind !== "semantic" || claim.disposition !== "review") continue;
-    const byScope = reviews.getOrInsertComputed(claim.cell, () => new Map());
-    byScope.getOrInsertComputed(claim.governed, () => []).push(claim.id);
-  }
-  return ({ cell, sources }: { cell: string; sources: readonly string[] }) => {
-    const result: Digest[] = [];
-    for (const [scope, claims] of reviews.get(cell) ?? []) {
-      const paths = sets.get(scope);
-      if (paths && sources.some((p) => paths.has(p))) result.push(...claims);
-    }
-    return result;
-  };
-}
-
-type Consumers = { group: Group; target: Digest; reviews: ReturnType<typeof reviewIndex> };
-function consumersFor({ group, target, reviews }: Consumers) {
-  const consumers = new Map<string, Consumer>();
-  type Link = { claim: Digest; use: Consumer["use"]; subjects: readonly Subject[] };
-  function link({ claim, use, subjects: members }: Link) {
-    const id = claim + use;
-    const seen = consumers.get(id)?.subjects ?? [];
-    const subjects = [...new Set([...seen, ...members.map((m) => m.id)])].sort();
-    consumers.set(id, { claim, target, subjects, use });
-  }
-  for (const { claim, subjects, use, sources } of group.uses) {
-    link({ claim: claim.id, use, subjects });
-    if (!sources) continue;
-    for (const id of reviews({ cell: claim.cell, sources }))
-      link({ claim: id, use: "context", subjects });
-  }
-  return [...consumers.values()];
-}
 
 // Only the host can bind external IDs into containment and example keys.
 function hostRules(project: Project, uses: Use[]) {
@@ -274,6 +243,18 @@ const assemble = Effect.fnUntraced(function* ({ groups, plan, local }: Assembly)
   return { jobs, consumers };
 });
 
+// The host starts required probes in menu order. Break ties by ID so preparation
+// latency never affects the sealed menu.
+function schedule(jobs: Map<Digest, Job>) {
+  const targets = [...jobs.values()].map((j) => j.target);
+  const prerequisites = new Set(targets.flatMap((t) => t.dependsOn));
+  function priority(target: ProbeTarget) {
+    const compiler = ["tsc", "cargo", "clippy", "ty"].includes(target.tool);
+    return (compiler ? 0 : 2) + (prerequisites.has(target.id) ? 0 : 1);
+  }
+  return targets.sort((a, b) => priority(a) - priority(b) || (a.id < b.id ? -1 : 1));
+}
+
 export const inventory = Effect.fn("tenet.tools.inventory")(function* (
   ctx: Context,
 ): Effect.fn.Return<{ menu: Menu; jobs: Map<Digest, Job> }, ToolsError, Scope.Scope> {
@@ -282,16 +263,18 @@ export const inventory = Effect.fn("tenet.tools.inventory")(function* (
   const inventory: Inventory = { ...ctx, plan, native: new Map() };
   const uses = yield* predicates(plan);
   const local = hostRules(ctx.project, uses);
-  for (const use of uses) {
-    if (ctx.embeddedOnly && use.claim.binding.kind !== "embedded") continue;
-    const requests = yield* requestedWork({ ctx: inventory, use });
+  const active = ctx.embeddedOnly ? uses.filter((u) => u.claim.binding.kind === "embedded") : uses;
+  const batches = yield* Effect.forEach(active, (use) => requestedWork({ ctx: inventory, use }), {
+    concurrency: 4,
+  });
+  for (const requests of batches) {
     for (const request of requests) {
       if (ctx.embeddedOnly && local.has(request.work.header.adapter)) continue;
       share({ groups, ...request });
     }
   }
   const { jobs, consumers } = yield* assemble({ groups, plan, local });
-  const targets = [...jobs.values()].map((j) => j.target).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const targets = schedule(jobs);
   consumers.sort((a, b) => (a.target + a.claim < b.target + b.claim ? -1 : 1));
   const digest = fingerprint(["menu/2", targets, consumers]);
   const menu = immutable(yield* validate(Menu, { targets, consumers, digest }));

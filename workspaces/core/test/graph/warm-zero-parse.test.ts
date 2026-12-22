@@ -1,10 +1,11 @@
 import { scoped, committed, fixture, effectTest, write } from "../fixture.ts";
-import { expect, test } from "bun:test";
-import { readdirSync, renameSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import * as Oxc from "oxc-parser";
+import { expect, spyOn, test } from "bun:test";
+import { readdirSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Binaries, hints, Fresh } from "../../src/sandbox/installation-inventory.ts";
 import { Effect, Tracer } from "effect";
-import { openProject } from "../../src/contracts/index.ts";
+import { openProject, plan } from "../../src/contracts/index.ts";
 import { createGraph, makeParseCache, type Graph } from "../../src/graph/index.ts";
 import {
   capture,
@@ -247,50 +248,47 @@ effectTest("caller impact survives AST eviction and restores in a new graph", fu
   expect(fresh.cold).toBeGreaterThan(0);
 });
 
-effectTest("resolved imports survive source edits and track resolver inputs", function* () {
-  const root = yield* fixture({
-    "a.ts": 'import "api"; import "pkg"; import "./extra"; import "./data.json";',
-    "data.json": "{}",
-    "b.ts": "export const b = 1;",
-    "c.ts": "export const c = 1;",
-    "package.json": '{"name":"pkg","exports":"./b.ts"}',
-    "tsconfig.json": '{"extends":"./defaults"}',
-    defaults: '{"compilerOptions":{"paths":{"api":["./b.ts"]}}}',
-  });
-  const files = new SummaryFiles(root);
-  let hits = 0;
-  const store = Object.assign(files, {
-    observe(family: string, outcome: string) {
-      if (family === "imports" && outcome === "hit") hits++;
-    },
-  });
-  const query = Effect.fnUntraced(function* (fresh = false) {
-    const { head } = yield* openProject({ root, base: null, fresh }, []).pipe(
-      Effect.provideService(DerivedSummaryStore, store),
-    );
-    return yield* Effect.forEach(head.snapshot.glob("*.ts"), head.graph.imports);
-  });
-  const check = Effect.fnUntraced(function* (expected: number) {
-    hits = 0;
-    const warm = yield* query();
-    expect(hits).toBe(expected);
-    expect(warm).toEqual(yield* query(true));
-  });
-  yield* check(0);
-  writeFileSync(join(root, "b.ts"), "export const b = 1; // comment");
-  yield* check(2);
-  writeFileSync(join(root, "extra.ts"), "export {}");
-  yield* check(0);
-  renameSync(join(root, "extra.ts"), join(root, "other.ts"));
-  yield* check(0);
-  rmSync(join(root, "c.ts"));
-  yield* check(0);
-  writeFileSync(join(root, "defaults"), '{"compilerOptions":{"paths":{"api":["./other"]}}}');
-  yield* check(0);
-  writeFileSync(join(root, "tsconfig.json"), "{}");
-  yield* check(0);
-  writeFileSync(join(root, "package.json"), '{"name":"pkg","exports":"./other.ts"}');
-  yield* check(0);
-  writeFileSync(join(root, "data.json"), "{");
-  yield* check(0);
-});
+test("export comparisons and callers restore without hidden Oxc parses across edits", () =>
+  scoped(function* () {
+    const source = (n: number) => "const sentinel = " + n + "; export const answer = sentinel";
+    const root = yield* committed({
+      "api.ts": source(1),
+      "caller.ts": 'import {answer} from "./api"; export const sentinel = answer',
+      "other.ts": "export const sentinel = 42",
+    });
+    let imports = 0;
+    const store = Object.assign(new SummaryFiles(root), {
+      observe(family: string) {
+        if (family === "imports") imports++;
+      },
+    });
+    const query = Effect.fnUntraced(function* (fresh = false) {
+      const project = yield* openProject({ root, base: null, fresh }, []).pipe(
+        Effect.provideService(DerivedSummaryStore, store),
+      );
+      return yield* plan(project);
+    });
+    write(root, "api.ts", source(2));
+    const cold = yield* query();
+    expect(cold.attribution?.affected).toEqual(["api.ts", "caller.ts"]);
+    store.writes.length = 0;
+    const spy = spyOn(Oxc, "parseSync");
+    try {
+      const calls = () => spy.mock.calls.filter(([, text]) => text.includes("const sentinel ="));
+      expect(yield* query()).toEqual(cold);
+      expect(calls()).toHaveLength(0);
+      expect(store.writes).toEqual([]);
+      imports = 0;
+      write(root, "api.ts", source(3));
+      const next = yield* query();
+      expect(imports).toBe(4);
+      expect(calls().map(([, text]) => text)).toEqual([source(3)]);
+      expect(next).toEqual(yield* query(true));
+      spy.mockClear();
+      write(root, "api.ts", source(2));
+      expect(yield* query()).toEqual(cold);
+      expect(calls()).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
+  }));

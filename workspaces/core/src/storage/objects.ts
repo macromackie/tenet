@@ -6,8 +6,9 @@ import { Digest, hashBytes } from "../snapshot/index.ts";
 import type { Verified } from "./verified.ts";
 import type { Lease } from "../check/index.ts";
 import { all, one, atomic, fence, type Store } from "./sqlite.ts";
-import { directory, handle, readRange, regular, stat, sync } from "./files.ts";
-import { locations } from "./sessions.ts";
+import { directory, handle, readRange, regular, stat, stamp, sync } from "./files.ts";
+import { locations, sealJournal, type Journal } from "./sessions.ts";
+import type { Compressed } from "./frames.ts";
 import { PackReader } from "./pack.ts";
 
 export function packed({ store, path, id }: { store: Store; path: string; id: Digest }) {
@@ -64,9 +65,31 @@ function write({ store, run, data }: { store: Store; run: string; data: Uint8Arr
   assert(store.log);
   const digest = store.verified?.reader.digest(data) ?? hashBytes(data);
   if (!reusable({ store, digest })) store.log.append({ digest, data });
-  store.db.query("INSERT OR IGNORE INTO objects VALUES(?,?,'blob')").run(digest, data.length);
-  pin({ store, run, digest });
+  register(store, run, digest, data.length);
   return digest;
+}
+
+function register(store: Store, run: string, digest: Digest, length: number) {
+  store.db.query("INSERT OR IGNORE INTO objects VALUES(?,?,'blob')").run(digest, length);
+  pin({ store, run, digest });
+}
+
+// Keep the entire checkpoint in this log so recovery needs no external producer.
+export function checkpointJournal(store: Store, active: string) {
+  const log = store.log;
+  assert(log);
+  return sealJournal(active, (data) => {
+    const digest = store.verified?.reader.digest(data) ?? hashBytes(data);
+    if (!log.records.has(digest)) log.append({ digest, data });
+    return digest;
+  });
+}
+export function registerJournal(store: Store, run: string, journal: Journal) {
+  for (const id of journal.objects) {
+    const record = store.log?.records.get(id);
+    assert(record, "Missing journal object");
+    register(store, run, id, record.length);
+  }
 }
 
 export function batch<A>({
@@ -111,6 +134,22 @@ function header({ digest, length }: { digest: Digest; length: number }) {
 }
 
 export class ObjectLog {
+  closed?: import("./closed.ts").Prepared;
+  journal?: Journal;
+  private prepared?: { frames: Compressed; version: string };
+
+  prepare(frames: Compressed, version: string) {
+    assert.equal(stamp({ path: this.path }), version, "Changed object log");
+    this.prepared = { frames, version };
+  }
+
+  takeFrames() {
+    if (!this.prepared) return;
+    assert.equal(stamp({ path: this.path }), this.prepared.version, "Changed object log");
+    const { frames } = this.prepared;
+    delete this.prepared;
+    return frames;
+  }
   readonly records = new Map<Digest, RecordRange>();
   private file?: ReturnType<typeof handle>;
   private size = 0;
@@ -163,6 +202,7 @@ export class ObjectLog {
   }
 
   append({ digest, data }: { digest: Digest; data: Uint8Array }) {
+    if (this.prepared) this.takeFrames();
     if (!this.file) {
       directory(dirname(this.path));
       this.file = handle(
@@ -208,6 +248,10 @@ export class ObjectLog {
     return count;
   }
 
+  [Symbol.dispose]() {
+    this.close();
+  }
+
   close() {
     this.file?.[Symbol.dispose]();
     delete this.file;
@@ -220,8 +264,6 @@ export function discardLog({ store, id }: { store: Store; id: string }) {
     store.log.close();
     delete store.log;
   }
-  if (stat(path)?.isFile()) {
-    rmSync(path, { force: true });
-    sync(dirname(path));
-  }
+  // Recovery removes any log whose unlink was lost after the visibility commit.
+  if (stat(path)?.isFile()) rmSync(path, { force: true });
 }

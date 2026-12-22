@@ -56,7 +56,7 @@ function progressBar({ settled, total, width }: { settled: number; total: number
 
 function budget({ spend, maxUsd, maxTokens }: ChecklistDoc["activity"]) {
   const cost = "$" + spend.usd.toFixed(2) + " / $" + maxUsd;
-  return cost + " · " + spend.tokens + "/" + maxTokens + " tokens";
+  return "Exposure " + cost + " · " + spend.tokens + "/" + maxTokens + " tokens";
 }
 
 type FrameRequest = { checklist: ChecklistDoc; elapsedMs: number; width: number };

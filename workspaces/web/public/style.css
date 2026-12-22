@@ -243,13 +243,9 @@ article pre {
 article :is(code, pre) {
   font-size: 0.9rem;
 }
-footer,
 section[id] {
   border-top: 1px solid var(--rule);
   margin-top: 2.5rem;
-}
-footer {
-  padding-top: 1.5rem;
 }
 .jump {
   flex-wrap: wrap;

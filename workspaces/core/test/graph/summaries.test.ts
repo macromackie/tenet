@@ -149,7 +149,7 @@ effectTest(
     const cold = yield* open(root, store);
     const expected = yield* cold.graph.facts("a.ts");
     yield* cold.graph.facts("b.ts");
-    const [first, second] = store.writes;
+    const [first, second] = store.writes.filter((id) => id.schema === "tenet.syntax/1");
     assert(first && second);
     const path = store.file(first);
     const original = readFileSync(path);

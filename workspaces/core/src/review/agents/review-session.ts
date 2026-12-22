@@ -38,6 +38,25 @@ function recordDeliveries(
     }
   });
 }
+function observe(
+  run: Effect.Success<ReturnType<typeof reviewTelemetry>>,
+  budget: Budget,
+  job: ReviewJob,
+) {
+  return {
+    timings: () => budget.timings,
+    diagnostics: () => ({
+      ...run.diagnostics(),
+      ...budget.counts,
+      ...budget.diagnostics.report(budget.limits),
+    }),
+    commit: (op: Parameters<Session["commit"]>[0]) => {
+      if (op.command.kind === "close" && op.command.end === "deadline")
+        budget.diagnostics.deadline();
+      return commit(budget.h, job, op);
+    },
+  };
+}
 const session = Effect.fn("tenet.review.session")(function* (
   job: ReviewJob,
   raw: ReviewOptions,
@@ -71,10 +90,8 @@ const session = Effect.fn("tenet.review.session")(function* (
     );
     return {
       resumeTargets,
-      timings: () => budget.timings,
-      diagnostics: () => ({ ...run.diagnostics(), ...budget.counts }),
+      ...observe(run, budget, job),
       snapshot: () => snapshot(h, job),
-      commit: (op) => commit(h, job, op),
       commitBatch: (ops) => commitBatch(h, job, ops),
       opening: (doc) => opening(job, doc),
       coordinate: (content) => budget.coordinate(execute({ runtime, job, content })),

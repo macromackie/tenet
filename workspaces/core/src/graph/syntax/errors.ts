@@ -28,7 +28,7 @@ export function graphError(cause: ReadError): GraphError {
 }
 
 export function issue({
-  at: { path, line, column },
+  at,
   kind,
   detail,
   provenance = {},
@@ -38,6 +38,19 @@ export function issue({
   detail: string;
   provenance?: Pick<GraphIssue, "origin" | "input" | "macro">;
 }): GraphIssue {
+  const { path, line, column } = at;
+  if (
+    kind === "resolution" &&
+    "kind" in at &&
+    at.kind === "dynamic" &&
+    "specifier" in at &&
+    typeof at.specifier === "string" &&
+    /\/(?:dist|build|out)\//u.test(at.specifier)
+  )
+    detail =
+      "Dynamic import target " +
+      at.specifier +
+      " is unavailable. Capture the build output to verify its effects.";
   const macro = provenance.macro ? [provenance.macro] : [];
   const id = fingerprint([kind, path, line, column, detail, ...macro]);
   return { id, kind, path, line, column, detail, ...provenance };

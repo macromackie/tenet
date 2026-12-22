@@ -44,6 +44,7 @@ effectTest(
       const results = yield* Effect.forEach(ids, (id) => probes.await(id), {
         concurrency: "unbounded",
       });
+      steps.push("fence");
       yield* probes.fence(ids);
       return { ids, results, states: results.map((s) => s.receipt.result) };
     }, Effect.withTracer(tracer));
@@ -58,8 +59,10 @@ effectTest(
     steps.length = 0;
     const warm = yield* check();
     expect(warm.results.every((r) => r.hit)).toBe(true);
-    const batch = steps.slice(steps.indexOf("inventory-complete"));
-    expect(batch.filter((s) => s === "tenet.sandbox.physicalValidation")).toHaveLength(2);
+    const physical = "tenet.sandbox.physicalValidation";
+    expect(
+      steps.filter((s) => s === physical || s === "inventory-complete" || s === "fence"),
+    ).toEqual([physical, "inventory-complete", "fence", physical]);
     for (const step of ["materialize", "installation", "probe", "execute"])
       expect(steps).not.toContain("tenet.sandbox." + step);
     write(root, "generated.ts", "good");

@@ -31,6 +31,7 @@ import {
 } from "./checklist-state.ts";
 import { liveBatch, type Call, type Failures } from "./protocol.ts";
 import type { Role } from "./tracing.ts";
+import { buffered, active, type Observation } from "./buffered-observations.ts";
 import { ctx } from "./harness.ts";
 type Persisted = {
   background?: Digest[];
@@ -140,15 +141,38 @@ export async function apply(tx: Tx, job: ReviewJob, submitted: Op, call?: Call) 
   const doc = draftState(job, draft.state);
   const op = reconcile(doc, submitted);
   const result = reduce(job.plan, job.probes.menu, doc, op);
-  if (result.doc !== doc) writeReduction({ owner: job, draft, previous: doc, doc: result.doc });
-  if (call)
-    draft.calls[String(call.api.taskId)] = copyJson({
-      conversation: op.conversation,
-      claims: result.reply.ok ? affected({ doc: result.doc, command: op.command }) : [],
-      ids: result.reply.ids,
-      call: call.api.callId,
-    });
+  if (result.doc !== doc) {
+    const appendEvidence = op.command.kind !== "replay" && op.command.kind !== "observe";
+    writeReduction({ owner: job, draft, previous: doc, doc: result.doc, appendEvidence });
+  }
+  if (call) link(draft, call, op, result);
   return result;
+}
+function link(draft: Persisted, call: Call, op: Op, result: ReturnType<typeof reduce>) {
+  draft.calls[String(call.api.taskId)] = copyJson({
+    conversation: op.conversation,
+    claims: result.reply.ok ? affected({ doc: result.doc, command: op.command }) : [],
+    ids: result.reply.ids,
+    call: call.api.callId,
+  });
+}
+async function flush(tx: Tx, requests: readonly Observation[]) {
+  const draft = await tx.doc(document);
+  const results = new Map<Observation, ReturnType<typeof reduce>>();
+  const job = requests[0]?.call.job;
+  if (!job) return results;
+  const previous = draftState(job, draft.state);
+  let doc = previous;
+  for (const request of requests) {
+    if (!(await active(tx, request))) continue;
+    const { op, call } = request;
+    const result = reduce(job.plan, job.probes.menu, doc, op);
+    doc = result.doc;
+    link(draft, call, op, result);
+    results.set(request, result);
+  }
+  if (previous !== doc) writeReduction({ owner: job, draft, previous, doc, appendEvidence: true });
+  return results;
 }
 export const commit = Effect.fn("tenet.review.commit")(function* (
   h: Harness,
@@ -169,6 +193,13 @@ export const commit = Effect.fn("tenet.review.commit")(function* (
 export const submit = Effect.fn("tenet.review.submit")(function* (call: Call, op: Op) {
   const { job, doc, api, context } = call;
   const checked = yield* validate(job.project, job.plan, doc, op, job.store.get);
+  if (
+    call.batch &&
+    checked.command.kind === "observe" &&
+    checked.command.delivery &&
+    checked.command.consultations?.every((q) => q.kind !== "probe")
+  )
+    return yield* buffered(call, checked, flush);
   const result = yield* durable(() => api.commit((tx) => apply(tx, job, checked, call), context));
   yield* bindState(api, context, job);
   return result;

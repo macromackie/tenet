@@ -5,7 +5,6 @@ import {
   MaintenanceReceipt,
   type StatusReport,
   verifyReceipt,
-  type Archive,
   type Claim,
   type CheckReport,
 } from "../check/index.ts";
@@ -18,21 +17,16 @@ import {
   exampleClaimId,
   type ExampleEvidence,
 } from "../contracts/index.ts";
-import type { publishedHistory } from "../storage/index.ts";
-
-type PublishedHistoryReader = NonNullable<Effect.Success<ReturnType<typeof publishedHistory>>>;
+import type { StatusArchive, StatusHistory } from "../storage/index.ts";
 
 export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (
   project: Project,
   path: string | null,
-  store: PublishedHistoryReader | null,
+  store: StatusHistory | null,
 ) {
-  const { head } = project;
   const observation = yield* Effect.result(inspect({ project, path, store }));
   if (observation._tag === "Failure")
     return {
-      project,
-      head,
       latest: null,
       fresh: false,
       evidence: [],
@@ -40,7 +34,7 @@ export const workingTree = Effect.fn("tenet.cli.workingTree")(function* (
       rubric: null,
       unavailable: true,
     };
-  return { project, head, ...observation.success, unavailable: false };
+  return { ...observation.success, unavailable: false };
 });
 
 const inspect = Effect.fnUntraced(function* ({
@@ -50,7 +44,7 @@ const inspect = Effect.fnUntraced(function* ({
 }: {
   project: Project;
   path: string | null;
-  store: PublishedHistoryReader | null;
+  store: StatusHistory | null;
 }) {
   const archive = store ? yield* store.latest() : null;
   if (!archive) return { latest: null, fresh: false, evidence: [], rubric: null, latestClaims: [] };
@@ -64,7 +58,8 @@ const inspect = Effect.fnUntraced(function* ({
   return { latest: report.run, fresh, evidence, rubric, latestClaims };
 });
 
-const archivedPlan = Effect.fnUntraced(function* (archive: Archive) {
+const archivedPlan = Effect.fnUntraced(function* (archive: StatusArchive, head: View) {
+  if (!head.policy.contracts.some((contract) => contract.example)) return null;
   const plan = yield* parse(ArchivedPlan, yield* archive.get(archive.seal.plan));
   return plan.id === archive.report.plan ? plan : null;
 });
@@ -75,11 +70,11 @@ const nominations = Effect.fnUntraced(function* ({
   fresh,
 }: {
   head: View;
-  archive: Archive;
+  archive: StatusArchive;
   fresh: boolean;
 }) {
   const results: ExampleEvidence[] = [];
-  const currentPlan = fresh ? yield* archivedPlan(archive) : null;
+  const currentPlan = fresh ? yield* archivedPlan(archive, head) : null;
   for (const contract of head.policy.contracts) {
     if (!contract.example) continue;
     const path = posix.join(contract.root, contract.example);
@@ -137,7 +132,7 @@ function matches(plan: ChecklistPlan, claim: Claim, contract: string, path: stri
 }
 
 const review = Effect.fnUntraced(function* (
-  archive: Archive,
+  archive: StatusArchive,
   plan: ChecklistPlan,
   contract: string,
   path: string,
@@ -159,7 +154,11 @@ const review = Effect.fnUntraced(function* (
   return yield* coverage(archive, claim, contract);
 });
 
-const coverage = Effect.fnUntraced(function* (archive: Archive, claim: Claim, contract: string) {
+const coverage = Effect.fnUntraced(function* (
+  archive: StatusArchive,
+  claim: Claim,
+  contract: string,
+) {
   const [target] = claim.required;
   const [object] = claim.receipts;
   if (!target || !object || claim.required.length !== 1 || claim.receipts.length !== 1)
@@ -197,8 +196,8 @@ function eligible(project: Project, report: CheckReport) {
 
 const priorSummary = Effect.fnUntraced(function* (
   project: Project,
-  store: PublishedHistoryReader,
-  latest: Archive,
+  store: StatusHistory,
+  latest: StatusArchive,
 ) {
   let report: CheckReport | null = latest.report;
   const seen = new Set<string>();
@@ -216,7 +215,9 @@ const priorSummary = Effect.fnUntraced(function* (
       if (MaintenanceReceipt.compatible(receipt)) return summarize(report.run, maintenance);
     }
     if (!report.previous || report.head !== project.head.snapshot.id) break;
-    report = yield* store.peekReport(report.previous).pipe(Effect.orElseSucceed(() => null));
+    report = yield* store
+      .peekReport(report.previous, report.head)
+      .pipe(Effect.orElseSucceed(() => null));
   }
   return null;
 });

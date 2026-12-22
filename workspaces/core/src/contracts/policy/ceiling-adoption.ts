@@ -1,71 +1,17 @@
 import { Effect, Schema } from "effect";
-import { roleAssignment, readGeneratedPatterns, type FileRole } from "../../graph/index.ts";
 import { Digest, fingerprint, GitOid } from "../../snapshot/index.ts";
 import { indexPolicy } from "./requirements.ts";
-import { explicitRoles } from "./tenet-config.ts";
 import { CeilingRule } from "./decisions.ts";
 import { contractsError } from "./errors.ts";
 import type { MeasurementView, View } from "./project-view.ts";
 import type { Policy } from "./policy-schema.ts";
-import { sizeKey, sizeSubjects, type Sizes, type SizeSubject } from "./ratchet.ts";
+import type { Sizes, SizeSubject } from "./ratchet.ts";
 
-import { source } from "./source-kinds.ts";
+import { inventory } from "./ceiling-inventory.ts";
 import { ClauseId, Text } from "./policy-values.ts";
 
 export const ceilingRule = Schema.is(CeilingRule);
 
-const patterns = new WeakMap<MeasurementView, readonly string[]>();
-
-const fileText = Effect.fnUntraced(function* ({ snapshot }: MeasurementView, path: string) {
-  const value = snapshot.file(path);
-  if (!value || value.mode === "symlink") return null;
-  return { entry: value, text: new TextDecoder().decode(yield* snapshot.bytes(value.hash)) };
-});
-
-const productionSource = Effect.fnUntraced(function* (
-  view: MeasurementView,
-  path: string,
-  override: FileRole | undefined,
-  generated: readonly string[],
-) {
-  if (roleAssignment(path, "", generated, override).role !== "production") return;
-  const file = yield* fileText(view, path);
-  if (!file) return;
-  const assignment = roleAssignment(path, file.text, generated, override);
-  if (assignment.role !== "production") return;
-  if (!override && path.endsWith(".rs")) {
-    const { value } = yield* view.graph.role(path);
-    if (value.source === "attribute" && value.role === "test") return;
-  }
-  return { ...file, reason: assignment.reason };
-});
-
-export const production = Effect.fnUntraced(function* (
-  view: MeasurementView,
-  policy: Policy,
-  paths: readonly string[],
-  overrides = policy.config?.roles,
-) {
-  const { snapshot } = view;
-  const roles = explicitRoles(overrides);
-  const hazards = new Set(policy.config?.hazard.map((h) => h.path));
-  const generated = patterns.get(view) ?? [
-    "**/generated/**",
-    "**/__generated__/**",
-    ...(yield* readGeneratedPatterns(snapshot)),
-  ];
-  patterns.set(view, generated);
-  const files = new Map<string, NonNullable<Effect.Success<ReturnType<typeof productionSource>>>>();
-  for (const path of paths) {
-    if (!source.test(path) || hazards.has(path)) continue;
-    const [override] = roles(path);
-    const input = yield* productionSource(view, path, override, generated);
-    if (input) files.set(path, input);
-  }
-  return files;
-});
-
-const perFile = new WeakMap<Policy, Map<string, SizeSubject[]>>();
 const measured = new WeakMap<MeasurementView, Map<string, Sizes>>();
 
 export const measure = Effect.fn("tenet.contracts.measure")(function* (
@@ -86,36 +32,8 @@ export const measure = Effect.fn("tenet.contracts.measure")(function* (
   const paths = all.filter((path) =>
     typeof selection === "string" ? !root || path.startsWith(root + "/") : selection.has(path),
   );
-  const result = yield* measureFiles(view, policy, root, paths);
+  const result = yield* inventory(view, policy, paths);
   cache.set(key, result);
-  return result;
-});
-
-const measureFiles = Effect.fnUntraced(function* (
-  view: MeasurementView,
-  policy: Policy,
-  root: string,
-  paths: readonly string[],
-) {
-  const result: Sizes = { files: new Map(), gaps: new Set() };
-  const rows = perFile.getOrInsertComputed(policy, () => new Map<string, SizeSubject[]>());
-  for (const [path, { entry, text, reason }] of yield* production(view, policy, paths)) {
-    const role = path.endsWith(".rs") ? (yield* view.graph.role(path)).value : null;
-    const identity = sizeKey(root, path, entry, reason, role);
-    const prior = rows.get(identity);
-    if (prior) {
-      result.files.set(path, prior);
-      continue;
-    }
-    const facts = yield* view.graph.metrics(path);
-    if (!facts.value || facts.issues?.some((issue) => issue.kind === "parse")) {
-      result.gaps.add(path);
-      continue;
-    }
-    const sizes = sizeSubjects(path, text, facts.value, reason);
-    rows.set(identity, sizes);
-    result.files.set(path, sizes);
-  }
   return result;
 });
 

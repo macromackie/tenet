@@ -1,6 +1,6 @@
 import type * as Oxc from "oxc-parser";
 import { bindings as patternNames } from "./ts-declarations.ts";
-import { unwrap } from "./typescript-syntax.ts";
+import { unwrap } from "./unwrap.ts";
 
 export type Binding = {
   specifier: string | null;
@@ -8,6 +8,8 @@ export type Binding = {
   typeOnly?: boolean;
   factory?: boolean;
   driver?: Binding;
+  instance?: Binding;
+  callback?: { path: string; name: string; slot: string };
   workspace?: boolean;
   local?: boolean;
   callable?: Oxc.Function | Oxc.ArrowFunctionExpression;
@@ -62,7 +64,7 @@ export function database(binding?: Binding | null) {
   );
 }
 
-function databaseType(current: Scope, type?: Oxc.TSType) {
+export function databaseType(current: Scope, type?: Oxc.TSType) {
   if (type?.type === "TSUnionType") {
     const values = type.types.filter(
       (t) => t.type !== "TSNullKeyword" && t.type !== "TSUndefinedKeyword",

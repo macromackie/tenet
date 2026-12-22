@@ -150,11 +150,11 @@ gitScenario(
     const project = yield* open(root);
     const measured = new Set<string>();
     const graph = project.head.graph;
-    const metrics = (path: string) => {
+    const sizeFacts = (path: string) => {
       measured.add(path);
-      return graph.metrics(path);
+      return graph.sizeFacts(path);
     };
-    const head = { ...project.head, graph: { ...graph, metrics } };
+    const head = { ...project.head, graph: { ...graph, sizeFacts } };
     const subjects = Effect.fnUntraced(function* (scope: C.ChecklistPlan["scope"]) {
       const plan = yield* C.plan({ ...project, head }, scope);
       const id = plan.claims.find((claim) => claim.row === rule)?.subjects;

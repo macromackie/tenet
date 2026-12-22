@@ -77,13 +77,23 @@ function previous(raw: Uint8Array | null, key: string) {
     for (const [stamp, digest] of known.value.shards) prior.set(stamp, digest);
   return prior;
 }
-export const hints = Effect.fnUntraced(function* (binding: string | undefined) {
-  const binaries = yield* Binaries;
-  if (!binding || !binaries?.length || (yield* Fresh)) return;
+function logicalKey(binding: string, binaries?: Binary[]) {
+  if (!binaries?.length) return;
+  const ordered = binaries.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return hash([binding, ordered]);
+}
+
+export const hints = Effect.fnUntraced(function* (
+  binding: string | { physical: string } | undefined,
+) {
+  if (!binding || (yield* Fresh)) return;
   const store = yield* Effect.serviceOption(DerivedSummaryStore);
   if (Option.isNone(store)) return;
-  const ordered = binaries.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  const key = hash([binding, ordered]);
+  const key =
+    typeof binding === "string"
+      ? logicalKey(binding, yield* Binaries)
+      : hash(["physical/1", binding.physical]);
+  if (!key) return;
   const identity: DerivedSummaryIdentity = {
     schema: "tenet.installation/1",
     key: fingerprint(key),

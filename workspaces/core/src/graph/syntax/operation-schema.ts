@@ -40,6 +40,8 @@ const Invocation = Schema.Struct({
 export const ExportOrigin = Schema.Struct({
   ...Span.fields,
   sourceModule: Schema.optionalKey(Text),
+  summary: Schema.optionalKey(Schema.Literals(["schema", "wrapper", "component", "story"])),
+  sqlite: Schema.optionalKey(Schema.Array(Text)),
   factory: Schema.optionalKey(Schema.Boolean),
   localName: Text,
   exportedName: Text,
@@ -70,6 +72,7 @@ export const FileOperations = Schema.Struct({
 export type FileOperations = typeof FileOperations.Type;
 
 export const Site = Schema.Struct({
+  callback: Schema.optionalKey(Schema.Struct({ path: Path, name: Text, slot: Text })),
   ...operation,
   owner: Text,
   targetPath: Schema.NullOr(Path),
@@ -86,7 +89,14 @@ export const Local = Schema.Struct({
   operationGaps: Schema.Array(Text),
   dataExports: Schema.Array(Text),
   dataChecks: Schema.Array(
-    Schema.Struct({ path: Path, name: Text, gap: Text, exported: Schema.optionalKey(Text) }),
+    Schema.Struct({
+      path: Path,
+      name: Text,
+      gap: Text,
+      exported: Schema.optionalKey(Text),
+      deferred: Schema.optionalKey(Schema.Literal(true)),
+      expects: Schema.optionalKey(Schema.Literals(["data", "schema", "wrapper", "component"])),
+    }),
   ),
 }).check(
   Schema.makeFilter(

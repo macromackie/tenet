@@ -53,7 +53,7 @@ function gaps(parent: Dispatch, doc: ChecklistDoc, failures: Failures) {
   const manual = [];
   const selected = new Set(input.rows);
   for (const [id, failure] of failedClaims(doc, failures)) {
-    const rule = c.job.plan.claims.find((r) => r.id === id);
+    const rule = resolve(c.job.plan.claims, id);
     if (!rule) continue;
     const entry = { claim: handle(c.job.plan.claims, rule.id), ...failure };
     if (failure.attempts < 2) {
@@ -63,7 +63,8 @@ function gaps(parent: Dispatch, doc: ChecklistDoc, failures: Failures) {
     const skipped = pending.has(id) && (input.selection || selected.has(rule.row));
     if (current.has(id) || skipped) manual.push(entry);
   }
-  return { failed, manual, unfinished: [...failed, ...manual].map((f) => f.claim) };
+  const unfinished = [...pending].map((id) => handle(c.job.plan.claims, id));
+  return { failed, manual, unfinished };
 }
 
 function canFinish(c: Call, doc: ChecklistDoc, state: ReturnType<typeof actions>) {
@@ -79,22 +80,29 @@ function outcome(parent: Dispatch, probes: number, doc: ChecklistDoc, failures: 
   const batches = doc.batches.filter((b) => owners.has(b.task));
   const ids = new Set(batches.flatMap((b) => b.reports));
   const decisions = doc.decisions.filter((d) => ids.has(d.id));
-  const state = actions(doc, pendingProbes(c.job, doc));
+  const state = actions(doc, pendingProbes(c.job, doc), 8192);
   const reports = decisions.map(({ id, outcome, part }) => ({
     id,
     outcome,
     claim: handle(c.job.plan.claims, part.claim),
   }));
-  const ready = reports.filter((r) => state.acceptableDecisions.includes(r.id));
   const progress = gaps(parent, doc, failures);
   const missing =
     owners.size - batches.length + batches.filter((b) => b.status === "expired").length;
   const complete = !missing && !errors.size && !progress.manual.length;
+  const { acceptableDecisions, openProposals, ...status } = state;
+  const { unfinished, ...issues } = progress;
+  const readyToFinish = complete && canFinish(c, doc, state);
   const data = {
-    ...state,
-    readyToFinish: complete && canFinish(c, doc, state),
-    ...progress,
-    ready,
+    readyToFinish,
+    nextAction: readyToFinish
+      ? "If you agree with the outcomes, call finish alone now with accept set to acceptableDecisions."
+      : undefined,
+    acceptableDecisions,
+    openProposals,
+    unfinished,
+    ...status,
+    ...issues,
     complete,
     errors: [...errors],
     missing,
@@ -118,6 +126,8 @@ export const summary = Effect.fnUntraced(function* (parent: Dispatch, probes: nu
   const failures = saved?.failures ?? {};
   const { data, reports, proposals, decisions, first } = outcome(parent, probes, doc, failures);
   if (first && single(input)) {
+    const acceptable = new Set(data.acceptableDecisions);
+    const ready = reports.filter((r) => acceptable.has(r.id));
     const detail = compact(c.job, {
       batch: first.id,
       expired: first.status === "expired",
@@ -126,7 +136,7 @@ export const summary = Effect.fnUntraced(function* (parent: Dispatch, probes: nu
       reports: decisions.filter((d) => first.reports.includes(d.id)),
       proposals,
     });
-    return yield* deliverDelegate({ ...c, doc }, { ...data, ...detail });
+    return yield* deliverDelegate({ ...c, doc }, { ...data, ready, ...detail });
   }
   const body = {
     ...data,

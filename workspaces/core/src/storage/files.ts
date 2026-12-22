@@ -52,11 +52,14 @@ export function create(path: string, data: Uint8Array, flush = true) {
   fs.writeFileSync(path, data, { flag: "wx", mode: 0o600 });
   if (flush) sync(path);
 }
-export function move(from: string, to: string) {
+export function rename(from: string, to: string) {
   directory(from);
   directory(dirname(to));
   assert(!stat(to), "Destination already exists");
   fs.renameSync(from, to);
+}
+export function move(from: string, to: string) {
+  rename(from, to);
   sync(dirname(from));
   if (dirname(to) !== dirname(from)) sync(dirname(to));
 }

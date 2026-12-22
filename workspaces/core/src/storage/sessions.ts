@@ -3,10 +3,10 @@ import { mkdirSync, readdirSync, rmSync, mkdtempSync, copyFileSync } from "node:
 import { tmpdir } from "node:os";
 import { strict as assert } from "node:assert";
 import { Effect, Schema } from "effect";
-import { hashBytes, fingerprint } from "../snapshot/index.ts";
+import { hashBytes, fingerprint, jsonBytes, type Digest } from "../snapshot/index.ts";
 import type { RunManifest, Archive } from "../check/index.ts";
 import type { Store } from "./sqlite.ts";
-import { stamp, stat, regular, directory, sync, read } from "./files.ts";
+import { stamp, stat, regular, directory, read } from "./files.ts";
 import { io } from "./errors.ts";
 export function locations(s: Store, id: string) {
   assert(Schema.is(Schema.String.check(Schema.isUUID()))(id), "Bad UUID");
@@ -19,8 +19,15 @@ export function locations(s: Store, id: string) {
     active: join(sessions, id),
   };
 }
-export function tree(root: string, flush = false, reader?: { observe(path: string): void }) {
-  const files: Array<RunManifest["pi"][number]> = [];
+type Observer = { observe(path: string): void };
+type Save = (data: Uint8Array) => Digest;
+type JournalFile = { path: string; size: number; ctimeMs: number };
+export function visitJournal(
+  root: string,
+  file: (entry: JournalFile) => void,
+  reader?: Observer,
+  secure = false,
+) {
   function visit(dir: string, prefix: string) {
     reader?.observe(dir);
     directory(dir);
@@ -28,32 +35,51 @@ export function tree(root: string, flush = false, reader?: { observe(path: strin
       const path = join(dir, name);
       if (stat(path)?.isDirectory()) visit(path, prefix + name + "/");
       else {
-        const info = regular(path, flush);
+        const { size, ctimeMs } = regular(path, secure);
         reader?.observe(path);
-        if (flush) sync(path);
-        files.push({ path: prefix + name, size: info.size, digest: hashBytes(read(path)) });
+        file({ path: prefix + name, size, ctimeMs });
       }
     }
-    if (flush) sync(dir);
   }
   visit(root, "");
+}
+
+export function tree(root: string, reader?: Observer, save?: Save) {
+  const files: Array<RunManifest["pi"][number]> = [];
+  visitJournal(
+    root,
+    ({ path, size }) => {
+      const digest = (save ?? hashBytes)(read(join(root, path)));
+      files.push({ path, size, digest });
+    },
+    reader,
+    !!save,
+  );
   return files.sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
-export function sealJournal(root: string) {
+export function sealJournal(root: string, save: Save) {
   const versions = new Map<string, string>();
   const before = stamp({ path: root });
-  const files = tree(root, true, {
-    observe(path) {
-      // Renaming changes the root's ctime. Descendants keep their full stamps.
-      versions.set(relative(root, path), stamp({ path, renaming: path === root }));
+  const files = tree(
+    root,
+    {
+      observe(path) {
+        // Renaming changes the root's ctime. Descendants keep their full stamps.
+        versions.set(relative(root, path), stamp({ path, renaming: path === root }));
+      },
     },
-  });
-  const digest = fingerprint(files);
+    save,
+  );
+  const digest = save(jsonBytes(files));
   return {
     files,
     digest,
-    beforeMove: () => assert.equal(stamp({ path: root }), before, "Changed active journal"),
+    objects: new Set([digest, ...files.map((file) => file.digest)]),
+    beforeMove() {
+      assert.equal(stamp({ path: root }), before, "Changed active journal");
+      this.confirm(root);
+    },
     confirm(dir: string) {
       directory(dir);
       for (const [name, version] of versions)

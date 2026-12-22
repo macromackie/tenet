@@ -1,3 +1,4 @@
+import { affected, incompletePaths } from "./universal/workspace.ts";
 import { Effect } from "effect";
 import * as C from "../contracts/index.ts";
 import { Inspection, type Check, type RegressionCheck } from "./inspection.ts";
@@ -32,12 +33,12 @@ function manifests({ view, paths }: { view: C.View; paths: Set<string> }) {
   return fingerprint(files);
 }
 
-export const comparison = Effect.fnUntraced(function* (request: Request) {
+const analyze = Effect.fn("tenet.tools.comparisonFacts")(function* (request: Request) {
   const { project, scope, cell, subjects, rule, paired, local } = request;
   const policy = cell.startsWith("head/") ? project.head.policy : project.base.policy;
   const base = { ...project.base, policy };
   const head = cell.endsWith("/head");
-  const baseline = cell.startsWith("head/") ? "head/base" : "base/base";
+
   const gaps = [...project.comparisonGaps];
   const paths = new Set(subjects.map((s) => s.target));
   const moves = head ? yield* verifiedMoves({ project, paths }) : new Map<string, string>();
@@ -56,13 +57,32 @@ export const comparison = Effect.fnUntraced(function* (request: Request) {
     [...moves],
     changes,
   ]);
+  return { base, key, cell, scope, changes, gaps, moves, paths };
+});
+
+type Facts = ReturnType<typeof analyze>;
+const comparisons = new WeakMap<C.Project, Map<string, Facts>>();
+
+export const comparison = Effect.fnUntraced(function* (request: Request) {
+  const { project, cell, scope, rule, local, paired } = request;
+  const baseline = cell.startsWith("head/") ? "head/base" : "base/base";
+  const cache = comparisons.getOrInsertComputed(project, (): Map<string, Facts> => new Map());
+  const targets = request.subjects.map((s) => s.target);
+  const id = JSON.stringify([cell, scope, !!local, paired, paired && rule.clause, targets]);
+  const task =
+    cache.get(id) ??
+    (yield* Effect.cached(
+      analyze(request).pipe(Effect.onError(() => Effect.sync(() => cache.delete(id)))),
+    ));
+  const { paths, ...facts } = yield* cache.getOrInsert(id, task);
+  const { gaps } = facts;
   const select = Effect.fnUntraced(function* () {
     if (!project.revision.baseSha) return { members: [], gaps };
     const result = yield* C.selectSubjects(project, baseline, rule, local ? paths : undefined);
     const problem = "gap" in result && result.gap;
     return { members: result.members, gaps: problem ? [...gaps, problem] : gaps };
   });
-  return { base, key, cell, scope, changes, gaps, moves, select, mode: request.mode };
+  return { ...facts, select, mode: request.mode };
 });
 export type Comparison = Effect.Success<ReturnType<typeof comparison>>;
 
@@ -99,7 +119,7 @@ const evaluate = Effect.fnUntraced(function* (input: Evaluation) {
     evidence.gaps.length && disposition === "complete" ? ("invalid" as const) : disposition;
   const macroSites = Array.from(sites, ([reason, id]) => ({ reason, id }));
   const result = { ...evidence, macroSites, disposition: status };
-  return { view, evidence: result, identities, sizes, incomplete };
+  return { view, evidence: result, identities, sizes, incomplete, rule };
 });
 
 type Observations = Effect.Success<ReturnType<typeof evaluate>>;
@@ -129,14 +149,30 @@ type Match = {
   comparison: Comparison;
   gaps: readonly string[];
 };
-type Classifier = Match & { consumeAllowance: ReturnType<typeof allowances> };
-
-function classify({ candidate, baseline, comparison, gaps, consumeAllowance }: Classifier) {
-  if (gaps.length + baseline.evidence.gaps.length) return (): Basis => "inconclusive";
+function previous(diagnostic: Diagnostic, comparison: Comparison) {
+  const path = diagnostic.location?.path ?? "";
+  const from = comparison.moves.get(path);
+  const subject = from ? from + diagnostic.subject.slice(path.length) : diagnostic.subject;
+  return { subject, from };
+}
+const classify = Effect.fnUntraced(function* (
+  input: Match,
+  consumeAllowance: ReturnType<typeof allowances>,
+) {
+  const { candidate, baseline, comparison, gaps } = input;
+  const { rule, evidence, view } = baseline;
+  const paths = evidence.gaps.length
+    ? yield* incompletePaths({ view, gaps: evidence.gaps, rule: rule.clause })
+    : new Set<string>();
+  const global = gaps.length || evidence.disposition === "invalid";
+  function unknown(subject: string, diagnostic: Diagnostic) {
+    if (global) return true;
+    if (!paths) return rule.domain === "repository" || baseline.incomplete.has(subject);
+    return paths.size && affected(diagnostic, candidate.identities.get(diagnostic), paths);
+  }
   return (diagnostic: Diagnostic): Basis => {
-    const path = diagnostic.location?.path ?? "";
-    const from = comparison.moves.get(path);
-    const subject = from ? from + diagnostic.subject.slice(path.length) : diagnostic.subject;
+    const { subject, from } = previous(diagnostic, comparison);
+    if (unknown(subject, diagnostic)) return "inconclusive";
     if (comparison.mode === "ceiling") {
       const previousSize = baseline.sizes.get(subject);
       const actualSize = candidate.sizes.get(diagnostic.subject);
@@ -150,7 +186,7 @@ function classify({ candidate, baseline, comparison, gaps, consumeAllowance }: C
     }
     return consumeAllowance(occurrenceKeys({ diagnostic, observations: candidate }));
   };
-}
+});
 
 const matches = Effect.fnUntraced(function* (input: Match) {
   const { candidate, baseline, comparison } = input;
@@ -158,7 +194,7 @@ const matches = Effect.fnUntraced(function* (input: Match) {
     occurrenceKeys({ diagnostic, observations: baseline }),
   );
   const consumeAllowance = allowances(occurrences);
-  const classifyDirect = classify({ ...input, consumeAllowance });
+  const classifyDirect = yield* classify(input, consumeAllowance);
   const results = candidate.evidence.diagnostics.map((diagnostic) => ({
     diagnostic,
     basis: classifyDirect(diagnostic),

@@ -31,13 +31,22 @@ function initializer(value: Oxc.Expression, scope: Scope, name: string) {
   return valueBinding(expr, scope, name);
 }
 
+function dynamicModule(log: Operations, value: Oxc.Expression) {
+  const expr = unwrap(value);
+  if (expr.type !== "AwaitExpression" || expr.argument.type !== "ImportExpression") return;
+  const { line, column } = log.source.at(expr.argument.start);
+  const edge = log.file.imports.find(
+    (e) => e.kind === "dynamic" && e.line === line && e.column === column,
+  );
+  if (edge) return { specifier: edge.specifier, name: "*", workspace: !!edge.to };
+  return;
+}
+
 export function alias(log: Operations, node: Oxc.VariableDeclarator, scope: Scope) {
   if (!node.init) return;
-  const binding = initializer(
-    node.init,
-    scope,
-    node.id.type === "Identifier" ? node.id.name : "<pattern>",
-  );
+  const binding =
+    dynamicModule(log, node.init) ??
+    initializer(node.init, scope, node.id.type === "Identifier" ? node.id.name : "<pattern>");
   if (!binding) return;
   if (node.id.type === "Identifier") {
     scope.names.set(node.id.name, binding);

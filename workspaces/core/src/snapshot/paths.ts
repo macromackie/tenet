@@ -3,10 +3,11 @@ import { Effect, Schema, SchemaGetter } from "effect";
 import { invalid, SnapshotInvalidError } from "./errors.ts";
 
 export function excluded(path: string): boolean {
-  return path.split("/").some((part) => /^\.(?:git|tenet)$/iu.test(part));
+  return /(?:^|\/)\.(?:git|tenet)(?:\/|$)/iu.test(path);
 }
 
 export function normalize(raw: string) {
+  if (raw && !/(?:^|\/)\.?(?:\/|$)/u.test(raw)) return raw;
   return (
     raw
       .split("/")
@@ -20,7 +21,7 @@ export const Directory = Schema.String.check(
     if (!raw.isWellFormed() || /[\0\\]|^\//u.test(raw))
       return "Expected a repository-relative POSIX path";
     const path = normalize(raw);
-    if (path.split("/").includes("..") || excluded(path) || /^[A-Za-z]:/u.test(path)) {
+    if (/(?:^|\/)\.\.(?:\/|$)/u.test(path) || excluded(path) || /^[A-Za-z]:/u.test(path)) {
       return "Invalid repository path";
     }
     return true;

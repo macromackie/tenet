@@ -165,6 +165,9 @@ test.concurrent("probe summaries count distinct claims, bound examples and retai
     retry: "Install it.",
   }));
   const output = report({ result: { ...r, gaps: [...gaps, ...extra] } });
+  expect(output).toContain("peak pending");
+  expect(output).toContain("cumulative reservations");
+  expect(output).toContain("token budget exhausted");
   expect(output.match(/^GAP .*2 claims/gmu)).toHaveLength(2);
   expect(output).toContain("one.ts");
   expect(output).not.toContain("four.ts");
@@ -217,4 +220,79 @@ test.concurrent("only confirmed regressions annotate the first added line within
     { ...span, blocking: false },
   ])
     expect(github({ ...r, findings: [f] }).annotations).toBe("");
+});
+
+test.concurrent("a new blocker leads inherited debt and unknown comparisons with separate usage and gap totals", async () => {
+  using repo = fixture();
+  const r = await check(repo.root, script(parallel).stream, options, []);
+  const [first] = r.findings;
+  if (!first || !r.diagnostics) throw Error("Missing run evidence");
+  const inherited = { ...first, status: "existing" as const, blocking: false, observed: "debt" };
+  const unknown = { ...first, status: "unknown" as const, observed: "unknown cause" };
+  const gap = { claim: null, code: "probe", reason: "Missing compiler", retry: "Install it." };
+  const result = {
+    ...r,
+    complete: false,
+    scope: "changed" as const,
+    findings: [...Array.from({ length: 1272 }, () => inherited), unknown, first],
+    advisories: ["1272 inherited findings. Run tenet check --all for the full backlog."],
+    gaps: [gap, { ...gap, claim: r.plan }, { ...gap, reason: "Base: Missing compiler" }],
+    probes: { ...r.probes, hits: 3, launches: 1, joins: 10 },
+    spend: { ...r.spend, actualUsd: 0.413, tokens: 20000, actualTokens: 20000 },
+    elapsedMs: 91400,
+    diagnostics: {
+      ...r.diagnostics,
+      peakPending: { tokens: 100, usd: 1.25 },
+      terminalDenial: { role: "worker" as const, dimension: "usd" as const },
+    },
+  };
+  const text = report({ result });
+  expect(text).toContain("2 blocking · 1 new/regressed · 1272 inherited · 1 comparison unknown");
+  expect(text).toContain("3 gaps (1 distinct)");
+  expect(text).toContain("01:31.4 wall · 20,000 tokens · 75% probe cache hits");
+  expect(text).toContain("$0.413 actual · $1.25 peak pending");
+  expect(text).toContain("worker · spend limit reached");
+  expect(text.indexOf(first.observed)).toBeLessThan(text.indexOf("unknown cause"));
+  expect(result.findings[0]).toBe(inherited);
+});
+
+test.concurrent("inherited compiler prerequisites stay visible once ahead of downstream failures", async () => {
+  using repo = fixture();
+  const r = await check(repo.root, script(parallel).stream, options, []);
+  const [first] = r.findings;
+  if (!first) throw Error("Missing finding");
+  const guidance = "Missing generated input routeTree.gen.ts. Run the build.";
+  const cause = {
+    ...first,
+    code: "TS2307",
+    id: "F2",
+    confirmedBy: [r.plan],
+    guidance,
+    status: "existing" as const,
+    blocking: false,
+  };
+  const gap = {
+    claim: null,
+    code: "probe",
+    reason: guidance,
+    retry: "Retry.",
+    probe: { adapter: "tsc", receipt: r.plan },
+  };
+  const text = report({
+    result: {
+      ...r,
+      scope: "changed",
+      gaps: [
+        gap,
+        { ...gap, claim: r.plan },
+        { ...gap, probe: { adapter: exampleRule, receipt: r.plan }, reason: "tsc · " + guidance },
+      ],
+      complete: false,
+      findings: [{ ...first, confirmedBy: [r.plan] }, cause, { ...cause, id: "F3" }],
+    },
+  });
+  expect(text.match(/routeTree\.gen\.ts/gu)).toHaveLength(1);
+  expect(text).toContain("2 imports");
+  expect(text).toContain("1 other compiler diagnostic");
+  expect(text.indexOf(guidance)).toBeLessThan(text.indexOf(first.observed));
 });

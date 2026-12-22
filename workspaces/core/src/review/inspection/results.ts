@@ -1,10 +1,11 @@
+import { claimById } from "../journal/checklist-index.ts";
 import { Effect, Schema as S } from "effect";
 import { fingerprint, type Json } from "../../snapshot/index.ts";
 import { bytes, decode, parse, problem, consultationId } from "../../check/index.ts";
 import type { Consultation, Claim } from "../../check/index.ts";
 import { submit } from "../journal/pi-document.ts";
 import { op } from "./citations.ts";
-import { loadResult, saveResult } from "./artifacts.ts";
+import { loadResult, objectBatch, type ObjectBatch } from "./artifacts.ts";
 import { redact } from "../journal/review-errors.ts";
 import { Range, cut, portion, numbered, coverage } from "../journal/ranges.ts";
 import { deliveryLimit, envelope, page, type Call, type ReadResult } from "../journal/protocol.ts";
@@ -39,14 +40,28 @@ export function handle(q: Consultation) {
   return "T" + q.id.slice(3);
 }
 function domain(query: Query) {
-  return fingerprint([
-    query.kind,
-    query.side,
-    query.diff ?? query.search ?? query.path ?? null,
-    query.source,
-  ]);
+  const input = query.diff ?? query.search ?? query.path ?? null;
+  return fingerprint([query.kind, query.side, input, query.source]);
+}
+// A checked data object can be shared by the artifact writer and every page fit.
+const checked = new WeakMap<LogicalResult["data"], Uint8Array>();
+function freeze(value: Json) {
+  if (!value || typeof value !== "object") return;
+  for (const child of Object.values(value)) freeze(child);
+  Object.freeze(value);
+}
+function artifact(result: LogicalResult) {
+  const data = checked.get(result.data);
+  const { gaps, ranges } = result;
+  const serialized = JSON.stringify(data ? { gaps, ranges } : result);
+  if (redact(serialized) !== serialized) return;
+  if (!data) return bytes(result);
+  // Canonical key order puts data first. Keep its exact byte span for paging.
+  const rest = bytes({ gaps, ranges });
+  return Buffer.concat([Buffer.from('{"data":'), data, Buffer.from(","), rest.subarray(1)]);
 }
 export const prepareConsultation = Effect.fnUntraced(function* (
+  objects: ObjectBatch,
   c: Call,
   query: Query,
   result: LogicalResult,
@@ -55,8 +70,8 @@ export const prepareConsultation = Effect.fnUntraced(function* (
   const { request, claims, ...details } = query;
   if (c.context.abortSignal?.aborted || c.api.now() >= c.job.lease.deadlineMs)
     return yield* problem("Inactive review");
-  const serialized = JSON.stringify(result);
-  if (redact(serialized) !== serialized) return yield* problem("Sensitive result withheld");
+  const encoded = artifact(result);
+  if (!encoded) return yield* problem("Sensitive result withheld");
   const body: Omit<Consultation, "id"> = {
     ...identity(c, parent),
     ...details,
@@ -66,7 +81,7 @@ export const prepareConsultation = Effect.fnUntraced(function* (
     cursor: S.is(S.Struct({ cursor: S.Natural }))(request) ? request.cursor : 0,
     request: fingerprint(request),
     domain: domain(query),
-    artifact: yield* saveResult(c.job.store, bytes(result)),
+    artifact: objects.result(encoded),
     outcome: outcome(result),
   };
   return { ...body, id: consultationId(body) };
@@ -77,7 +92,9 @@ export const retain = Effect.fn("tenet.review.consult")(function* (
   result: LogicalResult,
   parent?: Parent,
 ) {
-  const consultation = yield* prepareConsultation(c, query, result, parent);
+  const objects = objectBatch();
+  const consultation = yield* prepareConsultation(objects, c, query, result, parent);
+  yield* objects.flush(c.job.store);
   const command = { kind: "consult" as const, consultation };
   const saved = yield* submit(c, op({ c, command, request: command }));
   if (!saved.reply.ok)
@@ -108,9 +125,7 @@ function permitted(c: Call, q: Consultation) {
   )
     return false;
   if (c.batch && c.batch.task !== q.owner) return false;
-  return q.claims.every((p) =>
-    c.doc.claims.some((x) => x.id === p.claim && x.attempt === p.attempt),
-  );
+  return q.claims.every((p) => claimById(c.doc, p.claim)?.attempt === p.attempt);
 }
 
 export type Piece = {
@@ -148,9 +163,9 @@ function rows(
   data: LogicalResult["data"],
   at: number,
   size: number,
-  limit: number,
+  limit: number | undefined,
 ): Preview | undefined {
-  if (!Array.isArray(data.items)) return;
+  if (!limit || !Array.isArray(data.items)) return;
   const { items, next, gaps } = page(data.items, at, 50, limit);
   if (gaps.length) return;
   return { data: { ...data, items }, next, pieces: [], size };
@@ -160,18 +175,20 @@ function paged(q: Consultation, options: Options, limit: number) {
   if (q.receipts) return Math.min(limit, 10000);
   return q.kind === "subjects" ? limit : undefined;
 }
+function pageText(encoded: Uint8Array, at: number, limit: number, search?: string) {
+  // Leave room for a complete UTF-8 scalar beyond the first cut.
+  const prefix = at || search ? encoded : encoded.subarray(0, limit + 4);
+  return new TextDecoder().decode(prefix);
+}
 function generic(q: Consultation, value: LogicalResult, at: number, options: Options): Preview {
   const { data } = value;
   const limit = options.limit ?? 12000;
-  const encoded = bytes(data);
+  const encoded = checked.get(data) ?? bytes(data);
   const size = encoded.length;
-  const pageLimit = paged(q, options, limit);
-  if (pageLimit) {
-    const batch = rows(data, at, size, pageLimit);
-    if (batch) return batch;
-  }
+  const batch = rows(data, at, size, paged(q, options, limit));
+  if (batch) return batch;
   if (!options.search && !at && size <= limit) return { data, pieces: [], next: null, size };
-  const text = filtered(new TextDecoder().decode(encoded), data, options.search);
+  const text = filtered(pageText(encoded, at, limit, options.search), data, options.search);
   const end = cut(text, at, limit);
   const next = end < text.length ? end : null;
   const info = q.kind === "probe" ? { receipt: q.receipt ?? null } : {};
@@ -252,6 +269,10 @@ export const logical = Effect.fnUntraced(function* (
   const raw = JSON.stringify(data);
   const safe = redact(raw);
   const fields = yield* decode(S.fromJsonString(S.JsonObject), safe);
+  if (!ranges.length && raw.length > 12000 && (raw === safe || redact(safe) === safe)) {
+    freeze(fields);
+    checked.set(fields, bytes(fields));
+  }
   return {
     data: fields,
     ranges,
@@ -264,7 +285,7 @@ export function fit(
   value: LogicalResult,
   at: number,
   ids: readonly string[],
-  options: Pick<typeof ReadResult.Type, "limit" | "search"> = {},
+  options: Options = {},
 ) {
   for (let limit = options.limit ?? 12000; limit > 0; limit = Math.floor(limit / 2)) {
     const page = render(q, value, at, { ...options, limit });

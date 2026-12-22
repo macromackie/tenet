@@ -137,8 +137,18 @@ function observedPublishLayer(root: string) {
     Effect.gen(function* () {
       const s = yield* open(root);
       const store = service(s);
+      const { closeJournal } = store;
+      assert(closeJournal);
       return {
         ...store,
+        closeJournal: (lease, closed) =>
+          Effect.gen(function* () {
+            using tracker = trackFsyncs(s.base);
+            for (let i = 0; i < 48; i++)
+              fs.writeFileSync(join(lease.directory, i + ".jsonl"), JSON.stringify({ i }));
+            yield* closeJournal(lease, closed);
+            paths.push(...tracker.paths);
+          }),
         publish: (l: Lease, p: Publication) =>
           Effect.sync(() => {
             using tracker = trackFsyncs(s.base);
@@ -167,11 +177,12 @@ test("publication seals thousands of objects in one pack with bounded fsyncs", a
   expect(fs.readdirSync(join(base, "sessions"))).toEqual([]);
   if (!fastTestIO()) {
     expect(paths.filter((p) => p.endsWith("/objects.pack"))).toHaveLength(1);
-    expect(paths.length).toBeLessThanOrEqual(15);
+    expect(paths.length).toBeLessThanOrEqual(6);
   }
   await scoped(function* () {
     const history = yield* openHistory(repo.root);
     const archive = yield* history.read("R1");
+    expect(archive.seal.pi.length).toBeGreaterThanOrEqual(48);
     expect(archive.report.id).toBe(report.id);
     expect(archive.links.map((l) => l.call)).toEqual(["a", "b"]);
     const store = service(yield* open(repo.root));

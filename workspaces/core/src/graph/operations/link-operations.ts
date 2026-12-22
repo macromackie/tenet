@@ -34,7 +34,13 @@ function forwarded(row: ExportOrigin, name: string) {
   return (row.sourceName ?? row.localName) + suffix;
 }
 
-type Origin = { target: string; external: boolean; data?: boolean };
+type Origin = {
+  target: string;
+  external: boolean;
+  data?: boolean;
+  sqlite?: ExportOrigin["sqlite"];
+  summary?: ExportOrigin["summary"];
+};
 
 function createOrigins(load: Load, checkData: CheckData, gaps: Set<string>, issues: GraphIssue[]) {
   const modules = new Map<string, readonly ExportOrigin[]>();
@@ -70,13 +76,22 @@ function createOrigins(load: Load, checkData: CheckData, gaps: Set<string>, issu
 }
 type Origins = ReturnType<typeof createOrigins>;
 
+function matches(targets: Origin[], check: DataCheck) {
+  const [target] = targets;
+  if (!target || targets.length !== 1) return false;
+  if (target.summary === "story") return false;
+  if (check.expects === "wrapper" || check.expects === "component")
+    return target.summary === check.expects;
+  return target.data && (!check.expects || check.expects === "data" || target.summary === "schema");
+}
+
 const proven = Effect.fnUntraced(function* (origins: Origins, id: string, seen: Set<string>) {
   if (origins.data.has(id)) return true;
   const checks = origins.requirements.get(id);
   if (!checks) return false;
   for (const check of checks) {
     const targets = yield* resolve(origins, check.path, check.name, seen);
-    if (targets.length !== 1 || !targets[0]?.data) return false;
+    if (!matches(targets, check)) return false;
   }
   origins.data.add(id);
   return true;
@@ -86,6 +101,11 @@ function externalOrigin(origins: Origins, specifier: string, name: string) {
   if (specifier.endsWith(".json"))
     origins.gaps.add("Unsupported external JSON invocation " + specifier + "#" + name);
   return { target: canonical({ specifier, name }), external: true };
+}
+
+function localSummary(row: ExportOrigin, name: string) {
+  if (row.exportedName !== name) return {};
+  return { sqlite: row.sqlite, summary: row.summary };
 }
 
 const resolve = Effect.fnUntraced(function* (
@@ -111,7 +131,13 @@ const resolve = Effect.fnUntraced(function* (
       targets.push(...(yield* resolve(origins, row.sourcePath, symbol, seen)));
     else if (row.sourceModule && symbol)
       targets.push(externalOrigin(origins, row.sourceModule, symbol));
-    else targets.push({ target: id, external: false, data: yield* proven(origins, id, seen) });
+    else
+      targets.push({
+        target: id,
+        external: false,
+        ...localSummary(row, name),
+        data: yield* proven(origins, id, seen),
+      });
   }
   seen.delete(id);
   return targets;
@@ -142,8 +168,9 @@ const members = Effect.fnUntraced(function* (
 
 const checkImports = Effect.fnUntraced(function* (checks: Local["dataChecks"], origins: Origins) {
   for (const check of checks) {
+    if (check.deferred) continue;
     const targets = yield* resolve(origins, check.path, check.name);
-    if (targets.length !== 1 || !targets[0]?.data) origins.gaps.add(check.gap);
+    if (!matches(targets, check)) origins.gaps.add(check.gap);
   }
 });
 
@@ -197,6 +224,18 @@ export function linkSchema(local: Local) {
   );
 }
 
+const linkedSite = Effect.fnUntraced(function* (site: Site, origins: Origins) {
+  if (site.callback) {
+    const { path, name, slot } = site.callback;
+    const targets = yield* resolve(origins, path, name);
+    if (targets.length === 1 && targets[0]?.sqlite?.includes(slot))
+      return { kind: "raw-sql" as const, target: "sqlite.DatabaseSync.exec" };
+    return;
+  }
+  if (!site.targetPath || !site.symbol) return;
+  return resolveSite(site, origins, yield* resolve(origins, site.targetPath, site.symbol));
+});
+
 export const link = Effect.fnUntraced(function* (
   local: Local,
   coverage: Omit<Resolution<Local>, "value">,
@@ -209,9 +248,7 @@ export const link = Effect.fnUntraced(function* (
   const changes: (typeof Change.Type)[] = [];
   if (local.language === "typescript") {
     for (const [index, site] of local.sites.entries()) {
-      if (!site.targetPath || !site.symbol) continue;
-      const targets = yield* resolve(origins, site.targetPath, site.symbol);
-      const resolved = resolveSite(site, origins, targets);
+      const resolved = yield* linkedSite(site, origins);
       if (resolved) changes.push({ index, ...resolved });
     }
   }

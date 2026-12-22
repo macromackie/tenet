@@ -1,3 +1,5 @@
+import { miseArguments } from "./mise-arguments.ts";
+import { Branch } from "./shell-branches.ts";
 import { posix } from "node:path";
 import { Effect, Schema as S } from "effect";
 import { commandInputs } from "./command-inputs.ts";
@@ -19,7 +21,14 @@ export type AutomationQueries = {
 };
 
 const Strings = S.mutable(S.Array(S.String));
-const Command = S.Struct({ at: Span, cwd: S.String, argv: Strings, suppressed: S.Boolean });
+const Command = S.Struct({
+  branches: S.optionalKey(S.Array(Branch)),
+  env: S.optionalKey(S.Record(S.String, S.String)),
+  at: Span,
+  cwd: S.String,
+  argv: Strings,
+  suppressed: S.Boolean,
+});
 const AutomationFacts = S.Struct({
   bundled: Strings,
   commands: S.mutable(S.Array(Command)),
@@ -198,7 +207,10 @@ function inspect({ syntax, paths }: { syntax: ScopedProgram; paths: readonly str
       const argv = subprocess({ node, scopes });
       if (!argv) return;
       const at = source.at(node.start);
-      if (typeof argv === "string") commands.push(...shell(argv, at));
+      const tasks =
+        Array.isArray(argv) && argv[0] === "mise" && miseArguments(program, node, paths, at);
+      if (tasks) commands.push(...tasks);
+      else if (typeof argv === "string") commands.push(...shell(argv, at));
       else commands.push({ argv: unwrap(argv), cwd: ".", at, suppressed: false });
     },
     Property(node) {

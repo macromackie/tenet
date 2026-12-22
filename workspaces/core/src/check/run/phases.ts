@@ -99,7 +99,8 @@ export class Phases {
     const name = span.name;
     this.count(name);
     if (name === "tenet.check.dependencies") this.dependencies.push(span);
-    if (name === "tenet.tools.executeProbe") this.probes.push(span);
+    if (name === "tenet.tools.executeProbe" || name === "tenet.tools.remoteProbe")
+      this.probes.push(span);
     if (measured.has(name)) this.spans.set(name, span);
     this.intervals.observe(span);
   }

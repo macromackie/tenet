@@ -4,6 +4,8 @@ import { gitScenario } from "../fixture.ts";
 import { impact } from "../../src/contracts/planning/change-impact.ts";
 import * as C from "../../src/contracts/index.ts";
 import { standards } from "../../src/tools/index.ts";
+import { DerivedSummaryStore } from "../../src/snapshot/index.ts";
+import { SummaryFiles } from "../graph/summary-store.ts";
 
 function contract(id: string, glob: string) {
   return `---\nid: ${id}\nkind: machine\nowner: team\ngoverns: ["${glob}"]\n---\n## Check {#check}\nVerify.`;
@@ -57,24 +59,32 @@ gitScenario(
     );
     yield* commit();
 
+    const project = C.openProject({ root, base: null }, []).pipe(
+      Effect.provideService(DerivedSummaryStore, new SummaryFiles(root)),
+    );
+    const repeat = project.pipe(Effect.flatMap((p) => C.plan(p, "changed")));
     yield* write("defs/a.ts", "// bench comment\nexport const alpha = 1;\n");
-    const commentProject = yield* C.openProject({ root, base: null }, []);
+    const commentProject = yield* project;
     expect((yield* impact(commentProject, "changed")).attribution.affected).toEqual(["defs/a.ts"]);
     const open = (p: C.ChecklistPlan) =>
       p.claims
         .filter((c) => c.disposition === "review")
         .map((c) => c.row)
         .sort();
-    expect(open(yield* C.plan(commentProject, "changed"))).toEqual(["defs"]);
+    const comment = yield* C.plan(commentProject, "changed");
+    expect(open(comment)).toEqual(["defs"]);
+    expect(yield* repeat).toEqual(comment);
 
     yield* write("defs/a.ts", '/// <reference types="./extra" />\nexport const alpha = 1;\n');
-    const directiveProject = yield* C.openProject({ root, base: null }, []);
+    const directiveProject = yield* project;
     expect((yield* impact(directiveProject, "changed")).attribution.affected).toEqual([
       "app/use.ts",
       "barrel.ts",
       "defs/a.ts",
     ]);
-    expect(open(yield* C.plan(directiveProject, "changed"))).toEqual(["app", "defs"]);
+    const directive = yield* C.plan(directiveProject, "changed");
+    expect(open(directive)).toEqual(["app", "defs"]);
+    expect(yield* repeat).toEqual(directive);
   },
 );
 

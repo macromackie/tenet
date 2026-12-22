@@ -26,6 +26,8 @@ export function member(binding: Binding, property: string): Binding {
   if (known && !binding.open) return known;
   const name = binding.name === "*" ? property : binding.name + "." + property;
   const result = { ...binding, name, factory: false };
+  delete result.instance;
+  if (property !== "exec") delete result.callback;
   delete result.callable;
   delete result.members;
   delete result.scalarElements;
@@ -115,7 +117,10 @@ function privateReference(
   const entry = scope.privateMember(property);
   if (!entry) return indexed(expr, base, property);
   const callee = (base?.callee ?? "<value>") + "." + property;
-  const binding = entry.written ? { ...local(property), unknownCallable: true } : entry.binding;
+  const binding =
+    entry.written && !entry.binding.instance
+      ? { ...local(property), unknownCallable: true }
+      : entry.binding;
   return { callee, binding };
 }
 

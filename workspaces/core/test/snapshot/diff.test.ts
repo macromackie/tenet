@@ -54,6 +54,10 @@ gitScenario(
     ]);
     const missing = yield* S.hunks(edit, a.head.bytes, null);
     expect(missing.kind).toBe("missing");
+    expect((yield* S.hunks.compute(edit, a.head.bytes)).counts).toEqual({
+      added: null,
+      deleted: null,
+    });
     expect(missing.gaps).not.toHaveLength(0);
     expect((yield* S.hunks(edit, () => Effect.succeed(new Uint8Array()), null)).kind).toBe(
       "missing",
@@ -100,6 +104,10 @@ scenario(
     const [binary, large] = verify(before, after);
     if (!binary || !large) return yield* Effect.die("Missing changes");
     expect((yield* S.hunks(binary, after.bytes, null)).kind).toBe("binary");
+    expect((yield* S.hunks.compute(binary, after.bytes)).counts).toEqual({
+      added: null,
+      deleted: null,
+    });
     let page = yield* S.hunks(large, after.bytes, null);
     let count = page.lines.length;
     expect(page.next).toBeTruthy();
@@ -132,5 +140,65 @@ gitScenario(
     const page = yield* S.hunks(mode, next.head.bytes, null);
     expect(page.lines[0]).toMatchObject({ old: null, new: null });
     expect(page.lines[0]?.text).toContain("executable");
+  },
+);
+
+scenario(
+  "large replacements share one verified diff across pages and consumers",
+  function* ({ root, write }) {
+    const path = "large.txt";
+    const count = 6000;
+    yield* write(path, "old\n".repeat(count));
+    const before = (yield* S.capture(root, null)).head;
+    yield* write(path, "new\n".repeat(count));
+    const after = (yield* S.capture(root, null)).head;
+    const [edit] = verify(before, after);
+    if (!edit) return yield* Effect.die("Missing edit");
+    let reads = 0;
+    const read: S.SideBytes = (id) => {
+      reads++;
+      return id === edit.before?.entry?.hash ? before.bytes(id) : after.bytes(id);
+    };
+    let page = yield* S.hunks(edit, read, null);
+    const lines = [...page.lines];
+    expect(page.next).toBe("200." + S.fingerprint(["hunks/2", edit, 200]));
+    while (page.next) {
+      page = yield* S.hunks(edit, read, page.next);
+      lines.push(...page.lines);
+    }
+    const full = yield* S.hunks.compute(edit, read);
+    expect(full.lines).toHaveLength(count * 2);
+    expect(full.lines).toEqual(lines);
+    expect(full.counts).toEqual({ added: count, deleted: count });
+    expect(full.digest).toBe("b3:588f3edcfae56a0b10926388515b29348ab3b3bcb27791c36e5636e1b91cddaf");
+    expect(S.fingerprint(lines)).toBe(full.digest);
+    const expired = 2 * count;
+    const token = expired + "." + S.fingerprint(["hunks/2", edit, expired]);
+    expect(yield* Effect.flip(S.hunks(edit, read, token))).toBeInstanceOf(S.SnapshotInvalidError);
+    expect(yield* S.hunks.compute(edit, read)).toBe(full);
+    expect(reads).toBe(2);
+  },
+);
+
+scenario(
+  "replacement counts include repeated lines but annotations exclude old text",
+  function* ({ root, write }) {
+    yield* write("x", "old\n" + "shared\n".repeat(1100));
+    const before = (yield* S.capture(root, null)).head;
+    yield* write("x", "new start\n" + "shared\n".repeat(1099) + "new\r\n");
+    const after = (yield* S.capture(root, null)).head;
+    const [change] = verify(before, after);
+    if (!change) return yield* Effect.die("Missing edit");
+    const read = reader(before, after);
+    const [a, b] = yield* Effect.all(
+      [S.hunks.compute(change, read), S.hunks.compute(change, read)],
+      { concurrency: 2 },
+    );
+    expect(a).toBe(b);
+    expect(a.counts).toEqual({ added: 1101, deleted: 1101 });
+    expect((yield* S.hunks(change, read, { added: true })).lines).toEqual([
+      { op: "+", old: null, new: 1, text: "new start", eol: "lf" },
+      { op: "+", old: null, new: 1101, text: "new", eol: "crlf" },
+    ]);
   },
 );

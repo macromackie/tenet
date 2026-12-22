@@ -16,6 +16,7 @@ import { decode, published, locate } from "./report.ts";
 import { verify } from "./manifest.ts";
 import { get, packed } from "./objects.ts";
 import { copy } from "./sessions.ts";
+import { statusArchive } from "./status.ts";
 import { snapshotIndex } from "./read-index.ts";
 import { summaryReader } from "./summaries.ts";
 import { latest, recovery } from "./lease.ts";
@@ -173,25 +174,39 @@ export const priors = Effect.fn("tenet.storage.priors")(function* ({
     return result;
   });
 });
+function observer<A>(store: Store, load: (input: { store: Store; run: string }) => A) {
+  return {
+    summaries: { read: summaryReader(store).read },
+    latest: () =>
+      io(() => {
+        const run = latest(store);
+        return run ? load({ store, run }) : null;
+      }),
+    read: (run: string) => io(() => load({ store, run })),
+  };
+}
+
 export const publishedHistory = Effect.fn("tenet.storage.publishedHistory")(function* (
   root: string,
 ) {
   const store = yield* snapshotIndex(root);
   if (!store) return null;
-  const reader: PublishedHistoryReader = {
-    summaries: { read: summaryReader(store).read },
-    latest: () =>
-      io(() => {
-        const run = latest(store);
-        return run ? archive({ store, run }) : null;
-      }),
-    read: (run) => io(() => archive({ store, run })),
-  };
+  return observer(store, archive) satisfies PublishedHistoryReader;
+});
+
+export const statusHistory = Effect.fn("tenet.storage.statusHistory")(function* (root: string) {
+  const store = yield* snapshotIndex(root);
+  if (!store) return null;
   return {
-    ...reader,
-    peekReport: (run: string) => io(() => published({ store, run }).report),
+    ...observer(store, statusArchive),
+    peekReport: (run: string, head: Archive["report"]["head"]) =>
+      io(() => {
+        if (locate({ store, run }).head !== head) return null;
+        return published({ store, run }).report;
+      }),
   };
 });
+export type StatusHistory = NonNullable<Effect.Success<ReturnType<typeof statusHistory>>>;
 export const openHistory = Effect.fn("tenet.storage.history")(function* (
   root: string,
   scanner?: Scanner,

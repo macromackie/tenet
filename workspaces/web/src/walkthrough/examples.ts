@@ -49,6 +49,8 @@ export type Walkthrough = {
   adopt: string;
   existing: string;
   gap: string;
+  summary: string;
+  reply: string;
   followUp: Scene;
   scenes: { plan: Scene; failure: Scene; inspect: Scene; fix: Scene; replay: Scene };
 };

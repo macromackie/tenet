@@ -90,6 +90,18 @@ function ordinary(name: string, path: string, prior?: File) {
   return captureRegular(name, path, info, prior);
 }
 
+function readBytes(fd: number, size: number) {
+  if (size > 1024 * 1024) return fs.readFileSync(fd);
+  const buffer = Buffer.allocUnsafe(size + 1);
+  let offset = 0;
+  do {
+    const n = fs.readSync(fd, buffer, offset, buffer.length - offset, null);
+    if (!n) break;
+    offset += n;
+  } while (offset < size);
+  return buffer.subarray(0, offset);
+}
+
 function captureRegular(name: string, path: string, info: Stats, prior?: File) {
   const fd = fs.openSync(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   using handle = {
@@ -101,7 +113,7 @@ function captureRegular(name: string, path: string, info: Stats, prior?: File) {
   const stat = fs.fstatSync(fd);
   if (!stat.isFile() || !same(info, stat))
     return new SnapshotInvalidError({ message: "Invalid or changed file: " + path });
-  const data = fs.readFileSync(fd);
+  const data = readBytes(fd, stat.size);
   if (data.length !== stat.size || !same(stat, fs.fstatSync(fd)))
     return new SnapshotInvalidError({ message: "Changed during capture: " + path });
   const mode = stat.mode & 0o111 ? "executable" : "file";
@@ -186,29 +198,42 @@ export function regularFile(path: string, name: string, info: Stats, limit?: num
   );
 }
 
+export function sameTree(tree: Tree, prior: Tree) {
+  return tree.size === prior.size && [...tree].every(([path, file]) => prior.get(path) === file);
+}
+
+const validatePaths = Effect.fnUntraced(function* (paths: string[], prior: Tree) {
+  const seen = new Set<string>();
+
+  for (const path of paths) {
+    const key = path.normalize("NFC");
+    if (prior.has(path) && !seen.has(key)) seen.add(key);
+    else yield* uniquePath(path, seen);
+  }
+});
+
 export function workingTree({
   root,
   versioned,
   prior,
+  initial,
 }: {
   root: string;
   versioned: boolean;
   prior: Tree;
+  initial?: Effect.Success<ReturnType<typeof gitPaths>> | undefined;
 }) {
   return Effect.gen(function* () {
     const listing = versioned
-      ? yield* gitPaths(root)
-      : { paths: yield* unversioned(root), tracked: null };
-    const seen = new Set<string>();
-    const paths = yield* Effect.forEach(listing.paths, (raw) => uniquePath(raw, seen));
-    const rows = yield* Effect.forEach(paths.sort(), (path) =>
-      read(root, path, prior.get(path)).pipe(
-        Effect.catchTag("SnapshotNotFoundError", () => Effect.succeed(undefined)),
-        Effect.map((item) => ({ path, item })),
-      ),
-    );
+      ? (initial ?? (yield* gitPaths(root)))
+      : { paths: yield* unversioned(root), tracked: null, index: null };
+    const paths = listing.paths;
+    yield* validatePaths(paths, prior);
     const tree = new Map<string, File>();
-    for (const { path, item } of rows) {
+    for (const path of paths.sort()) {
+      const item = yield* read(root, path, prior.get(path)).pipe(
+        Effect.catchTag("SnapshotNotFoundError", () => Effect.succeed(undefined)),
+      );
       if (!item) continue;
       if (
         item.entry.mode === "symlink" &&
@@ -218,6 +243,6 @@ export function workingTree({
         continue;
       tree.set(path, item);
     }
-    return { tree, tracked: listing.tracked };
+    return { tree, tracked: listing.tracked, index: listing.index };
   });
 }

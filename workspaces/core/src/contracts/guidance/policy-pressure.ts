@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 
-import { production } from "../policy/ceiling-adoption.ts";
+import { production } from "../policy/ceiling-inventory.ts";
 import { checkerIssues } from "../policy/checker-lookup.ts";
 import type { Contract } from "../policy/policy-schema.ts";
 import type { View } from "../policy/project-view.ts";
@@ -33,6 +33,7 @@ const fileSchema = Schema.Struct({
   contracts: Schema.Natural,
   clauses: Schema.Natural,
   words: Schema.Natural,
+  applicableClauseWords: Schema.optionalKey(Schema.Natural),
   contributors: Schema.Array(contribution).check(Schema.isMaxLength(3)),
 }).annotate({ identifier: "GovernedFile" });
 export type GovernedFile = typeof fileSchema.Type;
@@ -62,6 +63,7 @@ export const Pressure = Schema.Struct({
   contractsPerFile: Distribution,
   clausesPerFile: Distribution,
   wordsPerFile: Distribution,
+  applicableClauseWordsPerFile: Schema.optionalKey(Distribution),
   uncovered: Schema.Natural,
   identicalScopes: Schema.Array(EqualScope),
   contributors: Schema.optionalKey(Schema.Array(PolicyContributor)),
@@ -173,6 +175,11 @@ function contributionFor(doc: Contract) {
     documentWords: doc.source.match(/\S+/gu)?.length ?? 0,
   };
 }
+const counts = new WeakMap<Contract["clauses"][number], number>();
+function clauseWords(clause: Contract["clauses"][number]) {
+  return counts.getOrInsertComputed(clause, (c) => c.text.match(/\S+/gu)?.length ?? 0);
+}
+
 function measure(
   path: string,
   owner: string | null,
@@ -180,13 +187,15 @@ function measure(
   weights = new Map<string, typeof contribution.Type>(),
 ) {
   const contributors = docs.map((d) => weights.get(d.id) ?? contributionFor(d));
+  const clauses = docs.flatMap((contract) => applicableClauses({ contract, path }));
   let nearest: Contract | undefined;
   for (const doc of docs) if (!nearest || doc.root.length > nearest.root.length) nearest = doc;
   return {
     path,
     owner: owner ?? nearest?.owner ?? null,
     contracts: docs.length,
-    clauses: docs.reduce((sum, contract) => sum + applicableClauses({ contract, path }).length, 0),
+    clauses: clauses.length,
+    applicableClauseWords: clauses.reduce((total, clause) => total + clauseWords(clause), 0),
     words: contributors.reduce((sum, c) => sum + c.documentWords, 0),
     contributors: contributors
       .sort((a, b) => b.documentWords - a.documentWords || compare(a.contract, b.contract))
@@ -231,6 +240,7 @@ function loads(scopes: readonly Membership[], paths: Iterable<string>) {
     contractsPerFile: distribution(rows.map((r) => r.contracts)),
     clausesPerFile: distribution(rows.map((r) => r.clauses)),
     wordsPerFile: distribution(rows.map((r) => r.words)),
+    applicableClauseWordsPerFile: distribution(rows.map((r) => r.applicableClauseWords)),
     uncovered: rows.filter((r) => !r.contracts).length,
     identicalScopes: equivalent(groups),
     heaviestFiles: rows

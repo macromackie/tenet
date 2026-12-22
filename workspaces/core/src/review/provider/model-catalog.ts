@@ -115,10 +115,17 @@ export const prepare = Effect.fn("tenet.review.prepare")(function* (
     }),
   });
   yield* activate(models, options.coordinator, ask ? "answer" : "coordinator");
+  const root = models.getModel(options.coordinator.provider, options.coordinator.modelId);
+  if (root && !budget.finalization.coordinator)
+    budget.finalization.coordinator = estimate(
+      { messages: [] },
+      root.cost,
+      Math.min(generationLimit.coordinator, root.maxTokens),
+    );
   const { provider: workerProvider, modelId } = options.worker;
   const challenge = models.getModel(workerProvider, modelId);
   if (!ask && challenge)
-    budget.challenge = estimate(
+    budget.finalization.challenge = estimate(
       { messages: [] },
       challenge.cost,
       Math.min(generationLimit.worker, challenge.maxTokens),

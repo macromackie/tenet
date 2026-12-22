@@ -19,7 +19,7 @@ import {
 } from "./examples.ts";
 import { Candidate } from "./candidate.ts";
 import { scopes } from "./scopes.ts";
-import { answer, status, sync } from "./schemas.ts";
+import { answer, report, status, sync } from "./schemas.ts";
 
 export const adopt = Effect.fn("tenet.web.adopt")(function* () {
   const project = yield* Candidate;
@@ -117,7 +117,14 @@ export const violate = Effect.fn("tenet.web.violate")(function* () {
   );
   const gap = yield* topologyGap(result, stdout);
   const output = [diagnostic, settled, summary].join("\n");
-  return { result, finding, target, output, gap };
+  return {
+    result,
+    finding,
+    target,
+    output,
+    gap,
+    summary: stdout.split("\n").slice(0, 3).join("\n"),
+  };
 });
 
 type Violation = Effect.Success<ReturnType<typeof violate>>;
@@ -227,6 +234,21 @@ const recheck = Effect.fn("tenet.web.recheck")(function* (failed: string) {
   };
 });
 
+const verifyReply = Effect.fn("tenet.web.verifyReply")(function* (target: string) {
+  const project = yield* Candidate;
+  const reply = invocation(
+    ["check", target, "Moved retry.ts beside mail.ts", "--json"],
+    0,
+    "history",
+  );
+  const reviewed = yield* report((yield* project.run(reply)).stdout);
+  yield* expectThat(
+    reviewed.recheck?.target === target && reviewed.recheck.state === "pass",
+    "Reply did not verify the fix",
+  );
+  return command(reply);
+});
+
 export const walkthrough = Effect.fn("tenet.web.walkthrough")(function* (): Effect.fn.Return<
   Walkthrough,
   WebBuildError,
@@ -245,6 +267,7 @@ export const walkthrough = Effect.fn("tenet.web.walkthrough")(function* (): Effe
   const { inspect, followUp } = yield* explain(violation);
   const correction = yield* recheck(violation.result.run);
   yield* scopes();
+  const reply = yield* verifyReply(violation.target);
   const blocked = yield* project.run({ ...examples.preview, expectedExit: 1 });
   yield* expectThat(
     blocked.stdout.includes("Missing tsconfig.json"),
@@ -255,6 +278,8 @@ export const walkthrough = Effect.fn("tenet.web.walkthrough")(function* (): Effe
     existing,
     followUp,
     gap: violation.gap,
+    summary: violation.summary,
+    reply,
     scenes: {
       plan: {
         note: "Plan a new mail provider.",

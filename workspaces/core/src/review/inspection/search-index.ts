@@ -1,39 +1,73 @@
 import { Effect } from "effect";
-import { cached } from "./cache.ts";
+import { bounded } from "./cache.ts";
 import type { Digest, Snapshot } from "../../snapshot/index.ts";
 import { prepareSearch, type ReviewJob, type SearchSpec } from "../../check/index.ts";
 import { lines, location, selectLines, type Range, type Source } from "../journal/ranges.ts";
 
 type Scan = { ranges: Range[]; items: { path: string }[]; gaps: string[] };
-type Index = {
-  files: Map<Digest, Effect.Effect<Source | null>>;
-  queries: Map<Digest, Effect.Effect<Scan>>;
-};
-const indexes = new WeakMap<ReviewJob, Index>();
-function index(job: ReviewJob) {
-  const found = indexes.get(job);
-  if (found) return found;
-  const result: Index = { files: new Map(), queries: new Map() };
-  indexes.set(job, result);
-  return result;
+function sourceBytes(data: Source | null) {
+  return data ? 256 + data.text.length * 2 + data.offsets.length * 24 + data.unsafe.size * 48 : 64;
 }
-export function contents(snapshot: Snapshot, path: string) {
-  const entry = snapshot.projectedFile(path);
-  if (!entry || entry.mode === "symlink") return Effect.succeed(null);
-  return snapshot.bytes(entry.hash).pipe(
-    Effect.flatMap((data) =>
-      Effect.try({
-        try: () =>
-          data.includes(0)
-            ? null
-            : new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(data),
-        catch: () => null,
-      }),
+function scanBytes(scan: Scan) {
+  let bytes = 256;
+  for (const r of scan.ranges) bytes += 512 + 2 * (r.text.length + r.location.path.length);
+  for (const item of scan.items) bytes += 64 + item.path.length * 2;
+  for (const gap of scan.gaps) bytes += 64 + gap.length * 2;
+  return bytes;
+}
+const indexes = new WeakMap<ReviewJob, ReturnType<typeof createIndex>>();
+function createIndex() {
+  return {
+    policies: bounded<ReturnType<typeof selectLines>>(512, 8 * 1024 * 1024, (value) =>
+      scanBytes({ ...value, items: [] }),
     ),
+    large: bounded(16, 16 * 1024 * 1024, sourceBytes),
+    files: bounded<Source | null | "large">(8192, 64 * 1024 * 1024, (v) =>
+      v === "large" ? 64 : sourceBytes(v),
+    ),
+    queries: bounded(512, 16 * 1024 * 1024, scanBytes),
+  };
+}
+function index(job: ReviewJob) {
+  return indexes.getOrInsertComputed(job, createIndex);
+}
+const decoder = new TextDecoder("utf8", { fatal: true, ignoreBOM: true });
+export const indexedFile = Effect.fnUntraced(function* (
+  job: ReviewJob,
+  snapshot: Snapshot,
+  path: string,
+  searchOnly = false,
+) {
+  const entry = snapshot.projectedFile(path);
+  if (!entry || entry.mode === "symlink") return null;
+  const { files, large } = index(job);
+  const read = Effect.suspend(() => snapshot.bytes(entry.hash)).pipe(
     Effect.catch(() => Effect.succeed(null)),
   );
-}
+  const decode = (data: Uint8Array | null) =>
+    Effect.try({
+      try: () => (!data || data.includes(0) ? null : lines(decoder.decode(data))),
+      catch: () => null,
+    }).pipe(Effect.catch(() => Effect.succeed(null)));
+  const value = yield* files(
+    entry.hash,
+    read.pipe(
+      Effect.flatMap((data): Effect.Effect<Source | null | "large"> =>
+        data && data.length > 1048576 ? Effect.succeed("large" as const) : decode(data),
+      ),
+    ),
+  );
+  if (value !== "large") return value;
+  if (searchOnly) return null;
+  return yield* large(entry.hash, read.pipe(Effect.flatMap(decode)));
+});
 
+export function policyLines(job: ReviewJob, data: Source, path: string, hash: Digest) {
+  return index(job).policies(
+    hash + "/" + path,
+    Effect.sync(() => selectLines(data, path, hash, 1, Infinity)),
+  );
+}
 function snippet(
   data: Source,
   path: string,
@@ -49,13 +83,13 @@ function snippet(
   if (gaps.length || !range) return;
   return { ...range, match };
 }
-function indexLines(text: string | null) {
-  return text === null || Buffer.byteLength(text) > 1048576 ? null : lines(text);
-}
 function addMatch(result: Scan, range: Range | undefined, path: string) {
   if (range) result.ranges.push(range);
   else result.gaps.push("Withheld match in " + path);
   return 256 + (range?.text.length ?? 0);
+}
+function available<T extends { mode: string }>(entry: T | null): entry is T {
+  return !!entry && entry.mode !== "symlink";
 }
 const scan = Effect.fnUntraced(function* ({
   job,
@@ -70,9 +104,10 @@ const scan = Effect.fnUntraced(function* ({
   const result: Scan = { ranges: [], items: [], gaps: [] };
   let budget = 16 * 1024 * 1024,
     output = 0;
+  let visited = 0;
   for (const { path, entry } of domain()) {
-    yield* Effect.yieldNow;
-    if (!entry || entry.mode === "symlink") {
+    if (++visited % 32 === 0) yield* Effect.yieldNow;
+    if (!available(entry)) {
       result.gaps.push("Unavailable " + path);
       continue;
     }
@@ -80,13 +115,12 @@ const scan = Effect.fnUntraced(function* ({
       result.items.push({ path });
       continue;
     }
-    const read = Effect.suspend(() => contents(snapshot, path)).pipe(Effect.map(indexLines));
-    const data = yield* cached(index(job).files, entry.hash, read, 16);
+    const data = yield* indexedFile(job, snapshot, path, true);
     if (!data) {
       result.gaps.push("Unavailable or over 1 MiB " + path);
       continue;
     }
-    budget -= Buffer.byteLength(data.text);
+    budget -= data.size;
     if (budget < 0) {
       result.gaps.push("Search input budget reached");
       break;
@@ -107,5 +141,5 @@ export const search = Effect.fn("tenet.review.search")(function* (
   spec: SearchSpec,
 ) {
   const query = yield* prepareSearch({ snapshot: job.project[spec.side].snapshot, spec });
-  return yield* cached(index(job).queries, query.key, scan({ job, spec, query }), 8);
+  return yield* index(job).queries(query.key, scan({ job, spec, query }));
 });

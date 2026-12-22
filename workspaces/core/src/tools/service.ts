@@ -9,7 +9,7 @@ import type { Probes, ProbeState, ProbeStore, Settled } from "./types.ts";
 import { invalid, type ToolsError, toolsError, validate } from "./errors.ts";
 import { EmbeddedExecution, remoteProbe } from "./embedded.ts";
 import { prepareEvidence, verifyPrerequisites } from "./examples.ts";
-import { gap, prewarmInstallation, withProbeInventory } from "./manifest.ts";
+import { NativePermits, gap, prewarmInstallation, withProbeInventory } from "./manifest.ts";
 
 export { EmbeddedExecution };
 type Options = {
@@ -51,7 +51,7 @@ class Registry {
     const raw = batch ? batch.get(header.key) : yield* store.get(header.key);
     const hit = yield* lookup(raw, header, job.native, limits.bytes);
     if (!hit) return null;
-    const checked = yield* Effect.result(job.validate(hit.receipt));
+    const checked = yield* Effect.result(Sandbox.frozenExecution(job.validate(hit.receipt)));
     return checked._tag === "Success" ? hit : null;
   });
 
@@ -62,27 +62,22 @@ class Registry {
       ? "prerequisite pending"
       : "receipt unavailable";
   }
-  readonly validate = Effect.fn("tenet.tools.validateReceipts")(
-    { self: this },
-    function* () {
-      const { jobs, store, fresh } = this.options;
-      if (fresh || this.primed || (yield* Clock.currentTimeMillis) >= this.#deadline) return;
-      const keys = [...jobs.values()].filter((j) => j.available).map((j) => j.header.key);
-      const batch = store.getMany ? yield* store.getMany(keys) : undefined;
-      const hits = new Map<Digest, Settled>();
-      // Inventory inserts jobs after their prerequisites, independently of menu sort order.
-      for (const [id, job] of jobs) {
-        const prior = job.target.dependsOn.flatMap((key) => hits.get(key) ?? []);
-        if (prior.length !== job.target.dependsOn.length) continue;
-        const hit = yield* this.cache({ job, prior, batch });
-        if (hit) hits.set(id, hit);
-      }
-      for (const [id, hit] of hits) if (!this.gates.has(id)) this.settled.set(id, hit);
-      this.primed = true;
-    },
-    Sandbox.batchInstallations,
-    Effect.mapError(toolsError),
-  );
+  readonly validate = Effect.fn("tenet.tools.validateReceipts")({ self: this }, function* () {
+    const { jobs, store, fresh } = this.options;
+    if (fresh || this.primed || (yield* Clock.currentTimeMillis) >= this.#deadline) return;
+    const keys = [...jobs.values()].filter((j) => j.available).map((j) => j.header.key);
+    const batch = store.getMany ? yield* store.getMany(keys) : undefined;
+    const hits = new Map<Digest, Settled>();
+    // Inventory inserts jobs after their prerequisites, independently of menu sort order.
+    for (const [id, job] of jobs) {
+      const prior = job.target.dependsOn.flatMap((key) => hits.get(key) ?? []);
+      if (prior.length !== job.target.dependsOn.length) continue;
+      const hit = yield* this.cache({ job, prior, batch });
+      if (hit) hits.set(id, hit);
+    }
+    for (const [id, hit] of hits) if (!this.gates.has(id)) this.settled.set(id, hit);
+    this.primed = true;
+  });
   readonly fence = Effect.fn("tenet.tools.validationFence")(
     { self: this },
     function* (targets: readonly Digest[]) {
@@ -93,7 +88,7 @@ class Registry {
         for (const dep of job.target.dependsOn) required.add(dep);
         if (!job.native || !job.available) continue;
         const result = this.settled.get(id);
-        if (!result || result.receipt.exit !== null) yield* job.validate(result?.receipt);
+        yield* job.validate(result?.receipt);
       }
     },
     Sandbox.batchInstallations,
@@ -115,11 +110,12 @@ class Registry {
 
   readonly execute = Effect.fnUntraced({ self: this }, function* (job: Job) {
     const run = Effect.suspend(() => job.run(job.subjects)).pipe(
-      Effect.withSpan("tenet.tools.executeProbe"),
+      Effect.withSpan("tenet.tools.executeProbe", { attributes: { adapter: job.target.tool } }),
     );
-    if (!job.native) return yield* Sandbox.withinDeadline("embedded", run);
-    const permit = Sandbox.withinDeadline("admission", this.options.permits.takeScoped(1));
-    return yield* Effect.scoped(Effect.andThen(permit, run));
+    const task = job.native
+      ? Sandbox.frozenExecution(run)
+      : Sandbox.withinDeadline("embedded", run);
+    return yield* Effect.provideService(task, NativePermits, this.options.permits);
   });
 
   readonly perform = Effect.fnUntraced({ self: this }, function* (job: Job) {
@@ -133,7 +129,9 @@ class Registry {
 
     const header = consumed(job.header, prior);
     if (job.remote && embedded.run) {
-      const remote = yield* remoteProbe({ run: embedded.run, header, prior, store });
+      const remote = yield* remoteProbe({ run: embedded.run, header, prior, store }).pipe(
+        Effect.withSpan("tenet.tools.remoteProbe", { attributes: { adapter: job.target.tool } }),
+      );
       if (remote) return remote;
     }
 

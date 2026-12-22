@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import type { Diagnostic } from "../receipt.ts";
+import { Effect, Option, Schema } from "effect";
 import { posix } from "node:path";
 import {
   automation,
@@ -152,11 +153,8 @@ const index = Effect.fnUntraced(function* (view: View) {
     ["test", tests],
     ["tooling", tools],
   ]);
-  const subjects = yield* pathsFor(
-    view,
-    policy,
-    snapshot.glob("**/*").filter((p) => source.test(p)),
-  );
+  const sources = snapshot.glob("**/*").filter((p) => source.test(p));
+  const subjects = yield* pathsFor(view, policy, sources);
   for (const { role, target: path, gap } of subjects) {
     if (gap) gaps.add(gap);
     consumers.get(role)?.push(path);
@@ -243,3 +241,58 @@ export const buildRoots = Effect.fnUntraced(function* ({
   }
   return builds;
 });
+
+type Baseline = { view: View; gaps: readonly string[]; rule: string };
+export const incompletePaths = Effect.fnUntraced(function* ({ view, gaps, rule }: Baseline) {
+  const hazards = rule === "universal@2#hazard-discovery";
+  if (!hazards && !["universal@2#folder-dag", "universal@2#public-entries"].includes(rule)) return;
+  const paths = new Set<string>();
+  for (const gap of gaps) {
+    const path = yield* origin(view, gap, hazards);
+    if (!path) return;
+    paths.add(path);
+  }
+  if (hazards) includeCallers(paths, yield* workspaceFor(view));
+  return paths;
+});
+
+const origin = Effect.fnUntraced(function* (view: View, gap: string, hazards: boolean) {
+  const path = /^(.+?):\d+:\d+ /u.exec(gap)?.[1];
+  if (!path || !view.snapshot.file(path)) return;
+  const facts = hazards
+    ? yield* view.graph.primitiveOperations(path)
+    : yield* view.graph.imports(path);
+  if (!facts.gaps.includes(gap) || facts.issues.some((i) => i.kind === "ownership")) return;
+  return path;
+});
+
+function includeCallers(paths: Set<string>, workspace: Workspace) {
+  const callers = new Map<string, string[]>();
+  for (const [path, file] of workspace.files)
+    for (const { to, typeOnly, erased } of file.edges)
+      if (to && !typeOnly && !erased) callers.getOrInsertComputed(to, () => []).push(path);
+  for (const file of paths) for (const caller of callers.get(file) ?? []) paths.add(caller);
+}
+
+const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
+export function affected(d: Diagnostic, keys: readonly string[] | undefined, paths: Set<string>) {
+  if (!d.location || paths.has(d.location.path)) return true;
+  if (d.code === "universal@2#hazard-discovery") return false;
+  if (d.code === "universal@2#public-entries") {
+    if (d.anchor.startsWith("missing:"))
+      return paths.values().some((path) => path.startsWith(d.location?.path + "/"));
+    const edge = Option.getOrUndefined(decode(d.anchor));
+    return !edge?.[2] || paths.has(edge[2]);
+  }
+
+  return componentGap(keys, paths);
+}
+function componentGap(keys: readonly string[] | undefined, paths: Set<string>) {
+  if (!keys?.length) return true;
+  for (const key of keys) {
+    const pair = Option.getOrUndefined(decode(key));
+    if (!pair || pair.some((dir) => paths.values().some((path) => path.startsWith(dir + "/"))))
+      return true;
+  }
+  return false;
+}

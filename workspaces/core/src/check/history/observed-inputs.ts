@@ -17,6 +17,7 @@ import { Evidence } from "../evidence/evidence-records.ts";
 import { Consultation, Delivery } from "../evidence/consultation-records.ts";
 import { changes } from "./diff.ts";
 import { searchDomain, searchProof, searchVersion } from "../evidence/search.ts";
+import { observationIndex } from "./observation-index.ts";
 import type { Claim, ChecklistDoc } from "../checklist/checklist-document.ts";
 import type { RunStoreShape } from "./run-store.ts";
 
@@ -28,48 +29,9 @@ export const Observations = S.Struct({
 });
 export type Observations = typeof Observations.Type;
 
+const indexes = new WeakMap<ChecklistDoc, ReturnType<typeof observationIndex>>();
 export function observations(doc: ChecklistDoc, c: Claim): Observations {
-  const conversations = new Set(
-    doc.batches.filter((b) => b.parts.some((p) => p.claim === c.id)).map((b) => b.conversation),
-  );
-  const local = doc.evidence.filter((e) => e.claim === c.id && !e.origin);
-  const cited = new Set(local.map((e) => e.consultation));
-  for (const e of local) if (e.conversation) conversations.add(e.conversation);
-  if (doc.decisions.some((d) => d.part.claim === c.id)) conversations.add(1);
-  const queries = doc.consultations ?? [];
-  const selected = queries.filter((q) => {
-    if (cited.has(q.id)) return true;
-    if (q.kind === "delegate") return false;
-    if (q.claims.length) return q.claims.some((p) => p.claim === c.id);
-    if (q.conversation === 1 && q.kind === "probe") return false;
-    return conversations.has(q.conversation);
-  });
-  // A script can select one excerpt using another nested query's result.
-  const parents = new Set(selected.filter((q) => q.nestedTask !== null).map(parentKey));
-  const ids = new Set(selected.map((q) => q.id));
-  const consultations = queries.filter(
-    (q) => ids.has(q.id) || (q.nestedTask !== null && parents.has(parentKey(q))),
-  );
-  for (const q of consultations) ids.add(q.id);
-  return {
-    workers: doc.batches
-      .filter((b) => conversations.has(b.conversation))
-      .map(({ conversation, effort }) => ({ conversation, effort })),
-    evidence: doc.evidence.filter(
-      (e) =>
-        e.claim === c.id ||
-        (!e.consultation &&
-          !e.origin &&
-          !!e.conversation &&
-          conversations.has(e.conversation) &&
-          e.kind !== "probe"),
-    ),
-    consultations,
-    deliveries: (doc.deliveries ?? []).filter((d) => d.consultations.some((id) => ids.has(id))),
-  };
-}
-function parentKey(q: Consultation) {
-  return JSON.stringify([q.conversation, q.task, q.call]);
+  return indexes.getOrInsertComputed(doc, observationIndex)(c);
 }
 function domain(ctx: Inputs, q: Consultation) {
   const view = ctx.project[q.side].snapshot;
@@ -197,10 +159,8 @@ const diffDomain = Effect.fnUntraced(function* ({ ctx, q }: QueryInput) {
   if (previous && !archive) return domain(ctx, q);
   const job = { project: ctx.project, previous: archive };
   const current = yield* changes(job, previous, q.path).pipe(Effect.option);
-  if (current._tag === "Some" && "dependency" in current.value) {
-    const proof = current.value.dependency.diff;
-    if (proof) return proof;
-  }
+  if (current._tag === "Some" && "diff" in current.value.dependency)
+    return current.value.dependency.diff ?? domain(ctx, q);
   return domain(ctx, q);
 });
 export const seen = Effect.fnUntraced(function* (add: Add, ctx: Inputs, refs: Observations) {

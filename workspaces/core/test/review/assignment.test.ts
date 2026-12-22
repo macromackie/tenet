@@ -30,14 +30,14 @@ type Item = {
   claims: [string, ...string[]];
   clauses?: { id: string; title: string; startLine: number; endLine: number }[];
 };
-type Packet = { batch: string; work: Part[]; items: Item[] };
+type Packet = { paths: Record<string, string>; batch: string; work: Part[]; items: Item[] };
 function decide(ctx: TranscriptContext) {
-  const { work, items, batch }: Packet = assignment(ctx);
+  const { paths, work, items, batch }: Packet = assignment(ctx);
   const reads = parsedResults(ctx);
   if (!reads.length)
     return reply(
       ...items.map(({ kind, side, path, claims }) =>
-        call("read", { kind, side, path, claim: claims[0] }),
+        call("read", { kind, side, path: paths[path] ?? "", claim: claims[0] }),
       ),
     );
 
@@ -106,7 +106,7 @@ test.concurrent("a clean audit points to exact comma paths, governed source and 
   expect(packets).toHaveLength(1);
   expect(packets[0]).toMatchObject({ refs: [] });
   const files = packets[0]?.items.filter((i) => i.kind === "file");
-  expect(files?.map((i) => i.path)).toEqual([path, "mail.ts"]);
+  expect(files?.map((i) => packets[0]?.paths[i.path])).toEqual([path, "mail.ts"]);
   expect(packets[0]?.items[0]?.clauses).toMatchObject([
     { id: "mail#send", title: "Delivery", startLine: 7, endLine: 8 },
   ]);
@@ -127,7 +127,7 @@ test.concurrent("a policy-only edit splits equivalence from four cells sharing t
   if (!eq) throw Error("Missing equivalence review");
   expect(eq.work).toHaveLength(1);
   for (const side of ["base", "head"] as const) {
-    expect(eq.items.filter((i) => i.side === side).map((i) => i.path)).toEqual([mail]);
+    expect(eq.items.filter((i) => i.side === side).map((i) => eq.paths[i.path])).toEqual([mail]);
   }
   const behavior = packets.find((p) => p !== eq);
   if (!behavior) throw Error("Missing behavior review");
@@ -218,7 +218,7 @@ test("auto batches follow shared impacted paths across interleaved claims within
     paths: [i % 2 ? "inbox.ts" : "outbox.ts", "route" + i + ".ts"],
   }));
   const claims = base.claims.map((rule, i) => ({ ...rule, impact: paths[i]?.id ?? rule.impact }));
-  const job = { plan: { ...base, paths, claims } };
+  const job = { plan: { ...base, sets: base.sets, paths, claims } };
   const doc = initial("R1", base.id, job.plan, { targets: [], consumers: [], digest: base.id });
   expect(pendingGroups({ job, doc, partition: "auto" })).toEqual([
     ["C1", "C3", "C5"],

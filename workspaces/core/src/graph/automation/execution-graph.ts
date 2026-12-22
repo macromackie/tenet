@@ -1,30 +1,21 @@
 import { includes, testRun, type Selection } from "./test-selection.ts";
 import type { TestFact } from "./test-facts.ts";
 import { workflow, type WorkflowFacts } from "./workflow-context.ts";
-import { configRoot, configPath, discoverTask, fileTask } from "./mise-discovery.ts";
+import { configRoot, targets, selectors, fileTask } from "./mise-discovery.ts";
 import { posix } from "node:path";
 import { Effect, Schema } from "effect";
 import { metadata } from "../resolution/node-manifest.ts";
 import { shell, task, type Command } from "./shell-commands.ts";
 import { payload, rustPrograms, type EmbeddedProgram } from "./embedded-programs.ts";
+import { expansion, type Call } from "./expansion.ts";
+import { Mise, MiseTasks } from "./mise-tasks.ts";
 
-const strings = Schema.Array(Schema.String);
 const table = Schema.Record(Schema.String, Schema.String);
-const list = Schema.Union([Schema.String, strings]);
+
 const Package = Schema.Struct({
   scripts: Schema.optionalKey(table),
   bin: Schema.optionalKey(Schema.Union([Schema.String, table])),
 });
-const Task = Schema.Struct({
-  run: Schema.optionalKey(list),
-  depends: Schema.optionalKey(list),
-  dir: Schema.optionalKey(Schema.String),
-});
-const Mise = Schema.Struct({
-  tasks: Schema.optionalKey(Schema.Record(Schema.String, Schema.Union([Schema.String, Task]))),
-  tools: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-});
-
 export const workflowPath = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 export const manifest =
   /(?:^|\/)(?:package\.json|\.?mise\.toml|(?:\.config\/mise|\.mise)\/config\.toml)$/u;
@@ -32,6 +23,7 @@ export const js = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 const location = (path: string) => ({ path, line: 1, column: 1 });
 
 export class Execution {
+  readonly mise = new MiseTasks();
   readonly commands = new Map<string, Command[]>();
   readonly roots = new Set<string>();
   readonly tasks = new Map<string, string>();
@@ -41,6 +33,20 @@ export class Execution {
   readonly gaps: string[] = [];
   readonly searched = new Set<string>();
   readonly tools = new Map<string, unknown>();
+
+  expand = expansion(this);
+
+  invocations(cmd: Command): Call[] {
+    if (cmd.argv[0] !== "mise" || cmd.argv[1] !== "run")
+      return [{ key: resolveCommand(this, cmd), cmd }];
+    return selectors(cmd.argv).flatMap<Call>((args) => {
+      const keys = targets(this, cmd.cwd, args[0] ?? "");
+      const call = { ...cmd, argv: ["mise", "run", ...args] };
+      return keys.length
+        ? keys.map((key) => ({ key, cmd: call }))
+        : [{ key: undefined, cmd: call }];
+    });
+  }
 
   add(key: string, block: ReturnType<typeof payload>) {
     this.commands.getOrInsertComputed(key, () => []).push(...block.commands);
@@ -94,36 +100,6 @@ function scripts(graph: Execution, path: string, data: typeof Package.Type) {
   }
 }
 
-function array(value?: string | readonly string[]) {
-  return typeof value === "string" ? [value] : (value ?? []);
-}
-
-function relativeRoot(dir: string, cwd: string) {
-  return posix.relative(dir, cwd) || ".";
-}
-function tasks(graph: Execution, path: string, data: typeof Mise.Type) {
-  const cwd = configRoot(path);
-  for (const [key, value] of Object.entries(data.tools ?? {})) graph.tools.set(key, value);
-  for (const [name, raw] of Object.entries(data.tasks ?? {})) {
-    const key = task(cwd, "mise", name);
-    graph.register(key);
-    const spec = typeof raw === "string" ? { run: raw } : raw;
-    const dir = configPath(cwd, spec.dir ?? ".");
-    if (!dir) {
-      graph.gaps.push(path + ": unresolved task directory for " + name);
-      continue;
-    }
-    const base = relativeRoot(dir, cwd);
-    for (const dep of array(spec.depends))
-      graph.add(key, payload("mise run " + dep, location(path), cwd));
-    for (const command of array(spec.run))
-      graph.add(
-        key,
-        payload(command.replaceAll(/\{\{\s*config_root\s*\}\}/gu, base), location(path), dir),
-      );
-  }
-}
-
 export const register = Effect.fnUntraced(function* (graph: Execution, path: string, text: string) {
   if (path.endsWith(".rs")) {
     if (text.includes("python")) graph.add(path, rustPrograms(path, text));
@@ -135,7 +111,7 @@ export const register = Effect.fnUntraced(function* (graph: Execution, path: str
   } else if (path.endsWith("package.json")) {
     scripts(graph, path, yield* metadata(path, text, Package));
   } else if (manifest.test(path)) {
-    tasks(graph, path, yield* metadata(path, text, Mise));
+    graph.mise.register(graph, { path, text, data: yield* metadata(path, text, Mise) });
   } else if (path.endsWith(".md")) {
     graph.manual(path, text);
   } else {
@@ -156,7 +132,7 @@ export function resolveCommand(graph: Execution, cmd: Command) {
   const name = taskName(cmd);
   if (name && cmd.argv[0] === "mise") {
     const id = name.slice(task(cmd.cwd, "mise", "").length);
-    return discoverTask(graph.tasks, graph.searched, cmd.cwd, id);
+    return targets(graph, cmd.cwd, id)[0];
   }
   const target = name && graph.tasks.get(name);
   if (target) return target;
@@ -171,9 +147,9 @@ function traverse(graph: Execution, roots: Iterable<string>, imports: Map<string
     for (const to of imports.get(id) ?? []) reached.add(to);
     for (const cmd of graph.commands.get(id) ?? []) {
       commands.push(cmd);
-      const file = resolveCommand(graph, cmd);
-      if (file) {
-        reached.add(file);
+      const files = graph.invocations(cmd).flatMap(({ key }) => (key ? [key] : []));
+      if (files.length) {
+        files.forEach((key) => reached.add(key));
         continue;
       }
       const dynamic = entry(cmd)?.dynamic;
@@ -207,6 +183,7 @@ type Inventory = {
   testGaps: string[];
 };
 export function verification({ graph, imports, tests, selection, testGaps }: Inventory) {
+  graph.mise.resolve(graph);
   const checked = traverse(graph, verificationRoots(graph), imports);
   const runs = checked.commands.flatMap((c) => testRun(c) ?? []);
   for (const spec of [...runs, ...selection]) testGaps.push(...spec.gaps);

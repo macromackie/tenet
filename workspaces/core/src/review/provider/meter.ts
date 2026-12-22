@@ -39,6 +39,7 @@ const settleEvent = Effect.fnUntraced(function* ({
     usage: known ? usage : undefined,
     output: yield* Effect.try({ try: () => digest(message), catch: modelError }),
     turn: event.type === "done",
+    content: message.content,
   };
 });
 
@@ -54,9 +55,10 @@ const admission = Effect.fnUntraced(function* (
   context: Parameters<StreamFn>[1],
   limit: number | undefined,
   bucket: string,
-  role: Assignment["role"],
+  assignment: Assignment,
   budget: Budget,
 ) {
+  const { role } = assignment;
   const output = Math.min(model.maxTokens, generationLimit[role], limit ?? model.maxTokens);
   const input = yield* Effect.try({
     try: () => estimate(context, model.cost, output, bucket),
@@ -65,6 +67,11 @@ const admission = Effect.fnUntraced(function* (
   const target = available(role, model, output);
   const required = role === "rubric" ? input.input : input.measured + input.trailing;
   if (required > target || target <= 0) {
+    budget.diagnostics.deny(assignment, {
+      dimension: "context",
+      estimatedInput: required,
+      requestedOutput: output,
+    });
     const overflow = required + output > model.contextWindow;
     const issue = overflow
       ? problem("Request exceeds the model context window", "provider")
@@ -126,19 +133,20 @@ type RequestInput = {
   stallTimeoutMs: number;
 };
 
-const request = Effect.fnUntraced(function* ({
-  stream,
-  budget,
-  events,
-  args,
-  assignment,
-  stallTimeoutMs,
-}: RequestInput) {
+const request = Effect.fnUntraced(function* (input: RequestInput) {
+  const { budget, events, args, assignment } = input;
   const [model, context, options] = args;
   const { role, verification = false } = assignment;
   if (role === "rubric") yield* firstAttempt(budget, options?.sessionId);
   const bucket = `models/${model.provider}/${model.id}`;
-  const estimateInput = yield* admission(model, context, options?.maxTokens, bucket, role, budget);
+  const estimateInput = yield* admission(
+    model,
+    context,
+    options?.maxTokens,
+    bucket,
+    assignment,
+    budget,
+  );
   const result = yield* Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const ticket = yield* budget.reserve(estimateInput, {
@@ -148,20 +156,18 @@ const request = Effect.fnUntraced(function* ({
         verification,
         request: yield* Effect.try({ try: () => digest(context), catch: modelError }),
       });
-      const { attempt, work } = runAttempt({
-        stream,
-        budget,
-        events,
-        args,
-        ticket,
-        stallTimeoutMs,
-      });
+      const { attempt, work } = runAttempt({ ...input, ticket });
       return yield* restore(work).pipe(
         Effect.onExit((exit) => {
           if (!Exit.isSuccess(exit)) attempt.controller.abort(options?.signal?.reason);
           attempt.release();
           return Exit.isSuccess(exit)
-            ? ticket.settle(exit.value.usage, exit.value.output, exit.value.turn)
+            ? ticket.settle(
+                exit.value.usage,
+                exit.value.output,
+                exit.value.turn,
+                exit.value.content,
+              )
             : ticket.settle();
         }),
       );

@@ -1,13 +1,13 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Effect, type Scope } from "effect";
+import { Effect, Latch, type Scope } from "effect";
 import type { Snapshot } from "../snapshot/index.ts";
 import { stageCargo } from "./cargo.ts";
 import { isolated, privateBin } from "./env.ts";
 import { io, SandboxMaterializeError, type SandboxError } from "./errors.ts";
-import { invocation, type Binary } from "./identity.ts";
+import { invocation } from "./identity.ts";
 import { manifestIndex, validateScope } from "./manifest.ts";
-import { Binaries } from "./installation-inventory.ts";
+import { WorkersStarted } from "./fingerprint.ts";
 import { ancestors } from "./metadata.ts";
 import { monitor } from "./limits.ts";
 import { temporary } from "./links.ts";
@@ -15,7 +15,14 @@ import { materializations, type Staged } from "./materialize.ts";
 import type { Command, Identity, Result } from "./model.ts";
 import { probe } from "./preflight.ts";
 import { remainingProbeTime, runProcess, withinDeadline } from "./process.ts";
-import { caches, toolchain, type Cache, type Toolchain } from "./toolchain.ts";
+import {
+  caches,
+  prewarmMounts,
+  resolveBinaries,
+  toolchain,
+  type Cache,
+  type Toolchain,
+} from "./toolchain.ts";
 import type { Tool } from "./tools.ts";
 import { observe } from "./tracing.ts";
 
@@ -38,6 +45,7 @@ export type Prepared = {
   readonly identity: Identity;
   readonly details: { workspace_root: string; executable: string; linker?: string };
   validate(): Effect.Effect<void, SandboxError>;
+  stage?(): Effect.Effect<void, SandboxError>;
   run(): Effect.Effect<Result, SandboxError>;
 };
 
@@ -97,21 +105,6 @@ const preflight = Effect.fnUntraced(function* (execution: Execution) {
 }, withViewScope);
 
 type Resolution = { view: Snapshot; cmd: Command; cache: Cache };
-const resolveChain = Effect.fnUntraced(function* ({ view, cmd, cache }: Resolution) {
-  const files: Binary[] = [];
-  const binaries: Cache["binaries"] = (key, load) =>
-    cache.binaries(key, load).pipe(
-      Effect.tap((file) =>
-        Effect.sync(() => {
-          files.push(file);
-        }),
-      ),
-    );
-  return yield* toolchain(view, cmd, { ...cache, binaries }).pipe(
-    Effect.provideService(Binaries, files),
-  );
-});
-
 type Preparation = Resolution & {
   reserve: ReturnType<typeof materializations>;
   projection: Projection | undefined;
@@ -124,7 +117,7 @@ const acquire = Effect.fn("tenet.sandbox.prepare")(function* ({
   projection,
 }: Preparation): Effect.fn.Return<Prepared, SandboxError, Scope.Scope> {
   let cmd = yield* validateScope(view, raw);
-  const chain = yield* resolveChain({ view, cmd, cache });
+  const chain = yield* toolchain(view, cmd, cache);
   let projected = false;
   if (projection) {
     const { paths } = yield* manifestIndex(view, cmd.files);
@@ -150,19 +143,41 @@ const acquire = Effect.fn("tenet.sandbox.prepare")(function* ({
     yield* cache.probes(chain.identity, preflight(execution));
     return yield* execute(execution);
   }, withViewScope);
-  return { projected, identity, details: chain.details, validate: chain.validateReceipt, run };
+  const prepared = {
+    projected,
+    identity,
+    details: chain.details,
+    validate: chain.validate,
+    run,
+  };
+  if (cmd.readOnlyLinks?.length) return prepared;
+  const stage = () => withinDeadline("staging", materialize).pipe(Effect.asVoid, withViewScope);
+  return { ...prepared, stage };
 });
 
 export const runner = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const cache = caches(scope);
   const reserve = materializations(scope);
-  const prewarm = Effect.fn("tenet.sandbox.prewarm")(function* (view: Snapshot, command: Command) {
+  const prewarm = Effect.fn("tenet.sandbox.prewarm")(function* (
+    view: Snapshot,
+    command: Command,
+    started?: Latch.Latch,
+  ) {
     const cmd = yield* validateScope(view, command);
-    yield* resolveChain({ view, cmd, cache });
+    const signal = started ?? (yield* Latch.make());
+    yield* prewarmMounts(view, cmd, cache).pipe(
+      Effect.provideService(WorkersStarted, signal),
+      Effect.ensuring(signal.open),
+    );
   });
   return {
     prewarm,
+    prewarmBinary: (view: Snapshot, command: Command) =>
+      validateScope(view, command).pipe(
+        Effect.flatMap((cmd) => resolveBinaries(view, cmd, cache)),
+        Effect.asVoid,
+      ),
     prepare: (view: Snapshot, cmd: Command, projection?: Projection) =>
       acquire({ view, cmd, cache, reserve, projection }),
   };

@@ -7,7 +7,7 @@ import type { Policy } from "../policy/policy-schema.ts";
 import type { Project } from "../policy/project-view.ts";
 import { Decision, DecisionTarget } from "../policy/decisions.ts";
 import { destination, roleAuthority } from "../policy/decision-validation.ts";
-import { production } from "../policy/ceiling-adoption.ts";
+import { production } from "../policy/ceiling-inventory.ts";
 import { coverage } from "./lost-coverage.ts";
 import { compare, encode, Text, ClauseId } from "../policy/policy-values.ts";
 

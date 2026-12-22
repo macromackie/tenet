@@ -1,25 +1,26 @@
 import { join } from "node:path";
 import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
-import { Schema } from "effect";
-import { bytes, StoredChecklist, type Lease, Publication, Proofs } from "../check/index.ts";
+import { validated } from "./closed.ts";
+import { StoredChecklist, type Lease, type Publication, Proofs } from "../check/index.ts";
 import { type Digest, fingerprint } from "../snapshot/index.ts";
 import { type Store, atomic, fence } from "./sqlite.ts";
-import { stamp, directory, move, stat, sync } from "./files.ts";
+import { stamp, directory, move, rename, read, stat, sync } from "./files.ts";
 import { verify } from "./manifest.ts";
-import { batch, flushObjects, get, references, discardLog } from "./objects.ts";
+import {
+  checkpointJournal,
+  registerJournal,
+  batch,
+  flushObjects,
+  get,
+  references,
+  discardLog,
+} from "./objects.ts";
 import { writePack } from "./pack.ts";
 import { indexable } from "./probes.ts";
 import { Verified, type Verification } from "./verified.ts";
-import {
-  confirmIdentities,
-  member,
-  line,
-  type RecordData,
-  prepareReport,
-  published,
-} from "./report.ts";
-import { locations, sealJournal } from "./sessions.ts";
+import { confirmIdentities, member, type RecordData, prepareReport, published } from "./report.ts";
+import { locations } from "./sessions.ts";
 import { index, Links } from "./entries.ts";
 
 // Keep the compared evidence verifiable after the original run ages out of retention.
@@ -37,8 +38,8 @@ function storeComparison({
   const prior = published({ store, run: trend.run });
   assert.equal(prior.manifest, trend.seal);
   assert(prior.report.maintenance);
-  assert.equal(put(line(prior.seal)), trend.seal);
-  assert.equal(put(line(prior.report)), prior.seal.report);
+  assert.equal(put(read(join(prior.dir, "manifest.json"))), trend.seal);
+  assert.equal(put(read(join(prior.dir, "report.json"))), prior.seal.report);
   const receipt = prior.report.maintenance.receipt;
   assert.equal(put(get({ store, id: receipt })), receipt);
 }
@@ -48,7 +49,7 @@ type Staged = { store: Store; id: string; data: RecordData };
 type Intent = ReturnType<typeof intent>;
 
 function prepare({ store, lease, value }: Publish) {
-  const publication = Schema.encodeSync(Publication, { onExcessProperty: "error" })(value);
+  const { publication, fields: encoded, links } = validated(value, store.log?.closed);
   const id = fence(store, lease);
   const { run, previous, identity, startedMs: started, deadlineMs: deadline } = lease;
   const { plan, menu, dependencyRoots, proofs, packet, requestDigest, origins } = publication;
@@ -61,7 +62,7 @@ function prepare({ store, lease, value }: Publish) {
   assert(publication.doc.identity === identity, "Invalid publication");
   const { active, stage, final } = locations(store, id);
   assert(!stat(stage) && !stat(final), "Publication already exists");
-  const journal = sealJournal(active);
+
   const fields = {
     schema: "tenet.run/2" as const,
     id,
@@ -83,31 +84,34 @@ function prepare({ store, lease, value }: Publish) {
     seed,
     policy,
     trust,
-    pi: journal.files,
   };
-  return { fields, stage, journal, publication, sealReport: prepareReport(publication.report) };
+  return { fields, stage, active, publication, encoded, links };
 }
 
 export function intent(request: Publish) {
   const { store, lease } = request;
-  const { fields, stage, journal, publication, sealReport } = prepare(request);
-  const doc = bytes(publication.doc);
-  const links = bytes(publication.entries);
+  const { fields, stage, active, publication, encoded, links } = prepare(request);
+  const { document: doc, sealReport } = prepareReport(publication, encoded);
   return batch({
     store,
     work: ({ put, run: id }) => {
+      const frames = store.log?.takeFrames();
       storeComparison({ store, report: publication.report, put });
       const document = put(doc);
       const entries = put(links);
       store.verified?.retain(StoredChecklist, document, doc, publication.doc);
       store.verified?.retain(Links, entries, links, publication.entries);
+      // A single log barrier covers every closed journal file and its path index.
+      const journal = store.log?.journal ?? checkpointJournal(store, active);
+      registerJournal(store, id, journal);
+      journal.beforeMove();
       const objects = references({ store, run: id });
       const members = new Set(objects);
       assert(
         publication.objects.every((key) => members.has(key)),
         "Unstaged evidence",
       );
-      const files = sealReport({ ...fields, document, entries, objects });
+      const files = sealReport({ ...fields, pi: journal.files, document, entries, objects });
       const { seal, manifest } = files.data;
       flushObjects(store);
       store.db
@@ -117,27 +121,30 @@ export function intent(request: Publish) {
         .query("UPDATE runs SET state='publishing' WHERE id=? AND state='running'")
         .run(id);
       assert.equal(updated.changes, 1, "Stale publisher");
-      return { store, lease, files, journal };
+      assert(store.log);
+      const log = { path: store.log.path };
+      return { store, lease, files, journal, frames, log, version: stamp(log) };
     },
     lease,
   });
 }
-export function writeStage({ store, lease, files }: Intent) {
-  const { stage, runs } = locations(store, fence(store, lease));
+export function writeStage({ store, lease, files, frames, log, version }: Intent) {
+  const { stage } = locations(store, fence(store, lease));
   mkdirSync(stage, { mode: 0o700 });
   writePack({
     dir: stage,
+    prepared: frames,
     objects: files.data.seal.objects,
     read: (digest) => store.verified?.reader.forPack(digest) ?? get({ store, id: digest }),
   });
+  assert.equal(stamp(log), version, "Changed object log");
   files.write(stage);
-  sync(stage);
-  sync(runs);
 }
 export function moveJournal({ store, lease, journal }: Intent) {
   const { stage, active } = locations(store, fence(store, lease));
   journal.beforeMove();
-  move(active, join(stage, "pi"));
+  rename(active, join(stage, "pi"));
+  sync(stage);
 }
 type Installed = {
   boundary: Store;

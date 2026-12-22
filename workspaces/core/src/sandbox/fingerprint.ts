@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
-import { Effect, Schema } from "effect";
+import { Context, Effect, type Latch, Schema } from "effect";
 import { invalid, materializeError } from "./errors.ts";
 import { inside, type Stamp } from "./dependency.ts";
 import { format, partition, scan, type Input, type Part } from "./fingerprint-tree.ts";
@@ -24,6 +24,13 @@ export type Image = {
   stamps: Map<string, Stamp>;
 };
 type Cache = Effect.Success<ReturnType<typeof hints>>;
+
+export const WorkersStarted = Context.Reference<Latch.Latch | undefined>(
+  "tenet/sandbox/WorkersStarted",
+  {
+    defaultValue: () => undefined,
+  },
+);
 
 function launch() {
   const worker = Bun.embeddedFiles.length
@@ -69,16 +76,31 @@ const parallel = Effect.fnUntraced(function* (input: Input, paths: string[], cou
   cursor[0] = paths.length;
   const request: Request = { input, paths, cursor };
   const parts: Part[] = [];
-  const run = Effect.fnUntraced(function* (lane: ReturnType<typeof launch>) {
-    const reply = yield* Effect.tryPromise({
-      try: () => lane.start(request),
-      catch: materializeError,
-    });
+  const pending = yield* Effect.try({
+    try: () => workers.map((lane) => lane.start(request)),
+    catch: materializeError,
+  }).pipe(Effect.withSpan("tenet.sandbox.workerLaunch"));
+  const started = yield* WorkersStarted;
+  if (started) yield* started.open;
+  let workerStartMs = Infinity,
+    workerEndMs = 0,
+    longestWorkerMs = 0;
+  for (const task of pending) {
+    const reply = yield* Effect.promise(() => task);
     if ("invalid" in reply) return yield* invalid(reply.invalid);
     if ("failure" in reply) return yield* materializeError(reply.failure);
+    if (!reply.results.length) continue;
+    workerStartMs = Math.min(workerStartMs, reply.startedMs);
+    workerEndMs = Math.max(workerEndMs, reply.endedMs);
+    longestWorkerMs = Math.max(longestWorkerMs, reply.elapsedMs);
     for (const [index, part] of reply.results) parts[index] = part;
+  }
+  yield* Effect.annotateCurrentSpan({
+    workers: workers.length,
+    workerStartMs,
+    workerEndMs,
+    longestWorkerMs,
   });
-  yield* Effect.forEach(workers, run, { concurrency: count, discard: true });
   return parts;
 }, Effect.scoped);
 
@@ -163,8 +185,11 @@ function remember(part: Part, cache: Cache) {
 const subtrees = Effect.fnUntraced(function* (input: Input, count: number) {
   const plan = yield* Effect.try({ try: () => partition(input), catch: materializeError });
   const paths = plan.filter((part) => typeof part === "string");
-  if (!input.modules || paths.length < 16) return { plan, parts: undefined };
-  const workers = Math.min(4, count, availableParallelism());
+  const started = yield* WorkersStarted;
+  const waiting = started && !started.isOpen();
+  if (!input.modules || !paths.length || (paths.length < 16 && !waiting))
+    return { plan, parts: undefined };
+  const workers = paths.length < 16 ? 1 : Math.min(4, count, availableParallelism());
   return { plan, parts: yield* parallel(input, paths, workers) };
 });
 

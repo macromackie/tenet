@@ -137,7 +137,7 @@ function verifyReply({
   assert.equal(proofs.recheck?.target, report.recheck?.target);
   if (proofs.recheck) assert.equal(proofs.recheck.inputs, inputs);
 }
-export function verifyInputs(archive: Archive) {
+export function verifyRequest(archive: Archive) {
   const { read, decode, seal, report, menu } = archive;
   const proofs = decode(Proofs, read(seal.proofs));
   assert.deepEqual(proofs.policy, seal.policy);
@@ -159,6 +159,12 @@ export function verifyInputs(archive: Archive) {
     "Unbound request",
   );
   if (report.spend.requests) assert(seal.pi.length, "Missing trajectory");
+  return proofs;
+}
+
+export function verifyInputs(archive: Archive) {
+  const proofs = verifyRequest(archive);
+  const { read, decode, seal, report } = archive;
   if (seal.packet) read(seal.packet);
   assert.equal(decode(records.policy, read(seal.policy.base)).digest, report.policy.base);
   assert.equal(decode(records.policy, read(seal.policy.head)).digest, report.policy.head);

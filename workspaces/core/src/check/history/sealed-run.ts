@@ -2,6 +2,7 @@ import { Schema as S, type Effect } from "effect";
 import { Digest, Path } from "../../snapshot/index.ts";
 import type { CheckError } from "../evidence/check-errors.ts";
 import { CheckReport } from "./report-schemas.ts";
+import { identity } from "./identity.ts";
 import { ChecklistDoc, Claim } from "../checklist/checklist-document.ts";
 import { ArchivedPlan, Policy } from "../../contracts/index.ts";
 import { Menu, ProbeReceipt } from "../../tools/index.ts";
@@ -73,7 +74,14 @@ export const RunManifest = S.Struct({
   origins: S.Array(S.NonEmptyString),
   entries: Digest,
   pi: S.Array(S.Struct({ path: Path, size: S.Natural, digest: Digest })),
-});
+}).check(
+  S.makeFilter(
+    (seal) =>
+      seal.identity === identity(seal.requestDigest, false) ||
+      seal.identity === identity(seal.requestDigest, true) ||
+      "Unbound request",
+  ),
+);
 export type RunManifest = typeof RunManifest.Type;
 
 export const StoredChecklist = ChecklistDoc.check(

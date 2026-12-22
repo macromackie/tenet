@@ -1,45 +1,44 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { Snapshot } from "../../snapshot/index.ts";
-import { analyzeModule, localFlow, type ModuleModel } from "./module-bindings.ts";
-import { parser } from "../resolution/parser.ts";
+import { GraphParseError, graphError } from "../syntax/errors.ts";
+import { parser, languageOf, ImportFacts } from "../resolution/parser.ts";
 import { memo, type ParseCache } from "../resolution/parse-cache.ts";
-import { CallerSummary, restoreCaller } from "../resolution/summaries.ts";
-
-function compact(model: ModuleModel): typeof CallerSummary.Type {
-  if (model.opaque) return null;
-  const { dependents, effects } = localFlow(model);
-  return {
-    imports: model.imports,
-    typeImports: model.typeImports,
-    wildcards: model.wildcardReexports.map((w) => w.specifier),
-    exports: [...model.exports.values()].flat().map(({ exported, local, specifier, imported }) => ({
-      exported,
-      local,
-      specifier,
-      imported,
-    })),
-    dependents: [...dependents],
-    effects: [...effects],
-  };
-}
+import { resolutionSchema } from "../resolution/file-queries.ts";
+import { grammar } from "../resolution/summaries.ts";
+import { ModuleSummary, restoreModule, summarize } from "./module-summary.ts";
 
 export type ImpactParser = ReturnType<typeof impactParser>;
 
+const ModuleInput = Schema.Struct({
+  ...resolutionSchema(Schema.NullOr(ImportFacts)).fields,
+  impact: ModuleSummary,
+});
+
 export function impactParser(view: Snapshot, cache: ParseCache) {
   const parse = parser(view, cache);
-  const extract = Effect.fnUntraced(function* (path: string) {
-    const file = yield* parse(path);
-    if (!file.value || !file.program || file.gaps.length) return null;
-    return compact(analyzeModule(path, file.program, "caller"));
+  const { local } = parse;
+  // Imports and caller facts come from the same parse. Keep one sealed record
+  // and build maps only for modules reached by the impact traversal.
+  const compute = Effect.fnUntraced(function* (path: string) {
+    const imports = yield* parse.importSyntax(path).pipe(Effect.mapError(graphError));
+    const impact = yield* Effect.try({
+      try: () => summarize(path, imports.syntax?.parsed ?? null),
+      catch: (cause) => new GraphParseError({ message: path, cause }),
+    });
+    const { value, gaps, issues = [] } = imports;
+    return { value, gaps, issues, warnings: [], impact };
   });
-  const load = Effect.fnUntraced(function* (path: string) {
-    const compute = extract(path);
-    const data = yield* parse.local ? parse.local("impact", path, CallerSummary, compute) : compute;
-    return restoreCaller(data);
-  });
+  const moduleInput = memo((path) =>
+    local ? local("importSyntax", path, ModuleInput, compute(path)) : compute(path),
+  );
   function key(path: string) {
     const entry = view.projectedFile(path);
-    return JSON.stringify([path, entry?.mode, entry?.hash]);
+    return JSON.stringify([...grammar(path, "typescript").inputs, entry?.mode, entry?.hash]);
   }
-  return Object.assign(parse, { callerModel: memo(load, cache.models, key) });
+  const load = Effect.fnUntraced(function* (path: string) {
+    if (languageOf(path) !== "typescript") return null;
+    return restoreModule((yield* moduleInput(path)).impact);
+  });
+  const moduleFacts = memo(load, cache.models, key);
+  return Object.assign(parse, { moduleFacts, moduleInput });
 }

@@ -95,10 +95,12 @@ test.concurrent("unreturned glob members invalidate on addition, hidden edits an
 }, 30000);
 
 import * as delegates from "../../src/review/agents/worker-lifecycle.ts";
-import { search } from "../../src/review/inspection/search-index.ts";
+import { indexedFile, search } from "../../src/review/inspection/search-index.ts";
 
 test("concurrent queries and subsequent pages share one frozen scan", async () => {
   using repo = fixture();
+  const text = '// 😀\r\nexport const send=1\r\nconst password="send-secret"';
+  repo.write("mail.ts", text);
   let reads = 0;
   const mock = spyOn(delegates, "delegate").mockImplementation((c) =>
     Effect.gen(function* () {
@@ -117,7 +119,12 @@ test("concurrent queries and subsequent pages share one frozen scan", async () =
       };
       const request = search(job, { side, term: "send", scope: "mail.ts" });
       yield* Effect.all([request, request], { concurrency: 2 });
-      yield* request;
+      const warm = yield* request;
+      const source = yield* indexedFile(job, counted, "mail.ts");
+      expect(source?.unsafe.has(3)).toBeTrue();
+      expect(warm.ranges.map((r) => r.text)).toEqual(["export const send=1\r"]);
+      expect(warm.gaps).toEqual(["Withheld match in mail.ts"]);
+      expect(warm).toEqual(yield* search(c.job, { side, term: "send", scope: "mail.ts" }));
       yield* search(job, { side, term: "export", scope: "mail.ts" });
       return { output: [{ type: "text" as const, text: "{}" }] };
     }),

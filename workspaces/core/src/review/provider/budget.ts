@@ -1,25 +1,44 @@
 import { Deferred, Effect, Fiber } from "effect";
-import type { EntryRecord, Harness, UsageState } from "@earendil-works/pi-durable";
-import type { Usage } from "@earendil-works/pi-ai";
+import type { EntryRecord, Harness, Tx, UsageState } from "@earendil-works/pi-durable";
+import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import { emptySpend, problem, host, type ReviewJob, type CheckError } from "../../check/index.ts";
 import type { ReviewOptions } from "./review-options.ts";
 import { durable } from "../journal/review-errors.ts";
-import { apply } from "../journal/pi-document.ts";
+import { draftState } from "../journal/checklist-state.ts";
+import { apply, document } from "../journal/pi-document.ts";
 import { ctx } from "../journal/harness.ts";
-import { timings, ledger, validLedger, reservation, committed, type Attempt } from "./ledger.ts";
-import { charges, allowance, headroom, adjust, semanticSpawns } from "./charges.ts";
+import {
+  timings,
+  ledger,
+  validLedger,
+  reservation,
+  committed,
+  type Ledger,
+  type Attempt,
+} from "./ledger.ts";
+import { charges, allowance, semanticSpawns, rootTurns } from "./charges.ts";
 import type { Estimate } from "./estimate.ts";
 import type { Digest } from "../../snapshot/index.ts";
+import { Accounting, ordinary } from "./accounting.ts";
+import { Finalization, delegated } from "./finalization.ts";
+import { BudgetDiagnostics } from "./budget-diagnostics.ts";
 
-export const rootTurns = 24;
+export { rootTurns };
 
-function ordinary({ role, verification }: Pick<Attempt, "role" | "verification">) {
-  return role === "rubric" || (role === "worker" && !verification);
+export function ordinaryLimit(limit: number) {
+  if (limit <= 2) return limit;
+  const reserve = Math.max(8, Math.ceil(limit * 0.15));
+  const ceiling = Math.max(1, Math.floor(limit / 4));
+  return limit - Math.min(reserve, ceiling);
 }
 
-function ordinaryLimit(limit: number) {
-  return limit < 5 ? limit : limit - Math.round(limit / 5);
-}
+type Settlement = {
+  id: string;
+  usage: Usage | undefined;
+  output: Digest | undefined;
+  turn: boolean;
+  content: AssistantMessage["content"];
+};
 
 export class Budget {
   timings: ReturnType<typeof timings> = [];
@@ -54,8 +73,13 @@ export class Budget {
     return Deferred.await(serial ? this.finished : this.firstTurn);
   }
   private changed = Deferred.makeUnsafe<void>();
-  private root?: Estimate;
-  challenge?: Estimate;
+  readonly diagnostics = new BudgetDiagnostics();
+  readonly finalization = new Finalization();
+  private cache?: Accounting;
+  private accounting(book: Ledger) {
+    if (!this.cache?.matches(book)) this.cache = new Accounting(book);
+    return this.cache;
+  }
   drain() {
     this.stopped = true;
     return Fiber.interruptAll([...this.pending]);
@@ -75,62 +99,48 @@ export class Budget {
         if (!validLedger(doc, this.deadline)) return false;
         for (const item of Object.values(doc.requests))
           if (item.status === "pending") item.status = "uncertain";
+        this.cache = new Accounting(doc);
+        this.diagnostics.observe(this.cache.pending, this.cache.spend(doc.compactions));
         return true;
       }, ctx),
     ).pipe(
       Effect.flatMap((ok) => (ok ? Effect.void : Effect.fail(problem("Invalid budget ledger")))),
     );
   }
-  private headroom({ role, verification }: Attempt, estimate: Estimate) {
-    if (role === "rubric" && !this.reviewing) return { calls: 0, tokens: 0, usd: 0 };
-    const challenge = this.challenge ?? estimate;
-    return headroom(
-      role,
-      this.root ?? estimate,
-      {
-        ...challenge,
-        input: Math.max(challenge.input, estimate.input),
-      },
-      verification,
-    );
-  }
-  private wait(
-    attempt: Attempt,
-    pending: readonly Attempt[],
-    offer: ReturnType<typeof allowance>,
-    output: number,
-  ) {
+  private wait(attempt: Attempt, pending: Accounting["pending"], limited: boolean) {
     const advisory = attempt.role === "rubric" && this.reviewing;
     const limit = this.limits.maxConcurrency;
-    if (pending.length >= limit) return true;
-    if (ordinary(attempt) && pending.filter(ordinary).length >= ordinaryLimit(limit)) return true;
-    if (advisory && pending.filter((r) => r.role === "rubric").length >= Math.floor(limit / 2))
-      return true;
-    return (!offer || offer.maxTokens < output) && (pending.length > 0 || advisory);
+    if (pending.count >= limit) return true;
+    if (ordinary(attempt) && pending.ordinary >= ordinaryLimit(limit)) return true;
+    if (advisory && pending.rubric >= Math.floor(limit / 2)) return true;
+    return limited && (pending.count > 0 || advisory);
   }
   #admit(id: string, estimate: Estimate, attempt: Attempt) {
     return durable(() =>
       this.h.commit(async (tx) => {
         const doc = await tx.doc(ledger);
         const started = Date.now();
-        if (this.stopped || started >= this.deadline || this.failure) return null;
-        const reserve = this.headroom(attempt, estimate);
-        const offer = allowance(
-          this.limits,
-          charges(doc),
-          adjust(doc, attempt.bucket, estimate),
-          reserve,
-        );
-        const requests = Object.values(doc.requests);
-        const pending = requests.filter((r) => r.status === "pending");
-        if (
-          attempt.role === "coordinator" &&
-          requests.filter((r) => r.role === "coordinator" && r.turn).length >= rootTurns
-        )
-          return "turn_limit";
-        if (this.wait(attempt, pending, offer, estimate.output)) return "wait";
-        if (!offer) return null;
-        doc.requests[id] = reservation(id, attempt, started, estimate, offer, doc);
+        if (this.stopped || this.failure) return null;
+        if (started >= this.deadline) {
+          this.diagnostics.deny(attempt, { dimension: "deadline" });
+          return null;
+        }
+        const index = this.accounting(doc);
+        if (attempt.role === "coordinator" && index.turns >= rootTurns) return "turn_limit";
+        const adjusted = index.adjust(attempt.bucket, estimate);
+        const reserve = this.finalization.reserve(attempt, adjusted, index, this.reviewing);
+        const spend = index.spend(doc.compactions);
+        const offer = allowance(this.limits, spend, adjusted, reserve);
+        const limited = "dimension" in offer || offer.maxTokens < estimate.output;
+        if (this.wait(attempt, index.pending, limited)) return "wait";
+        if ("dimension" in offer) {
+          this.diagnostics.deny(attempt, offer);
+          return null;
+        }
+        const ticket = reservation(id, attempt, started, estimate, offer, index.last(attempt));
+        doc.requests[id] = ticket;
+        index.admit(ticket);
+        this.diagnostics.observe(index.pending, index.spend(doc.compactions));
         return offer.maxTokens;
       }, ctx),
     );
@@ -138,7 +148,7 @@ export class Budget {
   reserve(estimate: Estimate, attempt: Attempt) {
     return Effect.gen({ self: this }, function* () {
       const id = crypto.randomUUID();
-      if (attempt.role === "coordinator") this.root = estimate;
+      if (attempt.role === "coordinator") this.finalization.coordinator = estimate;
       for (;;) {
         const changed = this.changed;
         const maxTokens = yield* this.#admit(id, estimate, attempt);
@@ -166,8 +176,12 @@ export class Budget {
         return {
           id,
           maxTokens,
-          settle: (usage?: Usage, output?: Digest, turn = false) =>
-            this.#settle({ id, usage, output, turn }),
+          settle: (
+            usage?: Usage,
+            output?: Digest,
+            turn = false,
+            content: AssistantMessage["content"] = [],
+          ) => this.#settle({ id, usage, output, turn, content }),
         };
       }
     });
@@ -179,42 +193,38 @@ export class Budget {
       return Deferred.succeed(changed, undefined);
     });
   }
-  #settle({
-    id,
-    usage,
-    output,
-    turn,
-  }: {
-    id: string;
-    usage: Usage | undefined;
-    output: Digest | undefined;
-    turn: boolean;
-  }) {
-    return durable(() =>
-      this.h.commit(async (tx) => {
-        const book = await tx.doc(ledger);
-        const ticket = book.requests[id];
-        if (!ticket || ticket.status !== "pending") return;
-        ticket.ended = Date.now();
-        ticket.response = output ?? null;
-        ticket.turn = turn;
-        ticket.status = usage ? "settled" : "uncertain";
-        if (usage) {
-          const { input, output, cacheRead, cacheWrite, totalTokens, cost } = usage;
-          ticket.actual = { input, output, cacheRead, cacheWrite, totalTokens, usd: cost.total };
-        }
-        if (this.job) {
-          const command = host(
-            this.job.lease.run,
-            { kind: "meter", spend: charges(book) },
-            ticket.ended,
-            ["ticket", id],
-          );
-          await apply(tx, this.job, command);
-        }
-        return ticket.role === "coordinator" && turn;
-      }, ctx),
-    ).pipe(
+  private async record(tx: Tx, { id, usage, output, turn, content }: Settlement) {
+    const book = await tx.doc(ledger);
+    const ticket = book.requests[id];
+    if (!ticket || ticket.status !== "pending") return;
+    const index = this.accounting(book);
+    ticket.ended = Date.now();
+    ticket.response = output ?? null;
+    ticket.turn = turn;
+    ticket.status = usage ? "settled" : "uncertain";
+    if (usage) {
+      const { input, output, cacheRead, cacheWrite, totalTokens, cost } = usage;
+      ticket.actual = { input, output, cacheRead, cacheWrite, totalTokens, usd: cost.total };
+    }
+    const ready = ticket.role === "coordinator" && turn;
+    if (this.job && ready) {
+      const draft = await tx.doc(document);
+      ticket.completion = delegated(content, draftState(this.job, draft.state), this.job);
+    }
+    index.settle(ticket);
+    const spend = index.spend(book.compactions);
+    this.diagnostics.observe(index.pending, spend);
+    if (this.job) {
+      const command = host(this.job.lease.run, { kind: "meter", spend }, ticket.ended, [
+        "ticket",
+        id,
+      ]);
+      await apply(tx, this.job, command);
+    }
+    return ready;
+  }
+  #settle(result: Settlement) {
+    return durable(() => this.h.commit((tx) => this.record(tx, result), ctx)).pipe(
       Effect.flatMap((ready) =>
         ready ? Deferred.succeed(this.firstTurn, undefined).pipe(Effect.asVoid) : Effect.void,
       ),
@@ -232,6 +242,7 @@ export class Budget {
       this.h.commit(async (tx) => {
         const book = await tx.doc(ledger);
         book.compactions = compactions;
+        if (this.job) this.diagnostics.spawns((await tx.doc(document)).failures);
         let cacheReadTokens = 0,
           cacheWriteTokens = 0;
         for (const ticket of Object.values(book.requests)) {
@@ -247,7 +258,12 @@ export class Budget {
   }
   spend(usage?: UsageState) {
     return durable(() => this.h.snapshot(ledger, ctx)).pipe(
-      Effect.map((book) => (book ? charges(book, usage) : emptySpend)),
+      Effect.map((book) => {
+        if (!book) return emptySpend;
+        const spend = charges(book, usage);
+        this.diagnostics.observe(this.accounting(book).pending, spend);
+        return spend;
+      }),
     );
   }
 }

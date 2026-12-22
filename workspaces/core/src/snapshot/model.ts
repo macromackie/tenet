@@ -9,8 +9,9 @@ export const Entry = Schema.Struct({
   mode: Schema.Literals(["file", "executable", "symlink"]),
 });
 export type Entry = typeof Entry.Type;
+const validFile = Schema.is(FilePath);
 export const Path = Schema.String.check(
-  Schema.makeFilter((p) => p === normalize(p) && Schema.is(FilePath)(p)),
+  Schema.makeFilter((p) => p === normalize(p) && validFile(p)),
 );
 export const Member = Schema.Struct({
   path: Path,

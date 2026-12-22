@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { basename } from "node:path";
 import { Effect, Scope, Semaphore } from "effect";
-import { singleFlight } from "./cache.ts";
+
 import { changed, invalid } from "./errors.ts";
 import { dependencyNames, destination, signature, type Stamp } from "./dependency.ts";
 export { destination, volatile } from "./dependency.ts";
@@ -22,7 +22,7 @@ export function installationStamp(path: string) {
   return dependencyNames(path).length ? "installed" : "absent";
 }
 
-function matches(
+export function matches(
   path: string,
   previous: Stamp,
   info: fs.BigIntStats,
@@ -112,6 +112,24 @@ export function unchanged(stamps: Map<string, string>) {
   });
 }
 
+// Notifications can arrive late or be lost. They only prompt earlier checks.
+// Copying validates each source directly and publication always forces a walk.
+const observeChanges = Effect.fnUntraced(function* (target: string, invalidate: () => void) {
+  let active = true;
+  const open = Effect.try(() => {
+    const watch = fs.watch(target, { recursive: true, persistent: false }, invalidate);
+    watch.on("error", () => {
+      active = false;
+      invalidate();
+    });
+    return watch;
+  }).pipe(Effect.orElseSucceed(() => null));
+  const watcher = yield* Effect.acquireRelease(open, (handle) =>
+    Effect.sync(() => handle?.close()),
+  );
+  return () => active && watcher !== null;
+});
+
 export const validation = Effect.fnUntraced(function* (
   target: string,
   stamps: Stamps,
@@ -120,34 +138,35 @@ export const validation = Effect.fnUntraced(function* (
   destinations: Destinations,
 ) {
   let stale = false;
+  let generation = 0;
+  let verified = -1;
+  const invalidate = () => {
+    generation++;
+  };
+  const watching = yield* observeChanges(target, invalidate).pipe(Scope.provide(scope));
   const live = Effect.suspend(() => (stale ? Effect.fail(changed(target)) : Effect.void));
   const full = verifyTree(stamps, members).pipe(
     Effect.andThen(verifyBindings(destinations, (path, target) => destination(path) === target)),
     Effect.withSpan("tenet.sandbox.physicalValidation"),
   );
-  const pending = singleFlight<void>("pending");
   const lock = yield* Semaphore.make(1);
-  let generation = 0;
-  const walk = Effect.gen(function* () {
-    yield* Effect.yieldNow;
-    // A later fence must recheck paths already visited before a yield.
-    generation++;
+  const poison = Effect.sync(() => {
+    stale = true;
+  });
+  const current = Effect.gen(function* () {
     yield* live;
-    yield* full;
+    if (!watching()) invalidate();
+    while (verified !== generation) {
+      const before = generation;
+      yield* full;
+      verified = before;
+    }
   }).pipe(
-    Effect.tapError(() =>
-      Effect.sync(() => {
-        stale = true;
-      }),
-    ),
+    Effect.tapError(() => poison),
     lock.withPermits(1),
   );
-  const validate = Effect.suspend(() => pending(String(generation), walk));
-  yield* Scope.addFinalizer(
-    scope,
-    Effect.sync(() => {
-      stale = true;
-    }),
-  );
-  return { live, validate };
+  // Increment before waiting so an older walk can never satisfy a closing fence.
+  const validate = Effect.andThen(Effect.sync(invalidate), current);
+  yield* Scope.addFinalizer(scope, poison);
+  return { live, validate, current, poison };
 });

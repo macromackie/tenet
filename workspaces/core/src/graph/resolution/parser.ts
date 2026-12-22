@@ -33,6 +33,7 @@ function localSyntax(syntax: ParsedSource, path: string) {
 }
 
 export type ParseFile = ReturnType<typeof parser>;
+
 export function parser(view: Snapshot, cache: ParseCache) {
   const parse = Effect.fnUntraced(function* (path: string, metricsOnly = false) {
     const loaded = yield* loadSyntax(view, cache, path);
@@ -41,7 +42,12 @@ export function parser(view: Snapshot, cache: ParseCache) {
     const cached = localSyntax(syntax, path);
     if (cached.full) return cached.full;
     if (metricsOnly && cached.metrics) return cached.metrics;
-    const result = yield* extract(new Source(path, syntax.text), language, syntax, metricsOnly);
+    const result = yield* extract(
+      new Source(path, syntax.text),
+      language,
+      syntax,
+      metricsOnly ? "metrics" : "full",
+    );
     const partial = metricsOnly && syntax.parsed !== null;
     if (partial) {
       cached.metrics = result;
@@ -52,14 +58,51 @@ export function parser(view: Snapshot, cache: ParseCache) {
     }
     return result;
   });
-  const importSyntax = Effect.fnUntraced(function* (path: string) {
+  function residentText(path: string) {
+    const entry = view.projectedFile(path);
+    return entry ? cache.resident(path, entry, languageOf(path))?.syntax.text : undefined;
+  }
+  const summaries = cache.summaries;
+  const local = summaries?.local(view, languageOf);
+  const analyze = summaries?.bind(["snapshot", view.id]);
+  const linked: QuerySummary | undefined = analyze
+    ? (name, key, schema, compute) => analyze(null, schema, compute, name, key)
+    : undefined;
+  const moduleSyntax = (path: string) => readModule(view, cache, path);
+  return Object.assign(parse, {
+    local,
+    linked,
+    importSyntax: importsFor(view, cache),
+    moduleSyntax,
+    summaries,
+    residentText,
+    sizeFacts: sizesFor(view, cache),
+  });
+}
+
+function sizesFor(view: Snapshot, cache: ParseCache) {
+  return Effect.fnUntraced(function* (path: string) {
+    const loaded = yield* loadSyntax(view, cache, path);
+    if (!("syntax" in loaded)) return loaded;
+    const { language, syntax } = loaded;
+    const cached = localSyntax(syntax, path);
+    if (cached.full) return cached.full;
+    if (cached.metrics) return cached.metrics;
+    if (!syntax.parsed)
+      return yield* extract(new Source(path, syntax.text), language, syntax, "full");
+    return yield* extract(new Source(path, syntax.text), language, syntax, "size");
+  });
+}
+
+function importsFor(view: Snapshot, cache: ParseCache) {
+  return Effect.fnUntraced(function* (path: string) {
     const loaded = yield* loadSyntax(view, cache, path);
     if (!("syntax" in loaded))
-      return { value: null, ...grouped(parseIssues({ path, gaps: loaded.gaps })) };
+      return { syntax: null, value: null, ...grouped(parseIssues({ path, gaps: loaded.gaps })) };
     const { syntax, language } = loaded;
     const cached = localSyntax(syntax, path);
-    if (cached.full) return importResult(cached.full.value, cached.full.issues);
-    if (cached.imports) return cached.imports;
+    if (cached.full) return { syntax, ...importResult(cached.full.value, cached.full.issues) };
+    if (cached.imports) return { syntax, ...cached.imports };
     const source = new Source(path, syntax.text);
     const { parsed } = syntax;
     if (!parsed) return yield* new GraphParseError({ message: path });
@@ -68,16 +111,8 @@ export function parser(view: Snapshot, cache: ParseCache) {
       { path, language, globalScript, imports: source.imports },
       diagnostics(source, methodIssues),
     );
-    return cached.imports;
+    return { syntax, ...cached.imports };
   });
-  const summaries = cache.summaries;
-  const local = summaries?.local(view, languageOf);
-  const analyze = summaries?.bind(["snapshot", view.id]);
-  const linked: QuerySummary | undefined = analyze
-    ? (name, key, schema, compute) => analyze(null, schema, compute, name, key)
-    : undefined;
-  const moduleSyntax = (path: string) => readModule(view, cache, path);
-  return Object.assign(parse, { local, linked, importSyntax, moduleSyntax });
 }
 
 const readModule = Effect.fnUntraced(function* (view: Snapshot, cache: ParseCache, path: string) {
@@ -115,7 +150,7 @@ const extract = Effect.fnUntraced(function* (
   source: Source,
   language: Language,
   { lexical, parsed, rust: analysis }: ParsedSource,
-  metricsOnly: boolean,
+  mode: "full" | "metrics" | "size",
 ) {
   const { path, text } = source;
   let program: Program | undefined;
@@ -124,13 +159,14 @@ const extract = Effect.fnUntraced(function* (
     ({ program, globalScript } = yield* typescript({
       source,
       parsed,
-      mode: metricsOnly ? "metrics" : "full",
+      mode: mode === "size" ? "metrics" : mode,
     }));
   } else if (language === "python") python(source, lexical);
   const includes = analysis ? rust({ source, syntax: analysis }) : [];
-  const { complexity, failureTests } = program
-    ? yield* measure(source, program)
-    : { complexity: [], failureTests: [] };
+  const { complexity, failureTests } =
+    program && mode !== "size"
+      ? yield* measure(source, program)
+      : { complexity: [], failureTests: [] };
   const { symbols, imports, effects, starts } = source;
   const lines = Math.max(1, starts.length - Number(starts.at(-1) === text.length));
   return {
@@ -156,7 +192,11 @@ const extract = Effect.fnUntraced(function* (
   };
 });
 
-const loadSyntax = Effect.fnUntraced(function* (view: Snapshot, cache: ParseCache, path: string) {
+export const loadSyntax = Effect.fnUntraced(function* (
+  view: Snapshot,
+  cache: ParseCache,
+  path: string,
+) {
   const gaps: string[] = [];
   const entry = view.projectedFile(path);
   if (!entry) return { value: null, gaps: [path + ": file missing"] };

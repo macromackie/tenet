@@ -17,12 +17,12 @@ test("a worker can cite an exact UTF-16 span after following assignment pointers
   const events: ChecklistDoc[] = [];
   const provider = script((ctx) => {
     if (tools(ctx).includes("delegate")) return coordinator(ctx);
-    const { batch, items } = assignment(ctx);
+    const { batch, items, paths } = assignment(ctx);
     const reads = parsedResults(ctx);
     if (!reads.length)
       return reply(
         ...items.map(({ kind, path }: { kind: string; path: string }) =>
-          fauxToolCall("read", { kind, path, claim: "C1" }),
+          fauxToolCall("read", { kind, path: paths[path], claim: "C1" }),
         ),
       );
     const file = reads.find((r) => r.location?.path === "mail.ts");
@@ -90,28 +90,34 @@ test("path citations reject fabricated, ambiguous and undelivered evidence befor
   ).toEqual([{ path: "mail.ts", line: 2, column: 14, endLine: 2, endColumn: 18 }]);
 }, 20000);
 
-test("ordinary workers queue while confirmation takes the reserved slot", async () => {
+test.each([
+  [5, 4],
+  [96, 81],
+])("at %i concurrent calls only %i ordinary workers enter", async (maxConcurrency, width) => {
   const config = { models: createModels(), registry: createRegistry() };
   await Effect.runPromise(
     scopedHarness(null, config, (h) =>
       Effect.gen(function* () {
-        const budget = new Budget({ ...options.limits, maxConcurrency: 5 }, Date.now() + 5000, h);
+        const budget = new Budget({ ...options.limits, maxConcurrency }, Date.now() + 5000, h);
         yield* budget.restore();
         const cost = { input: 1, output: 2, cacheRead: 1, cacheWrite: 1 };
         const size = estimate({ messages: [] }, cost, 512);
-        const reserve = (verification = false) =>
+        const reserve = (verification = false, role = "worker") =>
           budget.reserve(size, {
-            role: "worker",
+            role,
             bucket: "workers",
             session: "worker",
             request: fingerprint("request"),
             verification,
           });
-        const active = yield* Effect.forEach([1, 2, 3, 4], () => reserve());
+        const active = yield* Effect.forEach(Array.from({ length: width }), () => reserve());
         const waiting = yield* reserve().pipe(Effect.forkChild({ startImmediately: true }));
-        const confirmation = yield* reserve(true);
+        const protectedSlots = Array.from({ length: maxConcurrency - width });
+        const priority = yield* Effect.forEach(protectedSlots.keys(), (i) =>
+          i === 1 ? reserve(false, "coordinator") : reserve(true),
+        );
         expect(waiting.pollUnsafe()).toBeUndefined();
-        yield* confirmation.settle();
+        yield* Effect.forEach(priority, (ticket) => ticket.settle());
         yield* Effect.forEach(active.slice(0, 1), (ticket) => ticket.settle());
         const resumed = yield* Fiber.join(waiting);
         yield* resumed.settle();

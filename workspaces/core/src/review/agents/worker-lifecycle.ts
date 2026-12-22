@@ -86,7 +86,7 @@ async function reserve(tx: Tx, c: Call, policy: Policy, input: Input): Promise<R
   }
   const child = await createChild(tx, api, doc, check.doc);
   await configure(tx, child.id, policy.agent(child.batch));
-  writeReduction({ owner: job, draft, previous: doc, doc: child.doc });
+  writeReduction({ owner: job, draft, previous: doc, doc: child.doc, appendEvidence: true });
   draft.assignments[String(api.taskId)] = { input: "", digest: operation.args };
   return { kind: "reserved", child };
 }
@@ -135,8 +135,15 @@ const prepare = Effect.fnUntraced(function* (
     return { kind: "sleep", until: Math.min(api.now() + 50, until) };
 
   const { id, doc, batch } = reservation.child;
-  const packet = batch.submission === null ? yield* inline({ ...c, doc }, batch) : { content: "" };
-  return yield* start(c, policy, input, { id, ...packet }, until);
+  const [child, packet] = yield* Effect.all(
+    [
+      durable(() => api.conversation(id, context)),
+      batch.submission === null ? inline({ ...c, doc }, batch) : Effect.succeed({ content: "" }),
+    ],
+    { concurrency: 2 },
+  );
+  if (!child) return yield* problem("Missing assigned conversation");
+  return yield* start(c, policy, input, { child, ...packet }, until);
 });
 function active(b: Call["batch"], input: Input, prior: number | null) {
   return (
@@ -147,7 +154,7 @@ function active(b: Call["batch"], input: Input, prior: number | null) {
     b.submission === prior
   );
 }
-type Packet = { id: ConversationId } & Effect.Success<ReturnType<typeof inline>>;
+type Packet = { child: ConversationHandle } & Effect.Success<ReturnType<typeof inline>>;
 async function admit({
   tx,
   c,
@@ -195,8 +202,7 @@ const start = Effect.fnUntraced(function* (
   until: number,
 ): Effect.fn.Return<ToolExecutionResult | ToolPark, CheckError> {
   const { api, context } = c;
-  const child = yield* durable(() => api.conversation(packet.id, context));
-  if (!child) return yield* problem("Missing assigned conversation");
+  const { child } = packet;
   const bound = yield* durable(() =>
     api.commit(async (tx) => {
       const owner = await tx.conversation(child.id);

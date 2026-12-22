@@ -4,7 +4,7 @@ import type { SandboxError } from "./errors.ts";
 type Completion<A, E> = Exit.Exit<A, E>;
 
 export function singleFlight<A, E extends SandboxError = SandboxError>(
-  retain: "snapshot" | "pending" = "snapshot",
+  retain: "snapshot" | "pending" | "success" = "snapshot",
 ) {
   const flights = new Map<string, Deferred.Deferred<Completion<A, E>>>();
   return function get(key: string, acquire: Effect.Effect<A, E>): Effect.Effect<A, E> {
@@ -20,7 +20,12 @@ export function singleFlight<A, E extends SandboxError = SandboxError>(
         const gate = Deferred.makeUnsafe<Completion<A, E>>();
         flights.set(key, gate);
         const exit = yield* Effect.exit(restore(acquire));
-        if (retain === "pending" || Exit.hasInterrupts(exit) || Exit.hasDies(exit))
+        if (
+          retain === "pending" ||
+          (retain === "success" && Exit.isFailure(exit)) ||
+          Exit.hasInterrupts(exit) ||
+          Exit.hasDies(exit)
+        )
           flights.delete(key);
         yield* Deferred.succeed(gate, exit);
         return yield* exit;

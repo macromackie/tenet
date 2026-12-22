@@ -1,3 +1,5 @@
+import { claimById, evidenceById } from "../journal/checklist-index.ts";
+import { objectBatch } from "./artifacts.ts";
 import { committed } from "../journal/assignment-entry.ts";
 import { Effect } from "effect";
 import {
@@ -55,8 +57,7 @@ function provenance({ source, part, c }: ObservationInput) {
 }
 const observe = Effect.fn("tenet.review.observe")(function* (input: ObservationInput) {
   const { c, claim, part, source, location, quote } = input;
-  if (redact(quote) !== quote) return yield* problem("Sensitive evidence withheld");
-  const excerpt = yield* c.job.store.put(new TextEncoder().encode(quote));
+  const excerpt = hashBytes(new TextEncoder().encode(quote));
   const evidence: Evidence = {
     ...provenance(input),
     id: "pending",
@@ -87,7 +88,7 @@ function visible({ c, part, span, e }: CitationInput & { e: Evidence }) {
   return assigned({ c, part, source: e });
 }
 function assigned({ c, part, source }: Pick<ObservationInput, "c" | "part" | "source">) {
-  const owner = c.doc.claims.find((x) => x.id === source.claim);
+  const owner = claimById(c.doc, source.claim);
   if (!owner || source.attempt !== owner.attempt) return false;
   return (
     source.claim === part.claim ||
@@ -120,10 +121,15 @@ function lineMatch(
   };
   return { source, location, quote };
 }
+function candidatesFor(c: Call, span: Span) {
+  if (!("ref" in span)) return c.doc.evidence;
+  const ref = evidenceById(c.doc, span.ref);
+  return ref ? [ref] : [];
+}
 const resolveSpan = Effect.fn("tenet.review.subspan")(function* (input: CitationInput) {
   const { c, span } = input;
   const matches = new Map<string, Match>();
-  for (const source of c.doc.evidence) {
+  for (const source of candidatesFor(c, span)) {
     if (!source.location || !visible({ ...input, e: source })) continue;
     const bytes = yield* c.job.store.get(source.excerpt);
     if (hashBytes(bytes) !== source.excerpt) return yield* problem("Damaged excerpt");
@@ -175,15 +181,11 @@ const selection = Effect.fnUntraced(function* (c: Call, d: typeof Input.Type) {
   if (!part) return yield* problem("Unknown or unassigned claim");
   return part;
 });
-const evidence = Effect.fnUntraced(function* ({
-  c,
-  part,
-  items,
-}: {
-  c: Call;
-  part: Part;
-  items: readonly (string | Match)[];
-}) {
+const evidence = Effect.fnUntraced(function* (
+  c: Call,
+  part: Part,
+  items: readonly (string | Match)[],
+) {
   const refs: string[] = [];
   let selected = c.batch ? part : current(c.doc, part);
   for (const ref of items) {
@@ -191,11 +193,11 @@ const evidence = Effect.fnUntraced(function* ({
       refs.push(ref);
       continue;
     }
-    const before = c.doc.claims.find((x) => x.id === part.claim);
+    const before = claimById(c.doc, part.claim);
     if (!c.batch && before?.version !== selected.version) return yield* problem("Stale part");
     if (!before) return yield* problem("Unknown claim");
     refs.push(yield* observe({ c, part: selected, claim: before, ...ref }));
-    const after = c.doc.claims.find((x) => x.id === part.claim);
+    const after = claimById(c.doc, part.claim);
     if (!c.batch && after) selected = { ...selected, version: after.version };
   }
   return { part: selected, refs };
@@ -243,7 +245,7 @@ const prepare = Effect.fnUntraced(function* (c: Call, d: Proposal) {
           item.quote === defect.anchor &&
           fingerprint(item.location) === fingerprint(defect.location)
         );
-      const e = c.doc.evidence.find((e) => e.id === item);
+      const e = evidenceById(c.doc, item);
       return e?.excerpt === hash && fingerprint(e.location) === fingerprint(defect.location);
     });
     if (!exact)
@@ -253,17 +255,33 @@ const prepare = Effect.fnUntraced(function* (c: Call, d: Proposal) {
   }
   return { part, d, items, defects };
 });
+type Prepared = Effect.Success<ReturnType<typeof prepare>>;
+const saveQuotes = Effect.fnUntraced(function* (c: Call, prepared: Prepared[]) {
+  const objects = objectBatch();
+  const quotes = new Set<string>();
+  for (const { items, d } of prepared) {
+    for (const item of items) {
+      if (typeof item === "string" || quotes.has(item.quote)) continue;
+      if (redact(item.quote) !== item.quote)
+        return yield* issue(d)(problem("Sensitive evidence withheld"));
+      objects.text(item.quote);
+      quotes.add(item.quote);
+    }
+  }
+  if (quotes.size) yield* objects.flush(c.job.store);
+});
 export const decisions = Effect.fn("tenet.review.decisions")(function* (
   c: Call,
-  inputs: readonly (typeof Input.Type)[],
+  inputs: readonly Proposal[],
 ) {
   const prepared = yield* Effect.forEach(inputs, (d) =>
     prepare(c, d).pipe(Effect.mapError(issue(d))),
   );
+  yield* saveQuotes(c, prepared);
   const result: Decision[] = [];
   for (const { part, d, items, defects } of prepared) {
     result.push({
-      ...(yield* evidence({ c, part, items }).pipe(Effect.mapError(issue(d)))),
+      ...(yield* evidence(c, part, items).pipe(Effect.mapError(issue(d)))),
       outcome: d.outcome,
       reason: d.reason,
       receipts: d.receipts ?? [],

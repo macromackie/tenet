@@ -45,13 +45,13 @@ function definitions(tree: Trees) {
 type Problem = { call: Invocation; detail: string; generated?: boolean; binding?: string };
 function include(call: Invocation, text: string): Problem {
   const expansion =
-    /^include\s*!\s*\(\s*concat\s*!\s*\(\s*env\s*!\s*\(\s*"OUT_DIR"\s*\)\s*,\s*"([^"\r\n]*)"/u.exec(
+    /^include\s*!\s*\(\s*concat\s*!\s*\(\s*env\s*!\s*\(\s*"OUT_DIR"\s*\)\s*,\s*"(\/[^"\\\r\n]*)"\s*,?\s*\)\s*,?\s*\)$/u.exec(
       text.slice(call.start, call.end),
     );
   const detail = expansion
-    ? "Rust include! needs the build.rs output $OUT_DIR" +
+    ? "Rust include! requires the build.rs output $OUT_DIR" +
       expansion[1] +
-      ". The snapshot lacks its expansion and transitive inputs."
+      ". Its expansion and transitive inputs are unavailable in this snapshot."
     : "Rust include! requires captured source expansion";
   return { call, detail, generated: !!expansion };
 }

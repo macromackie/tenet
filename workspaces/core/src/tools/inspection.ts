@@ -13,15 +13,22 @@ export function under(root: string, path: string) {
   return root === "." || root === "" ? path : root + "/" + path;
 }
 
+const decoded = new WeakMap<Snapshot, Map<Digest, string>>();
+
 export const contents = Effect.fnUntraced(function* (snapshot: Snapshot, entry: Entry | null) {
   if (!entry) return null;
   if (entry.mode === "symlink")
     return yield* new ToolReadError({ message: "Expected a regular file" });
+  const cache = decoded.getOrInsertComputed(snapshot, (): Map<Digest, string> => new Map());
+  const known = cache.get(entry.hash);
+  if (known !== undefined) return known;
   const bytes = yield* snapshot.bytes(entry.hash);
-  return yield* Effect.try({
+  const text = yield* Effect.try({
     try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
     catch: (cause) => new ToolReadError({ message: "Invalid UTF-8", cause }),
   });
+  cache.set(entry.hash, text);
+  return text;
 });
 
 export type Check = (check: Inspection) => Effect.Effect<void, ReadError>;

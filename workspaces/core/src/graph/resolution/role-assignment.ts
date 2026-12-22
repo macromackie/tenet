@@ -11,6 +11,7 @@ import { contents } from "../syntax/source.ts";
 import { config } from "./packages.ts";
 import { lookup } from "./parse-cache.ts";
 import { readGeneratedPatterns, roleAssignment } from "../syntax/roles.ts";
+import type { FileQueries } from "./file-queries.ts";
 import type { RustModules } from "./rust-module-index.ts";
 
 const Roles = Schema.Record(Text, Schema.Array(Text));
@@ -37,7 +38,15 @@ function explicit(path: string, settings: Settings) {
   return rules.find(({ glob }) => glob.match(path))?.role;
 }
 
-export function roleQuery({ view, rust }: { view: Snapshot; rust: RustModules }) {
+export function roleQuery({
+  view,
+  rust,
+  residentText,
+}: {
+  view: Snapshot;
+  rust: RustModules;
+  residentText: FileQueries["residentText"];
+}) {
   const patterns = lookup("rolePatterns", Patterns, function* () {
     const gaps: string[] = [];
     const generated = [
@@ -54,7 +63,7 @@ export function roleQuery({ view, rust }: { view: Snapshot; rust: RustModules })
     const matched = roleAssignment(path, "", settings.generated, explicit(path, settings));
     if (matched.source === "explicit" || matched.source === "generated")
       return { value: matched, gaps };
-    const text = yield* contents({ view, path, gaps: [] });
+    const text = residentText(path) ?? (yield* contents({ view, path, gaps: [] }));
     const local = text === null ? matched : roleAssignment(path, text);
     if (local.role !== "production" || !path.endsWith(".rs")) return { value: local, gaps };
     const index = yield* rust(".");

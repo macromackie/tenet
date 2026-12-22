@@ -1,9 +1,16 @@
+import { bytes } from "../../src/check/index.ts";
+import { fingerprint } from "../../src/snapshot/index.ts";
+import { openHistory } from "../../src/storage/index.ts";
+import { loadResult } from "../../src/review/inspection/artifacts.ts";
+import { envelope } from "../../src/review/journal/protocol.ts";
+import { cut } from "../../src/review/journal/ranges.ts";
+import { redact } from "../../src/review/journal/review-errors.ts";
 import { renameSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { fauxToolCall as call, type TranscriptContext } from "@earendil-works/pi-ai";
-import { commit } from "../fixture.ts";
-import { check, fixture, options, parsedResults, pass, reply, script } from "./harness.ts";
+import { commit, scoped } from "../fixture.ts";
+import { check, fixture, options, parsedResults, results, pass, reply, script } from "./harness.ts";
 import type { ChecklistDoc } from "../../src/check/index.ts";
 
 function review(ctx: TranscriptContext, path?: string, from = "base") {
@@ -119,3 +126,64 @@ for (const path of ["worker,prep.ts", undefined]) {
     20000,
   );
 }
+
+function expectedDiff(texts: string[]) {
+  const items = texts.map((text, index) => ({
+    op: "+",
+    old: null,
+    new: index + 1,
+    text,
+    eol: "lf",
+  }));
+  const raw = JSON.stringify({ claim: "C1", items });
+  const safe = redact(raw);
+  const data = JSON.parse(safe);
+  const gaps = raw === safe ? [] : ["Sensitive fields withheld"];
+  const encoded = bytes(data);
+  const text = new TextDecoder().decode(encoded);
+  const next = cut(text, 0, 12000);
+  return { items, data, gaps, text: text.slice(0, next), next, size: encoded.length };
+}
+
+test.concurrent("a diff seals the entire redacted result and delivers the exact first page", async () => {
+  using repo = fixture();
+  const path = "large.txt";
+  const lines = Array.from(Array(2400).keys(), (i) => "row " + i + " 😀");
+  lines[3] = 'password="first-secret"';
+  lines[2300] = 'token="last-secret"';
+  repo.write(path, lines.join("\n") + "\n");
+  const events: ChecklistDoc[] = [];
+  let delivered = "";
+  const f = script((ctx) => {
+    const [policy, file, diff] = parsedResults(ctx);
+    if (!diff) return review(ctx, path);
+    delivered = results(ctx)[2] ?? "";
+    return reply(call("finish", { decide: [pass("C1", [...policy.refs, ...file.refs])] }));
+  });
+  const report = await check(repo.root, f.stream, options, events);
+  const q = events.at(-1)?.consultations?.find((item) => item.kind === "diff");
+  if (!q) throw Error("No diff consultation");
+  const { items, data, gaps, text, next, size } = expectedDiff(lines);
+  expect(q.diff?.hunks).toBe(fingerprint(items));
+  const handle = "T" + q.id.slice(3);
+  const cursor = next + "." + fingerprint(["cursor/1", q.id, null, next]).slice(3);
+  const first = {
+    text,
+    format: "json",
+    handle,
+    size,
+    cursor,
+    next,
+    gaps,
+    complete: false,
+    truncated: true,
+  };
+  expect(delivered).toBe(envelope(first, []));
+  expect(delivered).not.toContain("first-secret");
+  await scoped(function* () {
+    const archive = yield* (yield* openHistory(repo.root)).read(report.run);
+    const stored = yield* loadResult(archive, q.artifact);
+    expect(Buffer.from(stored).equals(bytes({ data, gaps, ranges: [] }))).toBeTrue();
+    expect(Buffer.from(stored).includes("last-secret")).toBeFalse();
+  });
+}, 20000);

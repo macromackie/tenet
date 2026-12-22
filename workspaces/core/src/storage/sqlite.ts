@@ -6,7 +6,18 @@ import { Lease } from "../check/index.ts";
 import { fastTestIO, prepare, regular, stat } from "./files.ts";
 import type { Verified } from "./verified.ts";
 import { io } from "./errors.ts";
-const schema = `
+const legacy = `
+CREATE TABLE IF NOT EXISTS entry_claims(run TEXT,conversation INTEGER,entry INTEGER,rowId TEXT,claim TEXT,
+ PRIMARY KEY(run,conversation,entry,rowId,claim),FOREIGN KEY(run,conversation,entry) REFERENCES entries ON DELETE CASCADE) STRICT;
+CREATE INDEX IF NOT EXISTS row_claims ON entry_claims(run,rowId,claim);
+`;
+const membership = `
+CREATE TABLE IF NOT EXISTS entry_rows(run TEXT,conversation INTEGER,entry INTEGER,rowId TEXT,
+ PRIMARY KEY(run,conversation,entry,rowId),FOREIGN KEY(run,conversation,entry) REFERENCES entries ON DELETE CASCADE) STRICT, WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS rows_by_id ON entry_rows(run,rowId);
+CREATE TABLE IF NOT EXISTS entry_claims(run TEXT,conversation INTEGER,entry INTEGER,claim TEXT,
+ PRIMARY KEY(run,conversation,entry,claim),FOREIGN KEY(run,conversation,entry) REFERENCES entries ON DELETE CASCADE) STRICT, WITHOUT ROWID;`;
+const common = `
 CREATE TABLE IF NOT EXISTS runs(
  seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,identity TEXT NOT NULL,previous TEXT,
  started INTEGER NOT NULL,deadline INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('running','publishing','published','abandoned','retired')),
@@ -25,16 +36,13 @@ CREATE TABLE IF NOT EXISTS entries(run TEXT REFERENCES runs(id),conversation INT
  PRIMARY KEY(run,conversation,entry)) STRICT;
 CREATE TABLE IF NOT EXISTS entry_calls(run TEXT,conversation INTEGER,entry INTEGER,ordinal INTEGER,call TEXT,task INTEGER,
  PRIMARY KEY(run,conversation,entry,ordinal),FOREIGN KEY(run,conversation,entry) REFERENCES entries ON DELETE CASCADE) STRICT;
-CREATE TABLE IF NOT EXISTS entry_claims(run TEXT,conversation INTEGER,entry INTEGER,rowId TEXT,claim TEXT,
- PRIMARY KEY(run,conversation,entry,rowId,claim),FOREIGN KEY(run,conversation,entry) REFERENCES entries ON DELETE CASCADE) STRICT;
 CREATE INDEX IF NOT EXISTS conversation_calls ON entries(run,conversation,call);
 CREATE INDEX IF NOT EXISTS tasks ON entries(run,task);
-CREATE INDEX IF NOT EXISTS row_claims ON entry_claims(run,rowId,claim);
-CREATE INDEX IF NOT EXISTS claims ON entry_claims(run,claim);
 CREATE INDEX IF NOT EXISTS calls ON entry_calls(run,call);
 CREATE TABLE IF NOT EXISTS pins(token TEXT PRIMARY KEY,run TEXT REFERENCES runs(id),owner TEXT,reason TEXT) STRICT;
-CREATE TABLE IF NOT EXISTS heads(name TEXT PRIMARY KEY,run TEXT REFERENCES runs(id)) STRICT;
-PRAGMA user_version=2;`;
+CREATE TABLE IF NOT EXISTS heads(name TEXT PRIMARY KEY,run TEXT REFERENCES runs(id)) STRICT;`;
+const claims = "CREATE INDEX IF NOT EXISTS claims ON entry_claims(run,claim);";
+const schema = common + membership + claims + "PRAGMA user_version=3;";
 export type Store = {
   db: Database;
   base: string;
@@ -73,13 +81,19 @@ export function fence(s: Store, lease = s.lease) {
 const version = Schema.Struct({ user_version: Schema.Natural });
 export function validateIndex(s: Store) {
   s.db.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY");
-  assert.equal(one(s, version, "PRAGMA user_version")?.user_version, 2, "Invalid storage version");
+  validateSchema(s, format(s));
+}
+function format(s: Store) {
+  return one(s, version, "PRAGMA user_version")?.user_version;
+}
+function validateSchema(s: Store, current: number | undefined) {
+  assert(current === 2 || current === 3, "Invalid storage version");
   const definitions = all(
     s,
     Schema.Struct({ sql: Schema.String }),
     "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'",
   );
-  const expected = schema
+  const expected = (current === 2 ? common + legacy + claims : schema)
     .replaceAll(" IF NOT EXISTS", "")
     .split(";")
     .map((sql) => sql.trim())
@@ -89,6 +103,25 @@ export function validateIndex(s: Store) {
     expected.sort(),
     "Invalid storage schema",
   );
+}
+function initialize(s: Store) {
+  if (format(s) === 3) return;
+  atomic(s, () => {
+    const current = format(s);
+    if (current === 3) return;
+    if (current === 0) {
+      s.db.exec(schema);
+      return;
+    }
+    validateSchema(s, current);
+    s.db.exec(`
+      ALTER TABLE entry_claims RENAME TO pairs;
+      DROP INDEX claims;
+      ${schema}
+      INSERT INTO entry_rows SELECT DISTINCT run,conversation,entry,rowId FROM pairs;
+      INSERT INTO entry_claims SELECT DISTINCT run,conversation,entry,claim FROM pairs;
+      DROP TABLE pairs;`);
+  });
 }
 export const open = Effect.fn("tenet.storage.open")(function* (root: string) {
   const base = yield* io(() => prepare(root));
@@ -103,9 +136,7 @@ export const open = Effect.fn("tenet.storage.open")(function* (root: string) {
       "PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA trusted_schema=OFF; PRAGMA journal_mode=WAL;",
     );
     db.exec(fastTestIO() ? "PRAGMA synchronous=NORMAL" : "PRAGMA synchronous=FULL");
-    const format = one(state, version, "PRAGMA user_version")?.user_version;
-    assert(format === 0 || format === 2, "Invalid storage version");
-    if (format === 0) atomic(state, () => db.exec(schema));
+    initialize(state);
     for (const suffix of ["", "-wal", "-shm"]) if (stat(file + suffix)) regular(file + suffix);
   });
   return state;

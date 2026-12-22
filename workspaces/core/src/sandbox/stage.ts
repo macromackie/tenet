@@ -3,7 +3,7 @@ import { dirname, join, relative } from "node:path";
 import { Effect } from "effect";
 import { changed, io, materializeError } from "./errors.ts";
 import { remainingProbeTime } from "./process.ts";
-import { volatile } from "./stamps.ts";
+import { matches, volatile } from "./stamps.ts";
 import type { Image } from "./fingerprint.ts";
 
 export function batches(items: Generator<void | ReturnType<typeof changed>>) {
@@ -44,6 +44,23 @@ function kind(entry: fs.Dirent) {
   return "unsupported";
 }
 
+// Check after the copy so a write between fingerprinting and cloning cannot
+// supply different executable bytes under the original installation identity.
+function copied(image: Image, source: string) {
+  const prior = image.stamps.get(source);
+  const info = fs.lstatSync(source, { bigint: true, throwIfNoEntry: false });
+  return prior && info && matches(source, prior, info, image.members);
+}
+
+function sameSource(image: Image, path: string) {
+  const source = join(image.mount.target, relative(image.mount.path, path));
+  return copied(image, source);
+}
+
+function validEntry(image: Image, expected: string | undefined, child: string, entry: fs.Dirent) {
+  return expected === kind(entry) && (entry.isDirectory() || sameSource(image, child));
+}
+
 function* cleanClone(image: Image, tree: string): Generator<void | ReturnType<typeof changed>> {
   // A cache can appear between fingerprinting and cloning. Walk the private
   // clone in parent-first order and never descend through a copied link.
@@ -51,6 +68,7 @@ function* cleanClone(image: Image, tree: string): Generator<void | ReturnType<ty
   for (const path of image.directories) {
     const dir = join(tree, path);
     if (!fs.lstatSync(dir).isDirectory()) yield changed(path);
+    if (!sameSource(image, path)) yield changed(path);
     const modules = image.modules || path.split("/").includes("node_modules");
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const child = join(path, entry.name);
@@ -59,7 +77,7 @@ function* cleanClone(image: Image, tree: string): Generator<void | ReturnType<ty
         yield;
         continue;
       }
-      if (expected.get(child) !== kind(entry)) yield changed(child);
+      if (!validEntry(image, expected.get(child), child, entry)) yield changed(child);
       expected.delete(child);
     }
     yield;
@@ -71,6 +89,7 @@ function* redirects(tree: string, image: Image, cloned = false) {
   for (const { path, target } of image.redirects) {
     const dest = join(tree, path);
     const normalized = relative(dirname(path), target) || ".";
+    if (!cloned && !sameSource(image, path)) yield changed(path);
     if (cloned) {
       if (fs.readlinkSync(dest) === normalized) {
         yield;
@@ -85,6 +104,7 @@ function* redirects(tree: string, image: Image, cloned = false) {
 
 function* projectFiles(tree: string, image: Image) {
   for (const path of image.directories) {
+    if (!sameSource(image, path)) yield changed(path);
     fs.mkdirSync(join(tree, path), { recursive: true });
     yield;
   }
@@ -95,6 +115,7 @@ function* projectFiles(tree: string, image: Image) {
       destination,
       fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL,
     );
+    if (!copied(image, source)) yield changed(source);
     yield;
   }
   yield* redirects(tree, image);

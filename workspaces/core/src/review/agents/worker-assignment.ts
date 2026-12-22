@@ -1,10 +1,12 @@
+import { claimById, evidenceById } from "../journal/checklist-index.ts";
 import { part, type Batch, type ChecklistDoc, type ReviewJob } from "../../check/index.ts";
 import type { Delegate } from "../journal/protocol.ts";
 import { select, current } from "../journal/claim-parts.ts";
 import {
   handle,
+  changedPaths,
+  resolve,
   policyInfo,
-  preview,
   probes,
   required,
   subjects,
@@ -12,7 +14,7 @@ import {
 } from "../journal/handles.ts";
 function challengeParts(doc: ChecklistDoc, id: string) {
   const proposal = doc.proposals.find((p) => p.id === id && p.status === "open");
-  const claim = doc.claims.find((c) => c.id === proposal?.claim);
+  const claim = claimById(doc, proposal?.claim);
   const decision = doc.decisions.find((d) => d.id === proposal?.decision);
   if (!claim || !decision) return [];
   return [{ ...part(claim), subjects: decision.part.subjects }];
@@ -57,26 +59,35 @@ export function batch(
     reports: [],
   };
 }
-export function assignment(job: ReviewJob, doc: ChecklistDoc, b: Batch) {
+function locations(job: ReviewJob, doc: ChecklistDoc, b: Batch) {
   const primary = doc.proposals.find((p) => p.id === b.proposal)?.primary ?? [];
-  const spans = doc.evidence
-    .filter((e) => primary.includes(e.id) && e.kind === "file" && e.location)
-    .map((e) => e.location);
+  const spans = primary.flatMap((id) => {
+    const e = evidenceById(doc, id);
+    return e?.kind === "file" && e.location ? [e.location] : [];
+  });
   for (const trigger of job.triggers ?? []) {
     if (trigger.location && b.parts.some((p) => trigger.claims.includes(p.claim)))
       spans.push(trigger.location);
   }
-  const changed = new Set(
-    job.project.revision.changes.flatMap((c) => [c.before?.path, c.after?.path]),
-  );
+  return spans;
+}
+export function assignment(
+  job: ReviewJob,
+  doc: ChecklistDoc,
+  b: Batch,
+  key: (path: string) => string,
+) {
+  const spans = locations(job, doc, b);
+  const changed = changedPaths(job);
   const work = b.parts.map((part) => {
-    const rule = job.plan.claims.find((x) => x.id === part.claim);
-    const claim = doc.claims.find((x) => x.id === part.claim);
+    const rule = resolve(job.plan.claims, part.claim);
+    const claim = claimById(doc, part.claim);
     if (!rule || !claim) return;
     const members = subjects(job, part.subjects);
     const targets = required(job, claim);
     const id = handle(job.plan.claims, part.claim);
     const edited = members.filter((m) => m.path && changed.has(m.path));
+    const equivalence = policyInfo(rule);
     return {
       claim: id,
       row: rule.row,
@@ -84,10 +95,15 @@ export function assignment(job: ReviewJob, doc: ChecklistDoc, b: Batch) {
       cell: rule.cell,
       ...sides(rule),
       scope: rule.scope,
-      policyPaths: preview(rule.policyPaths),
-      equivalence: policyInfo(rule),
+      policyPaths: rule.policyPaths.slice(0, 5).map(key),
+      equivalence: equivalence && {
+        ...equivalence,
+        policies: equivalence.policies.map((p) => ({ ...p, path: key(p.path) })),
+      },
       receipts: claim.receipts,
-      subjects: (edited.length ? edited : members).slice(0, 3),
+      subjects: (edited.length ? edited : members)
+        .slice(0, 3)
+        .map(({ id, path }) => ({ id, path: path && key(path) })),
       changed: edited.length,
       read: { kind: "subjects", claim: id },
       count: members.length,

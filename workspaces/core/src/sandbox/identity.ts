@@ -32,7 +32,7 @@ export const digest = Effect.fnUntraced(function* (path: string) {
 
 export type Binary = Effect.Success<ReturnType<typeof digest>>;
 
-export const binaries = Effect.fnUntraced(function* (
+export const binaries = Effect.fn("tenet.sandbox.binaries")(function* (
   tool: Tool,
   read: (path: string) => Effect.Effect<Binary, SandboxError>,
 ) {

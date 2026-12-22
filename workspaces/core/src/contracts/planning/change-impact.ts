@@ -36,10 +36,9 @@ const fileExportDiff = Effect.fnUntraced(function* (project: Project, path: stri
   const before = project.base.snapshot.file(path);
   const after = project.head.snapshot.file(path);
   if (!before || !after || before.mode !== after.mode || before.mode === "symlink") return null;
-  const base = (yield* project.base.graph.source(path)).value;
-  const head = (yield* project.head.graph.source(path)).value;
-  if (base === null || head === null) return null;
-  return yield* changedExports({ path, base, head });
+  const base = yield* project.base.graph.moduleFacts(path);
+  const head = yield* project.head.graph.moduleFacts(path);
+  return changedExports(base, head);
 });
 const exportChanges = Effect.fnUntraced(function* (
   project: Project,

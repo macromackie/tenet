@@ -1,3 +1,4 @@
+import { evidenceById, deliveryByKey } from "./checklist-index.ts";
 import { Effect } from "effect";
 import { problem } from "../../check/index.ts";
 import type { Call } from "./protocol.ts";
@@ -92,15 +93,12 @@ function pruneConfirmedDeliveries(index: JournalIndex, needed: Map<number, Deliv
 const linked = Effect.fnUntraced(function* (c: Call, ids: readonly string[]) {
   const needed = new Map<number, Delivery>();
   for (const id of ids) {
-    const e = c.doc.evidence.find((e) => e.id === id);
+    const e = evidenceById(c.doc, id);
     if (!e?.consultation)
       return yield* problem("Use a delivered E ref instead of " + id.slice(0, 64));
-    const d = c.doc.deliveries?.find(
-      (d) =>
-        d.call === e.call &&
-        d.conversation === c.api.conversationId &&
-        d.refs.includes(e.receipt ?? e.parent ?? e.id) &&
-        d.consultations.includes(e.consultation ?? e.source),
+    const d = deliveryByKey(
+      c.doc,
+      JSON.stringify([c.api.conversationId, e.call, e.consultation, e.receipt ?? e.parent ?? e.id]),
     );
     if (!d) return yield* problem("No delivery for " + id + " in this conversation");
     needed.set(d.task, d);

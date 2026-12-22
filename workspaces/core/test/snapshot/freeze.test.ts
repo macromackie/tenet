@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { Effect, Tracer } from "effect";
 
-import { symlinkSync, truncateSync } from "node:fs";
+import { chmodSync, symlinkSync, truncateSync } from "node:fs";
 
 scenario("capture retries one concurrent edit and rejects continued changes", function* (repo) {
   yield* repo.write("a.ts", "initial");
@@ -25,6 +25,29 @@ scenario("capture retries one concurrent edit and rejects continued changes", fu
   expect(yield* S.changedSince(stable)).toBeFalse();
   yield* repo.write("a.ts", "reset");
   expect(yield* Effect.flip(capture(true))).toBeInstanceOf(S.SnapshotInvalidError);
+});
+
+gitScenario("a generated edit between working views retries the entire capture", function* (repo) {
+  yield* repo.write(".gitignore", "out/\n");
+  yield* repo.write("tenet.toml", '[roles]\ngenerated=["out/code.ts"]');
+  yield* repo.commit();
+  let views = 0;
+  const tracer = Tracer.make({
+    span(options) {
+      if (options.name === "tenet.snapshot.current" && ++views === 2)
+        write(repo.root, "out/code.ts", "new");
+      return Tracer.nativeTracer.span(options);
+    },
+  });
+  const revision = yield* S.capture(repo.root, null).pipe(
+    S.capture.withGenerated(() => Effect.succeed(["out/code.ts"])),
+    Effect.withTracer(tracer),
+  );
+  expect(views).toBe(4);
+  expect(revision.head.projectedFile("out/code.ts")?.hash).toBe(S.hashBytes(Buffer.from("new")));
+  expect(yield* S.changedSince(revision)).toBeFalse();
+  yield* repo.write("out/code.ts", "edit");
+  expect(yield* S.changedSince(revision)).toBeTrue();
 });
 
 gitScenario(
@@ -62,6 +85,27 @@ gitScenario(
 );
 
 gitScenario(
+  "a seed retains its own path and mode when the base shares its bytes",
+  function* ({ root, write, git, commit }) {
+    const bytes = new Uint8Array([0, 255, 10, 13]);
+    yield* write("old", bytes);
+    const seed = yield* commit();
+    const original = yield* S.capture(root, null);
+    yield* git("mv", "old", "new");
+    chmodSync(join(root, "new"), 0o755);
+    const base = yield* commit();
+    const revision = yield* S.capture(root, "HEAD");
+    expect(revision.base.file("new")?.mode).toBe("executable");
+    const read = yield* S.capture.reader(revision.base);
+    read("new")?.fill(1);
+    const history = yield* S.captureSeed(root, seed, base);
+    expect(history?.manifest).toEqual(original.base.manifest);
+    if (!history) return yield* Effect.die("Missing seed");
+    expect((yield* S.capture.reader(history))("old")).toEqual(bytes);
+  },
+);
+
+gitScenario(
   "declared absence, ignored bytes and tracked deletions retain independent provenance",
   function* ({ git, root, write, commit }) {
     yield* write(".gitignore", "out/\n");
@@ -71,6 +115,7 @@ gitScenario(
     yield* git("rm", "-q", "removed.ts");
     const paths = ["out/code.ts", "tracked.ts", "removed.ts"];
     const r = yield* S.captureGenerated(yield* S.capture(root, null), paths);
+    expect(r.head.id).toBe(S.fingerprint(["tenet.tree/2", r.head.manifest.members]));
     expect(r.head.manifest.members.filter((m) => m.lane === "generated")).toEqual([
       { path: "out/code.ts", entry: null, lane: "generated" },
     ]);
@@ -219,5 +264,27 @@ scenario(
     expect(shallow.partial).toBeTrue();
     expect(shallow.commits.map((c) => c.parent)).toEqual([revision.headSha]);
     expect((yield* S.captureHistory(revision)).digest).toBe(history.digest);
+  },
+);
+
+gitScenario(
+  "the recent history boundary preserves earlier changes and empty commits",
+  function* ({ root, write, git, commit }) {
+    yield* write("a.ts", "one\n");
+    const seed = yield* commit();
+    yield* write("a.ts", "one\ntwo\n");
+    const edit = yield* commit();
+    let headSha = edit;
+    for (let i = 0; i < 20; i++)
+      headSha = yield* git("commit-tree", edit + "^{tree}", "-p", headSha, "-m", "empty");
+    const { commits, partial } = yield* S.captureHistory({ root, headSha });
+    expect(partial).toBeFalse();
+    expect(commits.slice(0, 20).flatMap((c) => c.changes)).toEqual([]);
+    expect(commits[20]).toMatchObject({
+      oid: edit,
+      parent: seed,
+      changes: [{ path: "a.ts", added: 1, deleted: 0 }],
+    });
+    expect(commits[21]?.oid).toBe(seed);
   },
 );

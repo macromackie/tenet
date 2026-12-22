@@ -1,24 +1,18 @@
-import { Effect, Schema } from "effect";
-import {
-  changes,
-  problem,
-  decode,
-  standardEvidence,
-  type Claim,
-  SearchSpec,
-} from "../../check/index.ts";
+import { Effect } from "effect";
+import { changes, problem, standardEvidence, type Claim } from "../../check/index.ts";
+import { objectBatch } from "./artifacts.ts";
 import { readProbe, allowed } from "./probe.ts";
 import { semanticStandard, type PlanClaim, type Side, type View } from "../../contracts/index.ts";
 import { query } from "./graph.ts";
-import { contents, search } from "./search-index.ts";
+import { indexedFile, search, policyLines } from "./search-index.ts";
 import { commit, evidenceId, publish } from "./deliver-result.ts";
 import { consult } from "./nested-selection.ts";
 import { logical, prepareConsultation, type Parent, type Piece, type Query } from "./results.ts";
-import { coverage, lines, numbered, selectLines } from "../journal/ranges.ts";
+import { coverage, numbered, selectLines } from "../journal/ranges.ts";
 import { handle, required, resolve, subjects, defaultSide } from "../journal/handles.ts";
 import { deliveryLimit, envelope, Policy, Read, Search, type Call } from "../journal/protocol.ts";
-import { redact } from "../journal/review-errors.ts";
-import { policies } from "./excerpts.ts";
+import { request, searchSpec, type ReadBatch } from "./read-schema.ts";
+import { policies, policyIndex } from "./excerpts.ts";
 type Lines = Extract<typeof Read.Type, { kind: "file" | "policy" }>;
 type Input =
   | Exclude<typeof Read.Type, { kind: "probe" | "subjects" }>
@@ -27,9 +21,8 @@ function defaultPolicy(view: View, rule: PlanClaim, side: Side) {
   if (semanticStandard(rule)) return "tenet.toml";
   if (rule.binding.kind === "semantic" && rule.binding.equivalence)
     return rule.binding.equivalence.policies.find((p) => p.side === side)?.path;
-  const policy = view.policy.contracts.find(
-    (x) => x.id === rule.row || x.clauses.some((q) => q.id === rule.clause),
-  );
+  const index = policyIndex(view);
+  const policy = index.byRow.get(rule.row) ?? index.clauses.get(rule.clause)?.policy;
   return policy?.path ?? rule.policyPaths[0];
 }
 function pathFor(view: View, rule: PlanClaim | undefined, side: Side, input: Lines) {
@@ -44,10 +37,12 @@ const policyDetails = Effect.fnUntraced(function* (
   side: Side,
   path: string,
 ) {
-  const rule = c.job.plan.claims.find((x) => x.id === claim.id);
+  const rule = resolve(c.job.plan.claims, claim.id);
   const view = c.job.project[side];
-  const selected = view.policy.contracts.find((x) => x.path === path);
-  const clause = selected?.clauses.find((x) => x.id === claim.clause);
+  const index = policyIndex(view);
+  const selected = index.byPath.get(path);
+  const entry = index.clauses.get(claim.clause);
+  const clause = entry?.policy.path === path ? entry.clause : undefined;
   return {
     required: required(c.job, claim),
     ...(rule && path === "tenet.toml" ? yield* standardEvidence(c.job.project, rule, side) : {}),
@@ -61,7 +56,7 @@ const readSubjects = Effect.fnUntraced(function* (c: Call, claim: Claim, cursor 
   const assigned = c.batch?.parts.filter((p) => p.claim === claim.id);
   const sets = assigned?.map((p) => p.subjects) ?? [claim.subjects];
   const members = sets.flatMap((id) => subjects(c.job, id));
-  const rule = c.job.plan.claims.find((r) => r.id === claim.id);
+  const rule = resolve(c.job.plan.claims, claim.id);
   const value = yield* logical({
     items: members,
     claim: handle(c.job.plan.claims, claim.id),
@@ -86,17 +81,15 @@ function selectedClaim(c: Call, ref: string) {
   const rule = resolve(c.job.plan.claims, ref);
   return rule && allowed(c, rule.id);
 }
+function wholePolicy(input: Lines) {
+  return input.kind === "policy" && !input.startLine && !input.endLine;
+}
 const file = Effect.fnUntraced(function* (c: Call, claim: Claim, side: Side, input: Lines) {
   const view = c.job.project[side];
-  const path = pathFor(
-    view,
-    c.job.plan.claims.find((x) => x.id === claim.id),
-    side,
-    input,
-  );
+  const path = pathFor(view, resolve(c.job.plan.claims, claim.id), side, input);
   if (!path) return yield* problem("Select a bound policy path");
   const source = view.snapshot.projectedFile(path)?.hash;
-  const raw = yield* contents(view.snapshot, path);
+  const raw = yield* indexedFile(c.job, view.snapshot, path);
   const query: Query = {
     kind: input.kind,
     side,
@@ -107,13 +100,9 @@ const file = Effect.fnUntraced(function* (c: Call, claim: Claim, side: Side, inp
   };
   if (!source || raw === null)
     return { query, result: yield* logical({ path }, ["Frozen text unavailable"]) };
-  const { ranges, gaps } = selectLines(
-    lines(raw),
-    path,
-    source,
-    input.startLine ?? 1,
-    input.endLine ?? Infinity,
-  );
+  const { ranges, gaps } = wholePolicy(input)
+    ? yield* policyLines(c.job, raw, path, source)
+    : selectLines(raw, path, source, input.startLine ?? 1, input.endLine ?? Infinity);
   const data = {
     path,
     claim: handle(c.job.plan.claims, claim.id),
@@ -124,17 +113,6 @@ const file = Effect.fnUntraced(function* (c: Call, claim: Claim, side: Side, inp
 function prior(c: Call, input: Input) {
   return input.kind === "diff" && input.from === "previous" ? c.job.previous : null;
 }
-const searchSpec = Effect.fnUntraced(function* (input: typeof Search.Type) {
-  const { terms, ...single } = input;
-  const [term, ...alternatives] = terms ?? [single.term];
-  if (!term || [term, ...alternatives].some((t) => redact(t) !== t))
-    return yield* problem("Sensitive pattern");
-  const request = { ...single, term, ...(alternatives.length ? { alternatives } : {}) };
-  const spec = yield* Schema.decodeUnknownEffect(SearchSpec)(request).pipe(
-    Effect.mapError(() => problem("Invalid search")),
-  );
-  return spec;
-});
 const inspect = Effect.fnUntraced(function* (c: Call, input: Input) {
   const claim = selectedClaim(c, input.claim);
   if (!claim) return yield* problem("Outside active assignment");
@@ -161,12 +139,11 @@ const inspect = Effect.fnUntraced(function* (c: Call, input: Input) {
   }
   const info = yield* changes(c.job, input.from === "previous", input.path);
   const previous = prior(c, input);
-  const dependency = "dependency" in info ? info.dependency : {};
   const details = previous
     ? { ...common, history: { run: previous.report.run, manifest: previous.manifest } }
     : common;
   return {
-    query: { ...details, ...dependency },
+    query: { ...details, ...info.dependency },
     result: yield* logical({ ...data, items: info.items }, info.gaps),
   };
 });
@@ -188,13 +165,9 @@ type PolicyInput = typeof Policy.Type;
 function filtered(input: PolicyInput) {
   return input.path || input.side || input.startLine || input.endLine;
 }
-const request = Effect.fnUntraced(function* (name: string, raw: unknown) {
-  if (name === "search") return { kind: "search" as const, ...(yield* decode(Search, raw)) };
-  if (name === "policy") return { kind: "policy" as const, ...(yield* decode(Policy, raw)) };
-  return yield* decode(Read, raw);
-});
 export const read = Effect.fn("tenet.review.read")(function* (c: Call, name: string, raw: unknown) {
-  const input = yield* request(name, raw);
+  const input = yield* request({ name, raw });
+  if ("items" in input) return yield* readBatch({ c, input });
   if (input.kind === "policy" && input.all) return yield* policyBatch(c, input);
   if (input.kind === "subjects" || input.kind === "probe") {
     const claim = selectedClaim(c, input.claim);
@@ -249,6 +222,7 @@ const policyBatch = Effect.fnUntraced(function* (c: Call, input: PolicyInput) {
   const pieces: Piece[] = [];
   const refs: string[] = [];
   const consultations = [];
+  const objects = objectBatch();
   const gaps: string[] = [];
   let header: object = { claim: input.claim };
   for (const doc of docs.slice(at, at + 16)) {
@@ -261,7 +235,7 @@ const policyBatch = Effect.fnUntraced(function* (c: Call, input: PolicyInput) {
       const data = { ...candidate, items: [...items, item], ...status };
       if (Buffer.byteLength(envelope(data, [...refs, item.ref])) <= deliveryLimit) {
         header = candidate;
-        const consultation = yield* prepareConsultation(c, query, result);
+        const consultation = yield* prepareConsultation(objects, c, query, result);
         consultations.push(consultation);
         pieces.push({ range, coverage: coverage(range, 0, range.text.length), consultation });
         items.push(item);
@@ -272,12 +246,46 @@ const policyBatch = Effect.fnUntraced(function* (c: Call, input: PolicyInput) {
     if (items.length) break;
     const issue = entry.issue ?? "Oversized";
     gaps.push(issue + " policy. Read " + doc.side + " " + doc.path + " separately.");
-    consultations.push(yield* prepareConsultation(c, query, result));
+    consultations.push(yield* prepareConsultation(objects, c, query, result));
     break;
   }
   const first = consultations[0];
   if (!first) return yield* problem("No policies at this cursor");
   const status = pageStatus(at, at + consultations.length, docs.length, gaps);
   const data = { ...header, items, ...status };
-  return yield* commit(c, first, { data, pieces }, input, "policy", { consultations });
+  return yield* commit(c, first, { data, pieces }, input, "policy", { objects, consultations });
+});
+
+const readBatch = Effect.fnUntraced(function* ({ c, input }: { c: Call; input: ReadBatch }) {
+  const objects = objectBatch();
+  const consultations = [];
+  const pieces: Piece[] = [];
+  const items = [];
+  const gaps: string[] = [];
+  const refs: string[] = [];
+  const narrow = "Read fewer or smaller slices. Use a single read for paging.";
+  for (const [index, item] of input.items.entries()) {
+    const { query, result } = yield* inspect(c, item);
+    const size = result.ranges.reduce((n, range) => n + range.text.length, 0);
+    if (size > deliveryLimit || result.gaps.length > 16) return yield* problem(narrow);
+    const consultation = yield* prepareConsultation(objects, c, query, result);
+    consultations.push(consultation);
+    const header = { index, kind: item.kind, side: query.side, ...result.data };
+    if (!result.ranges.length) items.push({ ...header, path: item.path });
+    for (const range of result.ranges) {
+      const ref = range.text.trim() ? evidenceId(c, pieces.length) : null;
+      if (ref) {
+        pieces.push({ range, coverage: coverage(range, 0, range.text.length), consultation });
+        refs.push(ref);
+      }
+      items.push({ ...header, ref, location: range.location, text: numbered(range) });
+    }
+    gaps.push(...result.gaps.map((gap) => "items[" + index + "] " + item.path + " — " + gap));
+    if (Buffer.byteLength(envelope({ items, gaps }, refs)) > deliveryLimit)
+      return yield* problem(narrow);
+  }
+  const first = consultations[0];
+  if (!first) return yield* problem("Empty batch");
+  const data = { items, complete: !gaps.length, gaps, next: null, truncated: false };
+  return yield* commit(c, first, { data, pieces }, input, "read", { objects, consultations });
 });

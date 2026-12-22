@@ -21,6 +21,8 @@ export type Lookup<T> = (input: string) => Effect.Effect<Resolution<T>, GraphErr
 
 export type FileQueries = {
   source: Lookup<string | null>;
+  residentText: (path: string) => string | undefined;
+  sizeFacts: Lookup<Pick<LocalMetrics, "lines" | "symbols"> | null>;
   metrics: Lookup<LocalMetrics | null>;
   role: Lookup<RoleAssignment>;
   /** Resolved import targets, declarations and their combined coverage. */

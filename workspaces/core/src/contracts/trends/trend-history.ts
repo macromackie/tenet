@@ -46,27 +46,13 @@ function transferUntouched(
 }
 
 const count = Effect.fnUntraced(function* (project: Project, change: git.Change) {
-  let added = 0;
-  let deleted = 0;
-  let cursor: string | null = null;
-  do {
-    const page: git.DiffPage = yield* git.hunks(
-      change,
-      (hash) =>
-        project.head.snapshot
-          .bytes(hash)
-          .pipe(Effect.catch(() => project.base.snapshot.bytes(hash))),
-      cursor,
-    );
-    if (page.kind !== "text" || page.gaps.length) return { added: null, deleted: null };
-    for (const line of page.lines) {
-      if (line.op === "+") added++;
-      if (line.op === "-") deleted++;
-    }
-    cursor = page.next;
-  } while (cursor);
-
-  return { added, deleted };
+  const diff = yield* git.hunks.compute(
+    change,
+    (hash) =>
+      project.head.snapshot.bytes(hash).pipe(Effect.catch(() => project.base.snapshot.bytes(hash))),
+    { revision: project.revision },
+  );
+  return diff.counts;
 });
 
 function tracked(start: Endpoint, end: Endpoint, path: string, from?: string) {

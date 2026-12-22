@@ -1,6 +1,8 @@
+import { claimById, consultationByKey, deliveryByKey } from "../journal/checklist-index.ts";
 import { Effect, Schema as S } from "effect";
 import { decode, problem } from "../../check/index.ts";
 import type { Claim, Consultation, Delivery, Evidence } from "../../check/index.ts";
+import { objectBatch, type ObjectBatch } from "./artifacts.ts";
 import { fingerprint, type Json } from "../../snapshot/index.ts";
 import { submit } from "../journal/pi-document.ts";
 import { op } from "./citations.ts";
@@ -19,7 +21,6 @@ import {
   type LogicalResult,
 } from "./results.ts";
 
-const store = (c: Call, text: string) => c.job.store.put(new TextEncoder().encode(text));
 export function evidenceId(c: Call, index: number) {
   return "E0" + c.api.taskId + String(index).padStart(4, "0");
 }
@@ -47,12 +48,12 @@ function matchInfo(q: Consultation, p: Piece) {
 function citable(kind: string): kind is "file" | "policy" | "search" {
   return ["file", "policy", "search"].includes(kind);
 }
-const excerpts = Effect.fnUntraced(function* (c: Call, pieces: Piece[], complete: boolean) {
+function excerpts(c: Call, pieces: Piece[], complete: boolean, objects: ObjectBatch) {
   const evidence: Evidence[] = [];
   for (const p of pieces) {
     const { source, location, text } = p.range;
     const q = p.consultation;
-    const claim = c.doc.claims.find((x) => x.id === q.claims[0]?.claim);
+    const claim = claimById(c.doc, q.claims[0]?.claim);
     if (!claim || !text.trim()) continue;
     const search = matchInfo(q, p);
     if (q.search && (!search || !complete)) continue;
@@ -64,17 +65,21 @@ const excerpts = Effect.fnUntraced(function* (c: Call, pieces: Piece[], complete
       location,
       kind,
       receipt: null,
-      excerpt: yield* store(c, text),
+      excerpt: objects.text(text),
       truncated: p.coverage.end < p.coverage.total,
       range: p.coverage,
       ...(search ? { search } : {}),
     });
   }
   return evidence;
-});
+}
 
 export type Page = ReturnType<typeof render>;
-type PageOptions = { refs?: readonly string[]; consultations?: readonly Consultation[] };
+type PageOptions = {
+  objects?: ObjectBatch;
+  refs?: readonly string[];
+  consultations?: readonly Consultation[];
+};
 function referencesForPage(
   consultation: Consultation,
   data: Page["data"],
@@ -92,22 +97,23 @@ export const commit = Effect.fnUntraced(function* (
   page: Page,
   request: Json,
   producer: string,
-  { refs = [], ...additions }: PageOptions = {},
+  { objects = objectBatch(), refs = [], ...additions }: PageOptions = {},
 ) {
   const { data, pieces } = page;
-  const evidence = yield* excerpts(c, pieces, data.complete);
+  const evidence = excerpts(c, pieces, data.complete, objects);
   const ids = referencesForPage(q, data, refs, evidence);
   const { output, text } = yield* checked(data, ids, c);
   const delivery: Delivery = {
     ...identity(c),
     consultations: (additions.consultations ?? [q]).map((item) => item.id),
-    text: yield* store(c, text),
+    text: objects.text(text),
     refs: ids,
     producer,
     request: fingerprint(request),
     handle: data.handle ?? null,
     cursor: data.cursor ?? null,
   };
+  yield* objects.flush(c.job.store);
   if (q.kind === "probe") appendReceipts(c, q, delivery, evidence, !data.complete);
   const command = { kind: "observe" as const, ...additions, evidence, delivery };
   const saved = yield* submit(c, op({ c, command, request: command }));
@@ -132,7 +138,7 @@ function appendReceipts(
 ) {
   if (!q.receipt) return;
   for (const part of q.claims) {
-    const claim = c.doc.claims.find((x) => x.id === part.claim);
+    const claim = claimById(c.doc, part.claim);
     if (!claim) continue;
     refs.push({
       ...base(c, q, claim, refs.length),
@@ -158,34 +164,69 @@ function pointers(q: Consultation, value: LogicalResult) {
   const reports = value.data.reports;
   return S.is(S.Array(S.Struct({ id: S.NonEmptyString })))(reports) ? reports.map((r) => r.id) : [];
 }
+function delegatePage(q: Consultation, value: LogicalResult, ids: readonly string[]) {
+  const fields = [
+    "acceptableDecisions",
+    "openProposals",
+    "unfinished",
+    "readyToFinish",
+    "confirmed",
+    "disputed",
+    "pendingProbes",
+    "moreActions",
+    "version",
+    "batches",
+    "missing",
+    "reportCount",
+    "batch",
+  ];
+  const summary = Object.fromEntries(fields.map((key) => [key, value.data[key]]));
+  let room = 15500 - Buffer.byteLength(envelope(summary, ids));
+  if (room < 256) {
+    for (const [key, value] of Object.entries(summary))
+      if (Array.isArray(value)) summary[key] = value.slice(0, 64);
+    summary.moreActions = true;
+    summary.readyToFinish = false;
+    room = 15500 - Buffer.byteLength(envelope(summary, ids));
+  }
+  if (room < 256) return;
+  const page = fit(q, value, 0, ids, { limit: Math.min(room, 12000) });
+  if (!page) return;
+  return { ...page, data: { ...summary, ...page.data } };
+}
 export const publish = Effect.fnUntraced(function* (
   c: Call,
   query: Query,
   value: LogicalResult,
   at = 0,
 ) {
-  const q = yield* prepareConsultation(c, query, value);
+  const objects = objectBatch();
+  const q = yield* prepareConsultation(objects, c, query, value);
   const ids = pointers(q, value);
-  const page = fit(q, value, at, ids);
+  const page = q.kind === "delegate" && !at ? delegatePage(q, value, ids) : fit(q, value, at, ids);
   if (!page) return yield* problem("Invalid or stalled page");
-  return yield* commit(c, q, page, query.request, q.kind, { refs: ids, consultations: [q] });
+  return yield* commit(c, q, page, query.request, q.kind, {
+    objects,
+    refs: ids,
+    consultations: [q],
+  });
 });
+function priorResult(c: Call, input: typeof ReadResult.Type) {
+  const q = consultationByKey(c.doc, input.handle);
+  if (!q || q.nestedTask || handle(q) !== input.handle) return;
+  const key = input.cursor ? input.handle + "/" + input.cursor : input.handle;
+  const delivery = deliveryByKey(c.doc, key);
+  if (delivery?.handle !== input.handle || !delivery.consultations.includes(q.id)) return;
+  if (input.cursor && delivery.cursor !== input.cursor) return;
+  return q;
+}
 export const readToolResult = Effect.fn("tenet.review.readResult")(function* (
   c: Call,
   raw: unknown,
 ) {
   const input = yield* decode(ReadResult, raw);
-  const q = c.doc.consultations?.find((q) => !q.nestedTask && handle(q) === input.handle);
-  if (
-    !q ||
-    !c.doc.deliveries?.some(
-      (d) =>
-        d.handle === input.handle &&
-        d.consultations.includes(q.id) &&
-        (!input.cursor || d.cursor === input.cursor),
-    )
-  )
-    return yield* problem("Unknown result handle");
+  const q = priorResult(c, input);
+  if (!q) return yield* problem("Unknown result handle");
   const offset = resume(q, input);
   if (offset < 0) return yield* problem("Invalid continuation");
   const value = yield* load(c, q);

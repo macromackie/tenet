@@ -176,38 +176,48 @@ test("OpenRouter key is required for check and ask", () => {
     pinWorkerEffort: false,
     worker: { provider: "openrouter", modelId: "meta/muse-ember-1.1", effort: "low" },
     limits: {
-      maxTokens: 20_000_000,
-      maxWallMs: 300_000,
+      maxTokens: 200_000_000,
+      maxWallMs: 900_000,
       maxUsd: 25,
-      maxCalls: 4096,
-      maxConcurrency: 64,
+      maxCalls: 8192,
+      maxConcurrency: 96,
       maxSpawns: 1024,
     },
   });
 });
 
 test("OpenRouter model and numeric cap overrides are validated", () => {
-  const o = Effect.runSync(
-    reviewOptions({
-      command: "check",
-      env: {
-        OPENROUTER_API_KEY: "present",
-        TENET_MAX_TOKENS: "125",
-        TENET_MAX_USD: "0.10",
-        TENET_MAX_WALL_MS: "50",
-        TENET_WORKER_MODEL: "anthropic/claude-sonnet-4-6",
-        TENET_COORDINATOR_MODEL: "openai/small",
-      },
-    }),
-  );
-  expect(o).toMatchObject({
-    limits: { maxTokens: 125, maxUsd: 0.1, maxWallMs: 50 },
-    pinWorkerEffort: false,
-    worker: { provider: "openrouter", modelId: "anthropic/claude-sonnet-4-6" },
-    coordinator: { provider: "openrouter", modelId: "openai/small" },
-  });
+  for (const command of ["check", "ask"] as const) {
+    const o = Effect.runSync(
+      reviewOptions({
+        command,
+        env: {
+          OPENROUTER_API_KEY: "present",
+          TENET_MAX_TOKENS: "125",
+          TENET_MAX_USD: "0.10",
+          TENET_MAX_WALL_MS: "50",
+          TENET_WORKER_MODEL: "anthropic/claude-sonnet-4-6",
+          TENET_COORDINATOR_MODEL: "openai/small",
+        },
+      }),
+    );
+    expect(o).toMatchObject({
+      limits: { maxTokens: 125, maxUsd: 0.1, maxWallMs: 50 },
+      pinWorkerEffort: false,
+      worker: { provider: "openrouter", modelId: "anthropic/claude-sonnet-4-6" },
+      coordinator: { provider: "openrouter", modelId: "openai/small" },
+    });
+  }
   for (const name of ["TENET_MAX_TOKENS", "TENET_MAX_USD", "TENET_MAX_WALL_MS"] as const) {
-    for (const bad of ["0", "-1"]) {
+    for (const bad of [
+      "0",
+      "-1",
+      "",
+      " ",
+      "Infinity",
+      "NaN",
+      ...(name === "TENET_MAX_USD" ? [] : ["0.5", "9007199254740992"]),
+    ]) {
       for (const command of ["check", "ask"] as const) {
         const result = Effect.runSyncExit(
           reviewOptions({

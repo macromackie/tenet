@@ -60,19 +60,20 @@ scenario(
 scenario(
   "metrics count physical source lines and inclusive function spans at both ceilings",
   function* ({ root, write }) {
-    for (const extra of [0, 1])
-      yield* write(
-        "limit" + extra + ".ts",
-        "export function run(){\n" +
-          "  // body\n".repeat(48 + extra) +
-          "}\n" +
-          "// outside\n".repeat(250),
-      );
+    for (const extra of [0, 1]) {
+      const body = "  // body\n".repeat(48 + extra);
+      const text = "export function run(){\n" + body + "}\n" + "// outside\n".repeat(250);
+      yield* write("limit" + extra + ".ts", text);
+    }
     const graph = yield* graphAt(root);
     for (const extra of [0, 1]) {
-      const metrics = yield* graph.metrics("limit" + extra + ".ts");
-      expect(metrics.value?.lines).toBe(300 + extra);
-      expect(metrics.value?.symbols[0]?.lines).toBe(50 + extra);
+      const sizes = yield* graph.sizeFacts("limit" + extra + ".ts");
+      const { value } = yield* graph.metrics("limit" + extra + ".ts");
+      if (!value) throw new Error("Missing metrics for ceiling fixture");
+      expect(sizes.value).toEqual({ lines: value.lines, symbols: value.symbols });
+      expect(value.complexity).toHaveLength(1);
+      expect(value.lines).toBe(300 + extra);
+      expect(value.symbols[0]?.lines).toBe(50 + extra);
     }
   },
 );

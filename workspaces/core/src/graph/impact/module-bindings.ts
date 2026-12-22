@@ -4,7 +4,6 @@ import {
   isGlobalScript,
   isPureExpr,
   scanProgram,
-  stripSpans,
   type ScanTarget,
   type SpanSlot,
 } from "../syntax/ast-scan.ts";
@@ -30,12 +29,11 @@ type BindingInfo = {
   readonly asts: string[];
   readonly refs: Set<string>;
   readonly writes: Set<string>;
-  readonly order: number;
   impureUnexported: boolean;
   sideEffectClass: boolean;
 };
 
-export type ModuleModel = {
+type ModuleModel = {
   readonly bindings: Map<string, BindingInfo>;
   readonly exports: Map<string, ExportEntry[]>;
   readonly imports: ImportEntry[];
@@ -46,10 +44,9 @@ export type ModuleModel = {
 };
 
 type Builder = Omit<ModuleModel, "typeImports" | "opaque"> & {
-  readonly syntax: typeof stripSpans;
+  readonly syntax: (node: Oxc.Node) => string;
   readonly slots: SpanSlot[];
   opaque: boolean;
-  nextOrder: number;
 };
 
 function getBinding(builder: Builder, name: string) {
@@ -59,7 +56,6 @@ function getBinding(builder: Builder, name: string) {
     asts: [],
     refs: new Set(),
     writes: new Set(),
-    order: builder.nextOrder++,
     impureUnexported: false,
     sideEffectClass: false,
   };
@@ -231,10 +227,10 @@ function addStatement(builder: Builder, node: Oxc.Statement) {
 export function analyzeModule(
   path: string,
   program: Oxc.Program,
-  mode: "diff" | "caller",
+  syntax: Builder["syntax"],
 ): ModuleModel {
   const builder: Builder = {
-    syntax: mode === "diff" ? stripSpans : () => "",
+    syntax,
     bindings: new Map(),
     exports: new Map(),
     imports: [],
@@ -242,7 +238,6 @@ export function analyzeModule(
     statements: [],
     slots: [],
     opaque: isGlobalScript(path, program),
-    nextOrder: 0,
   };
   for (const node of program.body) addStatement(builder, node);
   builder.slots.sort((x, y) => x.start - y.start);

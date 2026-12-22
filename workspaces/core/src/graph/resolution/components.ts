@@ -1,9 +1,7 @@
 import { grouped } from "../syntax/errors.ts";
-import { sources, within } from "../syntax/source.ts";
-import type { Resolution, FileQueries, LinkedQuery } from "./file-queries.ts";
-import { type ImportEdge, GraphIssue, Path } from "../syntax/file-schema.ts";
-import { Effect, Schema } from "effect";
-import type { Snapshot } from "../../snapshot/index.ts";
+import { within } from "../syntax/source.ts";
+import type { Resolution } from "./file-queries.ts";
+import type { Adjacency } from "./adjacency.ts";
 
 type Vertex = { path: string; index: number; low: number; next: Iterator<string> };
 
@@ -17,7 +15,7 @@ export function componentsOf({
   projection: "all" | "runtime" | "ordered";
 }) {
   const rows = graph.value.rows.filter((row) => within({ root, file: row.path }));
-  const ids = new Set(rows.flatMap((row) => row.issueIds));
+  const ids = new Set(rows.flatMap((row) => row.issues.map((i) => i.id)));
   const coverage = grouped((graph.issues ?? []).filter((item) => ids.has(item.id)));
   const edges = new Map(
     rows.map((row) => [row.path, projection === "all" ? row.all : row.runtime]),
@@ -212,64 +210,6 @@ class ReadyQueue {
     return first;
   }
 }
-
-const Neighbors = Schema.Struct({
-  path: Path,
-  all: Schema.Array(Path),
-  runtime: Schema.Array(Path),
-  issueIds: Schema.Array(GraphIssue.fields.id),
-});
-type Neighbors = typeof Neighbors.Type;
-export const Adjacency = Schema.Struct({
-  rows: Schema.Array(Neighbors),
-  callers: Schema.Record(Path, Schema.Array(Path)),
-});
-export type Adjacency = typeof Adjacency.Type;
-const Network = Schema.Struct({ value: Adjacency, issues: Schema.Array(GraphIssue) });
-
-function production(edge: ImportEdge) {
-  return edge.usage === "runtime" && !(edge.reference && edge.path === edge.to);
-}
-
-type NetworkInput = { view: Snapshot; imports: LinkedQuery<FileQueries["imports"]> };
-const build = Effect.fnUntraced(function* ({ view, imports }: NetworkInput) {
-  const rows: Neighbors[] = [];
-  const callers = new Map<string, string[]>();
-  function addCaller({ target, path }: { target: string; path: string }) {
-    const paths = callers.get(target);
-    if (!paths) callers.set(target, [path]);
-    else if (paths.at(-1) !== path) paths.push(path);
-  }
-  const issues: (typeof GraphIssue.Type)[] = [];
-  for (const path of sources(view)) {
-    const result = yield* imports(path);
-    const local = result.issues ?? [];
-    issues.push(...local);
-    const all = new Set<string>();
-    const runtime = new Set<string>();
-    for (const edge of result.value) {
-      for (const candidate of edge.candidates ?? []) addCaller({ target: candidate, path });
-      if (!edge.to) continue;
-      all.add(edge.to);
-      if (production(edge)) runtime.add(edge.to);
-    }
-    for (const target of all) addCaller({ target, path });
-    rows.push({
-      path,
-      issueIds: local.map((item) => item.id),
-      all: [...all],
-      runtime: [...runtime],
-    });
-  }
-  return { value: { rows, callers: Object.fromEntries(callers) }, issues };
-});
-
-export const adjacency = Effect.fnUntraced(function* (input: NetworkInput) {
-  const { imports } = input;
-  const compute = build(input);
-  const result = yield* imports.analysis?.("adjacency", ".", Network, compute) ?? compute;
-  return { value: result.value, ...grouped(result.issues) };
-});
 
 type Reverse = { graph: Resolution<Adjacency>; path: string };
 export function incoming({ graph: { value, ...coverage }, path }: Reverse) {

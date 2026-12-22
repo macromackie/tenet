@@ -51,9 +51,9 @@ function imports(s: Source): Oxc.VisitorObject {
   };
 }
 
-function calls(s: Source, full: boolean): Oxc.VisitorObject {
+function calls(s: Source, full: boolean, program: Oxc.Program): Oxc.VisitorObject {
   return {
-    ...dynamicImports(s),
+    ...dynamicImports(s, program),
     CallExpression(node) {
       if (node.callee.type !== "Identifier") return;
       const name = node.callee.name;
@@ -96,7 +96,9 @@ export function typescript({ source: s, parsed, mode }: Extraction) {
       const methodIssues: GraphIssue[] = [];
       if (mode !== "metrics") {
         const extra = mode === "full" ? effects(s) : methods(s, methodIssues);
-        new Visitor({ ...imports(s), ...calls(s, mode === "full"), ...extra }).visit(program);
+        new Visitor({ ...imports(s), ...calls(s, mode === "full", program), ...extra }).visit(
+          program,
+        );
       }
       return {
         program,
@@ -107,20 +109,4 @@ export function typescript({ source: s, parsed, mode }: Extraction) {
     catch: (cause) => new GraphParseError({ message: s.path, cause }),
   });
 }
-export function unwrap(node: Oxc.Expression): Oxc.Expression {
-  switch (node.type) {
-    case "SequenceExpression": {
-      const last = node.expressions.at(-1);
-      return last ? unwrap(last) : node;
-    }
-    case "ChainExpression":
-    case "ParenthesizedExpression":
-    case "TSNonNullExpression":
-    case "TSAsExpression":
-    case "TSSatisfiesExpression":
-    case "TSTypeAssertion":
-      return unwrap(node.expression);
-    default:
-      return node;
-  }
-}
+export { unwrap } from "./unwrap.ts";

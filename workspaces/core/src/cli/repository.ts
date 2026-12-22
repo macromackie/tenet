@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { join, dirname } from "node:path";
 import { lstatSync } from "node:fs";
 import { ioError } from "./io.ts";
-import { openHistory, publishedHistory } from "../storage/index.ts";
+import { openHistory, statusHistory } from "../storage/index.ts";
 import { scanArchive } from "../review/index.ts";
 export function repository(cwd: string) {
   return Effect.try({
@@ -21,7 +21,7 @@ export function repository(cwd: string) {
   });
 }
 export const published = Effect.fn("tenet.cli.published")(function* (root: string) {
-  return yield* Effect.result(publishedHistory(root));
+  return yield* Effect.result(statusHistory(root));
 });
 
 export const history = Effect.fn("tenet.cli.history")(function* (root: string) {

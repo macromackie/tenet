@@ -1,81 +1,79 @@
 ---
 name: using-tenet
-description: Use when working in a repository that uses Tenet (v1.15+) for contract checks, standards sync, pre-merge review, or run follow-up. Covers the four-command workflow, reply rechecks, exit codes, and model configuration.
+description: Use in a Tenet repository to plan edits, adopt rule packs, review a change, resolve findings and inspect past runs.
 ---
 
 # Using Tenet
 
-Tenet is a live-LLM, check-only linter and PR reviewer for Markdown contracts and built-in rule packs. It reads your repository, runs checks and parallel AI workers, and reports **pass** (`0`), **fail** (`1`), or **inconclusive** (`2`). You own every edit.
+Tenet checks code against Markdown contracts and built-in rules. You make the edits.
 
 ## Setup
 
-- `tenet check` and `tenet ask` require `OPENROUTER_API_KEY` and positive budget limits. Without them, Tenet exits `3`.
-- There is no offline check mode and no zero-budget bypass.
-- `tenet status` and `tenet sync` inspect local configuration and edit `tenet.toml` only. They make no LLM calls and run no reviews.
-- Keep `.tenet/v2/` private and out of Git. It stores frozen manifests, reports, session logs, and cached probe results.
+- Load `OPENROUTER_API_KEY` through the environment. Both `check` and `ask` require it and positive limits, even for replay and lookup. Missing credentials or invalid limits exit `3`. There is no offline review mode.
+- Keep `.tenet/v2/` private and out of Git. Never edit its reports, snapshots or session logs.
+- Bare `tenet` runs `status`. Preview adoption with `tenet sync --dry-run`. Only `sync` without `--dry-run` can update `tenet.toml`. Neither command runs a review.
+- Install native tools and generate required inputs before checking. Tenet records missing prerequisites as gaps.
 
 ## Commands
 
-```sh
-tenet                                         # Show repository health and last check freshness
-tenet status [path] [--json]                  # Plan an edit: scope, owners, imports, hazards, examples
-tenet sync [--dry-run] [--json]               # Preview or adopt built-in rule packs in tenet.toml
-tenet check [R42/F7|R42/C12] [message]        # Review HEAD vs working tree, or recheck one target
-            [--base <ref>] [--all] [--fresh]
-            [--json | --github]
-tenet ask <R42|R42/F7|contract[#clause]>      # Read-only Q&A on a sealed run, finding, or clause
-          [question] [--json]
+```text
+tenet status [path] [--json]
+tenet sync [--dry-run] [--json]
+tenet check [--base <ref>] [--all] [--fresh] [--json | --github]
+tenet check <R42/F7|R42/C12> [message] [--json | --github]
+tenet ask <R42|R42/F7|contract[#clause]> [question] [--json]
 ```
 
-- `tenet check` compares `HEAD` to your working tree (staged, unstaged, and untracked files). Use `--base origin/main` for committed branch changes before a PR, or `--all` for the whole repository.
-- Use `--fresh` to bypass prior verdicts, cached probes, and saved analysis summaries. Do not combine `--base`, `--all`, or `--fresh` with a reply target like `R42/F7`.
-- `--json` writes one document to stdout and progress to stderr. `--github` writes escaped annotations and a summary; Tenet never posts PR comments.
-- `tenet ask` accepts a run (`R42`), a finding (`R42/F7`), or a contract/clause (`contract#anchor`). It cannot rerun commands or change verdicts.
+Use `--json` for one document on stdout. Progress goes to stderr. With `--github`, Tenet prints annotations and writes a summary without posting comments.
 
-## Agent Loop
+## Review an edit
 
-1. **Before creating or editing files**, run `tenet status <path>`. Read the governing rules, owner, allowed imports, hazards, and any verified example before copying a nearby file.
-2. **After editing**, run `tenet check`. Tenet runs parallel workers and reuses prior passes whose exact inputs did not change.
-3. **When `tenet check` exits `1` (fail) or `2` (inconclusive)**:
-   - If the finding is a real bug, fix the code and run `tenet check` again.
-   - If you fixed a specific item, or want to point Tenet at missing context (such as a config value or guard in another file), reply to its handle:
+1. Run `tenet status <path>` before editing or creating a file. Check the owner, rules, imports, hazards and verified examples. In JSON, `guide.policyWeight.applicableClauseWords` counts only the clauses that apply to this path.
+2. Run `tenet check`. It compares staged, unstaged and untracked files with `HEAD`. Read the verdict and counts first. In JSON check `findings[].blocking`, `gaps` and `complete` separately.
+3. Fix regressions (`new`). Leave inherited findings (`existing`) for a whole-repository audit unless they are in scope. An `unknown` comparison means the baseline is uncertain. A confirmed problem can still block. Follow the evidence for each affected file.
+4. For grouped `TS2307` errors, install the named dependency or generate the missing file. Recheck before changing individual imports. JSON retains all locations.
+5. Run `tenet check` again. An unaffected row needed no review. An unchanged pass still has valid evidence. An identical complete run can replay failures too. Use `--fresh` to bypass prior verdicts, probe receipts and analysis summaries.
+6. Before merging, run `tenet check --base origin/main` locally. It compares against the Git merge base. Keep PR CI credential-free. Use `--all` separately to audit inherited debt and review advisory maintenance scores.
 
-     ```sh
-     tenet check R42/F7 "Guard runs in src/auth.ts line 14 before calling send()"
-     tenet check R42/C12 "Retry limit is enforced in config.ts"
-     ```
+Preserve contracts, file roles and size limits. Get the required owner decision before weakening a rule.
 
-     Tenet treats your note as an untrusted hint with zero evidentiary weight. It inspects the real files and probes, flips the item to `pass` only when independently verified, or pushes back with `file:line` counter-evidence. After two challenges with no new evidence, it escalates: change the code or ask the contract owner for a decision.
-   - To understand why a past run flagged something without re-running checks, use `tenet ask R42/F7 "What did the worker observe?"`.
-4. **Before merging a PR**, run `tenet check --base origin/main` locally with `OPENROUTER_API_KEY`. Keep GitHub Actions PR CI credential-free.
+## Ask or challenge
 
-## Exit Codes
+Use `tenet ask R42/F7 "What did the worker observe?"` to inspect the original evidence. A question requests a live answer. A lookup without a question returns the verified record. Neither changes the verdict.
 
-Checked in precedence order:
+To recheck a finding or an inconclusive claim, use its ID from the report.
+
+```sh
+tenet check R42/F7 "Guard runs in src/auth.ts line 14 before calling send()"
+tenet check R42/C12 "Retry limit is enforced in config.ts"
+```
+
+Replies inherit scope and base. Omit `--base`, `--all` and `--fresh`. Tenet verifies your lead against files and tool results. Reversing a behavioral finding on unchanged code needs new evidence and independent confirmation. After two distinct unsuccessful challenges on unchanged inputs, change the code or consult the owner.
+
+## Exit codes
+
+The first matching condition wins.
 
 | Exit | Meaning |
 | ---: | --- |
-| `130` | Caller cancelled the run. |
-| `3` | Missing `OPENROUTER_API_KEY` for `check` or `ask`, non-positive limit, invalid arguments/config, or operational failure. |
-| `1` | At least one confirmed violation (even if gaps remain), or a blocked `sync`. |
-| `2` | Incomplete verification or unavailable requested evidence, with no confirmed violation. |
-| `0` | Requested scope completed with no violations or missing evidence. |
+| `130` | Caller cancelled. |
+| `3` | Invalid invocation or configuration, missing credentials or operational failure. |
+| `1` | A violation blocks the check, even with gaps, or sync was blocked. |
+| `2` | Verification is incomplete without a blocking violation, or requested evidence is unavailable. |
+| `0` | Check passed or another command succeeded. For `ask`, read `verdict` for the original result. |
 
-## Models and Limits
+## Models and limits
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `TENET_COORDINATOR_MODEL` | `openai/gpt-6.1-terra:medium` | Directs review and answers follow-ups. |
-| `TENET_WORKER_MODEL` | `meta/muse-ember-1.1:low` | Investigates claims and verifies findings. An explicit `:effort` suffix pins worker effort. |
-| `TENET_MAX_USD` | `25` | Spend cap per run (must be > 0). |
-| `TENET_MAX_TOKENS` | `20000000` | Token cap per run (must be > 0). |
-| `TENET_MAX_WALL_MS` | `300000` | Wall-clock limit in ms (must be > 0). |
+| Variable | Default |
+| --- | --- |
+| `TENET_COORDINATOR_MODEL` | `openai/gpt-6.1-terra:medium` |
+| `TENET_WORKER_MODEL` | `meta/muse-ember-1.1:low` |
+| `TENET_MAX_USD` | `25` |
+| `TENET_MAX_TOKENS` | `200000000` |
+| `TENET_MAX_WALL_MS` | `900000` (15 minutes) |
 
-Use `vendor/model[:effort]` format for model overrides. Tenet no longer reads `TENET_REVIEW_MODEL` or `TENET_CHALLENGE_MODEL`.
+Use `vendor/model[:effort]`. An explicit worker effort pins it. Use positive integers for tokens and milliseconds. USD may be fractional.
 
-## Guardrails
+Each run allows up to 8,192 calls and 1,024 worker starts. Of 96 concurrent requests, 81 are available for ordinary work and 15 stay available for confirmations and the coordinator.
 
-- Do not try to bypass checks or weaken contracts, roles, or size ceilings without explicit owner approval in `.contracts/decisions.yaml`.
-- Do not hand-edit or commit `.tenet/v2/`.
-- Do not treat exit `0` alone as permission to skip reading the governing contracts for files you change.
-- Keep project-native tools (typecheck, lint, format, tests) available. Missing tools leave `inconclusive` gaps wherever review needs them.
+For a refusal, inspect `diagnostics.terminalDenial.dimension` and `diagnostics.effectiveLimits` when present. Compare `diagnostics.peakPending` for in-flight reservations with `diagnostics.peakExposure` for the peak including settled and unresolved charges. Use `spend.actualUsd` for settled cost. Cumulative reservations include amounts already released.

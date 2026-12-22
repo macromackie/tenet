@@ -118,18 +118,39 @@ const topologyHash = Effect.fnUntraced(function* (snapshot: Snapshot, file: stri
     return yield* invalid("Missing canonical topology " + file);
   return entry.hash;
 });
-type Discovery = { snapshot: Snapshot; graph: Graph; mode: Mode };
-const documents = Effect.fnUntraced(function* ({ snapshot, graph, mode }: Discovery) {
+type Discovery = {
+  snapshot: Snapshot;
+  graph: Graph;
+  mode: Mode;
+  documents: Map<string, Contract>;
+};
+// Only the parse is independent of the tree. Resolve entries and checks on both sides.
+const parsedContract = Effect.fnUntraced(function* (
+  { snapshot, mode, documents }: Discovery,
+  path: string,
+) {
+  const entry = snapshot.file(path);
+  const prior = documents.get(path);
+  if (entry && entry.mode !== "symlink" && prior?.sourceHash === entry.hash) return prior;
+  const text = yield* source(snapshot, path);
+  if (mode === "preview" && (yield* legacyMetadata(text).pipe(Effect.orElseSucceed(() => null))))
+    return;
+  const parsed = yield* parseContract(path, text);
+  documents.set(path, parsed);
+  return parsed;
+});
+
+const documents = Effect.fnUntraced(function* (input: Discovery) {
+  const { snapshot, graph, mode } = input;
   const allowLegacy = mode === "preview";
   const paths = snapshot.glob("**/.contracts/**/CONTRACT.md");
   const parsed: Contract[] = [];
   const entries = new Map<string, string>();
   for (const path of paths) {
     if (allowLegacy && !visible(path)) continue;
-    const text = yield* source(snapshot, path);
-    if (allowLegacy && (yield* legacyMetadata(text).pipe(Effect.orElseSucceed(() => null))))
-      continue;
-    const contract = yield* resolveEntries(yield* parseContract(path, text), snapshot, entries);
+    const doc = yield* parsedContract(input, path);
+    if (!doc) continue;
+    const contract = yield* resolveEntries(doc, snapshot, entries);
     const bound = yield* bindChecks(contract, snapshot, graph);
     if (contract.topology) {
       const file = posix.join(contract.root, contract.topology);

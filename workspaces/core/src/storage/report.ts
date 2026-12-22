@@ -1,7 +1,7 @@
 import { Function, Schema } from "effect";
 import { strict as assert } from "node:assert";
 import { join } from "node:path";
-import { bytes, CheckReport, RunManifest } from "../check/index.ts";
+import { bytes, CheckReport, type Publication, RunManifest } from "../check/index.ts";
 import { Digest, hashBytes, type Json } from "../snapshot/index.ts";
 import { immutable } from "./verified.ts";
 import { create, read, directory, regular } from "./files.ts";
@@ -37,8 +37,44 @@ export function load({ dir, manifest, report }: { dir: string; manifest: Digest;
   return checked({ seal, report: value, manifest, digest: report });
 }
 
-export function prepareReport(value: CheckReport) {
-  const report = line(value);
+// The two schemas share these arrays. Check equality before using one encoding for both.
+export function prepareReport(
+  { report, doc }: Pick<Publication, "report" | "doc">,
+  encoded?: ReadonlyMap<string, Uint8Array>,
+) {
+  const shared = new Map<string, Uint8Array>();
+  for (const key of ["claims", "rows", "findings"] as const) {
+    assert.deepEqual(report[key], doc[key], "Invalid checklist proof");
+    shared.set(key, encoded?.get(key) ?? bytes(doc[key]));
+  }
+  const value = { ...report, claims: doc.claims, rows: doc.rows, findings: doc.findings };
+  return {
+    document: encodeFields(doc, encoded ?? shared, "}"),
+    sealReport: prepareSeal(value, encodeFields(value, shared, "}\n")),
+  };
+}
+
+function encodeFields(
+  record: Record<string, Json>,
+  shared: ReadonlyMap<string, Uint8Array>,
+  end: "}" | "}\n",
+) {
+  const chunks: Uint8Array[] = [];
+  let separator = "{";
+  for (const key of Object.keys(record).sort()) {
+    const value = record[key];
+    assert(value !== undefined);
+    chunks.push(
+      Buffer.from(separator + JSON.stringify(key) + ":"),
+      shared.get(key) ?? bytes(value),
+    );
+    separator = ",";
+  }
+  chunks.push(Buffer.from(end));
+  return Buffer.concat(chunks);
+}
+
+function prepareSeal(value: CheckReport, report: Buffer) {
   const digest = hashBytes(report);
   return (fields: Omit<RunManifest, "report">) => {
     const seal = Schema.encodeSync(RunManifest)({ ...fields, report: digest });
@@ -73,6 +109,8 @@ function checked({ seal, report, manifest, digest }: RecordData & { digest: Dige
   return { seal, report, manifest };
 }
 const Published = Schema.Struct({
+  head: Digest,
+  trust: Digest,
   id: Schema.String,
   manifest: Digest,
   report: Digest,
@@ -83,11 +121,22 @@ export function locate({ store, run }: { store: Store; run: string }) {
   const row = one(
     store,
     Published,
-    "SELECT id,manifest,report,identity FROM runs WHERE seq=? AND state='published'",
+    "SELECT id,manifest,report,identity,head,trust FROM runs WHERE seq=? AND state='published'",
     run.slice(1),
   );
   assert(row, "Run unavailable");
   return row;
+}
+
+export function confirmSeal(run: string, row: typeof Published.Type, seal: RunManifest) {
+  assert(
+    seal.run === run &&
+      seal.id === row.id &&
+      seal.identity === row.identity &&
+      seal.report === row.report &&
+      seal.trust === row.trust,
+    "Run mismatch",
+  );
 }
 
 export function confirmIdentities(store: Store) {
@@ -119,9 +168,7 @@ export function published({ store, run }: { store: Store; run: string }) {
       if (registry.reserve(size)) registry.reports.set(key, record);
     }
   }
-  assert(
-    record.seal.run === run && record.seal.id === row.id && record.seal.identity === row.identity,
-    "Run mismatch",
-  );
+  confirmSeal(run, row, record.seal);
+  assert.equal(record.report.head, row.head, "Head mismatch");
   return { ...record, dir };
 }

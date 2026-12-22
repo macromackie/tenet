@@ -7,8 +7,9 @@ import { directory, scoped } from "../fixture.ts";
 import { fixture } from "../check/driver.ts";
 import { open, type Store } from "../../src/storage/sqlite.ts";
 import { openHistory, rebuildHistory } from "../../src/storage/index.ts";
+import { bytes, StoredChecklist } from "../../src/check/index.ts";
 import { hashBytes } from "../../src/snapshot/index.ts";
-import { line, load } from "../../src/storage/report.ts";
+import { decode, line, load, prepareReport } from "../../src/storage/report.ts";
 import { verifyPack, writePack } from "../../src/storage/pack.ts";
 import { Verified } from "../../src/storage/verified.ts";
 import { service } from "../../src/storage/runs.ts";
@@ -131,4 +132,19 @@ test("a valid frame cannot substitute changed bytes for a verified member", () =
       staged: true,
     }),
   ).toThrow("Corrupt pack member");
+});
+
+test("report and checklist share only matching canonical fields", async () => {
+  using repo = fixture();
+  const report = await repo.run({ calls: 0, red: true });
+  await scoped(function* () {
+    const archive = yield* (yield* openHistory(repo.root)).read(report.run);
+    const raw = yield* archive.get(archive.seal.document);
+    const doc = decode({ schema: StoredChecklist, raw });
+    expect(raw).toEqual(bytes(doc));
+    expect(archive.seal.report).toBe(hashBytes(line(report)));
+    expect(() => prepareReport({ report: { ...report, findings: [] }, doc })).toThrow(
+      "Invalid checklist proof",
+    );
+  });
 });

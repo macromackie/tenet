@@ -2,7 +2,9 @@ import { Effect } from "effect";
 import type { ReviewJob, Batch } from "../../check/index.ts";
 import { semanticStandard, type PlanClaim, type Side } from "../../contracts/index.ts";
 import { redact } from "../journal/review-errors.ts";
-import { defaultSide, handle } from "../journal/handles.ts";
+import { defaultSide, handle, resolve, planIndex, changedPaths } from "../journal/handles.ts";
+import { cached } from "./cache.ts";
+import type { View } from "../../contracts/index.ts";
 import type { Change } from "../../snapshot/index.ts";
 
 type Request = {
@@ -33,7 +35,15 @@ function changed(rule: PlanClaim, change: Change, side: Side) {
 
 function changes(job: ReviewJob, rule: PlanClaim, side: Side, relevant: Set<string>) {
   const inputs: Inputs = new Map();
-  for (const change of job.project.revision.changes) {
+  const edits = changedPaths(job);
+  const positions = new Set<number>();
+  for (const path of relevant) {
+    const position = edits.get(path);
+    if (position !== undefined) positions.add(position);
+  }
+  for (const i of [...positions].sort((a, b) => a - b)) {
+    const change = job.project.revision.changes[i];
+    if (!change) continue;
     const { side: code, path } = changed(rule, change, side);
     if (path && relevant.has(path) && !rule.policyPaths.includes(path))
       inputs.set(path, { kind: "file", side: code, path });
@@ -42,27 +52,33 @@ function changes(job: ReviewJob, rule: PlanClaim, side: Side, relevant: Set<stri
   return inputs;
 }
 
-const neighbors = Effect.fnUntraced(function* ({
-  job,
-  rule,
-  inputs,
-}: {
-  job: ReviewJob;
-  rule: PlanClaim;
-  inputs: Inputs;
-}) {
-  for (const { path, side } of Array.from(inputs.values())) {
-    const graph = job.project[side].graph;
-    const imports = yield* graph.imports(path).pipe(Effect.option);
-    const callers = yield* graph.reverse(path).pipe(Effect.option);
-    const dependencies = imports._tag === "Some" ? imports.value.value.map((link) => link.to) : [];
-    const reverse = callers._tag === "Some" ? callers.value.value : [];
-    for (const related of [dependencies, reverse]) {
-      for (const target of related.slice(0, 3)) {
-        if (inputs.size >= 16) return;
-        if (target && !rule.policyPaths.includes(target))
-          inputs.getOrInsert(target, { kind: "file", side, path: target });
-      }
+const adjacent = Effect.fnUntraced(function* (view: View, path: string) {
+  const [imports, callers] = yield* Effect.all(
+    [Effect.option(view.graph.imports(path)), Effect.option(view.graph.reverse(path))],
+    { concurrency: 2 },
+  );
+  const dependencies =
+    imports._tag === "Some" ? imports.value.value.slice(0, 3).map((link) => link.to) : [];
+  const reverse = callers._tag === "Some" ? callers.value.value.slice(0, 3) : [];
+  return [...dependencies, ...reverse].filter((p): p is string => !!p);
+});
+const graphs = new WeakMap<View, Map<string, ReturnType<typeof adjacent>>>();
+const neighbors = Effect.fnUntraced(function* (job: ReviewJob, rule: PlanClaim, inputs: Inputs) {
+  const groups = yield* Effect.forEach(
+    [...inputs.values()],
+    ({ path, side }) => {
+      const view = job.project[side];
+      const memo = graphs.getOrInsertComputed(view, () => new Map());
+      return cached(memo, path, adjacent(view, path), 8192).pipe(
+        Effect.map((paths) => ({ side, paths })),
+      );
+    },
+    { concurrency: 4 },
+  );
+  for (const { side, paths } of groups) {
+    for (const path of paths) {
+      if (inputs.size >= 16) return;
+      if (!rule.policyPaths.includes(path)) inputs.getOrInsert(path, { kind: "file", side, path });
     }
   }
 });
@@ -81,7 +97,7 @@ const files = Effect.fnUntraced(function* (
     if (!rule.policyPaths.includes(path) && view.snapshot.projectedFile(path))
       inputs.getOrInsert(path, { kind: "file", side, path });
   }
-  yield* neighbors({ job, rule, inputs });
+  yield* neighbors(job, rule, inputs);
   return inputs.values();
 });
 const requests = Effect.fnUntraced(function* (job: ReviewJob, batch: Batch) {
@@ -91,9 +107,9 @@ const requests = Effect.fnUntraced(function* (job: ReviewJob, batch: Batch) {
     const item = selected.getOrInsertComputed(key, () => ({ ...input, rules: [] }));
     if (!item.rules.includes(rule)) item.rules.push(rule);
   }
-  const paths = new Map(job.plan.paths.map((p) => [p.id, p.paths]));
+  const { paths } = planIndex(job.plan);
   for (const part of batch.parts) {
-    const rule = job.plan.claims.find((x) => x.id === part.claim);
+    const rule = resolve(job.plan.claims, part.claim);
     if (!rule) continue;
     for (const { path, side } of policies(rule)) add(rule, { kind: "policy", side, path });
     if (rule.scope === "equivalence") continue;
@@ -104,16 +120,41 @@ const requests = Effect.fnUntraced(function* (job: ReviewJob, batch: Batch) {
   );
 });
 
-function clausePointers(job: ReviewJob, { side, path, rules }: Request) {
-  const policy = job.project[side].policy.contracts.find((c) => c.path === path);
-  if (!policy) return;
-  const ids = new Set(rules.map((r) => r.clause));
-  const clausesById = new Map(
-    job.project[side].policy.contracts.flatMap((c) => c.clauses.map((q) => [q.id, q] as const)),
+function buildPolicy({ contracts }: View["policy"]) {
+  const byPath = new Map(contracts.map((p) => [p.path, p]));
+  const byRow = new Map(contracts.map((p) => [p.id, p]));
+  const clauses = new Map(
+    contracts.flatMap((policy) =>
+      policy.clauses.map((clause) => [clause.id, { policy, clause }] as const),
+    ),
   );
-  for (const id of ids) for (const parent of clausesById.get(id)?.parents ?? []) ids.add(parent);
-  const clauses = policy.clauses
-    .filter((c) => ids.has(c.id))
+  const closures = new Map<string, Set<string>>();
+  function closure(id: string) {
+    return closures.getOrInsertComputed(id, () => {
+      const ids = new Set([id]);
+      for (const key of ids)
+        for (const parent of clauses.get(key)?.clause.parents ?? []) ids.add(parent);
+      return ids;
+    });
+  }
+  return { byPath, byRow, clauses, closure };
+}
+const policiesByView = new WeakMap<View["policy"], ReturnType<typeof buildPolicy>>();
+export function policyIndex(view: View) {
+  return policiesByView.getOrInsertComputed(view.policy, buildPolicy);
+}
+function clausePointers(job: ReviewJob, { side, path, rules }: Request) {
+  const index = policyIndex(job.project[side]);
+  const policy = index.byPath.get(path);
+  if (!policy) return;
+  const ids = new Set(rules.flatMap((r) => [...index.closure(r.clause)]));
+  const selected = [];
+  for (const id of ids) {
+    const entry = index.clauses.get(id);
+    if (entry?.policy === policy) selected.push(entry.clause);
+  }
+  const clauses = selected
+    .sort((a, b) => a.range.startLine - b.range.startLine)
     .map(({ id, text, range }) => ({
       id,
       title: redact(text.split("\n", 1)[0] ?? "").slice(0, 96),
@@ -125,17 +166,12 @@ function clausePointers(job: ReviewJob, { side, path, rules }: Request) {
 }
 export const pointers = Effect.fnUntraced(function* (job: ReviewJob, batch: Batch) {
   const inputs = yield* requests(job, batch);
-  const changed = new Set(
-    job.project.revision.changes.flatMap((c) => [c.before?.path, c.after?.path]),
-  );
+  const changed = changedPaths(job);
   return inputs.map((req) => {
     const { kind, side, path, rules } = req;
     const claims = rules.map((r) => handle(job.plan.claims, r.id));
-    const claim = claims[0];
-    const diff = changed.has(path) ? { kind: "diff", claim, path } : undefined;
-    const item = { kind, side, path, claims, diff };
+    const item = { kind, side, path, claims, diff: changed.has(path) };
     if (kind === "policy") return { ...item, ...clausePointers(job, req) };
-    const symbols = diff ? { kind: "graph", op: "facts", claim, side, input: path } : undefined;
-    return { ...item, symbols };
+    return item;
   });
 });

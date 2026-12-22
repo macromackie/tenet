@@ -46,6 +46,7 @@ effectTest("shadowing, raw names, OUT_DIR and bounded trees preserve distinct si
     ),
   );
   expect(issues[3]?.origin).toBe("cargo_out_dir");
+  expect(issues[3]?.detail).toMatch(/build.rs output \$OUT_DIR\/gen.rs.*unavailable/u);
   expect(issues[4]?.detail).toContain("limit");
 });
 

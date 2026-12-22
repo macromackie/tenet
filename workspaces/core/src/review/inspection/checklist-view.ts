@@ -9,6 +9,7 @@ import {
 } from "../../check/index.ts";
 import {
   claims,
+  planIndex,
   pendingProbes,
   undeliveredReceipts,
   probes,
@@ -19,7 +20,11 @@ import {
 } from "../journal/handles.ts";
 import { Page, page, result, type Call } from "../journal/protocol.ts";
 
-export function actions(doc: ChecklistDoc, pending: ReturnType<typeof pendingProbes>) {
+export function actions(
+  doc: ChecklistDoc,
+  pending: ReturnType<typeof pendingProbes>,
+  limit = 4096,
+) {
   const claims = new Map(doc.claims.map((c) => [c.id, c]));
   const acceptableDecisions = doc.decisions
     .filter((d) => {
@@ -39,7 +44,7 @@ export function actions(doc: ChecklistDoc, pending: ReturnType<typeof pendingPro
     openProposals: doc.proposals.filter((p) => p.status === "open").map((p) => p.id),
     pendingProbes: pending.map((p) => p.id),
   };
-  if (Buffer.byteLength(JSON.stringify(state)) <= 4096) return state;
+  if (Buffer.byteLength(JSON.stringify(state)) <= limit) return state;
   return {
     version: doc.version,
     moreActions: true,
@@ -58,8 +63,9 @@ function diagnostics(
   doc: ChecklistDoc,
   claim: Claim,
   rule: ReviewJob["plan"]["claims"][number],
+  evidence: ChecklistDoc["evidence"],
 ) {
-  const refs = doc.evidence.filter(
+  const refs = evidence.filter(
     (e) =>
       e.claim === claim.id &&
       e.conversation === 1 &&
@@ -89,7 +95,8 @@ function diagnostics(
   };
 }
 export function listing(job: ReviewJob, doc: ChecklistDoc, state?: Claim["state"]) {
-  const paths = new Map(job.plan.paths.map((p) => [p.id, p.paths]));
+  const { paths } = planIndex(job.plan);
+  const byClaim = Map.groupBy(doc.evidence, (e) => e.claim);
   return claims(job, doc, state).map(({ id, rule, claim, overlap }) => {
     const { row, clause, scope, cell } = rule;
     const governed = preview(paths.get(rule.governed) ?? []);
@@ -107,7 +114,7 @@ export function listing(job: ReviewJob, doc: ChecklistDoc, state?: Claim["state"
       policyPaths: preview(rule.policyPaths),
       equivalence: policyInfo(rule),
       probes: targets.length ? targets : undefined,
-      ...diagnostics(job, doc, claim, rule),
+      ...diagnostics(job, doc, claim, rule, byClaim.get(claim.id) ?? []),
     };
   });
 }

@@ -42,11 +42,7 @@ const pythonPackage = Effect.fnUntraced(function* (ctx: Resolver, module: string
   for (const base of roots) {
     const to = ctx.find(pyCandidates(posix.join(base, module)));
     if (to) return { to, external: false };
-    if (
-      first &&
-      (ctx.view.file(posix.join(base, first)) || ctx.view.list(posix.join(base, first)).length)
-    )
-      local = true;
+    if (first && ctx.directory(posix.join(base, first))) local = true;
   }
   return { to: null, external: !local };
 });
@@ -137,6 +133,7 @@ const generatedInput = Effect.fnUntraced(function* (
   if (!edge.specifier.startsWith(".")) return null;
   const path = posix.join(posix.dirname(edge.path), edge.specifier);
   if (!repoPath(path) || path === ".") return null;
+  ctx.roleInput(path);
   if ((yield* role(path)).value.role !== "generated") return null;
   const detail =
     "missing generated input " + path + ". Check the generator and [roles] declaration.";

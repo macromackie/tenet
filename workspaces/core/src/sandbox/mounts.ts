@@ -1,43 +1,26 @@
-import { realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative } from "node:path";
-import { Context, Effect, Schema, type Scope } from "effect";
+import { lstatSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
+import { Effect, Schema, type Scope } from "effect";
 import { FilePath } from "../snapshot/index.ts";
 import { changed, invalid } from "./errors.ts";
 import { scopedFlight } from "./cache.ts";
 import { inside } from "./links.ts";
+import { WorkersStarted } from "./fingerprint.ts";
 import { hash } from "./identity.ts";
 import { freeze, rebase, type Installation, type Scan } from "./installation.ts";
 import { mountPaths } from "./manifest.ts";
 import { type Metadata } from "./metadata.ts";
 import type { Command } from "./model.ts";
-import { inventory, Fresh } from "./installation-inventory.ts";
+import { inventory } from "./installation-inventory.ts";
 import { destination, unchanged } from "./stamps.ts";
-
-type PhysicalCheck = Installation["validate"];
-type Checks = {
-  discover: ReturnType<typeof inventory>;
-  inventory: Set<PhysicalCheck>;
-  receipts: Map<PhysicalCheck, PhysicalCheck>;
-};
-const InventoryChecks = Context.Reference<Checks | undefined>("tenet/sandbox/InventoryChecks", {
-  defaultValue: () => undefined,
-});
-
-// One inventory can prepare dozens of commands against the same installation.
-// Validate each physical tree once before returning any of their identities.
-export function batchInstallations<A, E, R>(work: Effect.Effect<A, E, R>) {
-  return Effect.gen(function* () {
-    const checks: Checks = { discover: inventory(), inventory: new Set(), receipts: new Map() };
-    const result = yield* Effect.provideService(work, InventoryChecks, checks);
-    for (const validate of checks.inventory) yield* validate;
-    return result;
-  });
-}
+import { InventoryChecks, FrozenExecution, type Checks } from "./validation-batch.ts";
+export { batchInstallations } from "./validation-batch.ts";
 
 export function pool(scope: Scope.Scope) {
   return {
     scope,
     scans: scopedFlight<Scan>(scope),
+    images: new Map<string, Installation>(),
     roots: new Map<string, string>(),
     observations: new Map<string, string>(),
     poisoned: new Set<string>(),
@@ -64,9 +47,10 @@ const directory = Effect.fnUntraced(function* (path: string, cache: Pool) {
     },
   });
   if (!dir.valid) return yield* invalid("Expected directory");
-  const key = cache.roots.getOrInsert(path, dir.identity);
-  if (key !== dir.identity) cache.poisoned.add(path);
-  if (cache.poisoned.has(path)) return yield* changed(path);
+  for (const name of [path, dir.real]) {
+    if (cache.roots.getOrInsert(name, dir.identity) !== dir.identity) cache.poisoned.add(name);
+    if (cache.poisoned.has(name)) return yield* changed(name);
+  }
   return dir.real;
 });
 
@@ -78,10 +62,6 @@ export const normalizeRoot = Effect.fnUntraced(function* (cmd: Command, cache: P
   }
   return { ...cmd, projectRoot: yield* directory(path, cache) };
 });
-
-export function inventoryBatch<A, E, R>(work: Effect.Effect<A, E, R>, fresh: boolean) {
-  return batchInstallations(work).pipe(Effect.provideService(Fresh, fresh));
-}
 
 function compare(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -118,6 +98,23 @@ function nodeModules(root: string, target: string, path: string) {
     path.split("/").includes("node_modules")
   );
 }
+// Prefer the central package store over small workspace link directories.
+// Only prewarm changes order. Invocation identities always use canonical mount order.
+function scanOrder(mapped: [string, string][]) {
+  const sizes = new Map<string, number>();
+  for (const [, target] of mapped) {
+    const store = lstatSync(join(target, ".bun"), { throwIfNoEntry: false });
+    const size = store?.isDirectory() ? store.size : 0;
+    sizes.set(target, size + lstatSync(target).size);
+  }
+  return mapped.toSorted(([, a], [, b]) => (sizes.get(b) ?? 0) - (sizes.get(a) ?? 0));
+}
+
+const scanTargets = Effect.fnUntraced(function* (mapped: [string, string][]) {
+  if (!(yield* WorkersStarted)) return mapped;
+  return yield* Effect.try({ try: () => scanOrder(mapped), catch: invalid });
+});
+
 export const mounts = Effect.fnUntraced(function* (
   cmd: Command,
   original: string | undefined,
@@ -142,15 +139,21 @@ export const mounts = Effect.fnUntraced(function* (
     );
   yield* remember(cache, observed.stamps);
   const mapped = yield* canonical(cmd, root, links, cache, observed);
-  const inputs = hash([data.hashes, mapped]);
-  for (const [path, target] of mapped) {
+
+  for (const [path, target] of yield* scanTargets(mapped)) {
     const modules = nodeModules(root, target, path);
-    const key = hash(["scan/3", root, target, modules ? "node-volatile/1" : "nested/1"]);
+    const key = hash([
+      "scan/4",
+      root,
+      target,
+      cache.roots.get(target),
+      modules ? "node-volatile/1" : "nested/1",
+    ]);
     const scan = yield* cache.scans(
       key,
-      freeze(root, target, modules, cache.scope, 4, hash([key, inputs]), batch?.inventory),
+      freeze(root, target, modules, cache.scope, 4, key, batch?.inventory),
     );
-    images.push(rebase(scan, { path, target }));
+    images.push(cache.images.getOrInsertComputed(key + path, () => rebase(scan, { path, target })));
   }
   return { images, ...observed };
 });
@@ -162,16 +165,39 @@ const remember = Effect.fnUntraced(function* (cache: Pool, stamps: Map<string, s
   }
 });
 // Rebased mounts of the same frozen scan share the physical validator.
-const validateReceipt = Effect.fnUntraced(function* (images: Installation[]) {
+const validateImages = Effect.fnUntraced(function* (images: Installation[]) {
   const batch = yield* InventoryChecks;
+  const frozen = yield* FrozenExecution;
   for (const image of images) {
     yield* image.live;
-    if (!batch) yield* image.validate;
-    else {
-      const cached = batch.receipts.get(image.validate) ?? (yield* Effect.cached(image.validate));
-      yield* batch.receipts.getOrInsert(image.validate, cached);
-    }
+    if (batch) batch.inventory.add(image.validate);
+    else yield* frozen ? image.current : image.validate;
   }
+});
+
+const collect = Effect.fnUntraced(function* (
+  batch: Checks,
+  cache: Pool,
+  { stamps, destinations }: Observations,
+  resolutions: Readonly<Record<string, string | null>>,
+  images: Installation[],
+) {
+  for (const [path, value] of stamps) batch.stamps.set(path, value);
+  for (const [path, resolved] of destinations) {
+    if (batch.directories.has(path)) continue;
+    const verify = directory(path, cache).pipe(
+      Effect.filterOrFail(
+        (v) => v === resolved,
+        () => changed(path),
+      ),
+      Effect.asVoid,
+    );
+    batch.directories.set(path, verify);
+  }
+  for (const [path, resolved] of Object.entries(resolutions)) {
+    if (batch.resolutions.getOrInsert(path, resolved) !== resolved) return yield* changed(path);
+  }
+  for (const image of images) batch.inventory.add(image.validate);
 });
 
 export const validationFor = Effect.fnUntraced(function* (
@@ -181,10 +207,11 @@ export const validationFor = Effect.fnUntraced(function* (
   resolutions: Readonly<Record<string, string | null>> = {},
 ) {
   const { stamps, destinations } = observed;
+  const batch = yield* InventoryChecks;
   yield* remember(cache, stamps);
   let stale = false;
   const check = Effect.fnUntraced(
-    function* (scope: "bindings" | "all" | "receipt") {
+    function* (scope: "bindings" | "all") {
       if (stale) return yield* changed("toolchain");
       for (const path of stamps.keys()) if (cache.poisoned.has(path)) return yield* changed(path);
       for (const [path, resolved] of destinations) {
@@ -198,8 +225,9 @@ export const validationFor = Effect.fnUntraced(function* (
           }),
         ),
       );
-      if (scope === "receipt") return yield* validateReceipt(images);
-      for (const image of images) yield* scope === "all" ? image.validate : image.live;
+      if (scope === "bindings") {
+        for (const image of images) yield* image.live;
+      } else yield* validateImages(images);
     },
     Effect.withSpan("tenet.sandbox.bindings"),
     Effect.tapError(() =>
@@ -208,13 +236,9 @@ export const validationFor = Effect.fnUntraced(function* (
       }),
     ),
   );
-  const batch = yield* InventoryChecks;
-  if (batch) {
-    yield* check("bindings");
-    for (const image of images) batch.inventory.add(image.validate);
-  } else yield* check("all");
+  if (batch) yield* collect(batch, cache, observed, resolutions, images);
+  else yield* check("all");
   return {
-    validateReceipt: () => check("receipt"),
     validate: () => check("all"),
     validateBindings: () => check("bindings"),
   };

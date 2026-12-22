@@ -1,10 +1,24 @@
 import { Effect, Schema } from "effect";
 import { strict as assert } from "node:assert";
 import { Digest } from "../snapshot/index.ts";
-import type { RunStore } from "../check/index.ts";
+import { prepareClosed } from "./closed.ts";
+import type { RunStore, Lease, Publication } from "../check/index.ts";
 import { fence, one, atomic, type Store } from "./sqlite.ts";
+import { stamp } from "./files.ts";
+import { prepareFrames } from "./frames.ts";
+
+import { baseline } from "./baseline.ts";
 import { pack } from "./pack.ts";
-import { batch, flushObjects, get, put, putMany, pin } from "./objects.ts";
+import {
+  checkpointJournal,
+  batch,
+  flushObjects,
+  get,
+  put,
+  putMany,
+  pin,
+  references,
+} from "./objects.ts";
 import type { summaries } from "./summaries.ts";
 import { beginCheck } from "./verified.ts";
 import { lookupProbes } from "./probe-batch.ts";
@@ -21,6 +35,7 @@ export function service(store: Store, scanner?: Scanner, cache?: SummaryCache): 
   const sources = new Map<Digest, Uint8Array>();
   return {
     ...reader({ store, scanner }),
+    baseline: (run, trust) => baseline({ store, run, trust }),
     rechecks: (head) => rechecks({ store, head }),
     counters: () => {
       const registry = store.verified;
@@ -59,6 +74,7 @@ export function service(store: Store, scanner?: Scanner, cache?: SummaryCache): 
     ...probeStorage(store),
     ...artifacts({ store, sources, scanner }),
     packet: packet(store),
+    closeJournal: (lease, closed) => closeJournal(store, lease, closed),
     publish: publisher({ store, cache }),
   };
 }
@@ -96,6 +112,23 @@ function packet(store: Store): NonNullable<RunStoreShape["packet"]> {
     });
 }
 
+function storeSources(
+  store: Store,
+  files: ReadonlyMap<Digest, Uint8Array>,
+  sources: Map<Digest, Uint8Array>,
+) {
+  const known = store.verified?.reader.sourcePack(files);
+  if (known) {
+    atomic(store, () => pin({ store, run: fence(store), digest: known.id }));
+    for (const [id, data] of known.files) sources.set(id, data);
+    return known.id;
+  }
+  const digest = put({ store, data: pack(files) });
+  if (store.verified) store.verified.packWrites++;
+  for (const [id, data] of files) sources.set(id, new Uint8Array(data));
+  return digest;
+}
+
 function artifacts({
   store,
   sources,
@@ -115,12 +148,9 @@ function artifacts({
         return new Uint8Array(file ?? get({ store, id: key }));
       }),
     putSources: (files) =>
-      io(() => {
-        const digest = put({ store, data: pack(files) });
-        if (store.verified) store.verified.packWrites++;
-        for (const [id, data] of files) sources.set(id, data);
-        return digest;
-      }).pipe(Effect.withSpan("tenet.storage.packSources")),
+      io(() => storeSources(store, files, sources)).pipe(
+        Effect.withSpan("tenet.storage.packSources"),
+      ),
     put: (data) => io(() => put({ store, data })),
     putMany: (items) => io(() => putMany({ store, items })),
     priorAudit: (match) => priorAudit({ store, match, scanner }),
@@ -172,3 +202,27 @@ function publisher({
       }),
     ).pipe(Effect.withSpan("tenet.storage.publish"));
 }
+
+const closeJournal = Effect.fn("tenet.storage.closeJournal")(function* (
+  store: Store,
+  lease: Lease,
+  closed: Pick<Publication, "entries" | "doc">,
+) {
+  const { log, objects, version } = yield* io(() => {
+    const log = store.log;
+    assert(log);
+    log.closed = prepareClosed(closed);
+    log.journal = batch({ store, lease, work: () => checkpointJournal(store, lease.directory) });
+    const ids = new Set(references({ store, run: lease.id }));
+    return {
+      log,
+      version: stamp({ path: log.path }),
+      objects: [...ids.union(log.journal.objects)].sort(),
+    };
+  });
+  const frames = yield* prepareFrames({
+    objects,
+    read: (id) => store.verified?.reader.forPack(id) ?? get({ store, id }),
+  });
+  yield* io(() => log.prepare(frames, version));
+});

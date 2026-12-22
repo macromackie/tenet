@@ -94,14 +94,24 @@ function compact(side: string, facts: Map<string, Fact>) {
 }
 
 type RelationInputs = Pick<Inputs, "project" | "plan" | "cache" | "fresh">;
+type Selection = { roots: string[]; key: Digest };
+const selections = new WeakMap<ChecklistPlan, Map<string, Selection>>();
+function selection(ctx: RelationInputs, side: "head" | "base", c: PlanClaim) {
+  const snapshot = ctx.project[side].snapshot.id;
+  const sets = selections.getOrInsertComputed(ctx.plan, () => new Map());
+  const group = JSON.stringify([side, snapshot, c.governed, c.impact, c.policyPaths]);
+  return sets.getOrInsertComputed(group, () => {
+    const roots = [...new Set(claimPaths(ctx.plan, c))].sort();
+    return { roots, key: fingerprint([extractorVersion, side, snapshot, roots]) };
+  });
+}
 const relations = Effect.fnUntraced(function* (
   ctx: RelationInputs,
   side: "head" | "base",
   c: PlanClaim,
 ) {
   const view = ctx.project[side];
-  const roots = [...new Set(claimPaths(ctx.plan, c))].sort();
-  const key = fingerprint([extractorVersion, side, view.snapshot.id, roots]);
+  const { roots, key } = selection(ctx, side, c);
   const existing = ctx.cache?.get(key);
   if (existing) return yield* existing;
   const compute = graphFacts(view, side, roots);
@@ -169,15 +179,20 @@ function probeFact(ctx: Inputs, add: Add, use: Use, state: ProbeState, native: b
   if (state.state !== "settled" || state.receipt.gaps.length) return false;
   return !native || nativeProof(ctx, add, use, state.receipt);
 }
-function receipts(observations: Observations, ctx: Inputs, uses: Use[]) {
+function probeIndex(menu: Menu) {
+  const byClaim = Map.groupBy(menu.consumers, (u) => u.claim);
+  const contexts = new Map<Digest, Use>();
+  for (const use of menu.consumers)
+    if (use.use === "context") contexts.getOrInsert(use.target, use);
+  return { byClaim, contexts };
+}
+const menus = new WeakMap<Menu, ReturnType<typeof probeIndex>>();
+function receipts(observations: Observations, contexts: Map<Digest, Use>, uses: Use[]) {
   const consulted = new Set(observations.evidence.flatMap((e) => (e.receipt ? [e.receipt] : [])));
   for (const q of observations.consultations) if (q.receipt) consulted.add(q.receipt);
+  if (!consulted.size) return consulted;
   const targets = new Set(uses.map((u) => u.target));
-  for (const u of ctx.menu.consumers)
-    if (u.use === "context" && !targets.has(u.target) && consulted.size) {
-      targets.add(u.target);
-      uses.push(u);
-    }
+  for (const [id, use] of contexts) if (!targets.has(id)) uses.push(use);
   return consulted;
 }
 const probes = Effect.fnUntraced(function* (
@@ -186,9 +201,10 @@ const probes = Effect.fnUntraced(function* (
   c: PlanClaim,
   observations: Observations,
 ) {
-  const uses = ctx.menu.consumers.filter((u) => u.claim === c.id);
+  const { byClaim, contexts } = menus.getOrInsertComputed(ctx.menu, probeIndex);
+  const uses = [...(byClaim.get(c.id) ?? [])];
   let closed = c.binding.kind !== "native" || uses.some((u) => u.use === "predicate");
-  const consulted = receipts(observations, ctx, uses);
+  const consulted = receipts(observations, contexts, uses);
   for (const use of uses) {
     if (use.use === "context" && !consulted.size) continue;
     const state = yield* ctx.probes.peek(use.target).pipe(Effect.mapError(failure));
@@ -201,33 +217,50 @@ const probes = Effect.fnUntraced(function* (
 function wholeSnapshot(c: PlanClaim) {
   return c.binding.kind === "embedded" || semanticStandard(c);
 }
+const sides = ["head", "base"] as const;
+const graphBoundary = Effect.fnUntraced(function* (
+  ctx: Inputs,
+  c: PlanClaim,
+  facts: Map<string, Fact>,
+  staging: boolean,
+) {
+  let closed = c.disposition !== "gap" && !ctx.project.comparisonGaps.length;
+  if (wholeSnapshot(c) || c.binding.kind === "native") return closed;
+  for (const side of sides) {
+    const graph = yield* relations(ctx, side, c);
+    if (!graph.closed && staging) return false;
+    closed &&= graph.closed;
+    for (const fact of graph.facts) facts.set(fact.kind + "/" + fact.key, fact);
+  }
+  return closed;
+});
+
+function bindPolicy({ project }: Inputs, add: Add, c: PlanClaim) {
+  for (const side of sides) {
+    policyFacts(add, side, project[side], c);
+    if (wholeSnapshot(c)) embedded(add, side, project[side]);
+  }
+}
 export const dependencies = Effect.fn("tenet.check.dependencies")(function* (
   ctx: Inputs,
   c: PlanClaim,
-  observations: Observations,
+  input: Observations | { stage: () => Observations },
 ): Effect.fn.Return<DependencyManifest, CheckError> {
   const facts = new Map<string, Fact>(),
     add = writer(facts, ctx.policyCache);
   const { plan, project, verifier } = ctx;
-  scopeFacts(add, ctx, c);
-  add("seed", "revision", project.seed?.snapshot.id ?? null);
-  reviewFacts(add, verifier);
-  let closed = c.disposition !== "gap" && !project.comparisonGaps.length;
-  const sides: ("head" | "base")[] = ["head", "base"];
-  for (const side of sides) {
-    policyFacts(add, side, project[side], c);
-    // Built-in evidence can depend on any file, including the absence of a surviving check.
-    if (wholeSnapshot(c)) {
-      embedded(add, side, project[side]);
-      continue;
-    }
-    if (c.binding.kind === "native") continue;
-    const graph = yield* relations(ctx, side, c);
-    for (const fact of graph.facts) facts.set(fact.kind + "/" + fact.key, fact);
-    closed &&= graph.closed;
+  const staging = "stage" in input;
+  let closed = yield* graphBoundary(ctx, c, facts, staging);
+  // Rechecks need the reasons for an open boundary. Publication only stores closed proofs.
+  if (closed || !staging) {
+    const observations = staging ? input.stage() : input;
+    scopeFacts(add, ctx, c);
+    add("seed", "revision", project.seed?.snapshot.id ?? null);
+    reviewFacts(add, verifier);
+    bindPolicy(ctx, add, c);
+    if (!(yield* probes(add, ctx, c, observations))) closed = false;
+    if (closed || !staging) yield* seen(add, ctx, observations);
   }
-  yield* seen(add, ctx, observations);
-  if (!(yield* probes(add, ctx, c, observations))) closed = false;
   return {
     schema: "tenet.inputs/2",
     claim: c.id,

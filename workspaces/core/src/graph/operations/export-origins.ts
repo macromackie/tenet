@@ -1,3 +1,4 @@
+import { Constructions } from "./data-construction.ts";
 import type * as Oxc from "oxc-parser";
 import type { ExportNamedDeclaration, ExportDefaultDeclaration, Program } from "oxc-parser";
 import { valueBinding, reference } from "../syntax/expression-references.ts";
@@ -19,10 +20,12 @@ function expose(
       log.file.symbols.some(
         (s) => s.exported && s.name === localName && s.shape !== "method" && s.erased,
       ));
-  log.expose(log.source.at(start), localName, exportedName, binding, erased);
+  const proof = erased ? undefined : log.data.construct(localName, exportedName, start, binding);
+  const summary = proof === "data" ? undefined : proof;
+  log.expose(log.source.at(start), localName, exportedName, binding, erased, summary);
   if (erased || !binding) return;
-  log.data.checkExport(start, exportedName, binding);
-  exposeMembers(log, start, exportedName, binding, new Set());
+  if (!proof) log.data.checkExport(start, exportedName, binding);
+  exposeMembers(log, start, exportedName, binding, new Set(), !!proof);
 }
 
 function exposeMembers(
@@ -31,9 +34,11 @@ function exposeMembers(
   prefix: string,
   binding: Binding,
   seen: Set<Binding>,
+  summarized = false,
 ) {
   if (seen.has(binding)) return;
-  if (!seen.values().some((parent) => parent.open)) log.data.exported(prefix, binding);
+  if (!summarized && !seen.values().some((parent) => parent.open))
+    log.data.exported(prefix, binding);
   if (!binding.members) return;
   seen.add(binding);
   for (const [key, child] of binding.members) {
@@ -71,6 +76,7 @@ function namedExports(log: Operations, scope: Scope, node: ExportNamedDeclaratio
 }
 
 export function exportsOf(log: Operations, scope: Scope, program: Program) {
+  log.data.constructions = new Constructions(program, scope, log.file);
   for (const node of program.body) {
     if (node.type === "ExportNamedDeclaration") namedExports(log, scope, node);
     if (node.type === "ExportAllDeclaration") {

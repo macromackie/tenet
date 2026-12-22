@@ -26,11 +26,37 @@ function permitted(claim: PlanClaim, e: Evidence) {
   return e.kind !== "policy" || !!(e.location && claim.policyPaths.includes(e.location.path));
 }
 type Get = (digest: Digest) => Effect.Effect<Uint8Array, CheckError>;
-const sourceFor = Effect.fnUntraced(function* (sources: Map<Digest, Source>, id: Digest, get: Get) {
+const claims = new WeakMap<ChecklistPlan, Map<Digest, PlanClaim>>();
+const indexes = new WeakMap<Project, { sources: Map<Digest, Source>; bytes: number }>();
+function validationIndex(project: Project) {
+  return indexes.getOrInsertComputed(project, () => ({ sources: new Map(), bytes: 0 }));
+}
+const sourceFor = Effect.fnUntraced(function* (
+  index: ReturnType<typeof validationIndex>,
+  id: Digest,
+  get: Get,
+) {
+  const { sources } = index;
   const cached = sources.get(id);
-  if (cached) return cached;
-  const source = indexSource(yield* get(id));
+  if (cached) {
+    sources.delete(id);
+    sources.set(id, cached);
+    return cached;
+  }
+  const data = yield* get(id);
+  if (hashBytes(data) !== id) return yield* problem("Source mismatch");
+  const source = indexSource(data);
+  const limit = 32 * 1024 * 1024;
+  const cost = (s: Source) => 256 + s.size * 24;
+  if (cost(source) > limit || sources.has(id)) return source;
+  while (index.bytes + cost(source) > limit) {
+    const oldest = sources.entries().next().value;
+    if (!oldest) break;
+    sources.delete(oldest[0]);
+    index.bytes -= cost(oldest[1]);
+  }
   sources.set(id, source);
+  index.bytes += cost(source);
   return source;
 });
 const validateObservation = Effect.fn("tenet.check.observe")(function* (
@@ -38,7 +64,7 @@ const validateObservation = Effect.fn("tenet.check.observe")(function* (
   claim: PlanClaim,
   e: Evidence,
   excerpt: Uint8Array,
-  sources: Map<Digest, Source>,
+  sources: ReturnType<typeof validationIndex>,
 ) {
   if (!binding(e, claim, excerpt)) return yield* problem("Invalid observation binding");
   const view = project[e.side];
@@ -78,8 +104,11 @@ export const validate = Effect.fn("tenet.check.validate")(function* (
     const displayed = cmd.delivery
       ? yield* verifyDelivery(cmd.delivery, yield* get(cmd.delivery.text), cmd.evidence)
       : null;
-    const sources = new Map<Digest, Source>();
-    const rules = new Map(plan.claims.map((c) => [c.id, c]));
+    const sources = validationIndex(project);
+    const rules = claims.getOrInsertComputed(
+      plan,
+      () => new Map(plan.claims.map((c) => [c.id, c])),
+    );
     for (const e of cmd.evidence) {
       const rule = rules.get(e.claim);
       if (!rule) return yield* problem("Unknown claim");
@@ -240,7 +269,7 @@ const validateAnchors = Effect.fnUntraced(function* (doc: ChecklistDoc, op: Op, 
   const shared = (e: Evidence) =>
     batch && e.conversation === op.conversation && e.task === op.task && !e.origin;
   const evidence = Map.groupBy(doc.evidence, (e) => e.excerpt);
-  const sources = new Map<Digest, Source>();
+  const sources = { sources: new Map<Digest, Source>(), bytes: 0 };
   for (const d of decisions)
     for (const defect of d.defects) {
       const digest = hashBytes(new TextEncoder().encode(defect.anchor));

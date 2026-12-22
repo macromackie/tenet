@@ -11,7 +11,13 @@ export const Range = S.Struct({
   match: S.optionalKey(Location),
 });
 export type Range = typeof Range.Type;
-export type Source = { text: string; offsets: number[]; bytes: number[]; unsafe: Set<number> };
+export type Source = {
+  size: number;
+  text: string;
+  offsets: number[];
+  bytes: number[];
+  unsafe: Set<number>;
+};
 export function lines(text: string): Source {
   const safe = redact(text);
   const offsets = [0],
@@ -28,7 +34,7 @@ export function lines(text: string): Source {
       if (line !== scrubbed[i] || scrubbed.length !== offsets.length) unsafe.add(i + 1);
     }
   }
-  return { text, offsets, bytes, unsafe };
+  return { text, size: Buffer.byteLength(text), offsets, bytes, unsafe };
 }
 function position(offsets: number[], at: number) {
   let low = 0,
@@ -116,12 +122,17 @@ export function numbered({ text, location }: Range) {
     })
     .join("\n");
 }
+function scalarBytes(scalar: string) {
+  const code = scalar.charCodeAt(0);
+  if (code >= 32 && code < 128) return code === 34 || code === 92 ? 2 : 1;
+  return Buffer.byteLength(JSON.stringify(scalar)) - 2;
+}
 export function cut(text: string, start: number, budget: number, base?: Location) {
   if (!boundary(text, start)) return start;
   let end = start;
   let line = base ? point(base, text, start).line : 0;
   for (const scalar of text.slice(start)) {
-    budget -= Buffer.byteLength(JSON.stringify(scalar)) - 2;
+    budget -= scalarBytes(scalar);
     if (base && scalar === "\n") budget -= String(++line).length + 1;
     if (budget < 0) break;
     end += scalar.length;

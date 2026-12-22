@@ -90,7 +90,9 @@ Review the catalog monthly and whenever a relevant model ships or retires. Compa
 
 ## Reserve generous limits for runaway protection. {#fallback-budgets}
 
-Default local checks to `TENET_MAX_USD=25`, `TENET_MAX_TOKENS=20000000` and `TENET_MAX_WALL_MS=300000` (five minutes). Size each eval stage and its enclosing plan with room above measured usage on successful runs, including concurrent delegations, retries, challenges and finalization. Never use a latency target as a cutoff or a tiny stage allowance to limit normal work.
+Default local checks and answers to `TENET_MAX_USD=25`, `TENET_MAX_TOKENS=200000000` and `TENET_MAX_WALL_MS=900000` (15 minutes). Allow 8,192 calls, 1,024 spawns and 96 concurrent requests. Qualify these limits on representative large reviews. Protect calls, tokens and spend for independent confirmation and coordinator acceptance of delegated decisions.
+
+Size each eval stage and its enclosing plan with room above measured usage on successful runs, including concurrent delegations, retries, challenges and finalization. Never use a latency target as a cutoff or a tiny stage allowance to limit normal work.
 
 Honor explicit caller caps. Count settled usage plus active and unresolved reservations against the run limit exactly once. Exercise both a delegated review that finishes and exhaustion that stops new work and records gaps.
 

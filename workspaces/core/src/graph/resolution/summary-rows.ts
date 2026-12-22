@@ -133,7 +133,14 @@ export function summaryRows(
   path: string,
   input: unknown,
   mode: "encode" | "decode",
-) {
+): unknown {
+  if (family === "imports" && array(input)) {
+    return input.map((item) => transformSummary(family, path, item, mode));
+  }
+  return transformSummary(family, path, input, mode);
+}
+
+function transformSummary(family: string, path: string, input: unknown, mode: "encode" | "decode") {
   if (!record(input)) return input;
   const layout = tables.get(family);
   if (!layout && family !== "imports") return input;

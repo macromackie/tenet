@@ -1,32 +1,25 @@
+import { importCache } from "./import-summaries.ts";
 import { Effect, Schema } from "effect";
 import { lookup } from "./parse-cache.ts";
 import type { Snapshot } from "../../snapshot/index.ts";
 import { parseIssues, grouped } from "../syntax/errors.ts";
-import { resolutionSchema, type FileQueries } from "./file-queries.ts";
+import type { FileQueries } from "./file-queries.ts";
 import { type GraphIssue, FileFacts, LocalMetrics, ImportEdge } from "../syntax/file-schema.ts";
 import { resolveImports } from "./resolve-imports.ts";
 import { assigned, roleQuery } from "./role-assignment.ts";
 import { rustModules } from "./rust-module-index.ts";
-import { languageOf, type ParseFile, ImportFacts, importResult } from "./parser.ts";
+import type { ImpactParser } from "../impact/caller-model.ts";
+import { languageOf, ImportFacts } from "./parser.ts";
 
 function localIssues(issues: readonly GraphIssue[]) {
   return grouped(issues.filter((issue) => issue.kind === "parse"));
 }
-const fullSummary = resolutionSchema(Schema.NullOr(FileFacts));
-
-function importQuery(parse: ParseFile, syntax: FileQueries["facts"], fullyParsed: Set<string>) {
-  const importsOnly = lookup(
-    "importSyntax",
-    Schema.NullOr(ImportFacts),
-    function* (path) {
-      const cached = parse.local && (yield* parse.local.read("syntax", path, fullSummary));
-      if (!cached) return yield* parse.importSyntax(path);
-      const { value, issues } = cached.value;
-      if (!value) return { value: null, ...grouped(issues) };
-      return importResult(value, issues);
-    },
-    parse.local,
-  );
+function importQuery(parse: ImpactParser, syntax: FileQueries["facts"], fullyParsed: Set<string>) {
+  const importsOnly = lookup("importSyntax", Schema.NullOr(ImportFacts), function* (path) {
+    if (!parse.local) return yield* parse.importSyntax(path);
+    const { value, issues, gaps } = yield* parse.moduleInput(path);
+    return { value, issues, gaps };
+  });
   return (path: string) => {
     if (fullyParsed.has(path)) return syntax(path);
     if (languageOf(path) === "typescript") return importsOnly(path);
@@ -34,7 +27,7 @@ function importQuery(parse: ParseFile, syntax: FileQueries["facts"], fullyParsed
   };
 }
 
-type Local = { view: Snapshot; parse: ParseFile };
+type Local = { view: Snapshot; parse: ImpactParser };
 function localQueries({ view, parse }: Local) {
   const fullyParsed = new Set<string>();
   const full = lookup(
@@ -74,34 +67,49 @@ type SyntaxContext = Local & Pick<FileQueries, "owner" | "packages">;
 export function syntaxQueries({ view, parse, owner, packages }: SyntaxContext) {
   const { syntax, metrics, importFacts } = localQueries({ view, parse });
   const rust = rustModules({ view, syntax, packages });
-  const role = roleQuery({ view, rust });
-  const imports = lookup(
-    "imports",
-    Schema.Array(ImportEdge),
-    function* (path) {
+  const role = roleQuery({ view, rust, residentText: parse.residentText });
+  const index = importCache(view, parse, packages);
+  const imports = index.cached(
+    lookup("imports", Schema.Array(ImportEdge), function* (path) {
       const { value, issues } = yield* importFacts(path);
       if (!value) return { value: [], ...grouped(issues) };
-      const index = value.language === "rust" ? yield* rust(".") : [];
+      const modules = value.language === "rust" ? yield* rust(".") : [];
       const assignment = yield* role(path);
       return yield* resolveImports(
-        { view, owner, packages },
+        { view, owner, packages, probes: index.record(path) },
         value,
         issues,
         assignment.value,
-        index,
+        modules,
         role,
       );
-    },
-    parse.local?.imports,
+    }),
   );
   const { facts, linked } = factQueries({ syntax, role, imports });
-  // Adjacency and linked analysis still depend on the entire snapshot.
   return {
     metrics,
+    residentText: parse.residentText,
+    sizeFacts: lookup(
+      "sizeFacts",
+      Schema.NullOr(
+        Schema.Struct({
+          lines: LocalMetrics.fields.lines,
+          symbols: LocalMetrics.fields.symbols,
+        }),
+      ),
+      function* (path) {
+        const parsed = yield* parse.sizeFacts(path);
+        const issues =
+          "issues" in parsed ? parsed.issues : parseIssues({ path, gaps: parsed.gaps });
+        const { value } = parsed;
+        if (!value) return { value: null, ...localIssues(issues) };
+        return { value: { lines: value.lines, symbols: value.symbols }, ...localIssues(issues) };
+      },
+    ),
     role,
     rust,
     facts,
-    imports: Object.assign(imports, { analysis: parse.linked }),
+    imports: Object.assign(imports, { index }),
     linked: Object.assign(linked, { analysis: parse.linked }),
   };
 }

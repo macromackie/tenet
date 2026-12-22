@@ -3,17 +3,21 @@ import { constants, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Digest, hashBytes } from "../snapshot/index.ts";
 import { handle, readRange, regular, sync, stamp } from "./files.ts";
+import { orderedFrames, type Compressed, type FrameSource } from "./frames.ts";
 import type { Verified } from "./verified.ts";
 
 // Each pack follows manifest order, omitting content already frozen on an earlier side.
 export function pack(files: ReadonlyMap<Digest, Uint8Array>) {
-  const chunks: Uint8Array[] = [];
+  let length = 4 * files.size;
+  for (const data of files.values()) length += data.length;
+  const raw = Buffer.alloc(length);
+  let offset = 0;
   for (const data of files.values()) {
-    const size = Buffer.alloc(4);
-    size.writeUInt32BE(data.length);
-    chunks.push(size, data);
+    offset = raw.writeUInt32BE(data.length, offset);
+    raw.set(data, offset);
+    offset += data.length;
   }
-  return Bun.zstdCompressSync(Buffer.concat(chunks));
+  return Bun.zstdCompressSync(raw);
 }
 
 export function unpack({ packed, files }: { packed: Uint8Array; files: Map<Digest, Uint8Array> }) {
@@ -33,7 +37,6 @@ export function unpack({ packed, files }: { packed: Uint8Array; files: Map<Diges
 
 // The trailer stores the footer digest, its byte length and TPK1. The footer
 // starts with the frame count, then fixed-width frame and member rows.
-const target = 1024 ** 2;
 const magic = Buffer.from("TPK1");
 const trailerSize = 40;
 const frameSize = 20;
@@ -47,57 +50,46 @@ function binary(digest: Digest) {
   return Buffer.from(digest.slice(3), "hex");
 }
 
-function seal({ fd, frames, members }: { fd: number; frames: Buffer[]; members: Buffer[] }) {
+function seal({ fd, frames, members }: { fd: number; frames: Buffer[]; members: Buffer }) {
   const count = Buffer.alloc(4);
   count.writeUInt32BE(frames.length);
-  const footer = Buffer.concat([count, ...frames, ...members]);
+  const footer = Buffer.concat([count, ...frames, members]);
   const length = Buffer.alloc(4);
   length.writeUInt32BE(footer.length);
   writeFileSync(fd, Buffer.concat([footer, binary(hashBytes(footer)), length, magic]));
 }
 
-export function writePack({
-  dir,
-  objects,
-  read,
-}: {
-  dir: string;
-  objects: readonly Digest[];
-  read: (id: Digest) => Buffer;
-}) {
-  const path = join(dir, "objects.pack");
+export function writePack(
+  source: FrameSource & { dir: string; prepared?: Compressed | undefined },
+) {
+  const path = join(source.dir, "objects.pack");
   using file = handle(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
-  const frames: Buffer[] = [],
-    members: Buffer[] = [],
-    chunks: Buffer[] = [];
+  const frames: Buffer[] = [];
+  const members = Buffer.alloc(source.objects.length * memberSize);
   let offset = 0,
-    length = 0;
-  function flush() {
-    const packed = Bun.zstdCompressSync(Buffer.concat(chunks));
+    at = 0;
+  for (const frame of orderedFrames(source, source.prepared)) {
+    let position = 0;
+    for (const [i, digest] of frame.ids.entries()) {
+      const size = frame.sizes[i];
+      assert(size !== undefined);
+      members.write(digest.slice(3), at, 32, "hex");
+      members.writeUInt32BE(frames.length, at + 32);
+      members.writeUInt32BE(position, at + 36);
+      members.writeUInt32BE(size, at + 40);
+      position += size;
+      at += memberSize;
+    }
+    const { packed } = frame;
     const row = Buffer.alloc(frameSize);
     row.writeBigUInt64BE(BigInt(offset));
     row.writeUInt32BE(packed.length, 8);
-    row.writeUInt32BE(length, 12);
+    row.writeUInt32BE(position, 12);
     row.writeUInt32BE(Bun.hash.crc32(packed), 16);
     frames.push(row);
     writeFileSync(file.fd, packed);
     offset += packed.length;
-    chunks.length = 0;
-    length = 0;
   }
-  for (const digest of objects) {
-    const bytes = read(digest);
-    if (chunks.length && length + bytes.length > target) flush();
-    const row = Buffer.alloc(memberSize);
-    binary(digest).copy(row);
-    row.writeUInt32BE(frames.length, 32);
-    row.writeUInt32BE(length, 36);
-    row.writeUInt32BE(bytes.length, 40);
-    members.push(row);
-    chunks.push(bytes);
-    length += bytes.length;
-  }
-  if (chunks.length) flush();
   seal({ fd: file.fd, frames, members });
   sync(path);
 }
@@ -181,7 +173,10 @@ function extract({
 }) {
   const { offset, length } = member;
   const data = raw.subarray(offset, offset + length);
-  if (!registry?.reader.matches(id, data)) assert.equal(hashBytes(data), id, "Corrupt pack member");
+  if (!registry?.reader.matches(id, data)) {
+    assert.equal(hashBytes(data), id, "Corrupt pack member");
+    if (registry) registry.reader.blake3Bytes += data.length;
+  }
   return data;
 }
 
@@ -206,10 +201,7 @@ export function verifyPack({
   let current: ReturnType<typeof expand> | undefined;
   for (const [id, member] of index) {
     if (current?.frame !== member.frame) current = expand({ fd: file.fd, frame: member.frame });
-    objects.set(
-      id,
-      extract({ raw: current.raw, id, member, registry: staged ? registry : undefined }),
-    );
+    objects.set(id, extract({ raw: current.raw, id, member, registry }));
   }
   reader?.observe(path);
   reader?.rememberPack(path, objects);
@@ -220,7 +212,7 @@ export class PackReader {
   private readonly indexes = new Map<string, { version: string; index: Directory }>();
   private current?: ReturnType<typeof expand>;
 
-  read({ path, id }: { path: string; id: Digest }) {
+  private index(path: string) {
     const version = stamp({ path });
     let cached = this.indexes.get(path);
     if (cached?.version !== version) {
@@ -229,7 +221,15 @@ export class PackReader {
       cached = { version, index: directory({ fd: file.fd, size }) };
       this.indexes.set(path, cached);
     }
-    const member = cached.index.get(id);
+    return cached.index;
+  }
+
+  checkMembers(path: string, ids: readonly Digest[]) {
+    assert.deepEqual([...this.index(path).keys()], ids, "Pack membership mismatch");
+  }
+
+  read({ path, id }: { path: string; id: Digest }) {
+    const member = this.index(path).get(id);
     assert(member, "Missing pack member");
     if (this.current?.frame !== member.frame) {
       using file = handle(path, constants.O_RDONLY);

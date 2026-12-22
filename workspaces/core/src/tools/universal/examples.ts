@@ -1,3 +1,4 @@
+import type { ProbeReceipt } from "../receipt.ts";
 import { Effect } from "effect";
 import * as C from "../../contracts/index.ts";
 import { type Inspection, under, unsafe } from "../inspection.ts";
@@ -69,3 +70,33 @@ export const canonicalExampleCoverage = Effect.fn("tenet.tools.canonicalExampleC
         );
     }),
 );
+
+function prerequisiteCause(reason: string) {
+  const detail = /^.+?:\d+:\d+ (.+)$/u.exec(reason)?.[1];
+  if (!detail) return;
+  if (detail.includes("unresolved aggregate export")) return "unresolved aggregate exports";
+  return /^(unsupported dynamic callee|dynamic member binding|non-literal dynamic import)/iu.exec(
+    detail,
+  )?.[1];
+}
+
+// These sites already have a full explanation in a prerequisite receipt.
+// Retain its one-based gap numbers so every nomination points to the exact subset.
+export function groupSites(receipt: ProbeReceipt, gaps: Set<string>, sites: Set<string>) {
+  const grouped = new Map<string, Map<string, number>>();
+  for (const [index, reason] of receipt.gaps.entries()) {
+    if (sites.has(reason) || reason.startsWith("Base: ")) continue;
+    const cause = prerequisiteCause(reason);
+    if (!cause) continue;
+    const label = receipt.adapter + " · " + reason;
+    const key = gaps.has(reason) ? reason : label;
+    if (gaps.has(key)) grouped.getOrInsertComputed(cause, () => new Map()).set(key, index + 1);
+  }
+  for (const [cause, items] of grouped) {
+    if (items.size < 2) continue;
+    for (const item of items.keys()) gaps.delete(item);
+    const reference = receipt.adapter + " " + receipt.key;
+    const numbers = [...items.values()].join(", ");
+    gaps.add(`${items.size} ${cause} in ${reference} (gaps ${numbers})`);
+  }
+}

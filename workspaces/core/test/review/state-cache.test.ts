@@ -188,7 +188,7 @@ test.concurrent("pendingGroups chunks auto-partitioned contracts to at most four
   const doc = job.initial;
 
   const auto = pendingGroups({ job, doc, partition: "auto" });
-  expect(auto.map((group) => group.length).sort((a, b) => b - a)).toEqual([4, 4, 3, 2, 1]);
+  expect(auto.map((group) => group.length)).toEqual([4, 4, 3, 2, 1]);
   expect(auto.every((group) => group.length <= 4)).toBeTrue();
   expect(new Set(auto.flat()).size).toBe(14);
 
@@ -208,3 +208,49 @@ test.concurrent("pendingGroups chunks auto-partitioned contracts to at most four
   const afterSettle = pendingGroups({ job, doc: settled, rows: ["big"], partition: "auto" });
   expect(afterSettle.map((group) => group.length)).toEqual([4, 4, 1]);
 }, 20000);
+
+import { evidenceById } from "../../src/review/journal/checklist-index.ts";
+
+test("a journal append leaves the operation prefix unread and older observations isolated", async () => {
+  using repo = fixture();
+  const events: ChecklistDoc[] = [];
+  await check(repo.root, script(direct).stream, options, events);
+  const doc = events.at(-1);
+  const op = doc?.operations.at(-1);
+  const source = doc?.evidence.at(-1);
+  if (!doc || !op || !source) throw Error("Missing journal");
+  const operations = Array.from({ length: 9426 }, () => op);
+  const previous = { ...doc, operations };
+  const draft = { state: encodeState(previous) };
+  const next = { ...source, id: "E99999" };
+  let reads = 0;
+  const appended = {
+    ...doc,
+    operations: new Proxy([...operations, op], {
+      get(items, key, receiver) {
+        if (typeof key === "string" && Number(key) < operations.length) reads++;
+        return Reflect.get(items, key, receiver);
+      },
+    }),
+    evidence: [...doc.evidence, next],
+  };
+  writeReduction({ owner: {}, draft, previous, doc: appended, appendEvidence: true });
+  expect(reads).toBe(0);
+  expect(evidenceById(previous, next.id)).toBeUndefined();
+  expect(evidenceById(appended, next.id)).toBe(next);
+  expect(detached(draft.state).operations).toHaveLength(9427);
+});
+
+test("heavier subjects dispatch first and equal weights retain plan order", async () => {
+  using repo = fixture();
+  repo.write(".contracts/small/CONTRACT.md", contract("small", 1));
+  repo.write(".contracts/wide/CONTRACT.md", contract("wide", 1).replace("mail.ts", "*.ts"));
+  repo.write("route.ts", "export const route=1");
+  const job = await loadJob(repo.root);
+  const claims = job.plan.claims.toSorted(
+    (a, b) => Number(a.row === "wide") - Number(b.row === "wide"),
+  );
+  const plan = { ...job.plan, claims, sets: job.plan.sets, paths: job.plan.paths };
+  const groups = pendingGroups({ job: { ...job, plan }, doc: job.initial, partition: "claim" });
+  expect(groups).toEqual([["C3"], ["C1"], ["C2"]]);
+});

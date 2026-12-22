@@ -1,4 +1,5 @@
-import { type CallerModel, freeze, grammar, parserOptions, summaries } from "./summaries.ts";
+import type { ModuleFacts } from "../impact/module-summary.ts";
+import { freeze, grammar, parserOptions, summaries } from "./summaries.ts";
 import { Effect, Option, Schema } from "effect";
 import { analyze, type RustSyntax } from "../syntax/rust-macros.ts";
 import { pythonCode } from "../syntax/python-declarations.ts";
@@ -9,6 +10,7 @@ import {
   GraphInvalidError,
   graphError,
   type ReadError,
+  type GraphError,
 } from "../syntax/errors.ts";
 import { type Language, Path, Text, SymbolId } from "../syntax/file-schema.ts";
 import {
@@ -24,7 +26,7 @@ export type ParsedSource = {
   rust: RustSyntax | null;
   parsed: ReturnType<typeof parseSync> | null;
 };
-type Models = Map<string, Effect.Effect<CallerModel | null, ReadError>>;
+type Models = Map<string, Effect.Effect<ModuleFacts | null, GraphError>>;
 export type ParseCache = {
   readonly models: Models;
   readonly size: number;
@@ -58,7 +60,7 @@ type Limits = { maxEntries?: number; maxUnits?: number };
 function createCache(
   entries: Map<string, ParsedSource>,
   models: Models,
-  { maxEntries = 800, maxUnits = 2 ** 23 }: Limits,
+  { maxEntries = 2048, maxUnits = 2 ** 23 }: Limits,
 ): ParseCache {
   let units = 0;
   function retain(key: string, syntax: ParsedSource) {
@@ -150,7 +152,7 @@ function input(name: string) {
   if (name === "search") return Text;
   if (name === "references" || name === "implementations") return SymbolId;
   if (name === "components" || name.endsWith("Components")) return root;
-  if (["packages", "owner", "rolePatterns", "cohesion", "adjacency"].includes(name)) return root;
+  if (["packages", "owner", "rolePatterns", "cohesion"].includes(name)) return root;
   return Path;
 }
 

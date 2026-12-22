@@ -6,6 +6,7 @@ import type { Project, ChecklistPlan } from "../../contracts/index.ts";
 import type { Lease } from "../history/sealed-run.ts";
 import { CheckReport } from "../history/report-schemas.ts";
 import type { ChecklistDoc } from "../checklist/checklist-document.ts";
+import type { Gap } from "../evidence/evidence-records.ts";
 import { decode, problem, failure } from "../evidence/check-errors.ts";
 import { result as recheckResult } from "./recheck-result.ts";
 import type { RecheckRequest } from "./reply-target.ts";
@@ -34,9 +35,9 @@ type ReportInput = {
 };
 function notices(doc: ChecklistDoc, stale: boolean) {
   const advisories: string[] = [];
-  const debt = doc.findings.filter(
-    (f) => f.cell.endsWith("/head") && f.status === "existing" && !f.blocking,
-  ).length;
+  let debt = 0;
+  for (const f of doc.findings)
+    if (f.status === "existing" && !f.blocking && f.cell.endsWith("/head")) debt++;
   if (debt)
     advisories.push(
       `${debt} inherited finding${debt === 1 ? "" : "s"}. Run tenet check --all for the full backlog.`,
@@ -45,16 +46,44 @@ function notices(doc: ChecklistDoc, stale: boolean) {
     advisories.push("Checkout changed during this run. Results describe the frozen snapshot.");
   return advisories;
 }
+// Many claims can report the same long reason. Compare those strings directly and
+// leave site grouping and gaps with additional fields to the full projection.
+function reportGaps(doc: ChecklistDoc) {
+  const gaps: Gap[] = [];
+  const reasons = new Map<string, Map<string, Map<string, Set<Gap["claim"]>>>>();
+  function add(gap: Gap) {
+    if (
+      gap.code.startsWith("macro_expansion/") ||
+      Object.keys(gap).join(",") !== "claim,code,reason,retry"
+    )
+      return false;
+    const codes = reasons.getOrInsertComputed(gap.reason, () => new Map());
+    const retries = codes.getOrInsertComputed(gap.code, () => new Map());
+    const claims = retries.getOrInsertComputed(gap.retry, () => new Set());
+    if (!claims.has(gap.claim)) {
+      claims.add(gap.claim);
+      gaps.push(gap);
+    }
+    return true;
+  }
+  for (const g of doc.gaps) if (!add(g)) return aggregateReportGaps(doc);
+  for (const c of doc.claims) for (const g of c.gaps) if (!add(g)) return aggregateReportGaps(doc);
+  return gaps;
+}
 function details({ doc, end, stale, joins }: ReportInput) {
-  const gaps = aggregateReportGaps(doc);
+  const gaps = reportGaps(doc);
   const advisories = notices(doc, stale);
   const complete =
     end === "finished" && !gaps.length && !!doc.rows.length && doc.rows.every((r) => r.complete);
   const counts = totals(doc);
-  const hits = doc.settledProbes.filter((p) => p.hit).length;
+  let hits = 0;
+  const receipts = doc.settledProbes.map((p) => {
+    if (p.hit) hits++;
+    return p.object;
+  });
   const probes = {
     targets: doc.activity.targets,
-    receipts: doc.settledProbes.map((p) => p.object),
+    receipts,
     launches: doc.settledProbes.length - hits,
     hits,
     joins,
@@ -130,14 +159,19 @@ function firstAdded({ lines, location }: { lines: readonly number[]; location: L
   const line = lines[start];
   return line && line <= location.endLine ? line : undefined;
 }
+function wantedPaths(doc: ChecklistDoc) {
+  const wanted = new Set<string>();
+  for (const f of doc.findings)
+    if (f.location && f.cell.endsWith("/head")) wanted.add(f.location.path);
+  return wanted;
+}
 export const withAddedLines = Effect.fnUntraced(function* ({
   project,
   doc,
 }: Pick<ReportInput, "project" | "doc">) {
   const { base, head, changes } = project.revision;
-  const wanted = new Set(
-    doc.findings.filter((f) => f.cell.endsWith("/head")).map((f) => f.location?.path),
-  );
+  if (!doc.findings.length) return doc;
+  const wanted = wantedPaths(doc);
   const index = new Map<string, number[]>();
   for (const change of changes) {
     const after = change.after;
@@ -150,15 +184,17 @@ export const withAddedLines = Effect.fnUntraced(function* ({
     if (page.kind !== "text" || page.gaps.length) continue;
     index.set(
       after.path,
-      page.lines.flatMap((l) => l.new ?? []),
+      page.lines.flatMap((line) => line.new ?? []),
     );
   }
   const findings = doc.findings.map((f) => {
-    const { location: l, addedLine: previous, ...rest } = f;
-    void previous;
-    const line =
-      l && f.cell.endsWith("/head") && firstAdded({ lines: index.get(l.path) ?? [], location: l });
-    return line ? { ...f, addedLine: line } : { ...rest, location: l };
+    const location = f.location;
+    const lines = location && index.get(location.path);
+    const line = lines && f.cell.endsWith("/head") && firstAdded({ lines, location });
+    if (line) return { ...f, addedLine: line };
+    const { addedLine, location: original, ...rest } = f;
+    void addedLine;
+    return { ...rest, location: original };
   });
   return { ...doc, findings };
 });

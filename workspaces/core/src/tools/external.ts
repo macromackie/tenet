@@ -7,8 +7,9 @@ import { invalid, toolsError } from "./errors.ts";
 import { hazardInvocation, focused } from "./hazards.ts";
 import { declaredInvocation } from "./declared.ts";
 import { nativeInvocation, type NativeInvocation } from "./native.ts";
-import { launch, prepare } from "./manifest.ts";
+import { type NativePermits, launch, prepare } from "./manifest.ts";
 import { allowances } from "./regressions.ts";
+import { prerequisites } from "./typescript/prerequisites.ts";
 
 type Execution = Effect.Success<ReturnType<typeof prepare>>;
 type Context = {
@@ -134,9 +135,9 @@ export const externalWork = Effect.fnUntraced(function* (request: Request) {
     if (base.header.key !== receipt.baseline.key) return yield* invalid("Changed baseline inputs");
     yield* base.prepared.validate();
   }, Effect.mapError(toolsError));
-  const run = Effect.fnUntraced(function* (
+  const evaluate = Effect.fnUntraced(function* (
     subjects: readonly Subject[],
-  ): Effect.fn.Return<Outcome, import("./errors.ts").ToolsError> {
+  ): Effect.fn.Return<Outcome, import("./errors.ts").ToolsError, NativePermits> {
     const head = yield* launch(exec, subjects, store, limits);
     if (!headCell || !head.diagnostics.length || head.gaps.length) return head;
     if (gaps.length) return unknown({ head, reason: gaps.join(", ") });
@@ -150,6 +151,11 @@ export const externalWork = Effect.fnUntraced(function* (request: Request) {
       ? compared.success
       : unknown({ head, reason: compared.failure.message });
   });
+  const run = (subjects: readonly Subject[]) => {
+    const outcome = evaluate(subjects);
+    if (exec.tool !== "tsc" || !headCell) return outcome;
+    return outcome.pipe(Effect.flatMap((result) => prerequisites(project, exec.prepared, result)));
+  };
   return { header: { ...exec.header, key }, native: true, available: true, validate, run };
 });
 

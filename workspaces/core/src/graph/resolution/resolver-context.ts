@@ -5,7 +5,8 @@ import type { FileQueries } from "./file-queries.ts";
 import { repoPath } from "./packages.ts";
 
 export type ImportFacts = Pick<FileFacts, "path" | "language" | "globalScript" | "imports">;
-export type Context = Pick<FileQueries, "packages" | "owner"> & { view: Snapshot };
+export type Probes = { directories: string[]; roles: string[] };
+export type Context = Pick<FileQueries, "packages" | "owner"> & { view: Snapshot; probes: Probes };
 
 export class Resolver {
   readonly view: Snapshot;
@@ -23,6 +24,15 @@ export class Resolver {
   ) {
     this.#ctx = ctx;
     this.view = ctx.view;
+  }
+
+  directory(path: string) {
+    this.#ctx.probes.directories.push(path);
+    return this.view.file(path) || this.view.list(path).length;
+  }
+
+  roleInput(path: string) {
+    this.#ctx.probes.roles.push(path);
   }
 
   find(paths: readonly string[]) {
