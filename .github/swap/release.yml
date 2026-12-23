@@ -1,4 +1,4 @@
-# Releases Tenet when package.json has a version that is not released yet.
+# Releases Tenet from its public repository when package.json has a version that is not released yet.
 # The steps are in .github/actions/release, so a change to them needs no change here.
 name: Release
 
@@ -13,6 +13,7 @@ concurrency: release
 
 jobs:
   plan:
+    if: github.repository == 'macromackie/tenet'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
