@@ -1,7 +1,7 @@
 # Working on Tenet
 
-Read [what Tenet is and why](.context/index.md) first. The code follows those pages. When you change what Tenet does, change the
-page in the same commit.
+Read [what Tenet is and why](.context/index.md) first. The code follows those pages. When you change what Tenet does, change every
+place that describes it in the same commit: those pages, the [README](README.md), the [skills](skills) and the [website](web/site).
 
 - `bun install`, then `bun run check` for types, lint, format and tests. `bun fmt` fixes formatting. Nothing here needs a key or the
   network. Every tool is Bun's own, so a new one needs a reason.
@@ -13,11 +13,11 @@ page in the same commit.
   say why it is fine with `bun src/cli.ts reply "<words>"`.
 - After changing a prompt, a model or what a reviewer is shown, run the [evals](evals/README.md) and update their numbers. They
   call paid models, so they never run in CI.
-- To release, raise the version in `package.json` and land it here. Then put the same files on main of the public repository, where
+- To release, raise the version in `package.json`, `README.md` and `web/site/start.html`, and land it here. Then put the same files on main of the public repository, where
   [the release steps](.github/actions/release/action.yml) build and test each file on its own kind of machine and publish them:
 
       git fetch https://github.com/macromackie/tenet main
-      git push https://github.com/macromackie/tenet $(git commit-tree origin/main^{tree} -p FETCH_HEAD -m "Tenet 2.1.0"):main
+      git push https://github.com/macromackie/tenet $(git commit-tree origin/main^{tree} -p FETCH_HEAD -m "Tenet $(jq -r .version package.json)"):main
 
   Everything in this repository becomes public that way, so it never names a private repository or shows its code.
 - The website is plain files in [`web/site`](web/site). It goes live when they change on main.

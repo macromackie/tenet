@@ -7,6 +7,9 @@ description: Review a change against the contracts of its codebase before landin
 
 Run `tenet` when a piece of work is finished, and before you commit or open a pull request. Treat it like the test runner.
 
+If the command is missing, install it with `mise use -g github:macromackie/tenet`. If the repository has no contracts yet and its owner
+wants them, `tenet init` adds five to start from. Fill in the table in `every-file-has-a-home.md`.
+
 1. **Before writing**, run `tenet rules <path>` for the places you are about to change. It is instant.
 2. **Run `tenet`.** Give the command at least two minutes. Most runs take ten to thirty seconds.
 3. **For each finding, decide which of these is true:**
@@ -19,7 +22,7 @@ Run `tenet` when a piece of work is finished, and before you commit or open a pu
 
 5. **Repeat until the exit code is 0.** Put the line that begins with `tenet` in the pull request, with the accepted reasons below it.
 
-A reason is judged by a reviewer who has not seen the discussion. It has to say why the contract need not hold, so "it is only small" or
+A reason is judged by a checker that has not seen the discussion. It has to say why the contract need not hold, so "it is only small" or
 "later" will be refused. If you are refused twice, fix the code or ask the owner. Do not reword the reason a third time.
 
 If the same reason holds for other code too, add the line Tenet suggests under "Exceptions" in the contract.
@@ -51,4 +54,5 @@ comment has come up twice.
 - `applies` in the front matter is the narrowest path pattern that covers the rule.
 - If a linter or a test can check it, use that and do not write a contract.
 
-When a reviewer is wrong twice in the same way, change the contract's words or examples.
+When a reviewer is wrong twice in the same way, change the contract's words or examples. `tenet serve` shows in a browser what each
+agent looked up and said.

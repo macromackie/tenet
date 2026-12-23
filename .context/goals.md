@@ -34,7 +34,7 @@ more is not, unless it misses very little more.
 | Right when it complains | At least 9 in 10 findings are real |
 | Worth running | It finds more of the planted problems than one capable agent given the same contracts and a shell |
 | Finished | Every run ends in an answer. A run cut short continues where it stopped |
-| Small | Tenet's own source stays under 2,400 lines |
+| Small | Tenet's own source, with the page that `tenet serve` shows, stays under 3,300 lines |
 
 The [evals](../evals/README.md) hold the current numbers. A part of Tenet that does not improve them is deleted.
 

@@ -5,7 +5,7 @@ applies: "{README.md,AGENTS.md,.context/**,skills/**,src/{cli,question,coordinat
 # Whoever reads it knows what to do next
 
 Text that a person or an agent will read says what happened, what it means for them, and what they can do, in words that need
-nothing else to be understood. One thing has one name everywhere: contract, change, finding, reviewer, reason.
+nothing else to be understood. One thing has one name everywhere: contract, change, finding, reviewer, checker, coordinator, reason.
 
 ## Why
 

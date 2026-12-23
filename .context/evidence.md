@@ -32,7 +32,6 @@ description: The measurements and studies behind Tenet's choices, and what is st
   reviewer saw all of it, and in 6 of 11 when each saw a quarter.
 - **Counting what is left over helps.** Measured: a value that nothing read any more was found in 3 of 9 runs, and in 7 of 7 once the reviewer was
   shown the names the change had stopped using.
-
 - **A contract's list is read as complete.** Measured: a second index for the same columns was found in 1 of 8 runs when the contract said to look
   for "a function, type, helper or dependency", and in 8 of 8 when the list named an index.
 - **Reviewers ask for comments when nothing else is wrong.** Measured: of 82 findings on real changes that asked for a comment, 62% were a matter

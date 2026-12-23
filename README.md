@@ -3,6 +3,9 @@
 Tenet reviews a change the way a test runner tests one. You write down what should be true of your codebase, in plain English, one
 page per rule. An agent finishes some work, runs `tenet`, fixes what it finds or says why it is fine, and lands the change.
 
+Those pages are called contracts. Each one gets an AI reviewer of its own, and they all work at the same time. A checker then tries to
+disprove what they find, and a coordinator puts the rest together and answers you.
+
     $ tenet
     3 files changed since main, 5 contracts apply
 
@@ -35,7 +38,8 @@ subagent of your own. [mise](https://mise.jdx.dev) installs it on macOS and on L
     tenet
 
 mise passes over releases that are less than a day old. To have the newest one now, add its version: `tenet@2.1.0`. To pin Tenet for
-one repository, leave out `-g`. To run your own copy, use `bun install`, `bun run build` and `bun link` with [Bun](https://bun.sh) 1.5.
+one repository, leave out `-g`. Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
+`~/.local/bin`. To run your own copy, use `bun install`, `bun run build` and `bun link` with [Bun](https://bun.sh) 1.5.
 
 Tenet 2 is a new program and does not read what Tenet 1 used: `tenet.toml`, and contracts in `CONTRACT.md` files. Write new contracts, which
 are shorter, or pin the version you have.
@@ -48,7 +52,7 @@ are shorter, or pin the version you have.
 | `tenet reply "<words>"` | Takes your reasons and questions, in your own words, and reviews again |
 | `tenet rules <path>` | Shows the contracts that govern a path. Read them before you write |
 | `tenet --all <path>` | Reviews the code as it stands |
-| `tenet serve` | Shows the last 50 runs in your browser: what each reviewer and the coordinator did, how long it took and what it cost |
+| `tenet serve` | Shows the last 50 runs in your browser: what each agent did, how long it took and what it cost |
 
 Put the line that begins with `tenet` in the pull request, with the accepted reasons below it, so that whoever merges sees what was let
 through. Its three numbers are counted by code and never fail a change by themselves:
@@ -92,7 +96,10 @@ A contract is one Markdown file in `.contracts/`, with one rule. This is enough 
 add `## Why`, `## Good` with the same job done right, and `## Exceptions`. The next run already uses the new rule. When a finding is
 wrong, its contract is the first thing to change.
 
-Copy [the skill](skills/tenet/SKILL.md) to where your agents look for theirs. It tells them the whole loop, and when to write a contract.
+## Tell your agents
+
+Copy the two skills to where your agents look for theirs. [tenet](skills/tenet/SKILL.md) has the whole loop, and says when to write a
+contract. [reshape](skills/reshape/SKILL.md) is for finding a better design and moving to it step by step.
 
 ## Read more
 

@@ -93,7 +93,8 @@ It never judges. Judges give way to persistence, so the agent that has the conve
 - A reviewer is shown what it would look up first, because every round of lookups makes the run longer. Where names were left behind, that
   is the code around each of them.
 - Reviewers ask for all the files and searches they want in one go, and then they have to answer. Only the
-  coordinator, when it reads a reply, can look three times. The first reviewers used to have three rounds too, and spent nearly all of them on files that they had been shown.
+  coordinator, when it reads a reply, can look three times. Reviewers used to have three rounds too, and spent nearly all of them on
+  files that they had been shown.
 - The last request leaves a model no choice but to answer. Told so in words, one in seven looked something up instead, and the whole run
   waited for it. Anthropic refuses this for models that think, so Haiku still gets the words.
 - One round has to be enough, so a search says more than the line it found: above each match is the line that opens its function or table.
@@ -146,9 +147,9 @@ The conversations live in a Pi database beside it while a run is unfinished, and
 
 ## Watching a run
 
-Every run writes down in `.tenet/traces/` what each reviewer and the coordinator did: which model it used, when each call to the model
-began and ended, what it looked up, what it said and what that cost. The last 50 runs are kept. `tenet serve` shows them in a browser: who was asked, which findings
-were disproved, what the run waited for, and what each model cost. It also shows a run that is still going.
+Every run writes down in `.tenet/traces/` what each agent did: which model it used, when each call to the model began and ended,
+what it looked up, what it said and what that cost. The last 50 runs are kept. `tenet serve` shows them in a browser: who was asked,
+which findings were disproved, what the run waited for, and what each model cost. It also shows a run that is still going.
 
 The page is served to this machine only, because a trace quotes code. It needs no key and loads nothing from elsewhere. A run without
 a model key is not recorded, because then a subagent of the author answers the questions, and Tenet cannot see it work.
@@ -165,7 +166,7 @@ file, `bin/tenet`, that needs neither Bun nor `node_modules`.
   says, or a second reader to keep happy.
 - **A limit on size, copies or perplexity.** Replaying a 10% size budget over a week of real changes would have failed 16 of 35,
   including a small repair. A limit also teaches agents to golf.
-- **Program analysis.** The first Tenet has 20,914 lines of it. Reviewers read code, and linters already check imports.
+- **Program analysis.** The first Tenet had 20,914 lines of it. Reviewers read code, and linters already check imports.
 - **A chat with a judge.** The author can talk to the coordinator as much as they like. Each reason gets one fresh look.
 - **One reviewer for contracts that are close to each other.** We built it and measured it. It missed more and was no faster.
 - **Comments that silence a finding.** They break inside strings, JSON and Markdown, and stay after the reason is gone.

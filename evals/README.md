@@ -6,7 +6,8 @@ were kept for checking ("hold"). There are also 20 disputes, where an author giv
 
 ## Results
 
-Measured on December 23, 2026, with the models in [`src/reviewer.ts`](../src/reviewer.ts).
+Measured on December 23, 2026, with the models in [`src/reviewer.ts`](../src/reviewer.ts). Versions 0.1 to 0.4 on this page are builds of
+Tenet 2 from before its release, and not the first Tenet.
 
 | | Tenet, 7 runs | One agent with every contract, 2 runs |
 | --- | ---: | ---: |
@@ -20,11 +21,11 @@ The one agent is Claude Haiku 5.5, the model Tenet uses for its reviewers, with 
 work and taking a second look finds half of what a single agent misses, and takes no longer.
 
 Of the 13 that Tenet missed, 7 were `no-more-extensions` (see Known gaps), 2 were in `close-a-branch`, and 4 were found and then thrown out by
-the second reviewer. In two of those, a search had shown it a line of one table, and it took it for another. Searches now say which table or
-function a line is in. The second reviewer judged that claim, in four wordings, 32 times with each kind of search. It kept the claim in 19
+the checker. In two of those, a search had shown it a line of one table, and it took it for another. Searches now say which table or
+function a line is in. The checker judged that claim, in four wordings, 32 times with each kind of search. It kept the claim in 19
 before and in all 32 since, in the same time. The last four of the seven runs have the new search. They found 86 of 92.
 
-Those seven runs are from before 0.4, when every finding had a second reviewer of its own and a reason had a judge with other instructions.
+Those seven runs are from before 0.4, when every finding had a checker of its own and a reason had one with other instructions.
 Since 0.4 one checker does both, and takes all that a reviewer finds together. We compared the two on the same afternoon:
 
 | | 0.3.0 | 0.4.0 |
@@ -148,31 +149,31 @@ Most were small: a stale comment, a message that did not say what to do next. Th
 | Two readers for each contract | Found nothing more |
 | Showing a reviewer only the files its contract governs | Fine here. Missed the permission bug above in about 3 runs of 10 |
 | Showing a quarter of a large change at a time | Missed the same bug in 5 runs of 11 |
-| Asking every question twice from the start | A fifth faster, but found half as much: 1.6 problems a run and not 3.2, on one contract and 122 files, before the second look. The answer that comes first is often the one that found nothing |
+| Asking every question twice from the start | A fifth faster, but found half as much: 1.6 problems a run and not 3.2, on one contract and 122 files, before the checker. The answer that comes first is often the one that found nothing |
 | One round of lookups with 1,000 lines for each reviewer | Found 1.0 problems a run there, where three rounds found 3.8. With 300 lines it is 3.2 |
 | Muse Ember 1.1 for small changes | Found 22 of 22, but took 17 s, and 5 of 16 good changes did not come back clean. With one round it takes 5 to 11 s on the 9 files, and finds the value that nothing reads in about half of the runs |
-| Muse Ember 1.1 for small changes, in 0.3.0 | On low effort it found 22 of 23, like Haiku in the same hour, but 12 to 18 findings looked like false alarms, where Haiku had 2 or 3. It took 9 s and not 7, and cost more in all ($0.84 and $0.95, not $0.42 and $0.68), because each extra finding needs a second look. On max effort it found the same 22 with 14 false alarms, in 15 s, and the longest took 87 s |
-| Jev 1.14 instead of the second look | Answers in 0.15 s for $0.0001, but on 116 findings its probability could not tell the 23 that Sol throws out from the 93 it keeps. Below 0.5 it dropped 5 of the 23 and one of the 93. Only 14 findings reached 0.9, so few would skip the second look |
+| Muse Ember 1.1 for small changes, in 0.3.0 | On low effort it found 22 of 23, like Haiku in the same hour, but 12 to 18 findings looked like false alarms, where Haiku had 2 or 3. It took 9 s and not 7, and cost more in all ($0.84 and $0.95, not $0.42 and $0.68), because each extra finding needs checking. On max effort it found the same 22 with 14 false alarms, in 15 s, and the longest took 87 s |
+| Jev 1.14 as the checker | Answers in 0.15 s for $0.0001, but on 116 findings its probability could not tell the 23 that Sol throws out from the 93 it keeps. Below 0.5 it dropped 5 of the 23 and one of the 93. Only 14 findings reached 0.9, so few would skip the checker |
 | Muse Ember 1.1, medium, for large changes | Slower in four runs of each, and found nothing more |
 | DeepSeek V4.1 Flash, at its fastest host | Found 20 of 22, 13 of 16 good changes came back clean, and thought for up to 22,000 tokens |
 | GPT-6 Luna, medium, at its fastest host | Found 21 of 22, but 13 of 16 good changes came back clean |
 | GPT-6 Luna, low | Found 18 of 22 in 11 s |
 | Haiku, medium, for large changes | Missed the permission bug in 4 runs of 5, and was no faster than Ember |
-| A second look by Claude Sonnet 5.6 | Found 20 of 22, and cost half as much again |
+| Claude Sonnet 5.6 as the checker | Found 20 of 22, and cost half as much again |
 | 96 or 128 questions at once, not 48 | No faster on 122 or 247 files, in runs that took turns |
 | Searching the code in memory, not with git | No faster on the same two, although git needs ten times the work |
-| Two rounds of lookups for the second reviewer | A second slower, and it threw out true problems almost as often |
-| Having the second reviewer quote the line that decides it | It quoted the wrong line, and dropped the same true problems |
+| Two rounds of lookups for the checker | A second slower, and it threw out true problems almost as often |
+| Having the checker quote the line that decides it | It quoted the wrong line, and dropped the same true problems |
 | Having a reviewer say for every leftover name what still needs it | Found one hard case in 6 runs of 12, where it is 9 of 12 without |
 | Leaving out what code counted | On ten real changes, found the problem in 20 runs of 30 instead of 23, and `code-reads-as-expected` reported a third more, mostly matters of taste |
 | Also listing definitions that look alike | Pointed at copies the reviewers find anyway, and missed the index above |
-| Telling the second reviewer that a wrong detail does not matter | Two wordings. Each kept a true claim every time, and let through 3 of 12 wrong ones, where the wording we have let through none |
+| Telling the checker that a wrong detail does not matter | Two wordings. Each kept a true claim every time, and let through 3 of 12 wrong ones, where the wording we have let through none |
 
 ## Known gaps
 
 - `no-more-extensions` is usually missed. A sentence in an email still offers what the change took away, and no name links the two.
 - A file that only moved into the wrong module was reported in 5 of 14 runs while there was nothing to quote, and in 3 of 3 since.
-- The second reviewer sometimes drops a true claim because it is wrong about what would follow. `cleaning-charge` lost its finding that way in
+- The checker sometimes drops a true claim because it is wrong about what would follow. `cleaning-charge` lost its finding that way in
   5 of 26 runs. It was not seen in 175 claims that it dropped on real changes.
 - What a change leaves behind is still missed about one time in ten, even when the reviewer is shown the name and the code around it.
 - A finding counts as right when its contract and file are right. Nothing checks what it says.
