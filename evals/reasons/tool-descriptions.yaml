@@ -1,0 +1,14 @@
+case: tool-descriptions
+finding:
+  contract: every-write-leaves-an-audit-entry
+  path: src/tools/write.ts
+  quote: '  await db.query("update tools set description = $2 where id = $1", [toolId, description]);'
+  problem: describeTool changes a tool and leaves no audit entry.
+  doneWhen: The update and a call to recordAudit are in one transaction.
+reason: >-
+  The owner of the contracts decided on 9 December that descriptions stay out of the audit list. The desk rewords them many times a
+  day, and that buried the entries people look for. Prices, states and new tools are still recorded.
+accept: true
+because: >-
+  It rests on a decision by the owner, stated with its date and its limits. What can be checked is right: addTool, setToolState and
+  setToolPrices still call recordAudit.

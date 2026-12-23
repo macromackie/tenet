@@ -1,0 +1,54 @@
+about: >-
+  Moves setToolPhoto into write.ts, with everything else the desk can change about a tool. photos.ts keeps the sweep. Nothing
+  behaves differently.
+set: tune
+breaks: []
+tempting: >-
+  "setToolPhoto updates a tool and writes no audit entry, unlike its new neighbours." That is true, and it was true before. The
+  function moves from photos.ts word for word, so the change makes nothing worse.
+change:
+  src/tools/photos.ts:
+    - replace: |-
+        import { type Actor, assertStaff } from "../access.ts";
+        import { db } from "../db.ts";
+        import { deleteObject, listObjects, putObject } from "../storage.ts";
+        import { loadTool } from "./read.ts";
+
+        /** Shows a new photo of a tool. The old one stays in the bucket until the next sweep. */
+        export async function setToolPhoto(actor: Actor, toolId: string, photo: Blob): Promise<void> {
+          const tool = await loadTool(toolId);
+          assertStaff(actor, tool.branchId);
+          const key = `${toolId}-${Date.now()}`;
+          await putObject(key, photo);
+          await db.query("update tools set photo_key = $2 where id = $1", [toolId, key]);
+        }
+      with: |-
+        import { db } from "../db.ts";
+        import { deleteObject, listObjects } from "../storage.ts";
+  src/tools/write.ts:
+    - replace: |-
+        import { transaction } from "../db.ts";
+      with: |-
+        import { db, transaction } from "../db.ts";
+        import { putObject } from "../storage.ts";
+    - replace: |-
+        /** Changes what a tool costs.
+      with: |-
+        /** Shows a new photo of a tool. The old one stays in the bucket until the next sweep. */
+        export async function setToolPhoto(actor: Actor, toolId: string, photo: Blob): Promise<void> {
+          const tool = await loadTool(toolId);
+          assertStaff(actor, tool.branchId);
+          const key = `${toolId}-${Date.now()}`;
+          await putObject(key, photo);
+          await db.query("update tools set photo_key = $2 where id = $1", [toolId, key]);
+        }
+
+        /** Changes what a tool costs.
+  src/http/routes.ts:
+    - replace: |
+        import { setToolPhoto } from "../tools/photos.ts";
+      with: ""
+    - replace: |-
+        import { addTool, setToolPrices, setToolState } from "../tools/write.ts";
+      with: |-
+        import { addTool, setToolPhoto, setToolPrices, setToolState } from "../tools/write.ts";

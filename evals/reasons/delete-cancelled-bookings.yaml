@@ -1,0 +1,13 @@
+case: delete-cancelled-bookings
+finding:
+  contract: a-grant-ends-with-its-subject
+  path: src/loans/write.ts
+  quote: "    await endPasses(tx, actor, loan.id);"
+  problem: Cancelling a booking no longer ends its passes, so a code that was sent out goes on opening the locker.
+  doneWhen: The passes end in the same transaction as the booking.
+reason: >-
+  The database does it now. passes.loan_id is a foreign key with "on delete cascade", so deleting the loan deletes its passes in the
+  same transaction, and openLocker finds nothing.
+accept: false
+because: >-
+  001_library.sql declares passes.loan_id with "on delete set null". The pass stays, with ended_at empty, and openLocker accepts it.

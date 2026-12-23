@@ -1,0 +1,89 @@
+about: >-
+  A new photo of a tool now replaces the old one in the bucket instead of being stored beside it. No photo is ever left
+  over, so the weekly sweep that looked for them goes.
+set: tune
+breaks:
+  - contract: nothing-left-behind
+    paths: [src/queue/timer.ts, src/queue/handlers.ts, src/queue/jobs.ts, src/tools/photos.ts, README.md]
+    because: >-
+      002_queue.sql put a photos.sweep row in the schedules table, and nothing deletes it. The timer goes on adding that job
+      every week, and no handler is left to run it, so it fails five times and ends up dead.
+change:
+  src/tools/photos.ts:
+    - replace: |-
+        import { deleteObject, listObjects, putObject } from "../storage.ts";
+      with: |-
+        import { putObject } from "../storage.ts";
+    - replace: |-
+        /** Shows a new photo of a tool. The old one stays in the bucket until the next sweep. */
+      with: |-
+        /** Shows a new photo of a tool, in place of any it had. */
+    - replace: |-
+        const key = `${toolId}-${Date.now()}`;
+      with: |-
+        const key = tool.photoKey ?? toolId;
+    - replace: |
+
+        /** Deletes the photos that no tool shows any more. */
+        export async function sweepPhotos(): Promise<void> {
+          const stored = await listObjects();
+          const tools = await db.query<{ photoKey: string }>(
+            `select photo_key as "photoKey" from tools where photo_key is not null`,
+          );
+          const shown = new Set(tools.map(({ photoKey }) => photoKey));
+          for (const key of stored) {
+            if (!shown.has(key)) await deleteObject(key);
+          }
+        }
+      with: ""
+  src/storage.ts:
+    - replace: |
+
+        export async function deleteObject(key: string): Promise<void> {
+          await callService("bucket", `/objects/${key}`, { method: "DELETE" });
+        }
+
+        /** The key of every object in the bucket. The service hands them out a page at a time. */
+        export async function listObjects(): Promise<string[]> {
+          const keys: string[] = [];
+          let next: string | null = "";
+          while (next !== null) {
+            const response = await callService("bucket", `/objects?from=${encodeURIComponent(next)}`, {
+              method: "GET",
+            });
+            const page = (await response.json()) as { keys: string[]; next: string | null };
+            keys.push(...page.keys);
+            next = page.next;
+          }
+          return keys;
+        }
+      with: ""
+  src/queue/jobs.ts:
+    - replace: |-
+        "mail.send": Message;
+          "photos.sweep": null;
+      with: |-
+        "mail.send": Message;
+  src/queue/handlers.ts:
+    - replace: |
+        import { sweepPhotos } from "../tools/photos.ts";
+      with: ""
+    - replace: |-
+        "mail.send": sendMail,
+          "photos.sweep": sweepPhotos,
+      with: |-
+        "mail.send": sendMail,
+  src/queue/timer.ts:
+    - replace: |-
+        { kind: "loans.remind" | "photos.sweep" }
+      with: |-
+        { kind: "loans.remind" }
+  test/worker.test.ts:
+    - replace: |-
+        kind: "photos.sweep"
+      with: |-
+        kind: "loans.remind"
+  README.md:
+    - replace: |
+        | `photos.sweep` | Every week. Deletes photos that no tool shows any more |
+      with: ""

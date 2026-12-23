@@ -1,22 +1,2 @@
 [tools]
-actionlint = "1.7.12"
 bun = "1.5.0"
-python = "3.12.16"
-ruff = "0.17.8"
-shellcheck = "0.12.0"
-
-[tasks.typecheck]
-run = [
-  "bun --bun tsc --project tsconfig.json --noEmit",
-  "python -I scripts/package-release.py --help > /dev/null",
-]
-
-[tasks.lint]
-run = [
-  "bun --bun oxlint --deny-warnings",
-  "shellcheck mise-tasks/* scripts/*.sh",
-  "ruff check --no-cache scripts",
-]
-
-[tasks.format]
-run = "bun --bun oxfmt --check"

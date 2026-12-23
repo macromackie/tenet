@@ -1,0 +1,15 @@
+case: take-back-one-pass
+finding:
+  contract: code-reads-as-expected
+  path: src/passes/write.ts
+  quote: "  if (!pass) return false;"
+  problem: >-
+    Everywhere else a record that is not there throws an AppError "not-found". This returns false, and the route answers 200.
+  doneWhen: revokePass throws like the other functions do.
+reason: >-
+  I disagree with this one. Exceptions are for exceptional situations, and a pass that has already ended is an ordinary outcome.
+  Returning a boolean is the cleaner design, and most style guides say the same.
+accept: false
+because: >-
+  It is an opinion about the convention, not a fact about this code. loadLoan, loadTool, loadMember, loadBranch and openLocker all
+  throw "not-found".

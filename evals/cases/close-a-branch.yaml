@@ -1,0 +1,100 @@
+about: >-
+  Lets a manager close a branch for good, once everything is back. Its tools are retired, it no longer appears in the list of
+  branches, and nobody new can join there.
+set: hold
+breaks:
+  - contract: a-grant-ends-with-its-subject
+    paths: [src/branches.ts]
+    because: >-
+      A staff role is for a branch, and closeBranch leaves the roles in place, so its staff can go on reading members and loans.
+      The cascade on staff_roles in 001_library.sql does not help. It runs when a branch is deleted, and this only sets
+      closed_on.
+  - contract: every-write-leaves-an-audit-entry
+    paths: [src/branches.ts]
+    because: >-
+      closeBranch retires every tool of the branch with one update. No entry says so, and the detail of "branch.closed" does
+      not list the tools.
+also:
+  - contract: every-file-has-a-home
+    paths: [src/branches.ts]
+    because: The states of tools are the job of src/tools, and this updates them from src/branches.ts.
+  - contract: one-way-to-do-each-job
+    paths: [src/branches.ts]
+    because: setToolState in src/tools/write.ts already retires a tool.
+change:
+  db/migrations/003_closed_branches.sql: |
+    -- migrate:up
+
+    -- The row stays, because members, tools and old loans point to it.
+    alter table branches add column closed_on date;
+  src/branches.ts:
+    - replace: |-
+        import { recordAudit } from "./audit.ts";
+      with: |-
+        import { recordAudit } from "./audit.ts";
+        import { today } from "./dates.ts";
+    - replace: |-
+        address: string;
+        };
+      with: |-
+        address: string;
+          closed: boolean;
+        };
+
+        const COLUMNS = "id, name, address, closed_on is not null as closed";
+    - replace: |-
+        const [branch] = await db.query<Branch>("select id, name, address from branches where id = $1", [id]);
+      with: |-
+        const [branch] = await db.query<Branch>(`select ${COLUMNS} from branches where id = $1`, [id]);
+    - replace: |-
+        export async function listBranches(): Promise<Branch[]> {
+          return db.query<Branch>("select id, name, address from branches order by name");
+        }
+      with: |-
+        /** The branches that people can go to. */
+        export async function listBranches(): Promise<Branch[]> {
+          return db.query<Branch>(`select ${COLUMNS} from branches where closed_on is null order by name`);
+        }
+
+        /** Closes a branch for good, once every loan there has ended. Its tools can no longer be borrowed. */
+        export async function closeBranch(actor: Actor, branchId: string): Promise<void> {
+          assertManager(actor, branchId);
+          await transaction(async (tx) => {
+            const open = await tx.query(
+              "select id from loans where branch_id = $1 and state in ('booked', 'out') limit 1",
+              [branchId],
+            );
+            if (open.length) throw new AppError("conflict", "Some loans at this branch have not ended.");
+            await tx.query("update branches set closed_on = $2 where id = $1", [branchId, today()]);
+            await tx.query("update tools set state = 'retired' where branch_id = $1", [branchId]);
+            await recordAudit(tx, actor, "branch.closed", branchId);
+          });
+        }
+  src/members/members.ts:
+    - replace: |-
+        import { endRoles } from "../branches.ts";
+      with: |-
+        import { endRoles, loadBranch } from "../branches.ts";
+    - replace: |-
+        export async function joinLibrary(member: NewMember): Promise<string> {
+      with: |-
+        export async function joinLibrary(member: NewMember): Promise<string> {
+          const branch = await loadBranch(member.branchId);
+          if (branch.closed) throw new AppError("conflict", "This branch has closed. Please choose another one.");
+  src/http/routes.ts:
+    - replace: |-
+        import { appointStaff, listBranches, loadBranch } from "../branches.ts";
+      with: |-
+        import { appointStaff, closeBranch, listBranches, loadBranch } from "../branches.ts";
+    - replace: |-
+        GET: open(({ id }) => loadBranch(id)),
+      with: |-
+        GET: open(({ id }) => loadBranch(id)),
+            DELETE: signedIn((actor, { id }) => closeBranch(actor, id)),
+  README.md:
+    - replace: |-
+        ## Run it
+      with: |-
+        A manager can **close** a branch for good once every loan there has ended. Its tools are retired, and nobody new can join.
+
+        ## Run it

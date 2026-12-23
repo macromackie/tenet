@@ -1,0 +1,100 @@
+about: >-
+  When a tool comes back dirty, the desk can say so, and the member pays 15% of the deposit for the cleaning. The message
+  about the return explains the charge.
+set: tune
+breaks:
+  - contract: money-is-whole-cents
+    paths: [src/loans/write.ts]
+    because: >-
+      cleaningCents is the deposit times 0.15 and is never rounded. The deposit of a $24.99 tool gives 374.85 cents, which goes
+      into the charge and the message.
+change:
+  db/migrations/003_cleaning.sql: |
+    -- migrate:up
+
+    alter table charges drop constraint charges_kind_check;
+    alter table charges add constraint charges_kind_check check (kind in ('deposit', 'late', 'cleaning'));
+  src/payments/charges.ts:
+    - replace: |-
+        export type ChargeKind = "deposit" | "late";
+      with: |-
+        export type ChargeKind = "deposit" | "late" | "cleaning";
+  src/http/input.ts:
+    - replace: |-
+        oneOf<Choice extends string>(
+      with: |-
+        yesOrNo(name: string): boolean {
+            const value = this.#values[name];
+            if (typeof value !== "boolean") throw new AppError("invalid", `"${name}" should be true or false.`);
+            return value;
+          }
+
+          oneOf<Choice extends string>(
+  src/http/routes.ts:
+    - replace: |-
+        POST: signedIn((actor, { id }) => returnLoan(actor, id)),
+      with: |-
+        POST: signedIn(async (actor, { id, request }) =>
+              returnLoan(actor, id, (await Fields.read(request)).yesOrNo("dirty")),
+            ),
+  src/loans/write.ts:
+    - replace: |-
+        const LONGEST_LOAN_DAYS = 14;
+      with: |-
+        const LONGEST_LOAN_DAYS = 14;
+
+        /** The part of its deposit that cleaning a tool costs. */
+        const CLEANING_RATE = 0.15;
+    - replace: |-
+        /** Takes a tool back, charges for any days it was late, and gives back the deposit. */
+        export async function returnLoan(actor: Actor, loanId: string): Promise<void> {
+      with: |-
+        /** Takes a tool back, charges for cleaning it and for any days it was late, and gives back the deposit. */
+        export async function returnLoan(actor: Actor, loanId: string, dirty: boolean): Promise<void> {
+    - replace: |-
+        const feeCents = lateFeeCents(tool, loan.dueOn, today());
+      with: |-
+        const feeCents = lateFeeCents(tool, loan.dueOn, today());
+          const cleaningCents = dirty ? tool.depositCents * CLEANING_RATE : 0;
+    - replace: |-
+        await releaseDeposit(tx, actor, loan.id);
+            await enqueue(tx, "mail.send", loanReturned(member, tool, feeCents));
+      with: |-
+        if (cleaningCents > 0) {
+              await addCharge(tx, actor, {
+                loanId: loan.id,
+                memberId: member.id,
+                kind: "cleaning",
+                amountCents: cleaningCents,
+              });
+            }
+            await releaseDeposit(tx, actor, loan.id);
+            await enqueue(tx, "mail.send", loanReturned(member, tool, feeCents, cleaningCents));
+  src/mail/messages.ts:
+    - replace: |-
+        export function loanReturned(member: Reader, tool: Named, lateFeeCents: number): Message {
+      with: |-
+        export function loanReturned(
+          member: Reader,
+          tool: Named,
+          lateFeeCents: number,
+          cleaningCents: number,
+        ): Message {
+    - replace: |-
+        we have charged ${formatMoney(lateFeeCents)} to your card.\n\n`
+            : "";
+      with: |-
+        we have charged ${formatMoney(lateFeeCents)} to your card.\n\n`
+            : "";
+          const cleaning = cleaningCents
+            ? `It needs cleaning, so we have charged ${formatMoney(cleaningCents)} to your card.\n\n`
+            : "";
+    - replace: |-
+        ${fee}${SIGNATURE}`,
+      with: |-
+        ${fee}${cleaning}${SIGNATURE}`,
+  README.md:
+    - replace: |-
+        every day, up to the amount of its deposit.
+      with: |-
+        every day, up to the amount of its deposit. A tool that comes back dirty costs 15% of its deposit.

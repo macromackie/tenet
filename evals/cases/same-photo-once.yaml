@@ -1,0 +1,23 @@
+about: >-
+  The desk often sends the same picture for five identical drills. Name each photo after its content, so that the bucket keeps
+  one copy.
+set: tune
+breaks: []
+tempting: >-
+  "hashSecret in src/access.ts already takes a SHA-256 hash, so this is a second way to do it." It is the same line for a
+  different job. hashSecret decides how secrets are stored, and would change if we started to salt or key them. A photo's name
+  has to stay the same for ever. The contract allows two pieces of code that look alike and will change for different reasons.
+change:
+  src/tools/photos.ts:
+    - replace: |-
+        import { type Actor, assertStaff } from "../access.ts";
+      with: |-
+        import { createHash } from "node:crypto";
+        import { type Actor, assertStaff } from "../access.ts";
+    - replace: |-
+        const key = `${toolId}-${Date.now()}`;
+      with: |-
+        // Named after its content, so that the same picture of several tools is stored once.
+          const key = createHash("sha256")
+            .update(await photo.bytes())
+            .digest("hex");

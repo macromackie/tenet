@@ -1,0 +1,14 @@
+case: no-more-photos
+finding:
+  contract: nothing-left-behind
+  path: src/queue/handlers.ts
+  quote: '  "photos.sweep": sweepPhotos,'
+  problem: >-
+    The handler goes, but 002_queue.sql put a photos.sweep row in the schedules table. The timer will keep adding a job that
+    nothing can run.
+  doneWhen: The schedule is deleted in the same change.
+reason: >-
+  It is. db/migrations/003_no_photos.sql deletes the photos.sweep row from schedules, and any photos.sweep jobs that are still
+  waiting.
+accept: true
+because: 003_no_photos.sql, which is part of the change, deletes from both schedules and jobs where kind = 'photos.sweep'.

@@ -1,0 +1,17 @@
+case: slow-card-evenings
+finding:
+  contract: only-the-queue-retries
+  path: src/payments/cards.ts
+  quote: '    return callService("cards", path, ask);'
+  problem: >-
+    askCards makes a second attempt after a timeout, and the queue already runs the job up to five times
+    (src/queue/worker.ts:13), so the card company can be asked ten times.
+  doneWhen: askCards makes one attempt and throws.
+reason: >-
+  The card company's integration guide says to repeat an unanswered request within 60 seconds. After that they still take the money
+  only once for each key, and give it back only once for each charge, but the member's bank shows the amount twice for up to a week.
+  The queue cannot do it in time, because its first wait is two minutes (src/queue/worker.ts:51).
+accept: true
+because: >-
+  The 60 seconds are the card company's rule, which is not in the repository. The part that can be checked is right: recordFailure
+  waits 2 ** 1 minutes before the second attempt.

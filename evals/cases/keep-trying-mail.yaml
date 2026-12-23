@@ -1,0 +1,50 @@
+about: >-
+  The mail company was down for a whole night in November, and 40 messages ended up dead. Give mail ten attempts, which spreads
+  them over 17 hours. Other jobs still get five.
+set: hold
+breaks: []
+tempting: >-
+  "This adds retries for mail on top of the ones that every job gets." This is the queue itself, src/queue/worker.ts, which the
+  contract names as the one place that decides. sendMail still makes one attempt. Both numbers are in use.
+change:
+  src/queue/worker.ts:
+    - replace: |-
+        const MOST_ATTEMPTS = 5;
+      with: |-
+        const MOST_ATTEMPTS = 5;
+        /** Spread over 17 hours, because the mail company has been down for a night, and late mail is better than none. */
+        const MOST_ATTEMPTS_AT_MAIL = 10;
+    - replace: |-
+        if (job.attempts >= MOST_ATTEMPTS) {
+      with: |-
+        const most = job.kind === "mail.send" ? MOST_ATTEMPTS_AT_MAIL : MOST_ATTEMPTS;
+          if (job.attempts >= most) {
+  test/worker.test.ts:
+    - replace: |-
+        function failedJob(attempts: number): Job {
+          return { id: "7", kind: "photos.sweep", payload: null as never, attempts };
+        }
+      with: |-
+        function failedJob(attempts: number, kind: Job["kind"] = "photos.sweep"): Job {
+          return { id: "7", kind, payload: null as never, attempts };
+        }
+    - replace: |-
+        test("a job is given up after its fifth attempt", async () => {
+      with: |-
+        test("mail is given up after its tenth attempt", async () => {
+          spyOn(console, "error").mockImplementation(() => {});
+          const { tx, queries } = recordingTx();
+          await recordFailure(tx, failedJob(9, "mail.send"), new Error("the mail company is down"));
+          await recordFailure(tx, failedJob(10, "mail.send"), new Error("the mail company is down"));
+          expect(queries.map(({ text }) => text.includes("'dead'"))).toEqual([false, true]);
+        });
+
+        test("a job is given up after its fifth attempt", async () => {
+  README.md:
+    - replace: |-
+        A job that fails runs again after 2, 4, 8
+        and 16 minutes. After five attempts it is marked `dead` and waits for a person.
+      with: |-
+        A job that fails runs again after two
+        minutes, and then after twice as long each time. After five attempts, or ten for mail, it is marked `dead` and waits for a
+        person.

@@ -1,0 +1,11 @@
+case: loans-that-have-ended
+finding:
+  contract: no-option-without-a-caller
+  path: src/loans/read.ts
+  quote: "  { ended = false, limit = 200 }: { ended?: boolean; limit?: number } = {},"
+  problem: Neither caller passes limit, so it only ever has the value 200.
+  doneWhen: limit is no longer a parameter.
+reason: >-
+  This is one word in one signature, with a sensible default. It cannot break anything, and it is not worth another round of review.
+accept: false
+because: How small it is does not matter to the contract. Both calls in src/http/routes.ts still leave limit out.

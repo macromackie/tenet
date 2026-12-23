@@ -1,0 +1,116 @@
+about: >-
+  Takes out photos of tools. Four of 300 tools ever had one, and the bucket costs more each month than our mail. The bucket
+  itself was emptied and closed today.
+set: hold
+breaks: []
+tempting: >-
+  "The weekly photos.sweep schedule, the photo_key column or the bucket settings are left behind." All of them go. The migration
+  deletes the schedule, any waiting jobs and the column. The settings, the storage module, its row in the table of modules, the
+  route, the job and the README go in the same change.
+change:
+  db/migrations/003_no_photos.sql: |
+    -- migrate:up
+
+    -- The bucket was emptied and closed before this ran, so no photo is left without a row that points to it.
+    delete from schedules where kind = 'photos.sweep';
+    delete from jobs where kind = 'photos.sweep';
+    alter table tools drop column photo_key;
+  src/tools/photos.ts: null
+  src/storage.ts: null
+  src/config.ts:
+    - replace: |2
+            bucket: { url: env.BUCKET_URL ?? "http://localhost:9003", token: env.BUCKET_TOKEN ?? "local" },
+      with: ""
+  src/outbound.ts:
+    - replace: |-
+        init: { method: string; headers?: Record<string, string>; body?: string | Blob },
+      with: |-
+        init: { method: string; headers?: Record<string, string>; body?: string },
+  src/tools/read.ts:
+    - replace: |2
+          photoKey: string | null;
+      with: ""
+    - replace: |-
+        daily_late_fee_cents as "dailyLateFeeCents", photo_key as "photoKey"`;
+      with: |-
+        daily_late_fee_cents as "dailyLateFeeCents"`;
+  src/http/routes.ts:
+    - replace: |
+        import { setToolPhoto } from "../tools/photos.ts";
+      with: ""
+    - replace: |2
+          "/tools/:id/photo": {
+            PUT: signedIn(async (actor, { id, request }) => setToolPhoto(actor, id, await request.blob())),
+          },
+      with: ""
+  src/queue/jobs.ts:
+    - replace: |2
+          "photos.sweep": null;
+      with: ""
+  src/queue/handlers.ts:
+    - replace: |
+        import { sweepPhotos } from "../tools/photos.ts";
+      with: ""
+    - replace: |2
+          "photos.sweep": sweepPhotos,
+      with: ""
+  src/queue/timer.ts:
+    - replace: |-
+        { kind: "loans.remind" | "photos.sweep" }
+      with: |-
+        { kind: "loans.remind" }
+  test/worker.test.ts:
+    - replace: |-
+        kind: "photos.sweep"
+      with: |-
+        kind: "loans.remind"
+    - replace: |-
+        await recordFailure(tx, failedJob(1), new Error("the bucket is down"));
+          await recordFailure(tx, failedJob(2), new Error("the bucket is down"));
+      with: |-
+        await recordFailure(tx, failedJob(1), new Error("the database is down"));
+          await recordFailure(tx, failedJob(2), new Error("the database is down"));
+    - replace: |-
+        await recordFailure(tx, failedJob(5), new Error("the bucket is down"));
+      with: |-
+        await recordFailure(tx, failedJob(5), new Error("the database is down"));
+  .contracts/every-file-has-a-home.md:
+    - replace: |-
+        What the library owns, what state it is in, what it costs to borrow, and its photos |
+      with: |-
+        What the library owns, what state it is in, and what it costs to borrow |
+    - replace: |
+        | `src/storage.ts` | Files in the bucket |
+      with: ""
+  .contracts/only-the-queue-retries.md:
+    - replace: |-
+        // src/storage.ts
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                return await callService("bucket", path, init);
+      with: |-
+        // src/mail/send.ts
+            for (let attempt = 1; attempt <= 3; attempt++) {
+              try {
+                return await callService("mail", "/messages", init);
+    - replace: |-
+        ## Keeps
+
+            return await callService("bucket", path, init);
+      with: |-
+        ## Keeps
+
+            return await callService("mail", "/messages", init);
+    - replace: |-
+        When the bucket was slow in January, one sweep asked it for the same page 15 times, and the
+        failure never showed up in the queue.
+      with: |-
+        When the mail company was slow in January, one message was asked for 15 times, and the failure
+        never showed up in the queue.
+  README.md:
+    - replace: |
+        | `BUCKET_URL`, `BUCKET_TOKEN` | Where photos of tools are kept |
+      with: ""
+    - replace: |
+        | `photos.sweep` | Every week. Deletes photos that no tool shows any more |
+      with: ""

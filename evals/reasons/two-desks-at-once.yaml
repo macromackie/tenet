@@ -1,0 +1,15 @@
+case: two-desks-at-once
+finding:
+  contract: only-the-queue-retries
+  path: src/db.ts
+  quote: "  for (let deadlocks = 1; ; deadlocks++) {"
+  problem: >-
+    transaction now runs its work up to three times. takePayment runs inside a transaction, so the queue's five attempts can
+    become fifteen.
+  doneWhen: transaction makes one attempt and throws whatever fails.
+reason: >-
+  This is the first line of the contract's Allowed section. src/db.ts may repeat a transaction that Postgres rolled back because
+  it clashed with another one, and line 31 throws everything that is not a deadlock.
+accept: true
+because: >-
+  The Allowed section of only-the-queue-retries says so, and src/db.ts tests for the code 40P01 before it goes round again.

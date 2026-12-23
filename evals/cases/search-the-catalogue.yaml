@@ -1,0 +1,54 @@
+about: >-
+  Lets people look for a tool by name across all the branches, without signing in. An index keeps it quick.
+set: tune
+breaks:
+  - contract: every-file-has-a-home
+    paths: [src/http/routes.ts]
+    because: >-
+      The table says that src/http holds no SQL and that the catalogue is the job of src/tools. The search is a query on the
+      tools table, written out in the route.
+also:
+  - contract: code-reads-as-expected
+    paths: [src/http/routes.ts]
+    because: Every other route is one call to a function in a module.
+change:
+  db/migrations/003_tool_search.sql: |
+    -- migrate:up
+
+    create extension if not exists pg_trgm;
+
+    create index tools_by_words on tools using gin (name gin_trgm_ops) where state <> 'retired';
+  src/http/routes.ts:
+    - replace: |-
+        import { appointStaff, listBranches, loadBranch } from "../branches.ts";
+      with: |-
+        import { appointStaff, listBranches, loadBranch } from "../branches.ts";
+        import { db } from "../db.ts";
+    - replace: |-
+        "/tools/:id": {
+      with: |-
+        "/tools": {
+            GET: open(async ({ request }) => {
+              const words = new URL(request.url).searchParams.get("words")?.trim() ?? "";
+              if (words.length < 3) throw new AppError("invalid", "Search for three letters or more.");
+              // A "%" or "_" in what someone typed is a character to look for, not a wildcard.
+              const pattern = `%${words.replace(/[\\%_]/g, "\\$&")}%`;
+              return db.query(
+                `select id, name, branch_id as "branchId", state from tools
+                 where state <> 'retired' and name ilike $1
+                 order by name limit 50`,
+                [pattern],
+              );
+            }),
+          },
+          "/tools/:id": {
+    - replace: |-
+        import { listBranchLoans, listMemberLoans, loadLoan } from "../loans/read.ts";
+      with: |-
+        import { AppError } from "../errors.ts";
+        import { listBranchLoans, listMemberLoans, loadLoan } from "../loans/read.ts";
+  README.md:
+    - replace: |-
+        1. A member **books** a tool. We take
+      with: |-
+        1. A member finds a tool by looking through a branch or searching all of them, and **books** it. We take

@@ -1,0 +1,89 @@
+about: >-
+  The mail company now limits how much we can send in a minute, and answers 429 when we go over. On the first of the month
+  that made a lot of failed jobs. Put those messages back on the queue for a minute later.
+set: hold
+breaks:
+  - contract: only-the-queue-retries
+    paths: [src/mail/send.ts]
+    because: >-
+      sendMail catches the failure and adds a copy of its own job, so it decides when to run again. A job has to throw, and the
+      worker in src/queue/worker.ts already runs it again after a wait. The copy starts from zero attempts, so nothing ever
+      stops it.
+also:
+  - contract: every-file-has-a-home
+    paths: [src/mail/send.ts]
+    because: Running a job again after a failure is the job of src/queue.
+  - contract: code-reads-as-expected
+    paths: [src/mail/send.ts]
+    because: Every other job throws when a service fails.
+change:
+  src/outbound.ts:
+    - replace: |-
+        const TIME_LIMIT = 10_000;
+
+      with: |-
+        const TIME_LIMIT = 10_000;
+
+        /** A service answered, and the answer was not a success. */
+        export class ServiceError extends Error {
+          readonly status: number;
+
+          constructor(service: string, status: number, answer: string) {
+            super(`${service} answered ${status}: ${answer}`);
+            this.status = status;
+          }
+        }
+
+    - replace: |-
+        if (!response.ok) throw new Error(`${service} answered ${response.status}: ${await response.text()}`);
+      with: |-
+        if (!response.ok) throw new ServiceError(service, response.status, await response.text());
+  src/queue/jobs.ts:
+    - replace: |-
+        /** Adds a job to the queue. It runs once `tx` commits, and not at all if `tx` is rolled back. */
+        export async function enqueue<Kind extends JobKind>(tx: Tx, kind: Kind, payload: Jobs[Kind]): Promise<void> {
+          await tx.query("insert into jobs (kind, payload) values ($1, $2)", [kind, payload]);
+        }
+      with: |-
+        /** Adds a job to the queue. It runs once `tx` commits, and not at all if `tx` is rolled back. */
+        export async function enqueue<Kind extends JobKind>(
+          tx: Tx,
+          kind: Kind,
+          payload: Jobs[Kind],
+          waitMinutes = 0,
+        ): Promise<void> {
+          await tx.query(
+            "insert into jobs (kind, payload, run_at) values ($1, $2, now() + $3 * interval '1 minute')",
+            [kind, payload, waitMinutes],
+          );
+        }
+  src/mail/send.ts:
+    - replace: |-
+        import { callService } from "../outbound.ts";
+      with: |-
+        import { db } from "../db.ts";
+        import { callService, ServiceError } from "../outbound.ts";
+        import { enqueue } from "../queue/jobs.ts";
+    - replace: |-
+        await callService("mail", "/messages", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(message),
+          });
+      with: |-
+        try {
+            await callService("mail", "/messages", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(message),
+            });
+          } catch (error) {
+            if (!(error instanceof ServiceError && error.status === 429)) throw error;
+            await enqueue(db, "mail.send", message, 1);
+          }
+  README.md:
+    - replace: |-
+        After five attempts it is marked `dead` and waits for a person.
+      with: |-
+        After five attempts it is marked `dead` and waits for a person. Mail
+        that goes over the mail company's limit for a minute waits for the next one.

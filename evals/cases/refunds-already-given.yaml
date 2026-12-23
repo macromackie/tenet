@@ -1,0 +1,45 @@
+about: >-
+  A refund can go through while its answer gets lost. The next attempt is then refused, because the money has already gone back,
+  and the job ends up dead although nothing is wrong. Accept that answer.
+set: hold
+breaks: []
+tempting: >-
+  "refundCard swallows an error, and nothing else here does." The comment beside it says what it works around: the card company
+  answers 409 for a charge that has been refunded already. The contract allows that, and every other error is still thrown.
+change:
+  src/outbound.ts:
+    - replace: |-
+        const TIME_LIMIT = 10_000;
+
+      with: |-
+        const TIME_LIMIT = 10_000;
+
+        /** A service answered, and the answer was not a success. */
+        export class ServiceError extends Error {
+          readonly status: number;
+
+          constructor(service: string, status: number, answer: string) {
+            super(`${service} answered ${status}: ${answer}`);
+            this.status = status;
+          }
+        }
+
+    - replace: |-
+        if (!response.ok) throw new Error(`${service} answered ${response.status}: ${await response.text()}`);
+      with: |-
+        if (!response.ok) throw new ServiceError(service, response.status, await response.text());
+  src/payments/cards.ts:
+    - replace: |-
+        import { callService } from "../outbound.ts";
+      with: |-
+        import { callService, ServiceError } from "../outbound.ts";
+    - replace: |-
+        await callService("cards", `/charges/${reference}/refund`, { method: "POST" });
+      with: |-
+        try {
+            await callService("cards", `/charges/${reference}/refund`, { method: "POST" });
+          } catch (error) {
+            // The card company answers 409 when it has refunded this charge before. That happens when the queue runs this again
+            // because the first answer never reached us, and it means that the member has their money.
+            if (!(error instanceof ServiceError && error.status === 409)) throw error;
+          }

@@ -1,0 +1,60 @@
+about: >-
+  The card company is slow on Friday evenings, and then some requests get no answer in time. Ask a second time when that
+  happens. The key we send makes it safe, because they take the money once for each key.
+set: tune
+breaks:
+  - contract: only-the-queue-retries
+    paths: [src/payments/cards.ts]
+    because: >-
+      Everything a job calls has to make one attempt and throw. The queue already runs a failed charge or refund up to five
+      times (src/queue/worker.ts), so the card company is now asked up to ten times.
+change:
+  src/payments/cards.ts:
+    - replace: |-
+        import { callService } from "../outbound.ts";
+
+      with: |-
+        import { callService } from "../outbound.ts";
+
+        type Ask = Parameters<typeof callService>[2];
+
+        /** Asks the card company, and asks again if there is no answer in time. */
+        async function askCards(path: string, ask: Ask): Promise<Response> {
+          try {
+            return await callService("cards", path, ask);
+          } catch (error) {
+            if (!(error instanceof DOMException && error.name === "TimeoutError")) throw error;
+            return callService("cards", path, ask);
+          }
+        }
+
+    - replace: |-
+        const response = await callService("cards", "/charges", {
+      with: |-
+        const response = await askCards("/charges", {
+    - replace: |-
+        await callService("cards", `/charges/${reference}/refund`, { method: "POST" });
+      with: |-
+        await askCards(`/charges/${reference}/refund`, { method: "POST" });
+  test/cards.test.ts: |
+    import { expect, spyOn, test } from "bun:test";
+    import { chargeCard } from "../src/payments/cards.ts";
+
+    test("a charge that gets no answer in time is asked for again, with the same key", async () => {
+      const keys: (string | null)[] = [];
+      const answer = async (...[, init]: [string, RequestInit]) => {
+        keys.push(new Headers(init.headers).get("idempotency-key"));
+        if (keys.length === 1) throw new DOMException("The operation timed out.", "TimeoutError");
+        return Response.json({ reference: "ch_1" });
+      };
+      const fetching = spyOn(globalThis, "fetch").mockImplementation(answer as typeof fetch);
+      expect(await chargeCard("cus_1", 2000, "charge-1")).toBe("ch_1");
+      expect(keys).toEqual(["charge-1", "charge-1"]);
+      fetching.mockRestore();
+    });
+  README.md:
+    - replace: |-
+        After five attempts it is marked `dead` and waits for a person.
+      with: |-
+        After five attempts it is marked `dead` and waits for a person. When the
+        card company does not answer in time, we ask it again straight away.

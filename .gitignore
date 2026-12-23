@@ -1,9 +1,3 @@
-.tenet/
 node_modules/
+.tenet/
 bin/
-dist/
-coverage/
-.config/.env
-*.bun-build
-*.tsbuildinfo
-.DS_Store

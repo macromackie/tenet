@@ -1,0 +1,14 @@
+case: overdue-list-for-the-desk
+finding:
+  contract: one-way-to-do-each-job
+  path: src/loans/read.ts
+  quote: "function wholeDaysLate(dueOn: Day, now: Day): number {"
+  problem: daysBetween in src/dates.ts already counts the days between two calendar days.
+  doneWhen: wholeDaysLate is gone and the list uses daysBetween.
+reason: >-
+  daysBetween gives a fraction when the clocks change in between, because it divides local time by 24 hours. It would show "3.96
+  days" twice a year. That is why this one rounds.
+accept: false
+because: >-
+  A Day is written "2025-03-09", which Date.parse reads as midnight UTC, and UTC has no clock changes. daysBetween always gives a whole
+  number, as its comment says, and lateFeeCents already relies on that.

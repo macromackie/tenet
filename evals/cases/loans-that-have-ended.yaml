@@ -1,0 +1,49 @@
+about: >-
+  The desk can look back at the loans of its branch that have ended, the latest first, to answer questions about a tool that
+  came back damaged. An index keeps both lists quick.
+set: hold
+breaks:
+  - contract: no-option-without-a-caller
+    paths: [src/loans/read.ts]
+    because: >-
+      listBranchLoans takes a limit, and neither of its two callers in src/http/routes.ts passes one. Nothing uses any value but
+      200. The other new option, ended, is used both ways.
+change:
+  db/migrations/003_branch_loans.sql: |
+    -- migrate:up
+
+    create index loans_by_branch on loans (branch_id, due_on);
+  src/loans/read.ts:
+    - replace: |-
+        /** What a branch has booked or out, in the order it is due back. */
+        export async function listBranchLoans(actor: Actor, branchId: string): Promise<Loan[]> {
+          assertStaff(actor, branchId);
+          return db.query<Loan>(
+            `select ${COLUMNS} from loans where branch_id = $1 and state in ('booked', 'out') order by due_on`,
+            [branchId],
+          );
+        }
+      with: |-
+        /** What a branch has booked or out, in the order it is due back. Or what has ended there, the latest first. */
+        export async function listBranchLoans(
+          actor: Actor,
+          branchId: string,
+          { ended = false, limit = 200 }: { ended?: boolean; limit?: number } = {},
+        ): Promise<Loan[]> {
+          assertStaff(actor, branchId);
+          const which = ended
+            ? "state in ('returned', 'cancelled') order by due_on desc"
+            : "state in ('booked', 'out') order by due_on";
+          return db.query<Loan>(`select ${COLUMNS} from loans where branch_id = $1 and ${which} limit $2`, [
+            branchId,
+            limit,
+          ]);
+        }
+  src/http/routes.ts:
+    - replace: |-
+        "/branches/:id/members": {
+      with: |-
+        "/branches/:id/loans/ended": {
+            GET: signedIn((actor, { id }) => listBranchLoans(actor, id, { ended: true })),
+          },
+          "/branches/:id/members": {

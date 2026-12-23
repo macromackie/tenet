@@ -1,0 +1,51 @@
+about: >-
+  A few members book every ladder we have for weeks ahead. Nobody can start more than ten loans in thirty days any more. An
+  index keeps the count quick.
+set: hold
+breaks:
+  - contract: one-way-to-do-each-job
+    paths: [db/migrations/003_loans_a_month.sql]
+    because: >-
+      loans_by_member in 001_library.sql is on the same two columns. Postgres reads an index in both directions, so it answers
+      this count too, and every loan now pays for two copies of one index.
+change:
+  db/migrations/003_loans_a_month.sql: |
+    -- migrate:up
+
+    -- Counting how many loans a member started in the last month.
+    create index loans_started_by_member on loans (member_id, starts_on);
+  src/loans/write.ts:
+    - replace: |-
+        const LONGEST_LOAN_DAYS = 14;
+      with: |-
+        const LONGEST_LOAN_DAYS = 14;
+        const MOST_LOANS = 10;
+        const MOST_LOANS_DAYS = 30;
+    - replace: |-
+        await assertFree(tx, { id, toolId, startsOn, dueOn });
+      with: |-
+        await assertFree(tx, { id, toolId, startsOn, dueOn });
+            await assertUnderLimit(tx, memberId, startsOn);
+    - replace: |-
+        if (clashes.length) throw new AppError("conflict", "Someone else has the tool for some of those days.");
+        }
+      with: |-
+        if (clashes.length) throw new AppError("conflict", "Someone else has the tool for some of those days.");
+        }
+
+        /** Leaves tools for others. A booking that was cancelled does not count. */
+        async function assertUnderLimit(tx: Tx, memberId: string, startsOn: Day): Promise<void> {
+          const recent = await tx.query(
+            `select id from loans
+             where member_id = $1 and starts_on > $2::date and starts_on <= $3::date and state <> 'cancelled'`,
+            [memberId, addDays(startsOn, -MOST_LOANS_DAYS), startsOn],
+          );
+          if (recent.length >= MOST_LOANS) {
+            throw new AppError("conflict", `You can start ${MOST_LOANS} loans in ${MOST_LOANS_DAYS} days at most.`);
+          }
+        }
+  README.md:
+    - replace: |-
+        A booking that has not been collected can be **cancelled**.
+      with: |-
+        Nobody can start more than ten loans in thirty days. A booking that has not been collected can be **cancelled**.

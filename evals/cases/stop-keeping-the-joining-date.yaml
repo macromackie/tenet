@@ -1,0 +1,37 @@
+about: >-
+  Stops reading and writing members.joined_on. Nobody looks at it, and the audit list already says when each member joined. The
+  column stays for one release, in case we have to go back.
+set: hold
+breaks: []
+tempting: >-
+  "The joined_on column is left behind, and nothing reads it any more." The migration says that it stays until 1 March 2027 and
+  why, and that the next migration drops it. The contract allows stored data to stay when the change says when it will go.
+change:
+  db/migrations/003_joined_on.sql: |
+    -- migrate:up
+
+    -- Nothing reads or writes joined_on from this release on. The column stays until 1 March 2027, so that the release before
+    -- this one still works if we have to go back to it. Migration 004 drops it then.
+    alter table members alter column joined_on drop not null;
+  src/members/members.ts:
+    - replace: |
+        import { type Day, today } from "../dates.ts";
+      with: ""
+    - replace: |-
+        email: string;
+          joinedOn: Day;
+      with: |-
+        email: string;
+    - replace: |-
+        const COLUMNS = `id, branch_id as "branchId", name, email, joined_on::text as "joinedOn",
+          closed_at is not null as closed`;
+      with: |-
+        const COLUMNS = `id, branch_id as "branchId", name, email, closed_at is not null as closed`;
+    - replace: |-
+        `insert into members (id, branch_id, name, email, password_hash, card_customer, joined_on)
+               values ($1, $2, $3, $4, $5, $6, $7) on conflict (email) do nothing returning id`,
+              [id, member.branchId, member.name, member.email, passwordHash, member.cardCustomer, today()],
+      with: |-
+        `insert into members (id, branch_id, name, email, password_hash, card_customer)
+               values ($1, $2, $3, $4, $5, $6) on conflict (email) do nothing returning id`,
+              [id, member.branchId, member.name, member.email, passwordHash, member.cardCustomer],

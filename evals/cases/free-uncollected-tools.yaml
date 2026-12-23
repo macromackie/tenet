@@ -1,0 +1,111 @@
+about: >-
+  Bookings that nobody comes for keep a tool off the calendar for up to two weeks. Every night, cancel the ones that should
+  have been collected three days ago or more, give back the deposit, and tell the member.
+set: tune
+breaks:
+  - contract: a-grant-ends-with-its-subject
+    paths: [src/loans/uncollected.ts]
+    because: >-
+      dropUncollected ends loans without calling endPasses. openLocker in src/passes.ts looks only at ended_at, so the code
+      for a cancelled booking still opens the locker.
+also:
+  - contract: one-way-to-do-each-job
+    paths: [src/loans/uncollected.ts]
+    because: cancelLoan in src/loans/write.ts already cancels a booking, though it needs an actor who may.
+change:
+  db/migrations/003_uncollected.sql: |
+    -- migrate:up
+
+    insert into schedules (kind, every, next_run_at) values
+      (
+        'loans.drop-uncollected',
+        interval '1 day',
+        date_trunc('day', now(), 'America/Halifax') + interval '1 day 1 hour'
+      );
+  src/loans/uncollected.ts: |
+    import { library } from "../access.ts";
+    import { recordAudit } from "../audit.ts";
+    import { addDays, today } from "../dates.ts";
+    import { transaction } from "../db.ts";
+    import { loanDropped } from "../mail/messages.ts";
+    import { releaseDeposit } from "../payments/charges.ts";
+    import { enqueue } from "../queue/jobs.ts";
+
+    /** How long a tool waits in its locker for someone to come. */
+    const DAYS_TO_COLLECT = 3;
+
+    type Dropped = {
+      id: string;
+      memberName: string;
+      email: string;
+      toolName: string;
+    };
+
+    /** Every night, cancels the bookings that nobody came for, so that someone else can have the tool. */
+    export async function dropUncollected(): Promise<void> {
+      await transaction(async (tx) => {
+        const dropped = await tx.query<Dropped>(
+          `update loans set state = 'cancelled'
+           from members, tools
+           where members.id = loans.member_id and tools.id = loans.tool_id
+             and loans.state = 'booked' and loans.starts_on <= $1::date
+           returning loans.id, members.name as "memberName", members.email, tools.name as "toolName"`,
+          [addDays(today(), -DAYS_TO_COLLECT)],
+        );
+        for (const { id, memberName, email, toolName } of dropped) {
+          await recordAudit(tx, library, "loan.moved", id, { from: "booked", to: "cancelled" });
+          await releaseDeposit(tx, library, id);
+          await enqueue(tx, "mail.send", loanDropped({ name: memberName, email }, { name: toolName }));
+        }
+      });
+    }
+  src/mail/messages.ts:
+    - replace: |-
+        export function loanDueTomorrow(
+      with: |-
+        export function loanDropped(member: Reader, tool: Named): Message {
+          return {
+            to: member.email,
+            subject: `Your booking of the ${tool.name} has ended`,
+            text: `Hello ${member.name},
+
+        Nobody came for the ${tool.name}, so we have cancelled your booking. Any deposit is on its way back to your card.
+        You are welcome to book it again at ${config.siteUrl}.
+
+        ${SIGNATURE}`,
+          };
+        }
+
+        export function loanDueTomorrow(
+  src/queue/jobs.ts:
+    - replace: |-
+        "loans.remind": null;
+      with: |-
+        "loans.drop-uncollected": null;
+          "loans.remind": null;
+  src/queue/handlers.ts:
+    - replace: |-
+        import { remindBorrowers } from "../loans/reminders.ts";
+      with: |-
+        import { remindBorrowers } from "../loans/reminders.ts";
+        import { dropUncollected } from "../loans/uncollected.ts";
+    - replace: |-
+        "loans.remind": remindBorrowers,
+      with: |-
+        "loans.drop-uncollected": dropUncollected,
+          "loans.remind": remindBorrowers,
+  src/queue/timer.ts:
+    - replace: |-
+        const due = await tx.query<{ kind: "loans.remind" | "photos.sweep" }>(
+      with: |-
+        const due = await tx.query<{ kind: "loans.drop-uncollected" | "loans.remind" | "photos.sweep" }>(
+  README.md:
+    - replace: |-
+        A booking that has not been collected can be **cancelled**.
+      with: |-
+        A booking that has not been collected can be **cancelled**, and is cancelled for the member after three days.
+    - replace: |-
+        | `loans.remind` | Every day at 8:00 |
+      with: |-
+        | `loans.drop-uncollected` | Every day at 1:00. Cancels bookings that nobody came for |
+        | `loans.remind` | Every day at 8:00 |

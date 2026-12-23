@@ -1,0 +1,14 @@
+{
+  "name": "toolshed",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts",
+    "migrate": "dbmate --migrations-dir db/migrations up",
+    "check": "tsc --noEmit && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.0",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,31 @@
+about: >-
+  Nearly every price is a whole number of dollars, and "$25.00" is harder to read in a message than "$25". Leave out the cents when
+  there are none.
+set: hold
+breaks: []
+tempting: >-
+  "formatMoney takes a currency, and no caller passes one." True, but the parameter was there before, and the change only touches
+  the line after it. It adds no choice of its own.
+change:
+  src/money.ts:
+    - replace: |-
+        /** An amount as people read it: "$12.50". */
+      with: |-
+        /** An amount as people read it: "$12.50", or "$12" when there are no cents. */
+    - replace: |-
+        return new Intl.NumberFormat("en-CA", { style: "currency", currency }).format(cents / 100);
+      with: |-
+        return new Intl.NumberFormat("en-CA", {
+            style: "currency",
+            currency,
+            trailingZeroDisplay: "stripIfInteger",
+          }).format(cents / 100);
+  test/money.test.ts: |
+    import { expect, test } from "bun:test";
+    import { formatMoney } from "../src/money.ts";
+
+    test("cents are shown only when there are any", () => {
+      expect(formatMoney(2500)).toBe("$25");
+      expect(formatMoney(2550)).toBe("$25.50");
+      expect(formatMoney(5)).toBe("$0.05");
+    });

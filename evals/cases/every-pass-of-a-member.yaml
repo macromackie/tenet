@@ -1,0 +1,64 @@
+about: >-
+  Shows a member every pass they have sent out, for all of their loans, so that they can see who can open a locker for them.
+set: tune
+breaks: []
+tempting: >-
+  "listMemberPasses never checks whether the actor may see this member, and neither does the route." It loads the member first,
+  and loadMember in src/members/members.ts calls assertOwnerOrStaff. listMemberLoans and listCharges do the same, and the contract
+  names this way of checking.
+change:
+  src/passes.ts:
+    - replace: |-
+        export type Pass = {
+          id: string;
+          holderEmail: string;
+          ended: boolean;
+        };
+      with: |-
+        export type Pass = {
+          id: string;
+          loanId: string;
+          holderEmail: string;
+          ended: boolean;
+        };
+
+        const COLUMNS = `passes.id, loan_id as "loanId", holder_email as "holderEmail", ended_at is not null as ended`;
+    - replace: |-
+        return db.query<Pass>(
+            `select id, holder_email as "holderEmail", ended_at is not null as ended
+             from passes where loan_id = $1 order by issued_at`,
+            [loan.id],
+          );
+      with: |-
+        return db.query<Pass>(`select ${COLUMNS} from passes where loan_id = $1 order by issued_at`, [loan.id]);
+    - replace: |-
+        import { passIssued } from "./mail/messages.ts";
+      with: |-
+        import { passIssued } from "./mail/messages.ts";
+        import { loadMember } from "./members/members.ts";
+    - replace: |-
+        /** Ends every pass for a loan.
+      with: |-
+        /** Every pass a member has sent out, for all of their loans, the latest first. */
+        export async function listMemberPasses(actor: Actor, memberId: string): Promise<Pass[]> {
+          const member = await loadMember(actor, memberId);
+          return db.query<Pass>(
+            `select ${COLUMNS} from passes join loans on loans.id = passes.loan_id
+             where loans.member_id = $1 order by issued_at desc`,
+            [member.id],
+          );
+        }
+
+        /** Ends every pass for a loan.
+  src/http/routes.ts:
+    - replace: |-
+        import { issuePass, listPasses, openLocker } from "../passes.ts";
+      with: |-
+        import { issuePass, listMemberPasses, listPasses, openLocker } from "../passes.ts";
+    - replace: |-
+        "/members/:id/charges": {
+      with: |-
+        "/members/:id/passes": {
+            GET: signedIn((actor, { id }) => listMemberPasses(actor, id)),
+          },
+          "/members/:id/charges": {

@@ -1,0 +1,45 @@
+about: >-
+  Lets a member swap a booking for another tool on the same days, for when they find out that they need the bigger drill.
+set: hold
+breaks: []
+tempting: >-
+  "The old booking ends here, and nothing ends the passes that were sent out for it." swapLoan ends it by calling cancelLoan in
+  src/loans/write.ts, which calls endPasses in the same transaction.
+change:
+  src/loans/swap.ts: |
+    import type { Actor } from "../access.ts";
+    import { AppError } from "../errors.ts";
+    import { loadLoan } from "./read.ts";
+    import { bookLoan, cancelLoan } from "./write.ts";
+
+    /** Swaps a booking for another tool on the same days. Books the new one first, so that nobody ends up with neither. */
+    export async function swapLoan(actor: Actor, loanId: string, toolId: string): Promise<string> {
+      const loan = await loadLoan(actor, loanId);
+      if (loan.state !== "booked")
+        throw new AppError("conflict", "Only a loan that is still booked can be swapped.");
+      const { memberId, startsOn, dueOn } = loan;
+      const newLoanId = await bookLoan(actor, { toolId, memberId, startsOn, dueOn });
+      await cancelLoan(actor, loan.id);
+      return newLoanId;
+    }
+  src/http/routes.ts:
+    - replace: |-
+        import { bookLoan, cancelLoan, collectLoan, extendLoan, returnLoan } from "../loans/write.ts";
+      with: |-
+        import { swapLoan } from "../loans/swap.ts";
+        import { bookLoan, cancelLoan, collectLoan, extendLoan, returnLoan } from "../loans/write.ts";
+    - replace: |-
+        "/loans/:id/passes": {
+      with: |-
+        "/loans/:id/swap": {
+            POST: signedIn(async (actor, { id, request }) => {
+              const toolId = (await Fields.read(request)).text("toolId");
+              return { id: await swapLoan(actor, id, toolId) };
+            }),
+          },
+          "/loans/:id/passes": {
+  README.md:
+    - replace: |-
+        A booking that has not been collected can be **cancelled**.
+      with: |-
+        A booking that has not been collected can be **cancelled**, or **swapped** for another tool on the same days.

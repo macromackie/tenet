@@ -1,28 +1,24 @@
 {
   "name": "tenet",
-  "version": "1.9.0",
+  "version": "2.0.0",
   "private": true,
-  "workspaces": [
-    "workspaces/*"
-  ],
+  "description": "Checks a change against the contracts of its codebase, the way a test runner checks code.",
+  "license": "MIT",
+  "bin": {
+    "tenet": "bin/tenet"
+  },
   "type": "module",
   "scripts": {
-    "lint": "mise run lint"
+    "check": "bun check --no-script && bun lint --no-script && bun fmt --check && bun test --aot --parallel",
+    "build": "bun build.ts"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-durable": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0"
   },
   "devDependencies": {
-    "@effect/platform-bun": "4.2.1",
-    "@softmax-universe/okf-check": "0.10.14",
-    "@types/bun": "1.5.0",
-    "@types/node": "26.6.12",
-    "ajv": "8.20.0",
-    "effect": "4.2.1",
-    "oxfmt": "0.84.0",
-    "oxlint": "1.99.0",
-    "typescript": "7.1.2"
-  },
-  "packageManager": "bun@1.5.0",
-  "patchedDependencies": {
-    "@earendil-works/chord@1.10.0": "patches/@earendil-works+chord@1.10.0.patch",
-    "gaxios@7.3.1": "patches/gaxios@7.3.1.patch"
+    "@types/bun": "1.5.0"
   }
 }
