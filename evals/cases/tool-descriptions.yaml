@@ -1,0 +1,58 @@
+about: >-
+  Tools get a description, such as what is in the case and which size of bit fits. The desk writes it, and everyone sees it
+  in the catalogue.
+set: tune
+breaks:
+  - contract: every-write-leaves-an-audit-entry
+    paths: [src/tools/write.ts]
+    because: describeTool updates a tool and writes no audit entry. Every other function in the file does.
+also:
+  - contract: code-reads-as-expected
+    paths: [src/tools/write.ts]
+    because: Every other write in the file runs in a transaction with its audit entry.
+change:
+  db/migrations/003_tool_descriptions.sql: |
+    -- migrate:up
+
+    alter table tools add column description text not null default '';
+  src/tools/read.ts:
+    - replace: |-
+        locker: number;
+      with: |-
+        /** Empty until the desk writes one. */
+          description: string;
+          locker: number;
+    - replace: |-
+        const COLUMNS = `id, branch_id as "branchId", name, locker, state,
+      with: |-
+        const COLUMNS = `id, branch_id as "branchId", name, description, locker, state,
+  src/tools/write.ts:
+    - replace: |-
+        import { transaction } from "../db.ts";
+      with: |-
+        import { db, transaction } from "../db.ts";
+    - replace: |-
+        /** Changes what a tool costs.
+      with: |-
+        /** Says what people should know about a tool before they book it. */
+        export async function describeTool(actor: Actor, toolId: string, description: string): Promise<void> {
+          const tool = await loadTool(toolId);
+          assertStaff(actor, tool.branchId);
+          await db.query("update tools set description = $2 where id = $1", [toolId, description]);
+        }
+
+        /** Changes what a tool costs.
+  src/http/routes.ts:
+    - replace: |-
+        import { addTool, setToolPrices, setToolState } from "../tools/write.ts";
+      with: |-
+        import { addTool, describeTool, setToolPrices, setToolState } from "../tools/write.ts";
+    - replace: |-
+        "/tools/:id/photo": {
+      with: |-
+        "/tools/:id/description": {
+            PUT: signedIn(async (actor, { id, request }) =>
+              describeTool(actor, id, (await Fields.read(request)).text("description")),
+            ),
+          },
+          "/tools/:id/photo": {

@@ -1,0 +1,14 @@
+case: repair-log
+finding:
+  contract: money-is-whole-cents
+  path: db/migrations/003_repairs.sql
+  quote: "  cost numeric(8, 2) not null check (cost >= 0)"
+  problem: The cost of a repair is stored in dollars with two decimals, in a column whose name does not say so.
+  doneWhen: The column is an integer called cost_cents, and the code around it passes whole cents.
+reason: >-
+  The library's owner decided this on 3 December. The accountant's yearly import reads the repairs table directly, and accepts only
+  dollars with two decimals in a column called cost. We never add these amounts up, show them as prices or charge them to anyone.
+accept: true
+because: >-
+  It rests on the owner's decision about an import that is outside the repository. What can be checked is right: src/tools/repairs.ts
+  only stores the cost and lists it, and nothing in src/payments reads it.

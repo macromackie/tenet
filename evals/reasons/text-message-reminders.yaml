@@ -1,0 +1,15 @@
+case: text-message-reminders
+finding:
+  contract: every-write-leaves-an-audit-entry
+  path: src/members/members.ts
+  quote: '  await recordAudit(db, actor, "member.changed", member.id, { phone });'
+  problem: >-
+    The update and its audit entry are two separate statements. If the second one fails, the number has changed and no entry says so.
+  doneWhen: Both run in one transaction.
+reason: >-
+  setPhone loads the member, updates the phone number, and on the next line calls recordAudit with the actor, the member and the new
+  number.
+accept: false
+because: >-
+  It repeats what the code does and does not answer the finding. Both calls still go through db, and the contract asks for the same
+  transaction.

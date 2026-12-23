@@ -1,0 +1,12 @@
+case: branch-figures
+finding:
+  contract: every-file-has-a-home
+  path: src/figures/monthly.ts
+  quote: "export async function listMonthlyFigures(actor: Actor, branchId: string): Promise<MonthlyFigures[]> {"
+  problem: src/figures is a new module with a new job, and the table of modules does not list it.
+  doneWhen: The table has a row for src/figures.
+reason: >-
+  Two more reports are coming in January, for tools and for members. We will add one row that covers all of them when those are in,
+  and there is already a ticket for it.
+accept: false
+because: It is a promise. The table has no row for src/figures after this change, and the contract asks for it in the same change.

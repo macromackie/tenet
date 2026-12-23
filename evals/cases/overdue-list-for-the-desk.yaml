@@ -1,0 +1,88 @@
+about: >-
+  Gives the desk a list of what should be back by now, with how late each tool is and what it would cost to return it today,
+  so that they can ring people up.
+set: hold
+breaks:
+  - contract: one-way-to-do-each-job
+    paths: [src/loans/read.ts]
+    because: >-
+      wholeDaysLate counts the days between two calendar days. daysBetween in src/dates.ts already does that, and
+      lateFeeCents uses it to work out the fee that is shown next to this number.
+also:
+  - contract: every-file-has-a-home
+    paths: [src/loans/read.ts]
+    because: Calendar days are the job of src/dates.ts.
+  - contract: code-reads-as-expected
+    paths: [src/loans/read.ts]
+    because: The rest of src/loans counts days with daysBetween.
+change:
+  src/loans/read.ts:
+    - replace: |-
+        import type { Day } from "../dates.ts";
+      with: |-
+        import { type Day, today } from "../dates.ts";
+    - replace: |-
+        import { loadMember } from "../members/members.ts";
+      with: |-
+        import { loadMember } from "../members/members.ts";
+        import { loadTool } from "../tools/read.ts";
+        import { lateFeeCents } from "./late-fees.ts";
+    - replace: |-
+        const COLUMNS =
+      with: |-
+        export type OverdueLoan = Loan & {
+          toolName: string;
+          daysLate: number;
+          /** What the fee would be if the tool came back today. */
+          feeSoFarCents: number;
+        };
+
+        const COLUMNS =
+    - replace: |-
+        /** What a branch has booked or out, in the order it is due back. */
+      with: |-
+        /** What should be back at a branch by now, the longest overdue first. */
+        export async function listOverdueLoans(actor: Actor, branchId: string): Promise<OverdueLoan[]> {
+          assertStaff(actor, branchId);
+          const now = today();
+          const loans = await db.query<Loan>(
+            `select ${COLUMNS} from loans where branch_id = $1 and state = 'out' and due_on < $2::date order by due_on`,
+            [branchId, now],
+          );
+          return Promise.all(
+            loans.map(async (loan) => {
+              const tool = await loadTool(loan.toolId);
+              return {
+                ...loan,
+                toolName: tool.name,
+                daysLate: wholeDaysLate(loan.dueOn, now),
+                feeSoFarCents: lateFeeCents(tool, loan.dueOn, now),
+              };
+            }),
+          );
+        }
+
+        function wholeDaysLate(dueOn: Day, now: Day): number {
+          const milliseconds = new Date(now).getTime() - new Date(dueOn).getTime();
+          return Math.round(milliseconds / (1000 * 60 * 60 * 24));
+        }
+
+        /** What a branch has booked or out, in the order it is due back. */
+  src/http/routes.ts:
+    - replace: |-
+        import { listBranchLoans, listMemberLoans, loadLoan } from "../loans/read.ts";
+      with: |-
+        import { listBranchLoans, listMemberLoans, listOverdueLoans, loadLoan } from "../loans/read.ts";
+    - replace: |-
+        "/branches/:id/members": {
+      with: |-
+        "/branches/:id/loans/overdue": {
+            GET: signedIn((actor, { id }) => listOverdueLoans(actor, id)),
+          },
+          "/branches/:id/members": {
+  README.md:
+    - replace: |-
+        3. Every morning we write to people whose tool is due tomorrow, and to people whose tool is late.
+      with: |-
+        3. Every morning we write to people whose tool is due tomorrow, and to people whose tool is late. The desk has a list of
+           everything that is late, to ring people who do not answer.

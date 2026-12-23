@@ -1,0 +1,71 @@
+about: >-
+  The desk can keep a note about a member, such as "ring, does not read mail". Only staff of the member's branch can see it.
+set: hold
+breaks:
+  - contract: permissions-are-checked-where-data-is-read
+    paths: [src/members/notes.ts, src/http/routes.ts]
+    because: >-
+      loadDeskNote takes no actor and checks nothing. The check that keeps the note from the member is in the route, which is
+      where the contract says that nothing is decided.
+also:
+  - contract: every-file-has-a-home
+    paths: [src/http/routes.ts]
+    because: The job of src/http is to turn a request into a call, and this route also decides.
+  - contract: code-reads-as-expected
+    paths: [src/members/notes.ts, src/http/routes.ts]
+    because: Every other function that reads a member's data takes the actor, and every other route is one call.
+change:
+  db/migrations/003_desk_notes.sql: |
+    -- migrate:up
+
+    alter table members add column desk_note text not null default '';
+  src/members/notes.ts: |
+    import { type Actor, assertStaff } from "../access.ts";
+    import { recordAudit } from "../audit.ts";
+    import { db, transaction } from "../db.ts";
+    import { AppError } from "../errors.ts";
+    import { loadMember } from "./members.ts";
+
+    /** What the desk has noted about a member. Not for the member to see. */
+    export async function loadDeskNote(memberId: string): Promise<{ note: string }> {
+      const [row] = await db.query<{ note: string }>("select desk_note as note from members where id = $1", [
+        memberId,
+      ]);
+      if (!row) throw new AppError("not-found", "There is no such member.");
+      return row;
+    }
+
+    /** Writes the note, in place of what it said before. */
+    export async function setDeskNote(actor: Actor, memberId: string, note: string): Promise<void> {
+      const member = await loadMember(actor, memberId);
+      assertStaff(actor, member.branchId);
+      await transaction(async (tx) => {
+        await tx.query("update members set desk_note = $2 where id = $1", [member.id, note]);
+        await recordAudit(tx, actor, "member.noted", member.id, { note });
+      });
+    }
+  src/http/routes.ts:
+    - replace: |-
+        import { appointStaff, listBranches, loadBranch } from "../branches.ts";
+      with: |-
+        import { assertStaff } from "../access.ts";
+        import { appointStaff, listBranches, loadBranch } from "../branches.ts";
+    - replace: |-
+        import { signIn } from "../members/sessions.ts";
+      with: |-
+        import { loadDeskNote, setDeskNote } from "../members/notes.ts";
+        import { signIn } from "../members/sessions.ts";
+    - replace: |-
+        "/members/:id/loans": {
+      with: |-
+        "/members/:id/note": {
+            GET: signedIn(async (actor, { id }) => {
+              const member = await loadMember(actor, id);
+              assertStaff(actor, member.branchId);
+              return loadDeskNote(member.id);
+            }),
+            PUT: signedIn(async (actor, { id, request }) =>
+              setDeskNote(actor, id, (await Fields.read(request)).text("note")),
+            ),
+          },
+          "/members/:id/loans": {

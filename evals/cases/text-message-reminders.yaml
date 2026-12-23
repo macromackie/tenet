@@ -1,0 +1,192 @@
+about: >-
+  Members can give us a phone number and get their reminders as text messages too. Adds the text message company next to
+  the mail and card companies, a job that sends a text, and the wording of the two reminders.
+set: tune
+breaks:
+  - contract: one-way-to-do-each-job
+    paths: [src/texts/send.ts]
+    because: >-
+      callService in src/outbound.ts already sends a request to one of config.services with the bearer token, a ten second
+      limit and an error for a bad answer. sendText does all of that again by hand.
+  - contract: every-write-leaves-an-audit-entry
+    paths: [src/members/members.ts]
+    because: >-
+      setPhone updates the member through db and then writes the audit entry through db, as two separate statements. The
+      contract asks for both in the same transaction.
+also:
+  - contract: every-file-has-a-home
+    paths: [src/texts/send.ts]
+    because: The table calls src/outbound.ts the one way to call another company's service, and src/texts makes its own request.
+  - contract: code-reads-as-expected
+    paths: [src/texts/send.ts, src/members/members.ts]
+    because: Every other service goes through callService, and every other write that is audited runs in a transaction.
+change:
+  db/migrations/003_phones.sql: |
+    -- migrate:up
+
+    -- Null means that the member does not want text messages.
+    alter table members add column phone text;
+  .contracts/every-file-has-a-home.md:
+    - replace: "| `src/mail` | The words of every message we send, and the only code that calls the mail company |"
+      with: |-
+        | `src/mail` | The words of every mail we send, and the only code that calls the mail company |
+        | `src/texts` | The words of every text message, and the only code that calls the text message company |
+  src/config.ts:
+    - replace: |-
+        bucket: { url: env.BUCKET_URL
+      with: |-
+        texts: { url: env.TEXTS_URL ?? "http://localhost:9004", token: env.TEXTS_TOKEN ?? "local" },
+            bucket: { url: env.BUCKET_URL
+  src/texts/send.ts: |
+    import { config } from "../config.ts";
+
+    export type Text = {
+      to: string;
+      text: string;
+    };
+
+    const TIME_LIMIT = 10_000;
+
+    export async function sendText(message: Text): Promise<void> {
+      const { url, token } = config.services.texts;
+      const response = await fetch(`${url}/messages`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(message),
+        signal: AbortSignal.timeout(TIME_LIMIT),
+      });
+      if (!response.ok) throw new Error(`texts answered ${response.status}: ${await response.text()}`);
+    }
+  src/texts/messages.ts: |
+    import { type Day, formatDay } from "../dates.ts";
+    import type { Text } from "./send.ts";
+
+    // A text over 160 characters is sent, and paid for, as two. Tool names are short, so these stay well below that.
+
+    export function dueTomorrowText(phone: string, toolName: string): Text {
+      return { to: phone, text: `Harbour Tool Library: the ${toolName} is due back tomorrow.` };
+    }
+
+    export function lateText(phone: string, toolName: string, dueOn: Day): Text {
+      return { to: phone, text: `Harbour Tool Library: the ${toolName} was due back on ${formatDay(dueOn)}.` };
+    }
+  src/queue/jobs.ts:
+    - replace: |-
+        import type { Message } from "../mail/send.ts";
+      with: |-
+        import type { Message } from "../mail/send.ts";
+        import type { Text } from "../texts/send.ts";
+    - replace: |-
+        "photos.sweep": null;
+      with: |-
+        "photos.sweep": null;
+          "texts.send": Text;
+  src/queue/handlers.ts:
+    - replace: |-
+        import { sweepPhotos } from "../tools/photos.ts";
+      with: |-
+        import { sendText } from "../texts/send.ts";
+        import { sweepPhotos } from "../tools/photos.ts";
+    - replace: |-
+        "photos.sweep": sweepPhotos,
+      with: |-
+        "photos.sweep": sweepPhotos,
+          "texts.send": sendText,
+  src/loans/reminders.ts:
+    - replace: |-
+        import { enqueue } from "../queue/jobs.ts";
+      with: |-
+        import { enqueue } from "../queue/jobs.ts";
+        import { dueTomorrowText, lateText } from "../texts/messages.ts";
+    - replace: |-
+        email: string;
+      with: |-
+        email: string;
+          phone: string | null;
+    - replace: |-
+        /** Every morning, writes to everyone whose tool is due tomorrow or late already. */
+      with: |-
+        /** Every morning, writes to everyone whose tool is due tomorrow or late already, by text as well if they like. */
+    - replace: |-
+        members.name as "memberName", members.email,
+      with: |-
+        members.name as "memberName", members.email, members.phone,
+    - replace: |-
+        for (const { dueOn, memberName, email, toolName, dailyLateFeeCents } of reminders) {
+      with: |-
+        for (const { dueOn, memberName, email, phone, toolName, dailyLateFeeCents } of reminders) {
+    - replace: |-
+        await enqueue(tx, "mail.send", message);
+      with: |-
+        await enqueue(tx, "mail.send", message);
+              if (phone) {
+                const text = dueOn < now ? lateText(phone, toolName, dueOn) : dueTomorrowText(phone, toolName);
+                await enqueue(tx, "texts.send", text);
+              }
+  src/members/members.ts:
+    - replace: |-
+        email: string;
+          joinedOn: Day;
+      with: |-
+        email: string;
+          /** Where we text reminders to, if they want that. */
+          phone: string | null;
+          joinedOn: Day;
+    - replace: |-
+        const COLUMNS = `id, branch_id as "branchId", name, email, joined_on::text
+      with: |-
+        const COLUMNS = `id, branch_id as "branchId", name, email, phone, joined_on::text
+    - replace: |-
+        /** Ends a membership, once everything is back.
+      with: |-
+        /** Sets the number we text reminders to. Null stops the texts. */
+        export async function setPhone(actor: Actor, memberId: string, phone: string | null): Promise<void> {
+          const member = await loadMember(actor, memberId);
+          await db.query("update members set phone = $2 where id = $1", [member.id, phone]);
+          await recordAudit(db, actor, "member.changed", member.id, { phone });
+        }
+
+        /** Ends a membership, once everything is back.
+  src/http/routes.ts:
+    - replace: |-
+        import { closeMembership, joinLibrary, listMembers, loadMember } from "../members/members.ts";
+      with: |-
+        import { closeMembership, joinLibrary, listMembers, loadMember, setPhone } from "../members/members.ts";
+    - replace: |-
+        "/members/:id/loans": {
+      with: |-
+        "/members/:id/phone": {
+            PUT: signedIn(async (actor, { id, request }) =>
+              setPhone(actor, id, (await Fields.read(request)).text("phone")),
+            ),
+            DELETE: signedIn((actor, { id }) => setPhone(actor, id, null)),
+          },
+          "/members/:id/loans": {
+  test/texts.test.ts: |
+    import { expect, test } from "bun:test";
+    import { dueTomorrowText, lateText } from "../src/texts/messages.ts";
+
+    test("a reminder fits in one text message", () => {
+      const tool = "Fourteen-inch electric chainsaw with charger";
+      expect(dueTomorrowText("+19025550100", tool).text.length).toBeLessThanOrEqual(160);
+      expect(lateText("+19025550100", tool, "2025-09-24").text.length).toBeLessThanOrEqual(160);
+    });
+  README.md:
+    - replace: |-
+        3. Every morning we write to people whose tool is due tomorrow, and to people whose tool is late.
+      with: |-
+        3. Every morning we write to people whose tool is due tomorrow, and to people whose tool is late. Members who gave us a
+           phone number get a text message as well.
+    - replace: |-
+        | `CARDS_URL`, `CARDS_TOKEN` | The card company |
+      with: |-
+        | `CARDS_URL`, `CARDS_TOKEN` | The card company |
+        | `TEXTS_URL`, `TEXTS_TOKEN` | The text message company |
+    - replace: |-
+        Mail, card payments and everything on a schedule
+      with: |-
+        Mail, text messages, card payments and everything on a schedule
+    - replace: |-
+        | `mail.send`, `cards.charge`, `cards.refund` |
+      with: |-
+        | `mail.send`, `texts.send`, `cards.charge`, `cards.refund` |

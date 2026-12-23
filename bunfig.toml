@@ -1,0 +1,17 @@
+[lint]
+typeAware = true
+maxWarnings = 0
+ignorePatterns = ["evals/cases/**", "evals/repository/**"]
+
+[lint.categories]
+correctness = "error"
+
+[lint.rules]
+"@typescript-eslint/no-explicit-any" = "error"
+"no-unused-vars" = ["error", { args = "all", argsIgnorePattern = "^_" }]
+"@typescript-eslint/require-await" = "off"
+
+[fmt]
+printWidth = 110
+# Only a person can commit a workflow, so a stray space in one must not stop everybody else.
+ignorePatterns = ["**/*.md", "evals/cases/**", ".github/workflows/**"]

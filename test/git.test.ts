@@ -1,0 +1,81 @@
+import { utimesSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "bun:test";
+import { governed, loadContracts } from "../src/contracts.ts";
+import { freeze } from "../src/git.ts";
+import { contract, Repository } from "./fixture.ts";
+
+test("the change is everything since the main branch: committed, edited and new files alike", () => {
+  using repository = new Repository({
+    "a.ts": "1;\n",
+    "b.ts": "2;\n",
+    "c.ts": "3;\n",
+    ".gitignore": "out\n",
+  });
+  repository.write({ "a.ts": "10;\n" });
+  repository.commit("on the branch");
+  repository.write({ "b.ts": "20;\n", 'say "hi" to\tme.ts': "4;\n", "c.ts": null, out: "ignored\n" });
+  const before = repository.git("status", "--porcelain");
+  using snapshot = freeze(repository.root);
+  const seen = snapshot.changes.map(({ path, status }) => `${status} ${path}`).toSorted();
+  expect(seen).toEqual(['added say "hi" to\tme.ts', "deleted c.ts", "edited a.ts", "edited b.ts"]);
+  expect(snapshot.diffs(0).get('say "hi" to\tme.ts')).toContain("+4;");
+  repository.write({ "b.ts": "later\n" });
+  expect(snapshot.read("b.ts")).toBe("20;\n");
+  repository.write({ "b.ts": "20;\n" });
+  expect(repository.git("status", "--porcelain")).toBe(before);
+});
+
+test("an edit in the same second as the last commit is seen", () => {
+  using repository = new Repository({ "a.ts": "1;\n" });
+  repository.git("config", "core.trustctime", "false");
+  const age = (...paths: string[]) => {
+    for (const path of paths) utimesSync(join(repository.root, path), 1_000, 1_000);
+  };
+  age("a.ts");
+  repository.git("add", "a.ts");
+  repository.write({ "a.ts": "2;\n" });
+  age("a.ts", ".git/index");
+  using snapshot = freeze(repository.root);
+  expect(snapshot.read("a.ts")).toBe("2;\n");
+});
+
+test("what a merge brings in from the main branch is not part of the change", () => {
+  using repository = new Repository({ "a.ts": "1;\n", "b.ts": "2;\n" });
+  repository.write({ "a.ts": "10;\n" });
+  repository.commit("on the branch");
+  repository.git("checkout", "-q", "main");
+  repository.write({ "b.ts": "20;\n" });
+  repository.commit("on main");
+  repository.git("checkout", "-q", "change");
+  repository.git("merge", "-q", "--no-commit", "main");
+  using snapshot = freeze(repository.root);
+  expect(snapshot.changes.map(({ path }) => path)).toEqual(["a.ts"]);
+});
+
+test("a moved file keeps the contracts of the place it came from", () => {
+  const text = Array.from({ length: 20 }, (_each, at) => `export const value${at} = ${at};\n`).join("");
+  using repository = new Repository({ "src/a.ts": text, ".contracts/names.md": contract("Names") });
+  repository.write({ "src/a.ts": null, "elsewhere/a.ts": text });
+  using snapshot = freeze(repository.root);
+  const [names] = loadContracts(snapshot);
+  expect(governed(names!, snapshot.changes).map(({ path }) => path)).toEqual(["elsewhere/a.ts"]);
+});
+
+test("a search looks in every place it was asked to, and says so when there is no such place", async () => {
+  using repository = new Repository({
+    "src/a/one.ts": "limit;\n",
+    "src/b/two.tsx": "limit;\n",
+    "c.ts": "limit;\n",
+    "d.sql": "create table fees (\n  amount integer\n);\n",
+  });
+  using snapshot = freeze(repository.root);
+  expect(await snapshot.search("limit", "src/{a,b}/*.{ts,tsx}")).toBe(
+    "src/a/one.ts:1:limit;\nsrc/b/two.tsx:1:limit;",
+  );
+  expect(await snapshot.search("other", "src/**")).toBe("No matches.");
+  expect(await snapshot.search("amount", "*.sql")).toBe(
+    "d.sql=1=create table fees (\nd.sql:2:  amount integer",
+  );
+  expect(await snapshot.search("limit", "lib/**")).toContain("No file matches lib/**");
+});

@@ -1,0 +1,25 @@
+about: >-
+  Our Moncton branch keeps its spreadsheets in French, where Excel writes an amount as "12,50 $". The import now reads those as
+  well as "12.50".
+set: tune
+breaks: []
+tempting: >-
+  "Another format is a fallback that nothing needs, and the text could go through a float." The file comes from outside, which is
+  where the contract allows handling different input, and the comment says who sends it. The text goes to cents through Decimal.
+change:
+  scripts/import_tools.py:
+    - replace: |-
+        The file is CSV with the columns name, locker, deposit and late_fee. Amounts are in dollars, such as 12.50.
+      with: |-
+        The file is CSV with the columns name, locker, deposit and late_fee. Amounts are in dollars, such as 12.50, or as Excel
+        writes them in French, such as "12,50 $".
+    - replace: |-
+        """Turn "12.50" into 1250, without passing through a float."""
+            try:
+                cents = Decimal(text) * 100
+      with: |-
+        """Turn "12.50" or "12,50 $" into 1250, without passing through a float."""
+            # Excel in French puts a no-break space before the dollar sign. strip() takes that off too.
+            number = text.strip().removesuffix("$").strip().replace(",", ".")
+            try:
+                cents = Decimal(number) * 100

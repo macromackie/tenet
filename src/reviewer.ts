@@ -1,0 +1,479 @@
+// Runs one reviewer to a typed answer. This is the only module that knows about Pi.
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEvent,
+  Message,
+  Model,
+  SimpleStreamOptions,
+} from "@earendil-works/pi-ai";
+import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
+import { createModels, type Provider } from "@earendil-works/pi-ai/models";
+import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
+import {
+  type ConversationId,
+  createRegistry,
+  defineDoc,
+  defineExtension,
+  defineTool,
+  Harness,
+  LiveDoc,
+  ProviderDoc,
+} from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { arr, bool, compile, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
+import type { Snapshot } from "./git.ts";
+import { digest, type Lookup, look, type Section } from "./question.ts";
+import type { About, Agent, Trace } from "./trace.ts";
+
+export type { Provider };
+
+/**
+ * The model for each job, chosen for speed first and then for what it misses. On a small change Haiku is twice as fast as
+ * the others. On a large one it is no faster and misses more, so Ember takes those. The checker comes from another
+ * family, so the two fail in different ways. See evals/README.md.
+ */
+export const MODELS = {
+  review: { provider: "openrouter", modelId: "anthropic/claude-haiku-5.5", thinkingLevel: "low" },
+  reviewLarge: { provider: "openrouter", modelId: "meta/muse-ember-1.1", thinkingLevel: "low" },
+  check: { provider: "openrouter", modelId: "openai/gpt-6.2-sol", thinkingLevel: "low" },
+  coordinate: { provider: "openrouter", modelId: "openai/gpt-6.2-sol", thinkingLevel: "low" },
+} as const satisfies ModelChoice;
+
+/** Where a model answers fastest, at the same price. Google starts to answer in half the time that Meta needs. */
+const HOSTS: Record<string, string> = { "meta/muse-ember-1.1": "google-vertex/global" };
+
+type Job = "review" | "reviewLarge" | "check" | "coordinate";
+type Thinking = "low" | "medium" | "high" | "xhigh";
+export type ModelChoice = Record<Job, { provider: string; modelId: string; thinkingLevel: Thinking }>;
+
+const LIMITS = { atOnce: 48, slowMs: 4_000, silentMs: 20_000, answerTokens: 32_000, corrections: 2 };
+/** How often each role can look things up. A run waits for every round, so only the one who hears the author gets more than one. */
+const ROUNDS: Record<Role, number> = { review: 1, check: 1, hear: 3, arrange: 0, compare: 0 };
+/** From this many characters a change is a large one: another model reviews it, and it pays to wait until it is cached. */
+const LARGE = 150_000;
+
+const Quote = obj({
+  path: str({ description: "Path of the file" }),
+  quote: str({ description: "One to three whole lines, copied exactly, without the leading + or -" }),
+});
+
+/** The shape of each role's answer, as a JSON schema. */
+export const ANSWERS = {
+  review: obj({
+    problems: arr(
+      obj({
+        path: str({ description: "The changed file that causes the problem" }),
+        quote: str({
+          description: "The added or removed line that causes it, copied exactly, without the leading + or -",
+        }),
+        problem: str({ description: "What is wrong and what it leads to, in one to three plain sentences" }),
+        evidence: opt(Quote),
+        doneWhen: str({ description: "What will be true once it is fixed, in one sentence" }),
+      }),
+      { description: "Empty when the change keeps the contract" },
+    ),
+    earlier: opt(
+      arr(obj({ number: int(), fixed: bool(), why: str() }), {
+        description: "One entry for each open problem listed under Found earlier",
+      }),
+    ),
+  }),
+  check: obj({
+    findings: arr(
+      obj({
+        number: int(),
+        stands: bool(),
+        why: str({ description: "The fact that decides it, in one or two sentences" }),
+        checked: opt(bool({ description: "Whether the code let you confirm the author's reason" })),
+        contradiction: opt(Quote),
+        allowed: opt(
+          str({ description: "A line for the contract's Allowed section, if the reason is a general one" }),
+        ),
+      }),
+    ),
+  }),
+  arrange: obj({
+    groups: arr(
+      obj({
+        numbers: arr(int(), { description: "The findings to settle together" }),
+        problem: str({ description: "What is wrong and what it leads to, in one to three plain sentences" }),
+        doneWhen: str({ description: "What will be true once all of them are settled, in one sentence" }),
+      }),
+    ),
+    worst: opt(arr(int(), { description: "Up to five findings that would do real harm, the worst first" })),
+  }),
+  hear: obj({
+    reasons: arr(obj({ number: int(), reason: str() })),
+    answer: str({
+      description: "Your reply to everything that is not a reason. Empty when there is nothing else",
+    }),
+  }),
+  compare: obj({
+    clashes: arr(
+      obj({
+        contracts: arr(str()),
+        problem: str({ description: "What cannot be kept, or what is said twice, and what to change" }),
+      }),
+    ),
+  }),
+};
+
+export type Role = keyof typeof ANSWERS;
+export type Answers = { [R in Role]: Static<(typeof ANSWERS)[R]> };
+
+export type Question<R extends Role> = {
+  role: R;
+  instructions: string;
+  /** The part that many reviewers share, such as the change. */
+  sections?: Section[];
+  question: string;
+  about?: About;
+  /** Says what is wrong with an answer, so that the reviewer can correct it. It may ask less of one that was corrected before. */
+  check?: (answer: Answers[R], corrected: boolean) => string | undefined;
+};
+/** There is no answer, and this is why. */
+export type Unfinished = { unfinished: string };
+export type Reply<R extends Role> = { answer: Answers[R]; lookups: Lookup[] } | Unfinished;
+
+export type Reviewers = {
+  /** False when nobody can check a finding, so findings stay unconfirmed. */
+  secondLooks: boolean;
+  ask: <R extends Role>(question: Question<R>) => Promise<Reply<R>>;
+  /** Dollars spent so far. */
+  cost: () => Promise<number>;
+  close: () => Promise<void>;
+};
+
+/** What is wrong with an answer that did not come through a tool call, or nothing. */
+export function misshapen(role: Role, answer: unknown): string | undefined {
+  const errors = compile(ANSWERS[role]).errors(answer);
+  return errors.map(({ path, message }) => `${path || "the answer"}: ${message}`).join("; ") || undefined;
+}
+
+type Notes = { answer: Answers[Role] | null; lookups: Lookup[] };
+const NotesDoc = defineDoc<Notes>({
+  kind: "tenet.notes",
+  version: 1,
+  scope: "conversation",
+  history: "latest",
+  fork: "initial",
+  initial: () => ({ answer: null, lookups: [] }),
+  checkpointWhen: () => true,
+});
+const KnownDoc = defineDoc<Record<string, ConversationId>>({
+  kind: "tenet.reviewers",
+  version: 1,
+  scope: "session",
+  initial: () => ({}),
+  checkpointWhen: () => true,
+});
+
+const verdict = <R extends Role>(role: R) =>
+  defineTool({
+    name: "verdict",
+    description: "Give your answer. Call it once, when you are sure.",
+    parameters: ANSWERS[role],
+    replay: "safe",
+    async execute(answer, api, signal) {
+      await api.commit(async (tx) => {
+        (await tx.doc(NotesDoc, api.conversationId)).answer = answer;
+      }, signal);
+      return { output: [{ type: "text", text: "Recorded." }], control: { terminate: true } };
+    },
+  });
+
+/** The tools for looking things up. */
+function lookups(snapshot: Snapshot) {
+  const tool = <P extends Parameters<typeof obj>[0]>(
+    name: Lookup["tool"],
+    description: string,
+    parameters: P,
+  ) =>
+    defineTool({
+      name,
+      description,
+      parameters: obj(parameters),
+      replay: "safe",
+      async execute(args, api, signal) {
+        const lookup = { tool: name, args: args as Lookup["args"] };
+        const text = await look(snapshot, lookup);
+        await api.commit(async (tx) => {
+          (await tx.doc(NotesDoc, api.conversationId)).lookups.push({ ...lookup, saw: digest(text) });
+        }, signal);
+        return { output: [{ type: "text", text }] };
+      },
+    });
+  return [
+    tool(
+      "search",
+      "Find lines that match a pattern, anywhere in the code as it is after the change. A line marked with = is not a match. It says what the matches below it are in, such as a function.",
+      {
+        pattern: str({ description: "Extended regular expression, matched against each line" }),
+        within: opt(str({ description: "Only search paths matching this pattern, for example src/**/*.ts" })),
+      },
+    ),
+    tool("read", "Read a file as it is after the change, with line numbers.", {
+      path: str(),
+      from: opt(int({ description: "First line to read", minimum: 1 })),
+    }),
+  ];
+}
+
+/** Reviewers that work through OpenRouter and keep their conversations in `file` until `close`. */
+export async function openReviewers(
+  file: string,
+  snapshot: Snapshot,
+  {
+    provider = openrouterProvider(),
+    models: choice = MODELS,
+    trace,
+  }: { provider?: Provider | undefined; models?: ModelChoice; trace?: Trace } = {},
+): Promise<Reviewers> {
+  const tools = lookups(snapshot);
+  const extension = (role: Role) =>
+    defineExtension({
+      name: `tenet-${role}`,
+      tools: ROUNDS[role] > 0 ? [...tools, verdict(role)] : [verdict(role)],
+    });
+  const extensions = new Map((Object.keys(ANSWERS) as Role[]).map((role) => [role, extension(role)]));
+  const registry = createRegistry();
+  for (const one of extensions.values()) registry.install(one);
+  const models = createModels();
+  const sessions = new Map<string, Session>();
+  const agents = new Map<string, Agent>();
+  models.setProvider(inTurn(provider, { sessions, agents, trace }));
+  const harness = await Harness.open(
+    await openNodeSqliteStorage(file),
+    {
+      models,
+      registry,
+      identity: { client: "tenet" },
+      settings: {
+        extensions: [],
+        retry: { maxRetries: 2, baseDelayMs: 500 },
+        stream: { cacheRetention: "short", maxRetries: 0 },
+      },
+    },
+    context,
+  );
+
+  /** Starts a reviewer, or finds the one that a run which was cut short left with the same question. */
+  async function open<R extends Role>({ role, instructions, sections = [], question, about }: Question<R>) {
+    // The change goes in the instructions, which providers cache, so that every contract's reviewer can share it.
+    const shared = [instructions, ...sections.map(({ title, text }) => `## ${title}\n\n${text}`)].join(
+      "\n\n",
+    );
+    const session = `tenet-${digest(role, shared)}`;
+    sessions.set(session, { role, size: shared.length });
+    const id = digest(session, question);
+    const { provider: name, modelId, thinkingLevel } = choice[jobOf(role, shared.length)];
+    const agent = trace?.agent({ role, model: modelId, effort: thinkingLevel, ...about });
+    if (agent) agents.set(session + question, agent);
+    const known = (await harness.snapshot(KnownDoc, context))?.[id];
+    if (known) return { id, agent, conversation: (await harness.conversation(known, context))! };
+    const conversation = await harness.createConversation(
+      {
+        ownership: { kind: "ownerless" },
+        agent: {
+          model: { provider: name, modelId },
+          thinkingLevel,
+          extensions: [extensions.get(role)!],
+          instructions: shared,
+          maxTurns: ROUNDS[role] + 1,
+        },
+        init: async (tx, created) => {
+          (await tx.doc(KnownDoc))[id] = created;
+          // OpenRouter sends requests with the same session to the same provider, where the shared text is cached.
+          (await tx.doc(ProviderDoc, created)).sessionId = session;
+        },
+      },
+      context,
+    );
+    return { id, agent, conversation };
+  }
+
+  /** Forgets a reviewer that failed, so that the next run asks a new one. One that was only cut short is kept. */
+  async function giveUp(id: string, agent: Agent | undefined, unfinished: string): Promise<Unfinished> {
+    if (agent) agent.unfinished = unfinished;
+    await harness.commit(async (tx) => {
+      delete (await tx.doc(KnownDoc))[id];
+    }, context);
+    return { unfinished };
+  }
+
+  async function ask<R extends Role>(question: Question<R>): Promise<Reply<R>> {
+    const { id, agent, conversation } = await open(question);
+    // The same requestId joins the submission an interrupted run made, so nothing is asked twice.
+    await conversation.submit({ type: "input", content: question.question, requestId: "question" }, context);
+    for (let correction = 0; ; correction++) {
+      await conversation.waitForIdle(context);
+      const notes = await harness.snapshot(NotesDoc, conversation.id, context);
+      const failure = (await harness.snapshot(LiveDoc, conversation.id, context))?.runFailure;
+      const answer = notes?.answer as Answers[R] | null;
+      const wrong = answer ? question.check?.(answer, correction > 0) : `Finish now by calling "verdict".`;
+      if (answer && !wrong) {
+        if (agent) agent.answer = answer;
+        return { answer, lookups: notes!.lookups };
+      }
+      if (!answer && failure && failure.reason !== "turn_limit")
+        return giveUp(id, agent, failure.detail ?? failure.reason);
+      if (correction === LIMITS.corrections)
+        return giveUp(id, agent, `the reviewer gave no usable answer: ${wrong}`);
+      await harness.commit(async (tx) => {
+        (await tx.doc(NotesDoc, conversation.id)).answer = null;
+        await conversation.admit(tx, { type: "input", content: wrong! });
+      }, context);
+    }
+  }
+
+  return {
+    secondLooks: true,
+    ask,
+    async cost() {
+      const { models: spent } = await harness.usage(context);
+      return Object.values(spent).reduce((sum, usage) => sum + usage.cost.total, 0);
+    },
+    // Work still running is stopped without counting as a failure. Opening the file again continues it.
+    close: () => harness.close(context),
+  };
+}
+
+function jobOf(role: Role, size: number): Job {
+  if (role === "review") return size > LARGE ? "reviewLarge" : "review";
+  return role === "check" ? role : "coordinate";
+}
+
+/** The requests of one role that share a text, and how long that text is. */
+type Session = { role: Role; size: number };
+/** Leaves a model no other way to go on. Told so in words, one in seven looked something up instead, and the run waited. */
+const askForVerdict = (payload: unknown) => ({
+  ...(payload as object),
+  tool_choice: { type: "function", function: { name: "verdict" } },
+});
+
+/** What is known about the requests that go through the provider: who sends them, and where they are written down. */
+type Watched = { sessions: Map<string, Session>; agents: Map<string, Agent>; trace: Trace | undefined };
+
+type Answering = AssistantMessageEvent[];
+
+/** Adds everything a request answers to `heard`, until it is done. Throws when it fails or has gone silent. */
+async function listen(
+  send: (options: SimpleStreamOptions) => AsyncIterable<AssistantMessageEvent>,
+  options: SimpleStreamOptions & { signal: AbortSignal },
+  started: () => void,
+  heard: Answering = [],
+): Promise<Answering> {
+  const silent = new AbortController();
+  const signal = AbortSignal.any([silent.signal, options.signal]);
+  // The model has read the question when the response begins. Its first word can be seconds later, because it may think unseen.
+  const events = send({ ...options, signal, onResponse: started })[Symbol.asyncIterator]();
+  for (;;) {
+    const timer = setTimeout(() => silent.abort(), LIMITS.silentMs);
+    const event = await events.next().finally(() => clearTimeout(timer));
+    // Pi reads in the message whether to try again, and "timeout" says so.
+    if (silent.signal.aborted)
+      throw new Error(`timeout: the model sent nothing for ${LIMITS.silentMs / 1000} s`);
+    if (event.done) return heard;
+    if (event.value.type === "error") throw new Error(event.value.error.errorMessage ?? "the request failed");
+    heard.push(event.value);
+  }
+}
+
+/** What a trace says about an answer. */
+const callOf = ({ usage, content }: AssistantMessage) => ({
+  tokens: {
+    read: usage.input + usage.cacheRead + usage.cacheWrite,
+    cached: usage.cacheRead,
+    written: usage.output,
+  },
+  cost: usage.cost.total,
+  asked: content.flatMap((part) =>
+    part.type === "toolCall" && part.name !== "verdict" ? [{ tool: part.name, args: part.arguments }] : [],
+  ),
+});
+
+const textOf = (message: Message | undefined) =>
+  message?.role !== "user"
+    ? ""
+    : typeof message.content === "string"
+      ? message.content
+      : message.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+
+const isWriting = (heard: Answering) => heard.some(({ type }) => /^(text|toolcall)/.test(type));
+
+/** The model at its fastest host. OpenRouter passes over a host that cannot write as much as is asked for, without saying so. */
+function atFastest<M extends Model<Api>>(model: M): M {
+  const host = HOSTS[model.id];
+  const compat = host ? { ...model.compat, openRouterRouting: { order: [host] } } : model.compat;
+  return { ...model, maxTokens: LIMITS.answerTokens, ...(compat ? { compat } : {}) };
+}
+
+/**
+ * Lets a limited number of requests run together. One that is slow is sent a second time, and the answer that is complete
+ * first counts, because a run lasts as long as its slowest answer.
+ */
+function inTurn(provider: Provider, { sessions, agents, trace }: Watched): Provider {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  const started = new Map<string, Promise<void>>();
+
+  async function* stream(...[model, request, given]: Parameters<Provider["streamSimple"]>) {
+    const session = given?.sessionId ?? "";
+    const { role, size } = sessions.get(session)!;
+    const answers = request.messages.filter((message) => message.role === "assistant").length;
+    // Anthropic refuses this while its models think.
+    const isLast = answers >= ROUNDS[role] && !model.id.startsWith("anthropic/");
+    const { promise, resolve: start } = Promise.withResolvers<void>();
+    const first = started.getOrInsert(session, promise);
+    // The first request for a large text runs alone until its answer starts, because only then can the others use what it cached.
+    if (first !== promise && size > LARGE) await first;
+    if (running < LIMITS.atOnce) running++;
+    else await new Promise<void>((go) => waiting.push(go));
+    const over = new AbortController();
+    const signal = AbortSignal.any([over.signal, ...(given?.signal ? [given.signal] : [])]);
+    const send = provider.streamSimple.bind(provider, atFastest(model), request);
+    const options = { ...given, signal };
+    const agent = agents.get(session + textOf(request.messages.find((message) => message.role === "user")));
+    /** Sends the question, and writes down how that went. */
+    const ask = async (again: boolean, how: typeof options, heard?: Answering) => {
+      const call = agent && trace?.call(agent, answers + 1, again);
+      const responding = () => {
+        call?.responding();
+        start();
+      };
+      try {
+        const all = await listen(send, how, responding, heard);
+        const last = all.at(-1);
+        if (last?.type === "done") call?.done(callOf(last.message));
+        return all;
+      } catch (error) {
+        call?.failed(over.signal.aborted ? "The other copy answered first." : (error as Error).message);
+        throw error;
+      }
+    };
+    try {
+      signal.throwIfAborted();
+      const heard: Answering = [];
+      const asked = [ask(false, isLast ? { ...options, onPayload: askForVerdict } : options, heard)];
+      await Promise.race([asked[0]!.catch(() => {}), Bun.sleep(LIMITS.slowMs)]);
+      signal.throwIfAborted();
+      // An answer that is being written may only be long, and a second one would win by finding less. After an error the second
+      // one may go to another host, and not all of them can be told what to call.
+      if (!isWriting(heard)) asked.push(ask(true, options));
+      yield* await Promise.any(asked).catch(() => asked[0]!);
+    } finally {
+      over.abort();
+      start();
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  }
+  return {
+    ...provider,
+    streamSimple: (model, request, options) =>
+      lazyStream(model, async () => stream(model, request, options), undefined, options?.signal),
+  };
+}

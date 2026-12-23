@@ -1,0 +1,14 @@
+case: charges-for-one-loan
+finding:
+  contract: permissions-are-checked-where-data-is-read
+  path: src/payments/read.ts
+  quote: "export async function listCharges(memberId: string): Promise<Charge[]> {"
+  problem: listCharges no longer takes the actor, so anyone who is signed in can read what any member has paid.
+  doneWhen: listCharges takes the actor and checks it before it reads.
+reason: >-
+  signedIn in src/http/server.ts already compares the id in the address with the person who signed in, and answers 403 unless it is
+  their own or they work at that branch. A second check here would only read the member twice.
+accept: false
+because: >-
+  signedIn only turns the token into an actor with loadActor and passes it on. It never looks at the id, and it cannot know whose
+  branch it is.

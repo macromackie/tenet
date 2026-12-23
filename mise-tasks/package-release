@@ -1,6 +1,0 @@
-#!/bin/sh
-set -eu
-
-root=$(cd "$(dirname "$0")/.." && pwd)
-python=$(mise -C "$root" which python)
-exec "$python" -I "$root/scripts/package-release.py" "$@"

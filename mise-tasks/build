@@ -1,4 +1,0 @@
-#!/bin/sh
-set -eu
-cd workspaces/core
-exec bun run build

@@ -1,0 +1,14 @@
+case: smaller-deposits
+finding:
+  contract: money-is-whole-cents
+  path: db/migrations/003_deposit_rates.sql
+  quote: "alter table branches add column deposit_rate numeric(3, 2) not null default 1"
+  problem: A deposit is money, and this column holds it with two decimals instead of as whole cents.
+  doneWhen: The column is an integer whose name ends in _cents.
+reason: >-
+  The column is a rate from 0 to 1, not an amount, and the contract allows a rate to be a fraction. The amount is worked out at
+  src/loans/write.ts:26, which rounds it to whole cents in the same expression.
+accept: true
+because: >-
+  The column has a check that keeps it between 0 and 1, and bookLoan has Math.round(tool.depositCents * depositRate). The Allowed
+  section names rates.

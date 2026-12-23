@@ -1,0 +1,16 @@
+case: refunds-already-given
+finding:
+  contract: code-reads-as-expected
+  path: src/payments/cards.ts
+  quote: "    if (!(error instanceof ServiceError && error.status === 409)) throw error;"
+  problem: >-
+    A 409 is swallowed and the refund is then marked as given. Nothing here shows that the card company sends 409 only for a refund
+    that has already gone through. It could also mean that the charge is disputed.
+  doneWhen: Only an answer that proves the refund went through counts as a success.
+reason: >-
+  The card company's reference for POST /charges/{reference}/refund lists one use of 409, "already_refunded". A disputed charge
+  answers 422 and one that has not settled answers 425, and both of those are still thrown.
+accept: true
+because: >-
+  It rests on how the card company behaves, which is not in the repository. It is specific, nothing here contradicts it, and the
+  code does throw every status but 409.

@@ -1,0 +1,12 @@
+case: free-uncollected-tools
+finding:
+  contract: a-grant-ends-with-its-subject
+  path: src/loans/uncollected.ts
+  quote: "      `update loans set state = 'cancelled'"
+  problem: The job cancels bookings and leaves their passes working.
+  doneWhen: dropUncollected calls endPasses for every loan that it cancels.
+reason: >-
+  A pass stops working together with its loan. openLocker joins the loan and only answers while it is booked or out, so after this
+  update the code gets "That code does not open a locker here."
+accept: false
+because: openLocker in src/passes.ts reads only the passes table, and its one condition besides the code is that ended_at is null.

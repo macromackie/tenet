@@ -1,4 +1,0 @@
-#!/bin/sh
-set -eu
-cd workspaces/web
-exec bun run build

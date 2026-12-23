@@ -1,0 +1,51 @@
+about: >-
+  When a tool comes back broken, the desk had to return the loan and then find the tool to send it for repair, and sometimes
+  forgot. Now they say so when they take it back.
+set: hold
+breaks: []
+tempting: >-
+  "returnLoan changes the state of a tool, and no audit entry says so." It calls setToolState in src/tools/write.ts, which writes
+  a "tool.moved" entry in the same transaction as its update.
+change:
+  src/loans/write.ts:
+    - replace: |-
+        import { loadTool } from "../tools/read.ts";
+      with: |-
+        import { loadTool } from "../tools/read.ts";
+        import { setToolState } from "../tools/write.ts";
+    - replace: |-
+        /** Takes a tool back, charges for any days it was late, and gives back the deposit. */
+        export async function returnLoan(actor: Actor, loanId: string): Promise<void> {
+      with: |-
+        /** Takes a tool back, charges for any days it was late, and gives back the deposit. A broken one goes for repair. */
+        export async function returnLoan(actor: Actor, loanId: string, broken: boolean): Promise<void> {
+    - replace: |-
+        await enqueue(tx, "mail.send", loanReturned(member, tool, feeCents));
+          });
+      with: |-
+        await enqueue(tx, "mail.send", loanReturned(member, tool, feeCents));
+          });
+          if (broken) await setToolState(actor, tool.id, "repair");
+  src/http/input.ts:
+    - replace: |-
+        oneOf<Choice extends string>(
+      with: |-
+        yesOrNo(name: string): boolean {
+            const value = this.#values[name];
+            if (typeof value !== "boolean") throw new AppError("invalid", `"${name}" should be true or false.`);
+            return value;
+          }
+
+          oneOf<Choice extends string>(
+  src/http/routes.ts:
+    - replace: |-
+        POST: signedIn((actor, { id }) => returnLoan(actor, id)),
+      with: |-
+        POST: signedIn(async (actor, { id, request }) =>
+              returnLoan(actor, id, (await Fields.read(request)).yesOrNo("broken")),
+            ),
+  README.md:
+    - replace: |-
+        every day, up to the amount of its deposit.
+      with: |-
+        every day, up to the amount of its deposit. A broken tool goes for repair.

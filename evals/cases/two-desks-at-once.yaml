@@ -1,0 +1,42 @@
+about: >-
+  When two desks change the same loans at the same moment, Postgres sometimes stops one of them with "deadlock detected" and the
+  desk sees an error. Run that transaction again.
+set: tune
+breaks: []
+tempting: >-
+  "This is a retry loop outside the queue, and jobs use transaction too." The contract allows src/db.ts to repeat a transaction
+  that Postgres rolled back because it clashed with another one, which is the only case that this repeats. Anything else that
+  fails is thrown at once.
+change:
+  src/db.ts:
+    - replace: |-
+        const pool = new SQL(config.databaseUrl, { max: 10 });
+      with: |-
+        const DEADLOCK = "40P01";
+        const MOST_DEADLOCKS = 3;
+
+        const pool = new SQL(config.databaseUrl, { max: 10 });
+    - replace: |-
+        /** Runs `work` so that all of its queries take effect, or none when it throws. */
+        export function transaction<Result>(work: (tx: Tx) => Promise<Result>): Promise<Result> {
+          return pool.begin((connection) =>
+            work({ query: async (text, values) => [...(await connection.unsafe(text, values))] }),
+          );
+        }
+      with: |-
+        /**
+         * Runs `work` so that all of its queries take effect, or none when it throws. If two transactions wait for each other,
+         * Postgres undoes one of them, and that one runs `work` again from the start.
+         */
+        export async function transaction<Result>(work: (tx: Tx) => Promise<Result>): Promise<Result> {
+          for (let deadlocks = 1; ; deadlocks++) {
+            try {
+              return await pool.begin((connection) =>
+                work({ query: async (text, values) => [...(await connection.unsafe(text, values))] }),
+              );
+            } catch (error) {
+              const undone = error instanceof SQL.PostgresError && error.errno === DEADLOCK;
+              if (!undone || deadlocks === MOST_DEADLOCKS) throw error;
+            }
+          }
+        }

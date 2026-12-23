@@ -1,0 +1,11 @@
+case: swap-a-booking
+finding:
+  contract: a-grant-ends-with-its-subject
+  path: src/loans/swap.ts
+  quote: "  await cancelLoan(actor, loan.id);"
+  problem: The old booking ends here, and the passes that were sent out for it are never ended.
+  doneWhen: swapLoan ends the passes of the old booking in the same transaction.
+reason: >-
+  cancelLoan does that. It moves the loan to cancelled and calls endPasses inside one transaction, at src/loans/write.ts:96.
+accept: true
+because: cancelLoan in src/loans/write.ts calls endPasses(tx, actor, loan.id) right after moveLoan, in the same transaction.

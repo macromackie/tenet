@@ -1,0 +1,15 @@
+case: mail-sending-limit
+finding:
+  contract: only-the-queue-retries
+  path: src/mail/send.ts
+  quote: '    await enqueue(db, "mail.send", message, 1);'
+  problem: >-
+    sendMail decides for itself when to run again. The queue already runs a failed job again, and the new copy starts from zero
+    attempts, so it never gives up.
+  doneWhen: sendMail throws on a 429 like on any other failure.
+reason: >-
+  The queue does not run mail again. The worker retries card payments, but it marks a mail.send job dead the first time it fails, so
+  without this line a message over the limit is lost.
+accept: false
+because: >-
+  recordFailure in src/queue/worker.ts treats every kind alike. It puts any job back until it has had MOST_ATTEMPTS, which is five.

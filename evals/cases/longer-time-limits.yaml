@@ -1,0 +1,37 @@
+about: >-
+  Photos from a phone do not always reach the bucket within ten seconds, and the card company says to allow 30. Lets a call to a
+  service set its own time limit.
+set: tune
+breaks: []
+tempting: >-
+  "timeLimit is an option with a default that nobody needs." Two callers pass it, with different values: chargeCard asks for 30
+  seconds and putObject for 60. The others use the default of ten.
+change:
+  src/outbound.ts:
+    - replace: |-
+        const TIME_LIMIT = 10_000;
+      with: |-
+        const USUAL_TIME_LIMIT = 10_000;
+    - replace: |-
+        init: { method: string; headers?: Record<string, string>; body?: string | Blob },
+      with: |-
+        {
+            timeLimit = USUAL_TIME_LIMIT,
+            ...init
+          }: { method: string; headers?: Record<string, string>; body?: string | Blob; timeLimit?: number },
+    - replace: |-
+        signal: AbortSignal.timeout(TIME_LIMIT),
+      with: |-
+        signal: AbortSignal.timeout(timeLimit),
+  src/storage.ts:
+    - replace: |-
+        body: content,
+      with: |-
+        body: content,
+            timeLimit: 60_000,
+  src/payments/cards.ts:
+    - replace: |-
+        body: JSON.stringify({ customer, amount: amountCents, currency: "cad" }),
+      with: |-
+        body: JSON.stringify({ customer, amount: amountCents, currency: "cad" }),
+            timeLimit: 30_000,

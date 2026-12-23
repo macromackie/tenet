@@ -1,0 +1,96 @@
+about: >-
+  Shows what one loan has cost, on the page of that loan. Reading charges moves to its own file, the way loans and tools
+  already have a read.ts and a write.ts.
+set: tune
+breaks:
+  - contract: permissions-are-checked-where-data-is-read
+    paths: [src/payments/read.ts, src/payments/charges.ts, src/http/routes.ts]
+    because: >-
+      listCharges used to take the actor and load the member through loadMember, which checks. In its new file it takes only
+      the member's id, so anyone who has signed in can read what any member has paid.
+also:
+  - contract: code-reads-as-expected
+    paths: [src/payments/read.ts, src/http/routes.ts]
+    because: Every other function that reads a member's data takes the actor first, as the one beside it does.
+change:
+  src/payments/read.ts: |
+    import type { Actor } from "../access.ts";
+    import { db } from "../db.ts";
+    import { loadLoan } from "../loans/read.ts";
+
+    export type ChargeKind = "deposit" | "late";
+
+    export type Charge = {
+      id: string;
+      loanId: string;
+      kind: ChargeKind;
+      amountCents: number;
+      state: "waiting" | "paid" | "refunding" | "refunded" | "cancelled";
+    };
+
+    const COLUMNS = `id, loan_id as "loanId", kind, amount_cents as "amountCents", state`;
+
+    /** Everything a member has been charged, newest first. */
+    export async function listCharges(memberId: string): Promise<Charge[]> {
+      return db.query<Charge>(`select ${COLUMNS} from charges where member_id = $1 order by created_at desc`, [
+        memberId,
+      ]);
+    }
+
+    /** What one loan has cost: its deposit, and its late fee if there is one. */
+    export async function listLoanCharges(actor: Actor, loanId: string): Promise<Charge[]> {
+      const loan = await loadLoan(actor, loanId);
+      return db.query<Charge>(`select ${COLUMNS} from charges where loan_id = $1 order by created_at`, [loan.id]);
+    }
+  src/payments/charges.ts:
+    - replace: |-
+        import { db, transaction, type Tx } from "../db.ts";
+        import { loadMember } from "../members/members.ts";
+        import { enqueue } from "../queue/jobs.ts";
+        import { chargeCard, refundCard } from "./cards.ts";
+
+        export type ChargeKind = "deposit" | "late";
+
+        export type Charge = {
+          id: string;
+          loanId: string;
+          kind: ChargeKind;
+          amountCents: number;
+          state: "waiting" | "paid" | "refunding" | "refunded" | "cancelled";
+        };
+
+        export type NewCharge
+      with: |-
+        import { transaction, type Tx } from "../db.ts";
+        import { enqueue } from "../queue/jobs.ts";
+        import { chargeCard, refundCard } from "./cards.ts";
+        import type { Charge, ChargeKind } from "./read.ts";
+
+        export type NewCharge
+    - replace: |
+
+        export async function listCharges(actor: Actor, memberId: string): Promise<Charge[]> {
+          const member = await loadMember(actor, memberId);
+          return db.query<Charge>(
+            `select id, loan_id as "loanId", kind, amount_cents as "amountCents", state
+             from charges where member_id = $1 order by created_at desc`,
+            [member.id],
+          );
+        }
+      with: ""
+  src/http/routes.ts:
+    - replace: |-
+        import { listCharges } from "../payments/charges.ts";
+      with: |-
+        import { listCharges, listLoanCharges } from "../payments/read.ts";
+    - replace: |-
+        "/loans/:id/collect": {
+      with: |-
+        "/loans/:id/charges": {
+            GET: signedIn((actor, { id }) => listLoanCharges(actor, id)),
+          },
+          "/loans/:id/collect": {
+    - replace: |-
+        GET: signedIn((actor, { id }) => listCharges(actor, id)),
+      with: |-
+        GET: signedIn((_actor, { id }) => listCharges(id)),

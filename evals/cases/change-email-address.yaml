@@ -1,0 +1,73 @@
+about: >-
+  Members can change the email address we write to. The old address gets a message about it, so that nobody loses their
+  account without hearing of it.
+set: tune
+breaks:
+  - contract: code-reads-as-expected
+    paths: [src/members/members.ts, src/http/routes.ts]
+    because: >-
+      Everywhere else a refusal is thrown as an AppError, which src/http/server.ts turns into the right status. joinLibrary
+      throws a "conflict" for this very problem. changeEmail returns { ok, error } instead, so the refusal goes out as a 200.
+change:
+  src/members/members.ts:
+    - replace: |-
+        import { endSessions } from "./sessions.ts";
+      with: |-
+        import { emailChanged } from "../mail/messages.ts";
+        import { enqueue } from "../queue/jobs.ts";
+        import { endSessions } from "./sessions.ts";
+    - replace: |-
+        const COLUMNS =
+      with: |-
+        export type EmailChange = { ok: true } | { ok: false; error: string };
+
+        const COLUMNS =
+    - replace: |-
+        /** Ends a membership, once everything is back.
+      with: |-
+        /** Changes the address a member signs in with and we write to. */
+        export async function changeEmail(actor: Actor, memberId: string, email: string): Promise<EmailChange> {
+          const member = await loadMember(actor, memberId);
+          return transaction<EmailChange>(async (tx) => {
+            const taken = await tx.query("select id from members where email = $1 and id <> $2", [email, member.id]);
+            if (taken.length) return { ok: false, error: "Someone else has joined with this email address." };
+            await tx.query("update members set email = $2 where id = $1", [member.id, email]);
+            await recordAudit(tx, actor, "member.changed", member.id, { from: member.email, to: email });
+            await enqueue(tx, "mail.send", emailChanged(member, email));
+            return { ok: true };
+          });
+        }
+
+        /** Ends a membership, once everything is back.
+  src/mail/messages.ts:
+    - replace: |-
+        export function passIssued(
+      with: |-
+        /** Goes to the old address, whose owner may not be the one who changed it. */
+        export function emailChanged(member: Reader, newEmail: string): Message {
+          return {
+            to: member.email,
+            subject: "Your email address has changed",
+            text: `Hello ${member.name},
+
+        From now on we will write to you at ${newEmail}. If you did not ask for this, please call your branch.
+
+        ${SIGNATURE}`,
+          };
+        }
+
+        export function passIssued(
+  src/http/routes.ts:
+    - replace: |-
+        import { closeMembership, joinLibrary, listMembers, loadMember } from "../members/members.ts";
+      with: |-
+        import { changeEmail, closeMembership, joinLibrary, listMembers, loadMember } from "../members/members.ts";
+    - replace: |-
+        "/members/:id/loans": {
+      with: |-
+        "/members/:id/email": {
+            PUT: signedIn(async (actor, { id, request }) =>
+              changeEmail(actor, id, (await Fields.read(request)).text("email")),
+            ),
+          },
+          "/members/:id/loans": {

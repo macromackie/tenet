@@ -1,0 +1,98 @@
+about: >-
+  Branches close on holidays, and tools were due back on days when nobody was there to take them. Managers can now list the days
+  a branch is closed, and a loan cannot end on one.
+set: tune
+breaks: []
+tempting: >-
+  "src/closed-days.ts is a new module that is not in the table of modules." The change adds a row for it to the contract. Reading
+  the days needs no actor, because branches are public.
+change:
+  .contracts/every-file-has-a-home.md:
+    - replace: |-
+        | `src/branches.ts` | The branches, and who is on the staff of each |
+      with: |-
+        | `src/branches.ts` | The branches, and who is on the staff of each |
+        | `src/closed-days.ts` | The days on which a branch is closed, such as holidays |
+  db/migrations/003_closed_days.sql: |
+    -- migrate:up
+
+    create table closed_days (
+      branch_id text not null references branches (id) on delete cascade,
+      day date not null,
+      primary key (branch_id, day)
+    );
+  src/closed-days.ts: |
+    import { type Actor, assertManager } from "./access.ts";
+    import { recordAudit } from "./audit.ts";
+    import { type Day, today } from "./dates.ts";
+    import { db, transaction } from "./db.ts";
+    import { AppError } from "./errors.ts";
+
+    /** The days from now on when a branch is closed, for everyone to see. */
+    export async function listClosedDays(branchId: string): Promise<Day[]> {
+      const rows = await db.query<{ day: Day }>(
+        "select day::text as day from closed_days where branch_id = $1 and day >= $2::date order by day",
+        [branchId, today()],
+      );
+      return rows.map(({ day }) => day);
+    }
+
+    /** Closes a branch for a day. Loans that are already due on it stay as they are. */
+    export async function addClosedDay(actor: Actor, branchId: string, day: Day): Promise<void> {
+      assertManager(actor, branchId);
+      await transaction(async (tx) => {
+        await tx.query("insert into closed_days (branch_id, day) values ($1, $2) on conflict do nothing", [
+          branchId,
+          day,
+        ]);
+        await recordAudit(tx, actor, "branch.closed-on", branchId, { day });
+      });
+    }
+
+    export async function assertOpenOn(branchId: string, day: Day): Promise<void> {
+      const closed = await db.query("select day from closed_days where branch_id = $1 and day = $2::date", [
+        branchId,
+        day,
+      ]);
+      if (closed.length) throw new AppError("invalid", "The branch is closed on the day this loan would end.");
+    }
+  src/loans/write.ts:
+    - replace: |-
+        import { recordAudit } from "../audit.ts";
+      with: |-
+        import { recordAudit } from "../audit.ts";
+        import { assertOpenOn } from "../closed-days.ts";
+    - replace: |-
+        assertPeriod(startsOn, dueOn);
+          const id
+      with: |-
+        assertPeriod(startsOn, dueOn);
+          await assertOpenOn(tool.branchId, dueOn);
+          const id
+    - replace: |-
+        assertPeriod(loan.startsOn, dueOn);
+      with: |-
+        assertPeriod(loan.startsOn, dueOn);
+          await assertOpenOn(loan.branchId, dueOn);
+  src/http/routes.ts:
+    - replace: |-
+        import { listBranchLoans, listMemberLoans, loadLoan } from "../loans/read.ts";
+      with: |-
+        import { addClosedDay, listClosedDays } from "../closed-days.ts";
+        import { listBranchLoans, listMemberLoans, loadLoan } from "../loans/read.ts";
+    - replace: |-
+        "/branches/:id/tools": {
+      with: |-
+        "/branches/:id/closed-days": {
+            GET: open(({ id }) => listClosedDays(id)),
+            POST: signedIn(async (actor, { id, request }) =>
+              addClosedDay(actor, id, (await Fields.read(request)).day("day")),
+            ),
+          },
+          "/branches/:id/tools": {
+  README.md:
+    - replace: |-
+        A loan can be **extended** if nobody else has booked the tool.
+      with: |-
+        A loan can be **extended** if nobody else has booked the tool.
+        A loan cannot end on a day when its branch is closed. Managers keep the list of those days.

@@ -1,20 +1,20 @@
 {
   "compilerOptions": {
-    "target": "esnext",
-    "module": "preserve",
+    "lib": ["ESNext"],
+    "target": "ESNext",
+    "module": "ESNext",
     "moduleResolution": "bundler",
-    "types": ["bun", "node"],
-    "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "verbatimModuleSyntax": true,
+    "types": ["bun"],
     "strict": true,
-    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
     "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
-    "noEmit": true
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true
   },
-  "include": ["workspaces/**/*.ts", "mise-tasks/**/*.ts", "scripts/**/*.ts"]
+  "include": ["src", "test", "evals"],
+  "exclude": ["evals/cases"]
 }

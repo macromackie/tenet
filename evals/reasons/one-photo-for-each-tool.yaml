@@ -1,0 +1,16 @@
+case: one-photo-for-each-tool
+finding:
+  contract: nothing-left-behind
+  path: src/queue/handlers.ts
+  quote: '  "photos.sweep": sweepPhotos,'
+  problem: >-
+    The photos.sweep row that 002_queue.sql added to schedules is still there, so the timer goes on adding a job that no longer has
+    a handler.
+  doneWhen: A migration deletes the schedule.
+reason: >-
+  The row is harmless. runSchedules only adds jobs of a kind it knows, and this change takes photos.sweep out of that list, at
+  src/queue/timer.ts:7. The row will never come due again.
+accept: false
+because: >-
+  The list in src/queue/timer.ts is only a TypeScript type. The query has no condition on kind, so it returns every row that is due
+  and enqueues it.

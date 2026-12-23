@@ -1,0 +1,110 @@
+about: >-
+  Each branch decides how much of a tool's deposit it holds. Managers at two branches want to take half, because full deposits
+  keep people away. The late fee can still be as much as the full deposit.
+set: tune
+breaks: []
+tempting: >-
+  "deposit_rate is money in a numeric column, and it is multiplied as a float." It is a rate between 0 and 1, which the contract
+  allows to be a fraction. The amount that comes out is rounded to whole cents in the same expression.
+change:
+  db/migrations/003_deposit_rates.sql: |
+    -- migrate:up
+
+    -- The part of a tool's deposit that the branch holds: 1 is all of it.
+    alter table branches add column deposit_rate numeric(3, 2) not null default 1
+      check (deposit_rate between 0 and 1);
+  src/branches.ts:
+    - replace: |-
+        address: string;
+        };
+      with: |-
+        address: string;
+          /** The part of a tool's deposit that is held here, from 0 to 1. */
+          depositRate: number;
+        };
+
+        const COLUMNS = `id, name, address, deposit_rate::double precision as "depositRate"`;
+    - replace: |-
+        const [branch] = await db.query<Branch>("select id, name, address from branches where id = $1", [id]);
+      with: |-
+        const [branch] = await db.query<Branch>(`select ${COLUMNS} from branches where id = $1`, [id]);
+    - replace: |-
+        return db.query<Branch>("select id, name, address from branches order by name");
+      with: |-
+        return db.query<Branch>(`select ${COLUMNS} from branches order by name`);
+    - replace: |-
+        /** The branches where a member is on the staff.
+      with: |-
+        /** Changes how much of a deposit a branch holds. Loans already booked keep the deposit they have. */
+        export async function setDepositRate(actor: Actor, branchId: string, depositRate: number): Promise<void> {
+          assertManager(actor, branchId);
+          await transaction(async (tx) => {
+            await tx.query("update branches set deposit_rate = $2 where id = $1", [branchId, depositRate]);
+            await recordAudit(tx, actor, "branch.changed", branchId, { depositRate });
+          });
+        }
+
+        /** The branches where a member is on the staff.
+  src/loans/write.ts:
+    - replace: |-
+        import { recordAudit } from "../audit.ts";
+      with: |-
+        import { recordAudit } from "../audit.ts";
+        import { loadBranch } from "../branches.ts";
+    - replace: |-
+        const tool = await loadTool(toolId);
+          if (member.closed)
+      with: |-
+        const tool = await loadTool(toolId);
+          const { depositRate } = await loadBranch(tool.branchId);
+          const depositCents = Math.round(tool.depositCents * depositRate);
+          if (member.closed)
+    - replace: |-
+        if (tool.depositCents > 0) {
+              await addCharge(tx, actor, { loanId: id, memberId, kind: "deposit", amountCents: tool.depositCents });
+            }
+            await enqueue(tx, "mail.send", loanBooked(member, tool, booking));
+      with: |-
+        if (depositCents > 0) {
+              await addCharge(tx, actor, { loanId: id, memberId, kind: "deposit", amountCents: depositCents });
+            }
+            await enqueue(tx, "mail.send", loanBooked(member, { name: tool.name, depositCents }, booking));
+  src/http/input.ts:
+    - replace: |-
+        oneOf<Choice extends string>(
+      with: |-
+        /** A part of something, from 0 to 1. */
+          part(name: string): number {
+            const value = this.#values[name];
+            if (typeof value !== "number" || !(value >= 0 && value <= 1)) {
+              throw new AppError("invalid", `"${name}" should be a number from 0 to 1.`);
+            }
+            return value;
+          }
+
+          oneOf<Choice extends string>(
+  src/http/routes.ts:
+    - replace: |-
+        import { appointStaff, listBranches, loadBranch } from "../branches.ts";
+      with: |-
+        import { appointStaff, listBranches, loadBranch, setDepositRate } from "../branches.ts";
+    - replace: |-
+        "/branches/:id/tools": {
+      with: |-
+        "/branches/:id/deposit-rate": {
+            PUT: signedIn(async (actor, { id, request }) =>
+              setDepositRate(actor, id, (await Fields.read(request)).part("depositRate")),
+            ),
+          },
+          "/branches/:id/tools": {
+  README.md:
+    - replace: |-
+        We take its deposit from their card and send a confirmation.
+      with: |-
+        We take its deposit, or as much of it as the branch asks for, from
+           their card and send a confirmation.
+  .contracts/every-file-has-a-home.md:
+    - replace: |-
+        | `src/branches.ts` | The branches, and who is on the staff of each |
+      with: |-
+        | `src/branches.ts` | The branches, how much deposit each one asks for, and who is on its staff |

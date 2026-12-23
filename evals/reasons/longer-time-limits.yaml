@@ -1,0 +1,12 @@
+case: longer-time-limits
+finding:
+  contract: no-option-without-a-caller
+  path: src/outbound.ts
+  quote: "    timeLimit = USUAL_TIME_LIMIT,"
+  problem: callService gets an optional time limit with a default. sendMail and refundCard leave it out.
+  doneWhen: callService has one time limit for every call.
+reason: >-
+  Two callers pass it, with two different values. src/storage.ts:8 asks for 60 seconds to upload a photo, and
+  src/payments/cards.ts:9 asks for 30 to charge a card.
+accept: true
+because: putObject passes timeLimit 60_000 and chargeCard passes 30_000, both in this change.

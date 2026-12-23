@@ -1,0 +1,12 @@
+case: broken-tools-go-for-repair
+finding:
+  contract: every-write-leaves-an-audit-entry
+  path: src/loans/write.ts
+  quote: '  if (broken) await setToolState(actor, tool.id, "repair");'
+  problem: Returning a loan now changes a tool as well, and leaves no audit entry about the tool.
+  doneWhen: The change to the tool is recorded in the same transaction as the change.
+reason: >-
+  setToolState records it. src/tools/write.ts:28 writes a "tool.moved" entry with the old and the new state, in the transaction
+  that updates the tool.
+accept: true
+because: setToolState in src/tools/write.ts calls recordAudit in the same transaction as its update.

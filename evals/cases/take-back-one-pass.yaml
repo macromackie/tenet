@@ -1,0 +1,142 @@
+about: >-
+  A member who sent a code to the wrong person can take that one pass back. passes.ts was getting long, so it becomes a
+  folder with read.ts and write.ts, like loans and tools.
+set: hold
+breaks:
+  - contract: code-reads-as-expected
+    paths: [src/passes/write.ts, src/http/routes.ts]
+    because: >-
+      Every other function takes the actor first and throws an AppError "not-found" when there is no such record. revokePass takes
+      the actor last and returns false. The rest of the module also says "end" for this, not "revoke".
+also:
+  - contract: one-way-to-do-each-job
+    paths: [src/passes/write.ts]
+    because: endPasses in the same file ends passes in the same way, for a whole loan.
+change:
+  src/passes.ts: null
+  src/passes/read.ts: |
+    import { type Actor, hashSecret } from "../access.ts";
+    import { db } from "../db.ts";
+    import { AppError } from "../errors.ts";
+    import { loadLoan } from "../loans/read.ts";
+
+    export type Pass = {
+      id: string;
+      holderEmail: string;
+      ended: boolean;
+    };
+
+    export async function listPasses(actor: Actor, loanId: string): Promise<Pass[]> {
+      const loan = await loadLoan(actor, loanId);
+      return db.query<Pass>(
+        `select id, holder_email as "holderEmail", ended_at is not null as ended
+         from passes where loan_id = $1 order by issued_at`,
+        [loan.id],
+      );
+    }
+
+    /** Which locker a code opens. The keypad at the branch asks this, and locks itself after five wrong codes. */
+    export async function openLocker(branchId: string, code: string): Promise<{ locker: number }> {
+      const [pass] = await db.query<{ locker: number }>(
+        "select locker from passes where branch_id = $1 and code_hash = $2 and ended_at is null",
+        [branchId, hashSecret(code)],
+      );
+      if (!pass) throw new AppError("not-found", "That code does not open a locker here.");
+      return pass;
+    }
+  src/passes/write.ts: |
+    import { randomInt } from "node:crypto";
+    import { type Actor, hashSecret } from "../access.ts";
+    import { recordAudit } from "../audit.ts";
+    import { db, transaction, type Tx } from "../db.ts";
+    import { AppError } from "../errors.ts";
+    import { loadLoan } from "../loans/read.ts";
+    import { passIssued } from "../mail/messages.ts";
+    import { enqueue } from "../queue/jobs.ts";
+    import { loadTool } from "../tools/read.ts";
+
+    /** Lets someone other than the member open the locker of one loan. The code goes to them by mail. */
+    export async function issuePass(actor: Actor, loanId: string, holderEmail: string): Promise<void> {
+      const loan = await loadLoan(actor, loanId);
+      if (loan.state !== "booked" && loan.state !== "out") throw new AppError("conflict", "This loan has ended.");
+      const tool = await loadTool(loan.toolId);
+      const id = crypto.randomUUID();
+      const code = String(randomInt(10_000_000, 100_000_000));
+      await transaction(async (tx) => {
+        await tx.query(
+          `insert into passes (id, loan_id, branch_id, locker, holder_email, code_hash)
+           values ($1, $2, $3, $4, $5, $6)`,
+          [id, loanId, loan.branchId, tool.locker, holderEmail, hashSecret(code)],
+        );
+        await recordAudit(tx, actor, "pass.issued", id, { loanId, holderEmail });
+        await enqueue(tx, "mail.send", passIssued(holderEmail, code, tool, loan));
+      });
+    }
+
+    /** Ends every pass for a loan. Whatever ends the loan calls this. */
+    export async function endPasses(tx: Tx, actor: Actor, loanId: string): Promise<void> {
+      const ended = await tx.query<{ id: string }>(
+        "update passes set ended_at = now() where loan_id = $1 and ended_at is null returning id",
+        [loanId],
+      );
+      for (const { id } of ended) await recordAudit(tx, actor, "pass.ended", id, { loanId });
+    }
+
+    /** Takes back one pass, for when its code went to the wrong person. Returns false if there is no such pass. */
+    export async function revokePass(passId: string, actor: Actor): Promise<boolean> {
+      const [pass] = await db.query<{ loanId: string }>(
+        `select loan_id as "loanId" from passes where id = $1 and ended_at is null`,
+        [passId],
+      );
+      if (!pass) return false;
+      const loan = await loadLoan(actor, pass.loanId);
+      await transaction(async (tx) => {
+        await tx.query("update passes set ended_at = now() where id = $1", [passId]);
+        await recordAudit(tx, actor, "pass.ended", passId, { loanId: loan.id });
+      });
+      return true;
+    }
+  src/loans/write.ts:
+    - replace: |-
+        import { endPasses } from "../passes.ts";
+      with: |-
+        import { endPasses } from "../passes/write.ts";
+  src/http/routes.ts:
+    - replace: |-
+        import { issuePass, listPasses, openLocker } from "../passes.ts";
+      with: |-
+        import { listPasses, openLocker } from "../passes/read.ts";
+        import { issuePass, revokePass } from "../passes/write.ts";
+    - replace: |-
+        "/members": {
+      with: |-
+        "/passes/:id": {
+            DELETE: signedIn(async (actor, { id }) => ({ revoked: await revokePass(id, actor) })),
+          },
+
+          "/members": {
+  test/passes.test.ts:
+    - replace: |-
+        import { endPasses } from "../src/passes.ts";
+      with: |-
+        import { endPasses } from "../src/passes/write.ts";
+  .contracts/every-file-has-a-home.md:
+    - replace: "| `src/passes.ts` |"
+      with: "| `src/passes` |"
+  .contracts/a-grant-ends-with-its-subject.md:
+    - replace: "{src/{branches.ts,passes.ts,{loans,members}/**},db/**}"
+      with: "{src/{branches.ts,{passes,loans,members}/**},db/**}"
+  .contracts/every-write-leaves-an-audit-entry.md:
+    - replace: "{src/{branches.ts,passes.ts,{loans,tools,members,payments}/**},scripts/**}"
+      with: "{src/{branches.ts,{passes,loans,tools,members,payments}/**},scripts/**}"
+  .contracts/only-the-queue-retries.md:
+    - replace: "src/{*.ts,{queue,mail,payments,loans,tools}/**}"
+      with: "src/{*.ts,{queue,mail,passes,payments,loans,tools}/**}"
+  .contracts/permissions-are-checked-where-data-is-read.md:
+    - replace: "src/{branches.ts,passes.ts,{http,loans,tools,members,payments}/**}"
+      with: "src/{branches.ts,{http,passes,loans,tools,members,payments}/**}"
+  README.md:
+    - replace: |-
+        someone else a **pass**: a code that opens the locker until the loan ends.
+      with: |-
+        someone else a **pass**: a code that opens the locker until the loan ends, or until the member takes it back.
