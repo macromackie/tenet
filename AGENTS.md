@@ -13,7 +13,13 @@ page in the same commit.
   say why it is fine with `bun src/cli.ts reply "<words>"`.
 - After changing a prompt, a model or what a reviewer is shown, run the [evals](evals/README.md) and update their numbers. They
   call paid models, so they never run in CI.
-- To release, raise the version in `package.json`. When that lands on main, [the release steps](.github/actions/release/action.yml) build
-  and test each file on its own kind of machine and publish them.
+- To release, raise the version in `package.json` and land it here. Then put the same files on main of the public repository, where
+  [the release steps](.github/actions/release/action.yml) build and test each file on its own kind of machine and publish them:
+
+      git fetch https://github.com/macromackie/tenet main
+      git push https://github.com/macromackie/tenet $(git commit-tree origin/main^{tree} -p FETCH_HEAD -m "Tenet 2.0.1"):main
+
+  Everything in this repository becomes public that way, so it never names a private repository or shows its code.
+- The website is plain files in [`web/site`](web/site). It goes live when they change on main.
 - Tenet should shrink as often as it grows. When an answer is wrong, narrow the contract first, then the prompt, then the model, and
   write code last.

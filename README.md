@@ -34,7 +34,7 @@ subagent of your own. [mise](https://mise.jdx.dev) installs it on macOS and on L
     tenet init               # adds five contracts to start from
     tenet
 
-mise passes over releases that are less than a day old. To have the newest one now, add its version: `tenet@2.0.0`. To pin Tenet for
+mise passes over releases that are less than a day old. To have the newest one now, add its version: `tenet@2.0.1`. To pin Tenet for
 one repository, leave out `-g`. To run your own copy, use `bun install`, `bun run build` and `bun link` with [Bun](https://bun.sh) 1.5.
 
 Tenet 2 is a new program and does not read what Tenet 1 used: `tenet.toml`, and contracts in `CONTRACT.md` files. Write new contracts, which
@@ -90,6 +90,7 @@ Copy [the skill](skills/tenet/SKILL.md) to where your agents look for theirs. It
 
 ## Read more
 
+- [tenet-contracts.com](https://tenet-contracts.com): the same story with pictures.
 - [What Tenet is and why](.context/index.md): goals, principles, flows, design and evidence.
 - [How well it works](evals/README.md): changes with known answers, and how to run them.
 - [Tenet's own contracts](.contracts): the rules this repository keeps, and a good example of how to write one.

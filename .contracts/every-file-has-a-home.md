@@ -24,6 +24,7 @@ in the table, it adds a row, so that the next person can find it.
 | `src/contracts.ts` | Reads contracts and decides which files each one governs |
 | `src/git.ts` | The change, and the code around it, as they were when the run began |
 | `evals` | Changes with known answers, and what Tenet makes of them |
+| `web` | The website: plain pages, served as they are, with no build step |
 | `test` | What must stay true whatever the model says |
 
 ## Allowed

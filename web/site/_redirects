@@ -1,0 +1,14 @@
+/quickstart /start 301
+/check /how-it-works 301
+/status /commands 301
+/ask /how-it-works#reply 301
+/architecture /how-it-works 301
+/reference /commands 301
+/llms.txt https://raw.githubusercontent.com/macromackie/tenet/main/README.md 302
+/docs/llms.txt https://raw.githubusercontent.com/macromackie/tenet/main/README.md 302
+/docs/contracts /contracts 301
+/docs/commands /commands 301
+/docs/philosophy /how-it-works 301
+/docs /start 301
+/docs/* /start 301
+/:version/install.sh https://github.com/macromackie/tenet/releases/download/:version/tenet-installer.sh 302

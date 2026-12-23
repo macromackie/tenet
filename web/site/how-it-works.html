@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How it works · Tenet</title>
+    <meta
+      name="description"
+      content="What happens when you run Tenet: reviewers, checkers and the coordinator."
+    />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/site.js"></script>
+  </head>
+  <body class="docs">
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div>
+        <a class="wordmark" href="/">tenet</a>
+        <nav aria-label="Main">
+          <a href="/start">Docs</a><a href="https://github.com/macromackie/tenet">GitHub ↗</a>
+        </nav>
+      </div>
+    </header>
+    <nav class="topics" aria-label="Topics">
+      <a href="/start">Get started</a><a href="/contracts">Contracts</a
+      ><a href="/how-it-works" aria-current="page">How it works</a><a href="/commands">Commands</a>
+    </nav>
+    <main id="content">
+      <h1>How it works</h1>
+      <p>
+        When you run <code>tenet</code>, several AI agents read your change at the same time. Each has one
+        small job. Most runs take ten to thirty seconds.
+      </p>
+      <figure>
+        <svg viewBox="0 0 400 446" role="img" aria-labelledby="fan-title">
+          <title id="fan-title">
+            Your change goes to one reviewer for each contract, all at the same time. Findings go to a
+            checker. The coordinator puts the ones that stand together and gives them to you.
+          </title>
+          <g>
+            <rect x="110" y="2" width="180" height="42" />
+            <text x="200" y="28">Your change</text>
+          </g>
+          <path d="M200 44V66H46V88" />
+          <path d="M200 44V66H149V88" />
+          <path d="M200 44V66H251V88" />
+          <path d="M200 44V66H354V88" />
+          <g>
+            <rect x="1" y="88" width="90" height="54" />
+            <text x="46" y="111">Reviewer</text>
+            <text class="small" x="46" y="129">contract 1</text>
+          </g>
+          <g>
+            <rect x="104" y="88" width="90" height="54" />
+            <text x="149" y="111">Reviewer</text>
+            <text class="small" x="149" y="129">contract 2</text>
+          </g>
+          <g>
+            <rect x="206" y="88" width="90" height="54" />
+            <text x="251" y="111">Reviewer</text>
+            <text class="small" x="251" y="129">contract 3</text>
+          </g>
+          <g>
+            <rect x="309" y="88" width="90" height="54" />
+            <text x="354" y="111">Reviewer</text>
+            <text class="small" x="354" y="129">contract 4</text>
+          </g>
+          <text class="kept" x="46" y="168">✓ kept</text>
+          <text class="kept" x="251" y="168">✓ kept</text>
+          <path d="M149 142V190" />
+          <path d="M354 142V190" />
+          <g class="check">
+            <rect x="104" y="190" width="90" height="54" />
+            <text x="149" y="213">Checker</text>
+            <text class="small" x="149" y="231">is it right?</text>
+          </g>
+          <g class="check">
+            <rect x="309" y="190" width="90" height="54" />
+            <text x="354" y="213">Checker</text>
+            <text class="small" x="354" y="231">is it right?</text>
+          </g>
+          <path d="M149 244V268H200V292" />
+          <path d="M354 244V268H200V292" />
+          <g class="main">
+            <rect x="75" y="292" width="250" height="54" />
+            <text x="200" y="315">Coordinator</text>
+            <text class="small" x="200" y="333">puts the findings together</text>
+          </g>
+          <path d="M180 346V398" />
+          <path class="tip" d="M175 392L180 399L185 392" />
+          <path d="M220 402V350" />
+          <path class="tip" d="M215 356L220 349L225 356" />
+          <text class="small end" x="168" y="379">findings</text>
+          <text class="small start" x="232" y="379">reply</text>
+          <g>
+            <rect x="110" y="402" width="180" height="42" />
+            <text x="200" y="428">You or your agent</text>
+          </g>
+        </svg>
+        <figcaption>
+          A run with four contracts. Two are kept at once. The other two have findings, which a checker looks
+          at before you see them.
+        </figcaption>
+      </figure>
+      <h2>One run</h2>
+      <ol>
+        <li>
+          <strong>Tenet copies your files as they are now</strong>, committed or not. You can keep editing
+          while it works.
+        </li>
+        <li>
+          <strong>It picks the contracts.</strong> A contract applies when its path pattern matches a changed
+          file.
+        </li>
+        <li>
+          <strong>Each contract gets its own reviewer.</strong> They all work at the same time, so a run takes
+          about as long as its slowest reviewer.
+        </li>
+        <li><strong>A checker looks at each finding.</strong> What it disproves, you never see.</li>
+        <li><strong>The coordinator puts the rest together</strong> and shows you what to do.</li>
+      </ol>
+      <p>
+        Only what your change makes worse counts against it. To see older problems too, run
+        <code>tenet --all</code> with a path.
+      </p>
+      <p>
+        A run stops itself just before two minutes, because coding agents often cut a command off there. Run
+        <code>tenet</code> again and it continues where it stopped.
+      </p>
+      <h2>The three agents</h2>
+      <h3>Reviewer</h3>
+      <p>
+        A reviewer holds one contract and decides whether the change keeps it. It sees the whole change, and
+        can read and search the rest of the code. Every finding has to quote a line of the change. When there
+        is a lot to check, several reviewers divide the files of one contract.
+      </p>
+      <h3>Checker</h3>
+      <p>
+        A checker gets what a reviewer found and tries to disprove it. It runs on a model from another company
+        than the reviewer’s, and has not seen any discussion before it.
+      </p>
+      <h3>Coordinator</h3>
+      <p>
+        The coordinator is the one that talks to you. It turns findings with the same cause into one and puts
+        the most harmful first. It answers your questions. It never decides whether a finding is right.
+      </p>
+      <h2 id="reply">When you reply</h2>
+      <p>
+        You can answer everything at once, in your own words. The coordinator answers the questions. Each
+        reason goes to a new checker, which reads it beside the finding.
+      </p>
+      <pre
+        class="out"
+      ><strong>$ tenet reply "1 is fine: mail jobs are set to zero retries in src/queue/mail.ts"
+</strong><span>1 (one-way-to-do-each-job) accepted, checked against the code
+</span><span>   src/queue/mail.ts gives mail jobs zero retries, so the loop in send is the only one.
+</span></pre>
+      <p>
+        If the reason is true and shows why the contract need not hold, the finding is accepted. Accepted
+        reasons are printed below the last line of the runs that follow, so that whoever merges can see them.
+        If the code contradicts the reason, the finding stays open and Tenet shows you that code.
+      </p>
+      <p>
+        A finding stays open until a reviewer says it is fixed, a reason is accepted, or the change no longer
+        has the file or the contract. Running Tenet twice does not clear it.
+      </p>
+      <h2>See what the agents did</h2>
+      <p>
+        <code>tenet serve</code> prints the address of a page with your last 50 runs. It shows what each agent
+        looked up and said, how long it took and what it cost. Only your own machine can open it.
+      </p>
+      <img
+        class="shot"
+        src="/serve.png"
+        width="1280"
+        height="800"
+        alt="The page that tenet serve shows: a list of runs, and for one of them the time that each reviewer, checker and the coordinator took."
+      />
+      <h2>What it does not do</h2>
+      <p>
+        Tenet does not change your code, run your tests or block a merge. It reviews, and you decide what
+        happens next.
+      </p>
+      <p>
+        The <a href="https://github.com/macromackie/tenet/blob/main/.context/design.md">design page</a> in the
+        repository has the details.
+      </p>
+    </main>
+    <footer><a href="https://github.com/macromackie/tenet">GitHub ↗</a><span>Tenet</span></footer>
+  </body>
+</html>

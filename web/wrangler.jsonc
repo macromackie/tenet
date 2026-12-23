@@ -1,0 +1,14 @@
+{
+  "name": "tenet-web",
+  "compatibility_date": "2026-12-01",
+  "preview_urls": true,
+  "assets": {
+    "directory": "./site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+  },
+  "routes": [
+    { "pattern": "tenet-contracts.com", "custom_domain": true },
+    { "pattern": "www.tenet-contracts.com", "custom_domain": true },
+  ],
+}
