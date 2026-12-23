@@ -1,6 +1,6 @@
 {
   "name": "tenet",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
   "description": "Checks a change against the contracts of its codebase, the way a test runner checks code.",
   "license": "MIT",

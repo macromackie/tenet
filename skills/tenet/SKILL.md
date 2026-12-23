@@ -22,7 +22,7 @@ Run `tenet` when a piece of work is finished, and before you commit or open a pu
 A reason is judged by a reviewer who has not seen the discussion. It has to say why the contract need not hold, so "it is only small" or
 "later" will be refused. If you are refused twice, fix the code or ask the owner. Do not reword the reason a third time.
 
-If the same reason holds for other code too, add the line Tenet suggests under "Allowed" in the contract.
+If the same reason holds for other code too, add the line Tenet suggests under "Exceptions" in the contract.
 
 ## Exit codes
 
@@ -44,8 +44,10 @@ comment has come up twice.
 
 - The title is the rule, as a sentence that can be false: "Only the queue retries".
 - One paragraph says what to do, so that someone who has never seen the code can follow it.
-- `## Breaks` shows real code that breaks it. `## Keeps` shows the same job done right. These teach more than the paragraph.
-- `## Allowed` lists the exceptions. `## Why` says what went wrong without it.
+- `## Why` says what went wrong without it.
+- `## Bad` shows real code that breaks it, in as many examples as it takes, each below one line that says what it shows. `## Good` shows
+  the same job done right. These teach more than the paragraph.
+- `## Exceptions` lists what the rule leaves alone.
 - `applies` in the front matter is the narrowest path pattern that covers the rule.
 - If a linter or a test can check it, use that and do not write a contract.
 

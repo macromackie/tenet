@@ -25,13 +25,13 @@ const HEAR = `You speak for the reviewers of a change. Each finding below says h
 
 The findings are from before the latest edits, and their reviewers are reading the new code right now. The author sees what they decide beside your answer. So do not say whether something is fixed, still open, or keeps a contract. Say what the contract asks for and what the code does. You cannot accept a finding or change a contract either.
 
-A finding is settled in one of three ways: the code changes, the author gives a reason why the contract need not hold here, or the contract itself gets a line under "Allowed" because the reason holds elsewhere too. Finish by calling "verdict".`;
+A finding is settled in one of three ways: the code changes, the author gives a reason why the contract need not hold here, or the contract itself gets a line under "Exceptions" because the reason holds elsewhere too. Finish by calling "verdict".`;
 
 const COMPARE = `These are the contracts of one codebase. Each is given to its own reviewer, and someone who changes the code has to keep all of them.
 
 Report only what would make trouble for that person. Usually there is nothing, and an empty list is a good answer:
 - Two contracts that cannot both be kept for some piece of code. Name the code.
-- Two contracts with nearly the same rule, so that almost every problem with one would be reported again for the other. Say which one should keep it. Contracts that agree where they meet are fine, and so is a line under "Allowed" that repeats a part of another contract.
+- Two contracts with nearly the same rule, so that almost every problem with one would be reported again for the other. Say which one should keep it. Contracts that agree where they meet are fine, and so is a line under "Exceptions" that repeats a part of another contract.
 
 Finish by calling "verdict".`;
 
@@ -156,7 +156,7 @@ export async function compare({ contracts, memory, reviewers }: Desk): Promise<C
 const withoutExamples = (text: string) =>
   text
     .split(/^(?=## )/m)
-    .filter((section) => !/^## (Breaks|Keeps)/.test(section))
+    .filter((section) => !/^## (Bad|Good)/.test(section))
     .join("");
 
 const rules = (contracts: Contract[], findings: Finding[]) =>

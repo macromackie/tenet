@@ -44,6 +44,10 @@ same 288 findings on the 122 files, one at a time, the old instructions let 138 
 All 20 disputes were decided correctly in each of three runs, in a middle time of 5 seconds. One answer had to be changed first. Tenet kept
 refusing a reason that we had marked as true, because it said nothing about refunds, which the change treats the same way. It was right.
 
+In 2.1.0 the parts of a contract got new names and a new order: Why, Bad, Good and Exceptions. One run over all 37 changes found 21 of 23
+planted problems, all 16 good changes came back clean, one finding looks like a false alarm, and all 20 disputes were decided correctly.
+A second run over the half that was kept for checking found 11 of 12. That is what the old names gave too.
+
 The costs are Pi's own estimates from list prices, without the second copy of a question that was asked twice. The provider's bill for the
 same hours was higher.
 

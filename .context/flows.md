@@ -59,7 +59,7 @@ contradicts it. A finding stays open if the reason is false, or does not say why
 
 If a reason rests on something outside the repository, such as how a provider behaves or what the owner decided, it is accepted as
 "not verified" and counted that way. When the same reason would hold for other code too, Tenet suggests a line for the contract's
-Allowed section, which is where lasting exceptions belong.
+Exceptions section, which is where lasting exceptions belong.
 
 ## Know the rules before writing
 

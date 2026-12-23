@@ -88,8 +88,10 @@ export const ANSWERS = {
         why: str({ description: "The fact that decides it, in one or two sentences" }),
         checked: opt(bool({ description: "Whether the code let you confirm the author's reason" })),
         contradiction: opt(Quote),
-        allowed: opt(
-          str({ description: "A line for the contract's Allowed section, if the reason is a general one" }),
+        exception: opt(
+          str({
+            description: "A line for the contract's Exceptions section, if the reason is a general one",
+          }),
         ),
       }),
     ),

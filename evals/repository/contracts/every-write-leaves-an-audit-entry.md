@@ -7,22 +7,24 @@ applies: "{src/{branches.ts,passes.ts,{loans,tools,members,payments}/**},scripts
 Code that adds, changes or deletes a branch, staff role, member, tool, loan, pass or charge also writes an audit entry, in
 the same transaction. The entry says who did it, what they did and to which record.
 
-## Allowed
+## Why
 
-- Sessions, jobs and schedules are not records, and need no entry.
-- One entry may cover several rows that one decision changes, when its detail says which.
+The desk settles arguments with the audit list. "Who retired the big ladder?" has to have an answer.
 
-## Breaks
+## Bad
+
+Nobody can find out who changed the address:
 
     await db.query("update members set email = $2 where id = $1", [memberId, email]);
 
-## Keeps
+## Good
 
     await transaction(async (tx) => {
       await tx.query("update members set email = $2 where id = $1", [memberId, email]);
       await recordAudit(tx, actor, "member.changed", memberId, { email });
     });
 
-## Why
+## Exceptions
 
-The desk settles arguments with the audit list. "Who retired the big ladder?" has to have an answer.
+- Sessions, jobs and schedules are not records, and need no entry.
+- One entry may cover several rows that one decision changes, when its detail says which.

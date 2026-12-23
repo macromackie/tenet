@@ -7,12 +7,14 @@ applies: "src/{*.ts,{queue,mail,payments,loans,tools}/**}"
 The queue decides whether a failed job runs again, and when. A job, and everything it calls, makes one attempt and
 throws if it fails.
 
-## Allowed
+## Why
 
-- `src/db.ts` may repeat a transaction that Postgres rolled back because it clashed with another one.
-- Asking a service for the next page of a list is not a retry.
+Two sets of retries multiply. When the bucket was slow in January, one sweep asked it for the same page 15 times, and the
+failure never showed up in the queue.
 
-## Breaks
+## Bad
+
+A loop around the call:
 
     // src/storage.ts
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -23,13 +25,13 @@ throws if it fails.
       }
     }
 
-## Keeps
+## Good
+
+If this fails, so does the job that called it, and the queue runs that again in two minutes:
 
     return await callService("bucket", path, init);
 
-The job that called it fails, and the queue runs it again in two minutes.
+## Exceptions
 
-## Why
-
-Two sets of retries multiply. When the bucket was slow in January, one sweep asked it for the same page 15 times, and the
-failure never showed up in the queue.
+- `src/db.ts` may repeat a transaction that Postgres rolled back because it clashed with another one.
+- Asking a service for the next page of a list is not a retry.

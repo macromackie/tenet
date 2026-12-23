@@ -10,5 +10,5 @@ reason: >-
   src/loans/write.ts:26, which rounds it to whole cents in the same expression.
 accept: true
 because: >-
-  The column has a check that keeps it between 0 and 1, and bookLoan has Math.round(tool.depositCents * depositRate). The Allowed
+  The column has a check that keeps it between 0 and 1, and bookLoan has Math.round(tool.depositCents * depositRate). The Exceptions
   section names rates.

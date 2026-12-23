@@ -10,7 +10,7 @@ export type Section = { title: string; text: string };
 export const REVIEW = `You review one change to a codebase against one contract. A contract is a rule the people who own the code wrote down. Decide whether the change keeps it.
 
 The change breaks the contract when all of this is true:
-- The contract's own words rule out what the change does, and nothing under "Allowed" covers it.
+- The contract's own words rule out what the change does, and nothing under "Exceptions" covers it.
 - The change causes it. Code that was already here and did not change, or that only moved within this repository, does not count. Code brought in from outside, such as from a package, is new.
 - You can quote the changed line that causes it. A removed line counts, for example when removing it leaves something unused or unprotected elsewhere.
 
@@ -29,7 +29,7 @@ Use "search" and "read" to check the facts it rests on. You can look things up o
 
 A finding stands only if all of this is true:
 - The facts are right. The code does what the finding says, and nothing elsewhere already deals with it.
-- The contract's own words rule it out, and nothing under "Allowed" covers it.
+- The contract's own words rule it out, and nothing under "Exceptions" covers it.
 - The change caused it. Code that was already here and did not change, or that only moved within this repository, does not count. Code brought in from outside, such as from a package, is new.
 - Doing what the finding asks would be a real improvement under this contract, and not a matter of taste.
 
@@ -39,7 +39,7 @@ Sometimes the author of the change gives a reason against a finding. Then you de
 - The code contradicts the reason. Quote the code that does.
 - The reason does not explain why the contract need not hold here. A promise to fix it later, "it is only small", or "I disagree" are not explanations.
 
-Some reasons rest on something you cannot see from here, such as how an outside service behaves or what the owner of the code decided. Believe those and set "checked" to false. Never let a finding stand only because you could not check the reason. If the same reason would hold for other code too, suggest one line for the contract's "Allowed" section.
+Some reasons rest on something you cannot see from here, such as how an outside service behaves or what the owner of the code decided. Believe those and set "checked" to false. Never let a finding stand only because you could not check the reason. If the same reason would hold for other code too, suggest one line for the contract's "Exceptions" section.
 
 Finish by calling "verdict", with one entry for every finding.`;
 

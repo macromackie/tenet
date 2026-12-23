@@ -10,7 +10,7 @@ import { Memory, tenetFolder } from "../src/memory.ts";
 import { MODELS } from "../src/reviewer.ts";
 
 export const contract = (title: string, text = "Do it this way.") =>
-  `---\napplies: "src/**"\n---\n\n# ${title}\n\n${text}\n\n## Breaks\n\nAnything else.\n`;
+  `---\napplies: "src/**"\n---\n\n# ${title}\n\n${text}\n\n## Bad\n\nAnything else.\n`;
 
 /** Two files and a contract that governs them. */
 export const FILES = {

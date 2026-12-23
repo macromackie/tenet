@@ -125,7 +125,7 @@ test("contracts are compared when the change touches them, once for each wording
   expect(shown).toContain("Names are short");
   // Rules for different folders cannot clash, so whoever compares them has to know which files each is for.
   expect(shown).toContain("for the files src/**");
-  expect(shown).not.toContain("## Breaks");
+  expect(shown).not.toContain("## Bad");
   const again = await repository.check({});
   expect(again.asked).toEqual([]);
   expect(again.report.clashes).toEqual([clash]);

@@ -77,7 +77,7 @@ test("a contract that cannot be read stops the run and says what to write", () =
 
 test("a rule that nobody would check, and a path that is not there, are not passed over in silence", () => {
   using repository = new Repository({ "src/a.ts": "1;\n", ".contracts/names.md": contract("Names") });
-  repository.write({ ".contracts/words.md": "# Words are whole\n\n## Breaks\n\nwrd\n" });
+  repository.write({ ".contracts/words.md": "# Words are whole\n\n## Bad\n\nwrd\n" });
   expect(tenet(repository).output).toContain(".contracts/words.md is not a contract yet");
   const { status, output } = tenet(repository, "src/b.ts");
   expect(output).toContain(`no file, folder or command called "src/b.ts"`);

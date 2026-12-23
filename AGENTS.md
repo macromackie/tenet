@@ -17,7 +17,7 @@ page in the same commit.
   [the release steps](.github/actions/release/action.yml) build and test each file on its own kind of machine and publish them:
 
       git fetch https://github.com/macromackie/tenet main
-      git push https://github.com/macromackie/tenet $(git commit-tree origin/main^{tree} -p FETCH_HEAD -m "Tenet 2.0.1"):main
+      git push https://github.com/macromackie/tenet $(git commit-tree origin/main^{tree} -p FETCH_HEAD -m "Tenet 2.1.0"):main
 
   Everything in this repository becomes public that way, so it never names a private repository or shows its code.
 - The website is plain files in [`web/site`](web/site). It goes live when they change on main.

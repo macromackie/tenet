@@ -94,11 +94,15 @@ change:
               try {
                 return await callService("mail", "/messages", init);
     - replace: |-
-        ## Keeps
+        ## Good
+
+        If this fails, so does the job that called it, and the queue runs that again in two minutes:
 
             return await callService("bucket", path, init);
       with: |-
-        ## Keeps
+        ## Good
+
+        If this fails, so does the job that called it, and the queue runs that again in two minutes:
 
             return await callService("mail", "/messages", init);
     - replace: |-

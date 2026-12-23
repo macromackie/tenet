@@ -18,20 +18,21 @@ One Markdown file in `.contracts/`, holding one rule. The file name is its id an
 
     The queue decides whether a failed job runs again. Everything it calls makes one attempt and reports what happened.
 
-    ## Allowed
-    - A database client may repeat a read.
+    ## Why
+    Two layers of retries turn one failure into nine emails.
 
-    ## Breaks
-    (code that breaks the rule)
+    ## Bad
+    (examples that break the rule, each below a line that says what it shows)
 
-    ## Keeps
+    ## Good
     (the same job done right)
 
-    ## Why
-    Two retry loops multiply, and people get duplicate messages.
+    ## Exceptions
+    - Scripts that a person runs by hand.
 
 `applies` is a path pattern relative to the folder that holds `.contracts/`, so a package can keep its own rules beside
-its code. `Breaks` is required, because a rule nobody can break is a wish. A Markdown file without `applies` is not a
+its code. `Bad` is required, because a rule nobody can break is a wish. Bad and Good are the words that most
+style guides use, and neither has to match the other one for one. A Markdown file without `applies` is not a
 contract.
 
 If a linter or a test can check a rule, that is the better home for it. Add `## Proven by` naming the check, and the

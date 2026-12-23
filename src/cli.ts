@@ -150,7 +150,7 @@ function printReply({ judged, answer }: Heard, contracts: Contract[]) {
   for (const { finding, verdict } of judged) {
     if ("unfinished" in verdict) continue;
     const name = `${finding.number} (${finding.contract})`;
-    const { stands, why, allowed } = verdict;
+    const { stands, why, exception } = verdict;
     if (stands) {
       // A reason can be refused while a reviewer sees that the code was fixed as well.
       if (finding.state === "open") print(`\n${name} is still open. See "Refused" below.`);
@@ -160,9 +160,9 @@ function printReply({ judged, answer }: Heard, contracts: Contract[]) {
       `\n${name} accepted, ${finding.checked ? "checked against the code" : "not verified"}\n${wrap(why)}`,
     );
     const path = contracts.find(({ id }) => id === finding.contract)?.path;
-    if (allowed)
+    if (exception)
       print(
-        `   If this holds elsewhere too, add it under "## Allowed" in ${path}:\n   - ${allowed.replace(/^- */, "")}`,
+        `   If this holds elsewhere too, add it under "## Exceptions" in ${path}:\n   - ${exception.replace(/^- */, "")}`,
       );
   }
   if (answer) print(`\n${wrap(answer, "")}`);
@@ -307,7 +307,7 @@ async function init(cwd: string): Promise<number> {
   print(`
 Next:
 1. Fill in the table in .contracts/every-file-has-a-home.md, and delete any contract you do not want.
-2. Write a rule of your own the same way: "applies" says which files it governs, the title is the rule, and "## Breaks" shows code that breaks it.
+2. Write a rule of your own the same way: "applies" says which files it governs, the title is the rule, and "## Bad" shows code that breaks it.
 3. Add this line to AGENTS.md: "Before you change code, run tenet rules <path>. Before you land it, run tenet. Fix what it finds, or say why it is fine with tenet reply."`);
   return KEPT;
 }

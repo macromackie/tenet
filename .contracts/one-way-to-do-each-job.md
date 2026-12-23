@@ -8,23 +8,23 @@ Before adding anything, whether a function, a type, a setting, a database index 
 does the job, and use it. If it almost fits, change it so that it serves both. If the new way is better, move the old
 callers over in the same change.
 
-## Allowed
-
-- Two pieces of code may look alike when they serve different jobs that will change for different reasons.
-- Tests may repeat setup when that makes each one readable on its own.
-
-## Breaks
-
-    // src/reports/format.ts
-    const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
-
-`formatMoney` in `src/money.ts` already does this, and also handles other currencies.
-
-## Keeps
-
-    import { formatMoney } from "../money.ts";
-
 ## Why
 
 Two ways to do one job drift apart. A later fix reaches one of them, and nobody can tell which copy is right. Copies are
 the most common way that code written by agents gets worse.
+
+## Bad
+
+`formatMoney` in `src/money.ts` already does this, and also handles other currencies:
+
+    // src/reports/format.ts
+    const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+## Good
+
+    import { formatMoney } from "../money.ts";
+
+## Exceptions
+
+- Two pieces of code may look alike when they serve different jobs that will change for different reasons.
+- Tests may repeat setup when that makes each one readable on its own.

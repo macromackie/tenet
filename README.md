@@ -34,7 +34,7 @@ subagent of your own. [mise](https://mise.jdx.dev) installs it on macOS and on L
     tenet init               # adds five contracts to start from
     tenet
 
-mise passes over releases that are less than a day old. To have the newest one now, add its version: `tenet@2.0.1`. To pin Tenet for
+mise passes over releases that are less than a day old. To have the newest one now, add its version: `tenet@2.1.0`. To pin Tenet for
 one repository, leave out `-g`. To run your own copy, use `bun install`, `bun run build` and `bun link` with [Bun](https://bun.sh) 1.5.
 
 Tenet 2 is a new program and does not read what Tenet 1 used: `tenet.toml`, and contracts in `CONTRACT.md` files. Write new contracts, which
@@ -68,7 +68,7 @@ The change, and whatever the reviewers look up around it, is sent to the models 
 
 ## Write a contract
 
-A contract is one Markdown file in `.contracts/`, with one rule. This much is required:
+A contract is one Markdown file in `.contracts/`, with one rule. This is enough to start:
 
     ---
     applies: src/{queue,mail}/**
@@ -78,13 +78,19 @@ A contract is one Markdown file in `.contracts/`, with one rule. This much is re
 
     The queue decides whether a failed job runs again. Everything it calls makes one attempt and reports what happened.
 
-    ## Breaks
+    ## Bad
+
+    A loop around the call:
 
         for (let attempt = 0; attempt < 3; attempt++) await send(mail);
 
-`applies` is a path pattern, or a list of them, that starts at the folder holding `.contracts/`. So a package can keep its own. Add `## Keeps`
-with the same job done right, `## Allowed` with the exceptions, and `## Why`. The next run already uses the new rule. When a finding
-is wrong, its contract is the first thing to change.
+    A retry hidden in an option:
+
+        await fetch(url, { retry: 3 });
+
+`applies` is a path pattern, or a list of them, that starts at the folder holding `.contracts/`. So a package can keep its own. You can also
+add `## Why`, `## Good` with the same job done right, and `## Exceptions`. The next run already uses the new rule. When a finding is
+wrong, its contract is the first thing to change.
 
 Copy [the skill](skills/tenet/SKILL.md) to where your agents look for theirs. It tells them the whole loop, and when to write a contract.
 

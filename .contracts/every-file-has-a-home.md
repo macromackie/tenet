@@ -27,24 +27,24 @@ in the table, it adds a row, so that the next person can find it.
 | `web` | The website: plain pages, served as they are, with no build step |
 | `test` | What must stay true whatever the model says |
 
-## Allowed
+## Why
 
-- Tests, build scripts and generated files may sit where the tools expect them.
+When a job has one home, finding the code takes one guess.
 
-## Breaks
+## Bad
+
+Sending mail is the job of `src/mail`:
 
     // src/billing/invoice.ts, whose job is to work out what a customer owes
     export async function sendInvoiceEmail(invoice: Invoice) {
       await smtp.send({ to: invoice.email, body: render(invoice) });
     }
 
-Sending mail is the job of `src/mail`.
-
-## Keeps
+## Good
 
     // src/billing/invoice.ts
     await mail.send(invoice.email, invoiceMessage(invoice));
 
-## Why
+## Exceptions
 
-When a job has one home, finding the code takes one guess.
+- Tests, build scripts and generated files may sit where the tools expect them.

@@ -51,11 +51,11 @@ export function parseContract(path: string, source: string): Contract | string |
     .filter((pattern) => typeof pattern === "string" && pattern !== "") as string[];
   if (!patterns.length) return `Say which files the contract governs, for example "applies: src/**".`;
   if (patterns.some((pattern) => pattern.startsWith("!")))
-    return `A pattern cannot start with "!". Put what the contract should leave alone under "## Allowed".`;
+    return `A pattern cannot start with "!". Put what the contract should leave alone under "## Exceptions".`;
   const title = /^# (.+)$/m.exec(body)?.[1]?.trim();
   if (!title)
     return `Give the contract a title that states the rule, for example "# Only the queue retries".`;
-  if (!/^## Breaks\s*$/m.test(body)) return `Add a "## Breaks" section with an example that breaks the rule.`;
+  if (!/^## Bad\s*$/m.test(body)) return `Add a "## Bad" section with an example that breaks the rule.`;
   const applies = patterns.map((pattern) => posix.join(folder, pattern));
   // The folder is not part of the glob, because its name can hold brackets.
   const under = folder && `${folder}/`;

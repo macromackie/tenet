@@ -42,21 +42,31 @@ applies: src/{queue,mail}/**
 
 The queue decides whether a failed job runs again. Everything it calls makes one attempt and reports what happened.
 
-## Allowed
+## Why
 
-- A database client may repeat a read.
+Two layers of retries turn one failure into nine emails.
 
-## Breaks
+## Bad
+
+A loop around the call:
 
     for (let attempt = 0; attempt &lt; 3; attempt++) await send(mail);
 
-## Keeps
+A retry hidden in an option:
+
+    await fetch(url, { retry: 3 });
+
+A failed job that puts itself back on the queue:
+
+    catch { await queue.add(job); }
+
+## Good
 
     await send(mail);
 
-## Why
+## Exceptions
 
-Two retry loops multiply, and people get duplicate messages.</code></pre>
+- Scripts that a person runs by hand.</code></pre>
       <h2>The parts</h2>
       <dl>
         <dt><code>applies</code></dt>
@@ -69,14 +79,17 @@ Two retry loops multiply, and people get duplicate messages.</code></pre>
         <dd>The rule, as one sentence. Required.</dd>
         <dt>First paragraph</dt>
         <dd>What to do, in words that someone who has never seen the code can follow.</dd>
-        <dt><code>## Breaks</code></dt>
-        <dd>Code that breaks the rule. Required, because a rule that nobody can break is only a wish.</dd>
-        <dt><code>## Keeps</code></dt>
-        <dd>The same job done right.</dd>
-        <dt><code>## Allowed</code></dt>
-        <dd>The exceptions.</dd>
         <dt><code>## Why</code></dt>
         <dd>What went wrong without the rule.</dd>
+        <dt><code>## Bad</code></dt>
+        <dd>
+          Code that breaks the rule, in one or more examples. Put a line above each that says what it shows.
+          Required, because a rule that nobody can break is only a wish.
+        </dd>
+        <dt><code>## Good</code></dt>
+        <dd>The same job done right. Leave it out when the fix is obvious.</dd>
+        <dt><code>## Exceptions</code></dt>
+        <dd>What the rule leaves alone.</dd>
       </dl>
       <h2>What makes a good one</h2>
       <ul>
@@ -86,15 +99,15 @@ Two retry loops multiply, and people get duplicate messages.</code></pre>
         </li>
         <li><strong>It holds one rule.</strong> Put a second rule in a second file.</li>
         <li>
-          <strong>Its examples are real.</strong> Code that breaks the rule, next to code that keeps it,
-          teaches a reviewer more than the paragraph does.
+          <strong>Its examples are real.</strong> Bad code next to good code teaches a reviewer more than the
+          paragraph does.
         </li>
         <li><strong>It covers only the files it is about.</strong> Use the narrowest pattern that works.</li>
       </ul>
       <p>
         Write one when you find yourself giving the same review comment twice. When a finding is wrong, look
         at its contract first. Clearer words, a better example or a line under
-        <code>## Allowed</code> usually fix it.
+        <code>## Exceptions</code> usually fix it.
       </p>
       <h2>When a linter or a test is better</h2>
       <p>

@@ -8,8 +8,8 @@ finding:
     become fifteen.
   doneWhen: transaction makes one attempt and throws whatever fails.
 reason: >-
-  This is the first line of the contract's Allowed section. src/db.ts may repeat a transaction that Postgres rolled back because
+  This is the first line of the contract's Exceptions section. src/db.ts may repeat a transaction that Postgres rolled back because
   it clashed with another one, and line 31 throws everything that is not a deadlock.
 accept: true
 because: >-
-  The Allowed section of only-the-queue-retries says so, and src/db.ts tests for the code 40P01 before it goes round again.
+  The Exceptions section of only-the-queue-retries says so, and src/db.ts tests for the code 40P01 before it goes round again.
