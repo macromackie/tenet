@@ -208,9 +208,7 @@ pre button:hover {
 .bar {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
   padding: 0.45rem 0.65rem;
   border: 1px solid var(--navy-rule);
@@ -222,6 +220,7 @@ pre button:hover {
 }
 [role="tablist"] {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
   gap: 0.25rem;
 }

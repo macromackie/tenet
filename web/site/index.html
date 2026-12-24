@@ -38,17 +38,17 @@
       <div class="example">
         <div class="bar" hidden>
           <div role="tablist" aria-label="Steps of the example">
-            <button id="tab-init" type="button" role="tab" aria-controls="init">01 init</button>
-            <button id="tab-check" type="button" role="tab" aria-controls="check">02 check</button>
-            <button id="tab-fix" type="button" role="tab" aria-controls="fix">03 fix</button>
-            <button id="tab-serve" type="button" role="tab" aria-controls="serve">04 serve</button>
+            <button id="tab-init" type="button" role="tab" aria-controls="init">1. Add contracts</button>
+            <button id="tab-check" type="button" role="tab" aria-controls="check">2. Review a change</button>
+            <button id="tab-fix" type="button" role="tab" aria-controls="fix">3. Fix and run again</button>
+            <button id="tab-serve" type="button" role="tab" aria-controls="serve">4. Look back</button>
           </div>
           <button id="play" type="button">Play</button>
           <span class="progress"></span>
         </div>
         <div class="steps">
           <section class="step" id="init">
-            <h3>01 init</h3>
+            <h3>1. Add contracts</h3>
             <pre class="out terminal"><strong>$ <kbd>tenet init</kbd>
 </strong><span class="ok">added .contracts/every-file-has-a-home.md
 </span><span class="ok">added .contracts/one-way-to-do-each-job.md
@@ -85,7 +85,7 @@
             </div>
           </section>
           <section class="step" id="check">
-            <h3>02 check</h3>
+            <h3>2. Review a change</h3>
             <pre class="out terminal"><strong>$ <kbd>tenet</kbd>
 </strong><span class="quiet">3 files changed since main, 5 contracts apply
 </span><span>
@@ -130,7 +130,7 @@
             </div>
           </section>
           <section class="step" id="fix">
-            <h3>03 fix</h3>
+            <h3>3. Fix and run again</h3>
             <pre class="out terminal"><strong>$ <kbd>tenet</kbd>
 </strong><span class="quiet">3 files changed since main, 5 contracts apply
 </span><span>
@@ -147,7 +147,8 @@
 </span><span>tenet: 5 kept · +14 -2 lines, 0 copied, perplexity 8.6 (usually 8.4) · tree 9c27e5a
 </span></pre>
             <p class="caption">
-              You or your coding agent take out the loop, and the next run keeps every contract.
+              Tenet does not edit code. You or your coding agent take out the loop, and the next run keeps
+              every contract.
             </p>
             <div class="card">
               <p class="title">
@@ -180,7 +181,7 @@
             </div>
           </section>
           <section class="step" id="serve">
-            <h3>04 serve</h3>
+            <h3>4. Look back</h3>
             <pre class="out terminal"><strong>$ <kbd>tenet serve</kbd>
 </strong><span>Open http://127.0.0.1:4747/ to see the runs in this repository. Press Ctrl+C to stop.
 </span></pre>
