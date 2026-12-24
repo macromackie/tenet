@@ -20,6 +20,7 @@ place that describes it in the same commit: those pages, the [README](README.md)
       git push https://github.com/macromackie/tenet $(git commit-tree origin/main^{tree} -p FETCH_HEAD -m "Tenet $(jq -r .version package.json)"):main
 
   Everything in this repository becomes public that way, so it never names a private repository or shows its code.
-- The website is plain files in [`web/site`](web/site). It goes live when they change on main.
+- The website is plain files in [`web/site`](web/site). It goes live when they change on main. The
+  example on the home page is the output of real runs, so record it again when that output changes.
 - Tenet should shrink as often as it grows. When an answer is wrong, narrow the contract first, then the prompt, then the model, and
   write code last.

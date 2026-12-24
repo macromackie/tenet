@@ -200,8 +200,8 @@ pre button:hover {
   margin-top: 3.25rem;
 }
 
-/* The example. Without a script its steps follow each other. With one they lie on top of each other under tabs, and share the
-   heights of their parts, so that nothing moves when the step changes. */
+/* The example. Without a script its steps follow each other. With one they lie on top of each other under tabs, so that the page
+   below them does not move when the step changes. */
 .example {
   margin-top: 1rem;
 }
@@ -264,12 +264,10 @@ pre button:hover {
 }
 .tabbed .steps {
   display: grid;
-  grid-template: auto auto auto / minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 .tabbed .step {
-  display: grid;
-  grid-area: 1 / 1 / 4 / 2;
-  grid-template: subgrid / minmax(0, 1fr);
+  grid-area: 1 / 1;
   margin: 0;
 }
 .tabbed .step h3 {
@@ -325,13 +323,17 @@ pre button:hover {
   font: 0.75rem/1.5 var(--mono);
 }
 
-/* The file, diff or table under a terminal */
+/* The file, diff or picture under a terminal */
 .card {
-  align-self: start;
   border: 1px solid var(--rule);
   border-radius: 2px;
   background: #fff;
   font: 0.8125rem/1.65 var(--mono);
+}
+img.card {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .card .title {
   display: flex;
@@ -375,8 +377,8 @@ pre button:hover {
   background: none;
   counter-reset: old new;
 }
-.from-12 {
-  counter-reset: old 11 new 11;
+.from-7 {
+  counter-reset: old 6 new 6;
 }
 .file > * {
   position: relative;
@@ -395,9 +397,6 @@ pre button:hover {
   color: #575757;
   text-align: right;
 }
-.file :is(del, mark) {
-  background: linear-gradient(90deg, #d62f39 4px, #ffeeeb 4px 39px, #fff 39px 41px, #ffe8e4 41px);
-}
 .file del {
   background:
     repeating-linear-gradient(#d62f39 0 1px, #fddfdc 1px 2px) 0 0 / 4px 100% no-repeat,
@@ -408,11 +407,9 @@ pre button:hover {
   background: linear-gradient(90deg, #18a46c 4px, #edf7f1 4px 39px, #fff 39px 41px, #e7f4ec 41px);
   counter-increment: new;
 }
-.file :is(del, mark)::before {
-  color: var(--red);
-}
 .file del::before {
   content: counter(old);
+  color: var(--red);
 }
 .file ins::before {
   color: #117a4f;
@@ -432,43 +429,15 @@ pre button:hover {
 .card .number {
   color: #0b6480;
 }
-.table {
-  background: var(--paper);
-  line-height: 1.6;
-}
-.table .title {
-  padding: 0.5rem 0.9rem;
-  border-bottom: 1px solid var(--rule);
-  background: var(--wash);
-  font-size: 0.75rem;
-}
-.table dl {
-  margin: 0;
-}
-.table dl div {
-  display: grid;
-  grid-template-columns: 6.5rem minmax(0, 1fr);
-  gap: 1rem;
-  padding: 0.5rem 0.9rem;
-}
-.table div + div {
-  border-top: 1px solid var(--rule);
-}
-.table dt {
-  color: var(--muted);
-}
-.table dd {
-  margin: 0;
-}
 /* While the terminal is still printing, grey bars stand where the words will be. */
-.pending .title b {
+.pending :is(.title b, img) {
   visibility: hidden;
 }
-.pending :is(.file > *, dd > span) {
+.pending .file > * {
   width: fit-content;
   background: linear-gradient(#eef0f3 0 0) 0 50% / 100% 0.55rem no-repeat content-box;
 }
-.pending :is(.file > *, .file > * *, dd > span) {
+.pending .file * {
   color: transparent;
 }
 .pending .file > ::before {
@@ -711,10 +680,6 @@ figure .main text {
   .terminal {
     padding: 0.75rem 0.85rem;
     font-size: 0.75rem;
-  }
-  .table dl div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.3rem;
   }
   .docs,
   .docs dl {

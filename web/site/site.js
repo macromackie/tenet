@@ -2,7 +2,7 @@
 // the whole example as text, one step after the other, which is what people see without this script.
 const KEY_MS = 70;
 const LINE_MS = 130;
-const READ_MS = 7000;
+const READ_MS = 9000;
 const COPY = `<rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>`;
 const COPIED = `<path d="m4 12 5 5L20 6"/>`;
 
