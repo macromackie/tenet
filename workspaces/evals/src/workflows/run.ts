@@ -1,41 +1,46 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { arr, bool, obj, str, type Static } from "@earendil-works/pi-schema";
-import { startingContracts } from "@tenet/cli/cli";
-import { freeze } from "@tenet/cli/git";
+import { arr, obj, str, type Static } from "@earendil-works/pi-schema";
+import type { Snapshot } from "@tenet/cli/git";
 import { MODELS } from "@tenet/cli/reviewer";
-import { applyChanges, startChange } from "../cases.ts";
+import { changedFiles, starterFiles, type Files, withDraft } from "../cases.ts";
+import { applyTurn, receipt, type Receipt } from "../turn.ts";
 import { ask } from "../model.ts";
 import { delivery } from "./delivery.ts";
 import { ledger } from "./ledger.ts";
 import { warehouse } from "./warehouse.ts";
 import { studio } from "./studio.ts";
-import { exercise, failures, patch, type Check, type Files, type Project, type Task } from "./project.ts";
+import { exercise, failures, patch, type Check, type Project, type Task } from "./project.ts";
 
 export const workflows = [delivery, studio, ledger, warehouse].flatMap((project) =>
   project.tasks.map((task) => ({ project, task })),
 );
 type Workflow = { project: Project; task: Task };
 
+export function findWorkflow(name: string) {
+  const work = workflows.find((w) => w.task.name === name);
+  if (!work) throw new Error(`Unknown workflow: ${name}`);
+  return work;
+}
+
 const instructions = `Finish the request in this small JavaScript repository. Read all relevant files and contracts.
 The files are current. Before shows the previous contents of changed files. The draft may already be correct.
 Check any review independently. Preserve working behavior. You may edit any src/<name>.js.
 Each edit replaces exactly one matching substring after previous edits. Use an empty match only to create a file.
-Public examples run after every submission. To investigate, optionally run a JS probe using the imported app
-namespace, e.g. "return Object.keys(app)". No host APIs. Return JSON data. Leave probe empty to skip.
-Set done when ready to ship, including when no changes are needed. Failed examples allow another try.`;
+Each submission applies all edits together. If one fails, none are applied. The receipt tells you
+which files changed and which public examples still fail. Use the current files when retrying.
+Optionally send a JS probe to run after the edits using the imported app namespace, e.g. "return Object.keys(app)".
+Return JSON data. No host APIs. Leave probe empty to skip.
+To finish, submit an empty edits list and an empty probe after the examples pass. Save a turn for this.`;
+const budget = { turns: 4, seconds: 90, cost: 0.2 };
 const submission = obj({
   edits: arr(obj({ path: str(), replace: str(), with: str() })),
   probe: str(),
-  done: bool(),
 });
 type Turn = { cost: number; answer?: Static<typeof submission>; error?: string };
-type Editor = (input: Input, timeout: number) => Promise<Turn>;
+export type Editor = (input: Input, timeout: number) => Promise<Turn>;
 const edit: Editor = (input, timeout) => ask(MODELS.review, instructions, input, submission, timeout);
 type Advice = { feedback: string; cost: number; seconds: number; unfinished: string[] };
-type Review = (snapshot: ReturnType<typeof freeze>, stopAt: number) => Promise<Advice>;
-type Step = { turn: Turn; seconds: number; error?: string; probe?: string; failed: string[] };
+type Review = (snapshot: Snapshot, stopAt: number) => Promise<Advice>;
+type Step = Receipt & { turn: Turn; seconds: number; failed: string[] };
 type Input = {
   request: string;
   files: Files;
@@ -43,26 +48,9 @@ type Input = {
   examples: Check[];
   failed: string[];
   review: string | undefined;
-  previous: Step[];
+  last: ReturnType<typeof receipt>;
   turnsLeft: number;
 };
-
-function changed(before: Files, after: Files) {
-  return Object.keys(after).filter((path) => before[path] !== after[path]);
-}
-
-// Only the trusted starting patch goes to disk. Model edits live in memory.
-async function inspect(base: Files, draft: Files, review: Review, stopAt: number) {
-  const root = mkdtempSync(join(tmpdir(), "tenet-workflow-"));
-  try {
-    applyChanges(root, base);
-    startChange(root, draft);
-    using snapshot = freeze(root);
-    return await review(snapshot, stopAt);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
 
 type Assignment = {
   base: Files;
@@ -73,20 +61,27 @@ type Assignment = {
   preserve: Check[];
 };
 
+function stopReason(done: boolean, timedOut: boolean, cost: number) {
+  if (timedOut) return "time";
+  if (done) return "finished";
+  if (cost >= budget.cost) return "cost";
+  return "turns";
+}
+
 async function attempt(job: Assignment, editor: Editor, review?: Review) {
   const { base, draft, request, examples } = job;
   const started = performance.now();
-  const stopAt = started + 90_000;
-  const advice = review ? await inspect(base, draft, review, stopAt) : undefined;
+  const stopAt = started + budget.seconds * 1000;
+  const advice = review ? await withDraft(base, draft, (snapshot) => review(snapshot, stopAt)) : undefined;
   let cost = advice?.cost ?? 0;
   let files = draft;
   let failed = await failures(files, examples);
   const steps: Step[] = [];
   let done = false;
-  const before = Object.fromEntries(changed(base, draft).map((path) => [path, base[path]!]));
-  while (steps.length < 4 && cost < 0.2 && !done) {
+  const before = changedFiles({ from: draft, to: base });
+  while (steps.length < budget.turns && cost < budget.cost && !done) {
     const start = performance.now();
-    const remaining = Math.floor(stopAt - start);
+    const remaining = Math.ceil(stopAt - start);
     if (remaining <= 0) break;
     const turn = await editor(
       {
@@ -96,32 +91,37 @@ async function attempt(job: Assignment, editor: Editor, review?: Review) {
         examples,
         failed,
         review: advice?.feedback,
-        previous: [...steps],
-        turnsLeft: 4 - steps.length,
+        last: receipt(steps.at(-1)),
+        turnsLeft: budget.turns - steps.length,
       },
       remaining,
     );
     cost += turn.cost;
-    const step: Step = { turn, seconds: 0, failed };
+    const step: Step = { turn, seconds: 0, failed, applied: [] };
     steps.push(step);
     const answer = turn.answer;
     if (!answer) {
       step.error = turn.error ?? "No answer";
     } else if (performance.now() > stopAt) {
       step.error = "The answer arrived after the deadline. No edits or probe ran.";
+    } else if (!answer.edits.length && !answer.probe.trim()) {
+      done = !failed.length;
     } else {
-      try {
-        files = patch(
-          files,
-          answer.edits.map((e) => [e.path, e.replace, e.with]),
-        );
-        failed = step.failed = await failures(files, examples);
-        if (answer.probe)
-          step.probe = String(JSON.stringify(await exercise(files, answer.probe))).slice(0, 800);
-        done = answer.done && !failed.length;
-      } catch (error) {
-        step.error = String(error).slice(0, 300);
-      }
+      files = await applyTurn(files, step, {
+        stopAt,
+        script: answer.probe,
+        edit: () =>
+          patch(
+            files,
+            answer.edits.map((e) => [e.path, e.replace, e.with]),
+          ),
+        examples: async (updated) => {
+          failed = await failures(updated, examples);
+          step.failed = failed;
+        },
+        probe: async (updated, script) =>
+          String(JSON.stringify(await exercise(updated, script))).slice(0, 800),
+      });
     }
     step.seconds = (performance.now() - start) / 1000;
   }
@@ -135,18 +135,22 @@ async function attempt(job: Assignment, editor: Editor, review?: Review) {
     seconds,
     cost,
     timedOut,
-    changes: Object.fromEntries(changed(draft, files).map((path) => [path, files[path]!])),
+    stop: stopReason(done, timedOut, cost),
+    changes: changedFiles({ from: draft, to: files }),
     steps,
     advice,
   };
   return { files, result };
 }
 
+// For diagnosis, vary only the text the author sees. Measure review time separately.
+export async function tryAdvice(job: Assignment, feedback?: string, editor: Editor = edit) {
+  const { result } = await attempt(job, (input, timeout) => editor({ ...input, review: feedback }, timeout));
+  return result;
+}
+
 export function assignment({ project, task }: Workflow) {
-  const contracts = Object.fromEntries(
-    Object.entries(startingContracts()).map(([name, text]) => [`.contracts/${name}.md`, text]),
-  );
-  const base = { ...contracts, ...project.files, "REQUEST.md": task.request };
+  const base = { ...starterFiles(), ...project.files, "REQUEST.md": task.request };
   return {
     base,
     draft: patch(base, task.draft),
@@ -154,6 +158,17 @@ export function assignment({ project, task }: Workflow) {
     examples: [...project.examples, task.example],
     verify: task.verify,
     preserve: project.preserve,
+  };
+}
+
+export function publicInput(job: Assignment, task: Task) {
+  const { draft, request, examples, base } = job;
+  return {
+    draft,
+    before: changedFiles({ from: draft, to: base }),
+    request,
+    examples,
+    next: { request: task.next.request, example: task.next.example },
   };
 }
 
@@ -200,7 +215,16 @@ export async function workflow(
   const arms = assistedFirst
     ? { assisted: await runArm(review), alone: await runArm() }
     : { alone: await runArm(), assisted: await runArm(review) };
-  return { project: project.name, name: task.name, clean: !task.fix.length, assistedFirst, ...arms };
+  return {
+    project: project.name,
+    name: task.name,
+    clean: !task.fix.length,
+    assistedFirst,
+    input: publicInput(job, task),
+    model: editor === edit ? MODELS.review : undefined,
+    budget,
+    ...arms,
+  };
 }
 
 export type Pair = Awaited<ReturnType<typeof workflow>>;

@@ -1,8 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
-import { apply } from "../cases.ts";
+import { apply, type Files } from "../cases.ts";
 import { evaluate } from "../sandbox.ts";
 
-export type Files = Record<string, string>;
 export type Edit = [file: string, replace: string, replacement: string];
 export type Check = { name: string; run: string; expected: unknown };
 

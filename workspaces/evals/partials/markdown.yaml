@@ -1,0 +1,11 @@
+markdown-heading-labels:
+  markdown/extensions/toc.py:
+    - replace: "while (start := text.find('<'))"
+      with: |-
+        text = re.sub(r'<(?:[^"<>]|"[^"]*")*>', '', text)
+            while (start := text.find('<'))
+
+markdown-nested-footnotes:
+  markdown/extensions/footnotes.py:
+    - replace: enumerate(self.footnotes.keys(),
+      with: enumerate(list(self.footnotes),

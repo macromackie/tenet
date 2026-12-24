@@ -7,7 +7,7 @@ import type { Finding, Problem } from "./memory.ts";
 /** One titled part of what a reviewer is shown. */
 export type Section = { title: string; text: string };
 
-export const EARLIER = `These findings describe an older snapshot. The diff above compares today's code with the base, not with that snapshot. An earlier quote may have disappeared entirely. Read the current file before deciding. In "earlier", say for each open finding whether the problem is fixed now. If it remains, cite the current code in "why". Do not report it again as a new problem.`;
+export const EARLIER = `These findings refer to an older snapshot. The diff compares the current files with the base. Check each open finding against the current code shown above, looking up only missing context. In "earlier", say whether it is fixed. If it remains, cite the current code in "why". Do not report it again as a new problem.`;
 
 export const REVIEW = `You review one change to a codebase against one contract. A contract is a rule the people who own the code wrote down. Decide whether the change keeps it.
 
@@ -16,10 +16,11 @@ The change breaks the contract when all of this is true:
 - The change causes it. Ignore pre-existing problems. A move counts only when the destination itself breaks the rule. Code brought in from outside, such as from a package, is new.
 - You can quote the changed line that causes it. For a move with no line edits, quote the new path. A removed line counts, for example when removing it leaves something unused or unprotected elsewhere.
 
-Work like this:
-- Read the change first. Lines starting with + were added and lines starting with - were removed. The other lines are there for context.
-- Then look up what the contract makes relevant in the rest of the code: who calls this, what else does the same job, what the change should have updated and did not. You can look things up once, with as many "search" and "read" calls as you like, so decide everything you want to know and ask for all of it together. You already have every changed file as it is now, so do not read those again unless one says that it was cut. Many changes need no lookup at all.
-- Before you report a problem, give it a short title naming the fault. Check the facts it rests on. In "doneWhen", state one observable outcome that fixes it and keeps the intended behavior.
+How to review the change
+- Start with the diff. Lines starting with + were added and lines starting with - were removed. Use files marked complete as given. Do not read them again.
+- Trace an operation the rule protects. Who calls this? What else does the same job or uses the same result? Check whether an unchanged path still needs the old behavior or should have changed too.
+- If evidence is missing, make all "search" or "read" calls in one round. Look up other files or missing parts of an excerpt. Many changes need no lookup.
+- Give each problem a short title. Show one concrete case that triggers it and what goes wrong. Cite the other path as evidence when it matters. In "doneWhen", state the observable result of the fix and what must still work.
 - Report each separate problem once, at the line that causes it. Do not report anything the contract does not talk about, even a real bug.
 - "Kept" is a good answer. When the change keeps the contract, call "verdict" with no problems.
 
@@ -55,6 +56,7 @@ const NO_LINES = `(No line of it changed, or it is not text. If the file itself 
 /** Enough paths to guess where something lives without searching for it. */
 const NEARBY = 400;
 const WHOLE_FILE = 1_000_000;
+const CONTEXT_LINES = 20;
 /** Places of one kind to point a reviewer at. */
 const HINTS = 30;
 
@@ -90,10 +92,11 @@ export const describeFile = ({ path, from, status, added, removed }: Change) =>
 function shorten(snapshot: Snapshot, path: string): string {
   const whole = snapshot.diffs(WHOLE_FILE).get(path);
   if (!whole) return NO_LINES;
-  if (whole.length <= MAX_FILE) return whole;
-  const near = snapshot.diffs(20).get(path) ?? "";
-  if (near.length <= MAX_FILE) return near;
-  return `${near.slice(0, MAX_FILE)}\n(cut here: ${near.length - MAX_FILE} more characters; use "read" for the rest)`;
+  if (whole.length <= MAX_FILE) return `Complete file with changes marked\n${whole}`;
+  const near = snapshot.diffs(CONTEXT_LINES).get(path);
+  if (!near) return NO_LINES;
+  if (near.length <= MAX_FILE) return `Excerpts with up to ${CONTEXT_LINES} lines of context\n${near}`;
+  return `Truncated excerpts. Use "read" for missing code.\n${near.slice(0, MAX_FILE)}\n(cut here)`;
 }
 
 /** Sections with an empty line between them, without those that have nothing to say. */

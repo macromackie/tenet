@@ -9,6 +9,48 @@ description: The measurements and studies behind Tenet's choices, and what is st
 The results below come from December 2026. The [evaluation guide](evaluation.md) explains
 what each comparison can tell us. External studies are linked where they informed a decision.
 
+## What changed after 2.3.0?
+
+On [36 held-out package incidents](../workspaces/evals/README.md#python-repair-results)
+the unaided continuation passed 33, the Tenet 2.4.0 release candidate passed 32 and Tenet 2.3.0 passed 30.
+Only one first author actually submitted a failing draft. Nine others ran out of
+turns. Neither version reviewed the two empty drafts. Counting the candidate's
+win on one of them as a repair by Tenet would be a mistake. Median time for the
+review alone was 7.5 seconds in both versions. Keep the explicit file labels
+because the reviewer needs to know when context is missing. A speed gain remains
+unproven.
+
+The [12 deliberately incomplete patches](../workspaces/evals/README.md#python-repair-results)
+gave the authors a real problem to fix on every attempt. With Tenet the author
+submitted eight verified repairs, compared with four unaided. At the turn limit
+both sides had working code on eight tasks. Only two of the five wins unique
+to the assisted side had a visible finding. Measure working code, submission
+and the advice that reached the author separately before crediting a gain.
+
+One [Markdown draft](../workspaces/evals/incidents/markdown.yaml) passed our checks but
+broke headings, inline text and fenced code with an apostrophe in a class name. The
+reviewer supplied a counterexample. It failed on the draft and passed on the parent,
+upstream and assisted edit. The assisted author ran out of turns before submitting.
+Record both facts. A working intermediate edit and a completed task answer different
+questions. The new test protects this behavior on the next run.
+
+The editor used in the [16 workflows](../workspaces/evals/README.md#workflows) now gets to see
+the result of an edit or probe before calling the task done. In one run both authors passed all 16
+tasks and all 16 follow-ups. The median time for the two tasks was 29.2 seconds unaided and
+41.3 seconds with review. Keep these as regression checks. There was no room for a repair gain.
+
+In the [diagnostic](../workspaces/evals/README.md#diagnose-a-miss), naming the unchanged
+shipping manifest did not bring the problem to light. Quoting it helped the reviewer see
+that a partial pick could send too much. The reviewer also found duplication in the
+functionally correct control. All 15 author attempts passed, including the three with no
+advice. That leaves the effect of more context or a different success message unresolved.
+
+A [repeat review](../workspaces/evals/README.md#stability) answered a different question.
+All 15 identical reruns reused their decisions. Fresh reviews caught 63 of 75 planted problems.
+All 15 complete fixes cleared. The review caught 13 of 15 regressions. On the fee move
+the problem stayed visible under a different number. Persistent history can stabilize
+an answer even when independent reviews would disagree.
+
 ## Did Tenet help the author?
 
 In the [Toolshed experiment](../workspaces/evals/README.md#repairs), two fresh authors
@@ -43,10 +85,16 @@ whether the gain extends beyond branch ordering.
 
 ## What happened on the next change?
 
-In [two runs of 16 workflows](../workspaces/evals/README.md#two-runs-on-december-24),
-the unaided side completed both changes **31 times** and the assisted side **30 times**.
-On the 30 pairs where both first changes passed, fresh authors completed 29 follow-ups
-on the unaided code and 30 on the assisted code. Neither follow-up received a review.
+In [two runs of the same 16 workflows](../workspaces/evals/README.md#two-runs-on-december-24)
+with Tenet 2.3.0, only the first author on the assisted side saw a review. The
+second run reversed which side went first.
+
+| Result | Unaided | Tenet on the draft |
+| --- | ---: | ---: |
+| First change passed | 32/32 | 30/32 |
+| Both changes passed | 31/32 | 30/32 |
+| Follow-up passed where both first changes passed | 29/30 | 30/30 |
+| Median time for both changes | 15.7 s | 25.5 s |
 
 Three pairs ended differently.
 
@@ -59,21 +107,36 @@ Three pairs ended differently.
   the file. The last response was malformed. The next author recovered, but the first
   change still failed.
 
-Median time for both changes rose from **15.7 to 25.5 seconds**. The median review took
-9.8 seconds. With only three differences and the same author solving every initial task
-unaided, these results show little room to measure a repair gain. Keep these cases as
-regression tests. Look for new incidents where the unaided author struggles before
-changing Tenet to fit them.
+Every first change passed unaided, leaving no room to measure a gain in initial
+repairs. Keep these cases as regression tests. Use [fresh incidents](evaluation.md#make-the-hard-cases-fair)
+to measure whether a change helps more broadly.
+
+## What the saved runs revealed
+
+**A successful experiment came too late to use.** The two runs included 128 author
+sessions, counting both sides and both tasks. Authors requested 48 experiments on
+their code. All 39 that returned a result ran on the author's final turn. The
+[2.3.0 runner](https://github.com/macromackie/tenet/blob/v2.3.0/workspaces/evals/src/workflows/run.ts)
+accepted an experiment and a final answer together. A successful result never
+reached another turn where the author could act on it.
+
+**The same three faulty drafts drew no findings in either run.** Two involved studio
+permissions and one involved partial shipments. [Check what each rule required](research/evidence.md#check-the-rule-first)
+before attributing a miss to the reviewer. The checker had nothing to judge in those six reviews.
+Across all 32 reviews, the checker kept 44 of 45 findings. The coordinator combined
+them into 24 visible issues. Those counts alone cannot tell us which were correct.
 
 ## Where did the time go?
 
-Across all 72 pairs, including the 18 clean pairs, unaided editing averaged **5.9 seconds**.
+Across the 72 [single-file pairs](#did-tenet-help-the-author), including the 18 clean
+pairs, unaided editing averaged **5.9 seconds**.
 The assisted path averaged **13.0 seconds**, with 8.2 spent reviewing and 4.8 editing.
 The runner added those two times. It did not measure a full development cycle with tests,
 replies or work running in parallel. [The runner](../workspaces/evals/src/repair.ts)
 records the time and cost of each attempt.
 
-Two [51-change runs](../workspaces/evals/README.md#results) and the last
+The median review in the 32 workflow pairs took 9.8 seconds. Separately, two
+[51-change runs](../workspaces/evals/README.md#results) and the
 [60 family variants](../workspaces/evals/README.md#families) show where to investigate.
 The table counts surviving findings before the coordinator combines them into issues.
 
@@ -86,6 +149,19 @@ The table counts surviving findings before the coordinator combines them into is
 The groups contain different changes. Subtracting their medians would overstate what we
 know about the cost of any one stage. Use [traces](design.md#watching-a-run) to find what
 actually delayed a result, then compare the same changes with one difference at a time.
+
+The 12 reviews while preparing Tenet 2.3.0 took 214 seconds in total. Of 461 reviewer
+assignments, 273 used their lookup round only to read assigned files. Some may have
+needed context missing from the initial question. In nine reviews, a reviewer or checker for the plain-language
+contract finished last before grouping. These were 12 different snapshots. They show
+the time spent reviewing successive edits. To [measure consistency](research/evidence.md#repeat-the-review),
+start from identical inputs.
+
+While preparing 2.4.0, ten self-reviews of ten successive trees took 284 seconds
+combined. A late review spotted a type parameter left behind after a refactor.
+Another proposed including a raw provider error in a report. That one received
+a reason explaining which information the report deliberately omits. Count time
+to resolve the whole change as well as how fast the first review returns.
 
 ## Did the review improve?
 
@@ -178,7 +254,8 @@ wording alone. Check the [grader](research/grading.md) before attributing a miss
 
 ## Still a guess
 
-- The [evals](../workspaces/evals/README.md) use Toolshed and four small simulated services. The 30 real changes studied alongside it
-  came from one team, and none tested `every-file-has-a-home`. Results on other repositories remain an open question.
+- The [evals](../workspaces/evals/README.md) now include six public Python packages alongside
+  Toolshed and four simulated services. They test selected behaviors in isolation. How well these results
+  transfer to larger applications, other languages or full project test suites remains open.
 - No study we found shows that lower perplexity, or a smaller codebase, makes later agent work more correct.
 - Whether agents run Tenet unasked, and whether a codebase gets easier to work in after months of it, can only be seen in use.

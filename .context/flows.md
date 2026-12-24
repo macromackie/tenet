@@ -12,7 +12,8 @@ description: What an agent types, what it sees and what it does next.
 2. Edit the code and run `tenet`. Independent tests can run alongside the review if they leave the
    reviewed files alone. Check the paths and comparison Tenet used. The tree ID identifies the snapshot
    it saw. If any of these differ from what you intend to land, rerun `tenet` on that change.
-3. Read the issue. What caused it? What happens as a result? What must still work after the fix?
+3. Check the result against the original request, even after a pass. For each issue, try the
+   action that triggers the problem. What should happen? What must still work after the fix?
 4. Fix the cause, test the behavior and run the printed command. If the rule does not apply here,
    explain why. A question and a reason can go in one reply.
 

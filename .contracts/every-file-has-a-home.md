@@ -29,10 +29,23 @@ Update the map when ownership moves.
 | `workspaces/cli/src/git.ts` | The change, and the code around it, as they were when the run began |
 | `workspaces/cli/build.ts` | Compile the executable in `bin/tenet` |
 | `workspaces/evals` | Changes with known answers, and what Tenet makes of them |
+| `workspaces/evals/src/cases.ts` | Build, freeze and clean up temporary checkouts for evaluation |
+| `workspaces/evals/src/turn.ts` | Apply an author’s edits, check examples and return the result of a probe |
+| `workspaces/evals/src/parallel.ts` | Run a bounded number of trials and save completed results |
+| `workspaces/evals/src/review.ts` | Review a fresh draft and capture the trace before removing the checkout |
+| `workspaces/evals/src/wording.ts` | Check when the repository’s plain language contract should block an edit |
+| `workspaces/evals/src/stability.ts` | Repeat one review and follow its issues through later edits |
+| `workspaces/evals/src/incidents/cases.ts` | Load public repair tasks and verify their independent checks |
+| `workspaces/evals/src/incidents/environment.ts` | Fetch a pinned package and run one Python check in isolation |
+| `workspaces/evals/src/incidents/author.ts` | Give a Python author search, reads, edits and probes |
+| `workspaces/evals/src/incidents/experiment.ts` | Fork a common draft and run independent follow-ups |
+| `workspaces/evals/src/incidents/run.ts` | Select incidents and run or replay a comparison |
+| `workspaces/evals/src/incidents/report.ts` | Compare outcomes, cost and time on the same drafts |
 | `workspaces/evals/src/sandbox.ts` | Run proposed code in isolation and enforce memory and time limits |
 | `workspaces/evals/src/workflows` | Service examples, draft changes and checks of behavior across two tasks |
 | `workspaces/evals/src/workflows/project.ts` | Apply edits to source files in memory and check their behavior |
 | `workspaces/evals/src/workflows/run.ts` | Give each author a budget, hand off its files and decide whether each task passed |
+| `workspaces/evals/src/workflows/diagnose.ts` | Vary one reviewer input or author message on a known miss |
 | `workspaces/evals/src/workflows/replay.ts` | Rerun the checks on saved edits |
 | `workspaces/evals/src/report.ts` | Compare the two results and report elapsed time |
 | `workspaces/web` | The website: plain pages, served as they are, with no build step |

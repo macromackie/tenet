@@ -2,8 +2,14 @@
 type: benchmark
 title: Did the advice lead to a repair?
 description: Give a fresh agent the review and test what still works after its edit.
-generated: { by: codex/gpt-6, at: "2026-12-24T05:18:34Z" }
+generated: { by: codex/gpt-6, at: "2026-12-24T08:14:10Z" }
 sources:
+  - id: residual
+    resource: https://arxiv.org/abs/2610.25899
+  - id: maintain
+    resource: https://arxiv.org/abs/2610.14768
+  - id: spaghetti
+    resource: https://arxiv.org/html/2612.25624v2
   - id: finecr
     resource: https://arxiv.org/html/2612.01019v1
   - id: deletion
@@ -17,6 +23,25 @@ one attempt. [Five of six tasks](../evidence.md#did-tenet-help-the-author) left 
 for the unaided agent to improve. The [workflows](../../workspaces/evals/README.md#workflows)
 let both agents choose where to edit, run code and try again.
 
+## Choose the starting point
+
+For a real incident, start at the revision where the failure still occurs. Give
+the author the original symptom. Reproduce the failure and confirm that the
+maintainer's accepted fix passes. Keep the fix and later history out of the
+author's checkout. Test a plausible partial fix to see whether the check can
+detect the missing behavior. The [12 partial fixes](../../workspaces/evals/partials)
+exercise this distinction. In one, stripping a tag around a heading works with
+double quotes but leaves part of the attribute behind with single quotes. A
+reviewer gave that exact counterexample and the assisted author repaired it.
+A review of a [partial Click fix](../../workspaces/evals/partials/click.yaml)
+passed without mentioning the remaining chained completion failure.
+
+Keep an ordinary sample of drafts and a separate set of submissions known to fail.
+SWE-Residual compared a clean start with a previous agent's unfinished work on
+the same task. All five agents did worse when continuing the work.[^residual]
+The selected failures tell us how hard it is to recover. Only the ordinary
+sample tells us how often an author needs that help.
+
 ## Trace a pair
 
 1. Look at the first result on each side. Read the actual advice and the author's edits.
@@ -26,13 +51,42 @@ let both agents choose where to edit, run code and try again.
    behavior broke and inspect the inherited code. Was the same decision spread across
    two paths? Did the next author have to rediscover an exception?
 3. For each hidden check, find the requirement in the request, examples, contracts or
-   code the author saw. In an early studio trial,
-   a link pointing to a missing member still worked. Only the check required that link
-   to fail. The request now distinguishes a studio-owned link from a missing member.
+   code the author saw. In an early studio trial, a link pointing to a missing
+   member still worked. Only the check required that link to fail. The request
+   now distinguishes a studio-owned link from a missing member.
 4. Compare the time and cost of the whole task. If both authors failed, give a fresh
    author a verified explanation of the defect and what the fix must preserve. Keep
    the same conditions and record that attempt separately. For a judgment about design,
    have a reader compare the two changes without knowing which received advice.
+
+## Compare the advice
+
+Keep the draft and budget fixed. In separate runs, give the author the original
+issue, just the file location or a short example of the same failure. Try this
+example for the [warehouse](../../workspaces/evals/src/workflows/warehouse.ts).
+
+> Ship two units from a hold of five. Inventory keeps three reserved, but the carrier
+> labels all five.
+>
+> **Done when** the first label shows two, the remaining three can still ship and
+> restoring the log gives the same result.
+
+Use only evidence available to the reviewer. Check whether the author fixed the
+cause and preserved the other behavior. On a draft that passed review despite
+failing the request, compare silence with the usual pass message and a reminder
+to verify the request separately. Include a correct draft to catch unnecessary edits.
+
+## Compare the next change
+
+First run the checks the prior author had to pass. Then check whether the next task
+already works. SWE-Maintain compared authors inheriting developer and agent code.
+When earlier checks passed and the next task still required work, the study found
+no clear disadvantage to inheriting agent code.[^maintain]
+
+For cases that meet both conditions, try [two different requests](../evaluation.md#check-the-whole-design)
+on independent copies of each result. Include the maintainer's solution so a task
+that's hard on every version is easy to spot. SpaghettiCodeBench uses five such
+tasks on each passing project and on a reference version.[^spaghetti]
 
 ## Hard cases worth trying
 
@@ -48,9 +102,14 @@ for final testing. Keep them out of development.
 
 ## Separate a bad edit from a broken check
 
-Count an edit that cannot be applied as a failed attempt. Let the agent recover within
-its budget and judge the task by the final result. A missing test dependency leaves the
-result unknown. Fix the check and [run it on both saved versions](../../workspaces/evals/README.md#workflows)
+Distinguish an edit that never applied from one that applied and then failed a test.
+Show the author the current code and the failure before asking for another decision.
+An experiment whose result arrives [after the final decision](../evidence.md#what-the-saved-runs-revealed)
+cannot help that author. Count failed attempts against the budget and judge the work
+by the final result.
+
+A missing test dependency leaves the result unknown. Fix the check and
+[run it on both saved versions](../../workspaces/evals/README.md#workflows)
 without calling either author again. Keep the original results and say which conclusions changed.
 
 For example, the [stocktake check](../../workspaces/evals/src/workflows/warehouse.ts)
@@ -74,5 +133,8 @@ Across three models in another study, agents removed the feature in 65 of 375 at
 check disabled and 9 of 375 with it enabled. The study used 25 seeded changes and the author worked
 for the checker vendor. This is a reason to test feature preservation independently.[^deletion]
 
+[^residual]: [SWE-Residual](https://arxiv.org/abs/2610.25899), October 19, 2026.
+[^maintain]: [SWE-Maintain](https://arxiv.org/abs/2610.14768), October 10, 2026.
+[^spaghetti]: [SpaghettiCodeBench, Figure 1](https://arxiv.org/html/2612.25624v2), December 19, 2026.
 [^finecr]: [FineCR, Tables 8 and 10–11](https://arxiv.org/html/2612.01019v1), December 1, 2026.
 [^deletion]: [Fixed or Deleted?, Table 5](https://arxiv.org/html/2611.29162v2), November 25, 2026.

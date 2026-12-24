@@ -1,21 +1,19 @@
 // Runs Tenet on changes with known answers. See ../README.md.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { inParallel } from "./parallel.ts";
 import { parseArgs } from "node:util";
-import { plan } from "@tenet/cli/plan";
-import { checkChange } from "@tenet/cli/check";
 import { loadContracts } from "@tenet/cli/contracts";
 import { freeze } from "@tenet/cli/git";
 import { type Finding, Memory, tenetFolder } from "@tenet/cli/memory";
 import { judge } from "@tenet/cli/review";
 import { type ModelChoice, MODELS, openReviewers } from "@tenet/cli/reviewer";
-import { tracesFolder, type Recorded } from "@tenet/cli/trace";
-import { type Case, read, names, applyChanges, prepare, trials, type Trial } from "./cases.ts";
-import { capture, grade, stages } from "./grade.ts";
+import { type Case, read, names, prepare, trials, type Trial } from "./cases.ts";
+import { review } from "./review.ts";
+import { grade, stages } from "./grade.ts";
 import { probes } from "./probes.ts";
 import { editor, summarizeRepairs } from "./repair.ts";
 import { median, summarizeWorkflows } from "./report.ts";
-import { workflows, workflow } from "./workflows/run.ts";
+import { workflows, workflow, findWorkflow } from "./workflows/run.ts";
 import { plainAgent } from "./plain-agent.ts";
 
 type Reason = { case: string; finding: Finding; reason: string; accept: boolean; because: string };
@@ -46,44 +44,6 @@ const models = {
   check: pick("check"),
 } as ModelChoice;
 
-async function review(
-  snapshot: ReturnType<typeof freeze>,
-  known?: Case,
-  stopAt = performance.now() + 110_000,
-) {
-  const folder = tenetFolder(snapshot.root);
-  const contracts = loadContracts(snapshot);
-  const started = performance.now();
-  const memory = new Memory(folder, "eval");
-  const report = await checkChange(
-    { plan: plan(snapshot, contracts, [], models), memory, folder },
-    { stopAt },
-  );
-  const seconds = (performance.now() - started) / 1000;
-  const dir = tracesFolder(folder);
-  const [file] = existsSync(dir) ? readdirSync(dir) : [];
-  const trace = file ? (JSON.parse(readFileSync(join(dir, file), "utf8")) as Recorded) : undefined;
-  const result = capture(report, trace?.agents ?? [], seconds);
-  const unfinished = report.unfinished.map(({ name: what, why }) => `${what}: ${why}`);
-  if (!trace) unfinished.push("Missing review trace");
-  if (report.status === 2 && !unfinished.length) unfinished.push("No review verdict");
-  let resolution;
-  if (!values.families && !values.repairs && known?.repair && report.open.length && !unfinished.length) {
-    applyChanges(snapshot.root, known.repair);
-    using after = freeze(snapshot.root);
-    const verified = await checkChange(
-      { plan: plan(after, loadContracts(after), [], models), memory, folder },
-      { stopAt: performance.now() + 110_000 },
-    );
-    resolution = {
-      seconds: (performance.now() - started) / 1000,
-      clear: verified.status === 0,
-      cost: report.cost + verified.cost,
-    };
-  }
-  return { ...result, seconds, cost: report.cost, unfinished, resolution };
-}
-
 async function runCase(trial: Trial) {
   using fixture = prepare(trial);
   const { root, expected, also } = fixture;
@@ -91,7 +51,7 @@ async function runCase(trial: Trial) {
   const { known, variant, name } = trial;
   const result = values.plain
     ? await plainAgent(snapshot, loadContracts(snapshot), values.plain)
-    : await review(snapshot, known);
+    : await review(snapshot, models, values.families ? undefined : known.repair);
   const grading = await grade(result.reports, expected, also);
   return { name, variant, expected, also, ...result, ...grading };
 }
@@ -117,23 +77,6 @@ async function runReason(name: string) {
   } finally {
     await reviewers.close();
   }
-}
-
-async function inParallel<T, U>(list: T[], work: (item: T) => Promise<U>) {
-  const limit = Number(values["at-once"]);
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 48) throw new Error("Use --at-once with 1 to 48.");
-  if (!list.length) throw new Error("No matching cases.");
-  let next = 0;
-  const results: U[] = [];
-  async function worker() {
-    while (next < list.length) {
-      const index = next++;
-      results[index] = await work(list[index]!);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
-  if (values.save) await Bun.write(values.save, JSON.stringify(results, null, 1));
-  return results;
 }
 
 const about = (list: number[]) => {
@@ -170,11 +113,14 @@ if (values.workflows) {
   if (!positionals.length && values.set !== "all" && values.set !== "tune")
     throw new Error("All workflows are development cases. Use --set tune or --set all.");
   const jobs = selected.map((name, i) => ({
-    work: workflows.find((w) => w.task.name === name)!,
+    work: findWorkflow(name),
     assistedFirst: i % 2 === 1,
   }));
-  const results = await inParallel(jobs, ({ work, assistedFirst }) =>
-    workflow(work, (snapshot, stopAt) => review(snapshot, undefined, stopAt), assistedFirst),
+  const results = await inParallel(
+    jobs,
+    ({ work, assistedFirst }) =>
+      workflow(work, (snapshot, stopAt) => review(snapshot, models, undefined, stopAt), assistedFirst),
+    values,
   );
   summarizeWorkflows(results);
   if (
@@ -186,21 +132,25 @@ if (values.workflows) {
   )
     process.exitCode = 2;
 } else if (values.repairs) {
-  const results = await inParallel(selectedTrials(), async (trial) => {
-    using fixture = prepare(trial);
-    using snapshot = freeze(fixture.root);
-    const { name, variant, known } = trial;
-    const edit = editor(name, snapshot);
-    const alone = await edit();
-    const advice = await review(snapshot, known);
-    const assisted = await edit(advice);
-    return { name, variant, alone, assisted, advice };
-  });
+  const results = await inParallel(
+    selectedTrials(),
+    async (trial) => {
+      using fixture = prepare(trial);
+      using snapshot = freeze(fixture.root);
+      const { name, variant } = trial;
+      const edit = editor(name, snapshot);
+      const alone = await edit();
+      const advice = await review(snapshot, models);
+      const assisted = await edit(advice);
+      return { name, variant, alone, assisted, advice };
+    },
+    values,
+  );
   summarizeRepairs(results);
   if (results.some((p) => p.alone.error || p.assisted.error || p.advice.unfinished.length))
     process.exitCode = 2;
 } else if (values.reasons) {
-  const results = await inParallel(selected, runReason);
+  const results = await inParallel(selected, runReason, values);
   let right = 0;
   for (const { name, known, verdict } of results) {
     if ("unfinished" in verdict) process.exitCode = 2;
@@ -218,7 +168,7 @@ if (values.workflows) {
     `\n${right} of ${results.length} right, ${about(results.map(({ seconds }) => seconds))}, $${results.reduce((sum, { cost }) => sum + cost, 0).toFixed(2)}`,
   );
 } else {
-  const results = await inParallel(selectedTrials(), runCase);
+  const results = await inParallel(selectedTrials(), runCase, values);
   const counted = values.plain ? (["visible"] as const) : stages;
   const problems = results.flatMap((r) => r.outcomes);
   const clean = results.filter((r) => !r.expected.length);

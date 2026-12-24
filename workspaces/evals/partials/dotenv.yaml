@@ -1,0 +1,8 @@
+dotenv-override:
+  dotenv/main.py:
+    - replace: env.update(new_values)
+      with: "for key, local_value in new_values.items():\n                env.setdefault(key, local_value)"
+dotenv-quoted-paths:
+  dotenv/main.py:
+    - replace: value_to_set.replace(
+      with: value_to_set.replace("\\", "\\\\").replace(

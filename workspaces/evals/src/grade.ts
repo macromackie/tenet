@@ -1,6 +1,7 @@
 import { bool, obj, str, type Static } from "@earendil-works/pi-schema";
 import { issuePage, summary } from "@tenet/cli/cli";
 import type { Report } from "@tenet/cli/check";
+import { issueOf } from "@tenet/cli/coordinator";
 import type { Problem } from "@tenet/cli/memory";
 import { describeProblem } from "@tenet/cli/question";
 import { MODELS, type Answers } from "@tenet/cli/reviewer";
@@ -28,6 +29,7 @@ export function capture(report: Report, agents: Recorded["agents"], seconds: num
   const checker = report.open.flatMap((item) => item.findings.map((f) => message(f, f.contract)));
   const coordinator = page.issues.map(({ item, text }) => ({
     text,
+    issue: issueOf(item.findings[0]!),
     locations: item.findings.map(({ contract, path }) => ({ contract, path })),
   }));
   const visible = coordinator.filter((_, i) => page.issues[i]!.shown);
@@ -45,8 +47,9 @@ Ignore unrelated findings in the same report. A location alone earns no credit. 
 const verdict = obj({ cause: bool(), consequence: bool(), fix: bool(), why: str() });
 type Decision = Static<typeof verdict>;
 type Result = { cost: number; answer?: Decision; error?: string };
-const compare = (expected: string, report: string): Promise<Result> =>
+export const compare = (expected: string, report: string): Promise<Result> =>
   ask(MODELS.check, instructions, { expected, report }, verdict);
+export const matches = ({ answer }: Result) => answer?.cause && answer.consequence && answer.fix;
 
 /** Grade identical text once. Never show the grader an earlier answer alongside the author's version. */
 export async function grade(reports: Stages, planted: Expected[], also: Expected[] = [], judge = compare) {
@@ -68,11 +71,10 @@ export async function grade(reports: Stages, planted: Expected[], also: Expected
       ),
     ),
   );
-  const ok = ({ answer }: Result) => answer?.cause && answer.consequence && answer.fix;
   const outcomes = planted.map(({ contract }, index) => {
     const at = (stage: keyof Stages) => {
       const answers = decisions.filter((d) => d.stage === stage && d.index === index);
-      if (answers.some(ok)) return "caught";
+      if (answers.some(matches)) return "caught";
       if (answers.some((d) => !d.answer)) return "ungraded";
       if (answers.some((d) => d.answer?.cause && d.answer.consequence)) return "bad fix";
       if (answers.some((d) => d.answer?.cause)) return "wrong effect";
@@ -88,7 +90,7 @@ export async function grade(reports: Stages, planted: Expected[], also: Expected
   });
   const unmatched = reports.visible.filter(
     (_, number) =>
-      !decisions.some((d) => d.stage === "visible" && d.number === number && (!d.answer || ok(d))),
+      !decisions.some((d) => d.stage === "visible" && d.number === number && (!d.answer || matches(d))),
   );
   const calls = await Promise.all(evaluations.values());
   const gradingCost = calls.reduce((total, r) => total + r.cost, 0);

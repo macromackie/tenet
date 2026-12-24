@@ -2,8 +2,10 @@
 type: benchmark
 title: Did the reviewer see the evidence?
 description: Change one piece of evidence and replay the same defect and its safe counterpart.
-generated: { by: codex/gpt-6, at: "2026-12-24T05:18:34Z" }
+generated: { by: codex/gpt-6, at: "2026-12-24T08:13:48Z" }
 sources:
+  - id: sweep
+    resource: https://arxiv.org/html/2611.35250v1
   - id: raven
     resource: https://arxiv.org/html/2612.34761v1
   - id: roblox
@@ -17,6 +19,27 @@ sources:
 [Removing extensions](../../workspaces/evals/cases/no-more-extensions.yaml) deletes a route and the
 function it calls. An unchanged [email](../../workspaces/evals/repository/src/mail/messages.ts) promises
 borrowers they can “keep it longer”. Searching for the deleted function name will never find those words.
+
+## Check the rule first
+
+In [two workflow runs](../evidence.md#what-the-saved-runs-revealed), three faulty
+drafts passed without a finding. They call for different experiments.
+
+- **Missing policy.** The [studio contract](../../workspaces/evals/src/workflows/studio.ts)
+  describes a member leaving. The requests also specify who can read private notes
+  and what access pauses during a suspension. A file can match a contract whose
+  words leave these decisions open. Try a rule covering suspension and reinstatement.
+  Test an exception for links owned by the studio. Keep the draft and reviewer fixed.
+- **Missing finding.** The [warehouse contract](../../workspaces/evals/src/workflows/warehouse.ts)
+  requires the carrier and inventory to agree. The draft handles a partial shipment
+  in inventory but leaves the carrier reading the full quantity. Find out whether
+  the reviewer saw the carrier code. A missing finding alone cannot establish that.
+
+In separate runs, give the warehouse reviewer just the path to `src/manifest.js`,
+then the relevant lines. If only the lines help, test how to put that evidence in
+reach on a fresh case. In SWE-sweep, naming files from the reference fixes roughly
+doubled repair rates on two models.[^sweep] Those agents were hunting for bugs.
+A known location helps diagnose a miss but gives away part of that task.
 
 ## What we tried in Tenet
 
@@ -65,8 +88,10 @@ Use [`tenet serve`](../design.md#watching-a-run) to trace a slow review from the
 back to the calls it waited for. A slow call that finishes while another is still running
 may cost money without delaying the answer.
 
-- If a reviewer waits for a routine lookup, try supplying that evidence up front. Check whether
-  doing so helps on new cases and whether the extra text distracts other reviewers.
+- If a reviewer reads an assigned file again, check how much of it was in the question.
+  Distinguish complete files from excerpts. A second read may supply the missing code.
+- For a repeated search, try supplying the result up front. Check whether the extra text
+  helps on new cases and whether it distracts other reviewers.
 - If the wait comes from checking, try a shorter answer that retains the evidence, consequence
   and completion condition. Include cases where the reviewer proposed an unsafe fix.
 - If grouping adds time, compare the checked findings with the combined text. Check whether
@@ -75,6 +100,22 @@ may cost money without delaying the answer.
 Change one thing at a time. Use the same tasks and budgets, interleave runs and compare slow
 cases as well as typical ones. Check [time to a correct result](../evaluation.md#decide-what-to-keep)
 before treating a faster model call as an improvement.
+
+## Repeat the review
+
+**Same inputs, fresh history.** Review one frozen change five times with the same
+contracts, comparison, paths and model settings. Start each run without saved
+answers. Count how often the author sees the same cause and consequence. Allow
+different words and equivalent fixes. Consistently missing a defect is still a miss.
+
+**Same branch, real edits.** Keep the review history. Repeat the review unchanged
+and check whether it reused the answer. Make an unrelated edit, then a partial
+repair. Check that the same issue number still identifies the remaining problem.
+Fix it fully and check that the issue closes. Reintroduce the defect through a
+different caller. A review that still passes may have missed the new evidence.
+
+Record time to a verified fix, lost findings and [unexpected issues](grading.md#check-unexpected-issues).
+A new issue on a later pass may be a real problem the earlier review missed.
 
 ## Keep related cases together
 
@@ -88,6 +129,7 @@ including over 100 clean or tricky changes checked by experts.[^roblox] Reconstr
 could know at the time. Keep all versions of one incident in the same split. Use the examples on this
 page for diagnosis and fresh incidents for deciding whether to ship.
 
+[^sweep]: [SWE-sweep, Table 7](https://arxiv.org/html/2611.35250v1#S4.SS1), November 25, 2026.
 [^raven]: [RAVEN, Table 7](https://arxiv.org/html/2612.34761v1), December 21, 2026.
 [^civer]: [CIVER, §5.3](https://arxiv.org/html/2610.36010v1), October 26, 2026.
 [^roblox]: [Scaling Engineering Judgment at Roblox, §§2–3](https://arxiv.org/pdf/2612.17494#page=2), December 9, 2026.

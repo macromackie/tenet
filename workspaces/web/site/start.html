@@ -44,8 +44,8 @@
         repository.
       </p>
       <p>
-        mise passes over releases that are less than a day old. To have the newest one now, add its version
-        number, as in <code>github:macromackie/tenet@2.3.0</code>.
+        mise skips releases less than a day old by default. To install this release now, run
+        <code>mise use -g github:macromackie/tenet@2.4.0</code>.
       </p>
       <p>
         Without mise, <code>curl -fsSL https://tenet-contracts.com/install.sh | sh</code> puts the newest
@@ -69,7 +69,10 @@
         retries.
       </p>
       <h2>Review a change</h2>
-      <p>We added retries to the sender. Tenet reviews the edit before we commit.</p>
+      <p>
+        We added retries to the sender. The queue already retries. The review shows what happens when the
+        server stays down and which retries to keep.
+      </p>
       <pre class="out"><strong>$ tenet
 </strong><span>1 issue in 1 file since main
 </span><span>

@@ -22,8 +22,8 @@ Without a key, Tenet leaves questions for a fresh agent and labels the result as
     # Edit the code.
     tenet
 
-mise passes over releases that are less than a day old. To have the newest one now, add its version: `tenet@2.3.0`. To pin Tenet for
-one repository, leave out `-g`. Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
+mise skips releases less than a day old by default. To install this release now, run
+`mise use -g github:macromackie/tenet@2.4.0`. Leave out `-g` to pin it for one repository. Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To run your own copy, use `bun install`, `bun run build` and `bun link` with [Bun](https://bun.sh) 1.5.
 
 Tenet 2 is a new program and does not read what Tenet 1 used: `tenet.toml`, and contracts in `CONTRACT.md` files. Write new contracts, which
@@ -31,7 +31,8 @@ are shorter, or pin the version you have.
 
 ## Finish a review
 
-Fix the cause and run the command Tenet prints. You can also ask a question or explain an exception.
+Use the quoted line to find the cause. Reproduce the failure and check what needs to keep working.
+After a fix, run your tests and the command Tenet prints. You can also ask a question or explain an exception.
 
     tenet reply "I removed the loop. Where do failed jobs retry now?"
 
@@ -103,7 +104,7 @@ Run `bun install --frozen-lockfile` and `bun run check` at the repository root.
 | Folder | What lives here | How to try it from the root |
 | --- | --- | --- |
 | [CLI](workspaces/cli) | The commands, reviewers, trace viewer and tests | `bun run tenet --help` |
-| [Evals](workspaces/evals/README.md) | Compare a repair with and without Tenet, then test [the next change](workspaces/evals/README.md#workflows) | `bun run evals --workflows offboard` (uses a paid model key) |
+| [Evals](workspaces/evals/README.md) | Compare [real repairs](workspaces/evals/README.md#incidents) and test [the next change](workspaces/evals/README.md#workflows) | `bun run evals --workflows offboard` (uses a paid model key) |
 | [Website](workspaces/web/site) | The public guide | Serve `workspaces/web/site` as the site root |
 
 Use [the module map](.contracts/every-file-has-a-home.md) to find the code for a particular decision.

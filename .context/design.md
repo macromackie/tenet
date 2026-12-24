@@ -54,7 +54,9 @@ What makes a good contract is itself a contract, `every-contract-can-be-broken`.
 3. **Measure.** Count size, copies, unusual lines and names still mentioned after an edit. Point out the same
    examples for the same files, whatever words the contract uses.
 4. **Review.** Reviewers work in parallel. Each sees its contract, assigned files, previous decisions and the
-   surrounding changes that fit in the question. To check omitted code, read and search the frozen files.
+   surrounding changes that fit in the question. Tenet labels complete files, excerpts and cuts within
+   excerpts. Use the supplied code where complete and look up missing evidence in the frozen files.
+   Give a concrete trigger, its consequence and what a fix needs to preserve.
 5. **Check.** Ask for a correction if a quote is missing. An independent checker tries to disprove each new
    finding. In the same answer it checks what would go wrong and whether the proposed fix would prevent
    it while preserving intended behavior. Keep the original explanation for matching. Show the corrected
@@ -197,8 +199,9 @@ file, `bin/tenet`, that needs neither Bun nor `node_modules`.
 The [evaluation suite](../workspaces/evals/README.md) reads the trace and uses the CLI's issue
 text and display limit. Its [workflow runner](../workspaces/evals/src/workflows/run.ts)
 reviews a draft in a disposable Git repository. It applies the authors' edits in memory
-and passes the resulting files to the next author. Only the suite needs QuickJS. It runs
-each example, experiment and hidden check in a fresh WebAssembly VM with no host APIs.
+and passes the resulting files to the next author. For these small JavaScript projects,
+the runner uses QuickJS to run each example and hidden check in a fresh WebAssembly
+VM with no host APIs. The CLI has no dependency on QuickJS.
 
 ## What we chose not to build
 

@@ -16,6 +16,22 @@ test("an answer is used again only while everything the reviewer looked at stays
   expect((await repository.check(looks)).asked).toContain("review");
 });
 
+test("a reviewer knows when it must fetch evidence omitted from a large file", async () => {
+  const path = "src/mail.ts";
+  const header = "// Provider already retries twice.\n" + "// delivery details\n".repeat(3000);
+  using repository = new Repository({ [path]: header + "send();\n", ".contracts/mail.md": contract("Mail") });
+  repository.write({ [path]: header + "retry(send, 3);\n" });
+  const seen: boolean[] = [];
+  await repository.check({
+    review(transcript) {
+      seen.push(transcript.includes("// Provider already retries twice."));
+      if (seen.length === 1 && transcript.includes("Excerpts")) return ["read", { path }];
+      return { problems: [] };
+    },
+  });
+  expect(seen).toEqual([false, true]);
+});
+
 test("a reviewer is shown the code around a leftover, and asked again when that code changes", async () => {
   using repository = new Repository({
     "src/read.ts": "export const plan = (user) => user.legacy_plan;\n",

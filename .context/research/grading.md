@@ -2,8 +2,10 @@
 type: benchmark
 title: Can we trust the grades?
 description: Check the grader against known answers and test the checker with misleading replies.
-generated: { by: codex/gpt-6, at: "2026-12-24T05:18:34Z" }
+generated: { by: codex/gpt-6, at: "2026-12-24T08:13:48Z" }
 sources:
+  - id: lego
+    resource: https://arxiv.org/html/2612.00862v1
   - id: cr-bench
     resource: https://arxiv.org/html/2611.02566v2
   - id: framing
@@ -27,6 +29,19 @@ If a finding seems to be missing, check the other open issues in the trace first
    a necessary fact was lost. An issue held for a later page earns no credit here.
 4. If the author got useful advice, look at the [actual edit](repair.md). A failed repair
    alone cannot tell us whether the advice was wrong.
+
+## Check unexpected issues
+
+Have a reader inspect the issue and the change without knowing which version of
+Tenet raised it. Is there a real defect, an optional improvement or a mistake?
+Separately, does the contract require a fix? A real problem outside the contract
+belongs in the task assessment. A useful suggestion alone cannot justify blocking
+the change.
+
+In 34 selected reports from LegoReview, 94 findings had no reference match. An
+audit found 51 defects, 39 useful improvements and four invalid findings.[^lego]
+This selected sample illustrates how an answer key can miss real problems.
+Estimate Tenet's accuracy on its own independently checked findings.
 
 ## Check the grader against known answers
 
@@ -63,5 +78,6 @@ In a study of pull request descriptions, unsupported reassurances raised approva
 13.6 and 14.8 percentage points on two models. Several others showed no detectable effect. Tenet sees
 a reply to a specific finding, so this is a question to test here.[^framing]
 
+[^lego]: [LegoReview, Table 2](https://arxiv.org/html/2612.00862v1), December 1, 2026.
 [^cr-bench]: [CR-Bench-v2, §5.5](https://arxiv.org/html/2611.02566v2), November 3, 2026.
 [^framing]: [When the Story Changes the Review, Figure 3](https://arxiv.org/html/2612.36207v1), December 22, 2026.

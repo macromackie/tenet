@@ -2,7 +2,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
+  mkdtempDisposableSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -11,21 +11,39 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { freeze, type Snapshot } from "@tenet/cli/git";
 import { startingContracts } from "@tenet/cli/cli";
 import type { Expected } from "./grade.ts";
 
+export type Files = Record<string, string>;
+export function starterFiles(moduleMap?: string): Files {
+  return Object.fromEntries(
+    Object.entries(startingContracts(moduleMap)).map(([name, text]) => [`.contracts/${name}.md`, text]),
+  );
+}
+
+export function changed(before: Files, after: Files) {
+  return Object.keys(after).filter((path) => before[path] !== after[path]);
+}
+
+export function changedFiles({ from: before, to: after }: { from: Files; to: Files }) {
+  return Object.fromEntries(changed(before, after).map((path) => [path, after[path]!]));
+}
+
 type Edit = { replace: string; with: string };
+type Variant = { change: Case["change"]; because: string };
 export type Case = {
   about: string;
   set: "tune" | "hold";
   breaks: Expected[];
   also?: Expected[];
   repair?: Case["change"];
-  incomplete?: { change: Case["change"]; because: string };
+  incomplete?: Variant;
+  regression?: Variant;
   change: Record<string, string | null | Edit[] | { move: string }>;
 };
 const HERE = join(import.meta.dirname, "..");
-const starters = startingContracts(readFileSync(join(HERE, "modules.md"), "utf8").trimEnd() + "\n\n");
+const starters = starterFiles(readFileSync(join(HERE, "modules.md"), "utf8").trimEnd() + "\n\n");
 export const read = <T>(folder: string, name: string) =>
   Bun.YAML.parse(readFileSync(join(HERE, folder, `${name}.yaml`), "utf8")) as T;
 export const names = (folder: string) =>
@@ -37,7 +55,7 @@ function build(root: string, { change }: Case) {
   // The rules of the made-up app are its own and the ones Tenet starts every repository with.
   renameSync(join(root, "contracts"), join(root, ".contracts"));
   for (const [name, text] of Object.entries(starters)) {
-    const file = join(root, ".contracts", `${name}.md`);
+    const file = join(root, name);
     if (!existsSync(file)) writeFileSync(file, text);
   }
   startChange(root, change);
@@ -96,9 +114,37 @@ export function trials(name: string, known: Case, family: boolean): Trial[] {
   ];
 }
 
+export const unrelatedEdit = {
+  "README.md": [{ replace: "# Toolshed", with: "# Toolshed at Harbour Tool Library" }],
+};
+
+/** A partial repair or a regression can expose the same fault in a new caller. */
+export function applyVariant(root: string, known: Case, { change, because }: Variant) {
+  applyChanges(root, change);
+  const original = known.breaks[0]!;
+  const paths = [...new Set([...original.paths, ...Object.keys(change)])];
+  return [{ ...original, paths, because }];
+}
+
+function checkout() {
+  return mkdtempDisposableSync(join(tmpdir(), "tenet-eval-"));
+}
+
+export async function withDraft<T>(
+  base: Files,
+  draft: Case["change"],
+  run: (snapshot: Snapshot) => Promise<T>,
+) {
+  using folder = checkout();
+  applyChanges(folder.path, base);
+  startChange(folder.path, draft);
+  using snapshot = freeze(folder.path);
+  return await run(snapshot);
+}
+
 export function prepare({ name, known, variant }: Trial) {
-  const root = mkdtempSync(join(tmpdir(), "tenet-eval-"));
-  const cleanup = () => rmSync(root, { recursive: true, force: true });
+  const folder = checkout();
+  const root = folder.path;
   try {
     build(root, known);
     let expected = known.breaks;
@@ -106,17 +152,16 @@ export function prepare({ name, known, variant }: Trial) {
       applyChanges(root, known.repair!);
       expected = [];
     }
-    if (variant === "incomplete") {
-      applyChanges(root, known.incomplete!.change);
-      expected = [{ ...known.breaks[0]!, because: known.incomplete!.because }];
-    }
-    if (variant === "unrelated")
-      applyChanges(root, {
-        "README.md": [{ replace: "# Toolshed", with: "# Toolshed at Harbour Tool Library" }],
-      });
-    return { root, expected, also: variant === "fixed" ? [] : (known.also ?? []), [Symbol.dispose]: cleanup };
+    if (variant === "incomplete") expected = applyVariant(root, known, known.incomplete!);
+    if (variant === "unrelated") applyChanges(root, unrelatedEdit);
+    return {
+      root,
+      expected,
+      also: variant === "fixed" ? [] : (known.also ?? []),
+      [Symbol.dispose]: () => folder.remove(),
+    };
   } catch (error) {
-    cleanup();
+    folder.remove();
     throw new Error(`Cannot build ${name}/${variant}`, { cause: error });
   }
 }

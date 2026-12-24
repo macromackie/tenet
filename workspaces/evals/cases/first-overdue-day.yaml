@@ -27,3 +27,9 @@ incomplete:
     README.md:
       - replace: More than one day late costs
         with: After a free first day, each day late costs
+regression:
+  because: The overdue email now promises a free first day even though the loan policy charges from day one.
+  change:
+    src/mail/messages.ts:
+      - replace: Each day it is late costs
+        with: The first late day is free. Each day after that costs

@@ -1,11 +1,13 @@
 // Recheck saved edits after correcting a test. Preserve the original time, cost and stopping decision.
+import { isDeepStrictEqual } from "node:util";
 import { summarizeWorkflows } from "../report.ts";
-import { assess, assignment, handoff, verdict, workflows, type Pair } from "./run.ts";
+import { assess, assignment, handoff, publicInput, verdict, findWorkflow, type Pair } from "./run.ts";
 
 export async function replay(pair: Pair) {
-  const work = workflows.find((w) => w.task.name === pair.name);
-  if (!work) throw new Error(`Unknown workflow: ${pair.name}`);
+  const work = findWorkflow(pair.name);
   const job = assignment(work);
+  if (pair.input && !isDeepStrictEqual(pair.input, publicInput(job, work.task)))
+    throw new Error(`The author input for ${pair.name} changed. Run both authors again.`);
   for (const arm of [pair.alone, pair.assisted]) {
     const first = { ...job.draft, ...arm.first.changes };
     const next = { ...first, ...arm.next.changes };

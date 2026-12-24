@@ -15,6 +15,18 @@ export function median(values: number[]) {
   return values.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
+type Stage = { cost: number; seconds: number };
+
+// All attempts contribute spend, including those that ran out of time or failed a check.
+export function totals(attempts: { first: Stage; next: Stage; passed: boolean }[], unit: string) {
+  const times = attempts.map(({ first, next }) => first.seconds + next.seconds).sort((a, b) => a - b);
+  const cost = attempts.reduce((sum, { first, next }) => sum + first.cost + next.cost, 0);
+  const passed = attempts.filter((a) => a.passed).length;
+  const spending =
+    `$${cost.toFixed(3)} total` + (passed ? `, $${(cost / passed).toFixed(3)} per ${unit}.` : ".");
+  return { times, passed, spending };
+}
+
 export function summarizeWorkflows(pairs: Pair[]) {
   for (const { project, name, alone, assisted } of pairs)
     console.log(`${project}/${name}: alone ${describe(alone)}, assisted ${describe(assisted)}`);
@@ -22,17 +34,21 @@ export function summarizeWorkflows(pairs: Pair[]) {
   const matched = pairs.filter((p) => p.alone.first.passed && p.assisted.first.passed);
   for (const arm of ["alone", "assisted"] as const) {
     const list = pairs.map((p) => p[arm]);
-    const times = list.map((a) => a.first.seconds + a.next.seconds);
-    const cost = list.reduce((sum, a) => sum + a.first.cost + a.next.cost, 0);
-    const wins = list.filter(both).length;
+    const {
+      times,
+      passed: wins,
+      spending,
+    } = totals(
+      list.map((a) => ({ first: a.first, next: a.next, passed: both(a) })),
+      "completed workflow",
+    );
     const edited = pairs.filter((p) => p.clean && Object.keys(p[arm].first.changes).length).length;
     const lost = list.filter((a) => a.first.lost.length || (a.first.passed && a.next.lost.length)).length;
     console.log(
       `${arm}: ${list.filter((a) => a.first.passed).length}/${list.length} first, ${wins}/${list.length} both. ${edited} clean drafts edited, ${lost} with regressions.`,
     );
     console.log(
-      `  Median ${median(times).toFixed(1)}s, longest ${Math.max(...times).toFixed(1)}s. $${cost.toFixed(3)} total` +
-        (wins ? `, $${(cost / wins).toFixed(3)} per completed workflow.` : "."),
+      `  Median ${median(times).toFixed(1)}s, longest ${Math.max(...times).toFixed(1)}s. ${spending}`,
     );
     if (matched.length) {
       const next = matched.map((p) => p[arm].next);

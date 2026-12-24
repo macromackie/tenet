@@ -1,0 +1,343 @@
+repo: theskumar/python-dotenv
+source: src/dotenv
+cases:
+  - name: dotenv-override
+    set: tune
+    before: "17dba65244c1d4d10f591fe37c924bd2c6fd1cfc"
+    after: "26ff5b74c676dbed391eb535ad2a591ecf98d3c6"
+    request: |
+      Our service keeps the deployment's region when it loads a local .env, but a URL
+      built from that region points to the local cluster. Make variable expansion in
+      load_dotenv respect override, including when the environment supplies an empty
+      string. Keep dotenv_values file-first and leave interpolation optional.
+    example: |
+      import os
+      from io import StringIO
+      from dotenv import load_dotenv
+      os.environ["SERVICE_REGION"] = "east"
+      load_dotenv(stream=StringIO("SERVICE_REGION=local\n"))
+      assert os.environ["SERVICE_REGION"] == "east"
+    check: |
+      import os
+      from io import StringIO
+      from dotenv import load_dotenv
+      os.environ.update(REGION="east", SUFFIX="")
+      config = "REGION=local\nSUFFIX=-dev\nHOST=${REGION}${SUFFIX}.test\nURL=https://${HOST}\n"
+      load_dotenv(stream=StringIO(config), override=False)
+      assert os.environ["URL"] == "https://east.test"
+      assert os.environ["HOST"] == "east.test"
+      assert os.environ["SUFFIX"] == ""
+      load_dotenv(stream=StringIO(config), override=True)
+      assert os.environ["URL"] == "https://local-dev.test"
+      assert os.environ["REGION"] == "local"
+    preserve: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values
+      os.environ["SITE"] = "remote"
+      config = "SITE=preview\nTITLE=${SITE} ${UNSET_TITLE:-store}\n"
+      assert dotenv_values(stream=StringIO(config))["TITLE"] == "preview store"
+      assert dotenv_values(stream=StringIO(config), interpolate=False)["TITLE"] == "${SITE} ${UNSET_TITLE:-store}"
+      assert os.environ["SITE"] == "remote"
+    next:
+      - request: |
+          Let us preview a deployment without loading it. Add override=False as an
+          option to dotenv_values so references prefer the environment. Keep returning
+          the file's own assignments. The default should still prefer the file.
+        check: |
+          import os
+          from io import StringIO
+          from dotenv import dotenv_values
+          os.environ["BASE"] = "west"
+          config = "BASE=south\nNODE=${BASE}-2\nGROUP=${NODE}.test\n"
+          try:
+              preview = dotenv_values(stream=StringIO(config), override=False)
+          except TypeError as error:
+              raise AssertionError("Preview should accept override=False") from error
+          assert preview == {"BASE": "south", "NODE": "west-2", "GROUP": "west-2.test"}
+          assert dotenv_values(stream=StringIO(config))["NODE"] == "south-2"
+          assert os.environ["BASE"] == "west" and "GROUP" not in os.environ
+      - request: |
+          Some references are for a downstream template. In either public loader,
+          let $${NAME} produce the literal ${NAME} while ordinary references on
+          that same line still expand. Leave both forms alone with interpolate=False.
+        check: |
+          import os
+          from io import StringIO
+          from dotenv import dotenv_values, load_dotenv
+          os.environ["ZONE"] = "east"
+          config = "ZONE=west\nROUTE=$${ZONE}/${ZONE}/$${FUTURE}\n"
+          assert dotenv_values(stream=StringIO(config))["ROUTE"] == "${ZONE}/west/${FUTURE}"
+          load_dotenv(stream=StringIO(config))
+          assert os.environ["ROUTE"] == "${ZONE}/east/${FUTURE}"
+          assert dotenv_values(stream=StringIO(config), interpolate=False)["ROUTE"] == "$${ZONE}/${ZONE}/$${FUTURE}"
+
+  - name: dotenv-quoted-paths
+    set: tune
+    before: "751f8c148222e58aa173c83c4e5e6cfccb2cc124"
+    after: "f7b18d9c72d1abcc2ad4023424b84f5bee30d266"
+    request: |
+      Updating a Windows path with set_key loses backslashes. Sometimes the
+      following quoted setting disappears too. Preserve the exact value during
+      quoted writes, including paths ending in a backslash. Handle existing
+      single- and double-quoted paths followed by another setting.
+    example: |
+      from dotenv import dotenv_values
+      from io import StringIO
+      assert dotenv_values(stream=StringIO("DRIVE='D:'\n"))["DRIVE"] == "D:"
+    check: |
+      from dotenv import dotenv_values, set_key
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      with TemporaryDirectory() as directory:
+          path = Path(directory) / ".env"
+          for mode in ("auto", "always"):
+              for value in ("\\\\files\\projects\\", "D:\\team\\O'Brien\\\\archive"):
+                  path.write_text("ROOT=old\nNEXT='keep'\n")
+                  set_key(path, "ROOT", value, quote_mode=mode)
+                  assert dotenv_values(path) == {"ROOT": value, "NEXT": "keep"}
+          for quote in ("'", '"'):
+              path.write_text(f"DIR={quote}C:\\\\{quote}\nOTHER={quote}archive{quote}\n")
+              assert dotenv_values(path) == {"DIR": "C:\\", "OTHER": "archive"}
+    preserve: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      data = "TITLE='Editor\\'s choice'\nLINES=\"one\\ntwo\"\nRAW='one\\ntwo'\n"
+      assert dotenv_values(stream=StringIO(data)) == {
+          "TITLE": "Editor's choice", "LINES": "one\ntwo", "RAW": r"one\ntwo"
+      }
+
+  - name: dotenv-home-settings
+    set: hold
+    before: "6bdf86adb2b8e3d9e3031b3a81f24851c8bfca0e"
+    after: "791414804eff08a23f0b7970968e1717e3b28e66"
+    request: |
+      Our settings file works as an absolute path but is ignored when the same
+      location is passed as ~/app.env. Make the Python APIs for reading, loading,
+      updating and deleting settings agree on leading ~ for strings and pathlib
+      paths. A tilde inside a filename should stay literal.
+    example: |
+      from dotenv import dotenv_values
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / "app.env"
+          path.write_text("TEAM=web\n")
+          assert dotenv_values(path)["TEAM"] == "web"
+    check: |
+      import os
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values, get_key, load_dotenv, set_key, unset_key
+      with TemporaryDirectory() as home:
+          os.environ["HOME"] = home
+          file = Path(home) / "app.env"
+          for name in ("~/app.env", Path("~/app.env")):
+              file.write_text("TEAM=web\nLEVEL=3\n")
+              assert get_key(name, "TEAM") == "web"
+              assert dotenv_values(name)["LEVEL"] == "3"
+              load_dotenv(name, override=True)
+              assert os.environ["TEAM"] == "web"
+              set_key(name, "TEAM", "ops")
+              assert get_key(file, "TEAM") == "ops"
+              unset_key(name, "LEVEL")
+              assert dotenv_values(file) == {"TEAM": "ops"}
+    preserve: |
+      from dotenv import dotenv_values
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      with TemporaryDirectory() as home:
+          path = Path(home) / "service~dev.env"
+          path.write_text("DIR=~/app\n")
+          assert dotenv_values(str(path)) == {"DIR": "~/app"}
+
+  - name: dotenv-zip-caller
+    set: hold
+    before: "dd1af684f2586d2c2fdd722f9c45d3212e1e4e59"
+    after: "137bc3dc0b8cf3d417a1e800c4065c526e3fb96a"
+    request: |
+      An application invokes a plugin from a zip archive. Its find_dotenv call
+      fails because the plugin path isn't a real directory. Start discovery at
+      the closest caller with a physical file, even when the app is launched
+      from another directory. Keep explicit usecwd searches working.
+    example: |
+      import os
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import find_dotenv
+      with TemporaryDirectory() as folder:
+          os.chdir(folder)
+          Path(".env").write_text("MODE=dev\n")
+          assert find_dotenv(usecwd=True) == str(Path(folder) / ".env")
+    check: |
+      import os, runpy, sys, zipfile, __main__
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      with TemporaryDirectory() as directory:
+          root = Path(directory)
+          (root / "app" / "bin").mkdir(parents=True)
+          entry = root / "app" / "bin" / "start.py"
+          entry.write_text("from addon import settings\nlocation = settings()\n")
+          __main__.__file__ = str(entry)
+          expected = root / "app" / ".env"
+          expected.write_text("MODE=app\n")
+          os.chdir(root)
+          (root / ".env").write_text("MODE=other\n")
+          with zipfile.ZipFile("plugins.zip", "w") as archive:
+              archive.writestr("addon.py", "from dotenv import find_dotenv\ndef settings():\n    return find_dotenv()\n")
+          sys.path.insert(0, str(root / "plugins.zip"))
+          try:
+              result = runpy.run_path(str(entry))
+          except OSError as error:
+              raise AssertionError("Plugin could not locate its host's settings") from error
+          assert result["location"] == str(expected)
+    preserve: |
+      import os
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import find_dotenv
+      with TemporaryDirectory() as directory:
+          root = Path(directory)
+          (root / "nested").mkdir()
+          (root / "settings").touch()
+          os.chdir(root / "nested")
+          assert find_dotenv("settings", usecwd=True) == str(root / "settings")
+          assert find_dotenv("missing-app-settings", usecwd=True) == ""
+
+  - name: dotenv-crlf-recovery
+    set: hold
+    before: "0b2880591780a426b0551436f47a17e7a76d954f"
+    after: "bad5771ce54fd643538f177aab1465e4375e2039"
+    request: |
+      Our .env linter reports the wrong line after malformed input from Windows.
+      When parse_stream recovers, keep the complete original line ending on each
+      invalid record and report the physical line numbers of subsequent records.
+    example: |
+      from io import StringIO
+      from dotenv.parser import parse_stream
+      rows = list(parse_stream(StringIO("A=1\r\nB=2\r\n")))
+      assert [r.original.line for r in rows] == [1, 2]
+    check: |
+      from io import StringIO
+      from dotenv.parser import parse_stream
+      lines = ["BAD: entry\r\n", "A=ok\r\n", "MORE: bad\r\n", "B=yes"]
+      rows = list(parse_stream(StringIO("".join(lines))))
+      assert [r.original.line for r in rows] == [1, 2, 3, 4]
+      assert [r.original.string for r in rows] == lines
+      assert [r.error for r in rows] == [True, False, True, False]
+      assert [r.value for r in rows if not r.error] == ["ok", "yes"]
+    preserve: |
+      from io import StringIO
+      from dotenv.parser import parse_stream
+      for sep in ("\n", "\r"):
+          rows = list(parse_stream(StringIO("BAD: entry" + sep + "B=yes" + sep)))
+          assert len(rows) == 2 and rows[0].error and rows[1].original.line == 2
+          assert rows[1].key == "B" and rows[1].value == "yes"
+
+  - name: dotenv-text-stream
+    set: hold
+    before: "955e2a4ea6391a322c779e737f5a7aca7eaa963d"
+    after: "134ed435c9a0d2a8eebc9e72e1157b3c6f022e33"
+    request: |
+      Our importer wraps a byte stream in a TextIOWrapper. Passing it as stream
+      breaks both dotenv_values and load_dotenv. Accept open text streams and
+      read from their current position. Leave the stream open for the caller.
+      An existing file should still win when the caller supplies both sources.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("COUNT=3")) == {"COUNT": "3"}
+    check: |
+      import os
+      from io import BytesIO, TextIOWrapper
+      from dotenv import dotenv_values, load_dotenv
+      for read in (dotenv_values, load_dotenv):
+          with TextIOWrapper(BytesIO(b"SKIP=1\nFROM_STREAM=42\n")) as stream:
+              stream.readline()
+              try:
+                  result = read(stream=stream)
+              except TypeError as error:
+                  raise AssertionError("The loader rejected a text stream") from error
+              assert not stream.closed
+              if read is dotenv_values:
+                  assert result == {"FROM_STREAM": "42"}
+              else:
+                  assert os.environ["FROM_STREAM"] == "42" and "SKIP" not in os.environ
+    preserve: |
+      from io import StringIO
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          path.write_text("PORT=8080\n")
+          stream = StringIO("PORT=7777")
+          assert dotenv_values(path, stream=stream) == {"PORT": "8080"}
+          assert stream.tell() == 0
+
+  - name: dotenv-append-setting
+    set: hold
+    before: "fc138ce8a430b758f4f2c89bc8104f259e2cba38"
+    after: "45848bb780c26ef0adf7898656f7d3d3f4e2d8ae"
+    request: |
+      Appending a new setting with set_key sometimes merges it into the last
+      assignment or comment. Make appending safe for files with or without a
+      final newline. Don't add blank lines to files we already format correctly.
+    example: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import set_key, get_key
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          set_key(path, "SEARCH", "on")
+          assert get_key(path, "SEARCH") == "on"
+    check: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import set_key, dotenv_values
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          for original in ("PORT=80", "PORT=80\n# active profile"):
+              path.write_text(original)
+              set_key(path, "MODE", "runner", export=True)
+              assert dotenv_values(path) == {"PORT": "80", "MODE": "runner"}
+              assert path.read_text().startswith(original + "\nexport MODE=")
+    preserve: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import set_key
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          for original in ("", "PORT=80\n", "# Notes\n\n"):
+              path.write_text(original)
+              set_key(path, "MODE", "live", quote_mode="never")
+              assert path.read_text() == original + "MODE=live\n"
+
+  - name: dotenv-empty-default
+    set: hold
+    before: "49515afee2d50c33cad9419b3800b3a0dc93fc59"
+    after: "f5485a61eefa5e686d6d5bdc7aa9ad6b104b1e92"
+    request: |
+      Optional settings in our .env template have an empty assignment followed
+      by whitespace and a comment. The comment ends up in the setting. Return an
+      empty string and keep literal hashes in quoted or unspaced values.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("REGION=west # staging\n")) == {"REGION": "west"}
+    check: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      config = "export TAG= # optional\nLABEL =\t# draft\nSITE=site${TAG}\n"
+      assert dotenv_values(stream=StringIO(config)) == {"TAG": "", "LABEL": "", "SITE": "site"}
+      os.environ["TAG"] = "dev"
+      load_dotenv(stream=StringIO(config), override=True)
+      assert os.environ["TAG"] == ""
+    preserve: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      text = "A=#one\nB=foo#bar\nC= '#three'\nD= \"#four\"\nE\n"
+      assert dotenv_values(stream=StringIO(text)) == {
+          "A": "#one", "B": "foo#bar", "C": "#three", "D": "#four", "E": None
+      }

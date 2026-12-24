@@ -1,0 +1,16 @@
+sql-query-hints:
+  sqlparse/filters/others.py:
+    - replace: |-
+        get_next_comment()
+                while token:
+      with: |-
+        get_next_comment()
+                while token:
+                    if token.value.startswith('/*+'):
+                        tidx, token = tlist.token_next_by(i=sql.Comment, t=T.Comment, idx=tidx)
+                        continue
+
+sql-script-blocks:
+  sqlparse/keywords.py:
+    - replace: '\s+WHILE)'
+      with: '\s+WHILE|\s+FOR)'

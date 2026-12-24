@@ -8,7 +8,8 @@ description: What makes a review useful, how Tenet works and how to tell whether
 
 Tenet helps an agent land a correct change and leave the next change easier to make.
 The owner decides what matters. The author writes those rules in plain English as
-contracts. Tenet checks the change against them. The author decides how to do the work.
+contracts. Tenet checks the change against them. The author decides how to do the work and
+checks that it solves the original request.
 
 | If you want to… | Start here |
 | --- | --- |

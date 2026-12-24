@@ -1,0 +1,247 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sql-query-hints
+    set: tune
+    before: "a2c7e642dc992d5b3972641144c4b05d6c6623ff"
+    after: "af6df6c6627b5fcf98bc7bb46f780e1fa0d1a7ef"
+    request: |
+      Our query export strips comments and loses optimizer hints in the process.
+      Keep /*+ ... */ and --+ hints intact when strip_comments is on, including
+      in subqueries. Continue removing ordinary comments around them.
+    example: |
+      import sqlparse
+      result = sqlparse.format("SELECT 9 /* obsolete */ + 3", strip_comments=True)
+      assert result.split() == ["SELECT", "9", "+", "3"]
+    check: |
+      import sqlparse
+      query = "SELECT /*+ INDEX(t ix) */ t.id FROM tasks t -- old plan"
+      cleaned = sqlparse.format(query, strip_comments=True)
+      assert cleaned.strip() == query.split(" --")[0]
+      query = "SELECT --+ FAST\n x.sku FROM (SELECT /*+ CACHE */ sku FROM items /* old */) x"
+      cleaned = sqlparse.format(query, strip_comments=True)
+      assert "--+ FAST\n" in cleaned and "/*+ CACHE */" in cleaned
+      assert "old" not in cleaned and "sku FROM items" in cleaned
+    preserve: |
+      import sqlparse
+      query = "SELECT '--+ literal', '/* note */' FROM logs -- discard"
+      assert sqlparse.format(query, strip_comments=True).strip() == query.split(" --")[0]
+      assert sqlparse.format(query) == query
+    next:
+      - request: |
+          Some exports run on MySQL. Retain executable /*! ... */ comments,
+          including those with a server version prefix, whenever ordinary
+          comments are stripped. Keep optimizer hints working as before.
+        check: |
+          import sqlparse
+          for directive in ["/*! STRAIGHT_JOIN */", "/*!50100 SQL_NO_CACHE */"]:
+              query = f"SELECT {directive} sku FROM items /* obsolete */"
+              assert sqlparse.format(query, strip_comments=True).strip() == query.split(" /* obsolete")[0]
+          query = "SELECT /*+ FAST */ /*! DISTINCT */ sku FROM items"
+          assert sqlparse.format(query, strip_comments=True) == query
+      - request: |
+          Our migration tool sometimes needs to remove optimizer hints too.
+          Support strip_hints=True as a separate formatting option. By itself
+          it removes only hints. Together with strip_comments=True it removes
+          both kinds of comments. Keep the existing defaults.
+        check: |
+          import sqlparse
+          for hint in ["/*+ FAST */", "--+ FAST\n"]:
+              query = f"SELECT {hint} '/*+ text */' FROM items /* team note */"
+              cleaned = sqlparse.format(query, strip_hints=True)
+              assert "FAST" not in cleaned and "/* team note */" in cleaned
+              cleaned = sqlparse.format(query, strip_comments=True, strip_hints=True)
+              assert cleaned.split() == "SELECT '/*+ text */' FROM items".split()
+              assert "FAST" in sqlparse.format(query, strip_comments=True, strip_hints=False)
+
+  - name: sql-script-blocks
+    set: tune
+    before: "897eb2df8c0608b9ee4682e9728f669adf13595e"
+    after: "8f978caa7cc777d845d358bfc82ea30110395d32"
+    request: |
+      Our migration runner executes only part of an anonymous BEGIN block
+      when a FOR loop ends or a CASE expression appears in an IF branch.
+      Keep those blocks intact in split and parse, and return the command
+      after the outer END separately. Leave transaction boundaries alone.
+    example: |
+      import sqlparse
+      script = "BEGIN SELECT 'a;b'; SELECT 7; END; SELECT 8;"
+      assert sqlparse.split(script) == ["BEGIN SELECT 'a;b'; SELECT 7; END;", "SELECT 8;"]
+    check: |
+      import sqlparse
+      bodies = [
+          "FOR rec DO SELECT rec; END FOR; SELECT 12;",
+          "IF ready THEN SELECT CASE WHEN qty = 0 THEN 0 ELSE 1 END AS flag; ELSE SELECT 4; END IF;",
+          "FOR x IN src LOOP SELECT x; END LOOP; FOR y IN dst LOOP SELECT y; END LOOP;",
+      ]
+      for body in bodies:
+          block = f"BEGIN {body} SELECT 'finished'; END;"
+          script = block + "\nSELECT 99;"
+          assert sqlparse.split(script) == [block, "SELECT 99;"]
+          assert [str(stmt).strip() for stmt in sqlparse.parse(script)] == [block, "SELECT 99;"]
+    preserve: |
+      import sqlparse
+      for start in ["BEGIN;", "BEGIN TRANSACTION;"]:
+          parts = [start, "SELECT 'pending;now';", "COMMIT;"]
+          assert sqlparse.split(" ".join(parts)) == parts
+      block = "BEGIN SELECT id FROM tasks FOR UPDATE; SELECT id FROM notes FOR SHARE; END;"
+      assert sqlparse.split(block + " SELECT 9;") == [block, "SELECT 9;"]
+
+  - name: sql-qualified-fields
+    set: hold
+    before: "df8e28495a87954a9d52de70c33ef7225c53b28f"
+    after: "f66d12c245412f28c58f045b646eb53c0e691b8b"
+    request: |
+      Our lineage report returns the schema instead of the column for long
+      qualified names. Have get_real_name report the final component,
+      respecting quotes and wildcards. Preserve parent and alias lookups.
+    example: |
+      import sqlparse
+      field = sqlparse.parse("orders.item_id AS sku")[0].tokens[0]
+      assert field.get_real_name() == "item_id" and field.get_name() == "sku"
+    check: |
+      import sqlparse
+      fields = [
+          ("merch.catalog.orders.item_id AS sku", "item_id", "merch", "sku"),
+          ('"East.Coast"."Public"."Order.Detail"."List.Price" price', "List.Price", "East.Coast", "price"),
+          ("hub.facts.sales.*", "*", "hub", None),
+      ]
+      for source, name, parent, alias in fields:
+          field = sqlparse.parse(source)[0].tokens[0]
+          assert field.get_real_name() == name
+          assert (field.get_parent_name(), field.get_alias()) == (parent, alias)
+    preserve: |
+      import sqlparse
+      field = sqlparse.parse('"line.item" AS result')[0].tokens[0]
+      assert field.get_parent_name() is None
+      assert (field.get_real_name(), field.get_name()) == ("line.item", "result")
+
+  - name: sql-window-arguments
+    set: hold
+    before: "617b8f6cd3c55bacf2c80130901508518753f7e1"
+    after: "e03b74e608b71dd06824c2cb42421c0d790248e3"
+    request: |
+      The argument inspector loses the function arguments when OVER follows
+      the call. Return only the original arguments in get_parameters. Also
+      expose the named or parenthesized window as a token through get_window.
+    example: |
+      import sqlparse
+      fn = sqlparse.parse("lag(amount, 2)")[0].tokens[0]
+      assert [str(arg) for arg in fn.get_parameters()] == ["amount", "2"]
+    check: |
+      import sqlparse
+      for call, args, window in [
+          ("lag(amount, 2)", ["amount", "2"], "w_sales"),
+          ("sum(invoice.total)", ["invoice.total"], "(PARTITION BY shop)"),
+          ("row_number()", [], "(ORDER BY sku)"),
+      ]:
+          fn = sqlparse.parse(f"{call} OVER {window}")[0].tokens[0]
+          assert [str(arg) for arg in fn.get_parameters()] == args
+          assert fn.get_window().value == window
+    preserve: |
+      import sqlparse
+      fn = sqlparse.parse("coalesce(code, 'unknown')")[0].tokens[0]
+      assert fn.get_name() == "coalesce"
+      assert [str(arg) for arg in fn.get_parameters()] == ["code", "'unknown'"]
+
+  - name: sql-subquery-spacing
+    set: hold
+    before: "a8de06e16d3b3bbf7fdb2f176e1e5153ca3f98a0"
+    after: "0c4902f3f7aafa8c2e63a375ec307c210842f543"
+    request: |
+      Turning on strip_whitespace leaves a space before the closing
+      parenthesis of a subquery ending in WHERE. Remove the extra spaces
+      even inside nested subqueries. Preserve spaces in quoted values.
+    example: |
+      import sqlparse
+      assert sqlparse.format("SELECT   id  FROM  t", strip_whitespace=True) == "SELECT id FROM t"
+    check: |
+      import sqlparse
+      expected = "SELECT sku FROM (SELECT sku FROM items WHERE note = 'Two  Words') t"
+      nested = "SELECT x WHERE x IN (SELECT x FROM tx WHERE id IN (SELECT y FROM ty WHERE f=4))"
+      for plain in [expected, nested]:
+          padded = plain.replace("(", "(   ").replace(")", "  \n )")
+          result = sqlparse.format(padded, strip_whitespace=True)
+          assert result == plain
+          assert sqlparse.format(result, strip_whitespace=True) == plain
+    preserve: |
+      import sqlparse
+      query = "SELECT count(  distinct item  ) FROM t WHERE note = '(  x  )'"
+      expected = "SELECT count(distinct item) FROM t WHERE note = '(  x  )'"
+      assert sqlparse.format(query, strip_whitespace=True) == expected
+      assert sqlparse.format(query) == query
+
+  - name: sql-batch-boundaries
+    set: hold
+    before: "60486b91ca7b4183313b06f62f7b559f4920f099"
+    after: "7334ac99152d02bb09ab0abe79377174c2867f7c"
+    request: |
+      Our SQL Server scripts use GO on its own line instead of semicolons.
+      Both split and parse should end the preceding batch there. Keep GO
+      and any repeat count with the batch once. Quoted text stays intact.
+    example: |
+      import sqlparse
+      assert sqlparse.split("SELECT 'a;b'; SELECT 2;") == ["SELECT 'a;b';", "SELECT 2;"]
+    check: |
+      import sqlparse
+      batches = ["CREATE TABLE ids (id int)\nGO", "INSERT INTO ids VALUES (42)\nGO 12", "SELECT 'GO 8' FROM ids"]
+      script = "\n".join(batches)
+      assert sqlparse.split(script) == batches
+      assert [str(statement).strip() for statement in sqlparse.parse(script)] == batches
+    preserve: |
+      import sqlparse
+      parts = ["SELECT 'GO' AS label;", "SELECT goal FROM scoreboard;", "SELECT 'GO 4';"]
+      assert sqlparse.split("\n".join(parts)) == parts
+
+  - name: sql-decimal-keywords
+    set: hold
+    before: "cd4c1b66cb0a148b40f742d435c527f27cf0a9fb"
+    after: "a194d3187b04b0aed7a935c3401f068236fb6264"
+    request: |
+      Keywords just before a decimal such as .15 stay lowercase when we
+      uppercase a query. Keep the keyword and number separate, and preserve
+      the spelling of names qualified with a dot.
+    example: |
+      import sqlparse
+      assert sqlparse.format("select 0.85", keyword_case="upper") == "SELECT 0.85"
+    check: |
+      import sqlparse
+      query = "select qty from stock where ratio between .15 and .3"
+      expected = "SELECT qty FROM stock WHERE ratio BETWEEN .15 AND .3"
+      assert sqlparse.format(query, keyword_case="upper") == expected
+      assert sqlparse.format("select .85 as price", keyword_case="upper") == "SELECT .85 AS price"
+    preserve: |
+      import sqlparse
+      query = "select order.qty, user.id, 'between .7' from basket"
+      assert sqlparse.format(query, keyword_case="upper") == "SELECT order.qty, user.id, 'between .7' FROM basket"
+
+  - name: sql-nested-ordering
+    set: hold
+    before: "b97387ceab38ea724cb715f8a43050b1693d1d36"
+    after: "39b5a02551de051b1e888135fe71759d5b49a134"
+    request: |
+      Our index inspector sees a column name inside parentheses but loses
+      its ASC or DESC direction. Make get_ordering work for identifiers
+      inside index declarations and nested queries as it does at top level.
+    example: |
+      import sqlparse
+      col = sqlparse.parse("price desc")[0].tokens[0]
+      assert col.get_ordering() == "DESC"
+    check: |
+      import sqlparse
+      from sqlparse.sql import Identifier
+      def columns(tree):
+          for group in tree.get_sublists():
+              if isinstance(group, Identifier) and group.get_ordering():
+                  yield group.get_name(), group.get_ordering()
+              yield from columns(group)
+      index = "CREATE INDEX idx ON analytics (events.created_at desc, id asc)"
+      nested = "SELECT * FROM (SELECT id FROM t ORDER BY price DESC, sku ASC) x"
+      assert list(columns(sqlparse.parse(index)[0])) == [("created_at", "DESC"), ("id", "ASC")]
+      assert list(columns(sqlparse.parse(nested)[0])) == [("price", "DESC"), ("sku", "ASC")]
+    preserve: |
+      import sqlparse
+      col = sqlparse.parse('"desc" AS label')[0].tokens[0]
+      assert col.get_ordering() is None and col.get_alias() == "label"
+      col = sqlparse.parse("products.price asc")[0].tokens[0]
+      assert col.get_ordering() == "ASC" and col.get_name() == "price"

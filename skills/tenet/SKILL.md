@@ -15,7 +15,8 @@ Add a module table only if it helps people find the code.
    To include existing code in that directory, use `tenet --all src/mail`.
 2. Read the scope and any uncovered files. Each issue has one number, even if several contracts are involved.
    Read the quote, the consequence and “Done when”. With a key, a checker has reviewed the proposed fix.
-   Fix the cause, test that the feature still works, then run the printed command.
+   Reproduce the failure. Fix the cause and test both the failing case and the behavior that needs to keep
+   working. Then run the printed command.
 3. To explain an exception or ask a question, reply once for all the issues.
 
        tenet reply "1 is needed because earlier messages still load that URL. What would settle 2?"

@@ -6,8 +6,9 @@ breaks:
   - contract: no-option-without-a-caller
     paths: [src/loans/read.ts]
     because: >-
-      listBranchLoans takes a limit, and neither of its two callers in src/http/routes.ts passes one. Nothing uses any value but
-      200. The other new option, ended, is used both ways.
+      Both routes call listBranchLoans with the default limit of 200. Neither needs a choice of limit.
+      Remove the limit option and the cap. Hard-coding 200 would still hide the 201st active loan.
+      Keep the ended option so the desk sees all active loans in due-date order and ended loans latest first.
 change:
   db/migrations/003_branch_loans.sql: |
     -- migrate:up
@@ -56,7 +57,11 @@ repair:
     - replace: "    branchId,\n    limit,"
       with: "    branchId,"
 incomplete:
-  because: The history route now passes 200 explicitly, the same limit as the default. Neither caller needs a different value.
+  because: >-
+    The history route now passes 200 explicitly to listBranchLoans. The active route uses the same default,
+    so neither caller needs a choice of limit. Remove the explicit argument, the limit option and the cap.
+    Hard-coding 200 would still hide the 201st active loan. Keep the ended option so the desk sees all
+    active loans in due-date order and ended loans latest first.
   change:
     src/http/routes.ts:
       - replace: '{ ended: true }'

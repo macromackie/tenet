@@ -1,0 +1,112 @@
+import { expect, test } from "bun:test";
+import { MODELS } from "@tenet/cli/reviewer";
+import type { Pair } from "../src/incidents/experiment.ts";
+import { report } from "../src/incidents/report.ts";
+
+function outcome(correct: boolean, stop = "finished"): Pair["draft"] {
+  const ok = { ok: true, output: "" };
+  return {
+    done: stop === "finished",
+    passed: correct && stop === "finished",
+    checks: { correct, example: ok, requested: { ...ok, ok: correct }, preserved: ok, earlier: undefined },
+    stop,
+    changes: {},
+    seconds: 5,
+    cost: 0.02,
+    steps: [],
+    advice: undefined,
+  };
+}
+
+function pair(name: string, alone: boolean, assisted: boolean): Pair {
+  return {
+    name,
+    repo: "example/one",
+    inputs: name,
+    before: "",
+    request: "",
+    model: MODELS.review,
+    assistedFirst: false,
+    draft: outcome(false),
+    alone: outcome(alone),
+    assisted: {
+      ...outcome(assisted),
+      advice: {
+        reports: { reviewer: [], checker: [], coordinator: [], visible: [] },
+        feedback: "",
+        unfinished: [],
+        seconds: 1,
+        cost: 0.01,
+        trace: undefined,
+        resolution: undefined,
+      },
+    },
+  };
+}
+
+test("count completed repairs, behavioral regressions, timeouts and missing reviews separately", () => {
+  const fix = pair("fix", false, true);
+  fix.assisted.seconds = 15;
+  const regression = pair("regression", true, false);
+  regression.draft = outcome(true);
+  regression.assisted.checks.preserved = { ok: false, output: "failed" };
+  regression.assisted.advice!.unfinished.push("review timed out");
+  const expired = pair("expired", false, false);
+  expired.repo = "example/two";
+  expired.draft = outcome(false, "turns");
+  expired.assisted = outcome(true, "time");
+  const text = report([fix, regression, expired]);
+  expect(text).toContain("Unfinished drafts 1/3");
+  expect(text).toContain(
+    "Tenet passed 1/3, 1 unfinished. Median 10.0s, p90 20.0s, $0.120 total, $0.120 per completion.",
+  );
+  expect(text).toContain(
+    "Repaired 1/1 finished drafts that failed checks. Broke 1/1 passing drafts. Preservation checks failed on 1/3.",
+  );
+  expect(text).toContain("Checks passed on 2/3 including unfinished work.");
+  expect(text).toContain("1 without review, 1 with unfinished reviews");
+  expect(text).toContain("example/one  wins 1, losses 1, ties 0");
+  expect(text).toContain("example/two  wins 0, losses 0, ties 1");
+});
+
+test("the exact two-sided sign test excludes ties and compares the prior review by name", () => {
+  const pairs = Array.from({ length: 7 }, (_, i) => pair(String(i), false, i < 6));
+  const prior = pairs.map((p) => ({ ...p, assisted: outcome(p.name === "6") })).reverse();
+  const text = report(pairs, prior);
+  expect(text).toContain("Tenet vs unaided (all)  wins 6, losses 0, ties 1. Two-sided sign test p=0.0313");
+  expect(text).toContain("Tenet vs baseline (all)  wins 6, losses 1, ties 0. Two-sided sign test p=0.125");
+  expect(report([pair("tie", false, false)])).toContain("No discordant pairs.");
+});
+
+test("separate completed reviews from different outcomes when neither author saw advice", () => {
+  const reviewed = pair("reviewed", false, true);
+  const empty = pair("empty", true, false);
+  empty.assisted.advice = undefined;
+  const incomplete = pair("incomplete", false, true);
+  incomplete.assisted.advice!.unfinished.push("timeout");
+  const priorTimeout = pair("priorTimeout", true, false);
+  const pairs = [reviewed, empty, incomplete, priorTimeout];
+  const prior = pairs.map((p) => pair(p.name, p.alone.passed, p.alone.passed));
+  prior[1]!.assisted.advice = undefined;
+  prior[3]!.assisted.advice!.unfinished.push("timeout");
+  const text = report(pairs, prior);
+  expect(text).toContain("Tenet vs unaided (all)  wins 2, losses 2, ties 0");
+  expect(text).toContain("Review completed  wins 1, losses 1, ties 0");
+  expect(text).toContain("Both reviews completed  wins 1, losses 0, ties 0");
+  expect(text.match(/Neither author saw a review\s+wins 0, losses 1, ties 0/g)).toHaveLength(2);
+});
+
+test("reject unequal incident sets, duplicate names, changed inputs and different drafts", () => {
+  const a = pair("a", true, false);
+  const b = pair("b", false, false);
+  expect(() => report([a, a])).toThrow("Duplicate");
+  expect(() => report([a, b], [a])).toThrow("same incidents");
+  expect(() => report([a, b], [b, b])).toThrow("same incidents");
+  expect(() => report([a], [b])).toThrow("Different inputs");
+  expect(() => report([a], [{ ...a, inputs: "new checks" }])).toThrow("Different inputs");
+  expect(() => report([a], [{ ...a, alone: outcome(false) }])).toThrow("unaided result");
+  expect(() => report([a, { ...b, partial: true }])).toThrow("separately");
+  const other = pair("a", true, true);
+  other.draft.changes = { "pkg/model.py": "new" };
+  expect(() => report([a], [other])).toThrow("Different inputs");
+});

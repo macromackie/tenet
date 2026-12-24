@@ -1,0 +1,9 @@
+stable-running-extrema:
+  more_itertools/recipes.py:
+    - replace: "not sis[-1][1] < value"
+      with: "sis[-1][1] > value"
+
+partial-window-predicates:
+  more_itertools/more.py:
+    - replace: "starmap(pred, it)"
+      with: "(pred(*(v for v in group if v is not _marker)) for group in it)"

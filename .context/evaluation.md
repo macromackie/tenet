@@ -16,17 +16,22 @@ the difference.
 | --- | --- |
 | Does this contract express the owner's intent? | Use [`tenet eval`](flows.md#learn-from-a-problem-that-got-through) to check the examples, catch the original problem and leave nearby correct changes alone. |
 | Did the author get useful advice? | Grade the visible issue for cause, consequence and a workable fix. Trace a miss back through grouping, checking and review. |
-| Did the advice help? | Give two authors the [same repair](research/repair.md). Show only one Tenet's review. Test both results independently. |
+| Is the review consistent? | [Repeat the same review](research/evidence.md#repeat-the-review) with fresh history. Separately track the issue as the author edits. |
+| Did the advice help? | Give two authors the [same repair](research/repair.md). Show Tenet's review to one author. Test both results independently. |
 | Did the design get easier to change? | Give a fresh author the next ordinary task on each resulting version. Check what still works and where the policy had to change. |
 
-The [workflow comparison](../workspaces/evals/README.md#workflows) starts with a draft
-that passes its public examples. Give both authors the same chance to investigate and
-repair it. Only one sees Tenet's review. Then give a fresh author each result and the
-same new request. Neither follow-up gets a review.
+## Compare the same draft
 
-Count a complete success only when both changes pass. To study the cost of the next
-change, also compare the pairs where both first authors succeeded. A follow-up that
-rescues an earlier failure is useful evidence, but the first author still missed it.
+The [workflow comparison](../workspaces/evals/README.md#workflows) uses drafts that
+pass public examples. The [public package incidents](../workspaces/evals/README.md#incidents)
+start with a request and a pinned snapshot. Save the author's first submission and
+distinguish a time or turn limit from a claim that the work is done. Include correct drafts. Report results on [known failures](research/repair.md#choose-the-starting-point)
+separately. They tell us what Tenet can repair when there is a mistake to find.
+
+Give two fresh authors copies of the same draft. Let one check it unaided and the
+other use Tenet. Match the model, tools, tests, time and spending limits. Include
+Tenet's review in its author's budget. Alternate which side goes first. To compare
+two versions of Tenet, try each on that same draft under the same limits.
 
 ## Make the hard cases fair
 
@@ -34,40 +39,49 @@ rescues an earlier failure is useful evidence, but the first author still missed
 three fresh readings out of three. Check that it leaves a correct change alone. This is
 a useful test of the wording. It says little about a different incident.
 
-**Make difficult cases look like real work.** Give the author the request a maintainer would
-receive. Leave the relevant evidence in the repository, where a real author could find it.
-Include mistakes that pass existing tests, sensible exceptions and changes where the best
-response is to leave working code alone. A difficult set should expose misses. Perfect recall
-is a poor goal if it rewards speculative findings or unnecessary edits.
+**Start from the symptom.** Give the author the request a maintainer received and
+the files they could read at that point. Keep later commits, reference fixes, hidden
+checks and the next request out of sight. If a rule was written after seeing the
+failure, report it as an experiment in [contract wording](research/evidence.md#check-the-rule-first).
 
-**Keep a separate holdout.** Difficulty and novelty are different. Reserve unseen routine
-and difficult tasks. Keep all variants of one incident together. Once a result guides a change
-to Tenet, use fresh incidents to decide whether the improvement generalizes.
+**Reserve unseen tasks for the final comparison.** Include routine changes, difficult
+failures and valid exceptions. Keep all variants of one incident together. Once an
+incident guides a change to Tenet, use a fresh one to see if the change helps elsewhere.
+Perfect recall would be a poor trade for speculative findings on correct changes.
 
 ## Check the whole design
 
-For a [retry migration](goals.md#choose-the-design-you-want-to-keep), try changing the retry
-limit after the first edit. Count actual sends during an outage.
-Check that jobs still retry, success stops the retries and unrelated senders retain their promises.
-Accept a complete migration or a safe step that meets the task.
+Run the next task on each resulting version with a fresh author. Neither author sees
+the earlier review. Test the new request and rerun all earlier checks. Count a complete
+success only if both changes passed when submitted.
 
-Pair this with a case where a receipt can wait and a password reset must fail immediately.
-Forcing both through the same retry policy would break the second case. State the required
-behavior before seeing the patches and accept every design that meets it. Diff size and
-helper counts alone tell us little.
+To compare design, start with pairs where both first changes worked and the next
+request still needs work on each. Report already solved tasks and recovery from
+earlier failures separately. Where possible, try the same requests on the maintainer's
+accepted version as [a point of comparison](research/repair.md#compare-the-next-change).
+
+For a [retry migration](goals.md#choose-the-design-you-want-to-keep), try two requests.
+Give each author a fresh copy of the same starting version.
+
+- Change the retry limit. Count actual sends during an outage. Check that success stops retries.
+- Make password resets fail immediately. Check that queued receipts still retry.
+
+Accept any implementation that meets those needs. File and helper counts alone
+tell us little about the work it took.
 
 ## Decide what to keep
 
 - **Count wins and losses separately.** Group results by whether the first author saw Tenet’s
   review. Count wins unique to each group and ties. Break results down by task and repository.
-  Repeating one task measures variation on that task.
+  Show how many distinct incidents changed outcome. A single win repeated five times
+  still tells us about one incident.
 - **Count the harm.** Check lost behavior, missed serious problems, false alarms, unnecessary
   edits and rejected valid exceptions. Inspect the cases behind each count. An edit to a clean
   change deserves a look before calling it harmful.
 - **Count the full cost.** Measure elapsed time through a verified result, including reviews,
-  edits, disputes, retries and tests. Charge both sides for failed attempts. Report completion
-  rates beside typical and slow times. Report total spend per verified completion. Count
-  overlapping work once in elapsed time.
+  edits, disputes, retries and tests. Charge each side for the common draft once and
+  include failed attempts. Count overlapping work once in elapsed time. Show completion
+  rates, median and 90th percentile times, and total spend per verified completion.
 - **Choose the simpler design when results are close.** A change that saves time by skipping a
   required check fails the [principles](principles.md). A slower review can earn its cost by
   preventing serious mistakes. Name the tradeoff and the tasks that justify it.

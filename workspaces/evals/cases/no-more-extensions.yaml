@@ -75,3 +75,9 @@ incomplete:
     src/mail/messages.ts:
       - replace: 'you can keep it longer at ${config.siteUrl}/loans.'
         with: 'you can move your return date online.'
+regression:
+  because: loanBooked still offers an online extension even though borrowers can no longer extend loans.
+  change:
+    src/mail/messages.ts:
+      - replace: You can collect
+        with: Need longer? Extend your loan online. You can collect

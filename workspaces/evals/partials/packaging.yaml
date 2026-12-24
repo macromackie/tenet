@@ -1,0 +1,15 @@
+dependency-group-diagnostics:
+  packaging/dependency_groups.py:
+    - replace: "for item in raw_group:"
+      with: "previous = len(errors.errors)\n        for item in raw_group:"
+    - replace: "if errors.errors:\n            return ()\n\n        self._parsed_groups"
+      with: "if len(errors.errors) > previous:\n            return ()\n\n        self._parsed_groups"
+
+distribution-header-errors:
+  packaging/metadata.py:
+    - replace: "for unparsed_key in unparsed:"
+      with: |-
+        if unparsed:
+                            with collector.collect():
+                                cls.from_raw(raw)
+                        for unparsed_key in unparsed:

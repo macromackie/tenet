@@ -1,0 +1,287 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-heading-labels
+    set: tune
+    before: "b29a5b6de169b8f331c37c392f58b5183f728e0e"
+    after: "5e335ef7e7be8ff6692363c56d1352e71b8ef279"
+    request: |
+      A tooltip comparison like "load > 20" in a heading leaks into the table of contents.
+      Use visible text for automatic IDs and navigation, even with quoted angle brackets
+      in inline HTML. Apply the same text extraction to custom labels without changing the
+      heading, its anchor or the original HTML recorded in the navigation tokens.
+    example: |
+      from markdown import Markdown
+      md = Markdown(extensions=["markdown.extensions.toc"])
+      md.convert("# Sensor *setup*")
+      assert md.toc_tokens[0]["id"] == "sensor-setup"
+    check: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      for title in ['"load > 20"', "'a < b > c'", """'valve "B" > 4'"""]:
+          md = Markdown(extensions=["markdown.extensions.toc", "markdown.extensions.attr_list"])
+          body = f"<span title={title}>Valve</span> status"
+          md.convert("# " + body)
+          token = md.toc_tokens[0]
+          assert (token["id"], token["name"]) == ("valve-status", "Valve status")
+          assert token["html"] == body
+          link = fromstring(md.toc).find(".//a")
+          assert link.get("href") == "#valve-status" and link.text == "Valve status"
+      label = '<span title="v > 1">R&amp;D</span>'
+      md.convert(f"# Company {{data-toc-label='{label}'}}")
+      item = md.toc_tokens[0]
+      assert (item["id"], item["name"], item["data-toc-label"]) == ("company", "R&amp;D", label)
+      assert fromstring(md.toc).find(".//a").text == "R&D"
+    preserve: |
+      from markdown import Markdown
+      md = Markdown(extensions=["markdown.extensions.toc", "markdown.extensions.attr_list"])
+      md.convert('# Start {#welcome data-toc-label="About"}\n\n# Start\n\n# Start')
+      items = md.toc_tokens
+      assert [t["id"] for t in items] == ["welcome", "start", "start_1"]
+      assert items[0]["name"] == "About" and items[0]["html"] == "Start"
+    next:
+      - request: |
+          Add a per-heading data-toc-slug="label" option. Use its custom navigation label
+          for automatic IDs, including duplicate handling and inline markup. Leave explicit
+          IDs and headings without custom labels alone. Remove the option from the output.
+        check: |
+          from markdown import Markdown
+          md = Markdown(extensions=["markdown.extensions.toc", "markdown.extensions.attr_list"])
+          opts = """data-toc-slug="label" data-toc-label='<i title="a > b">Next steps</i>'"""
+          html = md.convert(f'# One {{{opts}}}\n\n# Two {{{opts}}}\n\n# End {{#stop {opts}}}\n\n# Home {{data-toc-slug="label"}}')
+          assert [t["id"] for t in md.toc_tokens] == ["next-steps", "next-steps_1", "stop", "home"]
+          assert "data-toc-slug" not in html and 'id="next-steps_1"' in html
+          assert 'href="#next-steps_1"' in md.toc
+      - request: |
+          Let data-toc-hide="true" omit one heading from navigation. Keep its anchor
+          and promote visible descendants to the nearest visible parent in navigation
+          without changing heading levels. Remove the option from the output.
+        check: |
+          from markdown import Markdown
+          md = Markdown(extensions=["markdown.extensions.toc", "markdown.extensions.attr_list"])
+          html = md.convert('# Guide\n\n## Draft {data-toc-hide="true"}\n\n### Flags\n\n## Live')
+          children = md.toc_tokens[0]["children"]
+          assert [(t["id"], t["level"]) for t in children] == [("flags", 3), ("live", 2)]
+          assert 'id="draft"' in html and 'href="#draft"' not in md.toc
+          assert 'href="#flags"' in md.toc and "data-toc-hide" not in html
+
+  - name: markdown-nested-footnotes
+    set: tune
+    before: "27c014198021f71442301319981a3ed366ae2ad1"
+    after: "b818f419a14b871efc93f18249790456375646c6"
+    request: |
+      Our manual quotes footnote syntax inside a footnote. The quoted definition
+      disappears or breaks rendering. An indented definition inside a footnote
+      should remain text in that note. Don't resolve references to the quoted example.
+      Keep real top-level notes and ordinary link references working.
+    example: |
+      from markdown import markdown
+      html = markdown("Rate[^a].\n\n[^a]: Annual.", extensions=["markdown.extensions.footnotes"])
+      assert 'href="#fn:a"' in html and 'id="fn:a"' in html
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      for suffix in ["", "\n\n[^other]: Outside"]:
+          src = "Details[^main].\n\n[^main]: Example [^sample]\n\n    [^sample]: Keep this" + suffix
+          try:
+              html = markdown(src, extensions=["markdown.extensions.footnotes"])
+          except RuntimeError as exc:
+              raise AssertionError("Rendering a quoted example failed") from exc
+          doc = fromstring(f"<root>{html}</root>")
+          note = doc.find(".//li[@id='fn:main']")
+          text = "".join(note.itertext())
+          assert "Example [^sample]" in text and "[^sample]: Keep this" in text
+          assert "#fn:sample" not in html and 'id="fn:sample"' not in html
+          if suffix:
+              assert 'id="fn:other"' in html
+    preserve: |
+      from markdown import markdown
+      assert 'href="/about"' in markdown("[About][^id]\n\n[^id]: /about")
+      src = "Look[^a] and [here][x].\n\n[^a]: See [^b].\n\n[^b]: More\n\n[x]: /details"
+      html = markdown(src, extensions=["markdown.extensions.footnotes"])
+      assert 'href="/details"' in html and 'href="#fn:b"' in html and 'id="fn:b"' in html
+
+  - name: markdown-template-attributes
+    set: hold
+    before: "9edba85fc14f034b7109534220702bf60178ff15"
+    after: "3d8afc6f89e169522f44c1bbec15f66dc359eccb"
+    request: |
+      The template editor stores JSON and placeholders in quoted attributes. A closing
+      brace inside the value can truncate it or leave raw markup on the page. Respect
+      single and double quotes in attribute lists on headings, inline text and fenced code.
+    example: |
+      from markdown import markdown
+      html = markdown("# Panel {.wide}", extensions=["markdown.extensions.attr_list"])
+      assert 'class="wide"' in html
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      extensions = ["markdown.extensions.attr_list", "markdown.extensions.fenced_code"]
+      heading = """# Editor {data-opts='{"ratio": 4}' .wide}"""
+      inline = '*count*{title="qty {n} left"} now'
+      fenced = """~~~{.js data-note='item {code}'}
+      alert(2)
+      ~~~"""
+      html = markdown("\n\n".join([heading, inline, fenced]), extensions=extensions)
+      doc = fromstring(f"<root>{html}</root>")
+      title = doc.find("h1")
+      assert title.get("data-opts") == '{"ratio": 4}' and title.get("class") == "wide"
+      span = doc.find("p/em")
+      assert span.get("title") == "qty {n} left" and span.tail == " now"
+      code = doc.find("pre/code")
+      assert code.get("data-note") == "item {code}" and code.text.strip() == "alert(2)"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      html = markdown('*total*{.sum} } *units*{.qty}', extensions=["markdown.extensions.attr_list"])
+      a, b = fromstring(html).findall("em")
+      assert (a.get("class"), a.tail.strip(), b.get("class")) == ("sum", "}", "qty")
+      html = markdown("# Panel {.it's}\n\n*word*{.it's}\n\n~~~{.it's}\nx\n~~~",
+                      extensions=["markdown.extensions.attr_list", "markdown.extensions.fenced_code"])
+      doc = fromstring(f"<root>{html}</root>")
+      assert doc.find("h1").get("class") == "it's"
+      assert doc.find("p/em").get("class") == "it's"
+      assert doc.find("pre/code").get("class") == "language-it's"
+
+  - name: markdown-list-headings
+    set: hold
+    before: "ea92856855a6314488acb121f21f8fa02860e008"
+    after: "c334a3e47e6565469344154f966cf0eb9aca0de3"
+    request: |
+      A list of release notes has blank lines between items. Each item starts with a
+      heading followed immediately by an indented description. Later descriptions
+      turn into code blocks. Handle numbered lists and bullets consistently while
+      retaining intentional code blocks.
+    example: |
+      from markdown import markdown
+      assert "<h2>Release</h2>" in markdown("- ## Release\n    Details")
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      for markers in [("-", "-", "-"), ("1.", "2.", "3.")]:
+          src = "\n\n".join(f"{m} ## Part {i}\n    See *entry {i}*" for i, m in enumerate(markers))
+          items = fromstring(markdown(src)).findall("li")
+          assert len(items) == 3
+          for i, item in enumerate(items):
+              assert item.findtext("h2") == f"Part {i}"
+              assert item.findtext("p/em") == f"entry {i}"
+              assert item.find("pre") is None
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      items = fromstring(markdown("- ## Command\n        list --all\n\n- Done")).findall("li")
+      assert items[0].findtext("pre/code").strip() == "list --all"
+      assert len(items) == 2
+
+  - name: markdown-symbol-glossary
+    set: hold
+    before: "6c770d7288ac30cb021a33135982418fef6b4f17"
+    after: "de29839a920fe6c546002fabc52b11394ecbef30"
+    request: |
+      Some technology names in our glossary start or end with punctuation. Expand
+      standalone names like .NET and C++ at the start of a line, after emphasis
+      or before punctuation. Don't expand fragments of a longer identifier or code.
+    example: |
+      from markdown import markdown
+      html = markdown("Read PDF.\n\n*[PDF]: A format", extensions=["markdown.extensions.abbr"])
+      assert '<abbr title="A format">PDF</abbr>' in html
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = ".NET, *learn* C++ (C#) ASP.NET C++17 myC# `C++`\n\n*[.NET]: Kit\n*[C++]: Systems\n*[C#]: Language"
+      doc = fromstring(markdown(src, extensions=["markdown.extensions.abbr"]))
+      assert [(e.text, e.get("title")) for e in doc.iter("abbr")] == [
+          (".NET", "Kit"), ("C++", "Systems"), ("C#", "Language")
+      ]
+      assert "ASP.NET C++17 myC#" in "".join(doc.itertext())
+      assert doc.findtext("code") == "C++"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = "REST API and REST restful RESTful _REST_\n\n*[REST]: Style\n*[REST API]: Service"
+      doc = fromstring(markdown(src, extensions=["markdown.extensions.abbr"]))
+      assert [e.text for e in doc.iter("abbr")] == ["REST API", "REST", "REST"]
+
+  - name: markdown-emphasis-pairing
+    set: hold
+    before: "53f5516b43ac576ccbc2b8c1788d83d0c680111b"
+    after: "479b67ede449136aaf90ee990be0138a727b7220"
+    request: |
+      In our pricing guide, rate**value* and rate*value** unexpectedly italicize
+      part of a formula. Follow the CommonMark emphasis rule of three when a run
+      of stars can open or close emphasis. Preserve valid surrounding strong text.
+    example: |
+      from markdown import markdown
+      assert "<strong>Cost</strong>" in markdown("**Cost**")
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      for formula in ["rate**value*", "rate*value**", "base*****tax*"]:
+          doc = fromstring(markdown(formula))
+          assert len(doc) == 0 and doc.text == formula
+      assert fromstring(markdown("**unit*price**")).findtext("strong") == "unit*price"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      doc = fromstring(markdown("*list* **gross** ***net***"))
+      assert [e.text for e in doc.iter("em")] == ["list", "net"]
+      assert "".join(doc.itertext()) == "list gross net"
+      assert doc.find("strong").text == "gross"
+
+  - name: markdown-code-delimiters
+    set: hold
+    before: "2eb1b9c45276cbc46d4d688c04a59bd796efbf1e"
+    after: "11a4dd55951362e6a359827805853e6920fc0b80"
+    request: |
+      Our editor previews unfinished inline code. When a run of opening backticks
+      has no equal closing run, retry with shorter delimiters and keep leftover
+      opening ticks inside the code. Use the first matching close. Leave a later
+      valid span alone if the opening run cannot match at all.
+    example: |
+      from markdown import markdown
+      assert "<code>name</code>" in markdown("Use `name`.")
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      first = fromstring(markdown("``input```value`"))
+      assert first.findtext("code") == "`input```value" and not first.text
+      second = fromstring(markdown("``input`value```"))
+      assert second.findtext("code") == "`input" and second.find("code").tail == "value```"
+      third = fromstring(markdown("``oops```ok```done"))
+      assert third.text == "``oops" and third.findtext("code") == "ok"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      doc = fromstring(markdown("``item ` one`` then `two`"))
+      assert [node.text for node in doc.iter("code")] == ["item ` one", "two"]
+      html = markdown("`first`\n\n`last")
+      assert "<p>`last</p>" in html
+
+  - name: markdown-nested-quotes
+    set: hold
+    before: "0ad5b0abf9560255cf9d24234f7de64c0411ab98"
+    after: "7aae61bea185a4a5c0c48be2619ccc1d294aa381"
+    request: |
+      With smart punctuation enabled, a quotation inside another quotation can
+      end in the wrong direction when both close together. Fix both orders of
+      single and double quotes, including a pair immediately before a closing tag.
+    example: |
+      from html import unescape
+      from markdown import markdown
+      assert "“stop”" in unescape(markdown('"stop"', extensions=["markdown.extensions.smarty"]))
+    check: |
+      from html import unescape
+      from markdown import markdown
+      for src, text in [
+          ('''"Follow 'route A.'"''', "“Follow ‘route A.’”"),
+          ("""'Follow "route B."'""", "‘Follow “route B.”’"),
+          ('''<span>"Follow 'route C.'"</span>''', "“Follow ‘route C.’”"),
+      ]:
+          assert text in unescape(markdown(src, extensions=["markdown.extensions.smarty"]))
+    preserve: |
+      from html import unescape
+      from markdown import markdown
+      src = """It's `"plain"` and "smart"."""
+      assert "It's" in markdown(src)
+      html = unescape(markdown(src, extensions=["markdown.extensions.smarty"]))
+      assert "It’s" in html and '<code>"plain"</code>' in html and "“smart”" in html

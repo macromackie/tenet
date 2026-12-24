@@ -1,0 +1,291 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: stable-running-extrema
+    set: tune
+    before: "cb75bb9c55f7ed3e77ce599097e1ba8da411746d"
+    after: "d992be0de9383ddcaae3a24866a2d96b52132b07"
+    request: |
+      Our dashboard highlights the first reading that set a high or low. When another
+      reading ties it, running_min and running_max switch to the newer object in a
+      sliding window. Keep the earliest equal reading until it leaves the window.
+    example: |
+      from more_itertools import running_min, running_max
+      assert list(running_min([4, 6, 5], maxlen=2)) == [4, 4, 5]
+      assert list(running_max([4, 6, 5], maxlen=2)) == [4, 6, 6]
+    check: |
+      from decimal import Decimal
+      from more_itertools import running_min, running_max
+      values = list(map(Decimal, ["3", "3.0", "2", "2.0", "4", "4.0", "2.00"]))
+      for running, best in [(running_min, min), (running_max, max)]:
+          for width in (2, 4):
+              got = list(running(iter(values), maxlen=width))
+              assert len(got) == len(values)
+              for end, reading in enumerate(got, 1):
+                  assert reading is best(values[max(0, end - width):end])
+    preserve: |
+      from more_itertools import running_min, running_max
+      for running, best in [(running_min, min), (running_max, max)]:
+          source = iter([7, 2, 9, 5])
+          result = running(source)
+          assert next(result) == 7
+          assert list(result) == [best(7, 2), best(7, 2, 9), best(7, 2, 9, 5)]
+          assert list(running([7, 2, 9], maxlen=1)) == [7, 2, 9]
+    next:
+      - request: |
+          Support a key function on running_min and running_max. We need to compare
+          records by their measurement and get the original winning record back,
+          with the same tie behavior in bounded and unbounded runs.
+        check: |
+          from more_itertools import running_min, running_max
+          rows = [{"value": x} for x in [1, 1, 3, 2, 2]]
+          key = lambda row: row["value"]
+          for running, best in [(running_min, min), (running_max, max)]:
+              for width in (2, None):
+                  try:
+                      got = list(running(iter(rows), maxlen=width, key=key))
+                  except TypeError as error:
+                      raise AssertionError("Cannot rank records by key") from error
+                  assert len(got) == len(rows)
+                  for end, row in enumerate(got, 1):
+                      start = max(0, end - width) if width else 0
+                      assert row is best(rows[start:end], key=key)
+      - request: |
+          Some displays should highlight the most recent matching reading. Add
+          ties="last" to both running extrema for those displays, including when
+          maxlen is omitted. Keep the default behavior unchanged.
+        check: |
+          from decimal import Decimal
+          from more_itertools import running_min, running_max
+          rows = list(map(Decimal, ["2", "2.0", "3", "3.0", "1", "1.0"]))
+          for running, best in [(running_min, min), (running_max, max)]:
+              for width in (3, None):
+                  try:
+                      got = list(running(iter(rows), maxlen=width, ties="last"))
+                  except TypeError as error:
+                      raise AssertionError("Cannot choose the last tie") from error
+                  assert len(got) == len(rows)
+                  for end, row in enumerate(got, 1):
+                      start = max(0, end - width) if width else 0
+                      assert row is best(reversed(rows[start:end]))
+
+  - name: partial-window-predicates
+    set: tune
+    before: "c0ed9d187906d202b9276a0750b3c377584cb75f"
+    after: "d71c4ad9f828117e609269701f6df10419ae90c8"
+    request: |
+      Our variable-length predicate sees objects we never supplied when locate or
+      replace has too few items to fill a window. Pass it only the available items,
+      including real None values. We still need to match short input and replace
+      a matching suffix.
+    example: |
+      from more_itertools import locate, replace
+      pair = lambda *items: items == (4, 2)
+      assert list(locate([4, 2, 1], pair, window_size=2)) == [0]
+      assert list(replace([4, 2, 1], pair, [9], window_size=2)) == [9, 1]
+    check: |
+      from more_itertools import locate, replace
+      seen = []
+      def match(*items):
+          seen.append(items)
+          return items == (None, 0)
+      assert list(locate(iter([None, 0]), match, window_size=4)) == [0]
+      assert seen == [(None, 0)]
+      seen.clear()
+      assert list(replace(iter([1, None, 0]), match, [7], window_size=3)) == [1, 7]
+      assert seen == [(1, None, 0), (None, 0)]
+    preserve: |
+      from more_itertools import locate, replace
+      assert list(locate([0, 1, None, 2])) == [1, 3]
+      pair = lambda *items: items == ("a", "a")
+      assert list(locate("aaaa", pair, window_size=2)) == [0, 1, 2]
+      assert "".join(replace("aaaa", pair, "b", count=1, window_size=2)) == "baa"
+
+  - name: bounded-reverse-preview
+    set: hold
+    before: "b21ec4ee8e139ebe297e2221980a694bebb69523"
+    after: "e6ce1b0f65a57c459fc5004ad84158447b65b0ac"
+    request: |
+      Taking a reversed prefix from a peekable stream stalls until the feed closes.
+      With an explicit nonnegative start and no stop, read only through that
+      position. Keep the preview available for subsequent iteration.
+    example: |
+      from more_itertools import peekable
+      assert peekable("ping")[2::-1] == ["n", "i", "p"]
+    check: |
+      from more_itertools import peekable
+      source = iter(range(20))
+      stream = peekable(source)
+      assert next(stream) == 0
+      assert stream.peek() == 1
+      assert stream[5::-2] == [6, 4, 2]
+      assert stream[2::-1] == [3, 2, 1]
+      assert next(source, None) == 7
+      assert list(stream) == [1, 2, 3, 4, 5, 6, *range(8, 20)]
+    preserve: |
+      from more_itertools import peekable
+      items = list("alphabet")
+      for section in (slice(None, None, -2), slice(-3, None, -1), slice(5, -7, -2)):
+          stream = peekable(iter(items))
+          assert stream[section] == items[section]
+          assert list(stream) == items
+
+  - name: seekable-without-history
+    set: hold
+    before: "ca711220a6657a22655f6fa497524d006a735c5f"
+    after: "6b1907de293a655fb77881bf81948f95fd15bd7c"
+    request: |
+      Our importer turns off history with seekable(maxlen=0). Testing whether the
+      stream has more data or peeking ahead silently drops records. Repeated checks
+      should leave the next record alone while the history stays empty.
+    example: |
+      from more_itertools import seekable
+      assert list(seekable(range(3), maxlen=0)) == [0, 1, 2]
+    check: |
+      from more_itertools import seekable
+      stream = seekable(iter([None, 0, "end"]), maxlen=0)
+      absent = object()
+      for expected in (None, 0, "end"):
+          assert stream
+          assert stream.peek(absent) == expected
+          assert stream.peek(absent) == expected
+          assert next(stream, absent) == expected
+          assert list(stream.elements()) == []
+      assert not stream
+      assert stream.peek(absent) is absent
+    preserve: |
+      from more_itertools import seekable
+      stream = seekable(range(5), maxlen=2)
+      assert list(stream) == list(range(5))
+      assert list(stream.elements()) == [3, 4]
+      stream.seek(0)
+      assert stream.peek() == 3
+      assert list(stream) == [3, 4]
+
+  - name: bucket-phantom-keys
+    set: hold
+    before: "b2f3aff7633057d234ec9186c18a53f4df306d08"
+    after: "2b8d5cddce4ea01f88a973551cd50479cf5fa45f"
+    request: |
+      A missing lookup in bucket shows up as an extra group in our summary.
+      Enumerating groups should show exactly the valid keys found in the input,
+      even after membership checks and consuming some groups.
+    example: |
+      from more_itertools import bucket
+      groups = bucket(["A1", "B1", "A2"], key=lambda row: row[0])
+      assert list(groups["A"]) == ["A1", "A2"]
+    check: |
+      from more_itertools import bucket
+      groups = bucket(iter("babac"), key=str.upper, validator=lambda key: key != "C")
+      assert next(groups["B"]) == "b"
+      assert "B" in groups
+      assert list(groups["B"]) == ["b"]
+      assert "D" not in groups
+      assert list(groups["E"]) == []
+      assert set(groups) == {"A", "B"}
+      assert list(groups["A"]) == ["a", "a"]
+      assert set(groups) == {"A", "B"}
+    preserve: |
+      from more_itertools import bucket
+      source = iter(["red", "blue", "rust"])
+      groups = bucket(source, key=lambda item: item[0], validator=lambda key: key in "rb")
+      assert "x" not in groups
+      assert "r" in groups
+      assert next(source) == "blue"
+      assert list(groups["r"]) == ["red", "rust"]
+
+  - name: iterating-values-failure
+    set: hold
+    before: "bc8be1013ac90fe3c1df8aae646b02605d578818"
+    after: "7847d4324a581da8d0919734a8e50b2a6573b780"
+    request: |
+      Our parser raises TypeError midway through a stream. value_chain emits
+      the failed iterator as another value and continues processing. Stop at
+      the failure and propagate the original error. Keep accepting scalars.
+    example: |
+      from more_itertools import value_chain
+      assert list(value_chain(7, iter([1, 2]))) == [7, 1, 2]
+    check: |
+      from more_itertools import value_chain
+      failure = TypeError("invalid amount")
+      def rows():
+          yield 12
+          raise failure
+      tail = iter([17])
+      data = value_chain(rows(), tail)
+      assert next(data) == 12
+      try:
+          next(data, None)
+      except TypeError as error:
+          assert error is failure
+      else:
+          raise AssertionError("The parser failure disappeared")
+      assert list(tail) == [17]
+    preserve: |
+      from more_itertools import value_chain
+      values = value_chain(None, "ab", b"xy", [[1], 0], iter([]), 3)
+      assert list(values) == [None, "ab", b"xy", [1], 0, 3]
+
+  - name: repeat-product-streams
+    set: hold
+    before: "b110a77364ec0ed5bb06194b591f97a54591dbc9"
+    after: "073d23421b60e05a99872e7b174902f4aa151f31"
+    request: |
+      Our combination picker uses generators for its option lists. With repeat
+      enabled, nth_product and product_index reject valid selections. Both
+      directions should agree with itertools.product for single-pass inputs.
+    example: |
+      from more_itertools import nth_product, product_index
+      assert nth_product(1, "ab", repeat=2) == ("a", "b")
+      assert product_index("ab", "ab", repeat=2) == 1
+    check: |
+      from itertools import product
+      from more_itertools import nth_product, product_index
+      options = list(product("ab", range(3), repeat=2))
+      for index in (0, 13, -1):
+          try:
+              row = nth_product(index, iter("ab"), iter(range(3)), repeat=2)
+              rank = product_index(options[index], iter("ab"), iter(range(3)), repeat=2)
+          except (ValueError, IndexError) as error:
+              raise AssertionError("Rejected a valid repeated option") from error
+          assert row == options[index]
+          assert rank == index % len(options)
+    preserve: |
+      from more_itertools import nth_product, product_index
+      assert product_index(("a", "b"), "aab", repeat=2) == 2
+      try:
+          nth_product(4, "ab", repeat=2)
+      except IndexError:
+          pass
+      else:
+          raise AssertionError("Accepted an out-of-range selection")
+
+  - name: index-stream-tail
+    set: hold
+    before: "c5538f9ff7f3fa92ac0fe378b5c70486494c040b"
+    after: "43decdd76072519fbf1392fb3d066ad26601c147"
+    request: |
+      Changing a list to a generator broke our search for matches in the last
+      few records. iter_index should handle negative start and stop positions
+      the same way on both sources and report positions in the original feed.
+      Forward searches still need to work on a live stream.
+    example: |
+      from more_itertools import iter_index
+      assert list(iter_index([1, 2, 1], 1, -2)) == [2]
+    check: |
+      from more_itertools import iter_index
+      records = [0, 1, 1, 0, 1, 1]
+      for start, stop in [(-3, None), (0, -1), (-9, -2), (-2, -5)]:
+          expected = [i for i in range(len(records))[start:stop] if records[i] == 1]
+          try:
+              matches = list(iter_index(iter(records), 1, start, stop))
+          except ValueError as error:
+              raise AssertionError("Negative bounds rejected on an iterator") from error
+          assert matches == expected
+    preserve: |
+      from more_itertools import iter_index
+      source = iter([0, 1, 1, 2])
+      matches = iter_index(source, 1, 1)
+      assert next(matches) == 1
+      assert list(source) == [1, 2]
+      assert list(iter_index("abcab", "ab")) == [0, 3]

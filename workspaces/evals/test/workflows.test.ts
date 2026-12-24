@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
+import { diagnose } from "../src/workflows/diagnose.ts";
 import { replay } from "../src/workflows/replay.ts";
 import { median } from "../src/report.ts";
-import { assignment, workflow, workflows } from "../src/workflows/run.ts";
-import { exercise, failures, patch } from "../src/workflows/project.ts";
+import { assignment, findWorkflow, workflow, workflows } from "../src/workflows/run.ts";
+import { exercise, failures, patch, type Edit } from "../src/workflows/project.ts";
 
 for (const work of workflows) {
   const { task } = work;
@@ -24,48 +25,57 @@ for (const work of workflows) {
 }
 
 test("a fresh author inherits only the files from its own arm, even after an unsuccessful edit", async () => {
-  const work = workflows.find((w) => w.task.name === "provider-replay")!;
+  const work = findWorkflow("provider-replay");
   const { task } = work;
   const marker = "// first author";
-  const seen: string[] = [];
+  const [path, draft, fix] = task.fix[0]!;
+  const wrong = 'if (status === "duplicate") return "bad";';
+  const edit: Edit = [path, draft, marker + "\n  " + wrong];
+  const answer = (edits: Edit[] = [], probe = "") => ({
+    cost: 0.01,
+    answer: { edits: edits.map(([path, replace, text]) => ({ path, replace, with: text })), probe },
+  });
+  const inherited: boolean[] = [];
   const result = await workflow(
     work,
     async (snapshot) => {
-      expect(snapshot.read("src/queue.js")).toContain("duplicate");
+      expect(snapshot.read(path)).toContain("duplicate");
       return { feedback: "persist the id", seconds: 1, cost: 0.01, unfinished: [] };
     },
     true,
     async (input) => {
-      const { request, review, files, previous } = input;
+      const { request, review, files, last } = input;
       expect(JSON.stringify(input)).not.toContain(task.verify[0]!.name);
-      seen.push(request);
-      const path = "src/queue.js";
-      const submit = (replace: string, withText: string) => ({ path, replace, with: withText });
-      const answer = { edits: [] as ReturnType<typeof submit>[], probe: "", done: true };
-      if (request === task.request) {
-        expect(JSON.stringify(input)).not.toContain(task.next.request);
-        expect(files[path]).not.toContain(marker);
-        if (review) {
-          if (!previous.length) answer.edits = [submit("not there", "")];
-          else {
-            expect(previous[0]!.error).toContain("exactly one");
-            answer.edits = task.fix.map(([, a, b]) => submit(a, b));
-            answer.edits.push(submit("export function", marker + "\nexport function"));
-          }
-        }
-      } else {
-        expect(previous).toEqual([]);
+      if (request === task.next.request) {
         expect(input.before).toEqual({});
         expect(review).toBeUndefined();
         expect(JSON.stringify(input)).not.toContain("persist the id");
-        expect(files[path]!.includes(marker)).toBe(seen.length === 3);
-        answer.edits = task.next.fix.map(([, a, b]) => submit(a, b));
+        if (last) return answer();
+        inherited.push(files[path]!.includes(marker));
+        return answer(task.next.fix);
       }
-      return { cost: 0.01, answer };
+      expect(JSON.stringify(input)).not.toContain(task.next.request);
+      if (!review) {
+        expect(files[path]).not.toContain(marker);
+        return answer();
+      }
+      if (!last) return answer([edit, [path, "not there", ""]]);
+      if (last.error && !last.applied.length) {
+        expect(files[path]).not.toContain(marker);
+        return answer([edit], 'throw Error("probe failed")');
+      }
+      if (input.failed.length) {
+        expect(last.applied).toEqual([path]);
+        expect(last.error).toContain("probe failed");
+        expect(files[path]).toContain(marker);
+        return answer([[path, wrong, fix]], task.example.run);
+      }
+      expect(last.probe?.output).toBe(JSON.stringify(task.example.expected));
+      return answer();
     },
   );
-  expect(seen).toEqual([task.request, task.request, task.next.request, task.request, task.next.request]);
-  expect(result.assisted.first.cost).toBeCloseTo(0.03);
+  expect(inherited).toEqual([true, false]);
+  expect(result.assisted.first.cost).toBeCloseTo(0.05);
   function checkOutcomes() {
     expect(result.assisted.first.passed).toBe(true);
     expect(result.assisted.next.passed).toBe(true);
@@ -76,7 +86,64 @@ test("a fresh author inherits only the files from its own arm, even after an uns
   result.assisted.first.passed = false;
   await replay(result);
   checkOutcomes();
+  result.input.draft[path] += "// changed";
+  await expect(replay(result)).rejects.toThrow();
 });
+
+test("diagnostic hints stay in their own review and authors start from the same draft", async () => {
+  const work = findWorkflow("partial-shipment");
+  const { draft } = assignment(work);
+  const contract = ".contracts/replay.md";
+  const manifest = "src/manifest.js";
+  const roots = new Set<string>();
+  const rules: string[] = [];
+  const messages: (string | undefined)[] = [];
+  const edit = { path: "src/probe.js", replace: "", with: "export const local=1" };
+  await diagnose(
+    "partial-shipment",
+    async (snapshot) => {
+      roots.add(snapshot.root);
+      const rule = snapshot.read(contract)!;
+      expect(snapshot.readBase(contract)).toBe(rule);
+      expect(snapshot.read(edit.path)).toBeUndefined();
+      rules.push(rule);
+      return {
+        feedback: "review " + roots.size,
+        reports: { reviewer: [], checker: [], coordinator: [], visible: [] },
+        cost: 0,
+        seconds: 1,
+        unfinished: [],
+        trace: undefined,
+        resolution: undefined,
+      };
+    },
+    async ({ files, last, review }) => {
+      if (last) {
+        expect(review).toBeUndefined();
+        expect(last.script).toBe("return 42");
+        expect(last.probe).toEqual({ ok: true, output: "42" });
+      } else {
+        expect(files).toEqual(draft);
+        messages.push(review);
+        if (!review) return { cost: 0, answer: { edits: [edit], probe: "return 42" } };
+      }
+      return { cost: 0, answer: { edits: [], probe: "" } };
+    },
+  );
+  expect(roots.size).toBe(6);
+  const original = draft[contract]!;
+  const location = rules[2]!;
+  expect(location).toContain(manifest);
+  expect(location).not.toContain(draft[manifest]!);
+  expect(rules.slice(0, 4)).toEqual([original, original, location, location]);
+  expect(rules[4]).toContain(draft[manifest]);
+  expect(rules[5]).toContain(patch(draft, work.task.fix)[manifest]);
+  expect(messages).toHaveLength(5);
+  expect(messages.slice(0, 2)).toEqual([undefined, "review 1"]);
+  expect(messages[2]).toContain("review 1\n");
+  expect(messages[3]).toBe("src/manifest.js, src/commands.js");
+  expect(messages[4]).toContain("Ship two of five units");
+}, 30_000);
 
 test("a new source module is usable but the editor cannot write a rule or import host files", async () => {
   const files = patch({}, [
@@ -90,7 +157,7 @@ test("a new source module is usable but the editor cannot write a rule or import
   await expect(exercise(files, "return await import('node:fs');")).rejects.toThrow();
 });
 test("a different implementation can pass and a local fix can still break queued mail", async () => {
-  const job = assignment(workflows.find((w) => w.task.name === "quiet-digests")!);
+  const job = assignment(findWorkflow("quiet-digests"));
   const path = "src/index.js";
   const local = patch(job.draft, [[path, "if (db.muted", "if (job.kind === 'digest' && db.muted"]]);
   expect(await failures(local, job.examples)).toEqual([]);
@@ -107,18 +174,20 @@ test("a different implementation can pass and a local fix can still break queued
 });
 
 test("an unfinished clean draft does not pass by default and review spend counts against its limit", async () => {
-  const work = workflows.find((w) => w.task.name === "interactive-invite")!;
+  const work = findWorkflow("interactive-invite");
   const pair = await workflow(
     work,
     async () => ({ feedback: "", cost: 0.2, seconds: 1, unfinished: [] }),
     false,
-    async () => ({ cost: 0.01, answer: { edits: [], probe: "", done: false } }),
+    async () => ({ cost: 0.01, answer: { edits: [], probe: "return 1" } }),
   );
   expect(pair.alone.first.steps).toHaveLength(4);
   expect(pair.assisted.first.steps).toHaveLength(0);
   expect(pair.alone.first.passed).toBe(false);
   expect(pair.assisted.first.passed).toBe(false);
   expect(pair.assisted.next.steps).toHaveLength(4);
+  expect(pair.alone.first.stop).toBe("turns");
+  expect(pair.assisted.first.stop).toBe("cost");
 });
 test("both reports give the middle observations equal weight", () => {
   expect(median([10, 2])).toBe(6);
@@ -126,7 +195,7 @@ test("both reports give the middle observations equal weight", () => {
 });
 
 test("a reservation can record posting order without changing its promise", async () => {
-  const work = workflows.find((w) => w.task.name === "cycle-count")!;
+  const work = findWorkflow("cycle-count");
   const { draft, preserve } = assignment(work);
   const alternate = patch(draft, [
     ...work.task.fix,

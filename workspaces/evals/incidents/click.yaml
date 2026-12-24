@@ -1,0 +1,392 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-nested-completion
+    set: tune
+    before: "884af5c20fdc95c9c7352df35c37273391464fb9"
+    after: "ac6a2acfdb4550c35ce69ce54db502ba96c96324"
+    request: >
+      Shell completion loses track of the current command in our nested CLI.
+      Suggest the active subcommand's options and values after parsing the earlier
+      groups and their options. Chained commands need the same treatment.
+    example: |
+      import click
+      from click.shell_completion import ShellComplete
+      cli = click.Group("ops", commands={"inspect": click.Command("inspect")})
+      shell = ShellComplete(cli, {}, "ops", "_OPS_COMPLETE")
+      assert [item.value for item in shell.get_completions([], "in")] == ["inspect"]
+    check: |
+      import click
+      from click.shell_completion import ShellComplete
+      target = click.Option(["--target"], type=click.Choice(["west", "east"]))
+      push = click.Command("push", params=[target])
+      jobs = click.Group("jobs", commands={"push": push}, params=[click.Option(["--user"])])
+      ops = click.Group("ops", commands={"jobs": jobs})
+      shell = ShellComplete(ops, {}, "ops", "_OPS_COMPLETE")
+      path = ["jobs", "--user", "sam", "push"]
+      assert [i.value for i in shell.get_completions(path, "--tar")] == ["--target"]
+      assert [i.value for i in shell.get_completions(path + ["--target"], "w")] == ["west"]
+      chain = click.Group("batch", chain=True, commands={"log": click.Command("log"), "push": push})
+      shell = ShellComplete(chain, {}, "batch", "_BATCH_COMPLETE")
+      assert [i.value for i in shell.get_completions(["log", "push"], "--tar")] == ["--target"]
+    preserve: |
+      import click
+      from click.shell_completion import ShellComplete
+      called = []
+      admin = click.Group("admin", callback=lambda: called.append(True))
+      admin.add_command(click.Command("clean"))
+      admin.add_command(click.Command("clear", hidden=True))
+      shell = ShellComplete(click.Group("ops", commands={"admin": admin}), {}, "ops", "_OPS_COMPLETE")
+      assert [i.value for i in shell.get_completions(["admin"], "cl")] == ["clean"]
+      assert called == []
+    next:
+      - request: >
+          Use token_normalize_func to match partial command names throughout the
+          hierarchy. Return each command's declared spelling and keep hidden commands out.
+        check: |
+          import click
+          from click.shell_completion import ShellComplete
+          admin = click.Group("admin", commands={
+              "save-all": click.Command("save-all"),
+              "save-as": click.Command("save-as", hidden=True),
+          })
+          root = click.Group("ops", commands={"admin": admin})
+          normalize = lambda token: token.lower().replace("_", "-")
+          shell = ShellComplete(root, {"token_normalize_func": normalize}, "ops", "_OPS_COMPLETE")
+          assert [c.value for c in shell.get_completions([], "AD")] == ["admin"]
+          assert [c.value for c in shell.get_completions(["admin"], "SAVE_")] == ["save-all"]
+          plain = ShellComplete(root, {}, "ops", "_OPS_COMPLETE")
+          assert plain.get_completions([], "AD") == []
+      - request: >
+          Our shell reuses the same argument list across several requests. Keep the
+          caller's list intact when completing an inline option value such as
+          --region=we, even in a nested command.
+        check: |
+          import click
+          from click.shell_completion import ShellComplete
+          option = click.Option(["--region"], type=click.Choice(["west", "east"]))
+          leaf = click.Command("show", params=[option])
+          tools = click.Group("tools", commands={"show": leaf})
+          shell = ShellComplete(click.Group("ops", commands={"tools": tools}), {}, "ops", "_OPS_COMPLETE")
+          args = ["tools", "show"]
+          for prefix, expected in [("--region=we", "west"), ("--region=ea", "east")]:
+              assert [c.value for c in shell.get_completions(args, prefix)] == [expected]
+              assert args == ["tools", "show"]
+  - name: click-envvar-hints
+    set: tune
+    before: "bb695aaecdef95832d167fc1d508921745aa824e"
+    after: "c53d3732b98c764932e146c007146ad402acb229"
+    request: >
+      Missing option errors print the Python representation of a list of fallback
+      environment variables. Quote each name individually in lookup order so names
+      with spaces or commas stay unambiguous. Treat empty declarations like an omitted
+      environment variable in both help and errors, including automatic help names.
+    example: |
+      import click
+      opt = click.Option(["--port"], envvar="PORT", show_envvar=True)
+      assert "PORT" in opt.get_error_hint(click.Context(click.Command("serve")))
+    check: |
+      import click
+      from click.testing import CliRunner
+      def messages(names):
+          opt = click.Option(["--zone"], envvar=names, required=True, show_envvar=True)
+          cli = click.Command("list", params=[opt])
+          result = CliRunner().invoke(cli, [])
+          assert result.exit_code == 2
+          return result.output, CliRunner().invoke(cli, ["--help"]).output
+      for names in [["DEPLOY ZONE", "APP,ZONE"], ("DEPLOY ZONE", "APP,ZONE")]:
+          error, help_text = messages(names)
+          assert repr(names) not in error
+          assert any(f"{q}DEPLOY ZONE{q}" in error and f"{q}APP,ZONE{q}" in error for q in ["'", '"'])
+          assert error.index("DEPLOY ZONE") < error.index("APP,ZONE")
+          assert "DEPLOY ZONE" in help_text and "APP,ZONE" in help_text
+      for empty in ("", [], ()):
+          assert messages(empty) == messages(None)
+          ctx = click.Context(click.Command("list"), auto_envvar_prefix="APP")
+          opt = click.Option(["--zone"], envvar=empty, show_envvar=True)
+          assert "APP_ZONE" in opt.get_help_record(ctx)[1]
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      values = []
+      opt = click.Option(["--zone"], envvar=["PRIMARY_ZONE", "BACKUP_ZONE"], show_envvar=False)
+      cli = click.Command("pick", params=[opt], callback=lambda zone: values.append(zone))
+      runner = CliRunner()
+      result = runner.invoke(cli, [], env={"BACKUP_ZONE": "south", "PRIMARY_ZONE": "north"})
+      assert result.exit_code == 0 and values == ["north"]
+      assert "PRIMARY_ZONE" not in runner.invoke(cli, ["--help"]).output
+    next:
+      - request: >
+          When help shows an automatically derived environment variable, mention the
+          same name in missing option errors. Keep explicit names in preference to the
+          automatic one and honor options that disable automatic lookup.
+        check: |
+          import click
+          from click.testing import CliRunner
+          def missing(**attrs):
+              opt = click.Option(["--queue-name"], required=True, show_envvar=True, **attrs)
+              cli = click.Command("run", params=[opt], context_settings={"auto_envvar_prefix": "JOBS"})
+              result = CliRunner().invoke(cli, [])
+              assert result.exit_code == 2
+              return result.output
+          assert "JOBS_QUEUE_NAME" in missing()
+          assert "JOBS_QUEUE_NAME" not in missing(allow_from_autoenv=False)
+          text = missing(envvar="QUEUE_ID")
+          assert "QUEUE_ID" in text and "JOBS_QUEUE_NAME" not in text
+      - request: >
+          Some plugins supply a variable twice. List each distinct environment
+          variable once in help and errors, preserving first occurrence and case.
+          Leave the option's own configuration intact.
+        check: |
+          import click
+          names = ["ZONE", "Region", "ZONE", "region"]
+          opt = click.Option(["--area"], envvar=names, show_envvar=True)
+          ctx = click.Context(click.Command("list"))
+          for text in [opt.get_help_record(ctx)[1], opt.get_error_hint(ctx)]:
+              assert text.count("ZONE") == 1
+              assert text.index("ZONE") < text.index("Region") < text.index("region")
+          assert list(opt.envvar) == ["ZONE", "Region", "ZONE", "region"]
+  - name: click-parameter-source
+    set: hold
+    before: "4b24a6c8f6658ef89fd6db4dcaf8ee88eef75dfa"
+    after: "7d05a59b9d46a415d85937630d1d812cf477f60a"
+    request: >
+      Our eager configuration callback and custom parameter type can't tell whether
+      a value came from the command line, environment or default. Make the source
+      visible to each while processing that option. If multiple flags write the same
+      parameter, the final source must describe the winning value.
+    example: |
+      import click
+      cli = click.Command("run", params=[click.Option(["--workers"], default=2)])
+      with cli.make_context("run", ["--workers", "4"]) as ctx:
+          assert ctx.params["workers"] == 4
+          assert ctx.get_parameter_source("workers") is click.ParameterSource.COMMANDLINE
+    check: |
+      import os
+      import click
+      seen = []
+      class Load(click.ParamType):
+          name = "profile"
+          def convert(self, value, param, ctx):
+              seen.append(("convert", ctx.get_parameter_source(param.name)))
+              return value
+      def record(ctx, param, value):
+          seen.append(("callback", ctx.get_parameter_source(param.name)))
+          return value
+      opt = click.Option(["--config"], type=Load(), default="dev", envvar="BUILD_CONFIG",
+                         callback=record, is_eager=True)
+      cli = click.Command("run", params=[opt])
+      for args, env, expected in [([], "", "DEFAULT"), ([], "a", "ENVIRONMENT"),
+                                  (["--config", "b"], "a", "COMMANDLINE")]:
+          os.environ["BUILD_CONFIG"] = env
+          seen.clear()
+          with cli.make_context("run", args):
+              source = click.ParameterSource[expected]
+              assert set(seen) == {("convert", source), ("callback", source)}
+    preserve: |
+      import click
+      first = click.Option(["--slow", "mode"], flag_value="slow")
+      other = click.Option(["--fast", "mode"], flag_value="fast", default=True)
+      cli = click.Command("test", params=[first, other])
+      with cli.make_context("test", ["--slow"]) as ctx:
+          assert ctx.params["mode"] == "slow"
+          assert ctx.get_parameter_source("mode") is click.ParameterSource.COMMANDLINE
+  - name: click-eager-cleanup
+    set: hold
+    before: "a8c05427602d12842c53ce48b03b5d6b5c0c6693"
+    after: "c326df95e9e3da0425360e030413f6a3ee25fdee"
+    request: >
+      Our startup option registers callbacks and opens a resource on the context.
+      When the option exits early, cleanup never runs. Release everything once in
+      the normal reverse order before exit and keep the requested exit status.
+    example: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.pass_context
+      def cli(ctx):
+          ctx.exit(8)
+      assert CliRunner().invoke(cli, []).exit_code == 8
+    check: |
+      from contextlib import contextmanager
+      import click
+      from click.testing import CliRunner
+      events = []
+      @contextmanager
+      def session():
+          events.append("open")
+          try:
+              yield
+          finally:
+              events.append("close")
+      def startup(ctx, param, value):
+          ctx.call_on_close(lambda: events.append("finish"))
+          ctx.with_resource(session())
+          ctx.call_on_close(lambda: events.append("flush"))
+          ctx.exit(17)
+      @click.command()
+      @click.option("--probe", is_flag=True, is_eager=True, callback=startup)
+      def cli(probe):
+          events.append("command")
+      result = CliRunner().invoke(cli, ["--probe"])
+      assert result.exit_code == 17
+      assert events == ["open", "flush", "close", "finish"]
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      events = []
+      @click.command()
+      @click.pass_context
+      def cli(ctx):
+          ctx.call_on_close(lambda: events.append("done"))
+          events.append("start")
+      result = CliRunner().invoke(cli)
+      assert result.exit_code == 0 and events == ["start", "done"]
+  - name: click-prompt-color
+    set: hold
+    before: "240603f240a9ff179d834fede836060d897c6980"
+    after: "93ba0075f4881b858b61f89a753c7c10e330027e"
+    request: >
+      Captured transcripts contain raw color codes in interactive questions even
+      though ordinary output is plain. Make prompt and confirm honor the output
+      stream's color setting, including when questions go to stderr. Preserve the
+      styling when the caller requests color.
+    example: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      def cli():
+          click.echo(click.style("Ready", fg="green"))
+      assert CliRunner().invoke(cli, color=False).output == "Ready\n"
+    check: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.option("--stderr", is_flag=True)
+      def cli(stderr):
+          name = click.prompt(click.style("Name", bold=True), err=stderr)
+          ok = click.confirm(click.style("Keep", fg="blue"), err=stderr)
+          click.echo(f"{name} {ok}")
+      for args in ([], ["--stderr"]):
+          result = CliRunner().invoke(cli, args, input="Lake\ny\n", color=False)
+          assert result.exit_code == 0 and "Lake True" in result.stdout
+          prompts = result.stderr if args else result.stdout
+          assert "Name" in prompts and "Keep" in prompts and "\x1b" not in prompts
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      def cli():
+          click.prompt(click.style("Shade", fg="green"))
+          click.confirm(click.style("Save", bold=True))
+      result = CliRunner().invoke(cli, input="pine\ny\n", color=True)
+      assert result.exit_code == 0
+      assert click.style("Shade", fg="green") in result.output
+      assert click.style("Save", bold=True) in result.output
+  - name: click-callable-flag
+    set: hold
+    before: "ae46cfd6bc997804893adc799589248eadcdbc29"
+    after: "546f2851f414b07413777ebcae89b2c21a685252"
+    request: >
+      A flag selects a plugin class. Omitting the flag when it is enabled by
+      default constructs the class during parsing. Pass the callable itself,
+      just as when the user supplies the flag. Keep ordinary default factories working.
+    example: |
+      import click
+      opt = click.Option(["--fast"], flag_value="turbo", default=True)
+      with click.Command("race", params=[opt]).make_context("race", []) as ctx:
+          assert ctx.params["fast"] == "turbo"
+    check: |
+      import click
+      calls = []
+      class Plugin:
+          def __init__(self):
+              calls.append("class")
+      def process():
+          calls.append("function")
+      for handler in [Plugin, process]:
+          opt = click.Option(["--handler"], flag_value=handler, type=click.UNPROCESSED, default=True)
+          cli = click.Command("serve", params=[opt])
+          for args in ([], ["--handler"]):
+              with cli.make_context("serve", args) as ctx:
+                  assert ctx.params["handler"] is handler and not calls
+    preserve: |
+      import click
+      calls = []
+      def default_name():
+          calls.append("asked")
+          return "blue"
+      opt = click.Option(["--name"], default=default_name)
+      cli = click.Command("open", params=[opt])
+      with cli.make_context("open", ["--name", "yellow"]) as ctx:
+          assert ctx.params["name"] == "yellow" and not calls
+      with cli.make_context("open", []) as ctx:
+          assert ctx.params["name"] == "blue" and calls == ["asked"]
+  - name: click-normalized-options
+    set: hold
+    before: "6ca1f700e9d8c79517b04f6b004d92f6271c9183"
+    after: "7e2545f4d99bf0233020e6e1c04d2f4e2f46b259"
+    request: >
+      Normalizing user input makes some option names unreachable. Raise TypeError
+      while parsing when distinct spellings collapse onto different options or the
+      opposite sides of a toggle. Include both spellings in the error. Equivalent
+      aliases for the same action should still work.
+    example: |
+      import click
+      cli = click.Command("run", params=[click.Option(["--trace"], is_flag=True)])
+      with cli.make_context("run", ["--TRACE"], token_normalize_func=str.lower) as ctx:
+          assert ctx.params["trace"] is True
+    check: |
+      import click
+      def conflict(params, normalize, spellings):
+          cli = click.Command("copy", params=params)
+          try:
+              with cli.make_context("copy", [], token_normalize_func=normalize):
+                  pass
+          except TypeError as exc:
+              assert all(name in str(exc) for name in spellings)
+              return
+          raise AssertionError("A declared option became unreachable")
+      conflict([click.Option(["-x", "extract"], is_flag=True),
+                click.Option(["-X", "expand"], is_flag=True)], str.lower, ["-x", "-X"])
+      conflict([click.Option(["-f/-F"])], str.lower, ["-f", "-F"])
+      conflict([click.Option(["--base-dir"]), click.Option(["--base_dir", "target"])],
+               lambda token: token.replace("_", "-"), ["--base-dir", "--base_dir"])
+    preserve: |
+      import click
+      alias = click.Option(["-q", "-Q", "quiet"], is_flag=True)
+      cli = click.Command("list", params=[alias])
+      with cli.make_context("list", ["-Q"], token_normalize_func=str.lower) as ctx:
+          assert ctx.params["quiet"] is True
+      cli = click.Command("list", params=[click.Option(["-f/-F"])])
+      with cli.make_context("list", ["-F"]) as ctx:
+          assert ctx.params["f"] is False
+  - name: click-help-wrapping
+    set: hold
+    before: "8abb77a8432e03ed14a95f972b44f905279415a7"
+    after: "7996a89c5a4ce1c451e2e1c9c5a00eb0c844d4ce"
+    request: >
+      Copying options from narrow help pages is unreliable because wrapping
+      breaks words at hyphens and splits long words. Wrap only between words.
+      Put oversized words on their own line. Keep indentation and the visible
+      width of styled output correct.
+    example: |
+      from click.formatting import wrap_text
+      assert wrap_text("one two three", width=8) == "one two\nthree"
+    check: |
+      import click
+      from click.formatting import wrap_text
+      for paragraphs in [False, True]:
+          for word in ["--allow-fallback", "configuration", "roll-back"]:
+              for token in [word, click.style(word, fg="red")]:
+                  text = "try " + token + " once"
+                  result = wrap_text(text, width=10, subsequent_indent="  ",
+                                     preserve_paragraphs=paragraphs)
+                  assert result.splitlines() == ["try", "  " + token, "  once"]
+    preserve: |
+      import click
+      from click.formatting import wrap_text
+      styled = click.style("log", bold=True)
+      assert wrap_text(styled + " in now", width=6) == styled + " in\nnow"
+      text = "intro\n\n\b\nline one\nline two"
+      assert wrap_text(text, width=20, preserve_paragraphs=True) == "intro\n\nline one\nline two"

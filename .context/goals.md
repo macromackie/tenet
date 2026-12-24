@@ -10,14 +10,20 @@ Tenet earns its place when an agent catches a mistake it would have shipped, fix
 without losing working behavior and leaves the next change easier to make. On a good
 change, the best review is often a quick, quiet pass.
 
+Compare the same task with and without a review. If both versions work, ask how
+long each took and what the next author had to do. Saving an hour of investigation
+can make a review worthwhile even when the author could have found the bug alone.
+
 ## Choose the design you want to keep
 
 Start with the jobs the software must do today. Trace the common operations from the
 caller to the result. Which facts must survive? Which decisions should have one owner?
 Which parts need to change independently?
 
-Compare plausible designs against those same needs. Existing data, permissions and
-promises to callers matter. A familiar layout or a small diff carries less weight.
+Compare plausible designs against those same needs. Try two ordinary changes in
+each design. Change the common rule, then grant one caller an exception. Existing
+data, permissions and promises to callers matter. A familiar layout or a small
+diff carries less weight.
 Prefer the simplest complete design, even when getting there takes a larger edit.
 
 Suppose a queue retries failed deliveries and each new sender adds its own retry loop.

@@ -1,0 +1,379 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: dependency-group-diagnostics
+    set: tune
+    before: "d17cfaf0b77a5690f03087359e7c8d665a3c728d"
+    after: "959bb79c06cb883bf1ecd1ddc94a079294907e0f"
+    request: |
+      Resolving our release dependency group makes us fix one branch at a time.
+      When a group contains a malformed requirement, continue checking sibling
+      includes and their descendants. Report each broken group once per resolution,
+      even when two paths reach it. Repeating a resolution must still surface the errors.
+    example: |
+      from packaging.dependency_groups import resolve_dependency_groups
+      groups = {"qa": ["coverage"], "ci": [{"include-group": "qa"}, "ruff"]}
+      assert resolve_dependency_groups(groups, "ci") == ("coverage", "ruff")
+    check: |
+      from packaging.dependency_groups import DependencyGroupResolver
+      from packaging.requirements import InvalidRequirement
+
+      def ref(name):
+          return {"include-group": name}
+
+      for first in ("local", "shared"):
+          roots = [ref("local"), ref("shared"), ref("other")]
+          if first == "shared":
+              roots.reverse()
+          resolver = DependencyGroupResolver({
+              "release": roots,
+              "local": ["bad requirement"],
+              "shared": [ref("build_tools")],
+              "other": [ref("BUILD.Tools")],
+              "build-tools": [ref("missing")],
+          })
+          for _ in range(2):
+              try:
+                  resolver.resolve("release")
+              except ExceptionGroup as errors:
+                  assert len(errors.exceptions) == 2
+                  assert any(isinstance(e, InvalidRequirement) for e in errors.exceptions)
+                  assert any(isinstance(e, LookupError) and "missing" in str(e) for e in errors.exceptions)
+              else:
+                  raise AssertionError("broken group resolved")
+    preserve: |
+      from packaging.dependency_groups import DependencyGroupResolver, CyclicDependencyGroup
+      unit = {"include-group": "unit"}
+      resolver = DependencyGroupResolver({
+          "unit": ["pluggy"], "all": [unit, "pytest", unit],
+          "loop": [{"include-group": "loop"}],
+      })
+      try:
+          resolver.resolve("loop")
+      except ExceptionGroup as errors:
+          assert any(isinstance(e, CyclicDependencyGroup) for e in errors.exceptions)
+      else:
+          raise AssertionError("cycle accepted")
+      assert [r.name for r in resolver.resolve("all")] == ["pluggy", "pytest", "pluggy"]
+    next:
+      - request: |
+          Our release script resolves several top-level groups at once with
+          resolve_dependency_groups. Collect errors across the whole call and report
+          failures shared between roots once. Keep the requested order and repeated
+          requirements for successful calls.
+        check: |
+          from packaging.dependency_groups import resolve_dependency_groups
+          from packaging.requirements import InvalidRequirement
+          tool = {"include-group": "tool"}
+          groups = {"a": [tool], "b": [tool, {"include-group": "absent"}], "tool": ["bad req"]}
+          try:
+              resolve_dependency_groups(groups, "a", "b")
+          except ExceptionGroup as errors:
+              assert len(errors.exceptions) == 2
+              assert any(isinstance(e, InvalidRequirement) for e in errors.exceptions)
+              assert any(isinstance(e, LookupError) for e in errors.exceptions)
+          else:
+              raise AssertionError("missing combined errors")
+          groups.update(tool=["twine"], absent=["build"])
+          assert resolve_dependency_groups(groups, "b", "a") == ("twine", "build", "twine")
+      - request: |
+          Support an optional include in a dependency group using {"include-group": name,
+          "optional": true}. Skip the include only if its target group is absent.
+          Failures inside a present group must still be reported. Ordinary includes stay strict.
+        check: |
+          from packaging.dependency_groups import resolve_dependency_groups
+          optional = {"include-group": "docs", "optional": True}
+          groups = {"ci": ["pytest", optional]}
+          try:
+              selected = resolve_dependency_groups(groups, "ci")
+          except ExceptionGroup:
+              raise AssertionError("absent optional group rejected")
+          assert selected == ("pytest",)
+          groups["docs"] = ["mkdocs"]
+          assert resolve_dependency_groups(groups, "ci") == ("pytest", "mkdocs")
+          groups["docs"] = [{"include-group": "missing-plugin"}]
+          try:
+              resolve_dependency_groups(groups, "ci")
+          except ExceptionGroup as errors:
+              assert any(isinstance(e, LookupError) for e in errors.exceptions)
+          else:
+              raise AssertionError("required dependency skipped")
+
+  - name: distribution-header-errors
+    set: tune
+    before: "5b583e309996a085ad3b5b045f3bf50a09c11b58"
+    after: "206834025040aca6f8a2fdfc4039dbfa2a9861a6"
+    request: |
+      A stray header hides the other problems in our distribution metadata.
+      Metadata.from_email should include both unreadable headers and invalid or missing
+      fields in one ExceptionGroup. Avoid reporting a rejected required field again as
+      missing. Keep validation optional.
+    example: |
+      from packaging.metadata import Metadata
+      parsed = Metadata.from_email("Metadata-Version: 2.2\nName: orbit\nVersion: 4.5\n")
+      assert parsed.name == "orbit" and parsed.version.release == (4, 5)
+    check: |
+      from packaging.metadata import Metadata, InvalidMetadata
+      for body, expected in [
+          ("X-Build: nightly\nVersion: never\n", ["name", "version", "x-build"]),
+          ("Name: a\nName: b\nVersion: broken\n", ["name", "version"]),
+          ("Version: 1\nVersion: 2\n", ["name", "version"]),
+      ]:
+          data = "Metadata-Version: 2.2\n" + body
+          for headers in (data, data.encode()):
+              try:
+                  Metadata.from_email(headers)
+              except ExceptionGroup as errors:
+                  assert all(isinstance(e, InvalidMetadata) for e in errors.exceptions)
+                  assert sorted(e.field for e in errors.exceptions) == expected
+              else:
+                  raise AssertionError("invalid headers accepted")
+    preserve: |
+      from packaging.metadata import Metadata, InvalidMetadata
+      raw = "Metadata-Version: 2.2\nName: orbit\nVersion: broken\nX-Build: local\n"
+      parsed = Metadata.from_email(raw, validate=False)
+      assert parsed.name == "orbit"
+      try:
+          parsed.version
+      except InvalidMetadata as error:
+          assert error.field == "version"
+      else:
+          raise AssertionError("lazy version validation lost")
+    next:
+      - request: |
+          A publisher uploads several distributions together. Add Metadata.from_emails(inputs)
+          to accept an iterable of text or byte strings. Return parsed objects in input order
+          on success. On failure raise one ExceptionGroup with a subgroup for each invalid
+          input, labeled by its zero-based index. Keep every field error for each input.
+        check: |
+          from packaging.metadata import Metadata
+          assert hasattr(Metadata, "from_emails")
+          header = "Metadata-Version: 2.2\nName: orbit\n"
+          good = header + "Version: 2\n"
+          records = Metadata.from_emails(iter([good, good.replace("orbit", "dock").encode()]))
+          assert [m.name for m in records] == ["orbit", "dock"]
+          try:
+              Metadata.from_emails([good, header + "X-Unused: x\n", good, header])
+          except ExceptionGroup as errors:
+              assert len(errors.exceptions) == 2
+              by_index = {}
+              for index in (1, 3):
+                  group, = [g for g in errors.exceptions if str(index) in g.message]
+                  by_index[index] = sorted(e.field for e in group.exceptions)
+              assert by_index == {1: ["version", "x-unused"], 3: ["version"]}
+          else:
+              raise AssertionError("batch accepted missing versions")
+      - request: |
+          Some internal builds include custom X- headers. Give Metadata.from_email an
+          allow_extensions=True option to ignore unknown X- headers case-insensitively.
+          Keep every other validation error. The default must remain strict.
+        check: |
+          from packaging.metadata import Metadata
+          header = "Metadata-Version: 2.2\nName: orbit\nx-ticket: 42\nX-Stage: QA\n"
+          try:
+              parsed = Metadata.from_email(header + "Version: 3\n", allow_extensions=True)
+          except TypeError:
+              raise AssertionError("extension option unavailable")
+          assert parsed.version.release == (3,)
+          try:
+              Metadata.from_email(header + "Other: tool\n", allow_extensions=True)
+          except ExceptionGroup as errors:
+              assert sorted(e.field for e in errors.exceptions) == ["other", "version"]
+          else:
+              raise AssertionError("extensions disabled validation")
+
+  - name: named-preview-release
+    set: hold
+    before: "15d35165020680d21772aea2a552c00dab30ed11"
+    after: "cd91074b050056e2013c08611370abb4138165e7"
+    request: |
+      Our resolver unions a stable release window and a literal === exception
+      for a specific preview. When stable builds exist, filtering drops the
+      preview if it falls inside the window. Keep that exact preview through
+      unions and later narrowing without opting into other previews. Respect
+      an explicit prerelease policy.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      window = SpecifierSet(">=4,<5").to_range()
+      assert list(window.filter(["3", "4.1", "4.2rc2", "5"])) == ["4.1"]
+    check: |
+      from packaging.specifiers import SpecifierSet
+      window = SpecifierSet(">=4,<5").to_range()
+      preview = SpecifierSet("===4.3rc2").to_range()
+      builds = ["4.3rc2", "4.3rc02", "4.3rc3", "4.4"]
+      for union in (window | preview, preview | window):
+          for selection in (union, union & SpecifierSet(">=4.2").to_range(),
+                            union - SpecifierSet(">=4.6").to_range()):
+              assert list(selection.filter(builds)) == ["4.3rc2", "4.4"]
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      builds = ["4.2a1", "4.3"]
+      for policy in (True, False, None):
+          window = SpecifierSet(">=4", prereleases=policy).to_range()
+          literal = SpecifierSet("===4.2a1", prereleases=policy).to_range()
+          if policy is None:
+              restored = (window - literal) | window
+              assert list(restored.filter(builds)) == ["4.3"]
+          else:
+              expected = builds if policy else ["4.3"]
+              assert list((window | literal).filter(builds)) == expected
+
+  - name: marker-precedence-roundtrip
+    set: hold
+    before: "c4fb81ff6eba16fdd24d50e9d9d002fdbece6dd4"
+    after: "0a85b41e24c9b55b83f05ae696d73e8294a5b094"
+    request: |
+      Rewriting a requirements file changes which platforms install a dependency.
+      The problem occurs with extra parentheses around an OR inside an AND.
+      Serializing then parsing a marker or a complete requirement must preserve
+      the original decision for every environment.
+    example: |
+      from packaging.markers import Marker
+      marker = Marker('sys_platform == "win32"')
+      assert Marker(str(marker)).evaluate({"sys_platform": "win32"})
+    check: |
+      from itertools import product
+      from packaging.markers import Marker
+      from packaging.requirements import Requirement
+      group = '(((sys_platform == "linux" or sys_platform == "darwin")))'
+      other = 'python_version >= "3.11"'
+      for text in (group + " and " + other, other + " and " + group):
+          direct = Marker(str(Marker(text)))
+          via_file = Requirement(str(Requirement("orbit; " + text))).marker
+          for platform, version in product(["linux", "darwin", "win32"], ["3.9", "3.12"]):
+              env = {"sys_platform": platform, "python_version": version}
+              expected = platform != "win32" and version == "3.12"
+              assert direct.evaluate(env) == expected
+              assert via_file.evaluate(env) == expected
+    preserve: |
+      from packaging.markers import Marker
+      marker = Marker('((os_name == "posix"))')
+      assert str(marker) == str(Marker('os_name == "posix"'))
+      assert not marker.evaluate({"os_name": "nt"})
+
+  - name: requirement-cache-keys
+    set: hold
+    before: "664f049980f1873c458de72a449003b83173f445"
+    after: "d8e08df11bfa50e987375546eda1f0ee3f27bd41"
+    request: |
+      A cache keyed by Requirement objects builds the same dependency twice.
+      Equivalent version spellings with trailing zeroes compare equal, but
+      dictionary lookups and set deduplication disagree. Preserve the distinction
+      between different extras, sources and environment markers.
+    example: |
+      from packaging.requirements import Requirement
+      assert Requirement("City_Map==2") == Requirement("city-map==2.0")
+    check: |
+      from packaging.requirements import Requirement
+      for op in ("==", ">=", "!="):
+          a = Requirement(f"City.Map[ui,net]{op}2.5; python_version > '3.9'")
+          b = Requirement(f"city-map[net,ui]{op}2.5.0.0; python_version > '3.9'")
+          assert a == b and len({a, b}) == 1
+          assert {a: 17}.get(b) == 17
+    preserve: |
+      from packaging.requirements import Requirement
+      entries = [
+          "orbit[db]==3", "orbit==3", "orbit==3; python_version > '3.9'",
+          "orbit @ https://example.org/a", "orbit @ https://example.org/b",
+      ]
+      assert len(set(map(Requirement, entries))) == len(entries)
+      assert str(Requirement("orbit==2.0.0")) == "orbit==2.0.0"
+
+  - name: threaded-wheel-selection
+    set: hold
+    before: "f91ea7931fa551eb498ca2cdf5644dbbf20bcbc6"
+    after: "cf2cdf099375f7e208168cd2d8880699aeef0583"
+    request: |
+      Our wheel selector sometimes offers regular abi3 wheels for free-threaded
+      CPython. The ABI list can start with a generic entry or specify abi3t alone.
+      Infer threading from the first decisive CPython ABI or abi3t, and include
+      compatible older stable wheels of the correct kind.
+    example: |
+      from packaging.tags import cpython_tags, Tag
+      tags = list(cpython_tags((3, 15), ["cp315"], ["win_amd64"]))
+      assert Tag("cp315", "abi3", "win_amd64") in tags
+    check: |
+      from packaging.tags import cpython_tags, Tag
+      for abis in (["none", "cp315t"], ["abi3t"], ["other", "cp315td"]):
+          tags = list(cpython_tags((3, 15), iter(abis), ["win_arm64"]))
+          assert all(tag.abi != "abi3" for tag in tags)
+          for python in ("cp315", "cp314"):
+              assert tags.count(Tag(python, "abi3t", "win_arm64")) == 1
+    preserve: |
+      from packaging.tags import cpython_tags, Tag
+      for abis in (["none", "cp315"], ["cp315", "cp315t"]):
+          tags = list(cpython_tags((3, 15), abis, ["win_arm64"]))
+          assert Tag("cp314", "abi3", "win_arm64") in tags
+          assert Tag("cp314", "abi3t", "win_arm64") not in tags
+          assert tags.count(Tag("cp315", "none", "win_arm64")) == 1
+
+  - name: license-reference-spelling
+    set: hold
+    before: "0625596e502163179b9a82796aee82c178efc16d"
+    after: "2c87a33f665828b7aa0f650b1b50243b3ab95695"
+    request: |
+      Our generated license notice changes the spelling of earlier custom
+      references when someone appends a differently capitalized copy.
+      Canonicalize each LicenseRef identifier using its first spelling in
+      that expression, even within parentheses. Keep the standard prefix.
+    example: |
+      from packaging.licenses import canonicalize_license_expression as format_license
+      assert format_license("mit or licenseref-Lab") == "MIT OR LicenseRef-Lab"
+    check: |
+      from packaging.licenses import canonicalize_license_expression as format_license
+      source = "(LICENSEREF-North or LicenseRef-EAST) and (licenseref-NORTH or LicenseRef-east)"
+      expected = "(LicenseRef-North OR LicenseRef-EAST) AND (LicenseRef-North OR LicenseRef-EAST)"
+      assert format_license(source) == expected
+      assert format_license(expected) == expected
+      assert format_license("LicenseRef-north and LicenseRef-North") == "LicenseRef-north AND LicenseRef-north"
+    preserve: |
+      from packaging.licenses import canonicalize_license_expression, InvalidLicenseExpression
+      assert canonicalize_license_expression("mit and apache-2.0") == "MIT AND Apache-2.0"
+      try:
+          canonicalize_license_expression("LicenseRef-Lab or")
+      except InvalidLicenseExpression:
+          pass
+      else:
+          raise AssertionError("incomplete expression accepted")
+
+  - name: lock-environment-policy
+    set: hold
+    before: "3db4261366eebeb802574458dd037b3e13515e2e"
+    after: "b80e6eb0a6c0f61dcaa9b1587f3aab370263dc65"
+    request: |
+      A generated lock file with an explicitly empty environments list currently
+      installs anywhere. Selection should raise PylockSelectError when no listed
+      environment matches, including when the list is empty. Omitting the list
+      should keep allowing every environment.
+    example: |
+      from packaging.pylock import Pylock
+      from packaging.version import Version
+      lock = Pylock(lock_version=Version("1.0"), created_by="orbit", packages=[])
+      lock.validate()
+      assert list(lock.select()) == []
+    check: |
+      from packaging.pylock import Pylock, PylockSelectError
+      from packaging.version import Version
+      lock = Pylock(lock_version=Version("1.0"), created_by="orbit", packages=[], environments=[])
+      lock.validate()
+      try:
+          list(lock.select())
+      except PylockSelectError:
+          pass
+      else:
+          raise AssertionError("accepted an empty list of permitted environments")
+    preserve: |
+      from packaging.markers import Marker
+      from packaging.pylock import Pylock, PylockSelectError
+      from packaging.version import Version
+      yes = Marker('python_version >= "3"')
+      no = Marker('python_version < "3"')
+      for environments in (None, [no, yes], [no]):
+          lock = Pylock(lock_version=Version("1.0"), created_by="orbit", packages=[], environments=environments)
+          lock.validate()
+          try:
+              assert list(lock.select()) == []
+          except PylockSelectError:
+              assert environments == [no]
+          else:
+              assert environments != [no]

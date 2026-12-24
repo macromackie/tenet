@@ -1,0 +1,12 @@
+click-nested-completion:
+  click/shell_completion.py:
+    - replace: "ctx._protected_args + ctx.args\n                        ctx = sub_ctx"
+      with: "sub_ctx._protected_args + sub_ctx.args\n                        ctx = sub_ctx"
+
+click-envvar-hints:
+  click/core.py:
+    - replace: |-
+        result += f" (env var: '{self.envvar}')"
+      with: |-
+        names = [self.envvar] if isinstance(self.envvar, str) else self.envvar
+                    result += " (env var: " + ", ".join(map(repr, names)) + ")"

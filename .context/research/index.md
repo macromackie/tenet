@@ -6,10 +6,12 @@ wrong before changing a contract, a prompt or a model.
 | What happened? | What to check |
 | --- | --- |
 | The grader misjudged a visible issue | [Check the expected answer and the grader](grading.md) |
-| The reviewer missed the problem | [Find out what evidence it saw](evidence.md) |
+| A faulty change passed | [Check the rule and the evidence](evidence.md#check-the-rule-first) |
+| Reviews disagree | [Separate fresh reviews from changes on one branch](evidence.md#repeat-the-review) |
+| The expected answers missed an issue | [Check whether it warrants a fix](grading.md#check-unexpected-issues) |
 | A true finding disappeared or the checker accepted a weak reason | [Replay the checker's decision](grading.md#check-the-checker-separately) |
 | The author got good advice and still made a bad edit | [Compare the actual repairs](repair.md) |
-| The next change broke working behavior | [Trace the pair of changes](repair.md#trace-a-pair) |
+| The next change broke working behavior | [Compare the starting code and earlier checks](repair.md#compare-the-next-change) |
 | A review took too long | [Trace the wait](evidence.md#find-the-wait) |
 
 These pages describe experiments. Use the [evaluation guide](../evaluation.md) to decide
