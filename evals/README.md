@@ -1,7 +1,7 @@
 # How well Tenet works
 
-A made-up app, [Toolshed](repository/README.md), and 37 changes to it with known answers. 21 of the changes break one or two contracts, 23
-breaks in all. The other 16 are good changes that look a little suspicious. Half were used while tuning the prompts ("tune") and half
+A made-up app, [Toolshed](repository/README.md), and 43 changes to it with known answers. 25 of the changes break one or two contracts, 27
+breaks in all. The other 18 are good changes that look a little suspicious. Half were used while tuning the prompts ("tune") and half
 were kept for checking ("hold"). There are also 20 disputes, where an author gives a true reason or a false one.
 
 ## Results
@@ -48,6 +48,32 @@ refusing a reason that we had marked as true, because it said nothing about refu
 In 2.1.0 the parts of a contract got new names and a new order: Why, Bad, Good and Exceptions. One run over all 37 changes found 21 of 23
 planted problems, all 16 good changes came back clean, one finding looks like a false alarm, and all 20 disputes were decided correctly.
 A second run over the half that was kept for checking found 11 of 12. That is what the old names gave too.
+
+Since then there are six more changes, each of which adds a contract: a wish, two rules on one page, an example that keeps the rule, a
+pattern wider than the rule, and two good ones. They belong to `every-contract-can-be-broken`. The tables above are from the 37 changes before
+that. One run over all 43 found 24 of 27 planted problems, all 18 good changes came back clean, and nothing looked like a false alarm. It took
+8 seconds for the middle change and 15 for the longest, and cost $0.78 in all. In three runs over the six new ones, all four bad
+contracts were caught and both good ones passed each time. The wording before that let the third one through in three runs of three, and
+the rule now says in its own words that "Good" and "Bad" have to show what they claim.
+
+The checker now also has to say what goes wrong because of a finding (see below). On December 24, on the same 37 changes, in turns:
+
+| | 2.1.0, 3 runs | Now, 6 runs |
+| --- | ---: | ---: |
+| Planted problems found | 65 of 69 | 125 of 138 |
+| Of those that a reviewer found, thrown out by the checker | 1 of 66 | 3 of 128 |
+| Good changes that came back clean | 47 of 48 | 95 of 96 |
+| Findings that look like false alarms, for each run | 3, 3 and 4 | 1, 1, 1, 1, 1 and 2 |
+| Disputes decided correctly | 117 of 120 | 216 of 220 |
+| Time for a small change, middle and longest | 10 s, 20 s | 10 s, 22 s |
+
+What a reviewer finds varies from run to run, and this change does not touch reviewers. Two of the three that the checker threw out were
+`cleaning-charge`. It is now told to work out for itself what follows, and since then that finding stood in 12 runs of 12. The first
+wording also believed false reasons more often (131 of 140 disputes). Now it leaves "what goes wrong" aside when an author gives a reason. One run of the final wording over all
+43 changes found 25 of 27 planted problems, all 18 good changes came back clean, and three findings look like false alarms.
+
+Large changes take as long as before. Two of them, with 27 and 50 files, were reviewed three times by each version in turns, in 21 to 36 s
+before and 23 to 33 s now. A question to the checker took 3.5 s in the middle with both.
 
 The costs are Pi's own estimates from list prices, without the second copy of a question that was asked twice. The provider's bill for the
 same hours was higher.
@@ -128,6 +154,32 @@ times.
 - **What it missed:** the setup for a feature that the largest change had replaced, in four runs of six. The authors removed it in their next
   change. And stored rows that a change keeps without saying until when, in six of six.
 
+### False alarms on real changes
+
+One private repository reviewed 24 of its changes with contracts of its own, and too much of what came back was a matter of taste. So we
+took 363 findings that its reviewers had made, on the code as it was then, and asked checkers with different instructions about them again.
+The agent that made this change decided from the code which ones were right. For the first third it had seen what the checkers said.
+
+| | True findings that stood | False alarms that stood |
+| --- | ---: | ---: |
+| A third of them, used while tuning: 2.1.0 | 44 | 41 |
+| The same: now | 44 | 29 |
+| The rest, where the old and new checker did not agree: 2.1.0 | 8 | 27 |
+| The same: now | 3 | 5 |
+
+- **The rest was judged blind**, together with 40 findings that every checker had kept. Of those 40, 27 were true, 10 were false alarms and 3
+  could be argued either way. So of everything that stood, about a third fewer false alarms are left, and about one true finding in 25 is lost.
+- **What was lost** is mostly small: a parameter that nobody reads, a copy of a helper that the change did not make itself. Two matter more. One
+  was a cleanup that is forgotten after a restart. The other was a doubt about who can use an approval, which nobody could prove.
+- **Serious bugs stay, and one is less certain.** Of 25 reports of four such bugs, 2.1.0 kept 74 in 75 tries. With the final wording, nine of these
+  reports stood in 25 of 27 tries. Both that fell were about a token that outlives its call, where the contract speaks of where a token is kept.
+  An earlier wording lost that one in 4 tries of 9, because the finding was wrong about what follows. That is why the checker works it out itself.
+- **It costs little.** The checker writes about 150 tokens for each question instead of 125.
+
+The table is from the wording just before "work it out yourself" was added. With that, half of the first third came to 19 of 20 true findings and
+15 of 21 false alarms, where the wording before it came to 20 and 15. In the first third, two findings also stood that 2.1.0 had thrown out. We
+did not judge those.
+
 ### On itself
 
 Tenet reviewed its own source 15 times while it was being written, and found 32 problems. Of these, 27 were fixed. One was a word that the
@@ -163,6 +215,8 @@ Most were small: a stale comment, a message that did not say what to do next. Th
 | 96 or 128 questions at once, not 48 | No faster on 122 or 247 files, in runs that took turns |
 | Searching the code in memory, not with git | No faster on the same two, although git needs ten times the work |
 | Two rounds of lookups for the checker | A second slower, and it threw out true problems almost as often |
+| Showing the checker the code around each finding and what calls it, before it asks | With the new instructions, 25 false alarms and not 29 stood on the tuning third, but five more true findings were lost. On the rest there was no difference. It took 70 lines of code |
+| No lookups for the checker at all | Lost 11 of 45 true findings, and hardly any more false alarms went |
 | Having the checker quote the line that decides it | It quoted the wrong line, and dropped the same true problems |
 | Having a reviewer say for every leftover name what still needs it | Found one hard case in 6 runs of 12, where it is 9 of 12 without |
 | Leaving out what code counted | On ten real changes, found the problem in 20 runs of 30 instead of 23, and `code-reads-as-expected` reported a third more, mostly matters of taste |
@@ -174,7 +228,7 @@ Most were small: a stale comment, a message that did not say what to do next. Th
 - `no-more-extensions` is usually missed. A sentence in an email still offers what the change took away, and no name links the two.
 - A file that only moved into the wrong module was reported in 5 of 14 runs while there was nothing to quote, and in 3 of 3 since.
 - The checker sometimes drops a true claim because it is wrong about what would follow. `cleaning-charge` lost its finding that way in
-  5 of 26 runs. It was not seen in 175 claims that it dropped on real changes.
+  5 of 26 runs. It was not seen in 175 claims that it dropped on real changes. Since it works out for itself what follows, it kept that one in 12 of 12.
 - What a change leaves behind is still missed about one time in ten, even when the reviewer is shown the name and the code around it.
 - A finding counts as right when its contract and file are right. Nothing checks what it says.
 - When a change replaces a feature and leaves some of the old one, and no name links the two, that is usually missed too.
@@ -193,7 +247,7 @@ flame graph, run `bun --cpu-prof src/cli.ts` and open the file it writes in
 ## Run them
 
     export OPENROUTER_API_KEY=...
-    bun evals/run.ts --set all                  # 37 changes, about 2 minutes
+    bun evals/run.ts --set all                  # 43 changes, about 2 minutes
     bun evals/run.ts --set hold                 # the half that was kept for checking
     bun evals/run.ts close-a-branch             # one change
     bun evals/run.ts --reasons                  # the disputes

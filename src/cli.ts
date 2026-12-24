@@ -4,12 +4,14 @@ import { parseArgs } from "node:util";
 import everyFileHasAHome from "../.contracts/every-file-has-a-home.md" with { type: "text" };
 import oneWayToDoEachJob from "../.contracts/one-way-to-do-each-job.md" with { type: "text" };
 import nothingLeftBehind from "../.contracts/nothing-left-behind.md" with { type: "text" };
+import everyContractCanBeBroken from "../.contracts/every-contract-can-be-broken.md" with { type: "text" };
 import noOptionWithoutACaller from "../.contracts/no-option-without-a-caller.md" with { type: "text" };
 import codeReadsAsExpected from "../.contracts/code-reads-as-expected.md" with { type: "text" };
 import { checkChange, type Report, type Run } from "./check.ts";
 import { type Contract, governed, isContractPath, loadContracts, parseContract } from "./contracts.ts";
 import type { Heard, Item } from "./coordinator.ts";
-import { CannotRun, currentBranch, EVERYTHING, freeze, rootOf, type Snapshot } from "./git.ts";
+import { CannotRun, type Change, currentBranch, EVERYTHING, freeze, rootOf, type Snapshot } from "./git.ts";
+import { type Caught, type Misread, TIMES, tryOut } from "./eval.ts";
 import { serve } from "./serve.ts";
 import { type Finding, lock, Memory, tenetFolder } from "./memory.ts";
 
@@ -18,11 +20,13 @@ const HELP = `tenet checks a change against the contracts in .contracts/.
   tenet [path...]          Review what changed since the main branch, committed or not
   tenet reply "<words>"    Answer the findings in your own words, and review again
   tenet rules [path]       Show the contracts, or the ones that govern a path
-  tenet init               Add five starting contracts
+  tenet eval <contract>    Try a contract on changes that already landed
+  tenet init               Add six starting contracts
   tenet serve              Show earlier runs in a browser: reviewers, findings, time and cost
 
   --all                    Review the code as it stands, not only what changed
   --base <commit>          Compare with this commit instead
+  --on <commit>            With eval: also try the change that the contract should have caught
 
 A reply can say why a finding is fine, or ask about one:
   tenet reply "1 is fine because the queue already retries. What would settle 2?"
@@ -45,7 +49,12 @@ export async function main(args: string[], cwd: string): Promise<number> {
     // A reply can be a list, and "- 1 is fine" is not an option.
     args: args.map((arg) => arg.replace(/^-(?=[^-].*\s)/s, " -")),
     allowPositionals: true,
-    options: { all: { type: "boolean" }, base: { type: "string" }, help: { type: "boolean", short: "h" } },
+    options: {
+      all: { type: "boolean" },
+      base: { type: "string" },
+      on: { type: "string" },
+      help: { type: "boolean", short: "h" },
+    },
   });
   if (values.help) {
     print(HELP);
@@ -67,6 +76,7 @@ export async function main(args: string[], cwd: string): Promise<number> {
   if (command === "rules") return rules(contracts, snapshot, rest.map(inRepository));
   const folder = tenetFolder(snapshot.root);
   using _oneAtATime = lock(join(folder, "lock"));
+  if (command === "eval") return await evaluate({ snapshot, contracts, folder }, rest[0], values.on);
   const memory = new Memory(folder, currentBranch(snapshot.root) + (values.all ? "@all" : ""));
   const paths = reply === undefined ? positionals.map(inRepository) : [];
   const known = [...snapshot.paths, ...snapshot.changes.map(({ path }) => path)];
@@ -129,9 +139,7 @@ async function check(run: Run, paths: string[], reply: string | undefined): Prom
     print(`Give a fresh subagent this task: "Read ${questions} and do what it says."`);
     print(`Then ${again}.`);
   } else if (unfinished.length > 0) {
-    print(`\nNot finished: ${unfinished.map(({ name }) => name).join(", ")}`);
-    for (const why of new Set(unfinished.map((one) => one.why))) print(`  ${why.slice(0, 300)}`);
-    print(`To continue, ${again}.`);
+    printUnfinished(unfinished, again);
   }
   const [first] = open.flatMap(({ findings }) => findings).filter((finding) => !refusedTwice(finding));
   if (first) print(`\nFix it, or say why it is fine: tenet reply "${first.number} is fine because ..."`);
@@ -143,6 +151,118 @@ async function check(run: Run, paths: string[], reply: string | undefined): Prom
     print(wrap(`${number} (${contract}) accepted: "${reason}"`));
   if (open.length > 0 || questions) return NEEDS_YOU;
   return unfinished.length > 0 ? NO_VERDICT : KEPT;
+}
+
+/** Shows what one contract finds in changes that already landed. Whoever wrote it decides whether that is what they meant. */
+async function evaluate(
+  { snapshot, contracts, folder }: Omit<Run, "memory">,
+  name = "",
+  on: string | undefined,
+): Promise<number> {
+  const contract = contracts.find(({ id, path }) => id === name || path === name);
+  if (!contract) {
+    const known = contracts.map(({ id }) => id).join("\n  ");
+    throw new CannotRun(
+      `${name ? `There is no contract called ${name}` : "Say which contract"}. These are:\n  ${known}`,
+    );
+  }
+  if (!process.env.OPENROUTER_API_KEY)
+    throw new CannotRun(
+      `"tenet eval" asks models directly. Get a key at https://openrouter.ai, and set OPENROUTER_API_KEY to it.`,
+    );
+  const edit = snapshot.changes.find(({ path }) => path === contract.path);
+  const before = edit && contractBefore(edit, snapshot);
+  const old = before && { ...before, id: `${contract.id} (before)` };
+  const others = contracts.filter((one) => one !== contract);
+  const trial = { snapshot, folder, contract, old, others };
+  const { misread, named, seen, unfinished, cost } = await tryOut(trial, { on, stopAt: STOP_AFTER_MS });
+  if (misread) printMisread(misread);
+  const governs = !named || governed(contract, named.snapshot.changes).length > 0;
+  if (named) printCaught(named, { on, contract, old, governs });
+  const found = seen.flatMap(({ findings }) => findings);
+  const earlier = seen.reduce((sum, one) => sum + one.before, 0);
+  const without = old ? `, and ${earlier} with the wording before your edit` : "";
+  if (seen.length > 0)
+    print(
+      `\nThe last ${count(seen.length, "other change")} to files it governs, read once each: ${count(found.length, "finding")}${without}.`,
+    );
+  else if (unfinished.length === 0)
+    print(
+      "\nNo other change to a file it governs was found here, so you do not know yet what else it says. After a shallow clone, run git fetch --unshallow and try again.",
+    );
+  for (const { commit, title, findings, snapshot: change } of seen)
+    for (const one of findings)
+      print(`\n${commit} ${title}\n${describeLanded({ ...one, findings: [one] }, change)}`);
+  if (unfinished.length > 0) printUnfinished(unfinished, "run the same command again");
+  else
+    print(
+      "\nIf you would not act on one of these findings, or one is missing, edit the contract and run this again. Only its new words are asked about.",
+    );
+  print(`\n(${Math.round(performance.now() / 1000)} s, $${cost.toFixed(2)})`);
+  return unfinished.length > 0 || !governs ? NO_VERDICT : KEPT;
+}
+
+function printUnfinished(unfinished: Report["unfinished"], again: string) {
+  print(`\nNot finished: ${unfinished.map(({ name }) => name).join(", ")}`);
+  for (const why of new Set(unfinished.map((one) => one.why))) print(`  ${why.slice(0, 300)}`);
+  print(`To continue, ${again}.`);
+}
+
+/** The examples that did not show a fresh reader what they are there to show. */
+function printMisread(misread: Misread[]) {
+  print(
+    misread.length > 0
+      ? "Someone who was not told which examples are bad took some for the opposite. Change the example, or the rule, until its words decide it:"
+      : "Its examples show what they are meant to show.",
+  );
+  for (const { name, isBad, text, why } of misread) {
+    const code = text.split("\n").find((line) => line.startsWith("    ")) ?? text;
+    print(
+      `\n${name} was taken for one that ${isBad ? "keeps" : "breaks"} the rule\n   > ${firstLine(code)}\n${wrap(why)}`,
+    );
+  }
+}
+
+/** What this contract found in the change named with --on, and where the others found something else. */
+function printCaught(
+  { snapshot, caught, elsewhere }: Caught,
+  {
+    on,
+    contract,
+    old,
+    governs,
+  }: { on: string | undefined; contract: Contract; old: Contract | undefined; governs: boolean },
+) {
+  print(
+    governs
+      ? `\n${on}, read ${TIMES} times: ${count(caught.length, "finding")}.`
+      : `\nThe contract governs no file in ${on}, so nobody asked about it there. If it should, widen "applies", which is now: ${contract.applies.join(", ")}`,
+  );
+  const without = old ? "With the wording before your edit" : "Without this contract";
+  for (const { now, before, ...item } of caught)
+    print(
+      `\n${describeLanded(item, snapshot)}\n   Found ${now} times of ${TIMES}. ${without}: ${before} of ${TIMES}.`,
+    );
+  if (elsewhere.length === 0) return;
+  print(
+    `\nOther contracts have ${count(elsewhere.length, "finding")} there, so this one need not say it again:`,
+  );
+  for (const { findings } of elsewhere) {
+    const names = new Set(findings.map((one) => one.contract));
+    print(`   ${place(findings[0]!, snapshot)}  ${[...names].join(", ")}`);
+  }
+}
+
+/** A problem in a change that landed: every place where it was seen, and what is wrong. */
+function describeLanded({ findings, problem }: Omit<Item, "doneWhen">, snapshot: Snapshot): string {
+  const places = new Map(findings.map((one) => [place(one, snapshot), firstLine(one.quote)]));
+  return [...[...places].map(([at, line]) => `${at}\n   > ${line}`), wrap(problem)].join("\n");
+}
+
+/** The contract that a changed file held before the change. */
+function contractBefore({ path, from = path }: Change, { readBase }: Snapshot): Contract | undefined {
+  const old = isContractPath(from) ? parseContract(from, readBase(from) ?? "") : undefined;
+  return typeof old === "object" ? old : undefined;
 }
 
 /** The decision on each reason, and an answer to everything else in the reply. */
@@ -243,9 +363,10 @@ function summary({ governing, open, unfinished, accepted, numbers }: Report, tre
 }
 
 /** Rules that this change adds, edits or removes. Whoever merges should see them. */
-function contractChanges(contracts: Contract[], { changes, paths, readBase }: Snapshot): string[] {
-  return changes.flatMap(({ path, from = path, status }) => {
-    const before = isContractPath(from) && typeof parseContract(from, readBase(from) ?? "") === "object";
+function contractChanges(contracts: Contract[], snapshot: Snapshot): string[] {
+  return snapshot.changes.flatMap((change) => {
+    const { path, from = path, status } = change;
+    const before = contractBefore(change, snapshot);
     const now = contracts.find((contract) => contract.path === path);
     if (!before && !now)
       return status === "added" && isContractPath(path)
@@ -253,7 +374,7 @@ function contractChanges(contracts: Contract[], { changes, paths, readBase }: Sn
         : [];
     // A file that moves out of its folder, or loses the lines that say what it governs, is no contract any more.
     const verb = !before ? "adds" : !now ? "removes" : from === path ? "edits" : "renames";
-    return [`This change ${verb} the contract ${now ? path : from}${idle(now, paths)}`];
+    return [`This change ${verb} the contract ${now ? path : from}${idle(now, snapshot.paths)}`];
   });
 }
 
@@ -293,6 +414,7 @@ export const STARTING = {
   "nothing-left-behind": nothingLeftBehind,
   "no-option-without-a-caller": noOptionWithoutACaller,
   "code-reads-as-expected": codeReadsAsExpected,
+  "every-contract-can-be-broken": everyContractCanBeBroken,
 };
 const OWN_ROWS = /(?<=^\| --- \| --- \|\n)(?:\|.*\n)+/m;
 const EXAMPLE_ROW = "| `src/example` | Replace this row with your own modules, one plain sentence each |\n";
@@ -307,7 +429,7 @@ async function init(cwd: string): Promise<number> {
   print(`
 Next:
 1. Fill in the table in .contracts/every-file-has-a-home.md, and delete any contract you do not want.
-2. Write a rule of your own the same way: "applies" says which files it governs, the title is the rule, and "## Bad" shows code that breaks it.
+2. Write a rule of your own the same way: "applies" says which files it governs, the title is the rule, and "## Bad" shows code that breaks it. Then tenet eval <contract> tries it on changes that already landed.
 3. Add this line to AGENTS.md: "Before you change code, run tenet rules <path>. Before you land it, run tenet. Fix what it finds, or say why it is fine with tenet reply."`);
   return KEPT;
 }

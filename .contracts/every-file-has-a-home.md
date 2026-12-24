@@ -17,6 +17,7 @@ in the table, it adds a row, so that the next person can find it.
 | `src/question.ts` | What a reviewer sees, word for word: its question, and what it looks up or is shown ahead of that |
 | `src/reviewer.ts` | Runs one agent to a typed answer. The only code that knows about Pi or a model |
 | `src/trace.ts` | Writes down what the agents of a run did and when |
+| `src/eval.ts` | Tries one contract on its own examples and on changes that already landed |
 | `src/serve.ts` | Serves those records, and the page that shows them, to this machine |
 | `src/page.html` | The page itself |
 | `src/subagent.ts` | Hands the questions to a subagent when there is no model key |

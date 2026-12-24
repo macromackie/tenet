@@ -64,30 +64,8 @@ export class Repository {
   async check(model: Script | undefined, options: { reply?: string; stopAfter?: number } = {}): Promise<Run> {
     if (model) process.env.OPENROUTER_API_KEY = "test";
     else delete process.env.OPENROUTER_API_KEY;
-    const asked: string[] = [];
+    const { provider, asked } = answering(model);
     const broken: string[] = [];
-    const faux = fauxProvider({
-      provider: "openrouter",
-      models: [...new Set(Object.values(MODELS).map(({ modelId }) => modelId))].map((id) => ({
-        id,
-        reasoning: true,
-      })),
-    });
-    const respond = async (context: unknown, options?: { signal?: AbortSignal }) => {
-      const transcript = JSON.stringify(context);
-      const role = roleOf(transcript);
-      asked.push(role);
-      const stopped = new Promise((_resolve, reject) => {
-        options?.signal?.addEventListener("abort", () => reject(new Error("stopped")));
-      });
-      const time = asked.filter((one) => one === role).length;
-      const said = await Promise.race([model?.[role]?.(transcript, time), stopped]);
-      const answer = role === "check" && !Array.isArray(said) ? forEach(transcript, said) : said;
-      const call = Array.isArray(answer) ? answer : ["verdict", answer ?? KEPT[role]];
-      const [tool, args] = call as [string, Record<string, string>];
-      return fauxAssistantMessage(fauxToolCall(tool, args), { stopReason: "toolUse" });
-    };
-    faux.setResponses(Array.from({ length: 200 }, () => respond));
     using snapshot = freeze(this.root);
     const folder = tenetFolder(this.root);
     const memory = new Memory(folder, "change");
@@ -97,7 +75,7 @@ export class Repository {
       {
         stopAt: performance.now() + (options.stopAfter ?? 20_000),
         reply: options.reply,
-        provider: faux.provider,
+        provider,
         onDone: (done) => done.broken && broken.push(done.contract.id),
       },
     );
@@ -108,8 +86,36 @@ export class Repository {
   }
 }
 
+/** A provider that answers every request from a script, and the role of everyone who asked. */
+export function answering(model: Script | undefined) {
+  const asked: string[] = [];
+  const faux = fauxProvider({
+    provider: "openrouter",
+    models: [...new Set(Object.values(MODELS).map(({ modelId }) => modelId))].map((id) => ({
+      id,
+      reasoning: true,
+    })),
+  });
+  const respond = async (context: unknown, options?: { signal?: AbortSignal }) => {
+    const transcript = JSON.stringify(context);
+    const role = roleOf(transcript);
+    asked.push(role);
+    const stopped = new Promise((_resolve, reject) => {
+      options?.signal?.addEventListener("abort", () => reject(new Error("stopped")));
+    });
+    const time = asked.filter((one) => one === role).length;
+    const said = await Promise.race([model?.[role]?.(transcript, time), stopped]);
+    const answer = role === "check" && !Array.isArray(said) ? forEach(transcript, said) : said;
+    const call = Array.isArray(answer) ? answer : ["verdict", answer ?? KEPT[role]];
+    const [tool, args] = call as [string, Record<string, string>];
+    return fauxAssistantMessage(fauxToolCall(tool, args), { stopReason: "toolUse" });
+  };
+  faux.setResponses(Array.from({ length: 200 }, () => respond));
+  return { provider: faux.provider, asked };
+}
+
 export type Run = { report: Report; memory: Memory; asked: string[]; broken: string[] };
-type Role = "review" | "check" | "arrange" | "hear" | "compare";
+type Role = "review" | "check" | "arrange" | "hear" | "compare" | "examples";
 /** Gives each role's answer, or [tool, arguments] to look something up first. The number counts requests to that role. */
 type Script = { [R in Role]?: (transcript: string, time: number) => unknown };
 
@@ -128,6 +134,7 @@ const KEPT: Record<Role, unknown> = {
   arrange: { groups: [] },
   hear: { reasons: [], answer: "" },
   compare: { clashes: [] },
+  examples: { examples: [{ number: 1, breaks: true, why: "The rule says so." }] },
 };
 
 function roleOf(transcript: string): Role {
@@ -135,6 +142,7 @@ function roleOf(transcript: string): Role {
   if (transcript.includes("by trying to disprove it")) return "check";
   if (transcript.includes("You put their findings together")) return "arrange";
   if (transcript.includes("You speak for the reviewers")) return "hear";
+  if (transcript.includes("examples in no particular order")) return "examples";
   return "compare";
 }
 

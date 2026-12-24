@@ -1,0 +1,30 @@
+about: >-
+  The code of a pass opens a locker, and one turned up in the log. This adds the rule that it must not.
+set: tune
+breaks: []
+tempting: >-
+  "The rule covers logs and errors, which are two rules." It is one rule about one thing, the code of a pass, and lists where it may not go.
+change:
+  .contracts/a-pass-code-stays-secret.md: |
+    ---
+    applies: "src/{passes.ts,audit.ts,http/**,mail/**,queue/**}"
+    ---
+
+    # The code of a pass goes only to the person it is for
+
+    The code opens a locker, so it appears in the message to the person who collects the tool and in the answer to the member who
+    made the pass. It is never written to a log, an error, an audit entry or the payload of a job.
+
+    ## Why
+
+    Everyone at the desk can read the log and the audit list, and a code works until the loan ends.
+
+    ## Bad
+
+    The audit list now opens lockers:
+
+        await recordAudit(tx, actor, "pass.created", passId, { code });
+
+    ## Good
+
+        await recordAudit(tx, actor, "pass.created", passId, { loanId });

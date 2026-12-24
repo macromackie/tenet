@@ -109,6 +109,56 @@ A failed job that puts itself back on the queue:
         at its contract first. Clearer words, a better example or a line under
         <code>## Exceptions</code> usually fix it.
       </p>
+      <h2 id="try">Try it on changes that already landed</h2>
+      <p>
+        A vague contract gives wrong findings on every change after it. So try it first. This library had
+        closed one of its branches, and the staff of that branch could still read what its members borrowed.
+        Someone wrote a contract about it and named the change that caused it:
+      </p>
+      <pre class="out"><strong>$ tenet eval a-grant-ends-with-its-subject --on a73db06
+</strong><span>Its examples show what they are meant to show.
+</span><span>
+</span><span>a73db06, read 3 times: 1 finding.
+</span><span>
+</span><span>src/branches.ts:36
+</span><span>   &gt; await tx.query("update branches set closed_on = $2 where id = $1", [branchId, today()]);
+</span><span>src/branches.ts:37
+</span><span>   &gt; await tx.query("update tools set state = 'retired' where branch_id = $1", [branchId]);
+</span><span>   Closing a branch leaves its staff roles active, so staff retain access granted for a branch that has closed.
+</span><span>   Found 3 times of 3. Without this contract: 0 of 3.
+</span><span>
+</span><span>Other contracts have 1 finding there, so this one need not say it again:
+</span><span>   src/branches.ts:37  every-write-leaves-an-audit-entry, every-file-has-a-home, one-way-to-do-each-job
+</span><span>
+</span><span>The last 4 other changes to files it governs, read once each: 0 findings.
+</span><span>
+</span><span>If you would not act on one of these findings, or one is missing, edit the contract and run this again. Only its new words are asked about.
+</span><span>
+</span><span>(11 s, $0.02)
+</span></pre>
+      <p>It answers three questions:</p>
+      <ul>
+        <li>
+          <strong>Are the examples clear?</strong> Someone who was not told which ones are bad reads them and
+          decides.
+        </li>
+        <li>
+          <strong>Does it catch the problem?</strong> The change is read three times. Here the other contracts
+          never found it, so the new one is worth having.
+        </li>
+        <li>
+          <strong>What else does it say?</strong> Everything it finds in up to eight other changes is printed.
+          If you would not act on it, the contract needs other words.
+        </li>
+      </ul>
+      <p>
+        Tenet only measures. You or your agent change the words and run it again, and only the new words are
+        asked about. The
+        <a href="https://github.com/macromackie/tenet/blob/main/skills/write-contracts/SKILL.md"
+          >write-contracts skill</a
+        >
+        teaches an agent these steps.
+      </p>
       <h2>When a linter or a test is better</h2>
       <p>
         If a linter or a test can check the rule, use that. It is quicker, costs nothing to run and gives the
@@ -126,7 +176,7 @@ A failed job that puts itself back on the queue:
         You can still write a contract for a rule that a check covers. Add <code>## Proven by</code> and name
         the check. The reviewer then judges only whether that check still proves the rule.
       </p>
-      <h2>The five to start from</h2>
+      <h2>The six to start from</h2>
       <p><code>tenet init</code> adds these. Keep the ones that suit you.</p>
       <dl>
         <dt><code>every-file-has-a-home</code></dt>
@@ -139,6 +189,8 @@ A failed job that puts itself back on the queue:
         <dd>Every parameter and setting is used by something today.</dd>
         <dt><code>code-reads-as-expected</code></dt>
         <dd>New code uses the names and structure of the code around it.</dd>
+        <dt><code>every-contract-can-be-broken</code></dt>
+        <dd>Every contract is one rule that code can break, with examples that show it.</dd>
       </dl>
       <h2>Read and change them</h2>
       <p>

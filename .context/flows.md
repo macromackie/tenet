@@ -73,11 +73,49 @@ The agent edits the contract like any other file, and the same run uses the new 
 edits or removes, and says when a finding closed because its contract went away. It also reads all the contracts side by side, and
 names two that cannot both be kept, or that say the same thing twice.
 
+Contracts are governed by a contract too. `every-contract-can-be-broken` asks that each one holds one rule, that a stranger could say
+whether a change keeps it, that its examples show what they claim, and that it covers only the files it needs. A new contract is reviewed
+against it like any other change, and `tenet --all .contracts` reviews the ones that are already there.
+
+## Learn from a problem that got through
+
+Someone finds a bug that Tenet should have stopped. The agent looks for the change that brought it in, and writes the rule that would have
+stopped it. Then it tries the rule on that change:
+
+    $ tenet eval a-grant-ends-with-its-subject --on a73db06
+    Its examples show what they are meant to show.
+
+    a73db06, read 3 times: 1 finding.
+
+    src/branches.ts:36
+       > await tx.query("update branches set closed_on = $2 where id = $1", [branchId, today()]);
+       ...
+       Found 3 times of 3. Without this contract: 0 of 3.
+
+    ...
+
+    The last 4 other changes to files it governs, read once each: 0 findings.
+
+    If you would not act on one of these findings, or one is missing, edit the contract and run this again. Only its new
+    words are asked about.
+
+    (11 s, $0.02)
+
+It reads three things from this: whether the examples are clear, whether the rule catches the problem and nothing else already does, and
+what the rule says about changes that nobody complained about. If something is off, it changes the words and runs the same command again,
+which asks only about the new words. It stops when the problem is found three times of three and every other finding is one it would act on.
+The result goes into the pull request with the contract.
+
+The same command helps with a contract that is wrong too often. Once it is edited, Tenet compares the new words with the old ones.
+
+The [write-contracts skill](../skills/write-contracts/SKILL.md) teaches these steps, and says when a linter, a test or no rule at all is the
+better answer. Exit code 0 means that everything was measured, whatever came out, and 2 that something was not.
+
 ## Work without a model key
 
 Tenet writes its questions to one file and prints one sentence to give to a fresh subagent, which writes its answers beside it. Then the
 agent runs the same command again. These findings have not been checked, so they are marked "unconfirmed". A reply has to begin
-with the number of a finding, and the subagent judges the reason.
+with the number of a finding, and the subagent judges the reason. `tenet eval` always needs a key.
 
 ## Improve what is already there
 
@@ -87,5 +125,5 @@ the target down as a contract. Later changes can then only move toward it.
 
 ## Start in a new repository
 
-`tenet init` writes five starting contracts into `.contracts/`. The first has a short table for the agent to fill in: each
-module and its job.
+`tenet init` writes six starting contracts into `.contracts/`. The first has a short table for the agent to fill in: each
+module and its job. The last is about contracts themselves. They are a start, and an owner who wants something else should delete them.

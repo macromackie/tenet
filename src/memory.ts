@@ -25,7 +25,8 @@ export type Finding = Problem & {
   note?: string;
 };
 
-type Saved = { answer: Answers["review"]; lookups: Lookup[] };
+/** An answer, what was looked up for it, and the tree that was read. */
+type Saved = { answer: Answers["review"]; lookups: Lookup[]; tree?: string };
 /** What the coordinator made of a set of open findings: which ones belong together, and which ones to settle first. */
 export type Arranged = { key: string } & Answers["arrange"];
 /** Contracts that get in each other's way, and the wording of all contracts that this was found for, as a hash. */

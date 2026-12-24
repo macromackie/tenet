@@ -68,9 +68,41 @@ export function freeze(cwd: string, base?: string): Snapshot {
   // What an unfinished merge brings in is not part of the change.
   const merging = existsSync(join(dirname(index), "MERGE_HEAD")) ? ["MERGE_HEAD"] : [];
   const start = baseOf(git, base, ["HEAD", ...merging]);
+  return between({ root, env }, tree, start);
+}
+
+type Store = Pick<Frozen, "root" | "env">;
+
+function between({ root, env }: Store, tree: string, start: Pick<Frozen, "from" | "base">): Snapshot {
+  const git = (args: string[]) => run(root, args, { env });
   const paths = new Set(split(git(["ls-tree", "-r", "-z", "--name-only", tree])));
   const changes = changesBetween((args) => git([...COMPARE, ...args, start.from, tree]));
   return open({ root, tree, ...start, env, paths, changes });
+}
+
+/** What one commit did, in the code as that commit left it. A merge did what it brought to its first parent. */
+export function commitOf({ root, env }: Store, commit: string): Snapshot {
+  const find = (ref: string) =>
+    attempt(() => run(root, ["rev-parse", "--verify", "--quiet", ref], { env }).trim());
+  const tree = find(`${commit}^{tree}`);
+  const parent = find(`${commit}^1`);
+  if (tree && parent) return between({ root, env }, tree, { from: parent, base: parent });
+  throw new CannotRun(
+    `There is no commit called ${commit} with a commit before it in this clone. Fetch more history, or name another one.`,
+  );
+}
+
+/** The latest commits before the change, newest first. One without a parent in this clone is left out, because nobody can tell what it did. */
+export function history({ root, env, from, base }: Frozen) {
+  if (base === EVERYTHING) return [];
+  const format = "--format=%x01%h%x02%T%x02%P%x02%s%x02%b%x02";
+  const log = ["log", "-z", "--first-parent", "-m", "--name-only", "--max-count=300", format, from];
+  return split(run(root, log, { env }), "\x01").flatMap((entry) => {
+    const [commit = "", tree = "", parent, subject = "", body = "", files = ""] = entry.split("\x02");
+    // GitHub puts the title of a pull request below "Merge pull request #12 from ...".
+    const title = (subject.startsWith("Merge ") && body.split("\n")[0]) || subject;
+    return parent ? [{ commit, tree, title, paths: split(files.replace("\0\n", "")) }] : [];
+  });
 }
 
 export function open(frozen: Frozen) {

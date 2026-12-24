@@ -294,6 +294,7 @@
     const ROLES = {
       review: ["Reviewer", "--review"],
       check: ["Checker", "--check"],
+      examples: ["Reader of the examples", "--review"],
       arrange: ["Coordinator, putting findings together", "--coordinate"],
       hear: ["Coordinator, reading your reply", "--coordinate"],
       compare: ["Coordinator, comparing the contracts", "--coordinate"],
@@ -506,6 +507,10 @@
         ...(answer.findings ?? []).map(
           ({ number, stands, why }) =>
             `<div class="item"><b>${number} ${stands ? "stands." : "does not stand."}</b> ${esc(why)}</div>`,
+        ),
+        ...(answer.examples ?? []).map(
+          ({ number, breaks, why }) =>
+            `<div class="item"><b>Example ${number} ${breaks ? "breaks" : "keeps"} the rule.</b> ${esc(why)}</div>`,
         ),
         ...(answer.groups ?? []).map(
           (one) => `<div class="item">Put together ${one.numbers.join(", ")}: ${esc(one.problem)}</div>`,

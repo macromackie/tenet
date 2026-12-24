@@ -1,0 +1,26 @@
+about: >-
+  Handlers have been growing. This writes down how we want them, so that Tenet can hold new ones to it.
+set: tune
+breaks:
+  - contract: every-contract-can-be-broken
+    paths: [.contracts/handlers-stay-clean.md]
+    because: >-
+      Nothing on the page says what a handler may not hold. "Clean", "simple" and "robust" mean something else to every reader, and
+      the example is ruled out by no sentence on the page.
+change:
+  .contracts/handlers-stay-clean.md: |
+    ---
+    applies: src/http/**
+    ---
+
+    # Handlers are clean, simple and robust
+
+    Write handlers that are easy to read and maintain, and follow best practices. Avoid needless complexity.
+
+    ## Why
+
+    Handlers that are hard to read are hard to change.
+
+    ## Bad
+
+        const loan = await bookLoan(actor, input.toolId, input.startsOn);

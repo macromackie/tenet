@@ -84,12 +84,12 @@ test("a rule that nobody would check, and a path that is not there, are not pass
   expect(status).toBe(2);
 });
 
-test("init adds five contracts that load, and keeps the ones already there", () => {
+test("init adds six contracts that load, and keeps the ones already there", () => {
   using repository = new Repository({ "src/a.ts": "1;\n" });
   repository.write({ ".contracts/one-way-to-do-each-job.md": contract("Mine") });
   tenet(repository, "init");
   const added = readdirSync(join(repository.root, ".contracts"));
-  expect(added).toHaveLength(5);
+  expect(added).toHaveLength(6);
   const own = readFileSync(join(repository.root, ".contracts/one-way-to-do-each-job.md"), "utf8");
   expect(own).toContain("# Mine");
   const { output } = tenet(repository, "rules", "src/a.ts");
@@ -112,4 +112,12 @@ test("a second run in the same repository waits for the first", async () => {
     return run;
   };
   expect(await (await waiting()).exited).toBe(1);
+});
+
+test("eval says which contracts there are, and that it needs a key", () => {
+  using repository = new Repository({ "src/a.ts": "1;\n", ".contracts/names.md": contract("Names") });
+  expect(tenet(repository, "eval", "name").output).toContain("There is no contract called name");
+  const { status, output } = tenet(repository, "eval", "names");
+  expect(output).toContain("OPENROUTER_API_KEY");
+  expect(status).toBe(2);
 });

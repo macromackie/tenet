@@ -33,6 +33,8 @@ Report only what would make trouble for that person. Usually there is nothing, a
 - Two contracts that cannot both be kept for some piece of code. Name the code.
 - Two contracts with nearly the same rule, so that almost every problem with one would be reported again for the other. Say which one should keep it. Contracts that agree where they meet are fine, and so is a line under "Exceptions" that repeats a part of another contract.
 
+Some contracts may be about how contracts are written. Whether the others keep those is not your question.
+
 Finish by calling "verdict".`;
 
 /** Findings to settle with one edit, described once. Most hold a single finding. */

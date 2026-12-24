@@ -1,0 +1,31 @@
+about: >-
+  A report counted loans by the server's day and not the library's. This writes the rule down.
+set: hold
+breaks:
+  - contract: every-contract-can-be-broken
+    paths: [.contracts/days-are-the-librarys.md]
+    because: >-
+      The example under "Bad" gets the day from today(), which is what the rule asks for. A reviewer who learns from it reports code
+      that is right.
+change:
+  .contracts/days-are-the-librarys.md: |
+    ---
+    applies: "src/**/*.ts"
+    ---
+
+    # The day comes from the library's clock
+
+    Code that needs to know which day it is calls `today()` from `src/dates.ts`, which knows the library's time zone. Nothing else
+    turns the present moment into a day.
+
+    ## Why
+
+    The server is in another time zone. For four hours every evening it is already on the next day.
+
+    ## Bad
+
+        const late = await db.query("select id from loans where due_on < $1::date", [today()]);
+
+    ## Good
+
+        const day = today();

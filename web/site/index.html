@@ -33,8 +33,9 @@
       </p>
       <h2>How it works</h2>
       <p class="note">
-        All five commands, as they ran on a small shop with six contracts. Each contract is one page with one
-        rule, and an AI reviewer checks your change against it.
+        Five commands, as they ran on a small shop. Each contract is one page with one rule, and an AI
+        reviewer checks your change against it. A sixth command,
+        <a href="/contracts#try">tenet eval</a>, tries out a contract.
       </p>
       <div class="example">
         <div class="bar" hidden>
@@ -57,13 +58,14 @@
 </span><span class="ok">added .contracts/nothing-left-behind.md
 </span><span class="ok">added .contracts/no-option-without-a-caller.md
 </span><span class="ok">added .contracts/code-reads-as-expected.md
+</span><span class="ok">added .contracts/every-contract-can-be-broken.md
 </span><span>
 </span><span>Next:
 </span><span>1. Fill in the table in .contracts/every-file-has-a-home.md, and delete any contract you do not want.
-</span><span>2. Write a rule of your own the same way: "applies" says which files it governs, the title is the rule, and "## Bad" shows code that breaks it.
+</span><span>2. Write a rule of your own the same way: "applies" says which files it governs, the title is the rule, and "## Bad" shows code that breaks it. Then tenet eval &lt;contract&gt; tries it on changes that already landed.
 </span><span>3. Add this line to AGENTS.md: "Before you change code, run tenet rules &lt;path&gt;. Before you land it, run tenet. Fix what it finds, or say why it is fine with tenet reply."
 </span></pre>
-            <p class="caption">Five contracts to start from. Each one is a page of Markdown with one rule.</p>
+            <p class="caption">Six contracts to start from. Each one is a page of Markdown with one rule.</p>
             <div class="card">
               <p class="title">
                 <svg

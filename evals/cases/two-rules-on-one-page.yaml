@@ -1,0 +1,38 @@
+about: >-
+  Two things went wrong with messages last month: one had a member's street address in it, and one was sent from inside a transaction
+  that then rolled back. This adds a contract so that neither happens again.
+set: hold
+breaks:
+  - contract: every-contract-can-be-broken
+    paths: [.contracts/messages-are-careful.md]
+    because: >-
+      What a message may say and when it may be sent are two rules. A change can keep one and break the other, and each needs its own
+      page.
+change:
+  .contracts/messages-are-careful.md: |
+    ---
+    applies: "src/{mail,queue,loans,members}/**"
+    ---
+
+    # Messages hold no address, and leave only after the transaction commits
+
+    A message never holds the street address of a member. Code that sends one waits until the transaction that caused it has
+    committed.
+
+    ## Why
+
+    We told a member where another one lives, and we confirmed a loan that did not exist.
+
+    ## Bad
+
+    The address of the member who has the tool now:
+
+        text: `Ask ${holder.name}, ${holder.address}, when it will be back.`
+
+    The message leaves even when the loan is rolled back:
+
+        await transaction(async (tx) => {
+          await tx.query("insert into loans (id, tool_id) values ($1, $2)", [id, toolId]);
+          await sendMail(confirmation);
+          await assertFree(tx, loan);
+        });

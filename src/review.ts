@@ -21,7 +21,7 @@ import type { Answers, Reviewers, Unfinished } from "./reviewer.ts";
 
 /** What one reviewer is asked: some of the changed files, against one contract. */
 export type Task = { contract: Contract; files: Change[]; sections: Section[]; key: string };
-type Desk = { snapshot: Snapshot; measure: Promise<Measure>; memory: Memory; reviewers: Reviewers };
+type Desk = { snapshot: Snapshot; measure: () => Promise<Measure>; memory: Memory; reviewers: Reviewers };
 /** What the checker says about one finding. */
 export type Verdict = Omit<Answers["check"]["findings"][number], "number">;
 
@@ -61,11 +61,13 @@ async function review(
 
   const saved = memory.answers[key];
   const reused =
-    saved !== undefined && !wrong(saved.answer, true) && (await stillTrue(saved.lookups, snapshot));
+    saved !== undefined &&
+    !wrong(saved.answer, true) &&
+    (saved.tree === snapshot.tree || (await stillTrue(saved.lookups, snapshot)));
   const reply = reused ? saved : await ask();
   if ("unfinished" in reply) return reply;
   // Kept before anything is checked, so that no problem is lost when this run is cut short.
-  memory.keep(key, reply);
+  memory.keep(key, { ...reply, tree: snapshot.tree });
 
   const { problems, earlier: settled = [] } = reply.answer;
   for (const { number, fixed } of settled) {
@@ -79,7 +81,7 @@ async function review(
   const standing = await prove(problems, contract, desk);
   if ("unfinished" in standing) return standing;
   const answer = { ...reply.answer, problems: problems.filter((problem) => standing.has(problem)) };
-  memory.keep(key, { ...reply, answer });
+  memory.keep(key, { ...reply, answer, tree: snapshot.tree });
   memory.save();
   return { reused };
 }

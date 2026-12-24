@@ -8,5 +8,5 @@ test("Tenet stays small enough to read in one sitting", () => {
   const lines = readdirSync(source).map(
     (file) => readFileSync(join(source, file), "utf8").split("\n").length - 1,
   );
-  expect(lines.reduce((sum, each) => sum + each, 0)).toBeLessThan(3_300);
+  expect(lines.reduce((sum, each) => sum + each, 0)).toBeLessThan(3_700);
 });

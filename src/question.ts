@@ -31,11 +31,12 @@ A finding stands only if all of this is true:
 - The facts are right. The code does what the finding says, and nothing elsewhere already deals with it.
 - The contract's own words rule it out, and nothing under "Exceptions" covers it.
 - The change caused it. Code that was already here and did not change, or that only moved within this repository, does not count. Code brought in from outside, such as from a package, is new.
-- Doing what the finding asks would be a real improvement under this contract, and not a matter of taste.
+- Something goes wrong because of it, and you can say what: who does what, and what then happens that should not. Work it out yourself, because a finding can be right about the break and wrong about what follows. For a contract that keeps code easy to change, that is the next edit that goes wrong, and where. "It may drift", "it is inconsistent" and "a reader could be confused" say nothing.
+- It says what is wrong. One that only wonders, or doubts itself, does not stand.
 
-If the code shows that one of these is false, the finding does not stand. If you looked and could not find anything against it, it stands.
+If the code shows that one of these is false, or you cannot say what goes wrong, the finding does not stand. Otherwise it stands. When what goes wrong is real and is what the contract is there to prevent, it stands even if the contract does not name this exact case.
 
-Sometimes the author of the change gives a reason against a finding. Then you decide between the two, and only the reason counts. The finding does not stand when the reason is true and explains why the contract does not need to hold here. It stands in two cases only:
+Sometimes the author of the change gives a reason against a finding. Then leave the list above aside and decide between the two. Only the reason counts, and you do not have to say what goes wrong. The finding does not stand when the reason is true and explains why the contract does not need to hold here. It stands in two cases only:
 - The code contradicts the reason. Quote the code that does.
 - The reason does not explain why the contract need not hold here. A promise to fix it later, "it is only small", or "I disagree" are not explanations.
 
@@ -95,7 +96,7 @@ function shorten(snapshot: Snapshot, path: string): string {
 const page = (...sections: (string | false | undefined)[]) => sections.filter(Boolean).join("\n\n");
 
 /** What one reviewer looks at: some of the changed files, with one contract in mind. */
-type View = { contract: Contract; files: Change[]; measure: Promise<Measure> };
+type View = { contract: Contract; files: Change[]; measure: () => Promise<Measure> };
 
 export async function reviewQuestion(view: View, earlier: Finding[], lookedUp: string): Promise<string> {
   const { contract, files } = view;
@@ -141,7 +142,7 @@ const show = ({ path, line, code }: Line) => `${path}:${line}: ${code.trim().sli
 /** What was counted in these files. A contract that does not talk about it neither waits for it nor gets it. */
 async function counted(kind: Kind, { contract, files, measure }: View): Promise<Hint[]> {
   if (!COUNTED[kind].about.test(contract.text)) return [];
-  const all = inWords(await measure)[kind];
+  const all = inWords(await measure())[kind];
   return all.filter(({ paths }) => files.some(({ path }) => paths.includes(path))).slice(0, HINTS);
 }
 

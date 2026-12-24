@@ -38,6 +38,9 @@ contract.
 If a linter or a test can check a rule, that is the better home for it. Add `## Proven by` naming the check, and the
 reviewer judges only whether that check still proves the rule.
 
+What makes a good contract is itself a contract, `every-contract-can-be-broken`. It needs no code: it governs the Markdown files in
+`.contracts/`, and its reviewer works like all the others.
+
 ## One check
 
 1. **Freeze.** Git writes the working tree, including new files, to a tree object in a temporary store. Everything after
@@ -51,7 +54,8 @@ reviewer judges only whether that check still proves the rule.
    `read` and `search` the snapshot, and ends by calling `verdict`.
 5. **Prove.** The host rejects a finding whose quote is not in the change, and the reviewer gets to correct it once. What
    it newly finds goes to a checker, on a model from another family, which takes those findings together and tries to disprove each
-   one. What it disproves is dropped.
+   one. It also has to say what goes wrong because of a finding, as one concrete case. What it disproves is dropped, and so is a finding
+   that nothing goes wrong from.
 6. **Put together.** The coordinator reads what is left. Findings with one cause become one, and two that pull in different directions
    get one thing to do that settles both. The few that would do real harm go first, because a long list is cut and the rest can wait.
 7. **Report.** Contracts are checked off as they finish. Findings come last, because the end of the output is what agents read
@@ -70,6 +74,27 @@ same reviewers.
 
 A checker has not seen the discussion before it, whether it is asked about a new finding or about the author's reason against an old one.
 
+## Trying a contract
+
+`tenet eval <contract>` runs the same reviewers and checkers on changes that already landed. It has nothing of its own to judge with, so what
+it shows is what an author would have seen.
+
+1. **The examples.** One small question holds the contract without its headings "Bad" and "Good", and the examples in a mixed order. A model
+   says for each one whether it breaks the rule. Where it disagrees with the contract, the contract is unclear or the example is wrong. The
+   answer is shown, and nothing depends on it.
+2. **The change named with `--on`.** A commit is compared with its first parent. Every contract that governs it reads it three times, because
+   one answer from a model says little. Findings are put together across the readings by the coordinator, and each is shown with the
+   number of times it was found, with this contract and without it. "Without" is what the other contracts found. For a contract that is
+   being edited, it is what the old wording found.
+3. **Other changes.** The last eight on the main branch that touch a file it governs are read once each, by this contract only, and by its
+   old wording if it is being edited. Everything it finds there is shown. Code cannot tell which of it is noise, so Tenet does not try.
+
+Readings of one change are separate from each other, and no reviewer is told what another one found. The contracts are the ones in the working
+tree, and so are the examples, but the code is from the commit. A table in a contract may therefore name files that did not exist yet.
+
+Answers are kept in `.tenet/eval/` for a day, under what was asked. Rewording a contract asks only about that contract again, and running the
+same command twice asks nothing. The run is recorded like a review, and `tenet serve` shows it.
+
 ## The coordinator
 
 The author of the change talks to one agent, however many are at work. It has three small jobs, each a single question with a typed
@@ -80,6 +105,7 @@ answer:
   one contract together.
 - When the change touches a contract, it reads all of them side by side and names any two that contradict or repeat each other. It is not
   shown their examples, which often come from another codebase. With them, it took two examples for two rules in every run we measured.
+  It leaves aside whether one of them keeps the contract about contracts, which has a reviewer of its own.
 
 It never judges. Judges give way to persistence, so the agent that has the conversation is not the one that decides.
 
@@ -170,4 +196,8 @@ file, `bin/tenet`, that needs neither Bun nor `node_modules`.
 - **A chat with a judge.** The author can talk to the coordinator as much as they like. Each reason gets one fresh look.
 - **One reviewer for contracts that are close to each other.** We built it and measured it. It missed more and was no faster.
 - **Comments that silence a finding.** They break inside strings, JSON and Markdown, and stay after the reason is gone.
+- **A command that writes or improves contracts.** We planned `tenet learn`, which would have turned a missed bug into a rule by itself. The
+  agent outside already knows the bug, the code and what the owner meant, and is good at trying again. It lacked a way to see whether
+  its words work.
+- **A score for a contract.** A number invites work on the number. The findings themselves say what to change.
 - **Automatic refactoring.** Agents carry out a redesign much better than they choose one, so choosing is a deliberate step.

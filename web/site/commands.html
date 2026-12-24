@@ -41,11 +41,22 @@
       <h2>Contracts</h2>
       <dl>
         <dt><code>tenet init</code></dt>
-        <dd>Adds five contracts to start from. It never overwrites a file that is already there.</dd>
+        <dd>Adds six contracts to start from. It never overwrites a file that is already there.</dd>
         <dt><code>tenet rules</code></dt>
         <dd>Lists all the contracts and the files each one applies to.</dd>
         <dt><code>tenet rules &lt;path&gt;</code></dt>
         <dd>Prints the contracts that apply to a path. It asks no model and answers at once.</dd>
+        <dt><code>tenet eval &lt;contract&gt;</code></dt>
+        <dd>
+          Tries a contract. It checks that the examples are clear, and shows what the contract finds in the
+          last eight changes to files it applies to. It never edits the contract. See
+          <a href="/contracts#try">Try it on changes that already landed</a>.
+        </dd>
+        <dt><code>tenet eval &lt;contract&gt; --on &lt;commit&gt;</code></dt>
+        <dd>
+          Also reads the change that the contract should have caught, three times with the contract and three
+          times without it.
+        </dd>
       </dl>
       <h2>Earlier runs</h2>
       <dl>
@@ -64,6 +75,8 @@
         </dd>
         <dt><code>--base &lt;commit&gt;</code></dt>
         <dd>Compares with this commit instead of the main branch.</dd>
+        <dt><code>--on &lt;commit&gt;</code></dt>
+        <dd>For <code>tenet eval</code>: the change that the contract should have caught.</dd>
         <dt><code>--help</code>, <code>-h</code></dt>
         <dd>Prints the commands and options.</dd>
       </dl>
@@ -79,6 +92,10 @@
           applies, there was nothing to check. If the command could not run, the message says why.
         </dd>
       </dl>
+      <p>
+        <code>tenet eval</code> ends with <code>0</code> when everything was measured, whatever it found, and
+        with <code>2</code> when something was not.
+      </p>
       <h2 id="key">The environment variable</h2>
       <dl>
         <dt><code>OPENROUTER_API_KEY</code></dt>
@@ -91,7 +108,7 @@
         Without a key, Tenet writes its questions to <code>.tenet/questions.md</code> and prints one sentence
         to give to an AI agent of your own. It should be a fresh one that has not seen the change. When it is
         done, run the same command again. There is no checker in this case, so new findings are marked
-        “unconfirmed”.
+        “unconfirmed”. <code>tenet eval</code> always needs a key.
       </p>
       <h2>The last line</h2>
       <p>Every review ends with a line for the pull request:</p>

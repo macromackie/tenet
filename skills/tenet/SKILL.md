@@ -1,6 +1,6 @@
 ---
 name: tenet
-description: Review a change against the contracts of its codebase before landing it, answer what the reviewers find, and write or edit contracts. Use before committing or opening a pull request in a repository that has a .contracts folder.
+description: Review a change against the contracts of its codebase before landing it, and answer what the reviewers find. Use before committing or opening a pull request in a repository that has a .contracts folder.
 ---
 
 # Tenet
@@ -8,7 +8,7 @@ description: Review a change against the contracts of its codebase before landin
 Run `tenet` when a piece of work is finished, and before you commit or open a pull request. Treat it like the test runner.
 
 If the command is missing, install it with `mise use -g github:macromackie/tenet`. If the repository has no contracts yet and its owner
-wants them, `tenet init` adds five to start from. Fill in the table in `every-file-has-a-home.md`.
+wants them, `tenet init` adds six to start from. Fill in the table in `every-file-has-a-home.md`.
 
 1. **Before writing**, run `tenet rules <path>` for the places you are about to change. It is instant.
 2. **Run `tenet`.** Give the command at least two minutes. Most runs take ten to thirty seconds.
@@ -40,19 +40,11 @@ If the same reason holds for other code too, add the line Tenet suggests under "
 Tenet writes `.tenet/questions.md`. Start a fresh subagent with the one sentence Tenet prints, and run the same command again when it is
 done. Do not answer the questions yourself: you wrote the change.
 
-## Writing a contract
+## When a contract is missing or wrong
 
-A contract is one Markdown file in `.contracts/` with one rule. Write one when the owner states a rule, or when the same finding or review
-comment has come up twice.
+A problem that got past Tenet, a rule that the owner states, or a review comment that comes up twice usually means that a contract is missing.
+A reviewer that is wrong twice in the same way means that its contract needs other words. The
+[write-contracts](../write-contracts/SKILL.md) skill has the steps. `tenet eval <contract> --on <commit>` shows whether a contract catches
+what it was written for, and what else it says.
 
-- The title is the rule, as a sentence that can be false: "Only the queue retries".
-- One paragraph says what to do, so that someone who has never seen the code can follow it.
-- `## Why` says what went wrong without it.
-- `## Bad` shows real code that breaks it, in as many examples as it takes, each below one line that says what it shows. `## Good` shows
-  the same job done right. These teach more than the paragraph.
-- `## Exceptions` lists what the rule leaves alone.
-- `applies` in the front matter is the narrowest path pattern that covers the rule.
-- If a linter or a test can check it, use that and do not write a contract.
-
-When a reviewer is wrong twice in the same way, change the contract's words or examples. `tenet serve` shows in a browser what each
-agent looked up and said.
+`tenet serve` shows in a browser what each agent looked up and said.

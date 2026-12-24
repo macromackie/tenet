@@ -1,7 +1,7 @@
 ---
 type: strategy
 title: Principles
-description: The eight rules that settle arguments about Tenet.
+description: The nine rules that settle arguments about Tenet.
 ---
 
 # Principles
@@ -15,8 +15,8 @@ Each one rules something out. If a proposal breaks one, change the proposal or c
    nearby code, or asking twice, does not clear it.
 
 3. **Red is proven and green is complete.** A finding quotes the code and survives a checker that tries to
-   disprove it. Green means every contract that governs the change got an answer. If none does, Tenet says so and does
-   not call it green.
+   disprove it and has to say what goes wrong because of it. Green means every contract that governs the change got an
+   answer. If none does, Tenet says so and does not call it green.
 
 4. **A true reason wins, and everyone can see it.** The agent can say why a finding is fine. A fresh checker may refuse
    only by pointing at the code that contradicts the reason. Every accepted reason is counted on the line that goes in
@@ -34,3 +34,7 @@ Each one rules something out. If a proposal breaks one, change the proposal or c
 
 8. **When an answer is wrong, narrow the contract, then the prompt, then the model. Write code last.** The first Tenet
    answered each wrong verdict with more code and grew by two thirds in a week.
+
+9. **Tenet measures a contract, and the agent improves it.** A contract is code for reviewers, so it is tested like code: on its own examples,
+   on the change it was written for, and on changes that should pass. Tenet prints what happened and gives no score. It never proposes a
+   rule or rewrites one, because the agent outside knows what the owner meant and Tenet does not.

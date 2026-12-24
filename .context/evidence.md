@@ -37,6 +37,24 @@ description: The measurements and studies behind Tenet's choices, and what is st
 - **Reviewers ask for comments when nothing else is wrong.** Measured: of 82 findings on real changes that asked for a comment, 62% were a matter
   of taste. Of the 38 others, 34% were. The good ones named other code that did the same thing the usual way, and now the contract
   asks for that.
+- **A checker that has to name the failure lets fewer false alarms through.** Measured on 363 findings that reviewers had made on real
+  changes to one private repository: about a third fewer false alarms stood, and about one true finding in 25 was lost. Reports of four
+  serious bugs in the same changes stood in 25 of 27 tries, and in 74 of 75 before. Showing the checker more code first changed little. The numbers are in the [evals](../evals/README.md).
+
+## Contracts that work
+
+- **A missing rule is missed by everyone.** Measured: a change to a private repository lost people's unsaved work in two places. The contracts it
+  had found neither in 3 reviews. One new contract, about 30 lines long, found both in 3 of 3. It also said 3 to 5 things about eight other changes,
+  and most of those look worth fixing.
+- **A vague contract can look as if it works.** Measured on the made-up app: "Things are closed properly" found the problem it was written for in 3
+  reviews of 3, as the finished rule did, because its example showed that very problem. The contract about contracts called it vague and
+  said what to name. So one number is not enough, and a contract is reviewed as well as tried.
+- **Contracts can be reviewed like code.** Measured: of four bad contracts written for the evals, it caught all four in each of three runs, and both good
+  ones passed. On the 30 contracts of a private repository it reported 7 problems in 28 seconds. Two were clearly right, because `applies` left out
+  files where the rule can be broken, and one was wrong. In our own it found one that held two rules, which are now two contracts.
+- **Examples can say the wrong thing.** Measured: a small model that was not told which examples were bad read those of 46 contracts for $0.016 in
+  all. It found the one we had made wrong on purpose, one that its own contract allowed under "Exceptions", and one of ours that did not
+  follow from the rule.
 
 ## Moving toward the best design
 

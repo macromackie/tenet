@@ -50,7 +50,7 @@ export type ModelChoice = Record<Job, { provider: string; modelId: string; think
 
 const LIMITS = { atOnce: 48, slowMs: 4_000, silentMs: 20_000, answerTokens: 32_000, corrections: 2 };
 /** How often each role can look things up. A run waits for every round, so only the one who hears the author gets more than one. */
-const ROUNDS: Record<Role, number> = { review: 1, check: 1, hear: 3, arrange: 0, compare: 0 };
+const ROUNDS: Record<Role, number> = { review: 1, check: 1, hear: 3, arrange: 0, compare: 0, examples: 0 };
 /** From this many characters a change is a large one: another model reviews it, and it pays to wait until it is cached. */
 const LARGE = 150_000;
 
@@ -84,6 +84,12 @@ export const ANSWERS = {
     findings: arr(
       obj({
         number: int(),
+        goesWrong: opt(
+          str({
+            description:
+              "What goes wrong because of it, as one concrete case. Leave it out when there is none, or when the author gives a reason",
+          }),
+        ),
         stands: bool(),
         why: str({ description: "The fact that decides it, in one or two sentences" }),
         checked: opt(bool({ description: "Whether the code let you confirm the author's reason" })),
@@ -117,6 +123,15 @@ export const ANSWERS = {
       obj({
         contracts: arr(str()),
         problem: str({ description: "What cannot be kept, or what is said twice, and what to change" }),
+      }),
+    ),
+  }),
+  examples: obj({
+    examples: arr(
+      obj({
+        number: int(),
+        breaks: bool({ description: "Whether it breaks the rule" }),
+        why: str({ description: "The words of the rule that decide it, in one sentence" }),
       }),
     ),
   }),
@@ -343,7 +358,7 @@ export async function openReviewers(
 }
 
 function jobOf(role: Role, size: number): Job {
-  if (role === "review") return size > LARGE ? "reviewLarge" : "review";
+  if (role === "review" || role === "examples") return size > LARGE ? "reviewLarge" : "review";
   return role === "check" ? role : "coordinate";
 }
 

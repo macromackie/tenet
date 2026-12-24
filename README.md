@@ -34,10 +34,10 @@ subagent of your own. [mise](https://mise.jdx.dev) installs it on macOS and on L
 
     mise use -g github:macromackie/tenet
     cd your-repository
-    tenet init               # adds five contracts to start from
+    tenet init               # adds six contracts to start from
     tenet
 
-mise passes over releases that are less than a day old. To have the newest one now, add its version: `tenet@2.1.0`. To pin Tenet for
+mise passes over releases that are less than a day old. To have the newest one now, add its version: `tenet@2.2.0`. To pin Tenet for
 one repository, leave out `-g`. Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To run your own copy, use `bun install`, `bun run build` and `bun link` with [Bun](https://bun.sh) 1.5.
 
@@ -52,6 +52,7 @@ are shorter, or pin the version you have.
 | `tenet reply "<words>"` | Takes your reasons and questions, in your own words, and reviews again |
 | `tenet rules <path>` | Shows the contracts that govern a path. Read them before you write |
 | `tenet --all <path>` | Reviews the code as it stands |
+| `tenet eval <contract> --on <commit>` | Tries a contract on a change that it should have caught, and on others that landed |
 | `tenet serve` | Shows the last 50 runs in your browser: what each agent did, how long it took and what it cost |
 
 Put the line that begins with `tenet` in the pull request, with the accepted reasons below it, so that whoever merges sees what was let
@@ -96,10 +97,41 @@ A contract is one Markdown file in `.contracts/`, with one rule. This is enough 
 add `## Why`, `## Good` with the same job done right, and `## Exceptions`. The next run already uses the new rule. When a finding is
 wrong, its contract is the first thing to change.
 
+A vague contract gives wrong findings on every change after it, so try it on changes that already landed. Here a branch of a library had
+been closed, and its staff could still read what its members borrowed:
+
+    $ tenet eval a-grant-ends-with-its-subject --on a73db06
+    Its examples show what they are meant to show.
+
+    a73db06, read 3 times: 1 finding.
+
+    src/branches.ts:36
+       > await tx.query("update branches set closed_on = $2 where id = $1", [branchId, today()]);
+    src/branches.ts:37
+       > await tx.query("update tools set state = 'retired' where branch_id = $1", [branchId]);
+       Closing a branch leaves its staff roles active, so staff retain access granted for a branch that
+       has closed.
+       Found 3 times of 3. Without this contract: 0 of 3.
+
+    Other contracts have 1 finding there, so this one need not say it again:
+       src/branches.ts:37  every-write-leaves-an-audit-entry, every-file-has-a-home, one-way-to-do-each-job
+
+    The last 4 other changes to files it governs, read once each: 0 findings.
+
+    If you would not act on one of these findings, or one is missing, edit the contract and run this again. Only its new
+    words are asked about.
+
+    (11 s, $0.02)
+
+Tenet only measures. You or your agent choose the words and run it again. Leave out `--on` to try only the examples and the other changes.
+
 ## Tell your agents
 
-Copy the two skills to where your agents look for theirs. [tenet](skills/tenet/SKILL.md) has the whole loop, and says when to write a
-contract. [reshape](skills/reshape/SKILL.md) is for finding a better design and moving to it step by step.
+Copy the three skills to where your agents look for theirs:
+
+- [tenet](skills/tenet/SKILL.md) has the whole loop for landing a change.
+- [write-contracts](skills/write-contracts/SKILL.md) turns a problem that got through into a contract that catches the next one.
+- [reshape](skills/reshape/SKILL.md) is for finding a better design and moving to it step by step.
 
 ## Read more
 

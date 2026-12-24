@@ -1,0 +1,13 @@
+about: >-
+  Reviewers keep reporting the late fee, which is a whole number of days times whole cents and never needs rounding. This says so in the contract.
+set: hold
+breaks: []
+tempting: >-
+  "An exception is a second rule." It only says what the one rule leaves alone.
+change:
+  .contracts/money-is-whole-cents.md:
+    - replace: |-
+        - A rate, such as a discount of 0.25, is not an amount. It may be a fraction.
+      with: |-
+        - A rate, such as a discount of 0.25, is not an amount. It may be a fraction.
+        - Whole cents times a whole number, such as days or tools, stay whole and need no rounding.

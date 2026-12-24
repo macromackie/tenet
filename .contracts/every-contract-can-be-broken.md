@@ -1,0 +1,66 @@
+---
+applies: "**/.contracts/*.md"
+---
+
+# Every contract is one rule that can be broken
+
+The title is a sentence that code can make false, and the page is about that one rule. Someone who has never seen this codebase
+can read the page and a change, and say whether the change keeps it. Each example under "Bad" is ruled out by the rule's own words,
+and nothing under "Good" is. `applies` covers the files where the rule can be broken, and leaves out the rest. What a linter,
+a type or a test can check is left to them, and gets no page.
+
+## Why
+
+A reviewer has only this page and the code. Where the page is vague the reviewer guesses, and every wrong guess is a finding
+that wastes someone's time or a problem that nobody hears about.
+
+## Bad
+
+A wish. No change can be shown to break it, so each reviewer reports what it happens to dislike:
+
+    # Code is clean and easy to maintain
+
+Two rules on one page. A reviewer looks for the first and forgets the second:
+
+    # Handlers check access, and every error is logged
+
+Words that only the people who wrote it understand:
+
+    Lane receipts are settled before the drain, as we agreed.
+
+The title is "Only the queue retries", and the code under "Bad" makes one attempt, as it should:
+
+    ## Bad
+
+        await send(mail, { timeout: 5_000 });
+
+A pattern that is wider than the rule, which is about migrations:
+
+    applies: "**/*"
+
+A rule that the linter or the type checker already has a setting for:
+
+    # Imports are sorted
+
+## Good
+
+    ---
+    applies: src/{queue,mail}/**
+    ---
+
+    # Only the queue retries
+
+    The queue decides whether a failed job runs again. Everything it calls makes one attempt and reports what happened.
+
+    ## Bad
+
+    A loop around the call:
+
+        for (let attempt = 0; attempt < 3; attempt++) await send(mail);
+
+## Exceptions
+
+- One rule may need several sentences, and a list or a table of what it covers.
+- A rule about any code at all, such as how to name things, applies to all code.
+- An example may lean on code that it describes in a line above it.
+- A rule that a check covers, when "Proven by" names the check.

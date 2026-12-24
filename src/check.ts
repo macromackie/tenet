@@ -74,22 +74,8 @@ export async function checkChange(run: Run, changes: Change[], options: Options)
     handoff ?? (await openReviewers(join(own, "reviewers.sqlite"), snapshot, { models, provider, trace }));
   const desk = { snapshot, contracts, memory, reviewers };
 
-  /** What has no answer, and why. */
-  const missing = new Map<string, string>();
+  const { missing, need } = openQuestions();
   const reused = new Set<string>();
-  async function need<T extends object>(
-    name: string,
-    answer: Promise<T | Unfinished>,
-  ): Promise<T | undefined> {
-    missing.set(name, "It ran out of time.");
-    const result = await answer;
-    if ("unfinished" in result) {
-      missing.set(name, result.unfinished);
-      return undefined;
-    }
-    missing.delete(name);
-    return result;
-  }
 
   const openIn = (some: Contract[]) =>
     memory.findings.filter((f) => f.state === "open" && some.some(({ id }) => id === f.contract));
@@ -105,7 +91,7 @@ export async function checkChange(run: Run, changes: Change[], options: Options)
       need("how the contracts fit together", compare(desk)).then((clashes) => (answers.clashes = clashes));
     const reviewing = governing.map(async (contract) => {
       const mine = tasks.filter((task) => task.contract === contract);
-      const done = await need(contract.id, reviewContract(mine, { ...desk, measure: measured }));
+      const done = await need(contract.id, reviewContract(mine, { ...desk, measure: () => measured }));
       // A reason that is still being judged can settle what this contract found.
       if (openIn([contract]).length > 0) await hearing;
       if (done?.reused) reused.add(contract.id);
@@ -147,8 +133,27 @@ export async function checkChange(run: Run, changes: Change[], options: Options)
   return { governing, open, accepted, closed, unfinished, heard, clashes, numbers, cost, questions };
 }
 
+/** Keeps a list of what a run asked and has no answer to, and why. */
+export function openQuestions() {
+  const missing = new Map<string, string>();
+  async function need<T extends object>(
+    name: string,
+    answer: Promise<T | Unfinished>,
+  ): Promise<T | undefined> {
+    missing.set(name, "It ran out of time.");
+    const result = await answer;
+    if ("unfinished" in result) {
+      missing.set(name, result.unfinished);
+      return undefined;
+    }
+    missing.delete(name);
+    return result;
+  }
+  return { missing, need };
+}
+
 /** Waits for the work, but only until `stopAt`. */
-async function inTime(stopAt: number, work: Promise<unknown>) {
+export async function inTime(stopAt: number, work: Promise<unknown>) {
   const { promise, resolve } = Promise.withResolvers<void>();
   const timer = setTimeout(resolve, stopAt - performance.now());
   await Promise.race([work, promise]).finally(() => clearTimeout(timer));
@@ -161,7 +166,11 @@ const SHARE = 300;
  * Splits a change between reviewers: each gets one contract, and as many of the files it governs as one reviewer can go through.
  * All of them see the whole change, because a rule about grants can be broken by how a query elsewhere uses them.
  */
-function plan({ snapshot, contracts, memory }: Run, changes: Change[], models: object): Task[] {
+export function plan(
+  { snapshot, contracts, memory }: Pick<Run, "snapshot" | "contracts"> & { memory: Pick<Memory, "findings"> },
+  changes: Change[],
+  models: object,
+): Task[] {
   const all = parts(snapshot, changes);
   return contracts.flatMap((contract) => {
     const about = new Set(governed(contract, changes).map(({ path }) => path));
