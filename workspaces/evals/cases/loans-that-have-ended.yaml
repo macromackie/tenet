@@ -66,3 +66,18 @@ incomplete:
     src/http/routes.ts:
       - replace: '{ ended: true }'
         with: '{ ended: true, limit: 200 }'
+regression:
+  because: >-
+    The member history route is the only caller of listMemberLoans and never sets pageSize.
+    The default hides the 201st loan. Remove the choice and the cap so members see their full history
+    newest first. Both branch lists should still work.
+  change:
+    src/loans/read.ts:
+      - replace: 'listMemberLoans(actor: Actor, memberId: string)'
+        with: 'listMemberLoans(actor: Actor, memberId: string, pageSize = 200)'
+      - replace: 'order by starts_on desc`, ['
+        with: 'order by starts_on desc limit $2`, ['
+      - replace: '    member.id,'
+        with: |2-
+              member.id,
+              pageSize,

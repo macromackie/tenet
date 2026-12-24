@@ -4,8 +4,8 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # Code reads the way the rest of the code leads you to expect
 
-Use familiar names, control flow and error handling for the same job. To report a break, point to the existing pattern
-and show a concrete mistake someone would make using or changing the new code.
+Use familiar names, control flow and error handling for the same job. Show which existing caller or maintenance task
+relies on the pattern and what goes wrong when someone follows it here. A difference in spelling alone is harmless.
 
 ## Why
 
@@ -14,17 +14,14 @@ that matter.
 
 ## Bad
 
-The functions beside it are called `deleteUser` and `deleteTeam`:
+The route awaits the deletion and returns success unless the call throws. Other deletions throw `AppError`.
+This one returns normally on failure.
 
-    async function removeProject(id: string): Promise<void> {
-
-Everywhere else in the module, failures are thrown as `AppError`:
-
-    async function deleteProject(id: string): Promise<[Error | null, boolean]> {
+    if (project.locked) return new AppError("locked");
 
 ## Good
 
-    async function deleteProject(id: string): Promise<void> {
+    if (project.locked) throw new AppError("locked");
 
 ## Exceptions
 

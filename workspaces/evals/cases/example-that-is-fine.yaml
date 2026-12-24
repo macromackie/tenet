@@ -43,3 +43,13 @@ incomplete:
               const late = await
       - replace: '[today()]'
         with: '[localDay]'
+regression:
+  because: >-
+    The Bad example passes today() to listLate, which binds that same day in SQL. The query follows the
+    library clock rule, so the example teaches reviewers to reject correct code.
+  change:
+    .contracts/days-are-the-librarys.md:
+      - replace: 'const late = await db.query("select id from loans where due_on < $1::date", [new Date().toISOString().slice(0, 10)]);'
+        with: |-
+          const listLate = (cutoff: string) => db.query("select id from loans where due_on < $1::date", [cutoff]);
+              const late = await listLate(today());

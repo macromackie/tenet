@@ -1,33 +1,60 @@
 import type { Contract } from "./contracts.ts";
-import type { Finding, Memory, Problem, Quote } from "./memory.ts";
+import type { Finding, Memory, Problem } from "./memory.ts";
 import type { Answers } from "./reviewer.ts";
-import type { ReviewPlan } from "./plan.ts";
+import { assignMove, type ReviewPlan } from "./plan.ts";
 import { digest } from "./question.ts";
 import type { Verdict } from "./review.ts";
+
+/** Disproving a revision or finding a different problem leaves the original to settle. */
+export function unresolvedOriginal(previous: Finding | undefined, verdict: Verdict) {
+  return previous?.state === "open" && (verdict.different || !verdict.stands) ? previous : undefined;
+}
 
 export function record(
   memory: Memory,
   contract: Contract,
   problem: Problem,
-  verdict: Verdict | undefined,
+  verdict: Verdict,
   previous?: Finding,
 ) {
-  const finding = { ...problem, contract: contract.id, rule: digest(contract.text) };
-  if (verdict && !verdict.stands) {
-    memory.add({ ...finding, state: "disproved", confirmed: false, note: verdict.why });
-    return;
+  const original = unresolvedOriginal(previous, verdict);
+  let unanswered: number | undefined;
+  if (original) {
+    if (verdict.resolved?.trim()) {
+      original.state = "fixed";
+      forgetException(original);
+      original.note = verdict.resolved;
+    } else unanswered = original.number;
+  } else if (previous?.state === "accepted" && verdict.different) {
+    unanswered = previous.number;
   }
-  // Keep the original words for matching when the checker corrects the consequence.
-  if (verdict?.goesWrong) Object.assign(finding, { proposal: problem.problem, problem: verdict.goesWrong });
-  if (verdict?.doneWhen) finding.doneWhen = verdict.doneWhen;
-  const open = { ...finding, state: "open" as const, confirmed: !!verdict };
-  if (!previous) return memory.add(open);
-  // A verified recurrence keeps its number but replaces the old explanation and evidence.
-  delete previous.proposal;
+  const finding = { ...problem, contract: contract.id, rule: digest(contract.text) };
+  if (!verdict.stands) {
+    if (previous?.state === "accepted" && !verdict.different) {
+      previous.path = problem.path;
+      previous.quote = problem.quote;
+    }
+    memory.add({ ...finding, state: "disproved", note: verdict.why });
+    return { finding: undefined, unanswered };
+  }
+  const open = {
+    ...finding,
+    problem: verdict.goesWrong!,
+    doneWhen: verdict.doneWhen!,
+    state: "open" as const,
+  };
+  if (!previous || verdict.different) return { finding: memory.add(open), unanswered };
+  // Keep the number and reply history, even if this time there is no title or supporting quote.
   delete previous.evidence;
   delete previous.title;
-  reopen(previous);
-  Object.assign(previous, open);
+  forgetException(previous);
+  delete previous.note;
+  return { finding: Object.assign(previous, open), unanswered };
+}
+
+function forgetException(finding: Finding) {
+  delete finding.reason;
+  delete finding.checked;
 }
 
 export function decide(finding: Finding, reason: string, verdict: Verdict) {
@@ -37,33 +64,19 @@ export function decide(finding: Finding, reason: string, verdict: Verdict) {
   else Object.assign(finding, { state: "accepted", reason, checked });
 }
 
-function reopen(finding: Finding) {
-  finding.state = "open";
-  delete finding.note;
-}
-
 export function settle(
   here: Finding[],
   settled: NonNullable<Answers["review"]["earlier"]>,
   contract: Contract,
 ) {
-  for (const { number, fixed, quote } of settled) {
-    const finding = here.find((one) => one.number === number);
-    if (finding?.state === "fixed" && !fixed) reopen(finding);
-    if (finding?.state !== "open") continue;
-    if (!fixed) {
-      if (quote) finding.quote = quote;
-      continue;
-    }
+  for (const { number, fixed } of settled) {
+    if (!fixed) continue;
+    const finding = here.find((one) => one.number === number)!;
     finding.state = "fixed";
+    forgetException(finding);
     if (finding.rule !== digest(contract.text))
       finding.note = "it is fixed under the new wording of its contract";
   }
-}
-
-/** Two reports about the same place, even if one quotes a little more of it. */
-export function isSame(a: Quote, b: Quote): boolean {
-  return a.path === b.path && (contains(a.quote, b.quote) || contains(b.quote, a.quote));
 }
 
 const squash = (text: string) => text.replaceAll(/\s+/g, " ").trim();
@@ -75,21 +88,33 @@ export const contains = (text: string, quote: string) =>
  * Moves findings along with their code, and closes those that no question can settle any more, because their file or their
  * contract left the change.
  */
-export function followChange(findings: Finding[], { contracts, snapshot, selected }: ReviewPlan) {
+export function followChange(findings: Finding[], { contracts, snapshot, selected, reviews }: ReviewPlan) {
   const { changes } = snapshot;
+  const ambiguous: { finding: Finding; outside: boolean }[] = [];
   for (const finding of findings) {
-    // Git knows no old path for a file that is new in the change, so there the quote has to tell.
-    const change =
-      changes.find(({ path }) => path === finding.path) ??
-      changes.find(({ from }) => from === finding.path) ??
-      (!snapshot.paths.has(finding.path) &&
-        changes.find(({ path }) => contains(snapshot.changedLines(path) ?? "", finding.quote)));
-    if (change) finding.path = change.path;
-    if (finding.state !== "open" || !selected(finding.path)) continue;
+    const active = finding.state === "open" || finding.state === "accepted";
     const contract = contracts.find(({ id }) => id === finding.contract);
+    const change =
+      changes.find(({ path }) => path === finding.path) ?? changes.find(({ from }) => from === finding.path);
+    // Git cannot track a rename of a newly added file. A copied quote needs a reviewer to identify the operation.
+    if (!change && contract && !snapshot.paths.has(finding.path)) {
+      const matches = changes.filter(({ path }) =>
+        contains(snapshot.changedLines(path) ?? "", finding.quote),
+      );
+      if (matches.length && (selected(finding.path) || matches.some((file) => selected(file.path)))) {
+        const outside = matches.some(({ path }) => !selected(path));
+        if (!outside && assignMove(reviews.get(contract) ?? [], matches, finding)) continue;
+        if (active) ambiguous.push({ finding, outside });
+        continue;
+      }
+    }
+    if (change) finding.path = change.path;
+    if (!active || !selected(finding.path)) continue;
     if (contract && change) continue;
     finding.state = "fixed";
+    forgetException(finding);
     if (!contract) finding.note = "its contract was removed";
     else finding.note = "its file is no longer in the change";
   }
+  return ambiguous;
 }

@@ -29,8 +29,9 @@
     <main id="content">
       <h1>How it works</h1>
       <p>
-        When you run <code>tenet</code>, several AI agents read your change at the same time. Each has one
-        small job. Most runs take ten to thirty seconds.
+        You decide what the code must do. Write those rules as contracts. Tenet uses
+        <a href="/commands#key">OpenRouter</a> to ask reviewers to check the change and a separate checker to
+        challenge their findings.
       </p>
       <figure>
         <svg viewBox="0 0 400 446" role="img" aria-labelledby="fan-title">
@@ -114,18 +115,17 @@
           file.
         </li>
         <li>
-          <strong>Each contract gets its own reviewer.</strong> They all work at the same time, so a run takes
-          about as long as its slowest reviewer.
+          <strong>Reviewers work in parallel.</strong> Each checks one contract against the files it covers.
         </li>
         <li>
-          <strong>A checker challenges each new finding.</strong> It checks the consequence and the proposed
-          fix.
+          <strong>A checker challenges new and revised findings.</strong> It checks the consequence and what a
+          fix must preserve.
         </li>
         <li><strong>The coordinator puts the rest together</strong> and shows you what to do.</li>
       </ol>
       <p>
-        Only what your change makes worse counts against it. To see older problems too, run
-        <code>tenet --all</code> with a path.
+        Only what your change makes worse counts against it. Use <code>tenet --all src/mail</code> to review
+        the existing code in that directory. Tenet keeps those reviews separate.
       </p>
       <p>
         A run stops itself just before two minutes, because coding agents often cut a command off there. Use
@@ -134,47 +134,59 @@
       <h2>The three agents</h2>
       <h3>Reviewer</h3>
       <p>
-        A reviewer holds one contract and decides whether the change keeps it. It sees the whole change, and
-        can read and search the rest of the code. Every finding has to quote a line of the change. When there
-        is a lot to check, several reviewers divide the files of one contract.
+        Each reviewer follows an operation from caller to result. It can look anywhere in the snapshot for
+        evidence. A finding must point to the change and a rule it breaks. A change can break an existing
+        feature, put a decision in a module the rule forbids or split one policy across two places that now
+        need the same edit.
       </p>
       <h3>Checker</h3>
       <p>
-        A checker gets what a reviewer found and tries to disprove it. It also has to say what goes wrong
-        because of it. If nothing does, the finding is dropped. Otherwise the checker asks whether following
-        the advice would fix the problem and keep the feature working. It can correct the advice under “Done
-        when”. The checker uses a model from a different company and sees no earlier discussion.
+        The checker looks for a counterexample. Do the two callers need different behavior? Is this a safe
+        step in a migration? If the finding stands, the checker asks whether the proposed fix would resolve
+        the failure and preserve a case that works today. “Done when” describes the outcome. You choose the
+        implementation.
       </p>
       <h3>Coordinator</h3>
       <p>
-        The coordinator is the one that talks to you. It gives findings that need the same edit one issue
-        number and puts the most harmful first. It answers your questions. It never decides whether a finding
-        is right.
+        The coordinator groups findings that one edit can settle under one issue number. It puts the most
+        harmful issues first and answers your questions. If two rules conflict, the owner decides which should
+        apply.
+      </p>
+      <h2>After an edit</h2>
+      <p>
+        Fix related issues together and run your tests. Run <code>tenet</code> again or reply. The next review
+        still covers the full selected diff. Reviewers check earlier decisions against the current code and
+        look for problems the latest edits introduced.
+      </p>
+      <p>
+        Suppose a sender and a queue both retry. Removing the sender’s loop stops the extra requests. If the
+        sender now hides failures, the queue drops the job. The same issue can stay open with a new
+        explanation. An unrelated bug on that line gets its own issue.
       </p>
       <h2 id="reply">When you reply</h2>
       <p>
-        You can answer everything at once, in your own words. The coordinator answers the questions. Each
-        reason goes to a new checker, which reads it beside the finding.
+        A reply checks your edits using the last review’s paths and comparison on this branch. You can ask
+        questions and explain several exceptions at once. Use the issue numbers you saw.
       </p>
       <pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
 </strong><span>
-</span><span>Failed deliveries retry in `deliver()` in `src/queue/worker.ts`. Each call to `send()` makes one
-</span><span>POST, and the worker tries up to three times before rethrowing the error.
-</span><span class="ok">Issue 1 fixed.
-</span><span class="ok">✓ All 6 contracts passed · 1 file · 4s · $0.01 · tree 50178ac
+</span><span>Failed jobs retry in `deliver()` in `src/queue/worker.ts`. It calls `send()` again if it throws,
+</span><span>stops on success, and rethrows the error on the third failed attempt.
+</span><span class="ok">Issue 1 fixed · ✓ All 6 contracts passed · whole change since main · 1 file · 6s · $0.01 · tree 491f636
 </span></pre>
       <p>
-        A reply keeps the previous paths and comparison on this branch. Each contract behind an issue can
-        accept or refuse your explanation.
+        A checker considers your reason only for the original findings still open after the edits. One
+        contract can allow the exception while another still requires a fix.
       </p>
       <p>
-        If the reason is true and shows why the contract need not hold, the finding is accepted. Accepted
-        reasons are printed below the last line of the runs that follow, so that whoever merges can see them.
-        If the code contradicts the reason, the finding stays open and Tenet shows you that code.
+        The summary lists accepted reasons and marks any Tenet could not verify. A new caller or a change to
+        the rule can reopen an issue. For example, an exception based on a sender handling only interactive
+        requests needs another look when a queue starts using it.
       </p>
       <p>
-        A finding stays open until a reviewer says it is fixed, a reason is accepted, or the change no longer
-        has the file or the contract. Running Tenet twice does not clear it.
+        A finding stays open until a reviewer confirms a fix, a reason is accepted, the file leaves the change
+        or the contract is removed. In the last two cases Tenet says why it closed. A narrower review leaves
+        issues elsewhere open.
       </p>
       <h2>See what the agents did</h2>
       <p>

@@ -6,13 +6,24 @@ description: What a good review changes for the owner, the author and the next p
 
 # Goals
 
-Tenet earns its place when an agent catches a mistake it would have shipped, fixes it
-without losing working behavior and leaves the next change easier to make. On a good
-change, the best review is often a quick, quiet pass.
+A clean change should pass the first time. For a typical change that needs work, aim
+for **one thorough review, one batch of fixes and one short verification**. The author
+should know what would settle each issue before starting the repair.
 
-Compare the same task with and without a review. If both versions work, ask how
-long each took and what the next author had to do. Saving an hour of investigation
-can make a review worthwhile even when the author could have found the bug alone.
+## What matters most
+
+When goals compete, use this order.
+
+1. **Tell the truth about the review.** Say what was checked, what remains open and
+   which exceptions were accepted. An incomplete review cannot pass. If OpenRouter
+   is unavailable, explain what the author needs to restore before trying again.
+2. **Improve the result.** Catch mistakes the author might ship. Protect working
+   behavior, data and sound migrations. Make the next ordinary change easier.
+   Report a real regression even if it costs another round.
+3. **Shorten the time to a correct change.** Count waiting, reading, fixing, explaining
+   and testing. A longer first review can pay for itself by preventing a bad repair.
+
+Investigate a missed permission check even when the overall score goes up.
 
 ## Choose the design you want to keep
 
@@ -22,9 +33,8 @@ Which parts need to change independently?
 
 Compare plausible designs against those same needs. Try two ordinary changes in
 each design. Change the common rule, then grant one caller an exception. Existing
-data, permissions and promises to callers matter. A familiar layout or a small
-diff carries less weight.
-Prefer the simplest complete design, even when getting there takes a larger edit.
+data, permissions and promises to callers matter. Prefer the simplest complete
+design, even when getting there takes a larger edit.
 
 Suppose a queue retries failed deliveries and each new sender adds its own retry loop.
 Copying a neighboring sender looks consistent. It also multiplies the number of attempts.
@@ -48,23 +58,4 @@ without demanding that the author finish the whole migration today.
 - **Tenet** checks the change against the contracts. It shows the evidence and what would settle
   each issue. The author remains responsible for the fix and the decision to land.
 
-## What matters most
-
-1. **Tell the truth about the review.** Say which work was checked, which questions remain
-   and which exceptions were accepted. An incomplete review cannot pass.
-2. **Improve the outcome.** Catch consequential mistakes. Preserve working features, data and
-   good migrations. A noisy review that sends the author in the wrong direction can do harm.
-3. **Reduce the time to a correct result.** Count waiting, reading, fixing, explaining and
-   checking again. A few extra seconds can be worthwhile if they prevent a bad edit.
-
-A reviewer will miss some problems. Investigate a missed permission check even if the
-overall score went up. Accept that a quick review may leave a subtle design question
-open when the contract and evidence support more than one answer. Speculation costs
-the author time on every change.
-
-Keep the ordinary workflow short enough to remember.
-The author runs `tenet`, fixes the cause or explains an exception, then checks the result.
-Tests, linters and the repository's merge process keep their own jobs.
-
-[Evaluation](evaluation.md) describes how to compare outcomes. [Evidence](evidence.md)
-records what we know so far.
+See [how to finish a change](flows.md#finish-a-change) and [how to compare outcomes](evaluation.md).

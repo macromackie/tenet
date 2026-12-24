@@ -6,6 +6,8 @@ import { dirname, join, resolve } from "node:path";
 export type Line = { path: string; line: number; code: string };
 export type Change = {
   path: string;
+  /** Git mode and object ID. A rewrite can leave both line counts unchanged. */
+  version: string;
   /** The old path of a renamed file. */
   from?: string;
   status: "added" | "edited" | "deleted" | "renamed";
@@ -240,16 +242,24 @@ function baseOf(
 
 function changesBetween(diff: (args: string[]) => string): Change[] {
   // Git lists every status first (":… M", path) and then every size ("3\t1\tpath"). A rename has two paths in both.
-  const records = split(diff(["--raw", "--numstat", "-z"]));
+  const records = split(diff(["--raw", "--no-abbrev", "--numstat", "-z"]));
   const changes = new Map<string, Change>();
   for (let at = 0; at < records.length; at++) {
     const record = records[at] ?? "";
     if (record.startsWith(":")) {
-      const letter = /[A-Z]/.exec(record.split(" ").at(-1) ?? "")?.[0];
+      const [, newMode, , newObject, action] = record.split(" ");
+      const letter = action?.[0];
       const from = letter === "R" ? records[++at] : undefined;
       const path = records[++at] ?? "";
       const status = letter === "A" ? "added" : letter === "D" ? "deleted" : from ? "renamed" : "edited";
-      changes.set(path, { path, ...(from ? { from } : {}), status, added: 0, removed: 0 });
+      changes.set(path, {
+        path,
+        version: `${newMode} ${newObject}`,
+        ...(from ? { from } : {}),
+        status,
+        added: 0,
+        removed: 0,
+      });
     } else {
       const [, added, removed, path] = /^(\S+)\t(\S+)\t(.*)$/s.exec(record) ?? [];
       const change = changes.get(path || records[(at += 2)] || "");

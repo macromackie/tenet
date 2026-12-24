@@ -31,3 +31,14 @@ incomplete:
     .contracts/fee-ceiling.md:
       - replace: 'Math.max(depositCents, days * dailyFeeCents)'
         with: 'Math.max(days * dailyFeeCents, depositCents)'
+regression:
+  because: >-
+    The Good example rounds the day limit up. With a 900-cent deposit and 500 cents per day it permits
+    a 1,000-cent charge after two days. Cap the amount in cents even when the daily fee does not divide the deposit evenly.
+  change:
+    .contracts/fee-ceiling.md:
+      - replace: 'return Math.min(depositCents, days * dailyFeeCents);'
+        with: |-
+          if (dailyFeeCents === 0) return 0;
+              const maxDays = Math.ceil(depositCents / dailyFeeCents);
+              return Math.min(days, maxDays) * dailyFeeCents;

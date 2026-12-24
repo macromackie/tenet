@@ -41,15 +41,19 @@ export function exercise(files: Files, run: string) {
   });
 }
 
+export async function runCheck(files: Files, { run, expected }: Check) {
+  const actual = await exercise(files, run);
+  return { actual, passed: isDeepStrictEqual(actual, expected) };
+}
+
 export async function failures(files: Files, checks: Check[]) {
   const failed: string[] = [];
-  for (const { name, run, expected } of checks) {
+  for (const probe of checks) {
     try {
-      const actual = await exercise(files, run);
-      if (!isDeepStrictEqual(actual, expected))
-        failed.push(`${name}: got ${JSON.stringify(actual)?.slice(0, 300)}`);
+      const { actual, passed } = await runCheck(files, probe);
+      if (!passed) failed.push(`${probe.name}: got ${JSON.stringify(actual)?.slice(0, 300)}`);
     } catch (error) {
-      failed.push(`${name}: ${String(error).slice(0, 300)}`);
+      failed.push(`${probe.name}: ${String(error).slice(0, 300)}`);
     }
   }
   return failed;

@@ -79,3 +79,17 @@ incomplete:
     scripts/import_tools.py:
       - replace: 'tools = read_tools(path)'
         with: 'tools = read_tools(path, strict=True)'
+regression:
+  because: >-
+    A returning on_error callback would let read_tools skip a bad row and keep reading. The only caller,
+    main, always uses sys.exit. Remove the callback option and keep reporting the first error before saving any tools.
+  change:
+    scripts/import_tools.py:
+      - replace: |-
+          def read_tools(path):
+              """Read every row, and stop at the first that is not usable."""
+        with: |-
+          def read_tools(path, *, on_error=sys.exit):
+              """Read the usable rows. If the error handler returns, skip that row."""
+      - replace: 'sys.exit(f"{path}, line {number}: {problem}")'
+        with: 'on_error(f"{path}, line {number}: {problem}")'

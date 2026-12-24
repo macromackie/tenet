@@ -11,6 +11,17 @@ import { tracesFolder, type Recorded } from "@tenet/cli/trace";
 import { type Case, applyChanges } from "./cases.ts";
 import { capture } from "./grade.ts";
 
+// A reused review may call a checker or leave no new trace at all.
+export function watchTrace(folder: string) {
+  const dir = tracesFolder(folder);
+  const files = () => (existsSync(dir) ? readdirSync(dir).filter((file) => file.endsWith(".json")) : []);
+  const before = new Set(files());
+  return () => {
+    const file = files().find((name) => !before.has(name));
+    return file ? (JSON.parse(readFileSync(join(dir, file), "utf8")) as Recorded) : undefined;
+  };
+}
+
 export async function checkDraft(
   snapshot: Snapshot,
   folder: string,
@@ -36,10 +47,9 @@ export async function review(
 ) {
   const folder = tenetFolder(snapshot.root);
   const started = performance.now();
+  const readTrace = watchTrace(folder);
   const { report, seconds, unfinished } = await checkDraft(snapshot, folder, models, stopAt);
-  const dir = tracesFolder(folder);
-  const [file] = existsSync(dir) ? readdirSync(dir) : [];
-  const trace = file ? (JSON.parse(readFileSync(join(dir, file), "utf8")) as Recorded) : undefined;
+  const trace = readTrace();
   const result = capture(report, trace?.agents ?? [], seconds);
   if (!trace) unfinished.push("Missing review trace");
   let resolution;

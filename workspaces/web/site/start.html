@@ -28,24 +28,21 @@
       <p>Install Tenet, add a few rules to your repository and review a change.</p>
       <h2>What you need</h2>
       <ul>
-        <li><a href="https://git-scm.com">git</a>, and a repository to use it in.</li>
-        <li>
-          For independent checking, an <a href="https://openrouter.ai">OpenRouter</a> key. OpenRouter is the
-          service through which Tenet reaches the AI models, and it charges you for each run.
-        </li>
-        <li>macOS, or Linux with glibc.</li>
+        <li><a href="https://git-scm.com">Git</a> and a repository to use it in.</li>
+        <li>A connection to <a href="https://openrouter.ai">OpenRouter</a> and a valid API key.</li>
+        <li>macOS or Linux with glibc.</li>
         <li><a href="https://mise.jdx.dev">mise</a> or curl, to install Tenet.</li>
       </ul>
-      <p>The change, and what the reviewers look up around it, is sent to the models through OpenRouter.</p>
+      <p>
+        During review, models receive your change and the code they look up through OpenRouter. Model calls
+        cost money.
+      </p>
       <h2>Install</h2>
       <pre><code><span class="command">mise</span> <span class="value">use</span> <span class="option">-g</span> <span class="value">github:macromackie/tenet</span></code></pre>
-      <p>
-        This installs one file that needs nothing else. Leave out <code>-g</code> to pin Tenet for one
-        repository.
-      </p>
+      <p>This installs one executable. Leave out <code>-g</code> to pin Tenet for one repository.</p>
       <p>
         mise skips releases less than a day old by default. To install this release now, run
-        <code>mise use -g github:macromackie/tenet@2.4.0</code>.
+        <code>mise use -g github:macromackie/tenet@2.5.0</code>.
       </p>
       <p>
         Without mise, <code>curl -fsSL https://tenet-contracts.com/install.sh | sh</code> puts the newest
@@ -54,8 +51,8 @@
       <h2>Set your key</h2>
       <pre><code><span class="command">export</span> <span class="value">OPENROUTER_API_KEY=your-key</span></code></pre>
       <p>
-        Without a key, Tenet writes its questions to a file and prints a sentence that you can give to an AI
-        agent of your own. See <a href="/commands#key">the environment variable</a>.
+        Every command except <code>--help</code> and <code>--version</code> needs
+        <a href="/commands#key">this key</a> and access to OpenRouter, including <code>tenet init</code>.
       </p>
       <h2>Add contracts</h2>
       <p>In your repository, add six starter contracts. Existing files stay intact.</p>
@@ -70,42 +67,54 @@
       </p>
       <h2>Review a change</h2>
       <p>
-        We added retries to the sender. The queue already retries. The review shows what happens when the
-        server stays down and which retries to keep.
+        Run <code>tenet</code> for the whole change, including uncommitted work. Here the queue already tries
+        each delivery up to three times. We added retries to the sender too.
       </p>
       <pre class="out"><strong>$ tenet
-</strong><span>1 issue in 1 file since main
+</strong><span>1 open issue · 6 contracts · whole change since main · 1 file · 16s · $0.04 · tree baf2772
 </span><span>
-</span><span class="no">1. Only the queue retries mail delivery
+</span><span class="no">1. Keep mail retries in the queue
 </span><span class="place">   src/mail/send.ts:2
 </span><span class="code">   &gt; for (let attempt = 1; ; attempt++) {
-</span><span>   Both send() and the queue retry failed deliveries. If /mail keeps returning HTTP 503, one job
-</span><span>   sends nine POSTs instead of three, adding load to an already unavailable service.
-</span><span>   Done when: send() makes one POST and throws on failure, leaving all retries to the existing
-</span><span>   queue worker.
-</span><span>   only-the-queue-retries · one-way-to-do-each-job
+</span><span>   The worker counts each send() call as one delivery attempt, but send() now retries non-OK
+</span><span>   responses itself, duplicating the queue’s retry policy. Persistent HTTP 503s cause nine POSTs
+</span><span>   instead of three, and lowering the queue limit to one would still leave three POSTs within a
+</span><span>   single call.
+</span><span>   Done when: Each send() call makes exactly one POST, resolves on an OK response, and propagates
+</span><span>   non-OK responses and fetch rejections as failures, so the queue alone retries, stopping after
+</span><span>   one POST on immediate success or two when the first fails and the second succeeds, and throwing
+</span><span>   after three consecutive failures without a fourth POST even if it would succeed.
+</span><span>   only-the-queue-retries · no-option-without-a-caller · one-way-to-do-each-job · code-reads-as-expected · every-file-has-a-home
 </span><span>
-</span><span>After editing, run tenet.
+</span><span>After editing, run tenet. A reply also checks your edits.
 </span><span>To explain an exception, run tenet reply "1 is fine because ..."
-</span><span>1 open issue · 1 file · 12s · $0.01 · tree e2c1f56
 </span></pre>
       <p>
-        Fix the cause and run the command Tenet prints. You can also ask a question or explain an exception.
+        Fix related problems in one batch and test both outcomes. Here we removed the sender’s retry loop.
+        When the server returns 503, the sender must report failure so the queue can retry. A successful send
+        should complete the job.
+      </p>
+      <p>
+        Run <code>tenet</code> again or use <code>tenet reply</code> to ask a question or explain an
+        exception. A reply checks your edits in the same run.
       </p>
       <pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
 </strong><span>
-</span><span>Failed deliveries retry in `deliver()` in `src/queue/worker.ts`. Each call to `send()` makes one
-</span><span>POST, and the worker tries up to three times before rethrowing the error.
-</span><span class="ok">Issue 1 fixed.
-</span><span class="ok">✓ All 6 contracts passed · 1 file · 4s · $0.01 · tree 50178ac
+</span><span>Failed jobs retry in `deliver()` in `src/queue/worker.ts`. It calls `send()` again if it throws,
+</span><span>stops on success, and rethrows the error on the third failed attempt.
+</span><span class="ok">Issue 1 fixed · ✓ All 6 contracts passed · whole change since main · 1 file · 6s · $0.01 · tree 491f636
 </span></pre>
       <p>
-        Check which files the review covered. Include the summary and any accepted reasons in your pull
+        A reply keeps the last review’s paths and comparison. Check that the result covers the change you plan
+        to land. Verify the original request and include the summary and accepted reasons in your pull
         request. See <a href="/commands#exits">exit codes</a> for unfinished reviews.
       </p>
       <h2>Tell your coding agent</h2>
-      <p>Add this line to <code>AGENTS.md</code>, or to the file where your agent looks for instructions:</p>
-      <pre><code>Before you change code, run tenet rules &lt;path&gt;. Before you land it, run tenet. Fix what it finds, or say why it is fine with tenet reply.</code></pre>
+      <p>Add these instructions to <code>AGENTS.md</code> or the file your agent reads.</p>
+      <pre><code>Run tenet rules &lt;path&gt; before editing. Run tenet on the whole change before landing.
+Fix related issues together, test the result, then run tenet or explain exceptions with tenet reply.
+If a dispute repeats, ask once for a concrete example. Without new evidence, leave the issue open.
+Report what you tried and the decision needed. Continue independent work.</code></pre>
       <p>
         There are also three skills that you can copy to where your agents look for theirs.
         <a href="https://github.com/macromackie/tenet/blob/main/skills/tenet/SKILL.md">tenet</a> explains the

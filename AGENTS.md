@@ -4,7 +4,9 @@ Read [what Tenet is and why](.context/index.md) first. The code follows those pa
 place that describes it in the same commit: those pages, the [README](README.md), the [skills](skills) and the [website](workspaces/web/site).
 
 - Run `bun install --frozen-lockfile` at the repository root. Then run `bun run check` for types, lint, format and tests.
-  The checks run offline without a key. `bun fmt` fixes formatting. Every tool is Bun's own, so a new one needs a reason.
+  The automated tests use scripted providers. They cannot clear a change. `bun fmt` fixes formatting.
+- Tenet requires `OPENROUTER_API_KEY` and live access to OpenRouter. Only `--help` and `--version` work without them.
+  An unavailable reviewer leaves the review unfinished. Never substitute a local verdict.
 - What people run is `bin/tenet`, compiled ahead of time by `bun run build`. The tests are compiled the same way. A compiled program
   reads only the files that were built into it, so import a file of ours with `with { type: "text" }`.
 - Run one test file while you work: `bun test workspaces/cli/test/check.test.ts`.

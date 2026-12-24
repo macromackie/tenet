@@ -390,3 +390,221 @@ cases:
       assert wrap_text(styled + " in now", width=6) == styled + " in\nnow"
       text = "intro\n\n\b\nline one\nline two"
       assert wrap_text(text, width=20, preserve_paragraphs=True) == "intro\n\nline one\nline two"
+  - name: click-stdin-eof
+    set: fresh
+    before: "b63239d657aab7c4e04667a62e7177f617b37230"
+    after: "93c6966eb3a575c2b600434d1cc9f4b3aee505ac"
+    request: >
+      CliRunner aborts our filter after it processes the last line of stdin.
+      Iterating over stdin should end normally, including through a File argument
+      set to "-". Running out of input at a prompt should still abort.
+    example: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.argument("source", type=click.File("r"))
+      def read(source):
+          return source.read()
+      assert CliRunner().invoke(read, ["-"], input="abc", standalone_mode=False).return_value == "abc"
+    check: |
+      import sys
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.argument("source", type=click.File("r"), required=False)
+      def lines(source):
+          return list(source if source is not None else sys.stdin)
+      for args in ([], ["-"]):
+          for text in ("", "one\n", "one\n\nlast"):
+              result = CliRunner().invoke(lines, args, input=text, standalone_mode=False)
+              assert result.exit_code == 0 and result.return_value == text.splitlines(True)
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.option("--hidden", is_flag=True)
+      def ask(hidden):
+          return click.prompt("Name", hide_input=hidden, default="guest")
+      runner = CliRunner()
+      for args in ([], ["--hidden"]):
+          empty = runner.invoke(ask, args, input="", standalone_mode=False)
+          assert isinstance(empty.exception, click.Abort)
+          assert runner.invoke(ask, args, input="\n", standalone_mode=False).return_value == "guest"
+  - name: click-default-map-fields
+    set: fresh
+    before: "8bd8b4a074c55c03b6eb5666edc44a9c43df38a2"
+    after: "3a3e0350b6a2ea3e799440d48e779acabcf44de9"
+    request: >
+      Our config file supplies strings through default_map. Multi-value options
+      and arguments reject them even when the same strings work as environment
+      variables. Split them using each type's usual separator and keep normal
+      conversion, validation and precedence.
+    example: |
+      import click
+      cli = click.Command("run", params=[click.Option(["--size"], type=int, nargs=2)])
+      with cli.make_context("run", [], default_map={"size": [3, 4]}) as ctx:
+          assert ctx.params["size"] == (3, 4)
+    check: |
+      import os
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.option("--size", type=int, nargs=2)
+      @click.option("--target", type=(str, int))
+      @click.argument("paths", type=click.Path(), nargs=-1)
+      def copy(size, target, paths):
+          return size, target, paths
+      config = {"size": "3  4", "target": "west 12", "paths": os.pathsep.join(["a b", "c", "d"])}
+      runner = CliRunner()
+      result = runner.invoke(copy, [], default_map=config, standalone_mode=False)
+      assert result.return_value == ((3, 4), ("west", 12), ("a b", "c", "d"))
+      for invalid in ("1", "2 3 4", "two 4"):
+          assert runner.invoke(copy, [], default_map={"size": invalid}).exit_code == 2
+    preserve: |
+      import click
+      cli = click.Command("run", params=[click.Option(["--name"]), click.Option(["--pair"], nargs=2)])
+      config = {"name": "West Coast", "pair": ("a b", "c")}
+      with cli.make_context("run", [], default_map=config) as ctx:
+          assert ctx.params == config
+      with cli.make_context("run", ["--pair", "x", "y"], default_map={"pair": "invalid"}) as ctx:
+          assert ctx.params["pair"] == ("x", "y")
+  - name: click-command-suggestions
+    set: fresh
+    before: "19fd4d6e18bc9fce451f92f422696b11169faa57"
+    after: "831c8f0948af519e45b90801d7430ff25451f972"
+    request: >
+      When someone mistypes a subcommand, suggest close matches in the current
+      group, as Click does for options. Our wrapper also needs to catch a
+      click.NoSuchCommand usage error and read its command_name and possibilities.
+      Leave unrelated commands out of the suggestions.
+    example: |
+      import click
+      from click.testing import CliRunner
+      group = click.Group("ops", commands={"fetch": click.Command("fetch")})
+      assert CliRunner().invoke(group, ["fetch"]).exit_code == 0
+    check: |
+      import click
+      from click.testing import CliRunner
+      names = {"build-a", "build-b", "fetch"}
+      jobs = click.Group("jobs", commands={name: click.Command(name) for name in names})
+      cli = click.Group("ops", commands={"jobs": jobs, "build-d": click.Command("build-d")})
+      runner = CliRunner()
+      for typo, matches in [("build-c", {"build-a", "build-b"}), ("feth", {"fetch"}), ("zzz", set())]:
+          args = ["jobs", typo]
+          result = runner.invoke(cli, args)
+          assert result.exit_code == 2 and typo in result.output
+          assert all(name in result.output for name in matches)
+          assert all(name not in result.output for name in (names | {"build-d"}) - matches)
+          error = runner.invoke(cli, args, standalone_mode=False).exception
+          assert isinstance(error, click.NoSuchCommand) and isinstance(error, click.UsageError)
+          assert error.command_name == typo and set(error.possibilities or []) == matches
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      cli = click.Group("ops", params=[click.Option(["--region"])])
+      runner = CliRunner()
+      assert "--region" in runner.invoke(cli, ["--regin"]).output
+      error = runner.invoke(cli, ["--regin"], standalone_mode=False).exception
+      assert isinstance(error, click.NoSuchOption)
+      with click.Context(cli, resilient_parsing=True) as ctx:
+          assert cli.resolve_command(ctx, ["other"])[1] is None
+  - name: click-progress-remainder
+    set: fresh
+    before: "8b44edfff7d9a6c895fa804148c16b3a0bc9efb5"
+    after: "f316d5cb3aa89b57c14aee54da6ac9062ac5bec4"
+    request: >
+      With update_min_steps set to 4, our progress bar stops at 8/10 after
+      ten items. Show the actual final count when the bar closes, whether we
+      iterate or call update ourselves. Some jobs stop early. Keep throttling
+      intermediate redraws.
+    example: |
+      import io
+      import click
+      with click.progressbar(length=4, update_min_steps=2, file=io.StringIO()) as bar:
+          bar.update(4)
+      assert bar.pos == 4
+    check: |
+      import io
+      import re
+      import click
+      class Terminal(io.StringIO):
+          def isatty(self):
+              return True
+      for step in (4, 15):
+          for mode, count in [("iterate", 10), ("manual", 10), ("partial", 7)]:
+              stream = Terminal()
+              with click.progressbar(range(10), show_pos=True, update_min_steps=step, file=stream) as bar:
+                  if mode == "iterate":
+                      assert list(bar) == list(range(10))
+                  else:
+                      bar.update(6)
+                      bar.update(count - 6)
+              assert bar.pos == count
+              assert re.findall(r"\d+/10", stream.getvalue())[-1:] == [f"{count}/10"]
+    preserve: |
+      import io
+      import click
+      class Terminal(io.StringIO):
+          def isatty(self):
+              return True
+      stream = Terminal()
+      with click.progressbar(length=6, update_min_steps=3, show_pos=True, file=stream) as bar:
+          start = stream.getvalue()
+          bar.update(2)
+          assert stream.getvalue() == start
+          bar.update(1)
+          assert "3/6" in stream.getvalue()
+      log = io.StringIO()
+      with click.progressbar(length=2, label="Copy", update_min_steps=5, file=log) as bar:
+          bar.update(2)
+      assert log.getvalue().splitlines() == ["Copy"]
+  - name: click-hidden-input
+    set: fresh
+    before: "efd4daf3e3d9a5455d8045a16b1c73a9ef331104"
+    after: "61bdc2ae81f6d0dc19bd247504544659245df056"
+    request: >
+      A validator can leak a hidden prompt answer when the error includes
+      both its repr and the raw text. Mask every quoted or standalone occurrence
+      while keeping the explanation, including words that only contain the input
+      as a substring. Ordinary visible prompts should still show the bad value.
+    example: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      def cli():
+          return click.prompt("Code", hide_input=True)
+      result = CliRunner().invoke(cli, input="sunset\n", standalone_mode=False)
+      assert result.return_value == "sunset" and "sunset" not in result.output
+    check: |
+      import click
+      from click.testing import CliRunner
+      def validate(value):
+          if value == "valid":
+              return value
+          if value == "den":
+              raise click.BadParameter(f"Access denied for {value}")
+          raise click.BadParameter(f"Expired {value!r}. Replace {value} before retrying {value}.")
+      @click.command()
+      def cli():
+          return click.prompt("Code", hide_input=True, value_proc=validate, err=True)
+      for answer in ("a+b[3]", "can't", r"q\z", "den"):
+          result = CliRunner().invoke(cli, input=answer + "\nvalid\n", standalone_mode=False)
+          assert result.return_value == "valid"
+          assert answer not in result.output.replace("denied", "")
+          assert repr(answer) not in result.output
+          if answer == "den":
+              assert "Access denied" in result.stderr
+          else:
+              assert "Expired" in result.stderr and "Replace" in result.stderr
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      def validate(value):
+          if value != "west":
+              raise click.BadParameter(f"Unknown region {value}")
+          return value
+      @click.command()
+      def cli():
+          return click.prompt("Region", value_proc=validate)
+      result = CliRunner().invoke(cli, input="mars\nwest\n", standalone_mode=False)
+      assert result.return_value == "west" and "Unknown region mars" in result.output

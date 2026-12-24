@@ -44,7 +44,7 @@ The queue decides whether a failed job runs again. Everything it calls makes one
 
 ## Why
 
-Two layers of retries turn one failure into nine emails.
+If both the queue and sender try three times, one failed delivery sends nine requests.
 
 ## Bad
 
@@ -80,7 +80,7 @@ A failed job that puts itself back on the queue:
         <dt>First paragraph</dt>
         <dd>What to do, in words that someone who has never seen the code can follow.</dd>
         <dt><code>## Why</code></dt>
-        <dd>What went wrong without the rule.</dd>
+        <dd>Give the consequence here if the rule itself leaves it out.</dd>
         <dt><code>## Bad</code></dt>
         <dd>
           Code that breaks the rule, in one or more examples. Put a line above each that says what it shows.
@@ -105,15 +105,14 @@ A failed job that puts itself back on the queue:
         <li><strong>It covers only the files it is about.</strong> Use the narrowest pattern that works.</li>
       </ul>
       <p>
-        Write one when you find yourself giving the same review comment twice. When a finding is wrong, look
-        at its contract first. Clearer words, a better example or a line under
-        <code>## Exceptions</code> usually fix it.
+        Write a rule when the owner wants to apply the same judgment elsewhere. Explain a one-off exception
+        with <code>tenet reply</code>. If it should apply more widely, add it under
+        <code>## Exceptions</code> and show a case that should pass.
       </p>
       <h2 id="try">Try it on changes that already landed</h2>
       <p>
-        A vague contract gives wrong findings on every change after it. So try it first. This library had
-        closed one of its branches, and the staff of that branch could still read what its members borrowed.
-        Someone wrote a contract about it and named the change that caused it:
+        Try a contract on a change that broke the rule. In this example a library closed a branch, but its
+        staff could still read what members borrowed.
       </p>
       <pre class="out"><strong>$ tenet eval a-grant-ends-with-its-subject --on a73db06
 </strong><span>Its examples show what they are meant to show.
@@ -136,15 +135,15 @@ A failed job that puts itself back on the queue:
 </span><span>
 </span><span>(11 s, $0.02)
 </span></pre>
-      <p>It answers three questions:</p>
+      <p>Use the report to answer three questions.</p>
       <ul>
         <li>
           <strong>Are the examples clear?</strong> Someone who was not told which ones are bad reads them and
           decides.
         </li>
         <li>
-          <strong>Does it catch the problem?</strong> The change is read three times. Here the other contracts
-          never found it, so the new one is worth having.
+          <strong>Does it catch the problem?</strong> The change is read three times. Here the new rule caught
+          the problem every time. The other contracts missed it.
         </li>
         <li>
           <strong>What else does it say?</strong> Everything it finds in up to eight other changes is printed.
@@ -177,23 +176,23 @@ A failed job that puts itself back on the queue:
         the check. The reviewer then judges only whether that check still proves the rule.
       </p>
       <h2>The six to start from</h2>
-      <p><code>tenet init</code> adds these. Keep the ones that suit you.</p>
+      <p><code>tenet init</code> adds these without overwriting your files. Keep the ones that suit you.</p>
       <dl>
         <dt><code>every-file-has-a-home</code></dt>
-        <dd>Give each responsibility one owner. Add a module table if it helps people find the code.</dd>
+        <dd>Give each responsibility one owner. Check where the work happens after a move.</dd>
         <dt><code>one-way-to-do-each-job</code></dt>
         <dd>
-          Give new callers one path. During a migration, keep existing callers working and say when the old
-          path can go.
+          Keep a shared decision in one place. During a migration, keep existing callers working and say when
+          the old path can go.
         </dd>
         <dt><code>nothing-left-behind</code></dt>
-        <dd>When something is replaced, everything that only existed for it goes too.</dd>
+        <dd>Remove what served only the old behavior. Check instructions and external readers too.</dd>
         <dt><code>no-option-without-a-caller</code></dt>
-        <dd>Add choices only when current callers need them.</dd>
+        <dd>Add choices only when current callers need them. Check what a new default changes.</dd>
         <dt><code>code-reads-as-expected</code></dt>
-        <dd>Use familiar patterns or show how a new one improves the design.</dd>
+        <dd>Use familiar patterns when callers or maintainers rely on them.</dd>
         <dt><code>every-contract-can-be-broken</code></dt>
-        <dd>Every contract is one rule that code can break, with examples that show it.</dd>
+        <dd>State one rule, its consequence and examples that show what would break it.</dd>
       </dl>
       <h2>Read and change them</h2>
       <p>

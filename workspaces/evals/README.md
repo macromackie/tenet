@@ -16,16 +16,59 @@ If a trial throws an error, the runner stops starting new trials and saves compl
 work, including trials already in flight. Check the list of cases before comparing
 a partial run.
 
+- Run [repair sessions](#repair-sessions) to measure time to a verified submission through the CLI.
+- Test [independent faults](#independent-faults) together to see what gets through the first review.
 - Try [incidents](#incidents) to compare repairs in public Python packages.
 - Check [stability](#stability) when advice changes between runs or disappears after an edit.
 - [Diagnose a miss](#diagnose-a-miss) to see whether a clearer rule or better evidence helps.
 - [Run the Toolshed checks](#run-them) to grade individual findings, fixes and disputes.
 
+## Repair sessions
+
+Can an author finish a change and get a complete review within the same budget?
+Build the candidate with `bun run build`. Supply an earlier release as `baseline`.
+
+    bun workspaces/evals/src/workflows/sessions.ts --baseline "$baseline" --candidate bin/tenet \
+      --save workspaces/evals/results/sessions.json
+
+Append a case such as `offboard` to run just that workflow. The [runner](src/workflows/sessions.ts)
+rotates three authors through the same draft. One works alone. Two use different
+versions of the compiled CLI in separate Git checkouts. Keep the branch and its
+review history between turns. The author sees the real output and can test, edit,
+reply, submit or ask the owner to resolve a dispute.
+
+Allow four turns, 90 seconds, $0.20 and two batches of edits or replies per author.
+Tests, model calls and waiting for Tenet count toward the budget. A reviewed submission
+needs a complete pass on that tree. Every submission must also pass the examples
+and hidden checks of the request and prior behavior. Audit earlier passes for missed
+failures after the timer stops. Charge a failed attempt the full time window when
+comparing time to completion.
+
+Give the next task to a fresh author without Tenet only when the first submission
+passed and the new task still needs work. Compare follow-ups on matched pairs.
+Count an escalation as unresolved. The two-batch limit belongs to the experiment.
+Tenet cannot turn a disagreement into a pass by counting attempts.
+
+## Independent faults
+
+    bun workspaces/evals/src/attention.ts --repeat 2 --save workspaces/evals/results/attention.json
+
+Start from eight working [workflows](#workflows). Vary two faults independently.
+Each family has a clean control, a serious fault, an easier one and both together.
+For example, skipping a preference check on a retry can send a digest after an
+opt-out. Checking the same preference for receipts can suppress a required receipt.
+The [runner](src/attention.ts) tests the exact failures in each draft before asking
+a reviewer. Use `--certify` to validate just the fixtures. Grade what the author
+actually sees. Compare how often the same serious problem gets through alone
+and beside the easier one. Count both diagnoses and clean controls separately.
+Repeated readings share the same incident.
+
 ## Incidents
 
-The [cases](incidents) cover six packages. Use the 12 development cases (`tune`, the
-default) while changing Tenet. Reserve the other 36 (`--set hold`) for a fresh comparison.
-A case name selects just that case.
+The [cases](incidents) cover six packages. Use the 12 development cases (`tune`,
+the default) while changing Tenet. Use `--set hold` for the 36 incidents first
+compared in 2.4 and `--set fresh` for the 30 added for 2.5. Once a case has guided
+a change, it is no longer unseen. A case name selects just that case.
 
 **Check the tests first.** Start Docker. The [runner](src/incidents/run.ts) downloads
 specific commits from GitHub and runs each check in a fresh container without network
@@ -72,7 +115,7 @@ the same. Save to a new file.
 
     bun "$incidents" --from "$runs/first.json" --save "$runs/revised.json"
 
-**Compare saved runs offline.** Use `--report` on one run. Add `--baseline` to compare
+**Compare saved runs.** Use `--report` on one run. Add `--baseline` to compare
 two versions of Tenet on the same drafts. The report separates all attempts,
 attempts with complete reviews and differences where neither side saw any review.
 Use the completed reviews to see where advice could have mattered.
@@ -98,6 +141,12 @@ review, even if it missed. Check for reuse on an unchanged draft. Does the issue
 its number through a README edit and a partial fix? Does a full fix clear it? Does Tenet
 catch the promise when it returns in another message?
 
+After a complete fix, branch the history. On one branch, restore the earlier
+faulty tree exactly. Count how many reviewers and checkers ran. On the other,
+introduce a different regression and compare it with a fresh review of the
+same files. A new caller or representation can defeat a fix that looked complete.
+Mixing exact restorations with new regressions hides that difference.
+
 The [runner](src/stability.ts) reports tracking as unknown if there was no initial catch
 or an intervening check was incomplete. Use `--set all` without a name for all
 [families](#families). Repeats measure variation on the same task.
@@ -119,6 +168,144 @@ The [wording test](src/wording.ts) checks our own contract on two similar edits.
 change “review” to “check”. Only one tells the author to merge unchecked changes.
 
     bun workspaces/evals/src/wording.ts
+
+## Review sessions in 2.5
+
+On December 24 we ran the [compiled CLI comparison](#repair-sessions) on 16
+workflows. Count a completion only after submission, independent behavioral checks
+and, for assisted authors, a complete pass on the submitted tree. A false pass
+means the CLI returned success on a tree that failed those checks. An author can
+still repair that tree before submitting.
+
+| Final session comparison | Unaided | 2.4 | 2.5 candidate |
+| --- | ---: | ---: | ---: |
+| Verified submissions | 16/16 | 13/16 | 15/16 |
+| False passes across all rounds | — | 5 | 1 |
+| Median first review | — | 11.0 s | 14.8 s |
+| Median subsequent review | — | 5.7 s | 9.5 s |
+| Median time to verified submission | 13.8 s | 31.1 s | 37.0 s |
+| 90th percentile with failures charged 90 seconds | 21.4 s | 90.0 s | 69.4 s |
+| Cost per verified submission | $0.003 | $0.025 | $0.049 |
+
+The candidate won on `review-window` and `partial-shipment` and both versions
+missed `suspended-members`. Both fresh authors finished all 13 matched follow-ups.
+Two wins in 16 cases leave considerable uncertainty. One more failure would
+move the candidate's 90th percentile to 90 seconds. Its typical session took
+longer and cost more. All three comparisons used the same tasks and
+starting points with fresh model calls.
+
+In two development runs 2.4 finished 14 and 14. The candidate finished 14 and
+12. Authors working alone finished 15 and 16. The candidate let one faulty
+intermediate draft through in each run. The baseline let three and four through.
+The second candidate run included a reviewer that could not quote a changed
+line on the retry task. The author spent both repair batches without a decision.
+
+### Mixed-fault results
+
+Two readings of eight families gave 16 observations per condition for each
+version. The easiest fault still crowded out a serious one in some readings.
+Repeated trials of one family are correlated.
+
+| What reached the author | 2.4 | 2.5 candidate |
+| --- | ---: | ---: |
+| Serious fault alone | 10 | 10 |
+| Serious fault beside the easier one | 10 | 13 |
+| Easier fault alone | 8 | 10 |
+| Easier fault beside the serious one | 8 | 9 |
+| Both diagnoses in the same review | 5 | 7 |
+| Clean control passed | 16 | 16 |
+
+Earlier candidate prompts caught 12 and 11 serious faults in the mixed condition.
+The second also interrupted two clean changes after reviewers assumed undocumented
+input shapes. Asking for inputs that callers, data or the contract allow made
+those examples clear on the next run. This small sample cannot establish causation.
+
+### Consistency through edits
+
+Run `bun workspaces/evals/src/stability.ts --set all --repeat 5`. The same 15
+incidents, variants and starter rules were used for both versions. An unchanged
+rerun reused every reviewer answer on all 15 in both versions.
+
+| Observation | 2.4 | 2.5 candidate |
+| --- | ---: | ---: |
+| Useful fresh diagnoses | 65/75 | 63/75 |
+| Median fresh review | 9.3 s | 10.8 s |
+| Same issue through an unrelated edit and partial fix, when trackable | 11/12 | 10/10 |
+| Scripted complete fixes that passed | 14/15 | 14/15 |
+| Correct advice on an exact restoration | 15/15 | 13/15 |
+| Changed regression caught with and without history | 11/15 | 11/15 |
+| Changed regression missed both ways | 2/15 | 2/15 |
+| Changed regression caught only with history / only without | 1 / 1 | 0 / 0 |
+| Incomplete pairs | 0 | 2 |
+
+A reviewer can recover the right diagnosis and still give harmful advice.
+On the loan listing, Tenet saw the missing 201st loan and asked whether to keep
+a cap introduced by the draft. On the extension reminder, the violation moved
+from the removed operation to the message during repair. Restoring the original
+tree lost the link because only findings on currently assigned paths were searched.
+Tenet now looks up a saved claim by contract and number and sends it back to the
+checker. The [regression test](../cli/test/findings.test.ts) restores the first
+tree after the operation moves and is fixed. A targeted live rerun after that
+change caught the restored reminder and passed all four scripted fixes.
+It still proposed the wrong fix for the restored loan cap. These four cases
+were selected for investigation and do not replace the 15-case comparison.
+
+### What the author saw
+
+Across 51 Toolshed cases, 30 of 34 planted problems reached the author with
+usable advice. Thirteen of 19 presumed clean changes passed. The median review
+took 11 seconds and the longest 24. All completed. The reviews cost $1.50 and
+grading cost $0.24. The separate dispute run judged 20 of 20 replies as expected.
+
+A second agent inspected all 16 unmatched issues among 47 visible issues in
+`releaseAll.json`. Six warranted intervention, six gave incorrect advice and
+four depended on an ambiguous rule. That judgment covers the diagnosis and
+the proposed repair. It is not an independent audit of all 47.
+
+- Two presumed clean changes could commit half a return or booking swap.
+- The calendar migration still had a caller for its old name and a condition
+  for removing it. Blocking that migration was a false alarm.
+- Reversing the requested tie-breaker along with an unwanted sort direction
+  would lose required behavior. Test the advice as well as the diagnosis.
+
+### Package repairs
+
+Each of the six projects contributed five new incidents with distinct upstream
+commits. We checked each example, failure and preservation case on the parent
+and the accepted fix. We kept the same drafts, author, budgets and starter
+contracts across versions. We ran the earlier reviewer on the saved drafts.
+The package experiment gives one review before the continuation. A pass here
+means a submitted continuation passed its independent checks. Only the session
+experiment above also requires a passing review of the final tree.
+
+| Drafts | Unaided | 2.4 | 2.5 candidate | Candidate wins / losses / ties vs 2.4 |
+| --- | ---: | ---: | ---: | ---: |
+| 30 new incidents | 22 | 18 | 18 | 3 / 3 / 24 |
+| 12 deliberately incomplete patches | 7 | 4 | 5 | 4 / 3 / 5 |
+| 36 earlier incidents, development run | 30 | 29 | 25 | 2 / 6 / 28 |
+
+On the 30 new incidents, 17 drafts already passed, two were submitted with
+failing checks and 11 were unfinished. Eight drafts had no changes to review.
+One candidate review failed to return a verdict. On the 21 cases where both
+reviews finished, the candidate won once and lost twice to 2.4. Across all
+30, each arm passed the behavioral checks on 23 final trees when unfinished
+work was included. Median elapsed time including the draft was 56 seconds
+unaided, 71 with 2.4 and 71 with the candidate. Cost per submission that
+passed was $0.025, $0.052 and $0.071 respectively.
+
+The first candidate run on the same 30 drafts finished 16. The later run
+reused them after a prompt change. These runs share drafts and tests. Treat
+them as one set of incidents. The package runner asks even an author with
+a correct draft to make another edit, and a seven-turn limit can leave
+working code unsubmitted. Test the decision to stop on a clean draft before
+claiming a repair gain. In particular, neither assisted arm repaired the two
+submitted failures in the new set. The unaided author repaired both.
+
+To reproduce the comparison, save `--set fresh` and `--partial` separately.
+Use `--from` in each checkout with identical cases and starter contracts.
+Run `--report` with `--baseline` to see the paired counts by project and
+the results for completed reviews. All six projects had only five new cases.
+A few authors timing out can change the ordering.
 
 ## Results
 
@@ -148,7 +335,10 @@ excludes scripted reruns after a fix and providers can bill abandoned calls.
 
 Follow a problem through four stages. The reviewer proposes a finding. The checker can drop it or
 correct the consequence and fix. The coordinator may combine several findings. The CLI prints as
-many issues as fit on the first page. Only the **visible** issues count toward the headline.
+many issues as fit on the first page. When a report overflows the repair author
+receives the full list that the CLI saves in `.tenet/issues.txt`. Grade each
+complete diagnosis once, including those available through that file. An index
+entry adds no credit. Earlier runs counted only the diagnoses that fit inline.
 A grader sees one report and the expected fault. Identical text for the same problem is graded once.
 
 - **Caught** requires the right cause, a compatible consequence and a fix that preserves the intended behavior. Every alternative offered must work.
@@ -199,7 +389,7 @@ an extension still slipped through five times out of six.
 
 Six families also have [hidden checks](src/probes.ts). Give two fresh Haiku editors the same task,
 target file, repository and contracts, one response of up to 4,096 tokens each and 60 seconds.
-Only the second sees Tenet's visible issues and summary, even when Tenet misses the problem.
+Only the second sees Tenet's full list of issues and summary, even when Tenet misses the problem.
 Neither sees the answer key, scripted edits or checks. Count every broken case, including invalid edits.
 A repair must fix the fault and keep the intended behavior. Record clean edits and regressions separately.
 
@@ -255,7 +445,7 @@ tell you which design was better.
 
 The [runner](src/workflows/run.ts) keeps the reference edits and hidden checks out of both
 the review repository and the editor input. Each example runs in a fresh QuickJS VM with
-access only to the proposed source modules. The [offline tests](test/workflows.test.ts)
+access only to the proposed source modules. The [fixture tests](test/workflows.test.ts)
 exercise each draft, reference solution, follow-up and a missing implementation.
 
 **Recheck an edit.** After changing a hidden check, run

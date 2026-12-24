@@ -341,3 +341,231 @@ cases:
       assert dotenv_values(stream=StringIO(text)) == {
           "A": "#one", "B": "foo#bar", "C": "#three", "D": "#four", "E": None
       }
+
+  - name: dotenv-reassignment
+    set: fresh
+    before: "e4bbb8a2aa881409af6fb92933c18e2af6609da8"
+    after: "4b434362e1832771fd08c14b8af67a8fd562b854"
+    request: |
+      Our profile sets a base URL, uses it and then redefines it. Earlier links
+      change and the final URL can come out empty. In both loaders, expand each
+      assignment using the values available at that line. A setting can extend
+      its own previous value. Return the final value for each key.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("BASE=web\nBASE=api")) == {"BASE": "api"}
+    check: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      text = ("BASE=web\nHOME_URL=https://${BASE}\nHOST=api\nBASE=${HOST}\n"
+              "ROOT=${BASE}\nROOT=${ROOT}/v2\nDOCS=${ROOT}/docs")
+      expected = {
+          "BASE": "api", "HOME_URL": "https://web", "HOST": "api",
+          "ROOT": "api/v2", "DOCS": "api/v2/docs"
+      }
+      assert dotenv_values(stream=StringIO(text)) == expected
+      load_dotenv(stream=StringIO(text))
+      assert {key: os.environ[key] for key in expected} == expected
+    preserve: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      text = "LINK=${TARGET:-local}\nTARGET=remote\n"
+      assert dotenv_values(stream=StringIO(text))["LINK"] == "local"
+      raw = "BASE=web\nBASE=${BASE}/v2\n"
+      assert dotenv_values(stream=StringIO(raw), interpolate=False) == {"BASE": "${BASE}/v2"}
+
+  - name: dotenv-key-encoding
+    set: fresh
+    before: "ba9408c5048e8e512318df423541d2b44ac6019f"
+    after: "157282ce24d4124e934fd543eeb83fe5a65a4234"
+    request: |
+      We can read Latin-1 and UTF-16 files with dotenv_values but can't edit
+      individual settings. Give get_key, set_key and unset_key the same encoding
+      option. Use it for new files too and preserve unrelated text during edits.
+    example: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          path.write_text("CITY=Lyon\n", encoding="utf-16")
+          assert dotenv_values(path, encoding="utf-16") == {"CITY": "Lyon"}
+    check: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values, get_key, set_key, unset_key
+      with TemporaryDirectory() as folder:
+          for encoding in ("latin-1", "utf-16"):
+              path = Path(folder) / encoding
+              try:
+                  set_key(path, "CITY", "Málaga", encoding=encoding)
+              except TypeError as error:
+                  raise AssertionError("set_key should accept encoding") from error
+              assert dotenv_values(path, encoding=encoding) == {"CITY": "Málaga"}
+              header = "# été\nCAFÉ=ouvert\n"
+              path.write_text(header + "CITY=Liège\n", encoding=encoding)
+              assert get_key(path, "CITY", encoding=encoding) == "Liège"
+              set_key(path, "CITY", "Zürich", encoding=encoding)
+              assert dotenv_values(path, encoding=encoding) == {"CAFÉ": "ouvert", "CITY": "Zürich"}
+              unset_key(path, "CITY", encoding=encoding)
+              assert path.read_text(encoding=encoding) == header
+    preserve: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import get_key, set_key, unset_key
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          path.write_text("CITY=東京\n")
+          set_key(path, "MODE", "dev", quote_mode="never", export=True)
+          assert get_key(path, "CITY") == "東京"
+          unset_key(path, "CITY")
+          assert path.read_text() == "export MODE=dev\n"
+
+  - name: dotenv-named-pipe
+    set: fresh
+    before: "467ee22fccb2fb7ccda71a0d9e37c6ea3cb8d993"
+    after: "3af77d3029eb717aeec0a3c25f751b6a614a6d3c"
+    request: |
+      Our launcher supplies settings through a Unix named pipe called .env.
+      find_dotenv skips it and picks up an unrelated parent file. Discover
+      FIFOs like regular files and let dotenv_values and load_dotenv read
+      them. Keep skipping directories and sockets.
+    example: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          path.write_text("SITE=web\n")
+          assert dotenv_values(path) == {"SITE": "web"}
+    check: |
+      import os
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from threading import Thread
+      from dotenv import dotenv_values, find_dotenv, load_dotenv
+      with TemporaryDirectory() as folder:
+          root = Path(folder)
+          (root / ".env").write_text("SITE=parent\n")
+          (root / "app" / "bin").mkdir(parents=True)
+          os.chdir(root / "app" / "bin")
+          pipe = root / "app" / ".env"
+          os.mkfifo(pipe)
+          assert find_dotenv(usecwd=True) == str(pipe)
+          Thread(target=pipe.write_text, args=("SITE=preview\n",), daemon=True).start()
+          assert dotenv_values(pipe) == {"SITE": "preview"}
+          Thread(target=pipe.write_text, args=("SITE=live\n",), daemon=True).start()
+          assert load_dotenv(str(pipe)) and os.environ["SITE"] == "live"
+    preserve: |
+      import os, socket
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values, find_dotenv
+      with TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as server:
+          root = Path(folder)
+          (root / ".env").write_text("SITE=parent\n")
+          (root / "app" / ".env").mkdir(parents=True)
+          (root / "app" / "bin").mkdir()
+          os.chdir(root / "app" / "bin")
+          server.bind(".env")
+          assert find_dotenv(usecwd=True) == str(root / ".env")
+          assert dotenv_values(".env") == {}
+          assert dotenv_values("../.env") == {}
+
+  - name: dotenv-linked-settings
+    set: fresh
+    before: "43340da220fb4ca4f95357bbe21a3c7f8f1278b1"
+    after: "790c5c02991100aa1bf41ee5330aca75edc51311"
+    request: |
+      Our apps link .env to a shared template. By default, set_key and unset_key
+      should replace a link with a private copy (0600) and leave its target alone.
+      If the target is missing, set_key should create only the local file.
+      Let us pass follow_symlinks=True to edit the shared file instead.
+      Preserve existing regular file permissions.
+    example: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import get_key, set_key
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          set_key(path, "SITE", "app")
+          assert get_key(path, "SITE") == "app"
+    check: |
+      from pathlib import Path
+      from stat import S_IMODE
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values, set_key, unset_key
+      with TemporaryDirectory() as folder:
+          target = Path(folder) / "shared.env"
+          link = Path(folder) / ".env"
+          link.symlink_to(target.name)
+          set_key(link, "SITE", "new")
+          assert not target.exists() and not link.is_symlink()
+          assert S_IMODE(link.stat().st_mode) == 0o600
+          assert dotenv_values(link) == {"SITE": "new"}
+          link.unlink()
+          target.write_text("SITE=shared\nZONE=east\n")
+          target.chmod(0o640)
+          set_key(target, "ZONE", "west")
+          assert S_IMODE(target.stat().st_mode) == 0o640
+          link.symlink_to(target.name)
+          set_key(link, "SITE", "app", follow_symlinks=True)
+          assert link.is_symlink() and dotenv_values(target)["SITE"] == "app"
+          assert S_IMODE(target.stat().st_mode) == 0o640
+          unset_key(link, "SITE", follow_symlinks=True)
+          assert link.is_symlink() and dotenv_values(target) == {"ZONE": "west"}
+          assert S_IMODE(target.stat().st_mode) == 0o640
+    preserve: |
+      from pathlib import Path
+      from stat import S_IMODE
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values, set_key, unset_key
+      with TemporaryDirectory() as folder:
+          target = Path(folder) / "shared.env"
+          target.write_text("SITE=shared\nZONE=east\n")
+          target.chmod(0o644)
+          local = Path(folder) / "local.env"
+          other = Path(folder) / "other.env"
+          local.symlink_to(target.name)
+          other.symlink_to(target.name)
+          set_key(local, "SITE", "app")
+          unset_key(other, "SITE")
+          for link in (local, other):
+              assert not link.is_symlink() and S_IMODE(link.stat().st_mode) == 0o600
+          assert dotenv_values(local) == {"SITE": "app", "ZONE": "east"}
+          assert dotenv_values(other) == {"ZONE": "east"}
+          assert dotenv_values(target) == {"SITE": "shared", "ZONE": "east"}
+
+  - name: dotenv-byte-order-mark
+    set: fresh
+    before: "68ea2d10dd8e97e6dea67c32742085f27729e3fe"
+    after: "bca6644d9aedbe287b792b756b3ae3d650cd0d3a"
+    request: |
+      After a Windows editor saves our .env with a UTF-8 byte order mark, the
+      first setting disappears and references to it go blank. Ignore one leading
+      mark in files and text streams. Keep the same character elsewhere as data.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("export SITE=dev\n")) == {"SITE": "dev"}
+    check: |
+      import os
+      from io import StringIO
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from dotenv import dotenv_values, load_dotenv
+      with TemporaryDirectory() as folder:
+          path = Path(folder) / ".env"
+          path.write_text("SITE=local\nURL=https://${SITE}\n", encoding="utf-8-sig")
+          assert dotenv_values(path) == {"SITE": "local", "URL": "https://local"}
+          load_dotenv(stream=StringIO("\ufeffexport SITE=live\n"))
+          assert os.environ["SITE"] == "live"
+          assert dotenv_values(stream=StringIO("\ufeff")) == {}
+          assert dotenv_values(stream=StringIO("\ufeff\ufeffK=v")) == {"\ufeffK": "v"}
+    preserve: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      text = "LABEL='a\ufeffb'\n\ufeffSITE=dev\n"
+      assert dotenv_values(stream=StringIO(text)) == {"LABEL": "a\ufeffb", "\ufeffSITE": "dev"}

@@ -3,17 +3,18 @@
 Tenet checks a code change against the rules of your repository. Write each rule in plain English in
 a Markdown file under `.contracts/`. Tenet calls these files contracts.
 
-Suppose only the queue should retry a failed job. A new loop in the mail sender can turn three attempts into nine.
-Tenet shows the line, explains what can go wrong and tells you what would settle it. When several contracts
-point to the same fix, you get one issue number. With a model key, a checker asks whether the proposed
-fix would solve the problem and keep the feature working. It can correct the advice under “Done when”.
+Suppose only the queue should retry a failed job. A new loop in the mail sender can turn three attempts
+into nine. Tenet shows the line, explains the consequence and says what would settle the issue under
+“Done when”. You choose the fix. If you remove the loop but swallow the error, the queue loses the job.
+The next review can keep the issue number and explain what still needs work.
 
 ## Start
 
 Install Tenet with [mise](https://mise.jdx.dev) on macOS or Linux with glibc. You need Git.
-For independent review and checking, set `OPENROUTER_API_KEY` to your [OpenRouter](https://openrouter.ai) key.
-The models in [reviewer.ts](workspaces/cli/src/reviewer.ts) receive your change and the code they look up.
-Without a key, Tenet leaves questions for a fresh agent and labels the result as a subagent review.
+Every command except `--help` and `--version` needs an [OpenRouter](https://openrouter.ai) connection
+and a valid `OPENROUTER_API_KEY`. Set the key in your environment before running `tenet init`.
+During review, the [models](workspaces/cli/src/reviewer.ts) receive your change and any code they look up
+through OpenRouter. Model calls cost money.
 
     mise use -g github:macromackie/tenet
     cd your-repository
@@ -23,26 +24,45 @@ Without a key, Tenet leaves questions for a fresh agent and labels the result as
     tenet
 
 mise skips releases less than a day old by default. To install this release now, run
-`mise use -g github:macromackie/tenet@2.4.0`. Leave out `-g` to pin it for one repository. Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
-`~/.local/bin`. To run your own copy, use `bun install`, `bun run build` and `bun link` with [Bun](https://bun.sh) 1.5.
+`mise use -g github:macromackie/tenet@2.5.0`. Leave out `-g` to pin it for one repository.
+Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
+`~/.local/bin`. To build from source, use `bun install --frozen-lockfile`, `bun run build` and `bun link`
+with [Bun](https://bun.sh) 1.5.
 
-Tenet 2 is a new program and does not read what Tenet 1 used: `tenet.toml`, and contracts in `CONTRACT.md` files. Write new contracts, which
-are shorter, or pin the version you have.
+Tenet 2 reads rules in `.contracts/*.md`. If you use Tenet 1 with `tenet.toml` and `CONTRACT.md` files,
+write new contracts or pin the version you have.
 
 ## Finish a review
 
-Use the quoted line to find the cause. Reproduce the failure and check what needs to keep working.
-After a fix, run your tests and the command Tenet prints. You can also ask a question or explain an exception.
+Run `tenet` for the whole change since the merge base with the main branch, including uncommitted work.
+An independent checker challenges findings and checks the proposed outcome.
+Findings that one edit settles can share an issue number.
+
+Read the issues together. For long reports, Tenet prints a path to `.tenet/issues.txt` with every issue in full.
+Fix related problems in one batch, then test the failure and a case that
+should keep working. For the sender, try a server that always returns 503 and one that accepts the
+first request. The queue should make three attempts in the first case and stop after one in the second.
+
+Run `tenet` again **or** use `tenet reply`. A reply checks the edits while you ask questions or explain exceptions.
 
     tenet reply "I removed the loop. Where do failed jobs retry now?"
 
-A reply checks your latest edits with the same paths and comparison as the last review on this branch.
-For example, after `tenet --all src/mail` it checks all of `src/mail` again. Run `tenet` to review the
-whole change, including uncommitted files. A review of one path leaves issues elsewhere open for later.
+A reply keeps the last review’s paths and comparison on this branch. After `tenet --all src/mail`,
+it checks all of `src/mail` again. Issues elsewhere stay open. After a focused review, run `tenet` for
+the whole change before landing.
 
-- **Exit 0.** The review passed or the exceptions were accepted. Check which paths and comparison the result covers.
-- **Exit 1.** Fix or explain open issues. Without a key, have a fresh agent answer the questions and rerun the printed command.
-- **Exit 2.** No verdict. Resume an interrupted review with the printed command. If no contract applies, check `tenet rules <path>`.
+Use the issue numbers you saw. A checker considers your reason for each finding still open after the
+edits. A new caller or a change to a rule can invalidate an accepted exception.
+
+Keep going when the evidence shows a failure or a rule you still break. If the same dispute repeats,
+ask once for a concrete example or explain the exception. If the answer adds nothing that changes the
+fix, leave the issue open. Show the owner the evidence, what you tried and the decision you need.
+Continue independent work.
+
+- **Exit 0.** Check the scope, uncovered files and any exceptions. Verify the original request separately.
+- **Exit 1.** Fix or explain open issues. If the review was interrupted, resume with the printed command.
+- **Exit 2.** No verdict. Check the reported problem, such as a missing key or connection. For interrupted
+  reviews, run the printed command. If no contract applies, check `tenet rules <path>`.
 
 Include the summary and accepted reasons in your pull request. The tree ID matches the start of `git rev-parse HEAD^{tree}` if you commit
 exactly what Tenet reviewed.
@@ -52,7 +72,7 @@ See `tenet --help` for the commands and `tenet --version` for the installed vers
 
 ## Write a contract
 
-A contract is one Markdown file in `.contracts/`, with one rule. This is enough to start:
+For example, save this rule in `.contracts/only-the-queue-retries.md`.
 
     ---
     applies: src/{queue,mail}/**
@@ -61,6 +81,10 @@ A contract is one Markdown file in `.contracts/`, with one rule. This is enough 
     # Only the queue retries
 
     The queue decides whether a failed job runs again. Everything it calls makes one attempt and reports what happened.
+
+    ## Why
+
+    If both the queue and sender try three times, one failed delivery sends nine requests.
 
     ## Bad
 
@@ -72,9 +96,9 @@ A contract is one Markdown file in `.contracts/`, with one rule. This is enough 
 
         await fetch(url, { retry: 3 });
 
-`applies` is a path pattern, or a list of them, that starts at the folder holding `.contracts/`. So a package can keep its own. You can also
-add `## Why`, `## Good` with the same job done right, and `## Exceptions`. The next run already uses the new rule. When a finding is
-wrong, its contract is the first thing to change.
+`applies` is a path pattern or a list of patterns relative to the folder holding `.contracts/`.
+Add `## Good` to show the same job done right and `## Exceptions` to name cases the rule leaves alone.
+Keep a one-off exception in a reply. Change the contract when the owner wants that decision to apply elsewhere too.
 
 Try the rule on a commit that broke it. Tenet checks that a fresh reader understands the examples,
 reads that commit three times, and shows what else the rule would flag in recent history.
@@ -85,7 +109,7 @@ Read the findings. If they miss the problem or flag something you would keep, im
 
 ## Tell your agents
 
-Copy the three skills to where your agents look for theirs:
+Copy these skills to the directory your agents read.
 
 - [tenet](skills/tenet/SKILL.md) has the whole loop for landing a change.
 - [write-contracts](skills/write-contracts/SKILL.md) turns a problem that got through into a contract that catches the next one.

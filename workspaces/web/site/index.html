@@ -28,14 +28,15 @@
       <h2>Install</h2>
       <pre><code><span class="command">mise</span> <span class="value">use</span> <span class="option">-g</span> <span class="value">github:macromackie/tenet</span></code></pre>
       <p class="note">
-        macOS, and Linux with glibc. <a href="/start">Get started →</a> ·
+        macOS or Linux with glibc. Requires OpenRouter access and a key.
+        <a href="/start">Get started →</a> ·
         <a href="/contracts">Contracts →</a>
       </p>
       <h2>How it works</h2>
       <p class="note">
-        Five commands, as they ran on a small shop. Each contract is one page with one rule, and an AI
-        reviewer checks your change against it. A sixth command,
-        <a href="/contracts#try">tenet eval</a>, tries out a contract.
+        Each contract is one Markdown file with one rule. Watch AI reviewers check a shop’s mail delivery
+        change and the fix that follows. Use <a href="/contracts#try">tenet eval</a> to try a rule on earlier
+        changes.
       </p>
       <div class="example">
         <div class="bar" hidden>
@@ -82,30 +83,33 @@
 </span><span class="code">    await send(message);
 </span></pre>
             <p class="caption">
-              Read the rules for a path before editing. Here’s the one the shop added for mail delivery.
+              Read the rules for a path before editing. The shop added this contract for mail delivery.
             </p>
           </section>
           <section class="step" id="review">
             <h3>tenet</h3>
             <pre class="out terminal"><strong>$ <kbd>tenet</kbd>
-</strong><span>1 issue in 1 file since main
+</strong><span>1 open issue · 6 contracts · whole change since main · 1 file · 16s · $0.04 · tree baf2772
 </span><span>
-</span><span class="no">1. Only the queue retries mail delivery
+</span><span class="no">1. Keep mail retries in the queue
 </span><span class="place">   src/mail/send.ts:2
 </span><span class="code">   &gt; for (let attempt = 1; ; attempt++) {
-</span><span>   Both send() and the queue retry failed deliveries. If /mail keeps returning HTTP 503, one job
-</span><span>   sends nine POSTs instead of three, adding load to an already unavailable service.
-</span><span>   Done when: send() makes one POST and throws on failure, leaving all retries to the existing
-</span><span>   queue worker.
-</span><span>   only-the-queue-retries · one-way-to-do-each-job
+</span><span>   The worker counts each send() call as one delivery attempt, but send() now retries non-OK
+</span><span>   responses itself, duplicating the queue’s retry policy. Persistent HTTP 503s cause nine POSTs
+</span><span>   instead of three, and lowering the queue limit to one would still leave three POSTs within a
+</span><span>   single call.
+</span><span>   Done when: Each send() call makes exactly one POST, resolves on an OK response, and propagates
+</span><span>   non-OK responses and fetch rejections as failures, so the queue alone retries, stopping after
+</span><span>   one POST on immediate success or two when the first fails and the second succeeds, and throwing
+</span><span>   after three consecutive failures without a fourth POST even if it would succeed.
+</span><span>   only-the-queue-retries · no-option-without-a-caller · one-way-to-do-each-job · code-reads-as-expected · every-file-has-a-home
 </span><span>
-</span><span>After editing, run tenet.
+</span><span>After editing, run tenet. A reply also checks your edits.
 </span><span>To explain an exception, run tenet reply "1 is fine because ..."
-</span><span>1 open issue · 1 file · 12s · $0.01 · tree e2c1f56
 </span></pre>
             <p class="caption">
-              The sender and the queue both retry. Two contracts point to the same fix, so you get one issue
-              number.
+              Five contracts point to the same fix, so you get one issue number. If the queue and sender each
+              try three times, one failed delivery sends nine requests.
             </p>
           </section>
           <section class="step" id="reply">
@@ -114,14 +118,13 @@
               class="out terminal"
             ><strong>$ <kbd>tenet reply "I removed the loop. Where do failed jobs retry now?"</kbd>
 </strong><span>
-</span><span>Failed deliveries retry in `deliver()` in `src/queue/worker.ts`. Each call to `send()` makes one
-</span><span>POST, and the worker tries up to three times before rethrowing the error.
-</span><span class="ok">Issue 1 fixed.
-</span><span class="ok">✓ All 6 contracts passed · 1 file · 4s · $0.01 · tree 50178ac
+</span><span>Failed jobs retry in `deliver()` in `src/queue/worker.ts`. It calls `send()` again if it throws,
+</span><span>stops on success, and rethrows the error on the third failed attempt.
+</span><span class="ok">Issue 1 fixed · ✓ All 6 contracts passed · whole change since main · 1 file · 6s · $0.01 · tree 491f636
 </span></pre>
             <p class="caption">
-              We removed the loop and added the HTTP status to the error. Tenet checks the edit and answers
-              the question in one run.
+              The sender now tries once and reports failures to the queue. A reply checks the edits and
+              answers the question in one run.
             </p>
           </section>
           <section class="step" id="serve">
@@ -136,7 +139,7 @@
             <img
               class="card"
               src="/shop.png"
-              alt="Two reviewers found the duplicate retry loop. The coordinator grouped the findings into one issue."
+              alt="Five reviewers found the duplicate retry loop. The coordinator grouped the findings into one issue."
               width="1360"
               height="850"
               loading="lazy"

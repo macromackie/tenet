@@ -1,5 +1,5 @@
 ---
-applies: "{README.md,AGENTS.md,.context/**,skills/**,workspaces/cli/src/{cli,question,coordinator,subagent}.ts}"
+applies: "{README.md,AGENTS.md,.context/**,skills/**,workspaces/cli/src/{cli,question,coordinator}.ts}"
 ---
 
 # Whoever reads it knows what to do next

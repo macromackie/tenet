@@ -4,7 +4,7 @@ import { execute, loadSource } from "./environment.ts";
 type Task = { request: string; check: string };
 type Incident = Task & {
   name: string;
-  set: "tune" | "hold";
+  set: "tune" | "hold" | "fresh";
   before: string;
   after: string;
   example: string;

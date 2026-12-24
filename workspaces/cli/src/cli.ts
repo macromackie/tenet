@@ -1,4 +1,5 @@
 // Arguments, printed words and exit codes.
+import { rmSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { version } from "../../../package.json";
 import { plan, isUnder } from "./plan.ts";
@@ -14,10 +15,12 @@ import { type Contract, governed, isContractPath, loadContracts, parseContract }
 import { issueOf, type Heard, type Item } from "./coordinator.ts";
 import { CannotRun, type Change, currentBranch, EVERYTHING, freeze, rootOf, type Snapshot } from "./git.ts";
 import { type Caught, type Misread, TIMES, tryOut } from "./eval.ts";
+import { requireAccess } from "./reviewer.ts";
 import { serve } from "./serve.ts";
-import { branchReview, type Finding, lock, type Scope, tenetFolder } from "./memory.ts";
+import { branchReview, type Finding, lock, type Scope, tenetFolder, writeText } from "./memory.ts";
 
 const HELP = `tenet checks a change against the contracts in .contracts/.
+Every command except --help and --version needs a valid OPENROUTER_API_KEY.
 
   tenet [path...]          Review what changed since the main branch, committed or not
   tenet reply "<words>"    Answer issues and review the same paths and comparison again
@@ -31,7 +34,8 @@ const HELP = `tenet checks a change against the contracts in .contracts/.
   --base <commit>          Compare with this commit instead
   --on <commit>            With eval: also try the change that the contract should have caught
 
-Use the displayed issue number. Your reason goes to every finding in that issue.
+Use the displayed issue number. A reply checks your edits too.
+Your reason goes to each finding in that issue that still needs a fix.
   tenet reply "1 is fine because the queue already retries. What would settle 2?"
 
 Exit codes: 0 review passed, 1 something needs you, 2 no verdict.`;
@@ -77,6 +81,12 @@ export async function main(args: string[], cwd: string): Promise<number> {
     (values.all || values.base !== undefined)
   )
     throw new CannotRun("Use --all or --base with tenet [path...]. Replies use the previous review.");
+  const reply = command === "reply" ? rest.join(" ").trim() : undefined;
+  if (reply === "") throw new CannotRun(`Say something: tenet reply "1 is fine because ..."`);
+  if (command === "eval" && rest.length !== 1)
+    throw new CannotRun("Use tenet eval <contract> [--on <commit>].");
+
+  await requireAccess();
   if (command === "init") return init(cwd);
   if (command === "serve") {
     print(
@@ -84,8 +94,6 @@ export async function main(args: string[], cwd: string): Promise<number> {
     );
     return await new Promise<never>(() => {});
   }
-  const reply = command === "reply" ? rest.join(" ").trim() : undefined;
-  if (reply === "") throw new CannotRun(`Say something: tenet reply "1 is fine because ..."`);
   const root = rootOf(cwd);
   const inRepository = (path: string) => toRepository(root, cwd, path);
   if (command === "rules") {
@@ -95,9 +103,8 @@ export async function main(args: string[], cwd: string): Promise<number> {
   const folder = tenetFolder(root);
   using _oneAtATime = lock(join(folder, "lock"));
   if (command === "eval") {
-    if (rest.length > 1) throw new CannotRun("Use tenet eval <contract> [--on <commit>].");
     using snapshot = freeze(cwd);
-    return await evaluate({ snapshot, contracts: loadContracts(snapshot), folder }, rest[0], values.on);
+    return await evaluate({ snapshot, contracts: loadContracts(snapshot), folder }, rest[0]!, values.on);
   }
 
   const branch = branchReview(folder, currentBranch(root));
@@ -114,15 +121,16 @@ export async function main(args: string[], cwd: string): Promise<number> {
   }
   const review = plan(snapshot, contracts, scope.paths);
   const { changes, paths, reviews, uncovered } = review;
-  const where = paths.length ? " under " + paths.join(", ") : "";
-  const since = snapshot.base === EVERYTHING ? "" : " since " + snapshot.base;
   if (!reply) branch.remember(scope, snapshot.base);
+  const memory = branch.history(scope);
+  const flags = scope.base === EVERYTHING ? ["--all"] : scope.base ? ["--base", scope.base] : [];
   if (!changes.length) {
+    const where = paths.length ? " under " + paths.join(", ") : "";
+    const since = snapshot.base === EVERYTHING ? "" : " since " + snapshot.base;
     const next = paths.length
-      ? "Run tenet without paths to review the whole change."
+      ? `Run ${commandLine(flags)} to review without a path filter.`
       : "Edit a file and run tenet, or use tenet --all to check existing code.";
     print("Nothing to review" + where + since + ". No verdict. " + next);
-    return NO_VERDICT;
   }
   if (snapshot.base !== EVERYTHING)
     for (const line of contractChanges(contracts, snapshot, changes)) print(line);
@@ -140,9 +148,8 @@ export async function main(args: string[], cwd: string): Promise<number> {
           unread(snapshot.paths),
       );
   }
-  const memory = branch.history(scope);
   const report = await checkChange({ plan: review, memory, folder }, { stopAt: STOP_AFTER_MS, reply });
-  present(report, commandLine(args), scope, cwd);
+  present(report, commandLine(args), flags, cwd, issuesFile(folder));
   return report.status;
 }
 
@@ -152,14 +159,15 @@ function commandLine(args: string[]) {
   return ["tenet", ...args.map(quote)].join(" ");
 }
 
-function present(report: Report, again: string, scope: Scope, cwd: string) {
+export const issuesFile = (folder: string) => join(folder, "issues.txt");
+
+function present(report: Report, again: string, flags: string[], cwd: string, issuesFile: string) {
   const {
     plan: { snapshot, changes, paths },
     open,
     closed,
     heard,
     clashes,
-    questions,
     unfinished,
     accepted,
   } = report;
@@ -169,67 +177,59 @@ function present(report: Report, again: string, scope: Scope, cwd: string) {
     );
   for (const f of report.moved)
     print(
-      `Issue ${issueOf(f)} moved to ${f.path}, outside this review. It remains open. Run tenet to review the whole change.`,
+      `Issue ${issueOf(f)} moved to ${f.path}, outside this review. It remains open. Run ${commandLine(flags)} to include it.`,
     );
   if (heard) printReply(heard, report.plan.contracts);
-  const stillOpen = new Set(open.map((item) => issueOf(item.findings[0]!)));
-  for (const [number, findings] of Map.groupBy(closed, issueOf)) {
-    const notes = findings.filter((f) => f.note);
-    for (const f of notes)
-      print(`Closed the ${f.contract} finding in ${f.path} (issue ${number}) because ${f.note}.`);
-    if (!notes.length && !stillOpen.has(number)) print(`Issue ${number} fixed.`);
-  }
-  if (open.length) {
+  for (const f of closed)
+    if (f.note)
+      print(
+        `Closed the ${f.contract} finding in ${f.path} (issue ${issueOf(f)}) because ${f.note.replace(/[.]$/, "")}.`,
+      );
+  if (changes.length) print(summary(report));
+  for (const finding of accepted)
     print(
-      count(open.length, "issue") +
-        " in " +
-        count(changes.length, "file") +
-        (snapshot.base === EVERYTHING ? "" : " since " + snapshot.base),
+      wrap(
+        `Issue ${issueOf(finding)} (${finding.contract}, ${finding.path}) accepted${finding.checked ? "" : " without verification"}: ${finding.reason}`,
+      ),
     );
-    print(issuePage(report).text);
+  const page = issuePage(report);
+  if (page.full) writeText(issuesFile, page.full);
+  else rmSync(issuesFile, { force: true });
+  if (open.length) {
+    print(page.text);
+    if (page.full) {
+      print(
+        `\nRead ${relative(cwd, issuesFile)} before editing. It lists every issue in full. Start at the top.`,
+      );
+    }
   }
-  if (questions) {
-    print(`OPENROUTER_API_KEY is unset. Left to answer: ${count(unfinished.length, "question")}.`);
-    print(`Give a fresh subagent this task: "Read ${questions} and do what it says."`);
-    print("Then run " + again + ".");
-  } else if (unfinished.length) printUnfinished(unfinished, again);
-  else if (open.length) {
-    const first = open[0]!;
-    const flags = scope.base === EVERYTHING ? ["--all"] : scope.base ? ["--base", scope.base] : [];
+  if (unfinished.length)
+    printUnfinished(unfinished, unfinished.some((one) => one.wholeChange) ? commandLine(flags) : again);
+  if (open.length) {
     const rerun = commandLine([
       ...flags,
       ...paths.map((path) => relative(cwd, join(snapshot.root, path)) || "."),
     ]);
-    print("\nAfter editing, run " + rerun + ".");
-    if (!first.findings.every(refusedTwice))
+    const first = open.find((item) => item.findings.some((f) => report.plan.includes(f) && !refusedTwice(f)));
+    print(`\nAfter editing, run ${rerun}.` + (first ? " A reply also checks your edits." : ""));
+    if (first)
       print(`To explain an exception, run tenet reply "${issueOf(first.findings[0]!)} is fine because ..."`);
   }
-  print(summary(report));
-  for (const finding of accepted)
-    print(
-      wrap(
-        `Issue ${issueOf(finding)} (${finding.contract}) accepted${finding.checked ? "" : " without verification"}: ${finding.reason}`,
-      ),
-    );
 }
 
 /** Shows what one contract finds in changes that already landed. Whoever wrote it decides whether that is what they meant. */
 async function evaluate(
   { snapshot, contracts, folder }: { snapshot: Snapshot; contracts: Contract[]; folder: string },
-  name = "",
+  name: string,
   on: string | undefined,
 ): Promise<number> {
   const contract = contracts.find(({ id, path }) => id === name || path === name);
   if (!contract) {
+    if (!contracts.length)
+      throw new CannotRun("No contracts found. Run tenet init or add a contract in .contracts/.");
     const known = contracts.map(({ id }) => id).join("\n  ");
-    throw new CannotRun(
-      `${name ? `There is no contract called ${name}` : "Say which contract"}. These are:\n  ${known}`,
-    );
+    throw new CannotRun(`There is no contract called ${name}. Available contracts\n  ${known}`);
   }
-  if (!process.env.OPENROUTER_API_KEY)
-    throw new CannotRun(
-      `"tenet eval" asks models directly. Get a key at https://openrouter.ai, and set OPENROUTER_API_KEY to it.`,
-    );
   const edit = snapshot.changes.find(({ path }) => path === contract.path);
   const before = edit && contractBefore(edit, snapshot);
   const old = before && { ...before, id: `${contract.id} (before)` };
@@ -330,11 +330,9 @@ function contractBefore({ path, from = path }: Change, { readBase }: Snapshot): 
 function printReply({ judged, answer }: Heard, contracts: Contract[]) {
   for (const { finding, verdict } of judged) {
     if ("unfinished" in verdict) continue;
-    const name = `Issue ${issueOf(finding)} (${finding.contract})`;
     const { stands, why, exception } = verdict;
     if (stands) {
-      // A reason can be refused while a reviewer sees that the code was fixed as well.
-      if (finding.state === "open") print(`\n${name} is still open. See "Refused" below.`);
+      print(`Issue ${issueOf(finding)} (${finding.contract}) is still open.`);
       continue;
     }
     if (finding.checked) print(wrap(why, ""));
@@ -347,9 +345,8 @@ function printReply({ judged, answer }: Heard, contracts: Contract[]) {
   if (answer) print(`\n${wrap(answer, "")}`);
 }
 
-/** Everything that needs work, last on the page and short enough that no agent cuts it. */
+/** Keep each diagnosis intact. A long report gets a short index and a complete copy. */
 export function issuePage({ open, unfinished, plan }: Pick<Report, "open" | "unfinished" | "plan">) {
-  let left = MAX_OUTPUT;
   const waiting = unfinished.map(({ name }) => name);
   const issues = open.map((item) => {
     const text = [
@@ -360,27 +357,54 @@ export function issuePage({ open, unfinished, plan }: Pick<Report, "open" | "unf
           (f) => `   ${f.contract} no longer covers ${f.path}. Restore coverage to check this open issue.`,
         ),
     ].join("\n");
-    const shown = text.length <= left || item === open[0];
-    left -= text.length;
-    return { item, text, shown };
+    return { item, text };
   });
-  const lines = issues.filter((issue) => issue.shown).map((issue) => issue.text);
-  const deferred = open.length - lines.length;
-  if (deferred) lines.push(`${count(deferred, "more issue")}. Settle these first.`);
-  return { issues, text: lines.map((line) => "\n" + line).join("\n") };
+  const full = issues.map(({ text }) => "\n" + text).join("\n");
+  if (full.length <= MAX_OUTPUT) return { issues, text: full, full: undefined };
+
+  // Stop at the first diagnosis that won't fit. A shorter one never jumps the queue.
+  const lines: string[] = [];
+  let left = MAX_OUTPUT - 100; // Leave room for the index heading and omitted count.
+  for (const { text } of issues) {
+    if (text.length + 2 > left) break;
+    lines.push("\n" + text);
+    left -= text.length + 2;
+  }
+  const rest = issues.slice(lines.length);
+  lines.push("\n" + count(rest.length, lines.length ? "more issue" : "issue") + " without details here");
+  let omitted = rest.length;
+  for (const { item } of rest) {
+    const first = item.findings[0]!;
+    const title = firstLine(issueTitle(item));
+    const label = title.length > 90 ? title.slice(0, 89) + "…" : title;
+    const line = `${issueOf(first)}. ${label} · ${first.path}`;
+    if (line.length + 1 > left) break;
+    lines.push(line);
+    left -= line.length + 1;
+    omitted--;
+  }
+  if (omitted) lines.push(`${omitted} of these did not fit in the index.`);
+  return { issues, text: lines.join("\n"), full };
 }
 
-function describe({ findings, title, problem, doneWhen }: Item, waiting: string[], snapshot: Snapshot) {
+function warning(finding: Finding, waiting: string[]) {
+  return waiting.includes(finding.contract) ? " (review incomplete)" : "";
+}
+
+function issueTitle({ title, findings }: Item) {
   const first = findings[0]!;
-  const lines = [issueOf(first) + ". " + (title || first.title || first.contract)];
+  return title || first.title || first.contract;
+}
+
+function describe(item: Item, waiting: string[], snapshot: Snapshot) {
+  const { findings, title, problem, doneWhen } = item;
+  const first = findings[0]!;
+  const lines = [issueOf(first) + ". " + issueTitle(item)];
   const sources = new Set<string>();
   for (const finding of findings) {
-    const doubt = waiting.includes(finding.contract)
-      ? " (review incomplete)"
-      : !finding.confirmed
-        ? " (unconfirmed)"
-        : "";
-    sources.add("   " + place(finding, snapshot) + doubt + "\n   > " + firstLine(finding.quote));
+    sources.add(
+      "   " + place(finding, snapshot) + warning(finding, waiting) + "\n   > " + firstLine(finding.quote),
+    );
     if (finding.evidence)
       sources.add("   See " + place(finding.evidence, snapshot) + "  " + firstLine(finding.evidence.quote));
   }
@@ -399,11 +423,13 @@ const refusedTwice = ({ refused = [] }: Finding) => refused.length > 1;
 
 const firstLine = (quote: string) => quote.trim().split("\n")[0]?.trim() ?? "";
 
-/** Path and line of a quote, or only the path when the line was removed. */
+/** A removed or repeated quote cannot identify one current line. */
 function place({ path, quote }: { path: string; quote: string }, { read }: Snapshot): string {
-  const lines = (read(path) ?? "").split("\n");
-  const line = lines.findIndex((text) => text.includes(firstLine(quote)));
-  return line < 0 ? path : `${path}:${line + 1}`;
+  const source = read(path) ?? "";
+  const words = quote.trim();
+  const at = source.indexOf(words);
+  if (!words || at < 0 || at !== source.lastIndexOf(words)) return path;
+  return `${path}:${source.slice(0, at).split("\n").length}`;
 }
 
 function wrap(text: string, indent = "   "): string {
@@ -412,18 +438,16 @@ function wrap(text: string, indent = "   "): string {
 
 /** The line that goes in the pull request. The accepted reasons follow it, for whoever merges. */
 export function summary(
-  { results, open, unfinished, accepted, plan, cost, handoff }: Report,
+  { results, open, fixed, unfinished, accepted, plan, cost }: Report,
   seconds = performance.now() / 1000,
 ): string {
   const { snapshot, paths, changes } = plan;
   const parts: string[] = [];
-  if (paths.length || snapshot.base === EVERYTHING)
-    parts.push(
-      (snapshot.base === EVERYTHING ? "All files" : "Changes") + " under " + (paths.join(", ") || "."),
-    );
-  if (snapshot.base !== EVERYTHING && paths.length) parts.push("since " + snapshot.base);
+  if (fixed.length === 1) parts.push(`Issue ${fixed[0]} fixed`);
+  if (fixed.length > 1) parts.push(count(fixed.length, "issue") + " fixed");
+  if (open.length) parts.push(count(open.length, "open issue"));
   if (unfinished.length) parts.push(count(unfinished.length, "question") + " unfinished");
-  else if (open.length) parts.push(count(open.length, "open issue"));
+  else if (open.length) parts.push(count(results.length, "contract"));
   else if (!results.length) parts.push("No verdict");
   else if (accepted.length)
     parts.push(count(results.length, "contract") + " checked", count(accepted.length, "exception"));
@@ -431,8 +455,10 @@ export function summary(
     parts.push(
       "✓ " + (results.length === 1 ? "1 contract" : "All " + results.length + " contracts") + " passed",
     );
+  const where = paths.length ? " under " + paths.join(", ") : "";
+  if (snapshot.base === EVERYTHING) parts.push("all files" + where);
+  else parts.push((paths.length ? "changes" + where : "whole change") + " since " + snapshot.base);
   if (plan.uncovered.size) parts.push(plan.uncovered.size + " uncovered");
-  if (handoff) parts.push("subagent review");
   parts.push(count(changes.length, "file"), Math.round(seconds) + "s");
   if (cost > 0) parts.push("$" + cost.toFixed(2));
   parts.push("tree " + snapshot.tree.slice(0, 7));

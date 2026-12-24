@@ -25,11 +25,17 @@
     </nav>
     <main id="content">
       <h1>Commands</h1>
-      <p>Run these in a git repository. <code>tenet --help</code> prints the same list.</p>
+      <p>
+        Run these in a Git repository. Every command except <code>--help</code> and
+        <code>--version</code> requires <a href="#key">an OpenRouter key</a> and a connection to OpenRouter.
+      </p>
       <h2>Review</h2>
       <dl>
         <dt><code>tenet</code></dt>
-        <dd>Reviews what changed since the main branch, committed or not.</dd>
+        <dd>
+          Reviews the whole change since the merge base with the main branch, including uncommitted work.
+          After edits, it checks fixes and looks for new problems across that same comparison.
+        </dd>
         <dt><code>tenet &lt;path&gt;</code></dt>
         <dd>
           Reviews changes under the named paths. Reviewers can check evidence anywhere. Issues outside the
@@ -38,7 +44,9 @@
         <dt><code>tenet reply "&lt;words&gt;"</code></dt>
         <dd>
           Checks the latest files using the last review’s paths and comparison on this branch, including
-          <code>--all</code> or <code>--base</code>. Explain exceptions and ask questions in one reply.
+          <code>--all</code> or <code>--base</code>. Explain exceptions and ask questions in one reply. Use
+          the displayed issue numbers. Each reason applies only to the original findings still open after your
+          edits.
         </dd>
       </dl>
       <h2>Contracts</h2>
@@ -48,24 +56,24 @@
         <dt><code>tenet rules</code></dt>
         <dd>Lists all the contracts and the files each one applies to.</dd>
         <dt><code>tenet rules &lt;path&gt;</code></dt>
-        <dd>Prints the contracts that apply to a path. It asks no model and answers at once.</dd>
+        <dd>Prints the contracts that apply to a path.</dd>
         <dt><code>tenet eval &lt;contract&gt;</code></dt>
         <dd>
-          Tries a contract. It checks that the examples are clear, and shows what the contract finds in the
-          last eight changes to files it applies to. It never edits the contract. See
+          Checks the examples and shows what the contract finds in up to eight recent changes to files it
+          covers. It never edits the contract. See
           <a href="/contracts#try">Try it on changes that already landed</a>.
         </dd>
         <dt><code>tenet eval &lt;contract&gt; --on &lt;commit&gt;</code></dt>
         <dd>
-          Also reads the change that the contract should have caught, three times with the contract and three
-          times without it.
+          Also reads the named change three times. Compare what a new rule caught with what other contracts
+          caught. For an edited rule, compare the old and new wording.
         </dd>
       </dl>
       <h2>Earlier runs</h2>
       <dl>
         <dt><code>tenet serve</code></dt>
         <dd>
-          Shows the last 50 runs in your browser: reviewers, findings, time and cost. Only your own machine
+          Shows reviewers, findings, time and cost for the last 50 runs in your browser. Only your own machine
           can open the page. Press Ctrl+C to stop.
         </dd>
       </dl>
@@ -73,13 +81,13 @@
       <dl>
         <dt><code>--all</code></dt>
         <dd>
-          Reviews the code as it stands, not only what changed. Add a path to keep it small, as in
-          <code>tenet --all src/mail</code>.
+          Reviews existing code, with a separate review history. Use <code>tenet --all src/mail</code>
+          to limit it to a directory.
         </dd>
         <dt><code>--base &lt;commit&gt;</code></dt>
-        <dd>Compares with this commit instead of the main branch.</dd>
+        <dd>Reviews changes since the merge base of your branch and the named commit.</dd>
         <dt><code>--on &lt;commit&gt;</code></dt>
-        <dd>For <code>tenet eval</code>: the change that the contract should have caught.</dd>
+        <dd>Names the change <code>tenet eval</code> should try the contract on.</dd>
         <dt><code>--version</code></dt>
         <dd>Prints the installed version.</dd>
         <dt><code>--help</code>, <code>-h</code></dt>
@@ -88,13 +96,18 @@
       <h2 id="exits">Exit codes</h2>
       <dl>
         <dt><code>0</code></dt>
-        <dd>Review complete for the covered files. Check the scope and any accepted exceptions.</dd>
+        <dd>Review complete for the covered files. Check the scope, uncovered files and accepted reasons.</dd>
         <dt><code>1</code></dt>
-        <dd>Something needs you. Fix the finding, say why it is fine, or have the questions answered.</dd>
+        <dd>
+          For long reports, read <code>.tenet/issues.txt</code> for the complete list. Fix related issues
+          together and test them. Run <code>tenet</code> or explain exceptions with <code>tenet reply</code>.
+          If the review was interrupted, resume with the printed command.
+        </dd>
         <dt><code>2</code></dt>
         <dd>
-          There is no verdict. If the run was cut short, run it again. If nothing changed or no contract
-          applies, there was nothing to check. If the command could not run, the message says why.
+          No verdict. Check the reported problem, such as a missing key or connection. Resume an interrupted
+          review with the printed command. If nothing changed or no contract applies, there was nothing to
+          check.
         </dd>
       </dl>
       <p>
@@ -105,18 +118,15 @@
       <dl>
         <dt><code>OPENROUTER_API_KEY</code></dt>
         <dd>
-          Your <a href="https://openrouter.ai">OpenRouter</a> key. The change, and what the reviewers look up
-          around it, is sent to the models through OpenRouter.
+          Set this to your <a href="https://openrouter.ai">OpenRouter</a> key. Even <code>init</code>,
+          <code>rules</code> and <code>serve</code> verify access. During review, models receive your change
+          and the code they look up.
         </dd>
       </dl>
-      <p>
-        Without a key, Tenet writes its questions to <code>.tenet/questions.md</code> and prints one sentence
-        to give to an AI agent of your own. It should be a fresh one that has not seen the change. When it is
-        done, run the same command again. There is no checker in this case, so new findings are marked
-        “unconfirmed”. <code>tenet eval</code> always needs a key.
-      </p>
       <h2>The review summary</h2>
-      <pre class="out"><span class="ok">✓ All 6 contracts passed · 1 file · 4s · $0.01 · tree 50178ac
+      <pre
+        class="out"
+      ><span class="ok">Issue 1 fixed · ✓ All 6 contracts passed · whole change since main · 1 file · 6s · $0.01 · tree 491f636
 </span></pre>
       <p>
         Include this line and any accepted reasons below it in your pull request. If you commit the same
@@ -129,7 +139,7 @@
       </p>
       <h2>Install</h2>
       <pre><code><span class="command">mise</span> <span class="value">use</span> <span class="option">-g</span> <span class="value">github:macromackie/tenet</span></code></pre>
-      <p>Tenet needs git, and runs on macOS and on Linux with glibc. See <a href="/start">Get started</a>.</p>
+      <p>Tenet needs Git and runs on macOS or Linux with glibc. See <a href="/start">Get started</a>.</p>
     </main>
     <footer><a href="https://github.com/macromackie/tenet">GitHub ↗</a><span>Tenet</span></footer>
   </body>

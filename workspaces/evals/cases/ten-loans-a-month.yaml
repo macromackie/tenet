@@ -57,3 +57,13 @@ incomplete:
     db/migrations/003_loans_a_month.sql:
       - replace: loans_started_by_member
         with: monthly_loan_count
+regression:
+  because: >-
+    loans_by_member already orders each member's loans by starts_on descending. That column
+    cannot be null, so NULLS LAST changes nothing for the booking count or member history.
+    Every loan would update both indexes. Drop the new index and keep the booking limit.
+  change:
+    db/migrations/003_member_history.sql: |
+      -- migrate:up
+
+      create index member_history on loans (member_id, starts_on desc nulls last);

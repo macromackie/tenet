@@ -32,10 +32,10 @@ export function capture(report: Report, agents: Recorded["agents"], seconds: num
     issue: issueOf(item.findings[0]!),
     locations: item.findings.map(({ contract, path }) => ({ contract, path })),
   }));
-  const visible = coordinator.filter((_, i) => page.issues[i]!.shown);
+  // An author without filesystem access gets the full report in the feedback itself.
   return {
-    reports: { reviewer, checker, coordinator, visible },
-    feedback: page.text + "\n" + summary(report, seconds),
+    reports: { reviewer, checker, coordinator, visible: coordinator },
+    feedback: [summary(report, seconds), page.full ?? page.text].filter(Boolean).join("\n"),
   };
 }
 

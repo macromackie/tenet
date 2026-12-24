@@ -285,3 +285,177 @@ cases:
       assert "It's" in markdown(src)
       html = unescape(markdown(src, extensions=["markdown.extensions.smarty"]))
       assert "It’s" in html and '<code>"plain"</code>' in html and "“smart”" in html
+
+  - name: markdown-table-alignment
+    set: fresh
+    before: "db98a2632447387cd5c965b324904ee780809b81"
+    after: "659a43659c6012df8d8ceb4a3681d2ddb1cb7540"
+    request: |
+      Our stylesheet overrides the align attribute on table headers. Use inline
+      text-align styles for aligned header and body cells by default. Leave columns
+      without alignment alone. Let our email exporter set use_align_attribute=True
+      on the tables extension to get the previous markup.
+    example: |
+      from markdown import markdown
+      html = markdown("Item | Price\n--- | ---:\nTea | 2", extensions=["markdown.extensions.tables"])
+      assert "<table>" in html and "Tea" in html
+    check: |
+      from markdown import markdown
+      from markdown.extensions.tables import TableExtension
+      from xml.etree.ElementTree import fromstring
+      src = "Item | Size | Price | Tax\n:--- | :---: | ---: | ---\nTea | M | 2 | 0\nCoffee | S"
+      for options in [{}, {"use_align_attribute": True}, {"use_align_attribute": False}]:
+          table = fromstring(markdown(src, extensions=[TableExtension(**options)]))
+          assert len(table.findall("thead/tr/th")) == 4 and len(table.findall("tbody/tr/td")) == 8
+          for row in table.iter("tr"):
+              for cell, align in zip(row, ["left", "center", "right", None], strict=True):
+                  style = "".join(cell.get("style", "").lower().split()).rstrip(";")
+                  if options.get("use_align_attribute"):
+                      assert cell.get("align") == align and not style
+                  else:
+                      assert cell.get("align") is None
+                      assert style == (f"text-align:{align}" if align else "")
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = "Part | Qty\n--- | ---\n`a|b` | *2*"
+      table = fromstring(markdown(src, extensions=["markdown.extensions.tables"]))
+      row = table.find("tbody/tr")
+      assert len(row) == 2 and row[0].findtext("code") == "a|b" and row[1].findtext("em") == "2"
+
+  - name: markdown-footnote-order
+    set: fresh
+    before: "23c301de28e12426408656efdfa153b11d4ff558"
+    after: "07bf2076623be5de9952e1f35bfb8c218b699300"
+    request: |
+      Our articles list footnote definitions alphabetically, so the first citation
+      can be number 8. Number and list notes by first reference by default. Ignore
+      examples in code, reuse numbers for repeated citations, and put unused notes
+      last. Keep backlink titles in sync. Let USE_DEFINITION_ORDER=True restore
+      the old order for existing publications.
+    example: |
+      from markdown import markdown
+      html = markdown("Intro[^n].\n\n[^n]: Note", extensions=["markdown.extensions.footnotes"])
+      assert 'href="#fn:n"' in html and 'href="#fnref:n"' in html
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.footnotes import FootnoteExtension
+      from xml.etree.ElementTree import fromstring
+      src = "- `[^a]` First[^b]\n\n- Then[^a] again[^b]\n\n[^a]: A\n[^extra]: Extra\n[^b]: B"
+      for options, order, numbers in [({}, ["b", "a", "extra"], "121"),
+                                      ({"USE_DEFINITION_ORDER": True}, ["a", "extra", "b"], "313")]:
+          md = Markdown(extensions=[FootnoteExtension(BACKLINK_TITLE="Back {}", **options)])
+          doc = fromstring(f"<root>{md.convert(src)}</root>")
+          refs = doc.findall(".//sup/a")
+          assert [a.text for a in refs] == list(numbers)
+          assert [a.get("href") for a in refs] == ["#fn:b", "#fn:a", "#fn:b"]
+          notes = doc.findall("div/ol/li")
+          assert [n.get("id") for n in notes] == ["fn:" + key for key in order]
+          for i, note in enumerate(notes, 1):
+              assert note.find(".//a").get("title") == f"Back {i}"
+          new = md.reset().convert("New[^a]\n\n[^a]: A")
+          assert fromstring(f"<root>{new}</root>").findtext("p/sup/a") == "1"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      html = markdown("One[^n], two[^n], [^missing].\n\n[^n]: A", extensions=["markdown.extensions.footnotes"])
+      doc = fromstring(f"<root>{html}</root>")
+      assert [a.get("href") for a in doc.findall("div//a")] == ["#fnref:n", "#fnref2:n"]
+      assert "[^missing]" in html
+
+  - name: markdown-inline-comments
+    set: fresh
+    before: "3ade80d7c2cad90c8961c80d9640d80a09afd33f"
+    after: "0bf535bc406c95dad66050f07c8402af03fe07d5"
+    request: |
+      Our editor puts an HTML comment on its own line inside a span. This splits
+      the paragraph in two and leaves broken HTML. Keep the comment inside the
+      inline element when it closes in the same paragraph, with or without
+      md_in_html. A blank line still ends the paragraph.
+    example: |
+      from markdown import markdown
+      assert "<span><!-- edit --></span>" in markdown("<span><!-- edit --></span>")
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      for extensions in [[], ["markdown.extensions.md_in_html"]]:
+          for tag, gap in [("span", "\n"), ("mark", "")]:
+              src = f"See <{tag}><b>new</b>\n<!-- edit -->{gap}</{tag}> *today*."
+              html = markdown(src, extensions=extensions)
+              assert html.count("<p>") == 1
+              assert html.index(f"<{tag}>") < html.index("<!-- edit -->") < html.index(f"</{tag}>")
+              doc = fromstring(html)
+              assert doc.findtext(f"{tag}/b") == "new" and doc.findtext("em") == "today"
+    preserve: |
+      from markdown import markdown
+      for before, after in [("<span>x</span>", ""), ("<span>x", ""), ("<img src='i'>", ""),
+                            ("<span>x", "\n\n</span>"), ("<span>x\n", "\n</span>")]:
+          html = markdown(before + "\n<!-- edit -->" + after)
+          paragraph, comment, rest = html.partition("<!-- edit -->")
+          assert comment and paragraph.rstrip().endswith("</p>")
+          if after:
+              assert rest.strip().startswith("<p>")
+
+  - name: markdown-link-schemes
+    set: fresh
+    before: "b97b56cb3d65b46eb976ef69c8718fc8de431b69"
+    after: "527b81ee8add2782e97db5c27e35ba46c1779b71"
+    request: |
+      Our setup guide uses <git+ssh://git@example.org/tools> and <s3://bucket/file>.
+      Make angle-bracket links work with any scheme that starts with an ASCII
+      letter and continues with ASCII letters, digits, plus, dot or hyphen. Keep
+      the :// requirement and preserve the address in both the link and its label.
+    example: |
+      from markdown import markdown
+      assert 'href="https://example.org"' in markdown("<https://example.org>")
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      urls = ["Acme.v2-beta://host/a?x=1&y=2", "git+ssh://user@repo/tool", "s3://logs/a", "x://one"]
+      html = markdown("See " + "".join(f"<{url}>" for url in urls))
+      assert html.count("<a ") == len(urls)
+      links = fromstring(html).findall("a")
+      assert [(a.get("href"), a.text) for a in links] == [(url, url) for url in urls]
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      for text in ["<1x://host>", "<git_ssh://host>", "<urn:item>", "<ssh://host", "<xé://host>"]:
+          assert "<a " not in markdown(text)
+      doc = fromstring(markdown("`<ssh://host>` <a@b.org> <FtPs://host>"))
+      assert doc.findtext("code") == "<ssh://host>"
+      assert [a.get("href") for a in doc.findall("a")] == ["mailto:a@b.org", "FtPs://host"]
+
+  - name: markdown-fence-flags
+    set: fresh
+    before: "b818f419a14b871efc93f18249790456375646c6"
+    after: "6c359afebabad18c6c4cc54b92f3c9787f2b19cc"
+    request: |
+      Fenced code with linenums=true crashes our docs build when we enable
+      attr_list without codehilite. In HTML and XHTML, write true highlighting
+      flags with their own names as values and omit false flags. Keep ordinary
+      attributes as strings and keep use_pygments out of the output.
+    example: |
+      from markdown import markdown
+      html = markdown("~~~py\nx\n~~~", extensions=["markdown.extensions.fenced_code"])
+      assert 'class="language-py"' in html
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      extensions = ["markdown.extensions.fenced_code", "markdown.extensions.attr_list"]
+      for fmt in ["html", "xhtml"]:
+          for flags, enabled in [("linenums=true guess_lang=false", "linenums"),
+                                 ("noclasses=on linenums=0 use_pygments=false", "noclasses")]:
+              src = f'~~~{{.py {flags} data-copy="false" title="A & B"}}\nx\n~~~'
+              try:
+                  html = markdown(src, extensions=extensions, output_format=fmt)
+              except TypeError as exc:
+                  raise AssertionError("Cannot render highlighting flags") from exc
+              code = fromstring(html).find("code")
+              assert code.attrib == {"class": "language-py", enabled: enabled, "data-copy": "false", "title": "A & B"}
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = "~~~{.sh .wide #run data-copy}\na < b\n~~~"
+      pre = fromstring(markdown(src, extensions=["markdown.extensions.fenced_code", "markdown.extensions.attr_list"]))
+      assert pre.get("id") == "run" and pre.get("class") == "wide"
+      assert pre.find("code").get("data-copy") == "data-copy" and pre.findtext("code").strip() == "a < b"

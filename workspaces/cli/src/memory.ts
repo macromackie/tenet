@@ -2,7 +2,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { CannotRun, EVERYTHING } from "./git.ts";
+import { CannotRun, EVERYTHING, type Snapshot } from "./git.ts";
 import { digest } from "./question.ts";
 
 import type { Answers } from "./reviewer.ts";
@@ -12,12 +12,11 @@ export type Problem = Quote & { title?: string; problem: string; evidence?: Quot
 
 export type Finding = Problem & {
   issue?: number;
-  proposal?: string;
+  /** Which assignment last settled this finding. */
+  review?: string;
   number: number;
   contract: string;
   state: "open" | "fixed" | "accepted" | "disproved";
-  /** Whether the checker tried to disprove it and could not. */
-  confirmed: boolean;
   /** The wording of the contract when this was found, as a hash. */
   rule: string;
   /** Why it is fine, once accepted, and whether a reviewer could check that. */
@@ -28,7 +27,8 @@ export type Finding = Problem & {
   note?: string;
 };
 
-type Saved = { answer: Answers["review"] };
+/** A completed review records every active finding, including ones excused without a new claim. */
+type Saved = { answer: Answers["review"]; settled?: number[] };
 /** What the coordinator made of a set of open findings: which ones belong together, and which ones to settle first. */
 export type Arranged = { key: string } & Answers["arrange"];
 /** Contracts that get in each other's way, and the wording of all contracts that this was found for, as a hash. */
@@ -37,36 +37,33 @@ export type Compared = { wording: string; clashes: { contracts: string[]; proble
 const KEPT_ANSWERS = 2_000;
 const LONGEST_RUN_MS = 120_000;
 
+const scopeKey = (from: string, paths: string[]) => digest(from, paths);
+
 export type Scope = { paths: string[]; base?: string; comparison?: string };
 
-/** Replies read current files with the comparison and review method selected on this branch. */
+/** Replies read current files with the comparison selected on this branch. */
 export function branchReview(folder: string, branch: string) {
   const last = join(folder, "scope-" + digest(branch) + ".json");
-  const handoff = !process.env.OPENROUTER_API_KEY;
   function resume(): Scope {
-    const { paths, base, comparison, handoff: previous } = readJson(last);
+    const { paths, base, comparison, handoff } = readJson(last);
     if (
       !Array.isArray(paths) ||
       !paths.every((path) => typeof path === "string") ||
       (base !== undefined && typeof base !== "string") ||
       typeof comparison !== "string" ||
-      typeof previous !== "boolean"
+      handoff === true
     )
       throw new CannotRun("No valid review to reply to on this branch. Run tenet first.");
-    if (previous !== handoff)
-      throw new CannotRun(
-        "OPENROUTER_API_KEY changed between set and unset. Restore its previous setting to reply, or repeat the original review command to use the new method.",
-      );
     return { paths, comparison, ...(base !== undefined ? { base } : {}) };
   }
   function remember(scope: Scope, comparison: string) {
-    writeJson(last, { ...scope, comparison, handoff });
+    writeJson(last, { ...scope, comparison });
   }
   function history({ base }: Scope) {
-    // Keep existing branch history for ordinary reviews, separate from handoffs and alternate bases.
+    // Keep the same history names as previous online reviews.
     const name =
-      handoff || (base && base !== EVERYTHING)
-        ? digest(branch, base, handoff)
+      base && base !== EVERYTHING
+        ? digest(branch, base, false)
         : branch + (base === EVERYTHING ? "@all" : "");
     return new Memory(folder, name);
   }
@@ -75,6 +72,7 @@ export function branchReview(folder: string, branch: string) {
 
 /** What is known about one branch. Everything public here is what its JSON file holds. */
 export class Memory {
+  last?: { scope: string; files: [string, string][] };
   readonly findings: Finding[] = [];
   /** What each reviewer said, under the key of what it was asked. */
   readonly answers: Record<string, Saved> = {};
@@ -87,6 +85,10 @@ export class Memory {
     this.#file = join(folder, `${name.replaceAll(/[^\p{L}\p{N}_.@-]+/gu, "_")}.json`);
     // A file that another version of Tenet wrote can lack some of these.
     Object.assign(this, readJson(this.#file));
+    for (const finding of this.findings) {
+      if ("proposal" in finding) delete finding.proposal;
+      if ("confirmed" in finding) delete finding.confirmed;
+    }
     // Legacy answers omit the checker’s dependencies. Keep the findings and discard only that cache.
     for (const [key, saved] of Object.entries(this.answers)) if ("lookups" in saved) delete this.answers[key];
   }
@@ -94,8 +96,28 @@ export class Memory {
   /** Numbers are what people type, so only a finding that needs them gets one. */
   add(finding: Omit<Finding, "number">) {
     const next = Math.max(0, ...this.findings.map(({ number }) => number)) + 1;
-    this.findings.push({ number: finding.state === "open" ? next : 0, ...finding });
+    const saved = { number: finding.state === "open" ? next : 0, ...finding };
+    this.findings.push(saved);
+    return saved;
   }
+
+  /** The temporary Git tree may be gone by the next review. Keep file identities, never a second copy of the code. */
+  remember({ from, changes }: Snapshot, paths: string[]) {
+    this.last = { scope: scopeKey(from, paths), files: changes.map(({ path, version }) => [path, version]) };
+  }
+
+  since({ from, changes }: Snapshot, paths: string[]): string {
+    if (this.last?.scope !== scopeKey(from, paths)) return "";
+    const previous = new Map(this.last.files);
+    const edits: string[] = [];
+    for (const { path, version } of changes) {
+      if (previous.get(path) !== version) edits.push(path);
+      previous.delete(path);
+    }
+    for (const path of previous.keys()) edits.push(`${path} (left the diff)`);
+    return edits.join("\n");
+  }
+
   keep(key: string, saved: Saved) {
     delete this.answers[key];
     this.answers[key] = saved;
@@ -106,11 +128,16 @@ export class Memory {
   }
 }
 
-/** Replaces the file in one step, so that nobody finds half of it. */
 export function writeJson(file: string, content: object) {
+  writeText(file, JSON.stringify(content, null, 1));
+}
+
+/** Replaces the file in one step, so that nobody finds half of it. */
+export function writeText(file: string, text: string) {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.new`, JSON.stringify(content, null, 1));
-  renameSync(`${file}.new`, file);
+  const temporary = `${file}.${process.pid}.new`;
+  writeFileSync(temporary, text, { mode: 0o600 });
+  renameSync(temporary, file);
 }
 
 /** What one of the files in the .tenet folder holds, or nothing when there is no such file. */

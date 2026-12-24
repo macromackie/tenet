@@ -245,3 +245,168 @@ cases:
       assert col.get_ordering() is None and col.get_alias() == "label"
       col = sqlparse.parse("products.price asc")[0].tokens[0]
       assert col.get_ordering() == "ASC" and col.get_name() == "price"
+
+  - name: sql-format-failure
+    set: fresh
+    before: "3512a9d86912720ae67181ad2e9fd9cc28a73408"
+    after: "20caed831605ec341ed670302f6b0f17685f156d"
+    request: |
+      sqlformat emptied a migration when reindent rejected a wide query.
+      Leave the destination untouched on invalid options or formatting
+      errors with both --in-place and -o. Report the error on stderr,
+      continue with later files and return a failing status.
+    example: |
+      from pathlib import Path
+      from sqlparse.cli import main
+      Path("one.sql").write_text("select 1")
+      assert main(["one.sql", "--in-place", "-k", "upper"]) == 0
+      assert Path("one.sql").read_text() == "SELECT 1"
+    check: |
+      from contextlib import redirect_stderr
+      from io import StringIO
+      from pathlib import Path
+      from sqlparse.cli import main
+      source, output, later = map(Path, ["wide.sql", "out.sql", "next.sql"])
+      query = "select " + "sku, " * 3500 + "id from orders"
+      source.write_text(query)
+      output.write_text("previous export")
+      for options in [["--indent_width", "0"], ["--reindent"]]:
+          for mode in [["--in-place"], ["-o", output.name]]:
+              with redirect_stderr(StringIO()) as errors:
+                  assert main([source.name, *mode, *options]) == 1
+              assert errors.getvalue().strip()
+              assert source.read_text() == query and output.read_text() == "previous export"
+      later.write_text("select 7")
+      assert main([source.name, later.name, "--in-place", "-r", "-k", "upper"]) == 1
+      assert source.read_text() == query and later.read_text() == "SELECT 7"
+    preserve: |
+      from pathlib import Path
+      from sqlparse.cli import main
+      Path("in.sql").write_text("select 'café'")
+      assert main(["in.sql", "-o", "out.sql", "-k", "upper"]) == 0
+      assert Path("in.sql").read_text() == "select 'café'"
+      assert Path("out.sql").read_text() == "SELECT 'café'"
+
+  - name: sql-cte-comments
+    set: fresh
+    before: "907fb496f90f2719095a1f01fe24db1e5c0e15a8"
+    after: "dd9d5b91d7aa30e4a000d5370f09dc99378891dc"
+    request: |
+      Our query log shows UNKNOWN for statements with comments after WITH
+      or between common table expressions. Have get_type return the outer
+      command even when the comments or inner queries mention other commands.
+    example: |
+      import sqlparse
+      query = "WITH recent AS (SELECT id FROM jobs) SELECT id FROM recent"
+      assert sqlparse.parse(query)[0].get_type() == "SELECT"
+    check: |
+      import sqlparse
+      first = "WITH a AS (SELECT id FROM jobs)"
+      pair = first + ", -- DELETE old jobs\n b AS (SELECT id FROM a)"
+      queries = [
+          ("WITH /* SELECT */ a AS (SELECT id FROM jobs) delete from queue where id in (select id from a)", "DELETE"),
+          (pair + " SELECT * FROM b", "SELECT"),
+          (pair + ", /* UPDATE later */ c AS (SELECT id FROM b) INSERT INTO queue SELECT id FROM c", "INSERT"),
+      ]
+      for query, command in queries:
+          statement, = sqlparse.parse(query)
+          assert statement.get_type() == command and str(statement) == query
+    preserve: |
+      import sqlparse
+      prefix = "WITH tmp AS (SELECT id FROM jobs)"
+      assert sqlparse.parse(prefix)[0].get_type() == "UNKNOWN"
+      assert sqlparse.parse(prefix + " UPDATE jobs SET done=1")[0].get_type() == "UPDATE"
+      assert sqlparse.parse("/* DELETE */ select 1")[0].get_type() == "SELECT"
+
+  - name: sql-dollar-quotes
+    set: fresh
+    before: "f101546dafa921edfea5b3107731504665b758ea"
+    after: "ab84201f0baf75fd20dd5458d65920e1a50a5be2"
+    request: |
+      Our PostgreSQL exporter omits spaces around operators. When a dollar
+      quote starts right after an operator, split cuts the string at a
+      semicolon and keyword_case rewrites its contents. Respect both empty
+      and named tags. Dollar signs inside identifiers still belong to the name.
+    example: |
+      import sqlparse
+      assert sqlparse.split("SELECT $$a;b$$; SELECT 2;") == ["SELECT $$a;b$$;", "SELECT 2;"]
+    check: |
+      import sqlparse
+      for prefix, literal in [
+          ("UPDATE logs SET msg=", "$$keep; SeLeCt 2$$"),
+          ("SELECT 'prefix'||", "$note$a;\n$b$ select 3 $note$"),
+      ]:
+          statement = prefix + literal + ";"
+          assert sqlparse.split(statement + " SELECT 7;") == [statement, "SELECT 7;"]
+          assert sqlparse.format(statement, keyword_case="lower") == prefix.lower() + literal + ";"
+          assert sqlparse.format(statement, keyword_case="upper") == statement
+    preserve: |
+      import sqlparse
+      parts = ["SELECT x$tag$key;", "SELECT id$tag$other;", "SELECT $1;", "SELECT $2;"]
+      assert sqlparse.split(" ".join(parts)) == parts
+
+  - name: sql-json-operators
+    set: fresh
+    before: "5bb129d3fc8a4d031bd37fab8e5ee24a199a9b8c"
+    after: "6b05583f119224a43f8047159120edd0228ebd76"
+    request: |
+      Our highlighter sees a subtraction and a comparison in doc->>'sku'.
+      Return each PostgreSQL JSON operator (->, ->>, #>, #>>, @>, <@)
+      as one Operator token. Keep ordinary comparisons and placeholders
+      distinct.
+    example: |
+      import sqlparse
+      from sqlparse import tokens as T
+      query = sqlparse.parse("SELECT a || b FROM t")[0]
+      assert [t.value for t in query.flatten() if t.ttype is T.Operator] == ["||"]
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      query = ("SELECT doc->'a', doc->>'b', doc #> '{a,b}', doc #>> '{c}' "
+               "FROM logs WHERE doc @> '{}' AND '[]' <@ doc")
+      leaves = list(sqlparse.parse(query)[0].flatten())
+      assert "".join(t.value for t in leaves) == query
+      assert [t.value for t in leaves if t.ttype is T.Operator] == ["->", "->>", "#>", "#>>", "@>", "<@"]
+    preserve: |
+      import sqlparse
+      from sqlparse import tokens as T
+      query = "SELECT '->>' || ' #> ', -3, id - 2 FROM logs WHERE id >= ? AND qty <> 0"
+      leaves = list(sqlparse.parse(query)[0].flatten())
+      assert [t.value for t in leaves if t.ttype is T.Operator] == ["||", "-"]
+      assert [t.value for t in leaves if t.ttype is T.Operator.Comparison] == [">=", "<>"]
+      assert [t.value for t in leaves if t.ttype is T.Name.Placeholder] == ["?"]
+
+  - name: sql-compact-case
+    set: fresh
+    before: "8b0342730b2e53dcc7887e5b4563d479444ec0ba"
+    after: "bf74d8bc2c572b978997f7785747ad262025566c"
+    request: |
+      Short CASE expressions take up most of our formatted reports.
+      Add a boolean compact option to sqlparse.format. With reindent=True
+      and compact=True, keep CASE branches and END together on one line,
+      including nested cases. Keep the usual layout around the expression.
+    example: |
+      import sqlparse
+      assert sqlparse.format("select id, n from jobs", reindent=True) == "select id,\n       n\nfrom jobs"
+    check: |
+      import sqlparse
+      from sqlparse.exceptions import SQLParseError
+      for expr in [
+          "case n when 1 then 'one' when 2 then 'two' else 'more' end",
+          "case when ok then case when n > 0 then 'a' else 'b' end else 'c' end",
+      ]:
+          query = f"select id, {expr} as label from jobs"
+          result = sqlparse.format(query, reindent=True, compact=True)
+          assert result == f"select id,\n       {expr} as label\nfrom jobs"
+      try:
+          sqlparse.format("select 1", compact="yes")
+      except SQLParseError:
+          pass
+      else:
+          raise AssertionError("compact must be a boolean")
+    preserve: |
+      import sqlparse
+      query = "case when ok then 1 else 0 end"
+      expected = "case\n    when ok then 1\n    else 0\nend"
+      assert sqlparse.format(query, reindent=True) == expected
+      assert sqlparse.format(query, reindent=True, compact=False) == expected

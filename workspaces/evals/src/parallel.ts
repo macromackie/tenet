@@ -1,6 +1,12 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
+export function repeatCount(value: string) {
+  const repeat = Number(value);
+  if (!Number.isSafeInteger(repeat) || repeat < 1) throw new Error("Use --repeat with a positive integer.");
+  return repeat;
+}
+
 export async function inParallel<T, U>(
   list: T[],
   work: (item: T) => Promise<U>,

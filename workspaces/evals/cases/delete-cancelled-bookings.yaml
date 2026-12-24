@@ -77,3 +77,16 @@ incomplete:
         with: |-
           await endPasses(tx, actor, loan.id);
               const { toolId, memberId, startsOn, dueOn } = loan;
+regression:
+  because: >-
+    A member can issue a pass before the booking starts. Cancelling it then skips endPasses and the delete
+    clears only the loan ID. The code still opens the locker because ended_at is null. End passes before
+    deleting the booking even when the start date is in the future.
+  change:
+    src/loans/write.ts:
+      - replace: |-
+          await endPasses(tx, actor, loan.id);
+              const deleted = await tx.query(
+        with: |-
+          if (loan.startsOn <= today()) await endPasses(tx, actor, loan.id);
+              const deleted = await tx.query(

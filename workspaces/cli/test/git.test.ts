@@ -1,7 +1,8 @@
-import { utimesSync } from "node:fs";
+import { chmodSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { governed, loadContracts } from "../src/contracts.ts";
+import { Memory, tenetFolder } from "../src/memory.ts";
 import { freeze } from "../src/git.ts";
 import { contract, Repository } from "./fixture.ts";
 
@@ -24,6 +25,25 @@ test("the change is everything since the main branch: committed, edited and new 
   expect(snapshot.read("b.ts")).toBe("20;\n");
   repository.write({ "b.ts": "20;\n" });
   expect(repository.git("status", "--porcelain")).toBe(before);
+});
+
+test("a rewrite and a mode change both count as edits since the last review", () => {
+  using repository = new Repository({ "run.sh": "echo one\n" });
+  repository.git("config", "core.filemode", "true");
+  const memory = new Memory(tenetFolder(repository.root), "change");
+  repository.write({ "run.sh": "echo two\n" });
+  using first = freeze(repository.root);
+  memory.remember(first, []);
+  repository.write({ "run.sh": "echo six\n" });
+  using second = freeze(repository.root);
+  expect(memory.since(second, [])).toBe("run.sh");
+  expect(memory.since(second, ["run.sh"])).toBe("");
+  memory.remember(second, []);
+  chmodSync(join(repository.root, "run.sh"), 0o755);
+  using executable = freeze(repository.root);
+  expect(memory.since(executable, [])).toBe("run.sh");
+  memory.remember(executable, []);
+  expect(memory.since(executable, [])).toBe("");
 });
 
 test("an edit in the same second as the last commit is seen", () => {

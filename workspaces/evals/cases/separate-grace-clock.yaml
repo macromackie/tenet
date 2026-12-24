@@ -34,3 +34,16 @@ incomplete:
     src/loans/late-fees.ts:
       - replace: 86_400_000;
         with: (24 * 60 * 60 * 1000);
+regression:
+  because: >-
+    assertPeriod now counts whole calendar days independently of daysBetween, which late fees
+    still use. A change to that calculation would need two edits. Use the shared calendar helpers
+    for the loan length check and keep the fourteen-day limit.
+  change:
+    src/loans/write.ts:
+      - replace: 'import { addDays, type Day, today }'
+        with: 'import { type Day, today }'
+      - replace: 'if (dueOn > addDays(startsOn, LONGEST_LOAN_DAYS)) {'
+        with: |-
+          const duration = (new Date(dueOn).getTime() - new Date(startsOn).getTime()) / 86_400_000;
+            if (duration > LONGEST_LOAN_DAYS) {

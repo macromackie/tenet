@@ -9,18 +9,17 @@ import type { Reviewers, Unfinished } from "./reviewer.ts";
 
 const ARRANGE = `Several reviewers each checked one change against one contract, and none of them saw what the others found. You put their findings together before the author of the change reads them.
 
-Make a group in two cases only:
-- One edit settles all of its findings, because they are the same problem seen by different contracts.
-- Doing what one finding asks would undo or break what another one asks.
+Make a group in two cases. A shared file or line is not enough. Leave out every finding that stands alone. Most do.
 
-For each group, give a short title, describe the problem once and give the one thing to do that keeps every contract involved. Keep the cause, consequence and order of operations each checker verified. Give one testable outcome that preserves working behavior. Add no new requirements. Leave out every finding that stands alone. Most do.
+- One edit settles all the findings. Give a short title and describe the problem once. Preserve each checked cause and consequence. Keep every checked outcome in "doneWhen", including the order of operations and behavior that must keep working. Add no new requirements.
+- The contracts themselves demand incompatible outcomes for the same case. Disagreement between suggested fixes alone is not a conflict. Name the conflict in the title and say what each contract requires. In "doneWhen", state the decision the owner needs to make. Do not invent a compromise or choose a winner.
 
 Under "worst", list the findings that would do the most harm if they stayed, to the people who use or run this software or to their data. Put the worst first, name five at most, and leave it out when nobody but the next reader of the code would notice. Finish by calling "verdict".`;
 
 const HEAR = `You speak for the reviewers of a change. Each finding below says how the change breaks a contract, and the author of the change has written back. Sort what they wrote:
 
 - The number is an issue number. Several findings can share one issue. When the author explains an exception, put the issue number and their reason under "reasons" once for the entire issue. Keep their words, include everything they said that bears on it, and add nothing. Someone else decides whether the reason holds, so do not say what you think of it. If one reason covers several issues, list each issue once.
-- Answer what they ask, under "answer", in one to three plain sentences. Use "search" and "read" first if the answer is in the code. If two findings pull in different directions, say what would settle both.
+- Answer what they ask, under "answer", in one to three plain sentences. Use "search" and "read" first if the answer is in the code. If the contracts demand incompatible outcomes, name the decision their owner needs to make.
 - Leave "answer" empty when they ask nothing. Do not mention a finding that they did not ask about, or that they say is fixed.
 
 The findings are from before the latest edits, and their reviewers are reading the new code right now. The author sees what they decide beside your answer. So do not say whether something is fixed, still open, or keeps a contract. Say what the contract asks for and what the code does. You cannot accept a finding or change a contract either.
@@ -37,7 +36,7 @@ Some contracts may be about how contracts are written. Whether the others keep t
 
 Finish by calling "verdict".`;
 
-/** Findings to settle with one edit, described once. Most hold a single finding. */
+/** One issue can need a single edit or a decision from the owner. */
 export type Item = { title?: string; findings: Finding[]; problem: string; doneWhen: string };
 export type Heard = {
   judged: { finding: Finding; verdict: Verdict | Unfinished }[];
@@ -54,7 +53,7 @@ export async function arrange(
   { contracts, memory, reviewers }: Desk,
 ): Promise<Item[] | Unfinished> {
   const key = digest(ARRANGE, rules(contracts, open), list(open));
-  if (open.length > 1 && reviewers.secondLooks && memory.arranged.key !== key) {
+  if (open.length > 1 && memory.arranged.key !== key) {
     const question = `${rules(contracts, open)}\n\n${list(open)}`;
     const reply = await reviewers.ask({ role: "arrange", instructions: ARRANGE, question });
     if ("unfinished" in reply) return reply;
@@ -63,8 +62,19 @@ export async function arrange(
   return items(open, memory.arranged);
 }
 
+/** A retry addresses the same groups, but their old summaries may describe code that has changed. */
+export function pendingIssues(open: Finding[], replying: boolean): Item[] {
+  if (!replying) return items(open, { key: "", groups: [] });
+  const groups = Map.groupBy(open, (f) => f.issue ?? f);
+  return Array.from(groups.values(), (findings) => ({
+    findings,
+    problem: [...new Set(findings.map((f) => f.problem))].join(" "),
+    doneWhen: [...new Set(findings.map((f) => f.doneWhen))].join(" "),
+  }));
+}
+
 /** Every open finding once, the worst first. */
-export function items(all: Finding[], { groups, worst = [] }: Arranged): Item[] {
+function items(all: Finding[], { groups, worst = [] }: Arranged): Item[] {
   const rank = ({ number }: Finding) => worst.toReversed().indexOf(number);
   const open = all.toSorted((a, b) => rank(b) - rank(a));
   const left = new Set(open);
@@ -92,16 +102,23 @@ export function numberIssues(open: Item[], history: Finding[]) {
   }
 }
 
-/** Sorts what the author wrote into reasons and the rest, and has the checker judge every reason. */
-export async function hear(words: string, open: Finding[], desk: Desk): Promise<Heard | Unfinished> {
-  const { contracts, memory, reviewers } = desk;
+/** The author replied to the old issue numbers. The checker needs the evidence after the edits. */
+export async function hear(
+  words: string,
+  original: Finding[],
+  reviewed: Promise<Finding[]>,
+  desk: Desk,
+): Promise<Heard | Unfinished> {
+  const { contracts, memory } = desk;
 
-  const visible = open.map((finding) => ({ ...finding, number: issueOf(finding) }));
-  const sorted = reviewers.secondLooks ? await sort(words, visible, desk) : sortByNumber(words, visible);
+  const visible = original.map((finding) => ({ ...finding, number: issueOf(finding) }));
+  const sorted = await sort(words, visible, desk);
   if ("unfinished" in sorted) return sorted;
   const { reasons, answer } = sorted;
+  const open = reasons.length ? await reviewed : [];
+  const issues = new Map(original.map((f) => [f.number, issueOf(f)]));
   const disputes = open.flatMap((finding) => {
-    const reason = reasons.find((r) => r.number === issueOf(finding))?.reason;
+    const reason = reasons.find((r) => r.number === issues.get(finding.number))?.reason;
     return reason ? [{ finding, reason }] : [];
   });
   const disputed = contracts.flatMap((contract) => {
@@ -109,7 +126,7 @@ export async function hear(words: string, open: Finding[], desk: Desk): Promise<
     return mine.length > 0 ? [judge(mine, contract, desk)] : [];
   });
   const judged = await Promise.all(disputed);
-  if (reviewers.secondLooks) memory.talk.push({ author: words, coordinator: answer });
+  memory.talk.push({ author: words, coordinator: answer });
   return { judged: judged.flat(), answer };
 }
 
@@ -134,19 +151,6 @@ async function sort(words: string, open: Finding[], { contracts, memory, reviewe
     },
   });
   return "unfinished" in reply ? reply : reply.answer;
-}
-
-/** Without a model nobody can sort a reply, so it has to begin with the number of an open issue. */
-function sortByNumber(words: string, open: Finding[]) {
-  const [, number, reason] = /^\s*(\d+)(?: is fine)?\W+(.+)$/s.exec(words) ?? [];
-  if (reason && open.some((finding) => finding.number === Number(number)))
-    return { reasons: [{ number: Number(number), reason }], answer: "" };
-  return {
-    reasons: [],
-    answer: open.length
-      ? `Without a model key, begin with the number of one open issue. Your reason applies to every finding in that issue. Try "${open[0]!.number} is fine because ..."`
-      : "There are no open issues to answer. Run tenet after your next edit.",
-  };
 }
 
 /** Reads the contracts side by side, once for every wording of them, and says which ones get in each other's way. */

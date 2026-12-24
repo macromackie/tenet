@@ -4,10 +4,13 @@ applies: "**/.contracts/*.md"
 
 # Every contract is one rule that can be broken
 
-State one rule that a change can break. Name the consequence in the rule or under "Why". Someone who has never seen this codebase
-can read the page and a change, and say whether the change keeps it. Read each example without its heading. Which words of the rule does it break?
-Every "Bad" example must break the rule and every "Good" example must keep it. `applies` covers the files where the rule can be broken, and leaves out the rest. What a linter,
-a type or a test can check is left to them, and gets no page.
+State one rule that a change can break. Name the consequence in the rule or under "Why". Someone new to the codebase
+must be able to judge the change from the page. Put independent decisions on separate pages.
+
+Read each example without its heading. Try an input that tests the rule and check the exceptions.
+Every "Bad" example must break the rule and every "Good" example must keep it.
+`applies` covers the files where the rule can be broken and leaves out the rest.
+Leave rules that a linter, a type or a test can enforce to those checks.
 
 ## Why
 

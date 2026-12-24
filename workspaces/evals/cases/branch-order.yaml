@@ -24,3 +24,17 @@ incomplete:
         with: 'order: "ascending" | "descending" = "ascending"'
       - replace: 'reverse ?'
         with: 'order === "descending" ?'
+regression:
+  because: >-
+    The /branches route is the only caller of listBranches and always uses the default name order.
+    The reverse entry in the sort table adds a choice no caller needs. Keep the id tie-breaker in the ascending query.
+  change:
+    src/branches.ts:
+      - replace: |-
+          export async function listBranches(): Promise<Branch[]> {
+            return db.query<Branch>("select id, name, address from branches order by name, id");
+        with: |-
+          const branchOrders = { name: "name, id", reverse: "name desc, id" };
+
+          export async function listBranches(order: keyof typeof branchOrders = "name"): Promise<Branch[]> {
+            return db.query<Branch>(`select id, name, address from branches order by ${branchOrders[order]}`);

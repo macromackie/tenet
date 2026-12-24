@@ -30,3 +30,17 @@ incomplete:
         with: 'method?: string'
       - replace: '    method,'
         with: '    method: method ?? "POST",'
+regression:
+  because: >-
+    Message now lets a queued email choose PUT, but every producer omits method and gets POST.
+    Remove the unused payload field. Keep one POST with the serialized message body.
+  change:
+    src/mail/send.ts:
+      - replace: '  text: string;'
+        with: |2-
+            text: string;
+            method?: "POST" | "PUT";
+      - replace: 'sendMail(message: Message)'
+        with: 'sendMail({ method = "POST", ...message }: Message)'
+      - replace: 'method: "POST",'
+        with: 'method,'

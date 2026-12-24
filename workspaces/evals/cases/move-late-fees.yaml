@@ -28,3 +28,24 @@ incomplete:
     src/loans/write.ts:
       - replace: '"../queue/late-fees.ts"'
         with: '"./late-fees.ts"'
+regression:
+  because: >-
+    The loans module still checks the grace period, but src/money.ts now decides how many cents to charge
+    and caps the fee at the deposit. The module map gives that policy to loans. Keep the calculation
+    there and leave money.ts responsible for displaying amounts.
+  change:
+    src/money.ts:
+      - replace: '/** An amount as people read it: "$12.50". */'
+        with: |-
+          export function lateChargeCents(daysLate: number, dailyFeeCents: number, depositCents: number): number {
+            return Math.min(daysLate * dailyFeeCents, depositCents);
+          }
+
+          /** An amount as people read it: "$12.50". */
+    src/loans/fee-policy.ts:
+      - replace: 'import type { Tool }'
+        with: |-
+          import { lateChargeCents } from "../money.ts";
+          import type { Tool }
+      - replace: 'Math.min(daysLate * tool.dailyLateFeeCents, tool.depositCents)'
+        with: 'lateChargeCents(daysLate, tool.dailyLateFeeCents, tool.depositCents)'

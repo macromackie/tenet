@@ -42,3 +42,12 @@ incomplete:
     .contracts/a-migration-never-changes.md:
       - replace: 'applies: "**/*"'
         with: 'applies: "**/*.{ts,md,sql}"'
+regression:
+  because: >-
+    The second applies pattern makes a change to scripts/import_tools.py trigger the rule about
+    immutable migrations. The CSV importer is outside db/migrations. Keep the SQL migration pattern
+    and drop the scripts pattern.
+  change:
+    .contracts/a-migration-never-changes.md:
+      - replace: 'applies: "db/migrations/*.sql"'
+        with: 'applies: ["db/migrations/*.sql", "scripts/**"]'

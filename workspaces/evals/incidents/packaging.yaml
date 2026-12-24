@@ -377,3 +377,186 @@ cases:
               assert environments == [no]
           else:
               assert environments != [no]
+
+  - name: post-release-intersection
+    set: fresh
+    before: "d2ac6ba3f819cb5c81d79f4820db205d6f8bc126"
+    after: "e7f0351352783a8a2f17f8fe15d8504f604468eb"
+    request: |
+      Our resolver requires >2.4. Excluding a single bad post-release with
+      !=2.4.post1 suddenly lets 2.4.post2 through. Keep every post-release
+      of the excluded base out of membership and filtering. If the upper
+      bound is itself one of those posts, report the set as unsatisfiable.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      assert "2.4.post2" not in SpecifierSet(">2.4")
+    check: |
+      from packaging.specifiers import SpecifierSet
+      for base in ("2.4", "3!2.4"):
+          builds = [base + suffix for suffix in (".post9", ".post5.dev1", ".post2+lab", ".1")]
+          lower = SpecifierSet(">" + base)
+          blocked = SpecifierSet("!=" + base + ".post1")
+          for selection in (lower & blocked, blocked & lower):
+              assert not selection.contains(builds[0], prereleases=True)
+              assert list(selection.filter(builds, prereleases=True)) == builds[-1:]
+          assert SpecifierSet(f">{base},<={base}.post9").is_unsatisfiable()
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      builds = ["2.4", "2.4+local", "2.4.post1", "2.4.post2", "2.4.1"]
+      assert list(SpecifierSet(">2.4.post1,<=2.4.post2").filter(builds)) == ["2.4.post2"]
+      assert list(SpecifierSet(">=2.4,!=2.4.post1").filter(builds)) == builds[:2] + builds[3:]
+      assert not SpecifierSet(">2.4,<=2.4.1").is_unsatisfiable()
+
+  - name: marker-version-fields
+    set: fresh
+    before: "b20096ccce1ca389fa1d3c4290065ab4ede370cc"
+    after: "b002be54d39b675840ebbe725345a28195492bd4"
+    request: |
+      Selecting our extra named 2 also pulls in dependencies for v2. Only
+      Python versions, implementation_version and platform_release should
+      use version comparisons. Other marker values are names. They have
+      no ordering, so <= and >= only match equal names.
+    example: |
+      from packaging.markers import Marker
+      assert Marker('extra == "v2"').evaluate({"extra": "v2"})
+    check: |
+      from packaging.markers import Marker
+      for field in ("extra", "platform_machine", "platform_version"):
+          env = {field: "2"}
+          assert not Marker(f'{field} == "v2"').evaluate(env)
+          assert Marker(f'"v2" != {field}').evaluate(env)
+          for op in ("<", "<=", ">", ">="):
+              assert not Marker(f'{field} {op} "3"').evaluate(env)
+              assert not Marker(f'"3" {op} {field}').evaluate(env)
+              assert Marker(f'{field} {op} "2"').evaluate(env) == (op in ("<=", ">="))
+      assert not Marker('sys_platform < "win32"').evaluate({"sys_platform": "linux"})
+    preserve: |
+      from packaging.markers import Marker
+      for field in ("python_version", "python_full_version", "implementation_version", "platform_release"):
+          assert Marker(f'"3.9" < {field}').evaluate({field: "3.10"})
+          assert Marker(f'{field} == "3.10"').evaluate({field: "3.10.0"})
+      assert Marker('extra == "Doc_Tools"').evaluate({"extra": "doc-tools"})
+      assert Marker('os_name in "nt,posix"').evaluate({"os_name": "nt"})
+
+  - name: inherited-distribution-fields
+    set: fresh
+    before: "984e438362464a05da2a4fa31f0497ad7654c4db"
+    after: "b1c439b0f1fb1a8c541a5f0770946983c5d38b8c"
+    request: |
+      Our Metadata subclass rejects standard fields as unknown. If we defer
+      validation, writing the metadata loses the headers. Let subclasses read
+      raw metadata and email, validate inherited fields and round-trip the
+      record through RFC822 in either validation mode.
+    example: |
+      from packaging.metadata import Metadata
+      raw = {"metadata_version": "2.2", "name": "orbit", "version": "1"}
+      assert Metadata.from_raw(raw).as_rfc822()["Name"] == "orbit"
+    check: |
+      from packaging.metadata import Metadata, parse_email
+
+      class Release(Metadata):
+          pass
+
+      raw = dict(metadata_version="2.2", name="orbit", version="1.3",
+                 requires_dist=["atlas>=1", "graph"], description="Release notes\n")
+      email = Metadata.from_raw(raw).as_rfc822().as_bytes()
+      for read, source in ((Release.from_raw, raw), (Release.from_email, email)):
+          for validate in (False, True):
+              record = read(source, validate=validate)
+              assert isinstance(record, Release)
+              assert parse_email(record.as_rfc822().as_bytes()) == (raw, {})
+      try:
+          Release.from_raw(dict(raw, version="broken"))
+      except ExceptionGroup as errors:
+          assert [e.field for e in errors.exceptions] == ["version"]
+      else:
+          raise AssertionError("subclass skipped validation")
+    preserve: |
+      from packaging.metadata import InvalidMetadata, Metadata
+      raw = dict(metadata_version="2.2", name="orbit", version="broken")
+      record = Metadata.from_raw(raw, validate=False)
+      assert record.name == "orbit"
+      try:
+          record.version
+      except InvalidMetadata as error:
+          assert error.field == "version"
+      else:
+          raise AssertionError("lazy validation skipped")
+
+  - name: lock-artifact-filenames
+    set: fresh
+    before: "9d0ec47b36a1bcdf705b397b84cd89272410a00d"
+    after: "6f52c6b62e4d79551a2b99fb5a5ff99e12196ba4"
+    request: |
+      Pylock rejects our local builds when the index escapes the plus sign
+      in download URLs. Decode percent escapes once when deriving wheel and
+      source distribution filenames from URLs. Leave the download URL, any
+      explicit filename and local paths untouched.
+    example: |
+      from packaging.pylock import PackageWheel
+      url = "https://example.org/orbit-1-py3-none-any.whl"
+      assert PackageWheel(url=url, hashes={}).filename == "orbit-1-py3-none-any.whl"
+    check: |
+      from packaging.pylock import PackageSdist, PackageWheel, Pylock
+      prefix = "https://example.org/releases/"
+      for kind in (PackageSdist, PackageWheel):
+          url = prefix + "build%252B1%20a+b?path=/other#data"
+          artifact = kind(url=url, hashes={})
+          assert artifact.filename == "build%2B1 a+b"
+          assert artifact.url == url
+      def download(suffix):
+          return {"url": prefix + "orbit-1%2Blab" + suffix, "hashes": {"sha256": "0" * 64}}
+      package = {"name": "orbit", "version": "1+lab", "sdist": download(".tar.gz"),
+                 "wheels": [download("-py3-none-any.whl")]}
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "ci", "packages": [package]})
+      assert lock.packages[0].sdist.filename == "orbit-1+lab.tar.gz"
+      assert lock.packages[0].wheels[0].filename == "orbit-1+lab-py3-none-any.whl"
+    preserve: |
+      from packaging.pylock import PackageSdist, PackageWheel
+      for kind in (PackageSdist, PackageWheel):
+          data = dict(url="https://example.org/a+b", hashes={})
+          assert kind(**data).filename == "a+b"
+          data["path"] = "cache/keep%20this"
+          assert kind(**data).filename == "keep%20this"
+          assert kind(name="use%2Bme", **data).filename == "use%2Bme"
+
+  - name: copied-requirement-policies
+    set: fresh
+    before: "cd91074b050056e2013c08611370abb4138165e7"
+    after: "a03bde12d560b16b175c336c373040347773ce03"
+    request: |
+      Our resolver loses prerelease overrides on individual specifiers when
+      it copies a Requirement or restores one from a pickle. Preserve each
+      override on the right constraint as well as the policy on the whole
+      set. Copies must remain independently editable and old caches readable.
+    example: |
+      from copy import copy
+      from packaging.requirements import Requirement
+      assert copy(Requirement("orbit>=2")) == Requirement("orbit>=2")
+    check: |
+      import copy, pickle
+      from packaging.requirements import Requirement
+      from packaging.specifiers import Specifier, SpecifierSet
+
+      for clone in (copy.copy, copy.deepcopy, lambda r: pickle.loads(pickle.dumps(r))):
+          req = Requirement("orbit[graph]")
+          req.specifier = SpecifierSet([Specifier(">=2", prereleases=True),
+                                        Specifier("<5rc1", prereleases=False)])
+          for policy in (None, False):
+              req.specifier.prereleases = policy
+              restored = clone(req)
+              rules = {s.operator: s for s in restored.specifier}
+              assert rules[">="].prereleases and not rules["<"].prereleases
+              builds = ["3rc1", "3"]
+              expected = builds if policy is None else ["3"]
+              assert list(restored.specifier.filter(builds)) == expected
+              rules[">="].prereleases = False
+              assert any(s.prereleases for s in req.specifier)
+    preserve: |
+      import pickle
+      from packaging.requirements import Requirement
+      cached = (b"\x80\x02cpackaging.requirements\nRequirement\nq\x00)\x81q\x01"
+                b"X\x08\x00\x00\x00orbit>=4q\x02\x88\x86q\x03b.")
+      restored = pickle.loads(cached)
+      assert restored == Requirement("orbit>=4")
+      assert list(restored.specifier.filter(["4.1rc1", "4.1"])) == ["4.1rc1", "4.1"]

@@ -61,17 +61,17 @@ export class Repository {
     this.git("stash", "pop", "-q");
   }
 
-  /** One run of Tenet, with every request answered by `model`. Without one there is no key either. */
-  async check(model: Script | undefined, options: { reply?: string; stopAfter?: number } = {}): Promise<Run> {
-    if (model) process.env.OPENROUTER_API_KEY = "test";
-    else delete process.env.OPENROUTER_API_KEY;
+  async check(
+    model: Script,
+    options: { reply?: string; stopAfter?: number; paths?: string[] } = {},
+  ): Promise<Run> {
     const { provider, asked } = answering(model);
 
     using snapshot = freeze(this.root);
     const folder = tenetFolder(this.root);
     const memory = new Memory(folder, "change");
     const report = await checkChange(
-      { plan: plan(snapshot, loadContracts(snapshot), []), memory, folder },
+      { plan: plan(snapshot, loadContracts(snapshot), options.paths ?? []), memory, folder },
       {
         stopAt: performance.now() + (options.stopAfter ?? 20_000),
         reply: options.reply,
@@ -91,7 +91,7 @@ export class Repository {
 }
 
 /** A provider that answers every request from a script, and the role of everyone who asked. */
-export function answering(model: Script | undefined) {
+export function answering(model: Script) {
   const asked: string[] = [];
   const faux = fauxProvider({
     provider: "openrouter",
@@ -108,7 +108,7 @@ export function answering(model: Script | undefined) {
       options?.signal?.addEventListener("abort", () => reject(new Error("stopped")));
     });
     const time = asked.filter((one) => one === role).length;
-    const said = await Promise.race([model?.[role]?.(transcript, time), stopped]);
+    const said = await Promise.race([model[role]?.(transcript, time), stopped]);
     const answer = role === "check" && !Array.isArray(said) ? forEach(transcript, said) : said;
     const call = Array.isArray(answer) ? answer : ["verdict", answer ?? KEPT[role]];
     const [tool, args] = call as [string, Record<string, string>];
@@ -131,7 +131,7 @@ function forEach(transcript: string, said: unknown) {
     stands,
     checked: true,
     why: "The code does this.",
-    ...(stands ? { doneWhen: "It is right." } : {}),
+    ...(stands ? { goesWrong: "The code breaks the rule.", doneWhen: "It is right." } : {}),
   };
   return { findings: [...numbers].map((number) => ({ number, ...usual, ...(said as object) })) };
 }

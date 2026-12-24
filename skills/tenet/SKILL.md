@@ -5,42 +5,56 @@ description: Review a change against the contracts of its codebase before landin
 
 # Tenet
 
-Read `tenet rules <path>` before editing. When the owner wants starter contracts, `tenet init` adds six
-without overwriting existing files. The contract in `.contracts/every-file-has-a-home.md` works immediately.
-Add a module table only if it helps people find the code.
+The owner chooses the rules. Tenet checks the change against them. You choose the fix and verify the
+original request, even after a pass.
+
+Every command except `--help` and `--version` requires a valid `OPENROUTER_API_KEY` and a connection
+to OpenRouter. If the owner wants starter contracts, `tenet init` adds six without overwriting existing
+files. Read `tenet rules <path>` before editing.
 
 ## Review a change
 
-1. Run `tenet` before committing. Allow two minutes. For a focused review, use `tenet src/mail`.
-   To include existing code in that directory, use `tenet --all src/mail`.
-2. Read the scope and any uncovered files. Each issue has one number, even if several contracts are involved.
-   Read the quote, the consequence and “Done when”. With a key, a checker has reviewed the proposed fix.
-   Reproduce the failure. Fix the cause and test both the failing case and the behavior that needs to keep
-   working. Then run the printed command.
-3. To explain an exception or ask a question, reply once for all the issues.
+1. Run `tenet` before committing. Allow two minutes. It reviews the whole diff from the merge base with
+   the main branch, including uncommitted work. Check the comparison, paths and any uncovered files.
+2. Read the whole report before editing. If Tenet names `.tenet/issues.txt`, read it first.
+   Findings that one edit settles can share an issue number.
+   Follow the quoted code from caller to result. Reproduce the failure or pinpoint the rule the change
+   breaks. Check “Done when” against the request and working cases.
+3. Fix related issues together. Test the failure and a case that should still work. After removing
+   retries from a sender, verify that a failure reaches the queue and a success completes the job.
+4. Run `tenet` again **or** use `tenet reply` to check the edits and explain exceptions.
+   You can include several issue numbers and questions in one reply.
 
        tenet reply "1 is needed because earlier messages still load that URL. What would settle 2?"
 
-   A reply reads your current edits with the same paths and comparison as the last review on this branch.
-   Each contract can accept or refuse a reason independently. Give a fact the checker can verify. After two
-   refusals, fix the problem or ask the owner. If the reason applies more widely, consider adding it to
-   the contract's exceptions.
-4. Run `tenet` for the whole change before relying on a focused pass. Include the summary and any accepted
-   reasons in the pull request, especially those Tenet could not verify. Follow the repository's merge checks.
+   Use the numbers you saw. Give a fact the checker can verify or name the owner decision and its limits.
+   A checker considers the reason separately under each contract for findings still open after the edits.
+   An exception can stop applying if a caller or rule changes.
+
+## When to keep editing
+
+- Continue for a reproducible failure, a rule still broken or new evidence that changes the fix.
+  Before undoing a working fix, identify which earlier assumption failed and test both cases.
+- If the same dispute repeats, explain the exception or ask once for the missing example. If the answer
+  adds no evidence that changes the fix, pause edits on that issue and leave it open. A new number or
+  wording alone changes nothing. Tell the owner what you tried, what the evidence shows and which decision
+  remains. Continue independent work.
+- If two rules genuinely conflict, name the choice for the owner. Keep both requirements visible.
+
+## Before landing
+
+A reply uses the last review’s paths and comparison on this branch. After `tenet src/mail` it reviews only
+changes there. After `tenet --all src/mail` it reviews all existing code there. A focused pass leaves issues
+elsewhere open. After committing, compare the tree ID in the summary with the start of
+`git rev-parse HEAD^{tree}`. If the ID differs or the scope omitted part of the change, run
+`tenet` on the whole change. Include the summary and accepted reasons in the pull request, especially any
+Tenet could not verify. Follow the repository's checks.
 
 | Exit | Next step |
 | --- | --- |
 | 0 | Check the selected paths, comparison and exceptions. Continue the repository's normal checks. |
-| 1 | Fix or explain open issues. For unanswered questions, follow [Without a model key](#without-a-model-key). |
-| 2 | No verdict. Resume with the printed command or check the reported problem. |
-
-## Without a model key
-
-Tenet writes `.tenet/questions.md`. If the user and repository allow delegation, give the printed task to a fresh agent and
-repeat the exact command after it answers. Otherwise tell the user the independent review is still pending. Do not review your own
-work as the independent agent. Handoff findings are unconfirmed. Begin a reply with one issue number.
-If you set or unset `OPENROUTER_API_KEY`, restore its previous setting to reply, or run the original review
-command again to start with the new method.
+| 1 | Fix or explain open issues. Resume an interrupted review with the printed command. |
+| 2 | No verdict. Resume an interrupted review or address the reported problem, such as a missing key or connection. |
 
 Use `tenet --version` to identify the installation and `tenet serve` to inspect model calls.
 For a recurring miss or false alarm, see [write-contracts](../write-contracts/SKILL.md).

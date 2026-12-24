@@ -9,6 +9,42 @@ description: The measurements and studies behind Tenet's choices, and what is st
 The results below come from December 2026. The [evaluation guide](evaluation.md) explains
 what each comparison can tell us. External studies are linked where they informed a decision.
 
+## Does 2.5 help the author finish?
+
+**The results are mixed.** The [new comparisons](../workspaces/evals/README.md#review-sessions-in-25)
+measure a first review, a repair sequence, a complete session and the next task
+separately. A more useful first finding can still cost the author an extra round.
+
+- In paired changes with two faults, the 2.5 candidate caught the serious fault
+  in 13 of 16 readings. Version 2.4 caught it in 10. Both passed 16 clean controls.
+  The candidate caught both faults together in only seven readings.
+- On 15 repair sequences, both versions passed 14 scripted fixes. The candidate
+  kept the issue number in all ten histories that could be tracked. Five others
+  lacked an initial catch or a complete sequence. A clean rerun alone says little
+  about whether the advice helped an author make the fix.
+- On 16 full CLI sessions the candidate finished 15, 2.4 finished 13 and
+  unaided authors finished 16. The candidate let one faulty draft through
+  versus five with 2.4. Both versions missed the suspended member. The
+  candidate took 37 seconds at the median versus 31 and cost about twice
+  as much per completion. Earlier runs tied or favored 2.4.
+- In [30 new upstream incidents](../workspaces/evals/README.md#package-repairs),
+  both reviewers finished with 18 successful submissions. Unaided authors
+  finished 22. With incomplete patches the figures were 5, 4 and 7 for 2.5,
+  2.4 and unaided authors. No general repair or speed gain is established.
+
+Keep the distinction between an interrupted question and a changed assignment.
+An interrupted question can resume. A changed assignment needs fresh evidence.
+In the extension reminder, the problem moved from a removed operation to a mail
+message during repair. A later exact restoration went green because the prior
+claim was looked up only on its most recent path. The saved claim now follows
+the finding number back to the original tree for a new checker decision.
+
+The next experiment should separate an author who leaves a correct draft alone
+from one forced to edit it. Count time spent answering weak findings, including
+objections that ask the author to keep a limit the draft introduced by mistake.
+Review a sample of clean passes too. Reducing interruptions by losing real
+failures would make the command faster while hiding the cost from the author.
+
 ## What changed after 2.3.0?
 
 On [36 held-out package incidents](../workspaces/evals/README.md#python-repair-results)

@@ -1,10 +1,11 @@
 // Separate variation on a frozen draft from what an author sees on one branch.
+import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { checkDraft } from "./review.ts";
 import { freeze, type Snapshot } from "@tenet/cli/git";
 import { tenetFolder } from "@tenet/cli/memory";
 import { MODELS } from "@tenet/cli/reviewer";
+import { tracesFolder } from "@tenet/cli/trace";
 import {
   applyChanges,
   applyVariant,
@@ -16,7 +17,8 @@ import {
   unrelatedEdit,
 } from "./cases.ts";
 import { capture, compare, type Expected, grade, matches } from "./grade.ts";
-import { inParallel } from "./parallel.ts";
+import { inParallel, repeatCount } from "./parallel.ts";
+import { checkDraft, watchTrace } from "./review.ts";
 
 async function review(snapshot: Snapshot, folder: string) {
   const { report, seconds, unfinished } = await checkDraft(snapshot, folder);
@@ -40,11 +42,38 @@ function restore(snapshot: Snapshot, change: Case["change"]) {
   applyChanges(snapshot.root, original);
 }
 
-export async function stability(name: string, known: Case, repeat = 5, inspect = review, judge = compare) {
+function pair(warm: boolean | null, cold: boolean | null) {
+  if (warm === null || cold === null) return "incomplete";
+  if (warm && cold) return "both";
+  if (warm) return "warm only";
+  if (cold) return "cold only";
+  return "neither";
+}
+
+export async function stability(
+  name: string,
+  known: Case,
+  repeat = 5,
+  inspect = review,
+  judge = compare,
+  coldFirst = false,
+) {
+  if (!known.regression) throw new Error(`Missing regression for ${name}`);
   using fixture = prepare({ name, known, variant: "broken" });
   const { root, expected, also } = fixture;
   const home = tenetFolder(root);
   using draft = freeze(root);
+  applyChanges(root, unrelatedEdit);
+  using edited = freeze(root);
+  const remaining = applyVariant(root, known, known.incomplete!);
+  using partly = freeze(root);
+  restore(edited, known.incomplete!.change);
+  applyChanges(root, known.repair!);
+  using repaired = freeze(root);
+  const fault = applyVariant(root, known, known.regression);
+  using changed = freeze(root);
+  if ([draft, edited, partly, repaired].some((s) => s.tree === changed.tree))
+    throw new Error(`The regression for ${name} repeats a previous tree.`);
 
   // The same advice against the same expected fault gets one verdict across the whole run.
   const grades = new Map<string, Awaited<ReturnType<typeof judge>>>();
@@ -59,9 +88,15 @@ export async function stability(name: string, known: Case, repeat = 5, inspect =
   };
 
   const branch = join(home, String(repeat));
+  mkdirSync(branch);
   async function sample(snapshot: Snapshot, planted: Expected[], folder = branch) {
+    const readTrace = watchTrace(folder);
     const reviewed = await inspect(snapshot, folder);
-    const { visible, status, unfinished } = reviewed;
+    const calls: Record<string, number> = {};
+    for (const agent of readTrace()?.agents ?? [])
+      calls[agent.role] = (calls[agent.role] ?? 0) + agent.calls.length;
+
+    const { visible, status, unfinished, contracts } = reviewed;
     const { outcomes, ...graded } = await grade(
       { reviewer: [], checker: [], coordinator: [], visible },
       planted,
@@ -71,14 +106,21 @@ export async function stability(name: string, known: Case, repeat = 5, inspect =
     const issues = graded.decisions
       .filter((d) => d.index === 0 && matches(d))
       .map((d) => visible[d.number]!.issue);
-    const incomplete = status === 2 || unfinished.length > 0 || graded.errors.length > 0;
+    const reviewIncomplete = status === 2 || unfinished.length > 0;
+    const incomplete = reviewIncomplete || graded.errors.length > 0;
     return {
       tree: snapshot.tree,
       expected: planted,
       ...reviewed,
+      calls,
+      reviewersReused:
+        reviewIncomplete || !contracts.length || contracts.some((c) => c.reused === undefined)
+          ? null
+          : contracts.every((c) => c.reused),
       ...graded,
       outcome: outcomes[0]?.visible,
       issues,
+      caught: incomplete || !planted.length ? null : issues.length > 0,
       incomplete,
     };
   }
@@ -88,32 +130,45 @@ export async function stability(name: string, known: Case, repeat = 5, inspect =
   for (let i = 1; i <= repeat; i++) fresh.push(await sample(draft, expected, join(home, String(i))));
   const first = fresh.at(-1)!;
   const unchanged = await sample(draft, expected);
-  applyChanges(root, unrelatedEdit);
-  using edited = freeze(root);
   const unrelated = await sample(edited, expected);
-  const remaining = applyVariant(root, known, known.incomplete!);
-  using partly = freeze(root);
   const partial = await sample(partly, remaining);
-  restore(edited, known.incomplete!.change);
-  applyChanges(root, known.repair!);
-  using repaired = freeze(root);
   const fixed = await sample(repaired, []);
 
-  // Reintroduce the fault through another caller when available. Otherwise revert the repair.
-  let fault = expected;
-  if (known.regression) fault = applyVariant(root, known, known.regression);
-  else restore(edited, known.repair!);
-  using back = freeze(root);
-  const regression = await sample(back, fault);
+  // Both regressions start immediately after the fix. Neither gets the other's diagnosis.
+  const replay = join(home, "restore");
+  cpSync(branch, replay, { recursive: true, filter: (path) => path !== tracesFolder(branch) });
+  const restored = await sample(edited, expected, replay);
+  const withHistory = () => sample(changed, fault);
+  const withoutHistory = () => sample(changed, fault, join(home, "cold"));
+  let warm, cold;
+  if (coldFirst) {
+    cold = await withoutHistory();
+    warm = await withHistory();
+  } else {
+    warm = await withHistory();
+    cold = await withoutHistory();
+  }
 
   const sequence = { unchanged, unrelated, partial };
   const beforeFix = [first, ...Object.values(sequence)];
-  const steps = [...fresh, ...Object.values(sequence), fixed, regression];
-  const caught = (s: typeof first) => !s.incomplete && s.issues.length > 0;
-  const tracked = caught(first) && beforeFix.every((s) => !s.incomplete);
-  const lost = tracked ? Object.entries(sequence).flatMap(([step, s]) => (caught(s) ? [] : [step])) : null;
+  const steps = [...fresh, ...Object.values(sequence), fixed, restored, warm, cold];
+  const tracked = first.caught && beforeFix.every((s) => !s.incomplete);
+  const lost = tracked ? Object.entries(sequence).flatMap(([step, s]) => (s.caught ? [] : [step])) : null;
   const retained = tracked ? first.issues.some((id) => beforeFix.every((s) => s.issues.includes(id))) : null;
-  const clear = fixed.incomplete ? null : fixed.status === 0;
+  const clear = !fixed.incomplete && beforeFix.every((s) => s.caught) ? fixed.status === 0 : null;
+
+  // A number can outlive a valid diagnosis. Keep the visible text for a reader to decide why.
+  const staleCandidates = [];
+  const prior = new Set<number>();
+  for (const [step, current] of Object.entries({ first, ...sequence, fixed, restored, warm })) {
+    if (current.incomplete) continue;
+    for (const { issue } of current.visible) {
+      if (prior.has(issue) && !current.issues.includes(issue)) staleCandidates.push({ step, issue });
+    }
+    if (beforeFix.includes(current)) {
+      for (const issue of current.issues) prior.add(issue);
+    }
+  }
   return {
     name,
     also,
@@ -121,17 +176,17 @@ export async function stability(name: string, known: Case, repeat = 5, inspect =
     fresh,
     ...sequence,
     fixed,
-    regression,
-    caught: fresh.filter(caught).length,
-    reused: unchanged.incomplete
-      ? null
-      : unchanged.contracts.length > 0 && unchanged.contracts.every((c) => c.reused),
+    restored,
+    coldFirst,
+    warm,
+    cold,
+    pair: pair(warm.caught, cold.caught),
+    caught: fresh.filter((s) => s.caught).length,
     lost,
     retained,
+    staleCandidates,
     clear,
-    secondsToClear:
-      clear && beforeFix.every(caught) ? [...beforeFix, fixed].reduce((sum, s) => sum + s.seconds, 0) : null,
-    caughtAgain: regression.incomplete ? null : caught(regression),
+    secondsToClear: clear ? [...beforeFix, fixed].reduce((sum, s) => sum + s.seconds, 0) : null,
     unmatched: steps.flatMap((s) => s.unmatched).length,
     incomplete: steps.filter((s) => s.incomplete).length,
     cost: steps.reduce((sum, s) => sum + s.cost + s.gradingCost, 0),
@@ -148,10 +203,9 @@ if (import.meta.main) {
       save: { type: "string" },
     },
   });
-  const repeat = Number(values.repeat);
-  if (!Number.isSafeInteger(repeat) || repeat < 1) throw new Error("Use --repeat with a positive integer.");
+  const repeat = repeatCount(values.repeat);
   const available = names("cases").sort();
-  const selected = positionals.length ? positionals : available;
+  const selected = positionals.length ? [...new Set(positionals)] : available;
   const families = selected.flatMap((name) => {
     if (!available.includes(name)) throw new Error(`Unknown case: ${name}`);
     const known = read<Case>("cases", name);
@@ -161,17 +215,43 @@ if (import.meta.main) {
     return [{ name, known }];
   });
   if (!process.env.OPENROUTER_API_KEY) throw new Error("Set OPENROUTER_API_KEY to run live evaluations.");
-  const results = await inParallel(families, ({ name, known }) => stability(name, known, repeat), values);
+  const results = await inParallel(
+    families.map((family, i) => ({ ...family, coldFirst: i % 2 === 1 })),
+    ({ name, known, coldFirst }) => stability(name, known, repeat, review, compare, coldFirst),
+    values,
+  );
   const answer = (value: boolean | null) => (value === null ? "unknown" : value ? "yes" : "no");
   for (const r of results) {
     const lost = r.lost === null ? "unknown" : r.lost.join(", ") || "none";
     const fixed = r.secondsToClear === null ? "" : ` in ${r.secondsToClear.toFixed(1)} s`;
+    const diagnosis = (s: typeof r.warm) => (s.incomplete ? "incomplete" : s.outcome);
     console.log(
-      `${r.name}: caught ${r.caught}/${repeat} fresh, reused ${answer(r.reused)}, kept number ${answer(r.retained)}, lost at ${lost}`,
+      `${r.name}: caught ${r.caught}/${repeat} fresh, reused all reviewer answers ${answer(r.unchanged.reviewersReused)}, kept number ${answer(r.retained)}, lost at ${lost}`,
     );
     console.log(
-      `  Cleared ${answer(r.clear)}${fixed}, caught regression ${answer(r.caughtAgain)}, ${r.unmatched} unmatched, ${r.incomplete} incomplete, $${r.cost.toFixed(3)}`,
+      `  Scripted fix passed ${answer(r.fixed.incomplete ? null : r.fixed.status === 0)}, tracked issue cleared ${answer(r.clear)}${fixed}, ${r.staleCandidates.length} possible stale reports`,
+    );
+    console.log(
+      `  Restored ${diagnosis(r.restored)}, changed with history ${diagnosis(r.warm)}, without history ${diagnosis(r.cold)}, ${r.unmatched} unmatched, ${r.incomplete} incomplete, $${r.cost.toFixed(3)}`,
     );
   }
+  const tracked = results.filter((r) => r.clear !== null);
+  console.log(
+    `${results.length} incidents. ${results.filter((r) => !r.fixed.incomplete && r.fixed.status === 0).length} scripted fixes passed. Of ${tracked.length} tracked fixes, ${tracked.filter((r) => r.clear).length} cleared.`,
+  );
+  const exact = results.map((r) => r.restored);
+  const reused = exact.filter((s) => s.reviewersReused);
+  console.log(
+    `Exact restorations caught ${exact.filter((s) => s.caught).length}/${exact.length}, ${exact.filter((s) => s.incomplete).length} incomplete.`,
+  );
+  console.log(
+    `${reused.length} restorations reused all reviewer answers. Of these, ${reused.filter((s) => s.calls.check).length} called a checker.`,
+  );
+  console.log(
+    "Changed regression by incident: " +
+      (["both", "warm only", "cold only", "neither", "incomplete"] as const)
+        .map((key) => `${key} ${results.filter((r) => r.pair === key).length}`)
+        .join(", "),
+  );
   if (results.some((r) => r.incomplete)) process.exitCode = 2;
 }

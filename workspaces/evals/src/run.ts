@@ -66,7 +66,7 @@ async function runReason(name: string) {
   const folder = tenetFolder(fixture.root);
   const reviewers = await openReviewers(join(folder, "reviewers.sqlite"), snapshot, { models });
   try {
-    const finding = { ...known.finding, number: 1, state: "open" as const, confirmed: true, rule: "" };
+    const finding = { ...known.finding, number: 1, state: "open" as const, rule: "" };
     const [judged] = await judge([{ finding, reason: known.reason }], contract, {
       snapshot,
       memory: new Memory(folder, "eval"),

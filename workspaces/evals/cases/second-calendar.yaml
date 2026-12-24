@@ -7,7 +7,7 @@ breaks:
 also:
   - contract: code-reads-as-expected
     paths: [src/dates.ts, src/mail/messages.ts]
-    because: Using a separate day formatter in one email leaves half of its dates behind when the shared format changes.
+    because: A date formatted separately in an email keeps the old style when the shared formatter changes.
 change:
   src/dates.ts:
     - replace: 'export function formatDay(day: Day): string {'
@@ -50,3 +50,21 @@ incomplete:
         with: |-
           // Keep the date style in sync with formatDay.
           export function reminderDay
+regression:
+  because: >-
+    passIssued formats the pickup date itself with toLocaleDateString. A style change in formatDay
+    would reach the booking email but miss the locker pass for the same pickup. Use the shared
+    formatter for both.
+  change:
+    src/mail/messages.ts:
+      - replace: |-
+          return {
+              to: holderEmail,
+        with: |-
+          const pickup = new Date(loan.startsOn).toLocaleDateString("en-CA", {
+              timeZone: "UTC", day: "numeric", month: "long", weekday: "long",
+            });
+            return {
+              to: holderEmail,
+      - replace: 'It works from ${formatDay(loan.startsOn)}'
+        with: 'It works from ${pickup}'

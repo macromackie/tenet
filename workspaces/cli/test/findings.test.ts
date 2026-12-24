@@ -35,6 +35,27 @@ test("a finding stays until a reviewer calls it fixed, and comes back with the c
   expect(states(back)).toEqual(["open"]);
 });
 
+test("restoring an old tree rechecks a problem that moved to another file during repair", async () => {
+  using repository = new Repository(FILES);
+  const original = problem("src/a.ts", "retry(send);");
+  repository.write({ [original.path]: original.quote });
+  await repository.check({ review: () => ({ problems: [original] }) });
+  repository.write({ "src/a.ts": "deliver();", "src/b.ts": "retry(send, 2);" });
+  await repository.check({
+    review: () => ({
+      problems: [{ ...problem("src/b.ts", "retry(send, 2);"), earlier: 1, why: "Same delivery." }],
+    }),
+  });
+  repository.write({ "src/b.ts": "send();" });
+  await repository.check({
+    review: () => ({ problems: [], earlier: [{ number: 1, fixed: true, why: "One attempt." }] }),
+  });
+  repository.write({ [original.path]: original.quote, "src/b.ts": FILES["src/b.ts"] });
+  const restored = await repository.check({});
+  expect(restored.asked).toEqual(["check"]);
+  expect(restored.report.open).toMatchObject([{ findings: [{ issue: 1, path: original.path }] }]);
+});
+
 test("undoing the edit that a finding is about does not leave the finding open", async () => {
   using repository = new Repository(FILES);
   repository.write({ "src/a.ts": "export const one = 1;\n" });
@@ -59,14 +80,23 @@ test("a new problem on a line that reads like a settled one gets a second look a
   await repository.check({ review: () => ({ problems: [hides("a")] }) });
   repository.write({ "src/a.ts": inside("b") });
   const earlier = [{ number: 1, fixed: true, why: "a is gone." }];
-  const second = await repository.check({ review: () => ({ problems: [hides("b")], earlier }) });
+  const second = await repository.check({
+    review: () => ({ problems: [hides("b")], earlier }),
+    check: () => ({ goesWrong: hides("b").problem }),
+  });
   expect(second.asked).toContain("check");
   expect(second.report.open.map(({ problem: text }) => text)).toEqual(["b hides a failure."]);
 
   const hear = () => ({ reasons: [{ number: 2, reason: "b may fail." }], answer: "" });
   await repository.check({ hear }, { reply: "2 is fine, b may fail" });
   repository.write({ "src/a.ts": inside("b") + inside("c") });
-  const third = await repository.check({ review: () => ({ problems: [hides("c")] }) });
+  const third = await repository.check({
+    review: () => ({
+      problems: [hides("c")],
+      earlier: [{ number: 2, fixed: false, why: "Only b may fail." }],
+    }),
+    check: () => ({ goesWrong: hides("c").problem }),
+  });
   expect(third.report.open.map(({ problem: text }) => text)).toEqual(["c hides a failure."]);
 });
 
@@ -122,7 +152,9 @@ test("a refusal that keeps misquoting the code settles nothing", async () => {
     { reply: "1 is fine, x is a coordinate" },
   );
   expect(memory.findings[0]?.refused).toBeUndefined();
-  expect(report.unfinished.map(({ name }) => name)).toEqual(["your reason for 1"]);
+  expect(report.unfinished.map(({ name }) => name)).toEqual(["names"]);
+  expect(report.unfinished[0]?.why).toContain("issue 1");
+  expect(report.results).toMatchObject([{ id: "names", result: "not finished" }]);
 });
 
 test("evidence that is not in the repository is left out, and costs no second answer", async () => {
@@ -173,8 +205,32 @@ test("a finding and an accepted reason follow their code when its file gets anot
   await repository.check({ hear }, { reply: "1 is fine, x is a coordinate" });
 
   repository.write({ "src/new.ts": null, "src/point.ts": code });
-  const review = () => ({ problems: [], earlier: [{ number: 2, fixed: false, why: "It is still y." }] });
-  const { report } = await repository.check({ review });
+  const review = () => ({
+    problems: both.map((claim, i) => ({
+      ...claim,
+      path: "src/point.ts",
+      earlier: i + 1,
+      why: "The same coordinate moved.",
+    })),
+  });
+  const { report } = await repository.check({
+    review,
+    check: () => [
+      "verdict",
+      {
+        findings: [
+          { number: 1, stands: false, why: "x is still a coordinate." },
+          {
+            number: 2,
+            stands: true,
+            why: "It is still y.",
+            goesWrong: "y hides the unit.",
+            doneWhen: "Name the unit.",
+          },
+        ],
+      },
+    ],
+  });
   expect(report.open.flatMap(({ findings }) => findings)).toMatchObject([
     { number: 2, path: "src/point.ts" },
   ]);
@@ -184,14 +240,16 @@ test("a finding and an accepted reason follow their code when its file gets anot
 test("a reviewer that repeats an accepted finding does not make its author answer twice", async () => {
   using repository = new Repository(FILES);
   repository.write({ "src/a.ts": "export const x = 1;\nexport const y = x;\n" });
-  const quoting = (quote: string) => () => ({
-    problems: [{ ...problem("src/a.ts", quote), problem: "Nobody can tell what these are." }],
-    earlier: [{ number: 1, fixed: false, why: "They still say nothing." }],
+  const quoting = (quote: string) => ({
+    ...problem("src/a.ts", quote),
+    problem: "Nobody can tell what these are.",
   });
-  await repository.check({ review: quoting("export const x = 1;") });
+  await repository.check({ review: () => ({ problems: [quoting("export const x = 1;")] }) });
   repository.write({ "src/a.ts": "export const x = 1;\nexport const y = x * 1;\n" });
   const hear = () => ({ reasons: [{ number: 1, reason: "They are coordinates." }], answer: "" });
-  const review = quoting("export const y = x * 1;");
+  const review = () => ({
+    problems: [{ ...quoting("export const y = x * 1;"), earlier: 1, why: "They still say nothing." }],
+  });
   const { report } = await repository.check({ hear, review }, { reply: "1 is fine, they are coordinates" });
   expect(report.accepted).toHaveLength(1);
   expect(report.open).toEqual([]);
@@ -234,16 +292,17 @@ test("what would do the most harm is read first, because a long list is cut", as
     arrange: () => ({ groups: [], worst: [3, 2] }),
   });
   expect(report.open.flatMap(({ findings }) => findings.map(({ number }) => number))).toEqual([3, 2, 1]);
-  report.open[0]!.problem = "Serious problem. ".repeat(500);
+  report.open[0]!.problem = "Serious problem. ".repeat(250);
+  report.open[1]!.problem = "Second problem. ".repeat(250);
   using snapshot = freeze(repository.root);
   const page = issuePage({ ...report, plan: { ...report.plan, snapshot } });
-  expect(page.issues.map((issue) => issue.shown)).toEqual([true, false, false]);
+  for (const issue of page.issues) expect(page.full).toContain(issue.text);
   expect(page.text).toContain(page.issues[0]!.text);
   expect(page.text).not.toContain(page.issues[1]!.text);
   expect(page.text).toContain("2 more issues");
 });
 
-test("an accepted reason is told for as long as its file is in the change, whatever it quoted", async () => {
+test("restoring a previously excused change after a fix requires a new decision", async () => {
   using repository = new Repository({ ...FILES, "src/a.ts": "guard();\nexport const first = 1;\n" });
   repository.write({ "src/a.ts": "export const first = 1;\n" });
   await repository.check({
@@ -251,10 +310,26 @@ test("an accepted reason is told for as long as its file is in the change, whate
   });
   const hear = () => ({ reasons: [{ number: 1, reason: "The caller guards." }], answer: "" });
   await repository.check({ hear }, { reply: "1 is fine, the caller guards" });
-  repository.write({ "src/a.ts": "export const first = 1;\nexport const second = 2;\n" });
-  const { report, broken } = await repository.check({});
+  const excused = { "src/a.ts": "export const first = 1;\nexport const second = 2;\n" };
+  repository.write(excused);
+  const { report, broken } = await repository.check({
+    review: () => ({
+      problems: [],
+      earlier: [{ number: 1, fixed: false, why: "That caller still guards both operations." }],
+    }),
+  });
   expect(report.accepted).toHaveLength(1);
   expect(broken).toEqual([]);
+  expect((await repository.check({})).asked).toEqual([]);
+  repository.write({ "src/a.ts": "guard();\n" + excused["src/a.ts"] });
+  await repository.check({
+    review: () => ({ problems: [], earlier: [{ number: 1, fixed: true, why: "The guard is back." }] }),
+  });
+  repository.write(excused);
+  const restored = await repository.check({
+    review: () => ({ problems: [{ ...problem("src/a.ts", "guard();"), earlier: 1, why: "Removed again." }] }),
+  });
+  expect(restored.report.open).toMatchObject([{ findings: [{ issue: 1 }] }]);
 });
 
 test("an old quote alone cannot keep a removed problem open", async () => {
@@ -272,20 +347,174 @@ test("an old quote alone cannot keep a removed problem open", async () => {
   expect(report.closed).toMatchObject([{ number: 1 }]);
 });
 
-test("a rewritten problem keeps its number and gets a current quote", async () => {
+test("a partial repair keeps its issue number and replaces all advice with checked current facts", async () => {
   using repository = new Repository(FILES);
-  repository.write({ "src/a.ts": "export const x = 1;\n" });
-  await repository.check({ review: () => ({ problems: [problem("src/a.ts", "export const x = 1;")] }) });
-  repository.write({ "src/a.ts": "export const x = 3;\n" });
+  repository.write({ "src/a.ts": "retry(send);\n" });
+  await repository.check({
+    review: () => ({ problems: [{ ...problem("src/a.ts", "retry(send);"), title: "Duplicate sends" }] }),
+  });
+  repository.write({ "src/a.ts": "deliver();\n", "src/b.ts": "return send().catch(success);\n" });
+  const updated = {
+    ...problem("src/b.ts", "return send().catch(success);"),
+    earlier: 1,
+    why: "The extracted sender still hides failed delivery from the queue.",
+    title: "False success",
+    doneWhen: "Log the failure.",
+  };
   const { report } = await repository.check({
-    review: () => ({
-      problems: [],
-      earlier: [{ number: 1, fixed: false, why: "Still x.", quote: "export const x = 3;" }],
+    review: () => ({ problems: [updated] }),
+    check: () => ({
+      stands: true,
+      goesWrong: "The queue drops failed jobs.",
+      doneWhen: "Propagate failure.",
     }),
   });
-  expect(report.status).toBe(1);
-  expect(report.open[0]?.findings[0]).toMatchObject({ issue: 1, quote: "export const x = 3;" });
+  expect(report.open).toMatchObject([
+    {
+      title: updated.title,
+      problem: "The queue drops failed jobs.",
+      doneWhen: "Propagate failure.",
+      findings: [{ issue: 1, path: updated.path, quote: updated.quote }],
+    },
+  ]);
 });
+
+test("disproving a proposed revision never settles the original finding or a reply", async () => {
+  using repository = new Repository(FILES);
+  const original = problem("src/a.ts", "export const x = 1;");
+  repository.write({ [original.path]: original.quote + "\n" });
+  await repository.check({ review: () => ({ problems: [original] }) });
+  repository.write({ [original.path]: "export const y = 2;\n" });
+  const review = () => ({
+    problems: [{ ...original, quote: "export const y = 2;", earlier: 1, why: "Still the same issue." }],
+  });
+  const { report } = await repository.check(
+    {
+      review,
+      check: () => ({ stands: false, resolved: "", why: "This claim is for a different value." }),
+      hear: () => ({ reasons: [{ number: 1, reason: "x is a coordinate." }], answer: "" }),
+    },
+    { reply: "1 is fine because x is a coordinate." },
+  );
+  expect(report.open).toMatchObject([{ findings: [{ issue: 1 }] }]);
+  expect(report.unfinished.map(({ name }) => name)).toContain("names");
+  const retried = await repository.check({ review, check: () => ({ goesWrong: "y still hides the unit." }) });
+  expect(retried.report.open).toMatchObject([{ problem: "y still hides the unit." }]);
+  expect(retried.report.unfinished).toEqual([]);
+
+  repository.write({ [original.path]: "export const durationMs = 2;\n" });
+  const final = await repository.check({
+    review: () => ({
+      problems: [{ ...original, quote: "export const durationMs = 2;", earlier: 1, why: "Still ambiguous." }],
+    }),
+    check: () => ({ stands: false, resolved: "durationMs names the unit." }),
+  });
+  expect(final.report.closed).toMatchObject([{ number: 1, note: "durationMs names the unit." }]);
+  expect(final.report.status).toBe(0);
+});
+
+test("two independent breaches can share a changed line", async () => {
+  using repository = new Repository(FILES);
+  const first = problem("src/a.ts", "send(user.secret);");
+  repository.write({ [first.path]: first.quote + "\n" });
+  const { report } = await repository.check({
+    review: () => ({ problems: [first, { ...first, problem: "This also exposes a secret." }] }),
+  });
+  expect(report.open).toHaveLength(2);
+});
+
+test("a matching line outside the contract cannot take over an open finding", async () => {
+  using repository = new Repository(FILES);
+  const first = problem("src/old.ts", "retry(send);");
+  repository.write({ [first.path]: first.quote });
+  await repository.check({ review: () => ({ problems: [first] }) });
+  repository.write({ [first.path]: null, "outside.ts": first.quote, "src/a.ts": "other();" });
+  const { report, memory } = await repository.check({});
+  expect(report.status).toBe(2);
+  expect(report.unfinished[0]?.why).toContain("Restore names coverage");
+  expect(memory.findings[0]).toMatchObject({ state: "open", path: first.path });
+});
+
+test("a moved operation keeps its issue when another file copies the same line", async () => {
+  using repository = new Repository(FILES);
+  const first = problem("src/old.ts", "retry(send);");
+  repository.write({ [first.path]: "function deliver() {\nretry(send);\n}\n" });
+  await repository.check({ review: () => ({ problems: [first] }) });
+  repository.write({
+    [first.path]: null,
+    "src/another.ts": "// context\n".repeat(300) + "function exportData() {\nretry(send);\n}\n",
+    "src/moved.ts": "function deliver() {\nretry(send);\n}\n",
+  });
+  const outside = await repository.check({}, { paths: [first.path] });
+  expect(outside.report.unfinished).toMatchObject([{ wholeChange: true }]);
+  const narrow = await repository.check({}, { paths: ["src/moved.ts"] });
+  expect(narrow.report.status).toBe(2);
+  const { report } = await repository.check({
+    review: () => ({
+      problems: [{ ...first, path: "src/moved.ts", earlier: 1, why: "deliver still retries." }],
+    }),
+  });
+  expect(report.open).toMatchObject([{ findings: [{ issue: 1, path: "src/moved.ts" }] }]);
+});
+
+test.each([true, false])(
+  "an unrelated claim cannot confirm an exception, even if it stands (%s)",
+  async (stands) => {
+    using repository = new Repository(FILES);
+    const claim = problem("src/a.ts", "retry(send);");
+    repository.write({ [claim.path]: "function ui() {\nretry(send);\n}\n" });
+    await repository.check({ review: () => ({ problems: [claim] }) });
+    const reason = "The owner allows interactive retries.";
+    const hear = () => ({ reasons: [{ number: 1, reason }], answer: "" });
+    await repository.check({ hear }, { reply: reason });
+    repository.write({ "src/b.ts": "function queue() {\nretry(send);\n}\n" });
+    const { report } = await repository.check({
+      review: () => ({ problems: [{ ...claim, path: "src/b.ts", earlier: 1, why: "Another retry." }] }),
+      check: () => ({ stands, different: true, goesWrong: "Queue retries repeat deliveries." }),
+    });
+    if (stands) expect(report.open).toMatchObject([{ findings: [{ issue: 2, path: "src/b.ts" }] }]);
+    expect(report.unfinished.map(({ name }) => name)).toContain("names");
+    expect(report.accepted).toMatchObject([{ issue: 1, path: claim.path, reason }]);
+  },
+);
+
+test.each(["caller", "rule"])(
+  "a changed %s can invalidate an accepted reason under the same number",
+  async (change) => {
+    const rules = ".contracts/send.md";
+    const finding = problem("src/send.ts", "export const deliver = () => retryTwice(send);");
+    using repository = new Repository({
+      [rules]: contract(
+        "Delivery",
+        "Only the queue may retry queued sends. An interactive sender may retry.",
+      ),
+      [finding.path]: "export const deliver = () => send();\n",
+      "src/caller.ts": "interactive(deliver);\n",
+    });
+    repository.write({ [finding.path]: finding.quote + "\n" });
+    await repository.check({ review: () => ({ problems: [finding] }) });
+    const reason = "Only the interactive caller uses deliver.";
+    const hear = () => ({ reasons: [{ number: 1, reason }], answer: "" });
+    await repository.check({ hear }, { reply: reason });
+    repository.write({ "src/caller.ts": "interactive(deliver); // UI\n" });
+    const kept = await repository.check({
+      review: () => ({ problems: [], earlier: [{ number: 1, fixed: false, why: reason }] }),
+    });
+    expect(kept.report.status).toBe(0);
+    expect(kept.report.accepted).toHaveLength(1);
+    if (change === "caller")
+      repository.write({ "src/caller.ts": "interactive(deliver);\nqueue(deliver);\n" });
+    else repository.write({ [rules]: contract("Delivery", "No sender may ever retry.") });
+    const why = change === "caller" ? "The queue now uses deliver too." : "The rule now forbids all retries.";
+    const { report, memory } = await repository.check({
+      review: () => ({ problems: [{ ...finding, earlier: 1, why }] }),
+      check: (text) => ({ stands: text.includes(reason) && text.includes(why), goesWrong: why }),
+    });
+    expect(report.open).toMatchObject([{ problem: why, findings: [{ issue: 1 }] }]);
+    expect(states({ memory })).toEqual(["open"]);
+    expect(report.accepted).toHaveLength(0);
+  },
+);
 
 test("narrowing a contract cannot silently clear an open issue", async () => {
   using repository = new Repository(FILES);
@@ -311,17 +540,21 @@ test("a checker corrects the repair and the explanation in the same review", asy
   expect(memory.findings[0]?.doneWhen).toBe(outcome);
 });
 
-test("unchecked advice cannot be presented as confirmed", async () => {
-  using repository = new Repository(FILES);
-  repository.write({ "src/a.ts": "export const x = 1;\n" });
-  const review = () => ({ problems: [problem("src/a.ts", "export const x = 1;")] });
-  const { report } = await repository.check({ review, check: () => ({ stands: true, doneWhen: " " }) });
-  expect(report.status).toBe(2);
-  expect(report.open).toHaveLength(0);
-  expect(report.unfinished[0]?.why).toContain("doneWhen");
-  const resumed = await repository.check({
-    review,
-    check: () => ({ stands: true, doneWhen: "Use the unit in the name." }),
-  });
-  expect(resumed.report.open[0]?.doneWhen).toBe("Use the unit in the name.");
-});
+test.each(["doneWhen", "goesWrong"])(
+  "a missing %s leaves the claim pending until a checker answers",
+  async (field) => {
+    using repository = new Repository(FILES);
+    repository.write({ "src/a.ts": "export const x = 1;\n" });
+    const review = () => ({ problems: [problem("src/a.ts", "export const x = 1;")] });
+    const { report } = await repository.check({ review, check: () => ({ stands: true, [field]: " " }) });
+    expect(report.status).toBe(2);
+    expect(report.open).toHaveLength(0);
+    expect(report.unfinished[0]?.why).toContain(field);
+    const resumed = await repository.check({
+      review,
+      check: () => ({ stands: true, doneWhen: "Use the unit in the name." }),
+    });
+    expect(resumed.asked).toEqual(["check"]);
+    expect(resumed.report.open[0]?.doneWhen).toBe("Use the unit in the name.");
+  },
+);

@@ -4,13 +4,13 @@ import { inputs, restore, validate, type Pair } from "../src/incidents/experimen
 
 const cases = incidents();
 
-test("each project has two tuning incidents and six held out, with distinct pinned fixes", () => {
+test("each project contributes distinct pinned fixes to each comparison", () => {
   const projects = Map.groupBy(cases, (task) => task.repo);
   expect(projects.size).toBe(6);
-  expect(cases).toHaveLength(48);
   for (const tasks of projects.values()) {
     expect(tasks.filter((task) => task.set === "tune")).toHaveLength(2);
     expect(tasks.filter((task) => task.set === "hold")).toHaveLength(6);
+    expect(tasks.filter((task) => task.set === "fresh")).toHaveLength(5);
   }
   for (const field of ["name", "request", "before", "after"] as const)
     expect(new Set(cases.map((task) => task[field])).size).toBe(cases.length);

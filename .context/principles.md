@@ -8,45 +8,70 @@ description: How to decide what belongs in Tenet and what to do when good aims c
 
 ## What deserves a finding?
 
-1. **The contract supplies the rule.** Code selects files, counts things and gathers evidence.
-   A reviewer must connect the change to a rule the owner chose. A size limit, a score or
-   a preference for familiar code cannot make that decision. A task can ask for behavior
-   no contract covers. Check the task separately even when every contract passes.
-2. **Judge the direction of the change.** Point to something the change makes worse.
-   A better design may replace an old convention. Allow a migration that moves real work,
-   protects existing callers and gives the old path a clear end. Use `tenet --all` when
-   the job is to examine existing code.
-3. **Explain the consequence.** Say who does what and what goes wrong. For a design problem,
-   name the next edit that would go wrong and where. If the evidence supports two reasonable
-   designs and both keep the contract, leave the choice to the author.
+**Name the rule and the cause.** Code can point to a copy or count lines. The reviewer
+must show how the selected change breaks a rule the owner chose. Follow each operation
+from caller to result, even through unchanged files outside the selected paths.
+Use `tenet --all` to judge existing code in its own right.
+
+**Show the consequence.** Try the same input on paths that should agree. Check whether
+the rule actually requires agreement. Any of these can establish a breach.
+
+| Evidence | What to show |
+| --- | --- |
+| Working behavior breaks | The active loan list used to return all rows. A new default limit hides loan 201. |
+| The change breaks an explicit design rule | The contract assigns fee policy to loans. The change moves the calculation into the queue and leaves only a forwarding function in loans. |
+| One policy now needs two edits | The booking email formats pickup and return dates separately. Change the existing date format in one place and the email shows two styles. |
+
+A rule against unused options needs evidence about today's callers. Inventing a future
+caller adds nothing. Similar code can serve different jobs. Allow a migration that moves
+real work toward a clear destination, protects callers and says when the old path can go.
 
 ## What does the author need?
 
-4. **Give one clear answer.** Combine findings that the same edit settles. Show the relevant
-   line, the consequence and a testable outcome under “Done when”. Keep any ordering or
-   behavior the fix depends on. When a short example explains the failure, give the author
-   [one they can try](research/repair.md#compare-the-advice). Leave the implementation open.
-5. **Make the limits visible.** Set `OPENROUTER_API_KEY` to an OpenRouter API key for an
-   independent checker to challenge findings and proposed fixes. Without it, label the
-   fresh agent's findings unconfirmed. A pass covers the reviewed snapshot, paths and
-   comparison. It requires at least one contract and no unanswered questions. Name
-   uncovered files.
-6. **Keep an issue open until its findings are settled.** A reviewer can confirm a fix.
-   A checker can accept the author's reason for an exception. If the file leaves the
-   change or the contract disappears, explain why the finding closed. Repeating or
-   narrowing the review cannot clear a finding.
-7. **Give reasons a fair hearing.** The coordinator handles the conversation. A fresh checker
-   can refuse a reason when the code contradicts it or it fails to explain the exception.
-   Show accepted reasons in the summary and flag facts the checker could not verify.
+**Give the author one batch.** Combine findings one edit can settle. Keep independent
+defects separate even on the same line. If the rules conflict, name the decision the
+owner must make. Show complete diagnoses in order. On a long report, index the remaining issues and tell the author where to read them.
+
+**Test the advice.** Have an independent checker look for the strongest evidence against
+the finding. Would the proposed fix solve the failure and preserve nearby behavior?
+Show the relevant line, the consequence and [an example the author can try](research/repair.md#compare-the-advice).
+State the required outcome under “Done when”. Leave the implementation open unless the rule specifies it.
+
+For the [loan lists](../workspaces/evals/cases/loans-that-have-ended.yaml), hard-coding
+200 removes the unused option but still hides loan 201. Give the author a way to check both lists.
+
+> **Done when** the unused limit option is gone, all active loans appear in due date
+> order even with 201 loans, and all ended loans appear latest first.
+
+## What changes after an edit?
+
+**Check the repair against the current code.** Use the latest edits to guide a fresh
+look at the full selected diff. Try the original trigger and check for new failures.
+If the same obligation remains unmet for that operation, keep the issue number and
+refresh the title, evidence, consequence and outcome together. A moved line proves
+little. For a late finding on earlier edits, explain what the first review missed.
+
+**Check that earlier decisions still apply.** An exception for a sender used only
+by an interactive command can survive a comment edit. A new queued caller or a stricter
+rule can invalidate it. Give a fresh checker any new or revised claim. Before reversing
+advice, explain which premise failed or what stronger evidence came to light.
+
+**Keep the limits visible.** A reviewer can confirm a fix. A checker can accept a reason
+for an exception. State its scope and flag facts the checker could not verify. Explain
+closures when a file leaves the change or a contract disappears. Repeating or narrowing
+the review cannot settle a finding. A pass requires at least one contract and no open
+issues or unanswered questions in scope. Name uncovered files. If a checker cannot
+finish, report the incomplete review.
 
 ## What belongs in Tenet?
 
-8. **Keep the smallest system that does the job.** Git owns snapshots and searches.
-   [Pi](https://github.com/earendil-works/pi) runs the agents. Types, tests and linters handle
-   what they can decide reliably. Keep experiments in the [evaluation suite](../workspaces/evals/README.md).
-   A new option, agent or abstraction needs a real job that the simpler design cannot do.
-9. **Fix the source of the mistake.** Reproduce the failure. Use the code and the owner's rule
-   to decide what the reviewer should have concluded. Then examine the contract, the
-   evidence the reviewer saw, the question and the model.
-   Fix the part that failed. Add code only when the simpler remedies fall short.
-   Try the fix on a different incident and on a change that should pass.
+**Keep the smallest system that does the job.** Git owns snapshots and searches.
+[Pi](https://github.com/earendil-works/pi) runs the agents. Types, tests and linters handle
+what they can decide reliably. Keep experiments in the [evaluation suite](../workspaces/evals/README.md).
+A new option, agent or abstraction needs a real job that the simpler design cannot do.
+
+**Fix the source of the mistake.** Reproduce the failure. Use the code and the owner's rule
+to decide what the reviewer should have concluded. Then examine the contract, the
+evidence the reviewer saw, the question and the model. Fix the part that failed.
+Add code only when simpler remedies fall short. Try the fix on a different incident
+and on a change that should pass.

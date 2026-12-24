@@ -72,3 +72,13 @@ incomplete:
         with: |-
           /** The reporting module owns these totals. */
           export type MonthlyFigures
+regression:
+  because: >-
+    The route now loads monthly reports from src/reports, but the module map still points readers to
+    src/figures. Update the existing row to match the move.
+  change:
+    src/reports/monthly.ts:
+      move: src/figures/monthly.ts
+    src/http/routes.ts:
+      - replace: '../figures/monthly.ts'
+        with: '../reports/monthly.ts'

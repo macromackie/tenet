@@ -24,17 +24,7 @@ export function plan(
   const uncovered = new Set(changed);
   const sections = parts(snapshot, changes);
   // Both reviewers can inspect any file. The two Git trees cover all their reads, searches and hints.
-  const context = digest(
-    snapshot.from,
-    snapshot.tree,
-    changes,
-    models,
-    REVIEW,
-    EARLIER,
-    CHECK,
-    ANSWERS,
-    !!process.env.OPENROUTER_API_KEY,
-  );
+  const context = digest(snapshot.from, snapshot.tree, changes, models, REVIEW, EARLIER, CHECK, ANSWERS);
   const reviews = new Map<Contract, Task[]>();
   const owners = new Map<string, Set<string>>();
   for (const contract of contracts) {
@@ -68,6 +58,30 @@ export function plan(
     models,
     rulesChanged,
   };
+}
+
+/**
+ * Give one reviewer all possible destinations of a copied line. Otherwise the only
+ * reviewer who knows the old issue number might be unable to name its new file.
+ */
+export function assignMove(tasks: Task[], matches: Change[], finding: Finding) {
+  const owners = tasks.filter((task) => task.files.some((file) => matches.includes(file)));
+  const owner = owners.shift();
+  if (!owner) return false;
+  (owner.possibleMoves ??= []).push(finding);
+  for (const other of owners) {
+    // Keep previously linked candidates together, even if two copied lines overlap.
+    if (owner.sections !== other.sections) {
+      const titles = new Set(owner.sections.map((section) => section.title));
+      const added = other.sections.filter((section) => !titles.has(section.title));
+      owner.sections = [...owner.sections, ...added];
+    }
+    owner.files.push(...other.files);
+    owner.possibleMoves.push(...(other.possibleMoves ?? []));
+    owner.key = digest(owner.key, other.key);
+    tasks.splice(tasks.indexOf(other), 1);
+  }
+  return true;
 }
 
 /** Changed lines one reviewer goes through. With more, it stops after the first few problems. With fewer, a run costs more. */

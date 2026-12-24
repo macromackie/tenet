@@ -4,19 +4,18 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # There is one way to do each job
 
-Before adding anything, whether a function, a type, a setting, a database index or a dependency, look for one that already
-does the job. If a change to one policy would need the same edit in two places, keep one implementation.
-Give new callers one path. It can replace the existing implementation. Remove the old one when its
-last caller moves.
+Before adding a function, type, setting, index or dependency, look for one that already does the job.
+Keep one implementation of each shared decision. To report a duplicate, name the policy and show which result
+would be wrong after changing it in just one place. Two copies can agree today and still break this rule.
+Give new callers one path. Remove the old one when its last caller moves.
 
 ## Why
 
-Two ways to do one job drift apart. A later fix reaches one of them, and nobody can tell which copy is right. Copies are
-the most common way that code written by agents gets worse.
+A fix to how an invoice displays prices should reach both the line items and the total.
 
 ## Bad
 
-`formatMoney` in `src/money.ts` already does this, and also handles other currencies:
+Invoice line items use `formatMoney` from `src/money.ts`. The total has its own currency format.
 
     // src/reports/format.ts
     const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;

@@ -4,8 +4,8 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # A change leaves nothing behind
 
-When a change replaces or removes something, everything that only existed for it goes too: callers, helpers, types,
-settings, tests, stored values that nothing reads any more, and comments and documents that describe the old way.
+When a change replaces or removes something, remove everything that served it alone. Check callers, helpers, types,
+settings, tests, stored values, comments and documents. Trace any remaining uses, even under a different name.
 For a removed action, find and read the instructions and message templates for that workflow, even when they never name the code.
 They must stop promising the action. Check external readers and retention requirements before treating stored data as unused.
 
@@ -23,4 +23,5 @@ The same change stops writing `legacyPlan` after all readers have migrated and p
 
 ## Exceptions
 
-- Keep data needed for retention or recovery. For temporary copies, name the condition for safe removal.
+- Keep what existing readers still use during a migration. For temporary copies, name the condition for safe removal.
+- Keep data needed for retention or recovery.

@@ -1,0 +1,39 @@
+import { expect, test } from "bun:test";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { freeze } from "../src/git.ts";
+import { MODELS, openReviewers } from "../src/reviewer.ts";
+import { FILES, Repository } from "./fixture.ts";
+
+for (const failure of ["slow", "refused"]) {
+  test(`only a refusal drops the final verdict requirement (${failure} request)`, async () => {
+    using repository = new Repository(FILES);
+    using snapshot = freeze(repository.root);
+    const faux = fauxProvider({ provider: "openrouter", models: [{ id: MODELS.check.modelId }] });
+    const payloads: unknown[] = [];
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("read", { path: "src/a.ts" }), { stopReason: "toolUse" }),
+      async (_, options, __, model) => {
+        payloads.push(await options?.onPayload?.({}, model));
+        if (failure === "refused") throw new Error("400: host refuses tool_choice");
+        return new Promise<never>((_, reject) =>
+          options?.signal?.addEventListener("abort", () => reject(new Error("stopped"))),
+        );
+      },
+      async (_, options, __, model) => {
+        payloads.push(await options?.onPayload?.({}, model));
+        return fauxAssistantMessage(fauxToolCall("verdict", { findings: [] }), { stopReason: "toolUse" });
+      },
+    ]);
+    const reviewers = await openReviewers(":memory:", snapshot, { provider: faux.provider });
+    try {
+      const reply = await reviewers.ask({ role: "check", instructions: "Check a file.", question: "a.ts" });
+      expect(reply).toEqual({ answer: { findings: [] } });
+      const forced = { tool_choice: { type: "function", function: { name: "verdict" } } };
+      expect(payloads[0]).toMatchObject(forced);
+      if (failure === "slow") expect(payloads[1]).toMatchObject(forced);
+      else expect(payloads[1]).not.toHaveProperty("tool_choice");
+    } finally {
+      await reviewers.close();
+    }
+  }, 10_000);
+}

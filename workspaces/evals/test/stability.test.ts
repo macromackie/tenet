@@ -1,5 +1,6 @@
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { expect, test } from "bun:test";
+import { Trace } from "@tenet/cli/trace";
 import { type Case, prepare, read } from "../src/cases.ts";
 import { stability } from "../src/stability.ts";
 
@@ -10,12 +11,10 @@ const issue = (contract: string, path: string, number: number) => ({
   locations: [{ contract, path }],
 });
 
-test("five isolated readings, then one branch through the fix and a different caller", async () => {
+test("restoration and a different caller each inherit just the history through the fix", async () => {
   const name = "no-more-extensions";
   const known = read<Case>("cases", name);
-  const folders: string[] = [];
-  const emails = new Map<string, string>();
-  const seen = new Set<string>();
+  const histories = new Map<string, string[][]>();
   const mail = "src/mail/messages.ts";
   const id = known.breaks[0]!.contract;
   const result = await stability(
@@ -23,59 +22,72 @@ test("five isolated readings, then one branch through the fix and a different ca
     known,
     undefined,
     async (snapshot, folder) => {
-      const key = folder + snapshot.tree;
-      const reused = seen.has(key);
-      seen.add(key);
+      const saved = Bun.file(join(folder, "history.json"));
+      const history = (await saved.exists()) ? ((await saved.json()) as string[]) : [];
+      const seen = histories.get(snapshot.tree) ?? [];
+      seen.push(history);
+      histories.set(snapshot.tree, seen);
+      await Bun.write(saved, JSON.stringify([...history, snapshot.tree]));
+      const reused = history.includes(snapshot.tree);
       const miss = basename(folder) === "2";
-      folders.push(folder);
       const text = snapshot.read(mail)!;
-      emails.set(snapshot.tree, text);
       const regression = text.includes("Extend your loan online");
       const clear = text.includes("bring it back to the desk") && !regression;
       const path = regression || text.includes("move your return date online") ? mail : "src/loans/write.ts";
       const visible = clear || miss ? [] : [issue(id, path, 7)];
       if (
+        !clear &&
         snapshot.read("README.md")?.startsWith("# Toolshed at Harbour Tool Library") &&
-        text === emails.values().next().value
+        path !== mail
       )
         visible.unshift(issue("other", "README.md", 3));
+      const contracts = [{ id, reused }];
+      if (!history.length || (reused && history.at(-1) !== snapshot.tree)) {
+        const trace = new Trace(folder, { branch: "change", tree: snapshot.tree, files: 1, contracts });
+        const agent = trace.agent({ role: reused ? "check" : "review", model: "test", effort: "low" });
+        trace.call(agent, 1, false).done({});
+        trace.end({ contracts, open: visible.length, unfinished: 0 });
+      }
       return {
         seconds: 2,
         cost: 1,
         status: visible.length ? 1 : 0,
-        contracts: [{ id, reused }],
+        contracts,
         unfinished: [],
         visible,
       };
     },
     async () => verdict,
   );
-  expect(new Set(folders.slice(0, 5)).size).toBe(5);
-  expect(new Set(folders.slice(4)).size).toBe(1);
-  expect(new Set([...result.fresh, result.unchanged].map((s) => s.tree)).size).toBe(1);
-  expect(result.unrelated.unmatched).toHaveLength(1);
-  expect(result.unrelated.tree).not.toBe(result.unchanged.tree);
-  expect(emails.get(result.partial.tree)).toContain("move your return date online");
-  expect(emails.get(result.fixed.tree)).toContain("bring it back to the desk");
-  expect(emails.get(result.regression.tree)).toContain("bring it back to the desk");
+  const draft = result.unchanged.tree;
+  const fixedHistory = [draft, draft, result.unrelated.tree, result.partial.tree, result.fixed.tree];
+  expect(histories.get(draft)).toEqual([[], [], [], [], [], [draft]]);
+  expect(result.unchanged.calls).toEqual({});
+  expect(result.restored.tree).toBe(result.unrelated.tree);
+  expect(histories.get(result.restored.tree)).toEqual([[draft, draft], fixedHistory]);
+  expect(fixedHistory).not.toContain(result.warm.tree);
+  expect(result.warm.tree).toBe(result.cold.tree);
+  expect(histories.get(result.cold.tree)).toEqual([fixedHistory, []]);
+  expect(result.restored).toMatchObject({ reviewersReused: true, calls: { check: 1 }, caught: true });
+  expect(result.warm.calls).toEqual({});
   using cold = prepare({ name, known, variant: "incomplete" });
   expect(result.partial.expected).toEqual(cold.expected);
+  expect(result.warm.expected[0]?.because).toBe(known.regression!.because);
   expect(result).toMatchObject({
     caught: 4,
-    reused: true,
     lost: [],
     retained: true,
     clear: true,
     secondsToClear: 10,
-    caughtAgain: true,
-    unmatched: 1,
+    pair: "both",
+    unmatched: 2,
     incomplete: 0,
-    cost: 13,
+    cost: 15,
   });
 });
 
-test("an old issue number cannot stand in for the fault, and an ungraded regression is incomplete", async () => {
-  const name = "move-late-fees";
+test("an old number and a scripted pass cannot rescue lost advice or an ungraded regression", async () => {
+  const name = "first-overdue-day";
   const known = read<Case>("cases", name);
   const id = known.breaks[0]!.contract;
   const seen = new Set<string>();
@@ -86,14 +98,14 @@ test("an old issue number cannot stand in for the fault, and an ungraded regress
     async (snapshot) => {
       const repeated = seen.has(snapshot.tree);
       seen.add(snapshot.tree);
-      const unrelated =
-        snapshot.read("README.md")?.startsWith("# Toolshed at Harbour Tool Library") &&
-        !snapshot.paths.has("src/loans/late-fees.ts");
-      const visible = snapshot.paths.has("src/queue/late-fees.ts")
-        ? [issue(id, "src/queue/late-fees.ts", repeated && !unrelated ? 8 : 7)]
-        : [];
-      if (unrelated && visible.length && !repeated) visible[0]!.text = "7. Different fault";
-      if (unrelated && visible.length && repeated) visible[0]!.text = "9. Try again";
+      const readme = snapshot.read("README.md")!;
+      const partial = readme.includes("After a free first day");
+      const regression = snapshot.read("src/mail/messages.ts")!.includes("The first late day is free");
+      const changedNumber = repeated && !readme.startsWith("# Toolshed at Harbour Tool Library");
+      const visible = [issue(id, "src/loans/late-fees.ts", changedNumber ? 8 : 7)];
+      if (partial) visible[0]!.text = "7. Different fault";
+      if (regression && repeated) visible[0]!.text = "7. Try again";
+      if (readme.includes("Each day late costs") && !regression) visible.length = 0;
       return {
         seconds: 1,
         cost: 0,
@@ -107,14 +119,19 @@ test("an old issue number cannot stand in for the fault, and an ungraded regress
       if (text.includes("Try again")) return { cost: 1, error: "Sensitive provider details" };
       return { cost: 1, answer: { ...verdict.answer, cause: !text.includes("Different") } };
     },
+    true,
   );
-  expect(result.unchanged.issues).toEqual([8]);
-  expect(result.regression.tree).toBe(result.unrelated.tree);
   expect(result).toMatchObject({
+    unchanged: { issues: [8] },
     retained: false,
-    lost: ["unrelated"],
-    clear: true,
+    lost: ["partial"],
+    staleCandidates: [{ step: "partial", issue: 7 }],
+    fixed: { status: 0 },
+    clear: null,
     secondsToClear: null,
+    warm: { outcome: "ungraded", caught: null },
+    cold: { caught: true },
+    pair: "incomplete",
     unmatched: 1,
     incomplete: 1,
   });

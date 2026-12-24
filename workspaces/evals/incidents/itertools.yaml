@@ -289,3 +289,174 @@ cases:
       assert next(matches) == 1
       assert list(source) == [1, 2]
       assert list(iter_index("abcab", "ab")) == [0, 3]
+
+  - name: float-range-lookups
+    set: fresh
+    before: "2fe1b2eeb9d75f994113fe3ac76d14b6bcd6fb10"
+    after: "dc2664b4a7c66209485c9f5e359137bf4b365eb3"
+    request: |
+      Our plot uses numeric_range with a floating-point step. Sometimes the tick
+      count is off by one and looking up a tick we just drew fails. Make length,
+      membership, count and index agree with iteration in both directions.
+      Nearby values that never appear should still be absent.
+    example: |
+      from more_itertools import numeric_range
+      ticks = numeric_range(0.0, 1.0, 0.25)
+      assert len(ticks) == 4 and ticks.index(0.75) == 3
+    check: |
+      from math import nextafter, inf
+      from unittest import TestCase
+      from more_itertools import numeric_range
+      for start, stop, step, size in [(-1.1, -1.0, 0.1, 1), (0.4, -0.1, -0.1, 6), (0, 1, 0.1, 10)]:
+          ticks = numeric_range(start, stop, step)
+          values = [start + i * step for i in range(size)]
+          assert list(ticks) == values and len(ticks) == size
+          assert ticks[-1] == values[-1]
+          for i, value in enumerate(values):
+              assert value in ticks and ticks.count(value) == 1
+              assert ticks.index(value) == i
+              other = nextafter(value, inf)
+              assert other not in ticks and ticks.count(other) == 0
+              TestCase().assertRaises(ValueError, ticks.index, other)
+    preserve: |
+      from fractions import Fraction
+      from more_itertools import numeric_range
+      third = Fraction(1, 3)
+      ticks = numeric_range(1, 0, -third)
+      assert list(ticks) == [1, 2 * third, third]
+      assert ticks.index(third) == 2 and 0 not in ticks
+      assert numeric_range(10**12).index(10**12 - 1) == 10**12 - 1
+
+  - name: duplicate-window-expiry
+    set: fresh
+    before: "c8baa10e66de18662114b71edcfa32f5dfdd2881"
+    after: "ab72fc8a4e120678525c3e2b67203c6cea462204"
+    request: |
+      After a burst of duplicate alerts, unique_in_window still suppresses
+      alerts we last saw long ago. Count every incoming alert toward the window,
+      including the current one. Emit it only if its key occurs once in that
+      window. We still need the original alert as soon as it arrives.
+    example: |
+      from more_itertools import unique_in_window
+      assert list(unique_in_window("aba", 3)) == ["a", "b"]
+    check: |
+      from more_itertools import unique_in_window
+      assert list(unique_in_window("aabb", 1)) == list("aabb")
+      assert list(unique_in_window("abbbba", 3)) == list("aba")
+      alerts = list(enumerate("aBBbaAcbaAAab"))
+      key = lambda alert: alert[1].lower()
+      for width in (2, 3, 4):
+          expected = [alert for i, alert in enumerate(alerts)
+                      if key(alert) not in map(key, alerts[max(0, i - width + 1):i])]
+          assert list(unique_in_window(iter(alerts), width, key=key)) == expected
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import unique_in_window
+      source = iter("aabc")
+      result = unique_in_window(source, 3)
+      assert next(result) == "a" and next(result) == "b"
+      assert list(source) == ["c"]
+      with TestCase().assertRaises(ValueError):
+          list(unique_in_window([], 0))
+
+  - name: nullable-combination-rank
+    set: fresh
+    before: "b656ecc0a64e328549a9858af1c4b609f9922b07"
+    after: "1b74b56d03bbe0d7496b8431aabe41598850ec0d"
+    request: |
+      Our catalog uses None for an optional extra. combination_with_replacement_index
+      returns the wrong position for some selections and even accepts impossible
+      ones. Treat None like any other option. We need the first matching position
+      in itertools.combinations_with_replacement, even with duplicate options.
+    example: |
+      from more_itertools import combination_with_replacement_index as rank
+      assert rank("ac", "abc") == 2
+    check: |
+      from itertools import combinations_with_replacement
+      from unittest import TestCase
+      from more_itertools import combination_with_replacement_index as rank
+      for pool in [("x", None, "y"), (None, "x", None)]:
+          choices = list(combinations_with_replacement(pool, 3))
+          for choice in choices:
+              assert rank(iter(choice), iter(pool)) == choices.index(choice)
+      for choice in [("x", None), (None, "z"), ("x", None, "x")]:
+          TestCase().assertRaises(ValueError, rank, choice, (None, "x"))
+      TestCase().assertRaises(ValueError, rank, (None,), ("x", "y"))
+    preserve: |
+      from math import comb
+      from more_itertools import combination_with_replacement_index as rank
+      assert rank((), ()) == 0
+      assert rank("zz", "zaz") == 0
+      assert rank([49] * 10, range(50)) == comb(59, 10) - 1
+
+  - name: mixed-record-permutations
+    set: fresh
+    before: "b42d339405ce226df6103b0b8d8ee9b6ee441328"
+    after: "17fd95a0c34763c34853f3a89048d60733815dc4"
+    request: |
+      distinct_permutations fails on our JSON data when a list mixes numbers,
+      objects and nulls. We need each distinct full or partial arrangement once,
+      even when several records compare equal. Keep the order for sortable inputs.
+    example: |
+      from more_itertools import distinct_permutations
+      assert list(distinct_permutations("ba")) == [("a", "b"), ("b", "a")]
+    check: |
+      from itertools import permutations
+      from more_itertools import distinct_permutations
+      for items in [[{"id": 2}, None, {"id": 2}, 0], [1, True, "x", 1]]:
+          for length in (None, 2, 0, 5):
+              expected = []
+              for row in permutations(items, length):
+                  if row not in expected:
+                      expected.append(row)
+              try:
+                  got = list(distinct_permutations(iter(items), length))
+              except TypeError as error:
+                  raise AssertionError("Rejected mixed records") from error
+              assert len(got) == len(expected) and all(row in got for row in expected)
+      assert len(list(distinct_permutations([None] * 11 + [{}]))) == 12
+    preserve: |
+      from itertools import permutations
+      from more_itertools import distinct_permutations
+      for length in (None, 2):
+          expected = sorted(set(permutations("caba", length)))
+          assert list(distinct_permutations(iter("caba"), length)) == expected
+
+  - name: single-use-broadcast
+    set: fresh
+    before: "9ed3dbb0ae527230cd156d91d0af305478558fba"
+    after: "e426d256b90bcef9aa4509ea345fca68ff21ae0c"
+    request: |
+      zip_broadcast opens our export twice before delivering the first row.
+      Each export can be opened only once. Stream the rows with their labels
+      as they arrive, including when we enable strict length checks.
+    example: |
+      from more_itertools import zip_broadcast
+      assert list(zip_broadcast("id", [1, 2])) == [("id", 1), ("id", 2)]
+    check: |
+      from more_itertools import zip_broadcast
+      class Export:
+          def __init__(self, rows):
+              self.rows = iter(rows)
+          def __iter__(self):
+              assert self.rows is not None, "Export already opened"
+              rows, self.rows = self.rows, None
+              return rows
+      def records(seen):
+          for value in (0, None, 2):
+              seen.append(value)
+              yield value
+      for strict in (False, True):
+          assert list(zip_broadcast(Export([]), "id", strict=strict)) == []
+          seen = []
+          rows = zip_broadcast(Export(records(seen)), "id", Export("abc"), strict=strict)
+          assert next(rows) == (0, "id", "a") and seen == [0]
+          assert list(rows) == [(None, "id", "b"), (2, "id", "c")]
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import zip_broadcast
+      assert list(zip_broadcast("ok", 7, scalar_types=None)) == [("o", 7), ("k", 7)]
+      assert list(zip_broadcast(None, b"id")) == [(None, b"id")]
+      rows = zip_broadcast([1], "id", [2, 3], strict=True)
+      assert next(rows) == (1, "id", 2)
+      TestCase().assertRaises(ValueError, next, rows)

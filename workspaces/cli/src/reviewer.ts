@@ -22,8 +22,8 @@ import {
   ProviderDoc,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { arr, bool, compile, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
-import type { Snapshot } from "./git.ts";
+import { arr, bool, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
+import { CannotRun, type Snapshot } from "./git.ts";
 import { digest, type Lookup, look, type Section } from "./question.ts";
 import type { About, Agent, Trace } from "./trace.ts";
 
@@ -48,7 +48,14 @@ type Job = "review" | "reviewLarge" | "check" | "coordinate";
 type Thinking = "low" | "medium" | "high" | "xhigh";
 export type ModelChoice = Record<Job, { provider: string; modelId: string; thinkingLevel: Thinking }>;
 
-const LIMITS = { atOnce: 48, slowMs: 4_000, silentMs: 20_000, answerTokens: 32_000, corrections: 2 };
+const LIMITS = {
+  atOnce: 48,
+  warmupMs: 2_000,
+  slowMs: 4_000,
+  silentMs: 20_000,
+  answerTokens: 32_000,
+  corrections: 2,
+};
 /** How often each role can look things up. A run waits for every round, so only the one who hears the author gets more than one. */
 const ROUNDS: Record<Role, number> = {
   review: 1,
@@ -79,6 +86,14 @@ export const ANSWERS = {
         problem: str({ description: "What is wrong and what it leads to, in one to three plain sentences" }),
         evidence: opt(Quote),
         doneWhen: str({ description: "What will be true once it is fixed, in one sentence" }),
+        earlier: opt(
+          int({ description: "Number of the earlier finding for this same operation and obligation" }),
+        ),
+        why: opt(
+          str({
+            description: "For a linked problem, which facts still fail or overturn the earlier decision",
+          }),
+        ),
       }),
       { description: "Empty when the change keeps the contract" },
     ),
@@ -86,14 +101,12 @@ export const ANSWERS = {
       arr(
         obj({
           number: int(),
-          fixed: bool(),
-          why: str(),
-          quote: opt(
-            str({ description: "Current changed line when an open problem moved or was rewritten" }),
-          ),
+          fixed: bool({ description: "True if resolved, false if the accepted reason still applies" }),
+          why: str({ description: "The current facts that establish this" }),
         }),
         {
-          description: "One entry for each open problem listed under Found earlier",
+          description:
+            "Open or accepted findings resolved or still excused. Put continuing breaches in problems instead.",
         },
       ),
     ),
@@ -105,16 +118,22 @@ export const ANSWERS = {
         goesWrong: opt(
           str({
             description:
-              "What goes wrong because of it, as one concrete case. Leave it out when there is none, or when the author gives a reason",
+              "Give the current cause and consequence. Omit this when dismissing a claim or judging a current reply",
           }),
         ),
         doneWhen: opt(
           str({
             description:
-              "For each new finding that stands, the checked outcome that resolves it in one sentence",
+              "For each new or revised finding that stands, the checked outcome that resolves it in one sentence",
           }),
         ),
         stands: bool(),
+        different: opt(
+          bool({ description: "The proposed link concerns a different operation or obligation" }),
+        ),
+        resolved: opt(
+          str({ description: "Current evidence that separately settles the earlier open finding" }),
+        ),
         why: str({ description: "The fact that decides it, in one or two sentences" }),
         checked: opt(bool({ description: "Whether the code let you confirm the author's reason" })),
         contradiction: opt(Quote),
@@ -180,18 +199,27 @@ export type Unfinished = { unfinished: string };
 export type Reply<R extends Role> = { answer: Answers[R] } | Unfinished;
 
 export type Reviewers = {
-  /** False when nobody can check a finding, so findings stay unconfirmed. */
-  secondLooks: boolean;
   ask: <R extends Role>(question: Question<R>) => Promise<Reply<R>>;
   /** Dollars spent so far. */
   cost: () => Promise<number>;
   close: () => Promise<void>;
 };
 
-/** What is wrong with an answer that did not come through a tool call, or nothing. */
-export function misshapen(role: Role, answer: unknown): string | undefined {
-  const errors = compile(ANSWERS[role]).errors(answer);
-  return errors.map(({ path, message }) => `${path || "the answer"}: ${message}`).join("; ") || undefined;
+/** Even a fully cached review requires a working OpenRouter key. This request sends no code. */
+export async function requireAccess() {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key?.trim())
+    throw new CannotRun("Set OPENROUTER_API_KEY to your key from https://openrouter.ai and try again.");
+  const response = await fetch("https://openrouter.ai/api/v1/key", {
+    headers: { Authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(10_000),
+    redirect: "error",
+  }).catch(() => undefined);
+  if (response?.status === 401 || response?.status === 403)
+    throw new CannotRun("OpenRouter rejected OPENROUTER_API_KEY. Check your key and try again.");
+  const body = response?.ok && (await response.json().catch(() => null));
+  if (!body || typeof body !== "object" || !("data" in body) || !body.data)
+    throw new CannotRun("Could not verify access to OpenRouter. Check your connection and try again.");
 }
 
 type Notes = { answer: Answers[Role] | null };
@@ -332,17 +360,17 @@ export async function openReviewers(
     return { id, agent, conversation };
   }
 
-  /** Forgets a reviewer that failed, so that the next run asks a new one. One that was only cut short is kept. */
-  async function giveUp(id: string, agent: Agent | undefined, unfinished: string): Promise<Unfinished> {
-    if (agent) agent.unfinished = unfinished;
-    await harness.commit(async (tx) => {
-      delete (await tx.doc(KnownDoc))[id];
-    }, context);
-    return { unfinished };
-  }
-
+  /** Only an interrupted question can resume. Completed reviews belong to branch memory. */
   async function ask<R extends Role>(question: Question<R>): Promise<Reply<R>> {
     const { id, agent, conversation } = await open(question);
+    async function finish(reply: Reply<R>) {
+      if (agent) Object.assign(agent, reply);
+      await harness.commit(async (tx) => {
+        delete (await tx.doc(KnownDoc))[id];
+      }, context);
+      return reply;
+    }
+
     // The same requestId joins the submission an interrupted run made, so nothing is asked twice.
     await conversation.submit({ type: "input", content: question.question, requestId: "question" }, context);
     for (let correction = 0; ; correction++) {
@@ -351,14 +379,11 @@ export async function openReviewers(
       const failure = (await harness.snapshot(LiveDoc, conversation.id, context))?.runFailure;
       const answer = notes?.answer as Answers[R] | null;
       const wrong = answer ? question.check?.(answer, correction > 0) : `Finish now by calling "verdict".`;
-      if (answer && !wrong) {
-        if (agent) agent.answer = answer;
-        return { answer };
-      }
+      if (answer && !wrong) return finish({ answer });
       if (!answer && failure && failure.reason !== "turn_limit")
-        return giveUp(id, agent, failure.detail ?? failure.reason);
+        return finish({ unfinished: failure.detail ?? failure.reason });
       if (correction === LIMITS.corrections)
-        return giveUp(id, agent, `the reviewer gave no usable answer: ${wrong}`);
+        return finish({ unfinished: `the reviewer gave no usable answer: ${wrong}` });
       await harness.commit(async (tx) => {
         (await tx.doc(NotesDoc, conversation.id)).answer = null;
         await conversation.admit(tx, { type: "input", content: wrong! });
@@ -367,7 +392,6 @@ export async function openReviewers(
   }
 
   return {
-    secondLooks: true,
     ask,
     async cost() {
       const { models: spent } = await harness.usage(context);
@@ -469,9 +493,12 @@ function inTurn(provider: Provider, { sessions, agents, trace }: Watched): Provi
     const answers = request.messages.filter((message) => message.role === "assistant").length;
     const isLast = answers >= ROUNDS[role];
     const { promise, resolve: start } = Promise.withResolvers<void>();
-    const first = started.getOrInsert(session, promise);
-    // The first request for a large text runs alone until its answer starts, because only then can the others use what it cached.
-    if (first !== promise && size > LARGE) await first;
+    // Give the provider a chance to cache a large prompt without letting one slow host stall every reviewer.
+    if (size > LARGE) {
+      const first = started.get(session);
+      if (first) await first;
+      else started.set(session, Promise.race([promise, Bun.sleep(LIMITS.warmupMs)]));
+    }
     if (running < LIMITS.atOnce) running++;
     else await new Promise<void>((go) => waiting.push(go));
     const over = new AbortController();
@@ -499,15 +526,23 @@ function inTurn(provider: Provider, { sessions, agents, trace }: Watched): Provi
     try {
       signal.throwIfAborted();
       const heard: Answering = [];
-      const asked = [
-        ask(false, isLast ? { ...options, ...requireTool(model.id, "verdict") } : options, heard),
-      ];
-      await Promise.race([asked[0]!.catch(() => {}), Bun.sleep(LIMITS.slowMs)]);
+      const requestOptions = isLast ? { ...options, ...requireTool(model.id, "verdict") } : options;
+      const first = ask(false, requestOptions, heard);
+      // A host may refuse a forced tool. A slow request still needs the same verdict from either copy.
+      const retry = await Promise.race([
+        first.then(
+          () => undefined,
+          () => options,
+        ),
+        Bun.sleep(LIMITS.slowMs).then(() => requestOptions),
+      ]);
       signal.throwIfAborted();
-      // An answer that is being written may only be long, and a second one would win by finding less. After an error the second
-      // one may go to another host, and not all of them can be told what to call.
-      if (!isWriting(heard)) asked.push(ask(true, options));
-      yield* await Promise.any(asked).catch(() => asked[0]!);
+      // A second answer could win just by finding less than one already being written.
+      if (retry && !isWriting(heard)) {
+        yield* await Promise.any([first, ask(true, retry)]).catch(() => first);
+      } else {
+        yield* await first;
+      }
     } finally {
       over.abort();
       start();

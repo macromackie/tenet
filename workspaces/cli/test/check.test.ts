@@ -162,3 +162,69 @@ test("a change to evidence seen only by the checker invalidates a dismissal", as
   const { report } = await repository.check(model);
   expect(report.open.map((item) => item.problem)).toEqual(["The queue can send a duplicate."]);
 });
+
+function sharedIssue(repository: Repository) {
+  repository.write({ "src/a.ts": "export const x = 1;\n" });
+  return repository.check({
+    review: () => ({ problems: [problem("src/a.ts", "export const x = 1;")] }),
+    arrange: () => ({
+      groups: [{ numbers: [1, 2], problem: "x says nothing.", doneWhen: "Give it a full name." }],
+    }),
+  });
+}
+
+test("retrying an interrupted reply still answers the entire issue", async () => {
+  using repository = new Repository({ ...FILES, ".contracts/words.md": contract("Words are whole") });
+  await sharedIssue(repository);
+  const reason = "x is a coordinate.";
+  const reply = "1 is fine. " + reason;
+  await repository.check({ hear: () => new Promise(() => {}) }, { reply, stopAfter: 700 });
+  const { report } = await repository.check(
+    { hear: () => ({ reasons: [{ number: 1, reason }], answer: "" }) },
+    { reply },
+  );
+  expect(report.accepted.map((f) => f.contract).sort()).toEqual(["names", "words"]);
+});
+
+for (const first of ["reply", "review"]) {
+  test(`a shared issue's reply reaches only the remaining finding with current evidence (${first} first)`, async () => {
+    using repository = new Repository({ ...FILES, ".contracts/words.md": contract("Words are whole") });
+    const path = "src/a.ts";
+    const { memory } = await sharedIssue(repository);
+    const number = (id: string) => memory.findings.find((f) => f.contract === id)!.number;
+    const line = "export const xPos = 1;";
+    repository.write({ [path]: line + "\n" });
+    const reason = "Pos is standard in the graphics API.";
+    const current = "The new name abbreviates position.";
+    const ready = Promise.withResolvers<void>();
+    const { report } = await repository.check(
+      {
+        async hear() {
+          if (first === "reply") ready.resolve();
+          else await ready.promise;
+          return { reasons: [{ number: 1, reason }], answer: "" };
+        },
+        async review(text) {
+          if (first === "reply") await ready.promise;
+          if (text.includes("# Names say"))
+            return {
+              problems: [],
+              earlier: [{ number: number("names"), fixed: true, why: "It names the axis." }],
+            };
+          return {
+            problems: [{ ...problem(path, line), earlier: number("words"), why: "Same coordinate." }],
+          };
+        },
+        check(text) {
+          if (text.includes(reason)) return { stands: !text.includes(current) };
+          ready.resolve();
+          return { stands: true, goesWrong: current };
+        },
+      },
+      { reply: `1 is fine. ${reason}` },
+    );
+    expect(report.closed).toMatchObject([{ contract: "names" }]);
+    expect(report.heard?.judged.map(({ finding }) => finding.contract)).toEqual(["words"]);
+    expect(report.accepted).toMatchObject([{ contract: "words", quote: line }]);
+  });
+}

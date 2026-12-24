@@ -30,16 +30,39 @@ which files changed and which public examples still fail. Use the current files 
 Optionally send a JS probe to run after the edits using the imported app namespace, e.g. "return Object.keys(app)".
 Return JSON data. No host APIs. Leave probe empty to skip.
 To finish, submit an empty edits list and an empty probe after the examples pass. Save a turn for this.`;
-const budget = { turns: 4, seconds: 90, cost: 0.2 };
-const submission = obj({
+export const repairs = 2;
+export const budget = { turns: 4, seconds: 90, cost: 0.2 };
+const actions = {
   edits: arr(obj({ path: str(), replace: str(), with: str() })),
   probe: str(),
-});
-type Turn = { cost: number; answer?: Static<typeof submission>; error?: string };
+};
+const submission = obj(actions);
+const repair = obj({ ...actions, reply: str(), escalate: str() });
+const pilot = `${instructions}
+Each batch of edits or reply uses one repair. A probe alone does not. Leave unused fields empty.
+When Tenet is present, edits or a reply trigger one new review. Wait for a pass before submitting.
+Without Tenet, leave reply empty and finish once you have checked the work.
+Fix related issues together. To ask for a failing example or explain an exception, put the issue number
+and your reason in reply. You can reply alongside edits. Check earlier messages before reversing a fix.
+If a dispute repeats without new evidence, finish independent work and escalate. Use escalate alone
+to tell the owner the evidence, the attempted fix and what remains unresolved.
+Leave reply and escalate empty when submitting.`;
+type Answer = Static<typeof submission> & { reply?: string; escalate?: string };
+type Turn = { cost: number; answer?: Answer; error?: string };
 export type Editor = (input: Input, timeout: number) => Promise<Turn>;
-const edit: Editor = (input, timeout) => ask(MODELS.review, instructions, input, submission, timeout);
+export const edit: Editor = (input, timeout) =>
+  input.repairsLeft === undefined
+    ? ask(MODELS.review, instructions, input, submission, timeout)
+    : ask(MODELS.review, pilot, input, repair, timeout);
 type Advice = { feedback: string; cost: number; seconds: number; unfinished: string[] };
 type Review = (snapshot: Snapshot, stopAt: number) => Promise<Advice>;
+type Session = {
+  review?: (
+    files: Files,
+    stopAt: number,
+    reply: string,
+  ) => Promise<{ feedback: string; cost: number; clear: boolean }>;
+};
 type Step = Receipt & { turn: Turn; seconds: number; failed: string[] };
 type Input = {
   request: string;
@@ -50,6 +73,8 @@ type Input = {
   review: string | undefined;
   last: ReturnType<typeof receipt>;
   turnsLeft: number;
+  repairsLeft?: number;
+  earlier?: { review: string; reply: string }[];
 };
 
 type Assignment = {
@@ -68,53 +93,91 @@ function stopReason(done: boolean, timedOut: boolean, cost: number) {
   return "turns";
 }
 
-async function attempt(job: Assignment, editor: Editor, review?: Review) {
+export async function attempt(job: Assignment, editor: Editor, help?: Review | Session) {
   const { base, draft, request, examples } = job;
   const started = performance.now();
   const stopAt = started + budget.seconds * 1000;
-  const advice = review ? await withDraft(base, draft, (snapshot) => review(snapshot, stopAt)) : undefined;
-  let cost = advice?.cost ?? 0;
+  const advice =
+    typeof help === "function"
+      ? await withDraft(base, draft, (snapshot) => help(snapshot, stopAt))
+      : undefined;
+  const session = typeof help === "object" ? help : undefined;
+  let cost = 0;
   let files = draft;
+  let feedback: string | undefined;
+  function receive(review: Pick<Advice, "cost" | "feedback">) {
+    cost += review.cost;
+    feedback = review.feedback;
+  }
+  const earlier: NonNullable<Input["earlier"]> = [];
+  let clear = !session?.review;
+  let batches = 0;
+  let stopped: string | undefined;
+  async function check(reply: string) {
+    if (!session?.review) return;
+    clear = false;
+    if (cost >= budget.cost || performance.now() >= stopAt) return;
+    if (feedback !== undefined) earlier.push({ review: feedback, reply });
+    const result = await session.review(files, stopAt, reply);
+    receive(result);
+    clear = result.clear;
+  }
+  if (advice) receive(advice);
+  else await check("");
   let failed = await failures(files, examples);
   const steps: Step[] = [];
   let done = false;
   const before = changedFiles({ from: draft, to: base });
-  while (steps.length < budget.turns && cost < budget.cost && !done) {
+  while (steps.length < budget.turns && cost < budget.cost && !done && !stopped) {
     const start = performance.now();
     const remaining = Math.ceil(stopAt - start);
     if (remaining <= 0) break;
-    const turn = await editor(
-      {
-        request,
-        files,
-        before,
-        examples,
-        failed,
-        review: advice?.feedback,
-        last: receipt(steps.at(-1)),
-        turnsLeft: budget.turns - steps.length,
-      },
-      remaining,
-    );
+    const input: Input = {
+      request,
+      files,
+      before,
+      examples,
+      failed,
+      review: feedback,
+      last: receipt(steps.at(-1)),
+      turnsLeft: budget.turns - steps.length,
+    };
+    if (session) {
+      input.repairsLeft = repairs - batches;
+      input.earlier = earlier;
+    }
+    const turn = await editor(input, remaining);
     cost += turn.cost;
     const step: Step = { turn, seconds: 0, failed, applied: [] };
     steps.push(step);
     const answer = turn.answer;
+    const reply = answer?.reply?.trim() ?? "";
+    let sendReply = false;
     if (!answer) {
       step.error = turn.error ?? "No answer";
     } else if (performance.now() > stopAt) {
       step.error = "The answer arrived after the deadline. No edits or probe ran.";
-    } else if (!answer.edits.length && !answer.probe.trim()) {
+    } else if (answer.escalate?.trim()) {
+      stopped = "owner";
+    } else if (reply && !session?.review) {
+      step.error = "There is no review to reply to.";
+    } else if (!answer.edits.length && !answer.probe.trim() && !reply) {
       done = !failed.length;
+      if (done && !clear) stopped = "open";
+    } else if (input.repairsLeft === 0 && (answer.edits.length || reply)) {
+      stopped = "repairs";
     } else {
       files = await applyTurn(files, step, {
         stopAt,
         script: answer.probe,
-        edit: () =>
-          patch(
+        edit: () => {
+          const updated = patch(
             files,
             answer.edits.map((e) => [e.path, e.replace, e.with]),
-          ),
+          );
+          sendReply = !!reply;
+          return updated;
+        },
         examples: async (updated) => {
           failed = await failures(updated, examples);
           step.failed = failed;
@@ -124,18 +187,22 @@ async function attempt(job: Assignment, editor: Editor, review?: Review) {
       });
     }
     step.seconds = (performance.now() - start) / 1000;
+    if (session && steps.length < budget.turns && (step.applied.length || sendReply)) {
+      batches++;
+      await check(reply);
+    }
   }
   const checks = await assess(job, files, failed);
   const finished = performance.now();
   const seconds = (finished - started) / 1000;
   const timedOut = finished > stopAt;
   const result = {
-    ...verdict({ done, timedOut }, checks),
+    ...verdict({ done: done && clear, timedOut }, checks),
     done,
     seconds,
     cost,
     timedOut,
-    stop: stopReason(done, timedOut, cost),
+    stop: !timedOut && stopped ? stopped : stopReason(done, timedOut, cost),
     changes: changedFiles({ from: draft, to: files }),
     steps,
     advice,

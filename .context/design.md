@@ -47,6 +47,11 @@ What makes a good contract is itself a contract, `every-contract-can-be-broken`.
 
 ## One check
 
+Every command except `--help` and `--version` verifies `OPENROUTER_API_KEY` with OpenRouter first.
+This request sends no code. Failure stops the command with exit 2, even on an exact repeat.
+The reviewer and checker must answer through OpenRouter. A scripted provider in a test can
+demonstrate how Tenet handles a failure. It cannot approve an author's change.
+
 1. **Freeze.** Git writes the working tree, including new files, to a tree object in a temporary store. Everything after
    this reads that snapshot, so the agent can keep editing. The change is the difference from the merge base.
 2. **Plan.** Select the requested changes and match contracts against both paths of a rename. Give each
@@ -56,20 +61,21 @@ What makes a good contract is itself a contract, `every-contract-can-be-broken`.
 4. **Review.** Reviewers work in parallel. Each sees its contract, assigned files, previous decisions and the
    surrounding changes that fit in the question. Tenet labels complete files, excerpts and cuts within
    excerpts. Use the supplied code where complete and look up missing evidence in the frozen files.
-   Give a concrete trigger, its consequence and what a fix needs to preserve.
-5. **Check.** Ask for a correction if a quote is missing. An independent checker tries to disprove each new
-   finding. In the same answer it checks what would go wrong and whether the proposed fix would prevent
-   it while preserving intended behavior. Keep the original explanation for matching. Show the corrected
-   explanation and “Done when”. A missing fix for a confirmed problem leaves the review unfinished.
-   Without a key, label new findings unconfirmed and keep those reviews separate.
-6. **Group.** The coordinator combines findings that one edit can settle. The issue gets one visible number.
-   Each contract still decides separately on reasons given in a reply. When a reviewer says a problem
-   remains after the quoted line changes, it supplies the new quote and keeps the issue number.
-7. **Report.** Use the same set of issues and unanswered questions for the result, exit status and trace.
-   Explain how to continue. The summary includes the tree ID and any accepted reasons follow it.
+   Follow the operation from the current caller to the result. Report a failing case, a
+   direct breach of a design rule or a policy that already needs two edits.
+5. **Check.** A fresh checker tries to disprove each new or revised claim. It checks the
+   consequence and the outcome that would settle it. It must say what still needs to work.
+   A confirmed problem without that answer leaves the review unfinished.
+6. **Group.** Combine findings that one edit can settle. The issue gets one visible number.
+   Each contract still decides separately on reasons offered in a reply.
+7. **Report.** Start with the result, scope and tree. Show the current problem and “Done when”
+   together. List exceptions so the person merging can see what was accepted. Rerun Tenet
+   after editing. Each time it prints a report it saves the full list in `.tenet/issues.txt`
+   if space runs out, or removes the file if the list fits. If a run stops before reporting,
+   the previous file stays in place.
 
-Coding agents often stop a command after two minutes, so a run stops itself at 110 seconds. Running it again continues the
-same reviewers.
+Coding agents often stop a command after two minutes, so a run stops itself at 110 seconds.
+Rerun with the same inputs to continue interrupted questions.
 
 ## Three agents
 
@@ -99,8 +105,8 @@ it shows is what an author would have seen.
 Readings of one change are separate from each other, and no reviewer is told what another one found. The contracts are the ones in the working
 tree, and so are the examples, but the code is from the commit. A table in a contract may therefore name files that did not exist yet.
 
-Answers, including the example classifications, are kept in `.tenet/eval/` for a day, under what was asked. Rewording a contract asks only about that contract again, and running the
-same command twice asks nothing. The run is recorded like a review, and `tenet serve` shows it.
+Answers, including the example classifications, are kept in `.tenet/eval/` for a day, under what was asked. Rewording a contract asks only about that contract again, and repeating the
+same command needs no new model answer. The run is recorded like a review, and `tenet serve` shows it.
 
 ## The coordinator
 
@@ -129,7 +135,7 @@ review. [Measured review times](evidence.md#where-did-the-time-go) include these
   that review no faster.
 - A worker measures the change once. Reviewers share its results. Saved answers need no new model call.
 - The change goes first in every question, so that the provider reads it once and all the reviewers share its cache. On a large change
-  one reviewer starts about a second early to fill it. On a small one nobody waits, because reading it again costs less than the second.
+  one reviewer starts first. Others wait until it starts receiving a response or two seconds pass, whichever comes first. On a small change nobody waits.
 - A reviewer is shown what it would look up first, because every round of lookups makes the run longer. Where names were left behind, that
   is the code around each of them.
 - Reviewers ask for all the files and searches they want in one go, and then they have to answer. Only the
@@ -147,7 +153,8 @@ review. [Measured review times](evidence.md#where-did-the-time-go) include these
   that previously found nothing. This conservative choice costs extra calls on unrelated edits.
 - A run lasts as long as its slowest answer, so a question is asked a second time when nothing of its answer has come after four seconds, or
   at once when a host refuses it. The first complete answer counts. An answer that is already being written gets no rival, because the
-  short one would win, and that is often the one that found nothing.
+  short one would win, and that is often the one that found nothing. Both copies ask for a final verdict
+  on the last turn. Only a failed request retries without forcing that tool.
 - Git is asked once for each thing. The first of 78 reviewers to need a changed file or its lines gets those of every changed file, and the
   others find them there.
 - A request that has been silent for 20 seconds is given up and sent again.
@@ -176,10 +183,33 @@ Reviewers see hints for their assigned files. They must connect any reported pro
 
 ## What is remembered
 
-Git ignores `.tenet/`. The last review on a branch records its comparison and paths for replies. History
-keeps open, disproved, fixed and accepted findings, the reasons for exceptions and the coordinator's decisions.
-Review answers have their own keys so a cache miss keeps that history intact. Pi stores unfinished
-conversations separately so an interrupted run can continue on the same inputs.
+Git ignores `.tenet/`. The last review on a branch records the comparison and paths for
+`tenet reply`. A reply checks the current diff before it applies a reason. An edit may
+already have fixed the issue or changed the claim the author meant to answer.
+
+After an edit, a fresh reviewer sees the whole assignment. For the same base and scope,
+Tenet names files edited since the last complete review, including files that left the diff.
+Git object IDs and modes distinguish edits even when line counts match. The reviewer gets
+all open findings and accepted reasons for its work and up to six recent fixes or dismissals.
+This gives it the earlier decisions without carrying over the conversation.
+
+- Account for each open finding and exception. A fix closes the finding. An exception holds
+  only while its premise holds. A new caller can invalidate it.
+- Link a continuing breach to its number and supply current evidence. The checker verifies
+  the same rule and operation are involved. Refresh the entire explanation together.
+  A different operation needs its own finding, even on the same line.
+- Follow a rename recorded by Git. For an untracked move, a matching line is a clue.
+  Give one reviewer the candidate destinations. Ask for a wider review when a
+  candidate lies outside the selected paths.
+- A disputed link cannot silently close the old issue. The checker may close it by
+  separately explaining why the original trigger is gone and required behavior holds.
+  An interrupted reply keeps the original issue numbers so a retry reaches the same findings.
+  Until the coordinator finishes, the count refers to those original groups. Read each
+  current finding in the group. The coordinator can split the group when the reply completes.
+- Reuse a settled review only when its inputs and decisions still match. Restoring an old
+  tree after a fix can reopen the finding. A new failure elsewhere can still surface.
+  Tenet keeps interrupted questions separately and clears each conversation when it
+  finishes. Rerun the same command to resume. No manual cleanup is needed.
 
 ## Watching a run
 
@@ -187,8 +217,8 @@ Every run writes down in `.tenet/traces/` what each agent did: which model it us
 what it looked up, what it said and what that cost. The last 50 runs are kept. `tenet serve` shows them in a browser: who was asked,
 which findings were disproved, what the run waited for, and what each model cost. It also shows a run that is still going.
 
-The page is served to this machine only, because a trace quotes code. It needs no key and loads nothing from elsewhere. A run without
-a model key is not recorded, because then a subagent of the author answers the questions, and Tenet cannot see it work.
+A trace quotes code. `tenet serve` checks access at startup, then serves the page
+only on this machine. The page loads nothing from elsewhere.
 
 ## Modules
 

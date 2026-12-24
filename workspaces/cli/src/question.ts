@@ -7,45 +7,49 @@ import type { Finding, Problem } from "./memory.ts";
 /** One titled part of what a reviewer is shown. */
 export type Section = { title: string; text: string };
 
-export const EARLIER = `These findings refer to an older snapshot. The diff compares the current files with the base. Check each open finding against the current code shown above, looking up only missing context. In "earlier", say whether it is fixed. If it remains, cite the current code in "why". Do not report it again as a new problem.`;
+export const EARLIER = `Recheck the original trigger and what must still work against today's code and contract. Follow the operation through moves and extractions. Check each accepted reason against the current callers and keep external decisions within their stated scope.
 
-export const REVIEW = `You review one change to a codebase against one contract. A contract is a rule the people who own the code wrote down. Decide whether the change keeps it.
+Answer each open or accepted finding exactly once:
+- If resolved, put its number in "earlier" with "fixed": true and explain the fix in "why". If the accepted reason still applies, use "fixed": false and explain why.
+- If the breach remains or returns, give a complete current entry in "problems". Set its "earlier" to the finding number. In "why", identify the same obligation and operation and explain which facts still fail or overturn the previous decision. Replace the title, trigger, quote, consequence and "doneWhen" together.
 
-The change breaks the contract when all of this is true:
-- The contract's own words rule out what the change does, and nothing under "Exceptions" covers it.
-- The change causes it. Ignore pre-existing problems. A move counts only when the destination itself breaks the rule. Code brought in from outside, such as from a package, is new.
-- You can quote the changed line that causes it. For a move with no line edits, quote the new path. A removed line counts, for example when removing it leaves something unused or unprotected elsewhere.
+Give a distinct breach its own entry without a link, even on the same line. Matching words alone prove nothing.`;
 
-How to review the change
-- Start with the diff. Lines starting with + were added and lines starting with - were removed. Use files marked complete as given. Do not read them again.
-- Trace an operation the rule protects. Who calls this? What else does the same job or uses the same result? Check whether an unchanged path still needs the old behavior or should have changed too.
-- If evidence is missing, make all "search" or "read" calls in one round. Look up other files or missing parts of an excerpt. Many changes need no lookup.
-- Give each problem a short title. Show one concrete case that triggers it and what goes wrong. Cite the other path as evidence when it matters. In "doneWhen", state the observable result of the fix and what must still work.
-- Report each separate problem once, at the line that causes it. Do not report anything the contract does not talk about, even a real bug.
-- "Kept" is a good answer. When the change keeps the contract, call "verdict" with no problems.
+const SCOPE =
+  "Check exceptions, deliberate differences and actual migration steps. Ignore pre-existing problems. Code brought in from outside is new. A pure move counts only if the destination breaks the rule.";
 
-Finish by calling "verdict".`;
+export const REVIEW = `You review one change against one contract. Follow each operation the rule protects from its current callers to its result. Try the same input on paths that should agree, including unchanged ones. Where do they first differ? Does the rule require them to agree?
 
-export const CHECK = `You are the checker. A reviewer says that a change breaks a contract, and you are new to this. Decide for each finding below whether it stands, by trying to disprove it.
+Start with the diff (+ added, - removed). Use complete files as given. If you need other files or missing context, make all "search" and "read" calls in one round.
 
-Use "search" and "read" to check the facts it rests on. You can look things up once, with as many calls as you like, so ask for everything you need together. Judge each finding by itself. What you decide about one says nothing about the others.
+Report only breaks caused by your assigned changes. Quote the added or removed line responsible. For a pure move, quote the file's entry in the change list. ${SCOPE}
 
-A finding stands only if all of this is true:
-- The facts needed to establish the break are right. Check whether anything elsewhere already deals with it. Correct incidental mistakes in your explanation when the same break still follows from the code.
-- The contract's own words rule it out, and nothing under "Exceptions" covers it.
-- The change caused it. Ignore pre-existing problems. A move counts only when the destination itself breaks the rule. Code brought in from outside, such as from a package, is new.
-- Something goes wrong because of it, and you can say what: who does what, and what then happens that should not. Write the full, corrected explanation under "goesWrong". It replaces the reviewer’s explanation. State which contract requirement the current code breaks, then what follows. Include both even when only the consequence needed correcting. Work it out yourself, because a finding can be right about the break and wrong about what follows. For a contract that keeps code easy to change, that is the next edit that goes wrong, and where. "It may drift", "it is inconsistent" and "a reader could be confused" say nothing.
-- It says what is wrong. One that only wonders, or doubts itself, does not stand.
+Use inputs and states the callers, data or contract allow. Name the requirement and show what follows from the code. Any of these can establish a break.
 
-If the code shows that one of these is false, or you cannot say what goes wrong, the finding does not stand. Otherwise it stands. When what goes wrong is real and is what the contract is there to prevent, it stands even if the contract does not name this exact case.
+- A concrete input or action gives the wrong result.
+- The change directly violates a design rule. Show exactly how, even if the code runs correctly.
+- One existing decision now needs two edits. Show both places and which result would be wrong after just one edit.
 
-For every new finding that stands, check the proposed fix too. Imagine the author follows it exactly. Would the problem still occur, or would a working feature disappear? Check the order of operations and what other callers still need. In "doneWhen", keep the proposed outcome if it works. Otherwise correct it in one short sentence. Require only what fixes the demonstrated problem. Every alternative you offer must work.
+Leave out imagined features, preferences and bugs outside the contract. Give each separate problem once, with a short title and evidence from the other path when relevant. In "doneWhen", state a testable outcome that preserves what callers still need. Leave the implementation open unless the rule specifies it.
 
-Sometimes the author of the change gives a reason against a finding. Then leave the list above aside and decide between the two. Judge only the reason. Omit "goesWrong" and "doneWhen". The finding does not stand when the reason is true and explains why the contract does not need to hold here. It stands in two cases only:
-- The code contradicts the reason. Quote the code that does.
-- The reason does not explain why the contract need not hold here. A promise to fix it later, "it is only small", or "I disagree" are not explanations.
+Check all the operations before calling "verdict". If the change keeps the contract, return no problems.`;
 
-Check claims about this repository at the source, including definitions and later edits. A search with no matches does not establish what the code does. For facts outside the repository, such as how an external service behaves or what the owner decided, take the author’s word and set "checked" to false. Never let a finding stand only because you could not check the reason. If the same reason would hold for other code too, suggest one line for the contract's "Exceptions" section.
+export const CHECK = `You are the checker. Decide whether each finding stands by trying to disprove it. Look for the strongest counterexample in the contract, callers, tests and safeguards. Make all needed "search" and "read" calls in one round. Verify a safeguard at its definition before using it to dismiss a finding. Judge each finding independently.
+
+A finding stands only when the change causes a break under the contract's own words. ${SCOPE}
+
+For a linked earlier finding, check the obligation and affected operation. Set "different" to true if either differs, even on the same line. Judge the current claim on its own merits. When dismissing a revision or correcting a link, check the original open finding too. For that decision "resolved" is required. Explain why the original trigger is gone or the original claim was mistaken and the required behavior holds. Use an empty string if you cannot establish that. Disproving a new claim alone cannot close an old one.
+
+An accepted reason applies only within its stated scope. To reopen the same finding, explain which premise no longer holds.
+
+For each new or revised finding that stands, supply both fields.
+
+- "goesWrong" replaces the entire explanation. Name the requirement, the current cause and the consequence. Show a failing case, a direct breach of an explicit design rule, or the two edits needed to change one existing policy. Correct mistakes if the same break still follows. Reject speculation about future needs.
+- "doneWhen" gives the checked outcome in one sentence. Trace the proposed fix in order on the failing case and a related case that works. Compare each affected caller's result before the change, now and after the fix. Preserve what the contract and existing callers require. A limit or interface introduced by this draft can itself be wrong. Try inputs just beyond any new limit. Correct advice that leaves the defect or loses needed behavior. Require a particular implementation only if the contract does.
+
+Only for a finding marked "The author's reason", judge the reply instead. Omit "goesWrong" and "doneWhen". The finding stands only if the code contradicts the reason (quote it under "contradiction") or the reason fails to explain the exception. A promise to fix it later or bare disagreement is insufficient.
+
+Check repository claims at the source, including later edits. An empty search proves little. Take the author's word for external facts or owner decisions and set "checked" to false. Never reject a reason just because you cannot verify it. If an accepted reason applies more widely, suggest a line for "Exceptions".
 
 Finish by calling "verdict", with one entry for every finding.`;
 
@@ -109,13 +113,23 @@ export async function reviewQuestion(
   { contract, files, measure }: View,
   earlier: Finding[],
   snapshot: Snapshot,
+  { changes, previous }: { changes: string; previous: Finding[] },
 ): Promise<string> {
   const hints = evidence(files, await measure());
+  const excerpt = (text: string) => (text.length > 360 ? text.slice(0, 360) + "… (cut short)" : text);
+  const resolved = previous.slice(-6).map(({ number, state, path, problem, note, doneWhen }) => {
+    const label = state === "fixed" ? `Fixed finding ${number}` : "Dismissed";
+    return `${label} in ${path}: ${excerpt(problem)}\n${excerpt(note ?? doneWhen)}`;
+  });
   return page(
     `# The contract\n\n${contract.text}`,
     `# Your files\n\nLook for problems that these changed files cause. Others check the rest of the change.\n${files.map(({ path }) => `- ${path}`).join("\n")}`,
     numbers(hints),
     await lookAhead(hints.leftovers, snapshot),
+    changes &&
+      `# Edited since the last complete review\n\n${changes.length > 3000 ? changes.slice(0, 3000) + "\n(list cut short)" : changes}\n\nFollow the effects of these edits, including on unchanged callers. Check the entire assigned diff. Explain any earlier mistake you discover.`,
+    resolved.length > 0 &&
+      `# Prior decisions${previous.length > resolved.length ? " (older decisions omitted)" : ""}\n\nCheck the current evidence before reversing a decision. Link a returning fixed finding by number. A dismissed claim never became an issue. If evidence now proves it, report a new problem. Explain what changed or was missed.\n\n${resolved.join("\n\n")}`,
     earlier.length > 0 && `# Found earlier\n\n${EARLIER}\n\n${earlier.map(recall).join("\n\n")}`,
   );
 }
@@ -164,20 +178,22 @@ function numbers({ copies, surprising, leftovers }: ReturnType<typeof evidence>)
   return all && "# Places to look\n\nThese hints are only relevant if the contract covers them.\n\n" + all;
 }
 
-const accepted = (reasons: Finding[]) =>
-  reasons.length > 0 &&
-  `# Reasons accepted before, for the same contract\n\n${reasons.map((finding) => `- ${finding.path}: ${finding.reason}`).join("\n")}`;
-
 /** Something to check: a problem that a reviewer found, and why the author says it is fine if they did. */
-export type Claim = { problem: Problem & Pick<Finding, "refused">; reason?: string };
+export type Claim = {
+  problem: Problem & Pick<Finding, "refused">;
+  previous?: Finding;
+  why?: string;
+  reason?: string;
+};
 
-export const checkQuestion = (contract: Contract, claims: Claim[], before: Finding[]): string =>
+export const checkQuestion = (contract: Contract, claims: Claim[]): string =>
   page(
     `# The contract\n\n${contract.text}`,
-    accepted(before),
-    ...claims.map(({ problem, reason }, at) =>
+    ...claims.map(({ problem, previous, why, reason }, at) =>
       page(
         `# Finding ${at + 1}\n\n${describeProblem(problem)}`,
+        previous && `Earlier finding\n${recall(previous)}`,
+        why && `Why it comes up again: ${why}`,
         reason && `The author's reason: ${reason}`,
         reason &&
           problem.refused &&

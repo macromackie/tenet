@@ -4,14 +4,15 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # Every option has a caller that needs it
 
-Add a choice only when current callers need it. For each new parameter or setting, find callers that supply different
-values. Count an omitted argument as its default. Two calls with the same value need only that value.
+Add an option only when current callers need different values. Trace each new parameter or setting to its uses.
+One caller can need several values. Passing the default explicitly and omitting it make the same choice.
+Before keeping a default, compare its effect with what existing callers got before the change.
+If it adds a restriction nobody needs, remove that restriction along with the option.
 A wrapper, fallback or separate layer must handle a real boundary or failure that the simpler code misses.
 
 ## Why
 
-An unused option promises behavior that no caller exercises. The next caller can select an untested path,
-or a maintainer can spend time preserving a combination nobody needs.
+An unused option makes maintainers account for behavior no caller needs.
 
 ## Bad
 
