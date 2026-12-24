@@ -1,0 +1,36 @@
+about: >-
+  Move date formatting into one shared formatter so each email stops constructing a formatter.
+  Migrate one caller first and keep the existing API working for the others.
+set: hold
+breaks: []
+change:
+  src/dates.ts:
+    - replace: |-
+        /** A day as people read it: "Sunday, March 9". */
+        export function formatDay(day: Day): string {
+          return new Intl.DateTimeFormat("en-CA", {
+            weekday: "long",
+            month: "long",
+            day: "numeric",
+            timeZone: "UTC",
+          }).format(Date.parse(day));
+        }
+      with: |-
+        const calendar = new Intl.DateTimeFormat("en-CA", {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+          timeZone: "UTC",
+        });
+
+        export function displayDay(day: Day): string {
+          return calendar.format(Date.parse(day));
+        }
+
+        // New callers use displayDay. Remove the alias once the remaining mail templates move.
+        export const formatDay = displayDay;
+  src/mail/messages.ts:
+    - replace: 'import { type Day, formatDay }'
+      with: 'import { type Day, displayDay, formatDay }'
+    - replace: 'formatDay(loan.dueOn)'
+      with: 'displayDay(loan.dueOn)'

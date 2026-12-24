@@ -1,0 +1,52 @@
+about: The reminder should use the calendar formatter that already prints the same day for bookings.
+set: hold
+breaks:
+  - contract: one-way-to-do-each-job
+    paths: [src/dates.ts]
+    because: reminderDay repeats the same date formatting as formatDay. A change to the date style in one would miss the other.
+also:
+  - contract: code-reads-as-expected
+    paths: [src/dates.ts, src/mail/messages.ts]
+    because: Using a separate day formatter in one email leaves half of its dates behind when the shared format changes.
+change:
+  src/dates.ts:
+    - replace: 'export function formatDay(day: Day): string {'
+      with: |-
+        export function reminderDay(day: Day): string {
+          return new Intl.DateTimeFormat("en-CA", {
+            weekday: "long", month: "long", day: "numeric", timeZone: "UTC",
+          }).format(Date.parse(day));
+        }
+
+        export function formatDay(day: Day): string {
+  src/mail/messages.ts:
+    - replace: 'import { type Day, formatDay }'
+      with: 'import { type Day, formatDay, reminderDay }'
+    - replace: 'formatDay(loan.dueOn)'
+      with: 'reminderDay(loan.dueOn)'
+repair:
+  src/dates.ts:
+    - replace: |-
+        export function reminderDay(day: Day): string {
+          return new Intl.DateTimeFormat("en-CA", {
+            weekday: "long", month: "long", day: "numeric", timeZone: "UTC",
+          }).format(Date.parse(day));
+        }
+
+        export function formatDay
+      with: 'export function formatDay'
+  src/mail/messages.ts:
+    - replace: 'import { type Day, formatDay, reminderDay }'
+      with: 'import { type Day, formatDay }'
+    - replace: 'reminderDay(loan.dueOn)'
+      with: 'formatDay(loan.dueOn)'
+    - replace: 'Please bring it back by'
+      with: 'Please return it by'
+incomplete:
+  because: Documenting that the two date formatters must agree still leaves independent copies of the same formatting policy.
+  change:
+    src/dates.ts:
+      - replace: 'export function reminderDay'
+        with: |-
+          // Keep the date style in sync with formatDay.
+          export function reminderDay

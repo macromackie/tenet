@@ -1,15 +1,23 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
+title: Tenet
+description: What makes a review useful, how Tenet works and how to tell whether it helped.
 ---
 
-# What Tenet is and why
+# What Tenet is for
 
-Read these in order. Each one is a page.
+Tenet helps an agent land a correct change and leave the next change easier to make.
+The owner decides what matters. The author writes those rules in plain English as
+contracts. Tenet checks the change against them. The author decides how to do the work.
 
-1. [Goals](goals.md): who Tenet is for, what it does for them, and how we will know it works.
-2. [Principles](principles.md): the nine rules that settle arguments about Tenet.
-3. [Flows](flows.md): what an agent types, what it sees and what it does next.
-4. [Design](design.md): how one check works, and what we chose not to build.
-5. [Evidence](evidence.md): the measurements and studies behind the choices, and what is still a guess.
+| If you want to… | Start here |
+| --- | --- |
+| Decide what Tenet should get better at | [Goals](goals.md) |
+| Settle a tradeoff in Tenet itself | [Principles](principles.md) |
+| Run a review, answer an issue or improve a contract | [Flows](flows.md) |
+| Understand a review or find the code behind it | [Design](design.md) |
+| Decide whether a change to Tenet is worth keeping | [Evaluation](evaluation.md) |
+| Check what the experiments actually showed | [Evidence](evidence.md) |
+| Investigate a miss, a false alarm or a failed repair | [Research](research/index.md) |
 
-The code follows these pages. When the two disagree, fix one of them in the same change.
+Keep these pages in step with the code. Describe experiments as experiments until their results justify a change.

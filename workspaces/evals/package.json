@@ -1,0 +1,11 @@
+{
+  "name": "@tenet/evals",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0",
+    "@tenet/cli": "workspace:*",
+    "quickjs-emscripten": "0.31.0"
+  }
+}

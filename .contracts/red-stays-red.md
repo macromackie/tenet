@@ -1,11 +1,14 @@
 ---
-applies: src/**
+applies: workspaces/cli/src/**
 ---
 
 # Red stays red until someone settles it
 
 An open finding closes only when a reviewer says it is fixed, a reason for it is accepted, or the change no longer has the file
 or the contract it was about. In the last case the output says so.
+
+Limiting a review to a folder leaves findings elsewhere open for a later review. Changing a contract’s path
+patterns never settles an open finding by itself.
 
 ## Why
 

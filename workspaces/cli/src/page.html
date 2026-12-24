@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tenet runs</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --paper: light-dark(#f9fafb, #0b121d);
+      --ink: light-dark(#202733, #dce5f1);
+      --muted: light-dark(#626a76, #9aa8bb);
+      --rule: light-dark(#dce0e5, #26364b);
+      --wash: light-dark(#f0f2f5, #0f1826);
+      --navy: #111b2b;
+      --sans: "Space Grotesk Variable", "Space Grotesk", system-ui, sans-serif;
+      --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      --wait: light-dark(#c4cbd5, #445672);
+      --good: light-dark(#22652f, #a5ceaa);
+      --review: light-dark(#0b5cad, #a9c9e8);
+      --check: light-dark(#8f5410, #e8be8c);
+      --coordinate: light-dark(#6f42c1, #c5b0f4);
+      --bad: light-dark(#b3261e, #e88c86);
+      font: 15px/1.55 var(--sans);
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+    body {
+      margin: 0;
+      display: grid;
+      grid-template: 48px auto / 17rem minmax(0, 1fr);
+      overflow-wrap: anywhere;
+    }
+    header,
+    .terminal,
+    aside code,
+    nav button[aria-current="true"] {
+      color-scheme: dark;
+      color: var(--ink);
+      background: var(--navy);
+    }
+    header {
+      grid-column: 1 / -1;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    h1 {
+      margin: 0 1.5rem;
+      font: 600 15px/48px var(--mono);
+      letter-spacing: -0.035em;
+    }
+    nav {
+      background: var(--wash);
+      padding: 1rem 0.5rem;
+      height: calc(100vh - 48px);
+      overflow: auto;
+      position: sticky;
+      top: 48px;
+    }
+    button {
+      border: 0;
+      min-width: 44px;
+      min-height: 44px;
+      background: none;
+      color: inherit;
+      font: 13px/1.55 var(--mono);
+      cursor: pointer;
+    }
+    button:hover {
+      background: color-mix(in srgb, var(--rule) 60%, transparent);
+    }
+    nav button {
+      width: 100%;
+      padding: 0.5rem 1rem;
+      text-align: left;
+    }
+    small {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    main {
+      padding: 1.75rem clamp(1rem, 2.2vw, 2rem) 3rem;
+      max-width: 84rem;
+    }
+    h2,
+    h3 {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1.35;
+      letter-spacing: -0.02em;
+    }
+    h2 span {
+      display: block;
+      font: 500 15px/1.8 var(--mono);
+    }
+    h3 {
+      margin-top: 2.2rem;
+      font-size: 18px;
+    }
+    p {
+      margin: 0.3rem 0 0.8rem;
+      color: var(--muted);
+      max-width: 86ch;
+    }
+    .key {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.2rem 1.4rem;
+      position: sticky;
+      left: 0;
+      padding: 0.6rem 1rem;
+      border-bottom: 1px solid var(--rule);
+      color: var(--muted);
+    }
+    .key i {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      margin-right: 0.5rem;
+      vertical-align: middle;
+      color: var(--paper);
+      font: 700 12px/12px var(--mono);
+      text-align: center;
+    }
+    .card {
+      border: 1px solid var(--rule);
+      border-radius: 2px;
+      overflow-x: auto;
+      font: 12px/1.55 var(--mono);
+    }
+    svg {
+      display: block;
+      fill: var(--ink);
+      margin: 1rem;
+    }
+    svg .parts {
+      fill: var(--paper);
+      font-weight: 700;
+      text-anchor: middle;
+    }
+    svg .head {
+      fill: var(--muted);
+    }
+    .card path {
+      fill: none;
+      stroke: var(--wait);
+    }
+    [data-agent] {
+      cursor: pointer;
+    }
+    :focus-visible,
+    g:focus,
+    .lane:hover,
+    .lane.on {
+      outline: 2px solid var(--review);
+      outline-offset: 1px;
+    }
+    .group {
+      display: grid;
+      grid-template-columns: 220px minmax(320px, 1fr);
+      gap: 0 12px;
+      padding: 0.45rem 1rem;
+      border-top: 1px solid var(--rule);
+    }
+    .lane {
+      position: relative;
+      height: 14px;
+    }
+    .lane i {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      min-width: 2px;
+    }
+    .lane .again {
+      top: 9px !important;
+    }
+    .lane.check i {
+      top: 4px;
+      bottom: 4px;
+    }
+    .axis {
+      height: 16px;
+      color: var(--muted);
+      position: relative;
+    }
+    .axis span {
+      position: absolute;
+      translate: -50%;
+      white-space: nowrap;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+    th,
+    td {
+      text-align: left;
+      padding: 0.5rem 0.7rem;
+      white-space: nowrap;
+    }
+    th {
+      font-weight: 400;
+      color: var(--muted);
+      background: var(--wash);
+    }
+    td {
+      border-top: 1px solid var(--rule);
+    }
+    .n {
+      text-align: right;
+    }
+    aside {
+      position: fixed;
+      inset: 48px 0 0 auto;
+      width: min(32rem, 100vw);
+      overflow: auto;
+      background: var(--paper);
+      border-left: 1px solid var(--rule);
+      padding: 1.25rem 1.5rem;
+    }
+    aside h2 {
+      font-size: 18px;
+    }
+    aside h3 {
+      margin: 1.6rem 0 0.5rem;
+      font-size: 15px;
+    }
+    aside p,
+    aside code {
+      font: 12px/1.65 var(--mono);
+    }
+    aside code {
+      display: block;
+      margin: 0.4rem 0;
+      padding: 0.7rem 0.9rem;
+      border: 1px solid var(--rule);
+      border-radius: 2px;
+      white-space: pre-wrap;
+    }
+    code b {
+      color: var(--review);
+    }
+    .item {
+      border-top: 1px solid var(--rule);
+      padding: 0.6rem 0;
+    }
+    .close {
+      float: right;
+      margin: -0.6rem -0.8rem 0 0;
+    }
+    @media (prefers-color-scheme: dark) {
+      nav button[aria-current="true"] {
+        background: var(--rule);
+      }
+    }
+    @media (max-width: 760px) {
+      body {
+        display: block;
+      }
+      nav {
+        position: static;
+        height: auto;
+        max-height: 13rem;
+      }
+      .group {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+  </style>
+  <header><h1>tenet</h1></header>
+  <nav id="runs" aria-label="Runs"></nav>
+  <main id="main"></main>
+  <aside id="agent" hidden aria-label="Agent"></aside>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+    const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
+    const usd = (cost) => (cost > 0 && cost < 0.01 ? `$${cost.toFixed(4)}` : `$${cost.toFixed(2)}`);
+    const many = (n, word) => `${n.toLocaleString("en")} ${word}${n === 1 ? "" : "s"}`;
+    const total = (list, of) => list.reduce((sum, one) => sum + (of(one) ?? 0), 0);
+    const short = (model) => model.split("/").at(-1);
+    /** How a run ended. A run in which something got no answer must not look like a good one. */
+    const ending = ({ open, unfinished }) =>
+      `${many(open ?? 0, "issue")} to settle${unfinished ? `, ${unfinished} not finished` : ""}`;
+    /** Two minutes is the longest a run can take. One without an end after that was stopped. */
+    const isRunning = (run) => run.ms === undefined && Date.now() - Date.parse(run.started) < 125_000;
+    const ROLES = {
+      review: ["Reviewer", "--review"],
+      check: ["Checker", "--check"],
+      examples: ["Reader of the examples", "--review"],
+      arrange: ["Coordinator, putting findings together", "--coordinate"],
+      hear: ["Coordinator, reading your reply", "--coordinate"],
+      compare: ["Coordinator, comparing the contracts", "--coordinate"],
+    };
+    /** Runs from before 0.4 had an agent for each finding and for each reason. They were checkers by another name. */
+    const renamed = (agent) => {
+      if (ROLES[agent.role]) return agent;
+      const { problem, answer } = agent;
+      const finding = answer && { number: 1, stands: answer.stands ?? !answer.accept, why: answer.why };
+      return { ...agent, role: "check", problems: [problem], answer: finding && { findings: [finding] } };
+    };
+    const RESULTS = { kept: ["✓", "--good"], broken: ["✗", "--bad"], "not finished": ["…", "--check"] };
+    let runs = [];
+    let run;
+    /** The agents that are shown on the right, as places in the list of the run. */
+    let chosen = [];
+    let shown = "";
+    const isChosen = (key) => chosen.includes(Number(key));
+
+    /** Who worked on one contract, and what became of every finding. A long change is split, so a job can have several agents. */
+    function workOn(contract) {
+      const mine = run.agents.flatMap((agent, at) => (agent.contract === contract ? [{ ...agent, at }] : []));
+      const [reviewers, checkers] = ["review", "check"].map((job) => mine.filter(({ role }) => role === job));
+      const checked = checkers.flatMap(({ problems, answer, at }) =>
+        problems.map((problem, k) => ({
+          problem,
+          at,
+          dropped: answer?.findings.find(({ number }) => number === k + 1)?.stands === false,
+        })),
+      );
+      const known = reviewers
+        .flatMap(({ answer, at }) => (answer?.problems ?? []).map(({ problem }) => ({ problem, at })))
+        .filter(({ problem }) => !checked.some((one) => one.problem === problem));
+      return { reviewers, checkers, findings: [...checked, ...known] };
+    }
+
+    function fanOut() {
+      const ROW = 26,
+        X = { change: 8, contract: 120, reviewer: 430, checker: 540, finding: 620, end: 850 };
+      let y = 40;
+      const lines = [],
+        marks = [];
+      const curve = (x1, y1, x2, y2) =>
+        lines.push(`<path d="M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}"/>`);
+      const mark = (at, color, shape, label) =>
+        marks.push(
+          `<g data-agent="${at}" tabindex="0" role="button" aria-label="${esc(label)}" style="fill:var(${color})"><title>${esc(label)}</title>${shape}</g>`,
+        );
+      const middles = [],
+        standing = [];
+      for (const contract of run.contracts) {
+        const { reviewers, checkers, findings } = workOn(contract.id);
+        const [sign, color] = RESULTS[contract.result] ?? ["·", "--muted"];
+        middles.push(y);
+        marks.push(
+          `<text x="${X.contract}" y="${y + 4}"><tspan style="fill:var(${color})">${sign}</tspan> ${esc(contract.id.split("/").at(-1))}<title>${esc(contract.id)}</title></text>`,
+        );
+        if (reviewers.length === 0)
+          marks.push(
+            `<text class="head" x="${X.reviewer - 5}" y="${y + 4}">${contract.reused ? "nothing new to ask" : ""}</text>`,
+          );
+        let from = X.contract + 285;
+        for (const [agents, x, name, fill] of [
+          [reviewers, X.reviewer, "Reviewer", "--review"],
+          [checkers, X.checker, "Checker", "--check"],
+        ]) {
+          if (agents.length === 0) continue;
+          lines.push(`<path d="M${from} ${y}H${x - 9}"/>`);
+          from = x + 9;
+          const parts = agents.length > 1 ? `, in ${agents.length} parts` : "";
+          const number =
+            agents.length > 1 ? `<text class="parts" x="${x}" y="${y + 4}">${agents.length}</text>` : "";
+          const square = `<rect x="${x - 8}" y="${y - 8}" width="16" height="16"/>${number}`;
+          mark(agents.map(({ at }) => at).join(" "), fill, square, `${name} of ${contract.id}${parts}`);
+        }
+        if (findings.length > 0)
+          lines.push(`<path d="M${from} ${y}H${X.finding + (findings.length - 1) * 18}"/>`);
+        findings.forEach(({ problem, at, dropped }, k) => {
+          const x = X.finding + k * 18;
+          const box = dropped
+            ? `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" style="fill:var(--navy);stroke:var(--check);stroke-width:1.5"/>`
+            : `<rect x="${x - 6}" y="${y - 6}" width="12" height="12"/><text class="parts" x="${x}" y="${y + 4}">×</text>`;
+          mark(at, "--bad", box, `${dropped ? "Does not stand" : "Finding"}: ${problem}`);
+          if (!dropped) standing.push([x + 7, y]);
+        });
+        y += ROW;
+      }
+      const center = (40 + y - ROW) / 2;
+      for (const middle of middles) curve(X.change + 66, center, X.contract - 6, middle);
+      const arrange = run.agents.findIndex(({ role }) => role === "arrange");
+      if (standing.length > 0) {
+        X.end = Math.max(X.end, ...standing.map(([x]) => x + 90));
+        for (const [x, at] of standing) curve(x, at, X.end - 10, center);
+        const label = arrange >= 0 ? "Coordinator" : "To you";
+        if (arrange >= 0)
+          mark(
+            arrange,
+            "--coordinate",
+            `<rect x="${X.end - 9}" y="${center - 9}" width="18" height="18"/>`,
+            label,
+          );
+        else
+          marks.push(
+            `<rect x="${X.end - 5}" y="${center - 5}" width="10" height="10" style="fill:var(--bad)"/>`,
+          );
+        marks.push(
+          `<text x="${X.end + 16}" y="${center - 2}">${label}</text>${run.open === undefined ? "" : `<text class="head" x="${X.end + 16}" y="${center + 14}">${run.open} to settle</text>`}`,
+        );
+      }
+      const head = (x, text) => `<text class="head" x="${x}" y="14">${text}</text>`;
+      return `<svg width="${X.end + 130}" height="${y}" role="group" aria-label="Fan-out">${head(X.change, "Change")}${head(X.contract, many(run.contracts.length, "contract"))}${head(X.reviewer - 20, "Reviewer")}${head(X.checker - 20, "Checker")}${head(X.finding - 8, "Findings")}${lines.join("")}<text x="${X.change}" y="${center + 4}">${many(run.files, "file")}</text>${marks.join("")}</svg>`;
+    }
+
+    function timeline(end) {
+      const at = (ms) => `${((ms / end) * 100).toFixed(2)}%`;
+      const lane = (agent, key) => {
+        const bars = agent.calls.map((call) => {
+          const to = call.to ?? end,
+            first = Math.min(call.first ?? to, to);
+          const color = `var(${ROLES[agent.role][1]})`;
+          const copy = call.again ? "again" : "";
+          return `<i class="${copy}" style="left:${at(call.from)};width:${at(first - call.from)};background:var(--wait)"></i><i class="${copy}" style="left:${at(first)};width:${at(to - first)};background:${color};${call.error ? "opacity:.55" : ""}"></i>`;
+        });
+        return `<div class="lane ${agent.role === "check" ? "check" : ""} ${isChosen(key) ? "on" : ""}" data-agent="${key}" tabindex="0" role="button" aria-label="${esc(ROLES[agent.role][0])}">${bars.join("")}</div>`;
+      };
+      const groups = Map.groupBy(
+        run.agents.map((agent, key) => ({ agent, key })),
+        ({ agent }) => agent.contract ?? "Coordinator",
+      );
+      const last = (list) =>
+        Math.max(...list.flatMap(({ agent }) => agent.calls.map(({ to }) => to ?? end)), 0);
+      const rows = [...groups].toSorted(([, a], [, b]) => last(b) - last(a));
+      const step = end > 60_000 ? 20 : end > 25_000 ? 5 : end > 10_000 ? 2 : 1;
+      const ticks = Array.from({ length: Math.floor(end / 1000 / step) + 1 }, (_, k) => k * step);
+      return (
+        `<div class="group" style="border:0"><span></span><div class="axis">${ticks.map((t) => `<span style="left:${at(t * 1000)}">${t} s</span>`).join("")}</div></div>` +
+        rows
+          .map(
+            ([name, list]) =>
+              `<div class="group"><span>${esc(name)}</span><div>${list.map(({ agent, key }) => lane(agent, key)).join("")}</div></div>`,
+          )
+          .join("")
+      );
+    }
+
+    function models() {
+      const all =
+        total(
+          run.agents.flatMap(({ calls }) => calls),
+          ({ cost }) => cost,
+        ) || 1;
+      const groups = Map.groupBy(
+        run.agents,
+        ({ model, effort, role }) => `${short(model)}, ${effort}|${ROLES[role][0].split(",")[0]}`,
+      );
+      const rows = [...groups].map(([key, agents]) => {
+        const calls = agents.flatMap((agent) => agent.calls);
+        const times = calls
+          .filter(({ tokens }) => tokens)
+          .map(({ from, to }) => to - from)
+          .toSorted((a, b) => a - b);
+        const read = total(calls, ({ tokens }) => tokens?.read);
+        return {
+          key,
+          agents: agents.length,
+          calls: calls.length,
+          middle: times[times.length >> 1] ?? 0,
+          slowest: times.at(-1) ?? 0,
+          read,
+          cached: read ? total(calls, ({ tokens }) => tokens?.cached) / read : 0,
+          written: total(calls, ({ tokens }) => tokens?.written),
+          cost: total(calls, ({ cost }) => cost),
+        };
+      });
+      return `<table><thead><tr><th>Model<th>Job<th class="n">Agents<th class="n">Calls<th class="n">Middle call<th class="n">Slowest<th class="n">Tokens read<th class="n">From cache<th class="n">Written<th class="n">Cost<th class="n">Share</thead>${rows
+        .toSorted((a, b) => b.cost - a.cost)
+        .map((row) => {
+          const [model, job] = row.key.split("|");
+          return `<tr><td>${esc(model)}<td>${job}<td class="n">${row.agents}<td class="n">${row.calls}<td class="n">${s(row.middle)}<td class="n">${s(row.slowest)}<td class="n">${row.read.toLocaleString("en")}<td class="n">${Math.round(row.cached * 100)}%<td class="n">${row.written.toLocaleString("en")}<td class="n">${usd(row.cost)}<td class="n">${Math.round((row.cost / all) * 100)}%`;
+        })
+        .join("")}</table>`;
+    }
+
+    function showAgents() {
+      const agents = chosen.flatMap((key) => run?.agents[key] ?? []);
+      $("agent").hidden = agents.length === 0;
+      if (agents.length === 0) return;
+      const [{ contract, model, effort }] = agents;
+      $("agent").innerHTML =
+        `<button class="close" aria-label="Close">✕</button><h2>${esc(ROLES[agents[0].role][0])}</h2><p>${esc(contract)}<br>${esc(short(model))}, ${esc(effort)} effort</p>` +
+        agents
+          .map(
+            (agent, k) =>
+              (agents.length > 1
+                ? `<h2 style="margin-top:2.2rem">Part ${k + 1} of ${agents.length}</h2>`
+                : "") + about(agent),
+          )
+          .join("");
+    }
+
+    function about(agent) {
+      const { answer = {}, calls } = agent;
+      const quote = ({ path, quote }) => `<code><b>${esc(path)}</b>\n${esc(quote.trim())}</code>`;
+      const said = [
+        agent.unfinished && `<div class="item">Gave no answer: ${esc(agent.unfinished)}</div>`,
+        ...(answer.problems ?? []).map(
+          (one) => `<div class="item">${esc(one.problem)}${quote(one)}Done when: ${esc(one.doneWhen)}</div>`,
+        ),
+        answer.problems?.length === 0 && `<div class="item">The change keeps this contract.</div>`,
+        ...(answer.findings ?? []).map(
+          ({ number, stands, why, goesWrong, doneWhen }) =>
+            `<div class="item"><b>${number} ${stands ? "stands." : "does not stand."}</b> ${esc(why)}${stands && goesWrong ? `<p>${esc(goesWrong)}</p>` : ""}${stands && doneWhen ? `<p>Done when: ${esc(doneWhen)}</p>` : ""}</div>`,
+        ),
+        ...(answer.examples ?? []).map(
+          ({ number, breaks, why }) =>
+            `<div class="item"><b>Example ${number} ${breaks ? "breaks" : "keeps"} the rule.</b> ${esc(why)}</div>`,
+        ),
+        ...(answer.groups ?? []).map(
+          (one) => `<div class="item">Put together ${one.numbers.join(", ")}: ${esc(one.problem)}</div>`,
+        ),
+        answer.groups?.length === 0 && `<div class="item">Every finding stands alone.</div>`,
+        answer.worst?.length > 0 && `<div class="item">Most harmful first: ${answer.worst.join(", ")}</div>`,
+        ...(answer.clashes ?? []).map(
+          (one) =>
+            `<div class="item"><b>${one.contracts.map(esc).join(", ")}</b><br>${esc(one.problem)}</div>`,
+        ),
+        answer.clashes?.length === 0 && `<div class="item">No two contracts get in each other's way.</div>`,
+        answer.answer && `<div class="item">${esc(answer.answer)}</div>`,
+      ].filter(Boolean);
+      const list = calls.map((call) => {
+        const { tokens } = call;
+        const looked = (call.asked ?? [])
+          .map(({ tool, args }) => `<b>${tool}</b> ${esc(Object.values(args).join(" "))}`)
+          .join("\n");
+        return `<div class="item"><b>Call ${call.turn}${call.again ? ", second copy" : ""}</b> from ${s(call.from)} to ${call.to === undefined ? "now" : s(call.to)}${call.error ? `<br>${esc(call.error)}` : ""}${tokens ? `<br>Read ${tokens.read.toLocaleString("en")} tokens, ${Math.round((tokens.cached / (tokens.read || 1)) * 100)}% from cache. Wrote ${tokens.written.toLocaleString("en")}. ${usd(call.cost)}` : ""}${looked && `<code>${looked}</code>`}</div>`;
+      });
+      const asked = (agent.problems ?? []).map(
+        (problem, k) => `<div class="item"><b>${k + 1}</b> ${esc(problem)}</div>`,
+      );
+      return `${asked.length > 0 ? `<h3>What it checked</h3>${asked.join("")}` : ""}<h3>What it said</h3>${said.join("") || `<div class="item">Nothing yet.</div>`}<h3>What it did</h3>${list.join("")}${agent.files ? `<h3>${many(agent.files.length, "file")} to answer for</h3><div class="item"><code>${agent.files.map(esc).join("\n")}</code></div>` : ""}`;
+    }
+
+    function measurements(values) {
+      if (!values) return "";
+      const { added, removed, copied, perplexity, usual } = values;
+      const size = `+${esc(added)} −${esc(removed)} lines, ${esc(copied)} copied.`;
+      if (perplexity == null) return `<p>${size}</p>`;
+      const baseline = usual == null ? "" : ` (usually ${Number(usual).toFixed(1)})`;
+      return `<p>${size} Perplexity ${Number(perplexity).toFixed(1)}${baseline}. Higher means the new code was harder to predict from the rest of this repository.</p>`;
+    }
+
+    function show() {
+      const calls = run.agents.flatMap((agent) => agent.calls);
+      const end = run.ms ?? Math.max(...calls.flatMap(({ from, to }) => [from, to ?? 0]), 1);
+      const state =
+        run.ms !== undefined ? ending(run) : isRunning(run) ? "still running" : "stopped before the end";
+      const tone = run.ms === undefined ? "--check" : run.open || run.unfinished ? "--bad" : "--good";
+      const spent = total(calls, ({ cost }) => cost);
+      $("main").innerHTML =
+        `<h2>${many(run.agents.length, "agent")} in ${s(end)} for ${usd(spent)} <span style="color:var(${tone})">${state}</span></h2>
+      <p>${esc(run.branch)}, ${new Date(run.started).toLocaleString()}, tree ${esc(run.tree.slice(0, 7))}. Costs are list prices, without calls that were given up.</p>
+      ${measurements(run.measurements)}
+      <h3>Who was asked</h3><p>Every contract gets a reviewer. A checker tries to disprove what the reviewer finds, and the coordinator puts together what is left. A number in a square means that the work was split. Click anything to see what was done.</p>
+      <div class="card terminal"><div class="key"><span><i style="background:var(--review)"></i>Reviewer</span><span><i style="background:var(--check)"></i>Checker</span><span><i style="background:var(--bad)">×</i>Finding that stands</span><span><i style="border:2px solid var(--check)"></i>Does not stand</span><span><i style="background:var(--coordinate)"></i>Coordinator</span></div>${fanOut()}</div>
+      <h3>When they worked</h3><p>A run lasts as long as its slowest chain of calls. The contract that finished last is on top. A thin bar along the bottom is a second copy of a question, sent because the first was slow or failed.</p>
+      <div class="card"><div class="key"><span><i style="background:var(--wait)"></i>Waiting for the model</span><span><i style="background:var(--review)"></i>Reviewing</span><span><i style="height:6px;background:var(--check)"></i>Checking</span><span><i style="background:var(--coordinate)"></i>Coordinating</span></div>${timeline(end)}</div>
+      <h3>What each model cost</h3><p>Tokens from the cache cost a small part of the full price.</p><div class="card">${models()}</div>`;
+    }
+
+    async function refresh() {
+      runs = await (await fetch("/runs")).json();
+      const id = runs.find((one) => one.id === location.hash.slice(1))?.id ?? runs[0]?.id;
+      $("runs").innerHTML = runs
+        .map(
+          (one) =>
+            `<button data-run="${esc(one.id)}" aria-current="${one.id === id}">${esc(one.branch)}<small>${new Date(one.started).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</small><small>${one.ms !== undefined ? `${s(one.ms)}, ${usd(one.cost)}, ${ending(one)}` : isRunning(one) ? "running" : "stopped"}</small></button>`,
+        )
+        .join("");
+      if (!id)
+        return void ($("main").innerHTML =
+          "<h2>No runs yet</h2><p>Run tenet in this repository, and it shows up here.</p>");
+      const text = await (await fetch(`/runs/${id}`)).text();
+      if (text === shown) return;
+      if (run && JSON.parse(text).started !== run.started) chosen = [];
+      shown = text;
+      run = JSON.parse(text);
+      run.agents = run.agents.map(renamed);
+      show();
+      showAgents();
+    }
+    const choose = (target) => {
+      const marked = target.closest?.("[data-agent]");
+      if (marked) {
+        chosen = marked.dataset.agent.split(" ").map(Number);
+        for (const lane of document.querySelectorAll(".lane"))
+          lane.classList.toggle("on", isChosen(lane.dataset.agent));
+        showAgents();
+      }
+      const other = target.closest?.("[data-run]");
+      if (other) location.hash = other.dataset.run;
+      if (target.closest?.(".close")) close();
+    };
+    const close = () => {
+      chosen = [];
+      showAgents();
+    };
+    document.addEventListener("click", ({ target }) => choose(target));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close();
+      if ((event.key === "Enter" || event.key === " ") && event.target.dataset?.agent) {
+        event.preventDefault();
+        choose(event.target);
+      }
+    });
+    addEventListener("hashchange", refresh);
+    refresh();
+    setInterval(() => document.hidden || refresh().catch(() => {}), 1500);
+  </script>
+</html>

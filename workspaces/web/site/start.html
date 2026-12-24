@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Get started · Tenet</title>
+    <meta name="description" content="Install Tenet, add your first contracts and review a change." />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/site.js"></script>
+  </head>
+  <body class="docs">
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div>
+        <a class="wordmark" href="/">tenet</a>
+        <nav aria-label="Main">
+          <a href="/start">Docs</a><a href="https://github.com/macromackie/tenet">GitHub ↗</a>
+        </nav>
+      </div>
+    </header>
+    <nav class="topics" aria-label="Topics">
+      <a href="/start" aria-current="page">Get started</a><a href="/contracts">Contracts</a
+      ><a href="/how-it-works">How it works</a><a href="/commands">Commands</a>
+    </nav>
+    <main id="content">
+      <h1>Get started</h1>
+      <p>Install Tenet, add a few rules to your repository and review a change.</p>
+      <h2>What you need</h2>
+      <ul>
+        <li><a href="https://git-scm.com">git</a>, and a repository to use it in.</li>
+        <li>
+          For independent checking, an <a href="https://openrouter.ai">OpenRouter</a> key. OpenRouter is the
+          service through which Tenet reaches the AI models, and it charges you for each run.
+        </li>
+        <li>macOS, or Linux with glibc.</li>
+        <li><a href="https://mise.jdx.dev">mise</a> or curl, to install Tenet.</li>
+      </ul>
+      <p>The change, and what the reviewers look up around it, is sent to the models through OpenRouter.</p>
+      <h2>Install</h2>
+      <pre><code><span class="command">mise</span> <span class="value">use</span> <span class="option">-g</span> <span class="value">github:macromackie/tenet</span></code></pre>
+      <p>
+        This installs one file that needs nothing else. Leave out <code>-g</code> to pin Tenet for one
+        repository.
+      </p>
+      <p>
+        mise passes over releases that are less than a day old. To have the newest one now, add its version
+        number, as in <code>github:macromackie/tenet@2.3.0</code>.
+      </p>
+      <p>
+        Without mise, <code>curl -fsSL https://tenet-contracts.com/install.sh | sh</code> puts the newest
+        Tenet in <code>~/.local/bin</code>.
+      </p>
+      <h2>Set your key</h2>
+      <pre><code><span class="command">export</span> <span class="value">OPENROUTER_API_KEY=your-key</span></code></pre>
+      <p>
+        Without a key, Tenet writes its questions to a file and prints a sentence that you can give to an AI
+        agent of your own. See <a href="/commands#key">the environment variable</a>.
+      </p>
+      <h2>Add contracts</h2>
+      <p>In your repository, add six starter contracts. Existing files stay intact.</p>
+      <pre class="out"><strong>$ tenet init
+</strong><span class="ok">Added 6 contracts in .contracts/.
+</span><span>Run tenet rules to see what applies. Edit a file, then run tenet.
+</span></pre>
+      <p>
+        Run <code>tenet rules</code> with a path you plan to edit. Keep the rules that fit and
+        <a href="/contracts">add your own</a>. In this example the shop added a rule that only the queue
+        retries.
+      </p>
+      <h2>Review a change</h2>
+      <p>We added retries to the sender. Tenet reviews the edit before we commit.</p>
+      <pre class="out"><strong>$ tenet
+</strong><span>1 issue in 1 file since main
+</span><span>
+</span><span class="no">1. Only the queue retries mail delivery
+</span><span class="place">   src/mail/send.ts:2
+</span><span class="code">   &gt; for (let attempt = 1; ; attempt++) {
+</span><span>   Both send() and the queue retry failed deliveries. If /mail keeps returning HTTP 503, one job
+</span><span>   sends nine POSTs instead of three, adding load to an already unavailable service.
+</span><span>   Done when: send() makes one POST and throws on failure, leaving all retries to the existing
+</span><span>   queue worker.
+</span><span>   only-the-queue-retries · one-way-to-do-each-job
+</span><span>
+</span><span>After editing, run tenet.
+</span><span>To explain an exception, run tenet reply "1 is fine because ..."
+</span><span>1 open issue · 1 file · 12s · $0.01 · tree e2c1f56
+</span></pre>
+      <p>
+        Fix the cause and run the command Tenet prints. You can also ask a question or explain an exception.
+      </p>
+      <pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
+</strong><span>
+</span><span>Failed deliveries retry in `deliver()` in `src/queue/worker.ts`. Each call to `send()` makes one
+</span><span>POST, and the worker tries up to three times before rethrowing the error.
+</span><span class="ok">Issue 1 fixed.
+</span><span class="ok">✓ All 6 contracts passed · 1 file · 4s · $0.01 · tree 50178ac
+</span></pre>
+      <p>
+        Check which files the review covered. Include the summary and any accepted reasons in your pull
+        request. See <a href="/commands#exits">exit codes</a> for unfinished reviews.
+      </p>
+      <h2>Tell your coding agent</h2>
+      <p>Add this line to <code>AGENTS.md</code>, or to the file where your agent looks for instructions:</p>
+      <pre><code>Before you change code, run tenet rules &lt;path&gt;. Before you land it, run tenet. Fix what it finds, or say why it is fine with tenet reply.</code></pre>
+      <p>
+        There are also three skills that you can copy to where your agents look for theirs.
+        <a href="https://github.com/macromackie/tenet/blob/main/skills/tenet/SKILL.md">tenet</a> explains the
+        review loop.
+        <a href="https://github.com/macromackie/tenet/blob/main/skills/write-contracts/SKILL.md"
+          >write-contracts</a
+        >
+        helps you test a rule.
+        <a href="https://github.com/macromackie/tenet/blob/main/skills/reshape/SKILL.md">reshape</a> is for
+        finding a better design and moving to it step by step.
+      </p>
+    </main>
+    <footer><a href="https://github.com/macromackie/tenet">GitHub ↗</a><span>Tenet</span></footer>
+  </body>
+</html>

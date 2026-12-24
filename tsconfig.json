@@ -15,6 +15,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "evals"],
-  "exclude": ["evals/cases"]
+  "include": ["workspaces/cli", "workspaces/evals/src", "workspaces/evals/test"]
 }

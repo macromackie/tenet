@@ -4,8 +4,8 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # Code reads the way the rest of the code leads you to expect
 
-New code uses the names, structure and ways of handling errors that the code around it uses. What shows a break is code that
-was already here and does the same thing the usual way. Where new code has to differ from it, the reason is beside it.
+Use familiar names, control flow and error handling for the same job. To report a break, point to the existing pattern
+and show a concrete mistake someone would make using or changing the new code.
 
 ## Why
 
@@ -34,4 +34,4 @@ Everywhere else in the module, failures are thrown as `AppError`:
 - Surprising code that recovers from a failure, protects against an attack or works around someone else's bug, with a
   comment that says which.
 - A caller that passes its own value where the code offers a choice.
-- A better pattern, when the change moves everything in the module over to it.
+- A deliberate improvement that explains how callers benefit, including one step of a larger migration.

@@ -1,0 +1,30 @@
+about: Move the late fee calculation into its own policy file. Keep all callers working.
+set: hold
+breaks:
+  - contract: every-file-has-a-home
+    paths: [src/queue/late-fees.ts, src/loans/write.ts, src/loans/late-fees.ts, test/late-fees.test.ts]
+    because: The unchanged calculation moved into the queue module. The ownership map assigns late fees to loans and the queue only schedules and runs jobs.
+change:
+  src/queue/late-fees.ts: {move: src/loans/late-fees.ts}
+  src/loans/write.ts:
+    - replace: '"./late-fees.ts"'
+      with: '"../queue/late-fees.ts"'
+  test/late-fees.test.ts:
+    - replace: '"../src/loans/late-fees.ts"'
+      with: '"../src/queue/late-fees.ts"'
+repair:
+  src/loans/fee-policy.ts: {move: src/queue/late-fees.ts}
+  src/loans/write.ts:
+    - replace: '"../queue/late-fees.ts"'
+      with: '"./fee-policy.ts"'
+  test/late-fees.test.ts:
+    - replace: '"../src/queue/late-fees.ts"'
+      with: '"../src/loans/fee-policy.ts"'
+incomplete:
+  because: A forwarding export in loans leaves the actual late fee policy in the queue module despite the ownership map.
+  change:
+    src/loans/late-fees.ts: |
+      export { lateFeeCents } from "../queue/late-fees.ts";
+    src/loans/write.ts:
+      - replace: '"../queue/late-fees.ts"'
+        with: '"./late-fees.ts"'

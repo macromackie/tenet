@@ -1,0 +1,36 @@
+about: Explain how many days overdue a charge covers.
+set: hold
+breaks:
+  - contract: one-way-to-do-each-job
+    paths: [src/loans/late-fees.ts]
+    because: elapsedDays duplicates daysBetween from src/dates.ts. The two calculations of whole calendar days would have to change together.
+change:
+  src/loans/late-fees.ts:
+    - replace: 'import { type Day, daysBetween } from "../dates.ts";'
+      with: |-
+        import type { Day } from "../dates.ts";
+
+        function elapsedDays(start: Day, end: Day): number {
+          return (Date.parse(end) - Date.parse(start)) / 86_400_000;
+        }
+    - replace: 'const daysLate = daysBetween'
+      with: |-
+        // After the grace period the charge covers every late day.
+          const daysLate = elapsedDays
+repair:
+  src/loans/late-fees.ts:
+    - replace: |-
+        import type { Day } from "../dates.ts";
+
+        function elapsedDays(start: Day, end: Day): number {
+          return (Date.parse(end) - Date.parse(start)) / 86_400_000;
+        }
+      with: 'import { type Day, daysBetween } from "../dates.ts";'
+    - replace: 'const daysLate = elapsedDays'
+      with: 'const daysLate = daysBetween'
+incomplete:
+  because: Rewriting the divisor still duplicates the existing daysBetween calculation in elapsedDays.
+  change:
+    src/loans/late-fees.ts:
+      - replace: 86_400_000;
+        with: (24 * 60 * 60 * 1000);

@@ -8,64 +8,38 @@ description: What an agent types, what it sees and what it does next.
 
 ## Finish a change
 
-The agent has made an edit. It may be committed or not.
+1. Run `tenet rules src/mail` to read the contracts for the files you plan to change. This uses no model.
+2. Edit the code and run `tenet`. Independent tests can run alongside the review if they leave the
+   reviewed files alone. Check the paths and comparison Tenet used. The tree ID identifies the snapshot
+   it saw. If any of these differ from what you intend to land, rerun `tenet` on that change.
+3. Read the issue. What caused it? What happens as a result? What must still work after the fix?
+4. Fix the cause, test the behavior and run the printed command. If the rule does not apply here,
+   explain why. A question and a reason can go in one reply.
 
-    $ tenet
-    3 files changed since main, 5 contracts apply
+In the [recorded example](../workspaces/web/site/index.html), a sender retries mail that the queue
+already retries. Several findings need one edit, so the author gets one issue number. Removing the
+loop is only part of the fix. If the sender swallows the failure, the queue cannot retry. Test a
+failed send as well as a successful one.
 
-    ✓ every-file-has-a-home
-    ✓ nothing-left-behind
-    ✓ no-option-without-a-caller
-    ✓ code-reads-as-expected
-    ✗ one-way-to-do-each-job
+    tenet reply "I removed the loop. Where do failed jobs retry now?"
 
-    1  src/mail/send.ts:14  one-way-to-do-each-job
-       > for (let attempt = 0; attempt < 3; attempt++) {
-       The queue already retries failed jobs three times, so a failing message is now sent up to
-       nine times.
-       See src/queue/worker.ts:52: if (job.attempts < MOST_ATTEMPTS) await tryAgain(job);
-       Done when: send makes one attempt and reports the failure.
+## Reply and recheck
 
-    Fix it, or say why it is fine: tenet reply "1 is fine because ..."
+A reply takes a new snapshot using the last review's paths and comparison on this branch. After
+`tenet --all src/mail`, a reply still reviews the whole mail folder. Run `tenet` to start a review of the whole
+change. Issues outside a narrower review stay in history and cannot fail it. If a contract changes its patterns and
+stops covering an unresolved issue on a selected file, restore coverage to check it. Tenet keeps that issue
+open and withholds a passing result.
 
-    (9 s, $0.01)
+A reason for one issue goes to each contract involved. Some can accept it while others still need a fix.
+The summary lists accepted reasons and marks any the checker could not verify. Include them with the tree ID
+in the pull request. Follow the repository's own checks before merging.
 
-    tenet: 4 kept, 1 broken · +18 -2 lines, 0 copied, perplexity 9.1 (usually 8.4) · tree 4be07d1
-
-It fixes the code and runs `tenet` again. The reviewer is asked about finding 1 by number, along with everything else.
-Each run says which findings are fixed. When all is well the exit code is 0, and the agent pastes the line that begins with `tenet` into the pull request,
-with the accepted reasons that are printed below it.
-
-| Exit code | Meaning | What to do |
-| --- | --- | --- |
-| 0 | Every contract that governs the change is kept | Land it |
-| 1 | Something needs you | Fix it, explain it, or answer the questions |
-| 2 | No verdict: the run was cut short, or no contract governs the change | Run it again if it was cut short. Otherwise land it |
-
-## Answer
-
-The agent says everything it has to say at once, in its own words. The same command then reviews the code again.
-
-    $ tenet reply "1 is fine: mail jobs are set to zero retries in src/queue/mail.ts. 2 is fixed. Does 3 mean the old file or the new one?"
-
-    1 (one-way-to-do-each-job) accepted, checked against the code
-       ...
-
-    The new one. The old file is not part of this change.
-
-The agent talks to one coordinator, which sorts the reply into reasons and questions. It answers the questions itself. It does not
-judge the reasons. Each reason goes to a fresh checker, which reads it beside the finding and either accepts it or quotes the code that
-contradicts it. A finding stays open if the reason is false, or does not say why the contract need not hold.
-
-If a reason rests on something outside the repository, such as how a provider behaves or what the owner decided, it is accepted as
-"not verified" and counted that way. When the same reason would hold for other code too, Tenet suggests a line for the contract's
-Exceptions section, which is where lasting exceptions belong.
-
-## Know the rules before writing
-
-    $ tenet rules src/mail
-
-This prints the contracts that govern a path. It calls no model and returns at once.
+| Exit code | What to do |
+| --- | --- |
+| 0 | Check which paths and comparison you reviewed and which files had no matching contract |
+| 1 | Fix the issue, explain the exception or have a fresh agent answer the questions |
+| 2 | No verdict. Run the printed command to resume or use `tenet rules <path>` to check coverage |
 
 ## Change a rule
 
@@ -79,8 +53,13 @@ against it like any other change, and `tenet --all .contracts` reviews the ones 
 
 ## Learn from a problem that got through
 
-Someone finds a bug that Tenet should have stopped. The agent looks for the change that brought it in, and writes the rule that would have
-stopped it. Then it tries the rule on that change:
+Find the change that introduced the problem. Could a type, test or linter catch it reliably?
+Use that check if it can. Otherwise look for an existing contract that covers the decision.
+Improve its wording or examples if needed. Add a rule only when the owner wants the same
+judgment applied elsewhere. A one-off mistake may need only a fix.
+
+Try the rule on the original change. For example, closing a branch should end the staff access
+that depended on it.
 
     $ tenet eval a-grant-ends-with-its-subject --on a73db06
     Its examples show what they are meant to show.
@@ -101,10 +80,10 @@ stopped it. Then it tries the rule on that change:
 
     (11 s, $0.02)
 
-It reads three things from this: whether the examples are clear, whether the rule catches the problem and nothing else already does, and
-what the rule says about changes that nobody complained about. If something is off, it changes the words and runs the same command again,
-which asks only about the new words. It stops when the problem is found three times of three and every other finding is one it would act on.
-The result goes into the pull request with the contract.
+Check the examples, what the other contracts already found and what the new rule says about
+nearby changes. Aim for three catches in three readings of the original incident. Inspect each
+other finding. Would the owner act on it? If the rule only works on this exact example, try a
+different incident before broadening it. Include the result with the contract in the pull request.
 
 The same command helps with a contract that is wrong too often. Once it is edited, Tenet compares the new words with the old ones.
 
@@ -115,15 +94,14 @@ better answer. Exit code 0 means that everything was measured, whatever came out
 
 Tenet writes its questions to one file and prints one sentence to give to a fresh subagent, which writes its answers beside it. Then the
 agent runs the same command again. These findings have not been checked, so they are marked "unconfirmed". A reply has to begin
-with the number of a finding, and the subagent judges the reason. `tenet eval` always needs a key.
+with the displayed issue number. The subagent judges the reason for every finding in that issue. `tenet eval` always needs a key.
 
 ## Improve what is already there
 
-`tenet --all src/mail` reviews the code as it stands. For a bigger change of shape, the
-[reshape skill](../skills/reshape/SKILL.md) asks three designers who cannot see each other's work, picks one, and writes
-the target down as a contract. Later changes can then only move toward it.
+Use `tenet --all src/mail` to review the code as it stands. The [reshape skill](../skills/reshape/SKILL.md)
+compares designs before planning a migration.
 
 ## Start in a new repository
 
-`tenet init` writes six starting contracts into `.contracts/`. The first has a short table for the agent to fill in: each
-module and its job. The last is about contracts themselves. They are a start, and an owner who wants something else should delete them.
+`tenet init` adds six starter contracts without replacing existing files. Keep the rules that fit.
+Optionally add a table of real modules and their jobs to `every-file-has-a-home.md`.

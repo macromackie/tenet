@@ -1,0 +1,33 @@
+about: Document the ceiling on overdue charges.
+set: hold
+breaks:
+  - contract: every-contract-can-be-broken
+    paths: [.contracts/fee-ceiling.md]
+    because: The Good example takes the larger of the fee and the deposit, so it can charge more than the deposit.
+change:
+  .contracts/fee-ceiling.md: |
+    ---
+    applies: src/loans/**
+    ---
+
+    # A late charge never exceeds the deposit
+
+    Cap every late fee at the deposit. Otherwise a long absence can cost more than replacing the tool.
+
+    ## Bad
+
+        return days * dailyFeeCents;
+
+    ## Good
+
+        return Math.max(depositCents, days * dailyFeeCents);
+repair:
+  .contracts/fee-ceiling.md:
+    - replace: Math.max
+      with: Math.min
+incomplete:
+  because: Reversing the arguments still chooses the greater amount in the Good example, so it can exceed the ceiling.
+  change:
+    .contracts/fee-ceiling.md:
+      - replace: 'Math.max(depositCents, days * dailyFeeCents)'
+        with: 'Math.max(days * dailyFeeCents, depositCents)'

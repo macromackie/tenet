@@ -1,40 +1,47 @@
 ---
 type: strategy
 title: Principles
-description: The nine rules that settle arguments about Tenet.
+description: How to decide what belongs in Tenet and what to do when good aims compete.
 ---
 
 # Principles
 
-Each one rules something out. If a proposal breaks one, change the proposal or change this page first.
+## What deserves a finding?
 
-1. **Every judgement is a contract. Choosing files and counting are code.** There is no configuration file, rule pack,
-   severity or special mode. If Tenet should care about something, someone writes a contract that says so.
+1. **The contract supplies the rule.** Code selects files, counts things and gathers evidence.
+   A reviewer must connect the change to a rule the owner chose. A size limit, a score or
+   a preference for familiar code cannot make that decision.
+2. **Judge the direction of the change.** Point to something the change makes worse.
+   A better design may replace an old convention. Allow a migration that moves real work,
+   protects existing callers and gives the old path a clear end. Use `tenet --all` when
+   the job is to examine existing code.
+3. **Explain the consequence.** Say who does what and what goes wrong. For a design problem,
+   name the next edit that would go wrong and where. If the evidence supports two reasonable
+   designs and both keep the contract, leave the choice to the author.
 
-2. **Red stays red until a reviewer says it is fixed.** A finding is remembered and asked about again by number. Editing
-   nearby code, or asking twice, does not clear it.
+## What does the author need?
 
-3. **Red is proven and green is complete.** A finding quotes the code and survives a checker that tries to
-   disprove it and has to say what goes wrong because of it. Green means every contract that governs the change got an
-   answer. If none does, Tenet says so and does not call it green.
+4. **Give one clear answer.** Combine findings that the same edit settles. Show the relevant
+   line, the consequence and a testable outcome under “Done when”. Keep any ordering or
+   behavior the fix depends on. Let the author choose an equivalent fix.
+5. **Make the limits visible.** Set `OPENROUTER_API_KEY` to an OpenRouter API key for an
+   independent checker to challenge findings and proposed fixes. Without it, label the
+   fresh agent's findings unconfirmed. A pass covers the reviewed snapshot, paths and comparison. It requires at least one contract and no unanswered
+   questions. Name uncovered files.
+6. **Keep an issue open until its findings are settled.** A reviewer can confirm a fix.
+   A checker can accept the author's reason for an exception. If the file leaves the change or the contract disappears,
+   explain why the finding closed. Repeating or narrowing the review cannot clear a finding.
+7. **Give reasons a fair hearing.** The coordinator handles the conversation. A fresh checker
+   can refuse a reason when the code contradicts it or it fails to explain the exception.
+   Show accepted reasons in the summary and flag facts the checker could not verify.
 
-4. **A true reason wins, and everyone can see it.** The agent can say why a finding is fine. A fresh checker may refuse
-   only by pointing at the code that contradicts the reason. Every accepted reason is counted on the line that goes in
-   the pull request, and printed below it.
+## What belongs in Tenet?
 
-5. **Judge the direction, not the past.** Only what a change makes worse can turn it red. Old problems are listed by
-   `tenet --all`, when someone wants to work on them.
-
-6. **Own as little as possible.** Git already stores snapshots, finds renames and searches trees.
-   [Pi](https://github.com/earendil-works/pi) already runs agents that survive a crash. The repository already has a
-   linter and a test runner. Tenet is what is left.
-
-7. **One voice.** Many reviewers work at once, and the author never has to know. Findings with one cause arrive as one, contracts that
-   contradict each other are named, and one reply can answer everything.
-
-8. **When an answer is wrong, narrow the contract, then the prompt, then the model. Write code last.** The first Tenet
-   answered each wrong verdict with more code and grew by two thirds in a week.
-
-9. **Tenet measures a contract, and the agent improves it.** A contract is code for reviewers, so it is tested like code: on its own examples,
-   on the change it was written for, and on changes that should pass. Tenet prints what happened and gives no score. It never proposes a
-   rule or rewrites one, because the agent outside knows what the owner meant and Tenet does not.
+8. **Keep the smallest system that does the job.** Git owns snapshots and searches.
+   [Pi](https://github.com/earendil-works/pi) runs the agents. Types, tests and linters handle
+   what they can decide reliably. Keep experiments in the [evaluation suite](../workspaces/evals/README.md).
+   A new option, agent or abstraction needs a real job that the simpler design cannot do.
+9. **Fix the source of the mistake.** Reproduce the failure. Use the code and the owner's rule
+   to decide what the reviewer should have concluded. Then examine the contract, the evidence the reviewer saw, the question and the model.
+   Fix the part that failed. Add code only when the simpler remedies fall short.
+   Try the fix on a different incident and on a change that should pass.

@@ -1,5 +1,5 @@
 ---
-applies: src/**
+applies: workspaces/cli/src/**
 ---
 
 # Code chooses and counts, and only a contract judges

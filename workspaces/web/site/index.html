@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>tenet · Code review for your repository’s own rules</title>
+    <meta
+      name="description"
+      content="Tenet is a command line tool. AI reviewers check your change against the rules your repository keeps in Markdown."
+    />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/site.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div>
+        <a class="wordmark" href="/">tenet</a>
+        <nav aria-label="Main">
+          <a href="/start">Docs</a><a href="https://github.com/macromackie/tenet">GitHub ↗</a>
+        </nav>
+      </div>
+    </header>
+    <main class="home" id="content">
+      <h1>tenet</h1>
+      <p class="lead">Code review for your repository’s own rules.</p>
+      <h2>Install</h2>
+      <pre><code><span class="command">mise</span> <span class="value">use</span> <span class="option">-g</span> <span class="value">github:macromackie/tenet</span></code></pre>
+      <p class="note">
+        macOS, and Linux with glibc. <a href="/start">Get started →</a> ·
+        <a href="/contracts">Contracts →</a>
+      </p>
+      <h2>How it works</h2>
+      <p class="note">
+        Five commands, as they ran on a small shop. Each contract is one page with one rule, and an AI
+        reviewer checks your change against it. A sixth command,
+        <a href="/contracts#try">tenet eval</a>, tries out a contract.
+      </p>
+      <div class="example">
+        <div class="bar" hidden>
+          <div role="tablist" aria-label="The commands">
+            <button id="tab-init" type="button" role="tab" aria-controls="init">tenet init</button>
+            <button id="tab-rules" type="button" role="tab" aria-controls="rules">tenet rules</button>
+            <button id="tab-review" type="button" role="tab" aria-controls="review">tenet</button>
+            <button id="tab-reply" type="button" role="tab" aria-controls="reply">tenet reply</button>
+            <button id="tab-serve" type="button" role="tab" aria-controls="serve">tenet serve</button>
+          </div>
+          <button id="play" type="button">Play</button>
+          <span class="progress"></span>
+        </div>
+        <div class="steps">
+          <section class="step" id="init">
+            <h3>tenet init</h3>
+            <pre class="out terminal"><strong>$ <kbd>tenet init</kbd>
+</strong><span class="ok">Added 6 contracts in .contracts/.
+</span><span>Run tenet rules to see what applies. Edit a file, then run tenet.
+</span></pre>
+            <p class="caption">
+              Each starter contract is one Markdown file. Keep the ones that fit your project.
+            </p>
+          </section>
+          <section class="step" id="rules">
+            <h3>tenet rules</h3>
+            <pre class="out terminal"><strong>$ <kbd>tenet rules src/mail</kbd>
+</strong><span class="quiet">…
+</span><span class="place">[only-the-queue-retries]
+</span><span class="place"># Only the queue retries
+</span><span>
+</span><span>Send a message once. Let the queue retry a failed job.
+</span><span>
+</span><span class="place">## Why
+</span><span>
+</span><span>If both layers try three times, a single message can make nine requests.
+</span><span>
+</span><span class="place">## Bad
+</span><span>
+</span><span class="code">    await retry(() =&gt; send(message));
+</span><span>
+</span><span class="place">## Good
+</span><span>
+</span><span class="code">    await send(message);
+</span></pre>
+            <p class="caption">
+              Read the rules for a path before editing. Here’s the one the shop added for mail delivery.
+            </p>
+          </section>
+          <section class="step" id="review">
+            <h3>tenet</h3>
+            <pre class="out terminal"><strong>$ <kbd>tenet</kbd>
+</strong><span>1 issue in 1 file since main
+</span><span>
+</span><span class="no">1. Only the queue retries mail delivery
+</span><span class="place">   src/mail/send.ts:2
+</span><span class="code">   &gt; for (let attempt = 1; ; attempt++) {
+</span><span>   Both send() and the queue retry failed deliveries. If /mail keeps returning HTTP 503, one job
+</span><span>   sends nine POSTs instead of three, adding load to an already unavailable service.
+</span><span>   Done when: send() makes one POST and throws on failure, leaving all retries to the existing
+</span><span>   queue worker.
+</span><span>   only-the-queue-retries · one-way-to-do-each-job
+</span><span>
+</span><span>After editing, run tenet.
+</span><span>To explain an exception, run tenet reply "1 is fine because ..."
+</span><span>1 open issue · 1 file · 12s · $0.01 · tree e2c1f56
+</span></pre>
+            <p class="caption">
+              The sender and the queue both retry. Two contracts point to the same fix, so you get one issue
+              number.
+            </p>
+          </section>
+          <section class="step" id="reply">
+            <h3>tenet reply</h3>
+            <pre
+              class="out terminal"
+            ><strong>$ <kbd>tenet reply "I removed the loop. Where do failed jobs retry now?"</kbd>
+</strong><span>
+</span><span>Failed deliveries retry in `deliver()` in `src/queue/worker.ts`. Each call to `send()` makes one
+</span><span>POST, and the worker tries up to three times before rethrowing the error.
+</span><span class="ok">Issue 1 fixed.
+</span><span class="ok">✓ All 6 contracts passed · 1 file · 4s · $0.01 · tree 50178ac
+</span></pre>
+            <p class="caption">
+              We removed the loop and added the HTTP status to the error. Tenet checks the edit and answers
+              the question in one run.
+            </p>
+          </section>
+          <section class="step" id="serve">
+            <h3>tenet serve</h3>
+            <pre class="out terminal"><strong>$ <kbd>tenet serve</kbd>
+</strong><span>Open http://127.0.0.1:4747/ to see the runs in this repository. Press Ctrl+C to stop.
+</span></pre>
+            <p class="caption">
+              Inspect the original review on your machine. The trace shows each finding, the checks behind it
+              and the cost of each call.
+            </p>
+            <img
+              class="card"
+              src="/shop.png"
+              alt="Two reviewers found the duplicate retry loop. The coordinator grouped the findings into one issue."
+              width="1360"
+              height="850"
+              loading="lazy"
+            />
+          </section>
+        </div>
+      </div>
+      <footer>
+        <span
+          ><a href="/start">Docs</a> · <a href="/how-it-works">How it works</a> ·
+          <a href="/commands">Commands</a></span
+        >
+        <span>One file · macOS / Linux</span>
+      </footer>
+    </main>
+  </body>
+</html>

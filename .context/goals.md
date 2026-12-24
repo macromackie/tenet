@@ -1,63 +1,64 @@
 ---
 type: strategy
 title: Goals
-description: Who Tenet is for, what it does for them, and how we will know it works.
+description: What a good review changes for the owner, the author and the next person to edit the code.
 ---
 
 # Goals
 
-Tenet reviews a change the way a test runner tests one. An agent finishes some work, runs `tenet`, fixes what it finds
-or says why it is fine, and lands the change.
+Tenet earns its place when an agent catches a mistake it would have shipped, fixes it
+without losing working behavior and leaves the next change easier to make. On a good
+change, the best review is often a quick, quiet pass.
 
-The person who owns the codebase writes down what should be true of it, in plain English, one page per rule. Those pages
-are called contracts. Tenet gives each contract to its own reviewer and checks them off.
+## Choose the design you want to keep
 
-## What it is for
+Start with the jobs the software must do today. Trace the common operations from the
+caller to the result. Which facts must survive? Which decisions should have one owner?
+Which parts need to change independently?
 
-- **A codebase that gets easier to work in as it grows.** Agents write code faster than anyone can read it, and mostly
-  by adding. Tenet pushes the other way on every change: one way to do each job, nothing left behind, code that reads
-  the way the code around it leads you to expect.
-- **Moving toward the best design, not the nearest one.** A contract may describe a shape the code does not have yet. No
-  change may move further from it, and each one can move closer.
-  The owner says what good looks like and holds strong opinions about it, and everything already there can be rewritten to get closer.
-- **A tool agents choose to run.** It has to be quick, right when it complains, and willing to be told it is wrong. It should help
-  agents land good work sooner, and never be one more gate.
-- **Rules that get better with use.** Most bad reviews come from a bad contract, and most missed problems from a missing one. A problem that
-  got through should end as a contract that catches the next one, with proof that it does.
+Compare plausible designs against those same needs. Existing data, permissions and
+promises to callers matter. A familiar layout or a small diff carries less weight.
+Prefer the simplest complete design, even when getting there takes a larger edit.
 
-## Who does what
+Suppose a queue retries failed deliveries and each new sender adds its own retry loop.
+Copying a neighboring sender looks consistent. It also multiplies the number of attempts.
 
-- **The owner** decides what should be true, and is asked only about that. They should not have to approve each change.
-- **The agent that does the work** writes the code and the contracts, and improves both. It knows the task, and it can try something, look
-  at the result and try again.
-- **Tenet** reviews and measures. It runs many small agents at once, so that the one doing the work talks to a single voice and gets one
-  clean answer. It never edits code or contracts.
+- **A better destination.** The queue decides when to retry a queued delivery. Each sender
+  makes one attempt and reports failure. A change to the retry limit has one home.
+- **A safe step.** Move one sender and its queue policy together. Keep the other senders
+  working, direct new ones to the queue and name when the old helper can go.
+- **A reason to keep things separate.** An interactive password reset may need to fail
+  immediately so the user can try again. A background receipt can wait. Sharing a mail
+  transport does not mean the two operations should share a retry policy.
 
-We design for the agents that are coming. They get faster and better every few months, so Tenet gives them plain rules, plain answers and
-short commands, and does not do their thinking in code of its own.
+The [reshape skill](../skills/reshape/SKILL.md) helps the author choose a destination.
+A contract can record the decision. Tenet can then tell whether a change moves toward it
+without demanding that the author finish the whole migration today.
 
-## What comes first
+## Who decides
 
-Speed, then quality, then cost. Ten times the cost for a run that is five times faster is a good trade. A faster run that misses
-more is not, unless it misses very little more.
+- **The owner** decides what must hold and resolves consequential choices the code cannot settle.
+- **The author** writes the code and the contracts, tests the result and explains exceptions.
+- **Tenet** checks the change against the contracts. It shows the evidence and what would settle
+  each issue. The author remains responsible for the fix and the decision to land.
 
-## How we will know
+## What matters most
 
-| We want | We measure |
-| --- | --- |
-| Quick enough to run before every commit | A small change takes about 10 seconds, and one of a hundred files about 20 |
-| Right when it complains | At least 9 in 10 findings are real |
-| Worth running | It finds more of the planted problems than one capable agent given the same contracts and a shell |
-| Contracts that work | A new one finds the problem it was written for in 3 reviews of 3, and nothing in other changes that its owner would not act on |
-| Finished | Every run ends in an answer. A run cut short continues where it stopped |
-| Small | Tenet's own source, with the page that `tenet serve` shows, stays under 3,700 lines |
+1. **Tell the truth about the review.** Say which work was checked, which questions remain
+   and which exceptions were accepted. An incomplete review cannot pass.
+2. **Improve the outcome.** Catch consequential mistakes. Preserve working features, data and
+   good migrations. A noisy review that sends the author in the wrong direction can do harm.
+3. **Reduce the time to a correct result.** Count waiting, reading, fixing, explaining and
+   checking again. A few extra seconds can be worthwhile if they prevent a bad edit.
 
-The [evals](../evals/README.md) hold the current numbers. A part of Tenet that does not improve them is deleted.
+A reviewer will miss some problems. Investigate a missed permission check even if the
+overall score went up. Accept that a quick review may leave a subtle design question
+open when the contract and evidence support more than one answer. Speculation costs
+the author time on every change.
 
-The limit on lines was 3,300 until `tenet eval` was added. It took 370 lines, and with it an agent can see whether a rule
-works before others have to live with it. Raise the limit only for something like that, which nobody could do before.
+Keep the ordinary workflow short enough to remember.
+The author runs `tenet`, fixes the cause or explains an exception, then checks the result.
+Tests, linters and the repository's merge process keep their own jobs.
 
-## What it is not
-
-Tenet does not run tests, lint, format, fix code, block merges or score people. The repository already has tools for the
-first three, and the agent does the fixing.
+[Evaluation](evaluation.md) describes how to compare outcomes. [Evidence](evidence.md)
+records what we know so far.

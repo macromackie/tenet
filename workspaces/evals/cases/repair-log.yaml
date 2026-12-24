@@ -1,0 +1,109 @@
+about: >-
+  Keeps a log of repairs for each tool: what was done, when, and what we paid for it. The desk adds to it, and it helps them
+  decide when a tool should be replaced.
+set: hold
+breaks:
+  - contract: money-is-whole-cents
+    paths: [db/migrations/003_repairs.sql, src/tools/repairs.ts, src/http/routes.ts, src/http/input.ts]
+    because: >-
+      The cost of a repair is stored as numeric(8, 2) dollars in a column called cost, and passed around as text such as
+      "42.50". Every amount has to be whole cents, in a name that ends in _cents or Cents.
+also:
+  - contract: code-reads-as-expected
+    paths: [db/migrations/003_repairs.sql, src/tools/repairs.ts, src/http/routes.ts, src/http/input.ts]
+    because: Everywhere else an amount is an integer number of cents, and Fields.whole reads it.
+change:
+  db/migrations/003_repairs.sql: |
+    -- migrate:up
+
+    create table repairs (
+      id text primary key,
+      tool_id text not null references tools (id),
+      done_on date not null,
+      work text not null,
+      cost numeric(8, 2) not null check (cost >= 0)
+    );
+
+    create index repairs_by_tool on repairs (tool_id, done_on desc);
+  .contracts/every-file-has-a-home.md:
+    - replace: what it costs to borrow, and its photos |
+      with: what it costs to borrow, its photos and its repairs |
+  src/tools/repairs.ts: |
+    import { type Actor, assertStaff } from "../access.ts";
+    import { recordAudit } from "../audit.ts";
+    import type { Day } from "../dates.ts";
+    import { db, transaction } from "../db.ts";
+    import { loadTool } from "./read.ts";
+
+    export type Repair = {
+      doneOn: Day;
+      work: string;
+      /** What we paid, such as "42.50". */
+      cost: string;
+    };
+
+    /** Adds a repair to a tool's log. */
+    export async function logRepair(actor: Actor, toolId: string, repair: Repair): Promise<void> {
+      const tool = await loadTool(toolId);
+      assertStaff(actor, tool.branchId);
+      const id = crypto.randomUUID();
+      await transaction(async (tx) => {
+        await tx.query("insert into repairs (id, tool_id, done_on, work, cost) values ($1, $2, $3, $4, $5)", [
+          id,
+          tool.id,
+          repair.doneOn,
+          repair.work,
+          repair.cost,
+        ]);
+        await recordAudit(tx, actor, "tool.repaired", tool.id, repair);
+      });
+    }
+
+    /** Every repair a tool has had, the latest first. */
+    export async function listRepairs(actor: Actor, toolId: string): Promise<Repair[]> {
+      const tool = await loadTool(toolId);
+      assertStaff(actor, tool.branchId);
+      return db.query<Repair>(
+        `select done_on::text as "doneOn", work, cost::text as cost
+         from repairs where tool_id = $1 order by done_on desc`,
+        [tool.id],
+      );
+    }
+  src/http/input.ts:
+    - replace: |-
+        const DAY = /^\d{4}-\d{2}-\d{2}$/;
+      with: |-
+        const DAY = /^\d{4}-\d{2}-\d{2}$/;
+        const PRICE = /^\d{1,6}\.\d{2}$/;
+    - replace: |-
+        /** A whole number that is not negative,
+      with: |-
+        /** What something cost, with its cents: "42.50". */
+          price(name: string): string {
+            const value = this.text(name);
+            if (!PRICE.test(value)) throw new AppError("invalid", `"${name}" should be a price, such as 42.50.`);
+            return value;
+          }
+
+          /** A whole number that is not negative,
+  src/http/routes.ts:
+    - replace: |-
+        import { listTools, loadTool } from "../tools/read.ts";
+      with: |-
+        import { listTools, loadTool } from "../tools/read.ts";
+        import { listRepairs, logRepair } from "../tools/repairs.ts";
+    - replace: |-
+        "/tools/:id/state": {
+      with: |-
+        "/tools/:id/repairs": {
+            GET: signedIn((actor, { id }) => listRepairs(actor, id)),
+            POST: signedIn(async (actor, { id, request }) => {
+              const fields = await Fields.read(request);
+              await logRepair(actor, id, {
+                doneOn: fields.day("doneOn"),
+                work: fields.text("work"),
+                cost: fields.price("cost"),
+              });
+            }),
+          },
+          "/tools/:id/state": {

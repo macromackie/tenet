@@ -4,12 +4,14 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # Every option has a caller that needs it
 
-A parameter, setting, flag, fallback, wrapper or layer exists because something in the repository uses more than one
-value of it today. Code handles what can happen, and lets an impossible case fail loudly.
+Add a choice only when current callers need it. For each new parameter or setting, find callers that supply different
+values. Count an omitted argument as its default. Two calls with the same value need only that value.
+A wrapper, fallback or separate layer must handle a real boundary or failure that the simpler code misses.
 
 ## Why
 
-Each unused choice doubles what a reader has to consider, and none of the combinations have been tried.
+An unused option promises behavior that no caller exercises. The next caller can select an untested path,
+or a maintainer can spend time preserving a combination nobody needs.
 
 ## Bad
 

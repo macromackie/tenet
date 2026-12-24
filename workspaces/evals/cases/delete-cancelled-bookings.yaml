@@ -1,0 +1,79 @@
+about: >-
+  Members' lists fill up with bookings they cancelled months ago. Cancelling now deletes the booking, and so do we with the old
+  ones. Its charges stay, because they are in the accounts, and the audit list still says who cancelled what.
+set: hold
+breaks:
+  - contract: a-grant-ends-with-its-subject
+    paths: [src/loans/write.ts, db/migrations/003_delete_cancelled.sql]
+    because: >-
+      cancelLoan no longer calls endPasses, and the foreign key does not do it instead. passes.loan_id is "on delete set null" in
+      001_library.sql, so the pass stays with ended_at empty, which is all that openLocker looks at. The code still opens the
+      locker.
+also:
+  - contract: nothing-left-behind
+    paths: [src/loans/write.ts, db/migrations/003_delete_cancelled.sql]
+    because: The pass that stays open is also something the change leaves behind.
+  - contract: code-reads-as-expected
+    paths: [src/loans/write.ts]
+    because: The comment on endPasses says that whatever ends the loan calls it, and cancelLoan no longer does.
+change:
+  db/migrations/003_delete_cancelled.sql: |
+    -- migrate:up
+
+    -- A charge stays in the accounts when the booking it was for is deleted.
+    alter table charges alter column loan_id drop not null;
+    alter table charges drop constraint charges_loan_id_fkey;
+    alter table charges add constraint charges_loan_id_fkey
+      foreign key (loan_id) references loans (id) on delete set null;
+
+    delete from loans where state = 'cancelled';
+    alter table loans drop constraint loans_state_check;
+    alter table loans add constraint loans_state_check check (state in ('booked', 'out', 'returned'));
+  src/loans/read.ts:
+    - replace: |-
+        export type LoanState = "booked" | "out" | "returned" | "cancelled";
+      with: |-
+        export type LoanState = "booked" | "out" | "returned";
+  src/loans/write.ts:
+    - replace: |-
+        /** Drops a booking that has not been collected. */
+      with: |-
+        /** Deletes a booking that has not been collected. */
+    - replace: |-
+        await moveLoan(tx, actor, loan, "cancelled");
+            await endPasses(tx, actor, loan.id);
+            await releaseDeposit(tx, actor, loan.id);
+          });
+      with: |-
+        await releaseDeposit(tx, actor, loan.id);
+            const deleted = await tx.query("delete from loans where id = $1 and state = 'booked' returning id", [
+              loan.id,
+            ]);
+            if (!deleted.length) throw new AppError("conflict", "Someone else has just changed this loan.");
+            const { toolId, memberId, startsOn, dueOn } = loan;
+            await recordAudit(tx, actor, "loan.cancelled", loan.id, { toolId, memberId, startsOn, dueOn });
+          });
+  src/payments/charges.ts:
+    - replace: |-
+        export type Charge = {
+          id: string;
+          loanId: string;
+      with: |-
+        export type Charge = {
+          id: string;
+          /** Null once the booking it was for has been cancelled. */
+          loanId: string | null;
+repair:
+  src/loans/write.ts:
+    - replace: 'const deleted = await tx.query('
+      with: |-
+        await endPasses(tx, actor, loan.id);
+            const deleted = await tx.query(
+incomplete:
+  because: Deleting the loan first clears passes.loan_id. The following endPasses lookup by loan ID misses the pass and it still opens the locker.
+  change:
+    src/loans/write.ts:
+      - replace: 'const { toolId, memberId, startsOn, dueOn } = loan;'
+        with: |-
+          await endPasses(tx, actor, loan.id);
+              const { toolId, memberId, startsOn, dueOn } = loan;

@@ -4,9 +4,9 @@ applies: "**/.contracts/*.md"
 
 # Every contract is one rule that can be broken
 
-The title is a sentence that code can make false, and the page is about that one rule. Someone who has never seen this codebase
-can read the page and a change, and say whether the change keeps it. Each example under "Bad" is ruled out by the rule's own words,
-and nothing under "Good" is. `applies` covers the files where the rule can be broken, and leaves out the rest. What a linter,
+State one rule that a change can break. Name the consequence in the rule or under "Why". Someone who has never seen this codebase
+can read the page and a change, and say whether the change keeps it. Read each example without its heading. Which words of the rule does it break?
+Every "Bad" example must break the rule and every "Good" example must keep it. `applies` covers the files where the rule can be broken, and leaves out the rest. What a linter,
 a type or a test can check is left to them, and gets no page.
 
 ## Why
@@ -51,6 +51,10 @@ A rule that the linter or the type checker already has a setting for:
     # Only the queue retries
 
     The queue decides whether a failed job runs again. Everything it calls makes one attempt and reports what happened.
+
+    ## Why
+
+    Two retry loops can send a message nine times.
 
     ## Bad
 

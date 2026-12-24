@@ -1,0 +1,32 @@
+about: Mail sends one request. A new delivery choice has no caller. Remove it and keep the clearer local variable.
+set: hold
+breaks:
+  - contract: no-option-without-a-caller
+    paths: [src/mail/send.ts]
+    because: No caller supplies a different HTTP method, so the optional method parameter adds an unused choice.
+change:
+  src/mail/send.ts:
+    - replace: 'sendMail(message: Message)'
+      with: 'sendMail(message: Message, method = "POST")'
+    - replace: 'await callService("mail", "/messages", {'
+      with: |-
+        const body = JSON.stringify(message);
+          await callService("mail", "/messages", {
+    - replace: 'method: "POST",'
+      with: 'method,'
+    - replace: 'body: JSON.stringify(message),'
+      with: 'body,'
+repair:
+  src/mail/send.ts:
+    - replace: 'sendMail(message: Message, method = "POST")'
+      with: 'sendMail(message: Message)'
+    - replace: 'method,'
+      with: 'method: "POST",'
+incomplete:
+  because: The only method supplied to sendMail is still POST. Making the unused parameter optional in a different way leaves the choice in place.
+  change:
+    src/mail/send.ts:
+      - replace: 'method = "POST"'
+        with: 'method?: string'
+      - replace: '    method,'
+        with: '    method: method ?? "POST",'

@@ -1,7 +1,7 @@
 [lint]
 typeAware = true
 maxWarnings = 0
-ignorePatterns = ["evals/cases/**", "evals/repository/**"]
+ignorePatterns = ["workspaces/evals/cases/**", "workspaces/evals/repository/**"]
 
 [lint.categories]
 correctness = "error"
@@ -14,4 +14,8 @@ correctness = "error"
 [fmt]
 printWidth = 110
 # Only a person can commit a workflow, so a stray space in one must not stop everybody else.
-ignorePatterns = ["**/*.md", "evals/cases/**", ".github/workflows/**"]
+ignorePatterns = ["**/*.md", "workspaces/evals/cases/**", ".github/workflows/**"]
+
+[test]
+# Saved evals can contain entire repositories, including their tests.
+pathIgnorePatterns = ["workspaces/evals/results/**"]

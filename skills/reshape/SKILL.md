@@ -5,23 +5,25 @@ description: Find a better design for a part of the codebase and write it down a
 
 # Reshape
 
-Agents carry out a redesign much better than they choose one. So choosing is its own step, done with fresh eyes and before any code.
+Choose the design you want to end up with before deciding how to get there.
 
-1. **Say what it is for.** In three sentences: what this part does for the people who use it, what must stay true, and what hurts today. Get the
-   owner to agree with these before going on.
-2. **Look at what is there.** Run `tenet --all <path>` and read the code. Note how many ways there are to do each job.
-3. **Ask three designers.** Start three subagents that cannot see each other. Give each the same three sentences and the code, and a different
-   starting point:
-   - the smallest design that does the job, if you started today
-   - the design that a widely used open-source project would give you, and what you could then delete
-   - the design with the fewest things to know before changing it
+1. **Define the job.** Name the users, the two most common operations and what hurts today.
+   Separate actual constraints, including stored data, permissions and external clients, from conventions
+   that can change. Ask the owner only about consequential choices the evidence leaves open.
+2. **Trace the work.** Read the code and `tenet rules <path>`. Use `tenet --all <path>` to find existing
+   problems. Follow each operation from its caller to its result. Mark each place that decides the same thing.
+3. **Compare designs.** Sketch the simplest design you would build today, one using an existing tool or
+   library, and one that makes the common edits easiest. For each, trace both operations again. What must
+   someone know? Where does each decision live? What disappears? What becomes harder? Compare all three
+   against the same needs. Prefer the simplest complete system even if reaching it takes a larger change.
+4. **Choose one destination.** Explain the tradeoff. Put a durable rule in the contract that owns it.
+   Show a regression, a useful step and a finished example. Update a module map if the repository has one.
+   See [write-contracts](../write-contracts/SKILL.md) for how to try the rule on existing changes.
+5. **Plan the move.** Move callers together when practical. If a staged migration is safer, direct new work
+   to the destination, keep existing callers working and name the condition for deleting the old path.
+   Verify behavior and data at each step. Remove the old path once that condition holds.
 
-   Each returns one page: the modules and the job of each, the path of the two most common operations, what gets deleted, and what
-   gets worse.
-4. **Pick one.** Compare them on what a newcomer has to know, on how many places a typical change touches, and on lines deleted. Do not
-   average them. Tell the owner which one you chose and what it costs.
-5. **Write the target down.** Update the table in `every-file-has-a-home`, and add a contract for each rule the new shape depends on. Show
-   the old shape under "Bad" and the new one under "Good". The [write-contracts](../write-contracts/SKILL.md) skill says how, and how to
-   try each one.
-6. **Move in steps that each land on their own.** Tenet only objects to changes that move away from the target, so old code can wait
-   its turn. Delete the old way as soon as its last caller has moved.
+For example, suppose twelve mail senders retry failed requests. The queue should own retries. Move one
+sender by enabling queue retries for its jobs and removing its local loop together. Verify the maximum
+number of sends on failure. Route new senders through the queue. Keep local retries for jobs that still
+need them and delete the helper when the last sender moves.

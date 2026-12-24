@@ -4,7 +4,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["web/**"]
+    paths: ["workspaces/web/**"]
   workflow_dispatch:
 
 permissions:

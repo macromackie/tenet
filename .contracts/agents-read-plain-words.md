@@ -1,11 +1,12 @@
 ---
-applies: "{README.md,AGENTS.md,.context/**,skills/**,src/{cli,question,coordinator,subagent}.ts}"
+applies: "{README.md,AGENTS.md,.context/**,skills/**,workspaces/cli/src/{cli,question,coordinator,subagent}.ts}"
 ---
 
 # Whoever reads it knows what to do next
 
 Text that a person or an agent will read says what happened, what it means for them, and what they can do, in words that need
 nothing else to be understood. One thing has one name everywhere: contract, change, finding, reviewer, checker, coordinator, reason.
+An issue is the group of findings that share one fix and one reply number.
 
 ## Why
 
@@ -26,4 +27,4 @@ What happened, and what to do:
 ## Exceptions
 
 - The names of commands, files and settings, written as code.
-- The three numbers on the summary line: size, copied and perplexity. The README explains them.
+- The trace uses the technical name perplexity and explains what it measures.

@@ -1,0 +1,26 @@
+about: Use a stable order when two branches share a name.
+set: hold
+breaks:
+  - contract: no-option-without-a-caller
+    paths: [src/branches.ts]
+    because: No caller requests reverse order. The unused flag adds a descending sort nobody needs.
+change:
+  src/branches.ts:
+    - replace: 'listBranches()'
+      with: 'listBranches(reverse = false)'
+    - replace: '"select id, name, address from branches order by name"'
+      with: '`select id, name, address from branches order by name ${reverse ? "desc" : "asc"}, id`'
+repair:
+  src/branches.ts:
+    - replace: 'listBranches(reverse = false)'
+      with: 'listBranches()'
+    - replace: '`select id, name, address from branches order by name ${reverse ? "desc" : "asc"}, id`'
+      with: '"select id, name, address from branches order by name, id"'
+incomplete:
+  because: Naming the sort direction instead of using a flag still leaves an unused descending order.
+  change:
+    src/branches.ts:
+      - replace: 'reverse = false'
+        with: 'order: "ascending" | "descending" = "ascending"'
+      - replace: 'reverse ?'
+        with: 'order === "descending" ?'

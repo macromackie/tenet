@@ -6,6 +6,10 @@ description: How one check works, where the code lives, and what we chose not to
 
 # Design
 
+Tenet checks a frozen change against the owner's contracts. The author edits the code and
+tests the result. The [evaluation suite](../workspaces/evals/README.md) measures whether the
+review helped. It owns the tasks, answer keys and grading rules. None ship in the CLI.
+
 ## A contract
 
 One Markdown file in `.contracts/`, holding one rule. The file name is its id and the title is the rule.
@@ -45,21 +49,22 @@ What makes a good contract is itself a contract, `every-contract-can-be-broken`.
 
 1. **Freeze.** Git writes the working tree, including new files, to a tree object in a temporary store. Everything after
    this reads that snapshot, so the agent can keep editing. The change is the difference from the merge base.
-2. **Choose.** A contract governs a changed file when `applies` matches its path. A renamed file keeps the contracts of
-   its old path too, so a move cannot shed them.
-3. **Count.** Size, copies and perplexity (below), and the names that the change stopped using but that a few lines still mention.
-4. **Ask.** Each contract gets its own reviewer, and a contract with a lot to check gets several, all at the same time. Every one of
-   them sees the whole change, each changed file in full with its added and removed lines marked, because a rule about one file is
-   often broken by how another uses it. Then comes the contract, the files to answer for, and the open findings. The reviewer can
-   `read` and `search` the snapshot, and ends by calling `verdict`.
-5. **Prove.** The host rejects a finding whose quote is not in the change, and the reviewer gets to correct it once. What
-   it newly finds goes to a checker, on a model from another family, which takes those findings together and tries to disprove each
-   one. It also has to say what goes wrong because of a finding, as one concrete case. What it disproves is dropped, and so is a finding
-   that nothing goes wrong from.
-6. **Put together.** The coordinator reads what is left. Findings with one cause become one, and two that pull in different directions
-   get one thing to do that settles both. The few that would do real harm go first, because a long list is cut and the rest can wait.
-7. **Report.** Contracts are checked off as they finish. Findings come last, because the end of the output is what agents read
-   most reliably.
+2. **Plan.** Select the requested changes and match contracts against both paths of a rename. Give each
+   reviewer a list of files to check. Only those files can cause a finding. Evidence may come from anywhere.
+3. **Measure.** Count size, copies, unusual lines and names still mentioned after an edit. Point out the same
+   examples for the same files, whatever words the contract uses.
+4. **Review.** Reviewers work in parallel. Each sees its contract, assigned files, previous decisions and the
+   surrounding changes that fit in the question. To check omitted code, read and search the frozen files.
+5. **Check.** Ask for a correction if a quote is missing. An independent checker tries to disprove each new
+   finding. In the same answer it checks what would go wrong and whether the proposed fix would prevent
+   it while preserving intended behavior. Keep the original explanation for matching. Show the corrected
+   explanation and “Done when”. A missing fix for a confirmed problem leaves the review unfinished.
+   Without a key, label new findings unconfirmed and keep those reviews separate.
+6. **Group.** The coordinator combines findings that one edit can settle. The issue gets one visible number.
+   Each contract still decides separately on reasons given in a reply. When a reviewer says a problem
+   remains after the quoted line changes, it supplies the new quote and keeps the issue number.
+7. **Report.** Use the same set of issues and unanswered questions for the result, exit status and trace.
+   Explain how to continue. The summary includes the tree ID and any accepted reasons follow it.
 
 Coding agents often stop a command after two minutes, so a run stops itself at 110 seconds. Running it again continues the
 same reviewers.
@@ -69,7 +74,7 @@ same reviewers.
 | Agent | How many | What it decides |
 | --- | --- | --- |
 | **Reviewer** | One for each contract. With a lot to check, the work is split | Does the change keep this contract? |
-| **Checker** | One for each reviewer that finds something, and one for each contract that the author gives reasons about | Does this finding stand? |
+| **Checker** | One for each reviewer that finds something, and one for each contract that the author gives reasons about | Does this finding stand? If so, what would resolve it? |
 | **Coordinator** | One | Nothing. It puts findings together and talks to the author |
 
 A checker has not seen the discussion before it, whether it is asked about a new finding or about the author's reason against an old one.
@@ -92,28 +97,35 @@ it shows is what an author would have seen.
 Readings of one change are separate from each other, and no reviewer is told what another one found. The contracts are the ones in the working
 tree, and so are the examples, but the code is from the commit. A table in a contract may therefore name files that did not exist yet.
 
-Answers are kept in `.tenet/eval/` for a day, under what was asked. Rewording a contract asks only about that contract again, and running the
+Answers, including the example classifications, are kept in `.tenet/eval/` for a day, under what was asked. Rewording a contract asks only about that contract again, and running the
 same command twice asks nothing. The run is recorded like a review, and `tenet serve` shows it.
 
 ## The coordinator
 
-The author of the change talks to one agent, however many are at work. It has three small jobs, each a single question with a typed
-answer:
+The author talks to one agent. The coordinator has three jobs. Each takes one question
+and returns a typed answer.
 
-- It puts findings together, as above.
+- It combines findings that share a fix or ask for conflicting edits. The author sees the combined
+  explanation and “Done when”. The coordinator can lose an important condition when it rewrites
+  the advice. The [grader](../workspaces/evals/src/grade.ts) checks the result the author sees
+  separately from the findings that went into it.
 - It hears a reply. It sorts the author's words into reasons and the rest, and answers the rest. Reasons go to a fresh checker, those about
   one contract together.
 - When the change touches a contract, it reads all of them side by side and names any two that contradict or repeat each other. It is not
   shown their examples, which often come from another codebase. With them, it took two examples for two rules in every run we measured.
   It leaves aside whether one of them keeps the contract about contracts, which has a reviewer of its own.
 
-It never judges. Judges give way to persistence, so the agent that has the conversation is not the one that decides.
+A fresh checker decides each dispute. This [reduces the influence of earlier arguments](evidence.md#reviewing-with-models).
 
 ## What makes it fast
 
-- Everything that can run at once does. A change of 122 files has 78 reviewers, each with 300 changed lines of
-  its own to go through, and takes as long as the slowest. Forty-eight of them ask at the same time. More than that was no faster.
-- Nobody waits for the counting. It has a thread of its own, and only the reviewers who are shown its results start after it.
+Independent reviewers run together. A checker can start as soon as its reviewer returns a
+finding. Grouping waits for the open findings. A slow lookup can therefore delay an entire
+review. [Measured review times](evidence.md#where-did-the-time-go) include these waits.
+
+- One 122-file change took 78 reviewers. Up to 48 requests run at once. Higher limits made
+  that review no faster.
+- A worker measures the change once. Reviewers share its results. Saved answers need no new model call.
 - The change goes first in every question, so that the provider reads it once and all the reviewers share its cache. On a large change
   one reviewer starts about a second early to fill it. On a small one nobody waits, because reading it again costs less than the second.
 - A reviewer is shown what it would look up first, because every round of lookups makes the run longer. Where names were left behind, that
@@ -125,11 +137,12 @@ It never judges. Judges give way to persistence, so the agent that has the conve
   waited for it. Anthropic refuses this for models that think, so Haiku still gets the words.
 - One round has to be enough, so a search says more than the line it found: above each match is the line that opens its function or table.
 - The models are chosen for speed. Haiku reviews small changes. Above about 40,000 tokens Haiku slows down and misses more, so Ember
-  takes over. The [evals](../evals/README.md) have the numbers. Ember runs at Google, which starts to answer in half the time that Meta
+  takes over. The [evals](../workspaces/evals/README.md) have the numbers. Ember runs at Google, which starts to answer in half the time that Meta
   needs. OpenRouter passes over a host that cannot write as much as a question allows, and does not say so, so every question allows
   32,000 tokens and not the most that the model can write.
-- An answer is used again while its question is word for word the same, everything the reviewer looked up still reads the same, and it
-  says something about every open finding. A run with nothing new to ask takes about a second.
+- Reuse a review only for the same comparison tree, working tree, selected changes, contract, assignment,
+  instructions, schemas, models and review method. A change anywhere in either tree can affect even a search
+  that previously found nothing. This conservative choice costs extra calls on unrelated edits.
 - A run lasts as long as its slowest answer, so a question is asked a second time when nothing of its answer has come after four seconds, or
   at once when a host refuses it. The first complete answer counts. An answer that is already being written gets no rival, because the
   short one would win, and that is often the one that found nothing.
@@ -141,7 +154,7 @@ It never judges. Judges give way to persistence, so the agent that has the conve
 
 ## Three numbers
 
-They are counted by code, printed on every run, and never turn anything red by themselves.
+They are counted by code, shown in the trace, and never turn anything red by themselves.
 
 | Number | What it is | What it holds in check |
 | --- | --- | --- |
@@ -157,19 +170,14 @@ The model is a table of short token sequences counted from the repository itself
 costs nothing, and gives the same answer every time. Names are split into words, so `sendMail` is unsurprising in a
 codebase that already says `send` and `mail`.
 
-The copied lines and the most surprising lines are shown to the reviewer of any contract whose text mentions copies or
-surprise. That is how a number can lead to a finding: a reviewer still has to say what is wrong and quote it.
+Reviewers see hints for their assigned files. They must connect any reported problem to the contract.
 
 ## What is remembered
 
-`.tenet/` holds one small JSON file per branch, ignored by git.
-
-- **Findings**, numbered, each open, fixed or accepted, with the reason and whether it could be checked. They follow their code when a file
-  is renamed.
-- **Answers**, with a hash of everything the reviewer looked up.
-- What the coordinator put together, what it said about the contracts, and the last few replies.
-
-The conversations live in a Pi database beside it while a run is unfinished, and are deleted when it ends.
+Git ignores `.tenet/`. The last review on a branch records its comparison and paths for replies. History
+keeps open, disproved, fixed and accepted findings, the reasons for exceptions and the coordinator's decisions.
+Review answers have their own keys so a cache miss keeps that history intact. Pi stores unfinished
+conversations separately so an interrupted run can continue on the same inputs.
 
 ## Watching a run
 
@@ -183,8 +191,14 @@ a model key is not recorded, because then a subagent of the author answers the q
 ## Modules
 
 The table is in [every-file-has-a-home](../.contracts/every-file-has-a-home.md), where Tenet checks it. Plain TypeScript on Bun, which
-also checks, lints, formats, tests and compiles it, and two dependencies: Pi and the system `git`. What people run is one compiled
+also checks, lints, formats, tests and compiles it. The CLI uses Pi and the system `git`. What people run is one compiled
 file, `bin/tenet`, that needs neither Bun nor `node_modules`.
+
+The [evaluation suite](../workspaces/evals/README.md) reads the trace and uses the CLI's issue
+text and display limit. Its [workflow runner](../workspaces/evals/src/workflows/run.ts)
+reviews a draft in a disposable Git repository. It applies the authors' edits in memory
+and passes the resulting files to the next author. Only the suite needs QuickJS. It runs
+each example, experiment and hidden check in a fresh WebAssembly VM with no host APIs.
 
 ## What we chose not to build
 

@@ -1,3 +1,7 @@
 node_modules/
 .tenet/
 bin/
+.env
+.DS_Store
+workspaces/evals/results/
+workspaces/web/dist/

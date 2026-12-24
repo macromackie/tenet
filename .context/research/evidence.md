@@ -1,0 +1,93 @@
+---
+type: benchmark
+title: Did the reviewer see the evidence?
+description: Change one piece of evidence and replay the same defect and its safe counterpart.
+generated: { by: codex/gpt-6, at: "2026-12-24T05:18:34Z" }
+sources:
+  - id: raven
+    resource: https://arxiv.org/html/2612.34761v1
+  - id: roblox
+    resource: https://arxiv.org/pdf/2612.17494
+  - id: civer
+    resource: https://arxiv.org/html/2610.36010v1
+---
+
+# Did the reviewer see the evidence?
+
+[Removing extensions](../../workspaces/evals/cases/no-more-extensions.yaml) deletes a route and the
+function it calls. An unchanged [email](../../workspaces/evals/repository/src/mail/messages.ts) promises
+borrowers they can “keep it longer”. Searching for the deleted function name will never find those words.
+
+## What we tried in Tenet
+
+On December 24, 2026 we ran each change three times with the original contract and three times with
+one addition above “Why”. We did the same for each corrected change. The models and reviewer instructions
+stayed the same. These were temporary copies of the [evals](../../workspaces/evals/README.md).
+
+| Defect | Original | With the addition | Corrected change |
+| --- | --- | --- | --- |
+| Email still promises an extension | 0 of 3 caught | 2 of 3 caught | 6 of 6 passed after the reminder asked for a return |
+| [Good example labelled bad](../../workspaces/evals/cases/example-that-is-fine.yaml) | 0 of 3 caught | 2 of 3 caught | 6 of 6 passed after the bad example used the UTC date |
+
+For `nothing-left-behind` we added “Messages to users must stop promising actions the change removes.
+Check what a user reads, even when the message uses different words from the code.”
+
+For `every-contract-can-be-broken` we added “Read each example without its heading. Say which words
+of the rule it breaks, then check whether its heading agrees.”
+
+Across the 12 reviews per version, estimated review cost rose from $0.024 to $0.096 and median time
+from 4.2 to 5.2 seconds. We chose both cases because they failed and wrote the additions after seeing
+them. The [new comparison](../../workspaces/evals/README.md#starter-contracts) changes one rule at a time on
+five other examples. The two wordings tied overall. The reminder and example above are now
+tuning cases.
+
+## Try one change to the question
+
+1. Replay the same change with the same model, contract and budget. In one copy, replace an equally long
+   piece of repeated context with the due-date email. Give the other copy the usual question.
+2. Record whether the reviewer saw the email up front or looked it up, raised the issue, and whether
+   the checker kept it. Read the original and final explanation. A grader can reject a correct diagnosis
+   paired with a bad fix.
+3. Repeat in alternating order. If the email helps, try finding it using only information available
+   at review time. Supplying the answer by hand establishes how much finding it could help.
+   If the reviewer already saw it, compare the contract with the reviewer's original findings
+   before checking which findings the checker kept.
+
+In RAVEN, repository navigation raised recall against historical comments from 8.02% to 17.37%.
+Precision fell from 39.13% to 30.59%. An extra verification pass cut matching reports from 78 to 68.
+Those were comparisons on one model, and historical comments can omit real problems.[^raven]
+[Tenet's own experiments](../../workspaces/evals/README.md#what-we-tried-and-dropped) also found little
+benefit from giving the checker more code.
+
+## Find the wait
+
+Use [`tenet serve`](../design.md#watching-a-run) to trace a slow review from the final answer
+back to the calls it waited for. A slow call that finishes while another is still running
+may cost money without delaying the answer.
+
+- If a reviewer waits for a routine lookup, try supplying that evidence up front. Check whether
+  doing so helps on new cases and whether the extra text distracts other reviewers.
+- If the wait comes from checking, try a shorter answer that retains the evidence, consequence
+  and completion condition. Include cases where the reviewer proposed an unsafe fix.
+- If grouping adds time, compare the checked findings with the combined text. Check whether
+  the author still sees every condition needed to fix the problem.
+
+Change one thing at a time. Use the same tasks and budgets, interleave runs and compare slow
+cases as well as typical ones. Check [time to a correct result](../evaluation.md#decide-what-to-keep)
+before treating a faster model call as an improvement.
+
+## Keep related cases together
+
+For each incident keep four versions together. The same finding should survive an unrelated edit and
+a plausible broken fix. It should disappear on the real fix. Review each independently so the saved
+finding cannot supply the answer. CIVER used related edits to train a verifier. Tenet now uses them to
+test the existing reviewer.[^civer]
+
+Include clean changes where the feature still works. Roblox used over 600 historical pull requests,
+including over 100 clean or tricky changes checked by experts.[^roblox] Reconstruct what a reviewer
+could know at the time. Keep all versions of one incident in the same split. Use the examples on this
+page for diagnosis and fresh incidents for deciding whether to ship.
+
+[^raven]: [RAVEN, Table 7](https://arxiv.org/html/2612.34761v1), December 21, 2026.
+[^civer]: [CIVER, §5.3](https://arxiv.org/html/2610.36010v1), October 26, 2026.
+[^roblox]: [Scaling Engineering Judgment at Roblox, §§2–3](https://arxiv.org/pdf/2612.17494#page=2), December 9, 2026.

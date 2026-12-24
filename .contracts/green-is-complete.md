@@ -1,5 +1,5 @@
 ---
-applies: src/**
+applies: workspaces/cli/src/**
 ---
 
 # Green means that every question got an answer

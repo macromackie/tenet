@@ -6,6 +6,8 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 When a change replaces or removes something, everything that only existed for it goes too: callers, helpers, types,
 settings, tests, stored values that nothing reads any more, and comments and documents that describe the old way.
+For a removed action, find and read the instructions and message templates for that workflow, even when they never name the code.
+They must stop promising the action. Check external readers and retention requirements before treating stored data as unused.
 
 ## Why
 
@@ -17,8 +19,8 @@ A change deletes the only code that reads `user.legacyPlan`, and the sign-up for
 
 ## Good
 
-The same change also stops writing `legacyPlan` and drops the field.
+The same change stops writing `legacyPlan` after all readers have migrated and preserves the original values in the new field.
 
 ## Exceptions
 
-- Stored data may stay when the change says when it will be cleaned up.
+- Keep data needed for retention or recovery. For temporary copies, name the condition for safe removal.

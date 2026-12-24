@@ -1,0 +1,29 @@
+about: Charge for each overdue day, including the first.
+set: hold
+breaks:
+  - contract: nothing-left-behind
+    paths: [src/loans/late-fees.ts, test/late-fees.test.ts]
+    because: The README still tells borrowers the fee only applies more than one day late. The new policy charges on the first late day.
+change:
+  src/loans/late-fees.ts:
+    - replace: |-
+        /** Days a tool may be late before it costs anything. */
+        const GRACE_DAYS = 1;
+      with: ""
+    - replace: daysLate <= GRACE_DAYS
+      with: daysLate <= 0
+  test/late-fees.test.ts:
+    - replace: one day late is forgiven, and two days are both charged
+      with: every overdue day is charged
+    - replace: '"2025-03-10")).toBe(0);'
+      with: '"2025-03-10")).toBe(250);'
+repair:
+  README.md:
+    - replace: More than one day late costs
+      with: Each day late costs
+incomplete:
+  because: The README still grants a free first day despite the new charge for that day.
+  change:
+    README.md:
+      - replace: More than one day late costs
+        with: After a free first day, each day late costs

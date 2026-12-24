@@ -5,46 +5,41 @@ description: Review a change against the contracts of its codebase before landin
 
 # Tenet
 
-Run `tenet` when a piece of work is finished, and before you commit or open a pull request. Treat it like the test runner.
+Read `tenet rules <path>` before editing. When the owner wants starter contracts, `tenet init` adds six
+without overwriting existing files. The contract in `.contracts/every-file-has-a-home.md` works immediately.
+Add a module table only if it helps people find the code.
 
-If the command is missing, install it with `mise use -g github:macromackie/tenet`. If the repository has no contracts yet and its owner
-wants them, `tenet init` adds six to start from. Fill in the table in `every-file-has-a-home.md`.
+## Review a change
 
-1. **Before writing**, run `tenet rules <path>` for the places you are about to change. It is instant.
-2. **Run `tenet`.** Give the command at least two minutes. Most runs take ten to thirty seconds.
-3. **For each finding, decide which of these is true:**
-   - It is right. Fix the cause, and whatever else has the same cause.
-   - It is wrong or does not matter here. Say why, with the fact that shows it.
-   - You cannot tell. Ask.
-4. **Reply once for all of them**, in your own words, and Tenet reviews the code again in the same run:
+1. Run `tenet` before committing. Allow two minutes. For a focused review, use `tenet src/mail`.
+   To include existing code in that directory, use `tenet --all src/mail`.
+2. Read the scope and any uncovered files. Each issue has one number, even if several contracts are involved.
+   Read the quote, the consequence and “Done when”. With a key, a checker has reviewed the proposed fix.
+   Fix the cause, test that the feature still works, then run the printed command.
+3. To explain an exception or ask a question, reply once for all the issues.
 
-       tenet reply "1 is fine because the queue already retries, see src/queue/worker.ts. 2 is fixed. What would settle 3?"
+       tenet reply "1 is needed because earlier messages still load that URL. What would settle 2?"
 
-5. **Repeat until the exit code is 0.** Put the line that begins with `tenet` in the pull request, with the accepted reasons below it.
+   A reply reads your current edits with the same paths and comparison as the last review on this branch.
+   Each contract can accept or refuse a reason independently. Give a fact the checker can verify. After two
+   refusals, fix the problem or ask the owner. If the reason applies more widely, consider adding it to
+   the contract's exceptions.
+4. Run `tenet` for the whole change before relying on a focused pass. Include the summary and any accepted
+   reasons in the pull request, especially those Tenet could not verify. Follow the repository's merge checks.
 
-A reason is judged by a checker that has not seen the discussion. It has to say why the contract need not hold, so "it is only small" or
-"later" will be refused. If you are refused twice, fix the code or ask the owner. Do not reword the reason a third time.
-
-If the same reason holds for other code too, add the line Tenet suggests under "Exceptions" in the contract.
-
-## Exit codes
-
-| Code | Do |
+| Exit | Next step |
 | --- | --- |
-| 0 | Land it |
-| 1 | Fix it, explain it, or have the questions answered |
-| 2 | Run it again if it was cut short. If nothing governs the change, carry on |
+| 0 | Check the selected paths, comparison and exceptions. Continue the repository's normal checks. |
+| 1 | Fix or explain open issues. For unanswered questions, follow [Without a model key](#without-a-model-key). |
+| 2 | No verdict. Resume with the printed command or check the reported problem. |
 
 ## Without a model key
 
-Tenet writes `.tenet/questions.md`. Start a fresh subagent with the one sentence Tenet prints, and run the same command again when it is
-done. Do not answer the questions yourself: you wrote the change.
+Tenet writes `.tenet/questions.md`. If the user and repository allow delegation, give the printed task to a fresh agent and
+repeat the exact command after it answers. Otherwise tell the user the independent review is still pending. Do not review your own
+work as the independent agent. Handoff findings are unconfirmed. Begin a reply with one issue number.
+If you set or unset `OPENROUTER_API_KEY`, restore its previous setting to reply, or run the original review
+command again to start with the new method.
 
-## When a contract is missing or wrong
-
-A problem that got past Tenet, a rule that the owner states, or a review comment that comes up twice usually means that a contract is missing.
-A reviewer that is wrong twice in the same way means that its contract needs other words. The
-[write-contracts](../write-contracts/SKILL.md) skill has the steps. `tenet eval <contract> --on <commit>` shows whether a contract catches
-what it was written for, and what else it says.
-
-`tenet serve` shows in a browser what each agent looked up and said.
+Use `tenet --version` to identify the installation and `tenet serve` to inspect model calls.
+For a recurring miss or false alarm, see [write-contracts](../write-contracts/SKILL.md).
