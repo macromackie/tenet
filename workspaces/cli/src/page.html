@@ -499,7 +499,10 @@
       const { answer = {}, calls } = agent;
       const quote = ({ path, quote }) => `<code><b>${esc(path)}</b>\n${esc(quote.trim())}</code>`;
       const said = [
-        agent.unfinished && `<div class="item">Gave no answer: ${esc(agent.unfinished)}</div>`,
+        ...(agent.validationErrors ?? []).map(
+          (error) => `<div class="item">Why Tenet rejected an answer<code>${esc(error)}</code></div>`,
+        ),
+        agent.unfinished && `<div class="item">Not finished: ${esc(agent.unfinished)}</div>`,
         ...(answer.problems ?? []).map(
           (one) => `<div class="item">${esc(one.problem)}${quote(one)}Done when: ${esc(one.doneWhen)}</div>`,
         ),

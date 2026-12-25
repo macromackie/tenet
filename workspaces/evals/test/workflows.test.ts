@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { isContractPath, parseContract } from "@tenet/cli/contracts";
 import { diagnose } from "../src/workflows/diagnose.ts";
+import { comparisons } from "../src/workflows/prompts.ts";
 import { replay } from "../src/workflows/replay.ts";
 import { median } from "../src/report.ts";
 import { assignment, workflow } from "../src/workflows/run.ts";
@@ -18,6 +19,18 @@ test("the CLI can read every workflow contract", () => {
       if (isContractPath(path)) expect(parseContract(path, text), path).toMatchObject({ path });
     }
   }
+});
+
+test("prompt comparisons preserve the original studio rule and vary the cache policy only for the exception", () => {
+  for (const name of ["suspended-members", "review-window"]) {
+    for (const { base, variant } of comparisons(name)) {
+      expect(base[".contracts/team.md"]).toContain("Each departure or rejoin");
+      expect(base["README.md"]!.includes("personal snapshot")).toBe(
+        name === "review-window" && variant === "exception",
+      );
+    }
+  }
+  expect(comparisons("venue-waitlist").length).toBeGreaterThan(0);
 });
 
 for (const project of [...fresh, ...large]) {

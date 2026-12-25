@@ -105,8 +105,11 @@ export function followChange(findings: Finding[], { contracts, snapshot, selecte
       changes.find(({ path }) => path === finding.path) ?? changes.find(({ from }) => from === finding.path);
     // Git cannot track a rename of a newly added file. A copied quote needs a reviewer to identify the operation.
     if (!change && contract && !snapshot.paths.has(finding.path)) {
-      const matches = changes.filter(({ path }) =>
-        contains(snapshot.changedLines(path) ?? "", finding.quote),
+      // After a second rename Git reports the base name, even for a quoted line that never changed.
+      const matches = changes.filter(
+        ({ path }) =>
+          contains(snapshot.changedLines(path) ?? "", finding.quote) ||
+          contains(snapshot.read(path) ?? "", finding.quote),
       );
       if (matches.length && (selected(finding.path) || matches.some((file) => selected(file.path)))) {
         const outside = matches.some(({ path }) => !selected(path));

@@ -3,6 +3,7 @@ import { type Files, withDraft } from "../cases.ts";
 import { parseArgs } from "node:util";
 import { MODELS } from "@tenet/cli/reviewer";
 import { inParallel } from "../parallel.ts";
+import { incomplete } from "../turn.ts";
 import { review } from "../review.ts";
 import { patch } from "./project.ts";
 import { assignment, tryAdvice, type Editor } from "./run.ts";
@@ -113,10 +114,11 @@ if (import.meta.main) {
     values,
   );
   if (
-    results.some(
-      ({ reviews, attempts }) =>
-        reviews.some(({ draft, clean }) => draft.unfinished.length || clean.unfinished.length) ||
-        attempts.some(({ result }) => result.steps.at(-1)?.error),
+    results.some(({ reviews, attempts }) =>
+      incomplete(
+        reviews.flatMap(({ draft, clean }) => [draft, clean]),
+        attempts.map(({ result }) => result),
+      ),
     )
   )
     process.exitCode = 2;

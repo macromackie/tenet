@@ -1,8 +1,9 @@
 import { parseArgs } from "node:util";
 import { inParallel } from "../parallel.ts";
+import { incomplete } from "../turn.ts";
 import { resolve } from "node:path";
 import { report } from "./report.ts";
-import { certify, incidents, type Case } from "./cases.ts";
+import { certify, selectIncidents, type Case } from "./cases.ts";
 import { compare, follow, validate, type Pair } from "./experiment.ts";
 
 const { values, positionals } = parseArgs({
@@ -35,27 +36,15 @@ const source = values.from ?? values.follow;
 if (source && values.save && resolve(source) === resolve(values.save))
   throw new Error("Save the new run to a different file.");
 const originals = source ? await load(source) : [];
-const available = incidents();
-const names = positionals.length ? positionals : source ? originals.map((p) => p.name) : [];
-if (values.set && (source || names.length)) throw new Error("Choose a set, named cases or a saved run.");
-if (new Set(names).size !== names.length) throw new Error("Select each incident only once.");
-const selected =
-  source || names.length
-    ? names.map((name) => {
-        const task = available.find((t) => t.name === name);
-        if (!task) throw new Error(`Unknown incident: ${name}`);
-        return task;
-      })
-    : available.filter((t) => values.set === "all" || t.set === (values.set ?? "tune"));
+const names = positionals.length ? positionals : originals.map((p) => p.name);
+if (source && (values.set || !originals.length)) throw new Error("Choose a set or a nonempty saved run.");
+const selected = selectIncidents(values.set, names, !!values.partial);
 function prior(task: Case) {
   const pair = originals.find((p) => p.name === task.name);
   if (!pair) throw new Error(`No saved draft for ${task.name}`);
   return validate(task, pair);
 }
 if (source) selected.forEach(prior);
-if (values.partial && selected.some((t) => t.set !== "tune"))
-  throw new Error("Partial fixes are available only on the development set.");
-
 if (!values.certify && !process.env.OPENROUTER_API_KEY)
   throw new Error("Set OPENROUTER_API_KEY or use --certify to check the fixtures.");
 if (values.certify) {
@@ -107,11 +96,6 @@ if (values.certify) {
     values,
   );
   console.log(report(results));
-  if (
-    results.some(
-      (p) =>
-        p.assisted.advice?.unfinished.length || p.assisted.steps.at(-1)?.error || p.alone.steps.at(-1)?.error,
-    )
-  )
+  if (results.some(({ assisted, alone }) => incomplete([assisted.advice], [assisted, alone])))
     process.exitCode = 2;
 }

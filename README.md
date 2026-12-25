@@ -13,8 +13,8 @@ The next review can keep the issue number and explain what still needs work.
 Install Tenet with [mise](https://mise.jdx.dev) on macOS or Linux with glibc. You need Git.
 Every command except `--help` and `--version` needs an [OpenRouter](https://openrouter.ai) connection
 and a valid `OPENROUTER_API_KEY`. Set the key in your environment before running `tenet init`.
-During review, the [models](workspaces/cli/src/reviewer.ts) receive your change and any code they look up
-through OpenRouter. Model calls cost money.
+During review, the [models](workspaces/cli/src/reviewer.ts) receive your change, excerpts from files
+your contracts link to and any code they look up through OpenRouter. Model calls cost money.
 
     mise use -g github:macromackie/tenet
     cd your-repository
@@ -24,7 +24,7 @@ through OpenRouter. Model calls cost money.
     tenet
 
 mise skips releases less than a day old by default. To install this release now, run
-`mise use -g github:macromackie/tenet@2.6.0`. Leave out `-g` to pin it for one repository.
+`mise use -g github:macromackie/tenet@2.7.0`. Leave out `-g` to pin it for one repository.
 Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To build from source, use `bun install --frozen-lockfile`, `bun run build` and `bun link`
 with [Bun](https://bun.sh) 1.5.
@@ -35,14 +35,16 @@ write new contracts or pin the version you have.
 ## Finish a review
 
 Run `tenet` for the whole change since the merge base with the main branch, including uncommitted work.
-An independent checker challenges findings and checks the proposed outcome.
-Findings that one edit settles can share an issue number.
+Before reading the report, pick a case likely to break your change and a nearby case that should still
+work. If the server always returns 503, the queue should stop after three requests. An immediate
+success should take just one. Run these checks while Tenet works if they leave the reviewed files
+unchanged.
 
+An independent checker challenges findings. Findings that one edit settles can share an issue number.
 Read the whole report before editing. If Tenet names `.tenet/issues.txt`, open it for the full list.
-Trace each problem to the decision behind it. Check every path that makes that decision and fix
-related problems together. For the sender, try a server that always returns 503 and one that refuses
-every connection. The queue should try three times in either case. An immediate success should end
-the job after one attempt.
+Compare the findings with your test results and trace the same decision through other paths. Does
+the queue still retry if the connection fails before the server responds? Fix related problems
+together and test the whole repair.
 
 Run `tenet` again or use `tenet reply` to check the edits, ask questions and explain exceptions in one run.
 
@@ -56,11 +58,14 @@ Use the issue numbers you saw. A checker considers your reason for each finding 
 edits. A fix removes the problem. An accepted exception allows it under the conditions you explained.
 A new caller or a change to a rule can invalidate that reason.
 
-After an edit, Tenet checks the repair and its effects across the full selected diff. For a late
-finding, check what changed or what the earlier review missed. Fix any remaining failure or rule
-violation. If a dispute repeats, ask once for a concrete example or explain the exception. If
-the answer adds nothing that changes the fix, leave the issue open. Show the owner the evidence,
-what you tried and the decision you need. Continue independent work.
+Once the whole change passes and you have verified the request, finish. If nothing changed,
+Tenet can reuse its answers. An earlier pass does not cover later edits.
+
+After an edit, Tenet checks the repair and the full selected diff. A late finding can point to a
+regression, a changed assumption or a real violation the earlier review missed. Check the evidence
+and keep the original fix working. If a dispute repeats, ask once for a concrete example or explain
+the exception. If the answer adds nothing that changes the fix, leave the issue open. Show the owner
+the evidence, what you tried and the decision you need. Continue independent work.
 
 - **Exit 0.** Check the scope, uncovered files and any exceptions. Verify the original request separately.
 - **Exit 1.** Fix or explain open issues. If the review was interrupted, resume with the printed command.
@@ -109,6 +114,20 @@ reads that commit three times, and shows what else the rule would flag in recent
     tenet eval only-the-queue-retries --on <commit>
 
 Read the findings. If they miss the problem or flag something you would keep, improve the rule and try again.
+
+## Review behavior
+
+State what the owner requires in an ordinary contract. You can link to the existing specification
+or public tests. Use a path relative to the contract, such as `[membership policy](../docs/access.md)`.
+Tenet can show the reviewer and checker short excerpts from the linked files in your repository.
+It never fetches remote links or infers requirements from filenames.
+
+Suppose suspending a membership must block access to that studio. Tenet asks reviewers to trace
+other routes even if the timeline correctly denies access. Can the member still open a link issued
+before suspension? Does it work again after restoration? Can they still visit their other studio?
+
+For a one-off request, put the example in a test. If your contracts cover only design, a pass covers
+only design.
 
 ## Tell your agents
 

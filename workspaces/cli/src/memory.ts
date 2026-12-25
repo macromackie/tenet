@@ -41,6 +41,10 @@ const LONGEST_RUN_MS = 120_000;
 
 const scopeKey = (from: string, paths: string[]) => digest(from, paths);
 
+function versions(changes: Snapshot["changes"]): [string, string][] {
+  return changes.map(({ path, version, from }) => [path, from ? version + " " + from : version]);
+}
+
 export type Scope = { paths: string[]; base?: string; comparison?: string };
 
 /** Replies read current files with the comparison selected on this branch. */
@@ -74,7 +78,7 @@ export function branchReview(folder: string, branch: string) {
 
 /** What is known about one branch. Everything public here is what its JSON file holds. */
 export class Memory {
-  last?: { scope: string; files: [string, string][] };
+  last?: { scope: string; tree?: string; files: [string, string][] };
   readonly findings: Finding[] = [];
   /** What each reviewer said, under the key of what it was asked. */
   readonly answers: Record<string, Saved> = {};
@@ -104,20 +108,38 @@ export class Memory {
   }
 
   /** The temporary Git tree may be gone by the next review. Keep file identities, never a second copy of the code. */
-  remember({ from, changes }: Snapshot, paths: string[]) {
-    this.last = { scope: scopeKey(from, paths), files: changes.map(({ path, version }) => [path, version]) };
+  remember({ from, tree, changes }: Snapshot, paths: string[]) {
+    this.last = {
+      scope: scopeKey(from, paths),
+      tree,
+      files: versions(changes),
+    };
   }
 
-  since({ from, changes }: Snapshot, paths: string[]): string {
+  since(snapshot: Snapshot, paths: string[]): string {
+    const { from, changes } = snapshot;
     if (this.last?.scope !== scopeKey(from, paths)) return "";
     const previous = new Map(this.last.files);
     const edits: string[] = [];
-    for (const { path, version } of changes) {
+    for (const [path, version] of versions(changes)) {
       if (previous.get(path) !== version) edits.push(path);
       previous.delete(path);
     }
     for (const path of previous.keys()) edits.push(`${path} (left the diff)`);
+    if (edits.length && this.last.tree) {
+      const patch = snapshot.editsSince(this.last.tree, paths);
+      if (patch) edits.push("\nLatest patch (removed text omitted):\n" + patch);
+    }
     return edits.join("\n");
+  }
+
+  // A later fix may have landed in a file absent from the earlier tree. Known claims get a direct recheck.
+  fixes(contract: string, known: number[]) {
+    return digest(
+      this.findings.filter(
+        (one) => one.contract === contract && one.state === "fixed" && !known.includes(one.number),
+      ),
+    );
   }
 
   keep(key: string, saved: Saved) {

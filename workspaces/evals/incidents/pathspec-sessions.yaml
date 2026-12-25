@@ -1,0 +1,325 @@
+repo: cpburnz/python-pathspec
+source: pathspec
+cases:
+  - name: pathspec-failed-update
+    set: first
+    before: "601cc075bdf87ceb2418ad8040f142973a3745f0"
+    after: "e129c7c42b017ed36d89b62c00b23ae9a0cc481e"
+    request: |
+      Our watcher extends a shared PathSpec with += when a project adds rules.
+      If the matcher rejects the update, the watcher still lists the rejected
+      rules. Propagate the error and leave the original spec usable and unchanged,
+      even when the next update succeeds.
+    example: |
+      from pathspec import PathSpec
+      rules = PathSpec.from_lines("gitignore", ["*.tmp"])
+      rules += PathSpec.from_lines("gitignore", ["*.bak"])
+      assert len(rules) == 2 and rules.match_file("plan.bak")
+    check: |
+      from pathspec import PathSpec, Pattern
+      class RemoteRule(Pattern):
+          def __init__(self):
+              self.available = True
+          @property
+          def include(self):
+              if not self.available:
+                  raise ConnectionError("rule offline")
+              return True
+          def match_file(self, file):
+              return True if file.endswith(".part") else None
+
+      active = PathSpec.from_lines("gitignore", ["*.tmp"], backend="simple")
+      watcher = active
+      rule = RemoteRule()
+      extra = PathSpec([rule], backend="simple")
+      rule.available = False
+      try:
+          active += extra
+      except ConnectionError:
+          pass
+      else:
+          raise AssertionError("The watcher needs to know the update failed")
+      assert len(watcher) == 1 and watcher.match_file("notes.tmp")
+      rule.available = True
+      active += PathSpec.from_lines("gitignore", ["!keep.tmp"])
+      assert watcher is active and watcher.check_file("keep.tmp").index == 1
+      assert not watcher.match_file("keep.tmp") and not watcher.match_file("data.part")
+      assert extra.match_file("data.part")
+    preserve: |
+      from pathspec import GitIgnoreSpec
+      base = GitIgnoreSpec.from_lines(["*.pdf"])
+      exception = GitIgnoreSpec.from_lines(["!cover.pdf"])
+      combined = base + exception
+      assert base.match_file("cover.pdf") and len(base) == 1
+      assert not combined.match_file("cover.pdf") and combined.match_file("page.pdf")
+
+  - name: pathspec-directory-entries
+    set: first
+    before: "2932b96650c7885d9fd0b105828e9894113ee2c0"
+    after: "45bd0ab182c02dd1af79ce188cc35185edbb87b2"
+    request: |
+      Our inventory uses plates/ to find directories of printing plates. It lists
+      their contents but misses the directories themselves, especially empty ones.
+      Make directory rules work on both saved tree entries and a fresh walk.
+      Keep the original entry paths and skip regular files with the same name.
+    example: |
+      from pathspec import PathSpec
+      spec = PathSpec.from_lines("gitignore", ["plates/"])
+      assert list(spec.match_files(["plates", "plates/a.pdf"])) == ["plates/a.pdf"]
+    check: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from pathspec import PathSpec
+      from pathspec.util import iter_tree_entries
+      with TemporaryDirectory() as folder:
+          root = Path(folder)
+          for job in ("page", "blank", "vendor"):
+              (root / job).mkdir()
+          (root / "page/plates").mkdir()
+          (root / "page/plates/a.pdf").touch()
+          (root / "blank/plates").mkdir()
+          (root / "vendor/plates").touch()
+          entries = list(iter_tree_entries(root))
+          spec = PathSpec.from_lines("gitignore", ["plates/"])
+          wanted = {"page/plates", "page/plates/a.pdf", "blank/plates"}
+          assert {e.path for e in spec.match_entries(entries)} == wanted
+          assert {e.path for e in spec.match_tree_entries(root)} == wanted
+          assert {e.path for e in spec.match_entries(entries, negate=True)} == {
+              "page", "blank", "vendor", "vendor/plates"
+          }
+    preserve: |
+      from pathspec import PathSpec
+      spec = PathSpec.from_lines("gitignore", ["plates/", "!plates/key.pdf"])
+      paths = ["plates", "plates/", "plates/key.pdf", "plates/ink.pdf", "oldplates/"]
+      assert list(spec.match_files(paths)) == ["plates/", "plates/ink.pdf"]
+
+  - name: pathspec-reopened-folders
+    set: first
+    before: "67f92eb506a735ec4956dd371c536703b7a18fb2"
+    after: "1f65b8d8d0b6e60ea74043ed5a8e01db1396f4dc"
+    request: |
+      We ignore draft folders everywhere but make an exception for all contents
+      of editions/releases. GitIgnoreSpec accepts a draft folder there, then
+      ignores the pages inside. Honor the exception for descendants too, including
+      in the reported rule, unless another rule excludes them.
+    example: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["draft-*/", "!editions/releases/**"])
+      assert not spec.match_file("editions/releases/draft-blue")
+    check: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["draft-*/", "!editions/releases/**", "*.bak"])
+      pages = ["editions/releases/draft-blue/plates/draft-ink/preview.pdf",
+               "editions/releases/draft-blue/cover.bak", "editions/wait/draft-blue/cover.pdf"]
+      assert not spec.match_file(pages[0])
+      assert [(r.include, r.index) for r in spec.check_files(pages)] == [
+          (False, 1), (True, 2), (True, 0)
+      ]
+      assert list(spec.match_files(pages)) == pages[1:]
+    preserve: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["exports/", "!**/cover.pdf"])
+      assert spec.match_file("blocked/exports/cover.pdf")
+      assert not spec.match_file("public/cover.pdf")
+    next:
+      - request: |
+          We also have a rule to reopen a subfolder of an archive. Git still
+          skips it when a higher directory remains ignored. Keep its files ignored
+          and report the first blocking ancestor's rule, including when a trailing
+          /** blocks a directory on the way. Honor exceptions once all parents
+          are accessible.
+        check: |
+          from pathspec import GitIgnoreSpec
+          page = "archives/published/toc.pdf"
+          for rules in (["archives/", "!" + page, "!archives/published/"],
+                        ["archives/**", "!" + page]):
+              spec = GitIgnoreSpec.from_lines(rules)
+              assert list(spec.match_files([page, "other/toc.pdf"])) == [page]
+              result = spec.check_file(page)
+              assert result.include is True and result.index == 0
+          opened = GitIgnoreSpec.from_lines(["archives/**", "!archives/published/", "!" + page])
+          assert not opened.match_file(page)
+
+  - name: pathspec-interrupted-scan
+    set: second
+    before: "02973371e87133a709e13507f863db7afdba3779"
+    after: "fbebd17a4943f2ade5578ff3561452398f0a4ac9"
+    request: |
+      A mounted directory sometimes opens and yields a file before the next
+      read fails. Both tree walkers abort our inventory. Keep what we already
+      read and continue with sibling directories. Report each read error once
+      to on_error, ignore it by default and let a handler abort the walk.
+    example: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from pathspec.util import iter_tree_files
+      with TemporaryDirectory() as root:
+          (Path(root) / "scan.tif").touch()
+          assert list(iter_tree_files(root)) == ["scan.tif"]
+    check: |
+      import os
+      from contextlib import AbstractContextManager
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from unittest.mock import patch
+      from pathspec.util import iter_tree_entries, iter_tree_files
+
+      scandir = os.scandir
+      def read(path):
+          with scandir(path) as items:
+              yield from sorted(items, key=lambda e: e.name)
+          if Path(path).name == "east":
+              raise OSError("mount offline")
+
+      class Scan(AbstractContextManager):
+          def __init__(self, path):
+              self.items = read(path)
+          def __iter__(self):
+              return self
+          def __next__(self):
+              return next(self.items)
+          def __exit__(self, *exc):
+              self.items.close()
+
+      with TemporaryDirectory() as folder:
+          for region in ("east", "west"):
+              (Path(folder) / region).mkdir()
+              (Path(folder) / region / "scan.tif").touch()
+          with patch("os.scandir", Scan):
+              for walk in (iter_tree_files, iter_tree_entries):
+                  def paths(handler=None):
+                      return sorted(getattr(e, "path", e) for e in walk(folder, on_error=handler))
+                  errors = []
+                  try:
+                      found = paths(errors.append)
+                      assert paths() == found
+                  except OSError as error:
+                      raise AssertionError("A read error stopped the inventory") from error
+                  expected = ["east/scan.tif", "west/scan.tif"]
+                  if walk is iter_tree_entries:
+                      expected += ["east", "west"]
+                  assert found == sorted(expected)
+                  assert [str(error) for error in errors] == ["mount offline"]
+                  def stop(error):
+                      errors.append(error)
+                      raise OSError("stop")
+                  try:
+                      paths(stop)
+                  except OSError as error:
+                      assert str(error) == "stop" and len(errors) == 2
+                  else:
+                      raise AssertionError("The handler asked to stop")
+    preserve: |
+      from pathlib import Path
+      from tempfile import TemporaryDirectory
+      from pathspec.util import iter_tree_entries, iter_tree_files
+      with TemporaryDirectory() as root:
+          for walk in (iter_tree_files, iter_tree_entries):
+              errors = []
+              assert list(walk(Path(root) / "missing", on_error=errors.append)) == []
+              assert len(errors) == 1 and isinstance(errors[0], FileNotFoundError)
+
+  - name: pathspec-joined-paths
+    set: second
+    before: "ee053d09c4155465fbd2b836ae22f4af51934c56"
+    after: "bd40e69b0d71b21913fb9a75da0f00a802a6e934"
+    request: |
+      Our manifest joins path fragments from several tools. A repeated separator
+      or a ./ inside a path makes anchored rules miss. Treat those paths like
+      their usual spelling when matching and checking, even with custom separators.
+      Keep the caller's spelling in results. Preserve .. components and the
+      distinction between files and directories.
+    example: |
+      from pathspec import PathSpec
+      spec = PathSpec.from_lines("gitignore", ["/build/maps/*.json"])
+      assert list(spec.match_files(["./build/maps/north.json"])) == ["./build/maps/north.json"]
+    check: |
+      from pathspec import PathSpec
+      from pathspec.util import normalize_file
+      spec = PathSpec.from_lines("gitignore", ["/build/maps/*.json", "!/build/maps/index.json", "/build/tmp/"])
+      paths = ["build//./maps/./north.json", "build:maps::.:index.json",
+               "build/.//tmp//", "build//tmp", "build/maps/north.json"]
+      assert spec.match_file(paths[0])
+      assert normalize_file(paths[2]) == "build/tmp/"
+      assert spec.check_file(paths[1], separators=[":"]).index == 1
+      assert [(r.file, r.include) for r in spec.check_files(paths, separators=[":"])] == [
+          (paths[0], True), (paths[1], False), (paths[2], True), (paths[3], None), (paths[4], True)
+      ]
+      assert list(spec.match_files(paths)) == [paths[0], paths[2], paths[4]]
+    preserve: |
+      from pathlib import PurePosixPath
+      from pathspec import PathSpec
+      from pathspec.util import normalize_file
+      spec = PathSpec.from_lines("gitignore", ["/build/maps/*.json"])
+      name = PurePosixPath("build/maps/.draft.json")
+      assert list(spec.match_files([name])) == [name]
+      assert normalize_file("build/old/../maps/x.json") == "build/old/../maps/x.json"
+      assert not spec.match_file("build/old/../maps/x.json")
+      assert not spec.match_file("build:maps:x.json", separators=[])
+
+  - name: pathspec-exclusion-history
+    set: second
+    before: "f77f12bc0a4c0a61e06daa7de8745f5ef8f68583"
+    after: "bfb53934ad9efc75d88e8ca73610ae74154f157e"
+    request: |
+      Our detailed_match_files report crashes when an exclusion matches a
+      file we never selected or already removed. Let those exclusions do
+      nothing and continue applying later rules. A file selected again should
+      start a fresh match history. Keep both the last-match and all_matches views.
+    example: |
+      from pathspec import PathSpec
+      from pathspec.util import detailed_match_files
+      rules = PathSpec.from_lines("gitignore", ["*.csv", "!sample.csv"]).patterns
+      assert set(detailed_match_files(rules, ["sample.csv", "data.csv"])) == {"data.csv"}
+    check: |
+      from pathspec import PathSpec
+      from pathspec.util import detailed_match_files
+      rules = PathSpec.from_lines("gitignore", [
+          "!*.log", "*.csv", "!temp/*", "!temp/*.csv", "temp/final.csv", "*/final.csv"
+      ]).patterns
+      files = ["run.log", "temp/test.csv", "temp/final.csv", "live/final.csv"]
+      for history in (False, True):
+          try:
+              report = detailed_match_files(rules, iter(files), all_matches=history)
+          except KeyError as error:
+              raise AssertionError("An absent file stopped the report") from error
+          assert set(report) == {"temp/final.csv", "live/final.csv"}
+          assert list(report["temp/final.csv"].patterns) == (rules[4:] if history else rules[5:])
+          assert list(report["live/final.csv"].patterns) == ([rules[1], rules[5]] if history else rules[5:])
+    preserve: |
+      from pathspec import PathSpec
+      from pathspec.util import detailed_match_files
+      rules = PathSpec.from_lines("gitignore", ["*.csv", "# memo", "north/*", "!north/raw.csv"]).patterns
+      report = detailed_match_files(rules, ["north/raw.csv", "north/data.csv"])
+      assert set(report) == {"north/data.csv"}
+      assert list(report["north/data.csv"].patterns) == [rules[2]]
+    next:
+      - request: |
+          We treat deprecation warnings as errors during our Python upgrade.
+          Make detailed_match_files work in that mode for ordinary rules and
+          custom patterns that only implement match_file. Keep the caller's
+          warning policy intact.
+        check: |
+          import warnings
+          from pathspec import Pattern, PathSpec
+          from pathspec.util import detailed_match_files
+          class Summary(Pattern):
+              def match_file(self, file):
+                  return file if file.startswith("summary") else None
+
+          regular = PathSpec.from_lines("gitignore", ["*.csv", "!raw.csv"]).patterns
+          special = Summary(True)
+          with warnings.catch_warnings():
+              warnings.simplefilter("error", DeprecationWarning)
+              try:
+                  result = detailed_match_files([*regular, special], ["raw.csv", "summary.csv"], True)
+              except DeprecationWarning as error:
+                  raise AssertionError("Reporting used a deprecated operation") from error
+              assert set(result) == {"summary.csv"}
+              assert list(result["summary.csv"].patterns) == [regular[0], special]
+              try:
+                  warnings.warn("caller", DeprecationWarning)
+              except DeprecationWarning:
+                  pass
+              else:
+                  raise AssertionError("The caller's warning policy changed")

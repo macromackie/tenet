@@ -1,0 +1,250 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: bounded-history-slices
+    set: first
+    before: "a6df84dc0cc1ba03a7e54f8e6c5a5450b1bfffe5"
+    after: "4348a0ec0bae76c537765599e2229d6272daabb0"
+    request: |
+      We limited the history on a seekable feed and now slicing its elements()
+      view raises TypeError. A SequenceView over a sequence that only accepts
+      integer indexes should return a list for a slice. The view should keep
+      tracking the feed as old entries drop out.
+    example: |
+      from more_itertools import seekable
+      feed = seekable("tape")
+      history = feed.elements()
+      assert next(feed) == "t" and next(feed) == "a"
+      assert history[-2:] == ["t", "a"]
+    check: |
+      from collections.abc import Sequence
+      from operator import index
+      from more_itertools import SequenceView, seekable
+      class IndexedRows(Sequence):
+          def __len__(self):
+              return 5
+          def __getitem__(self, key):
+              return (None, 0, 2, 4, 6)[index(key)]
+      feed = seekable(range(8), maxlen=4)
+      history = feed.elements()
+      try:
+          assert history[:] == []
+          for i in range(6):
+              assert next(feed) == i
+              saved = list(range(i + 1))[-4:]
+              assert history[-3:] == saved[-3:]
+              assert history[::-2] == saved[::-2]
+          assert SequenceView(IndexedRows())[1:-1:2] == [0, 4]
+      except TypeError as error:
+          raise AssertionError("Cannot slice a bounded history") from error
+      assert list(feed) == [6, 7]
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import SequenceView
+      view = SequenceView(("in", "out", "hold"))
+      assert view[1:] == ("out", "hold")
+      assert view[-1] == "hold"
+      with TestCase().assertRaises(IndexError):
+          view[3]
+      with TestCase().assertRaises(ValueError):
+          view[::0]
+    next:
+      - request: |
+          We also read cached entries by indexing the seekable object directly.
+          Let us slice it just like elements(), even after a rewind. A slice
+          should leave the position and unread source alone.
+        check: |
+          from more_itertools import seekable
+          for limit in (0, 3, None):
+              source = iter("abcdef")
+              feed = seekable(source, maxlen=limit)
+              for _ in range(5):
+                  next(feed)
+              cached = list(feed.elements())
+              feed.seek(0)
+              try:
+                  assert feed[::-1] == cached[::-1]
+                  assert feed[1:20:2] == cached[1:20:2]
+              except TypeError as error:
+                  raise AssertionError("Direct slices fail with a cache limit") from error
+              assert list(feed.elements()) == cached
+              assert next(source, None) == "f"
+              assert list(feed) == cached
+
+  - name: counted-sample-shortfall
+    set: first
+    before: "f36c88fe03688fa442154ef14f429bcfa4c38525"
+    after: "ae37eb38a1d3958d764ff3ec43107116dfe29135"
+    request: |
+      We pass ticket holders and their ticket counts to sample. With strict=True
+      a draw can silently return fewer tickets than we asked for. Raise ValueError
+      if there aren't enough tickets, even when the two inputs are streams.
+      One holder can supply several tickets and some have none.
+    example: |
+      from more_itertools import sample
+      assert sample(["Lee"], 2, counts=[2], strict=True) == ["Lee", "Lee"]
+    check: |
+      from unittest import TestCase
+      from more_itertools import sample
+      for counts in ([], [0, 0], [0, 1, 0], [3, 0, 2]):
+          holders = range(len(counts))
+          with TestCase().assertRaises(ValueError):
+              sample(iter(holders), sum(counts) + 1, counts=iter(counts), strict=True)
+      drawn = sample(iter("abc"), 5, counts=iter([3, 0, 2]), strict=True)
+      assert sorted(drawn) == list("aaacc")
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import sample
+      drawn = sample(iter("abc"), 8, counts=iter([0, 2, 1]))
+      assert sorted(drawn) == list("bbc")
+      assert sample([], 0, counts=[], strict=True) == []
+      with TestCase().assertRaises(ValueError):
+          sample(iter("xy"), 3, strict=True)
+      with TestCase().assertRaises(TypeError):
+          sample("xy", 1, weights=[1, 1], counts=[1, 1])
+
+  - name: empty-unsplit-streams
+    set: first
+    before: "d92f081a089714e0aa92434c797fdd1a06da1290"
+    after: "ce676d24136e6efa932df8a4f3bf4801b89e1dd0"
+    request: |
+      Turning off splits with maxsplit=0 schedules a batch even on days with
+      no records. Have split_before, split_after and split_when yield no groups
+      for empty input. With splits off, keep any records in one group without
+      calling the predicate. We still use split_at to retain empty fields.
+    example: |
+      from more_itertools import split_when
+      assert list(split_when([5, 2], lambda a, b: a > b, maxsplit=0)) == [[5, 2]]
+    check: |
+      from more_itertools import split_after, split_before, split_when
+      def unavailable(*rows):
+          raise AssertionError("The predicate ran with splitting disabled")
+      for split in (split_before, split_after, split_when):
+          source = iter([None, 0, False])
+          assert list(split(source, unavailable, maxsplit=0)) == [[None, 0, False]]
+          assert list(split(source, unavailable, maxsplit=0)) == []
+          assert list(split([], unavailable, maxsplit=0)) == []
+    preserve: |
+      from more_itertools import split_after, split_at, split_before, split_when
+      assert list(split_at(iter([]), bool, maxsplit=0)) == [[]]
+      assert list(split_after("a1b2", str.isdigit, maxsplit=1)) == [["a", "1"], ["b", "2"]]
+      assert list(split_before("a1b2", str.isdigit, maxsplit=1)) == [["a"], ["1", "b", "2"]]
+      assert list(split_when([1, 3, 2, 0], lambda a, b: a > b, maxsplit=1)) == [[1, 3], [2, 0]]
+
+  - name: wildcard-stream-length
+    set: second
+    before: "8fa3b81c8dd90c3b3f6648add2228aaaebb42884"
+    after: "120ee0a59927a25c93a7f9b105d868b0cc3b8b22"
+    request: |
+      Our event replay uses wildcards for unpredictable values. iequals can
+      report a match when a stream ends early and another has a wildcard left.
+      Require every stream to have the same length. A wildcard can match any
+      actual event, including None. Stop reading as soon as a mismatch is clear.
+    example: |
+      from unittest.mock import ANY
+      from more_itertools import iequals
+      assert iequals(["open", ANY], ["open", 42])
+      assert not iequals(["open"], ["open", 42])
+    check: |
+      from unittest.mock import ANY
+      from more_itertools import iequals
+      for missing in range(3):
+          logs = [iter(["add", ANY]) for _ in range(3)]
+          logs[missing] = iter(["add"])
+          assert not iequals(*logs)
+      assert iequals(iter([None]), iter([ANY]))
+      tail = iter([ANY, "later"])
+      assert not iequals(tail, iter([]))
+      assert list(tail) == ["later"]
+    preserve: |
+      from more_itertools import iequals
+      assert iequals(iter([]), [], ())
+      assert iequals("xy", iter("xy"), ["x", "y"])
+      left, right = iter("abc"), iter("adc")
+      assert not iequals(left, right)
+      assert next(left) == next(right) == "c"
+
+  - name: optional-product-inputs
+    set: second
+    before: "064d67e23247e4fbd8a8f749f79ebd3b82b30bc5"
+    after: "2d43036d0c6b4b5ec3a833ac9a42a8cb235d62df"
+    request: |
+      We unpack each row from partial_product into a function call. Functions
+      with no arguments should run once, and a single argument still needs a
+      tuple around it. If any argument has no possible values, skip the function
+      entirely. Keep advancing one argument at a time for larger calls.
+    example: |
+      from more_itertools import partial_product
+      assert list(partial_product([1, 2], "xy")) == [(1, "x"), (2, "x"), (2, "y")]
+    check: |
+      from more_itertools import partial_product
+      assert list(partial_product()) == [()]
+      options = [(1, 2), None, ["a"]]
+      assert list(partial_product(iter(options))) == [(arg,) for arg in options]
+      for position in range(3):
+          inputs = [iter("ab"), iter("xy"), iter("01")]
+          inputs[position] = iter([])
+          try:
+              assert list(partial_product(*inputs)) == []
+          except ValueError as error:
+              raise AssertionError("An unavailable argument aborted the run") from error
+    preserve: |
+      from more_itertools import partial_product
+      sizes = iter([2, 4, 8])
+      rows = partial_product(iter("ab"), iter([None]), sizes)
+      assert next(rows) == ("a", None, 2)
+      assert next(rows) == ("b", None, 2)
+      assert list(rows) == [("b", None, 4), ("b", None, 8)]
+
+  - name: even-live-batches
+    set: second
+    before: "c0780fbbba9655d36de09b872981ffd4a90eb120"
+    after: "49a4b3c94b0d71cc4576df3df9ca90197b5ec9fc"
+    request: |
+      chunked_even gives us different batches when we switch from a list to
+      a live feed. Match the list result and release full batches as soon as
+      we can guarantee an even split whatever comes next. Singles and pairs
+      can go out as soon as they fill. With a limit of four, ten records
+      should be enough to send the first four.
+    example: |
+      from more_itertools import chunked_even
+      assert list(chunked_even(range(5), 2)) == [[0, 1], [2, 3], [4]]
+    check: |
+      from more_itertools import chunked_even
+      def feed(available):
+          yield from range(available)
+          raise AssertionError("Waited for more records before releasing a batch")
+      for width, available in [(1, 1), (2, 2), (4, 10), (5, 17)]:
+          assert next(chunked_even(feed(available), width)) == list(range(width))
+      for width in (1, 2, 3, 4, 5):
+          for size in range(1, 25):
+              rows = list(range(size))
+              groups = list(chunked_even(iter(rows), width))
+              count = (size + width - 1) // width
+              small, extra = divmod(size, count)
+              assert list(map(len, groups)) == [small + 1] * extra + [small] * (count - extra)
+              assert [row for group in groups for row in group] == rows
+    preserve: |
+      from more_itertools import chunked_even
+      assert list(chunked_even([], 3)) == []
+      assert list(chunked_even(range(10), 4)) == [[0, 1, 2, 3], [4, 5, 6], [7, 8, 9]]
+      assert list(chunked_even(iter("abcd"), 3)) == [["a", "b"], ["c", "d"]]
+    next:
+      - request: |
+          A batch limit of zero now pauses exports. Have chunked_even produce
+          no batches for zero and raise ValueError for a negative limit. In
+          both cases leave all records available for a later run.
+        check: |
+          from unittest import TestCase
+          from more_itertools import chunked_even
+          for width in (0, -2):
+              for rows in (range(5), iter(range(5))):
+                  try:
+                      if width == 0:
+                          assert list(chunked_even(rows, width)) == []
+                      else:
+                          with TestCase().assertRaises(ValueError):
+                              list(chunked_even(rows, width))
+                  except ZeroDivisionError as error:
+                      raise AssertionError("Zero cannot pause batching") from error
+                  assert list(rows) == list(range(5))

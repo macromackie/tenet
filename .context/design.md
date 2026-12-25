@@ -42,6 +42,13 @@ contract.
 If a linter or a test can check a rule, that is the better home for it. Add `## Proven by` naming the check, and the
 reviewer judges only whether that check still proves the rule.
 
+When the rule relies on a particular specification, link to it from the contract.
+Tenet shows the reviewer and checker an excerpt of up to 3,000 characters from
+each of the first four distinct local files linked in Markdown. It resolves paths
+from the contract, reads the frozen files and ignores external URLs. A link gives
+the reader evidence. Only the contract defines what must hold. No file name,
+including `REQUEST.md`, carries special authority.
+
 What makes a good contract is itself a contract, `every-contract-can-be-broken`. It needs no code: it governs the Markdown files in
 `.contracts/`, and its reviewer works like all the others.
 
@@ -53,7 +60,7 @@ The reviewer and checker must answer through OpenRouter. A scripted provider in 
 demonstrate how Tenet handles a failure. It cannot approve an author's change.
 
 1. **Freeze.** Git writes the working tree, including new files, to a tree object in a temporary store. Everything after
-   this reads that snapshot, so the agent can keep editing. The change is the difference from the merge base.
+   this reads that snapshot. Test that version while waiting. Any further edit needs its own review.
 2. **Plan.** Select the requested changes and match contracts against both paths of a rename. Give each
    reviewer a list of files to check. Only those files can cause a finding. Evidence may come from anywhere.
 3. **Measure.** Count size, copies, unusual lines and names still mentioned after an edit. Point out the same
@@ -61,13 +68,15 @@ demonstrate how Tenet handles a failure. It cannot approve an author's change.
 4. **Review.** Reviewers work in parallel. Each sees its contract, assigned files, previous decisions and the
    surrounding changes that fit in the question. Tenet labels complete files, excerpts and cuts within
    excerpts. Use the supplied code where complete and look up missing evidence in the frozen files.
-   Follow the operation from caller to result. If a path fails, check other paths
-   responsible for the same decision. Report a failing case, a direct breach of a
-   design rule or a policy that already needs two edits.
+   Follow each required outcome from its callers to the result. Try routes that
+   bypass the edited code. Keep earlier state and try the next operation after
+   a failure or a policy change. Show the case that breaks and the one to preserve.
+   A direct breach of a design rule or a policy that already needs two edits counts too.
 5. **Check.** A fresh checker tries to disprove each new or revised claim. It compares
    the nearest failing and working cases and checks the outcome that would settle the
-   issue. It must say what still needs to work. A confirmed problem without that answer
-   leaves the review unfinished.
+   issue. A quote can identify an unchanged route in an assigned file. Establish
+   which edit creates the obligation before blocking on it. A confirmed problem
+   needs a consequence, the evidence and a description of what must work.
 6. **Group.** Combine findings that one edit can settle. The issue gets one visible number.
    Each contract still decides separately on reasons offered in a reply.
 7. **Report.** Start with the result, scope and tree. Show the current problem and “Done when”
@@ -192,12 +201,19 @@ Git ignores `.tenet/`. The last review on a branch records the comparison and pa
 already have fixed the issue or changed the claim the author meant to answer.
 
 After an edit, a fresh reviewer starts with the repair and checks the whole assignment.
-For the same base and scope, Tenet names files edited since the last complete review,
-including files that left the diff. Git object IDs and modes distinguish edits even
-when line counts match. The reviewer gets all open findings and accepted reasons for
-its work and up to six recent fixes or dismissals. When a reviewer owns only
-part of the change, a short excerpt of its assigned lines sits beside the question.
-The full review still covers every selected file with a matching contract.
+For the same base and scope, the reviewer and checker get the names of edited
+files, including files that left the diff. Git object IDs, modes and rename
+sources distinguish edits even when line counts match. When Git still has the
+previous tree, Tenet includes recent hunks within the selected paths, omitting
+removed text. Temporary trees usually disappear. In that case the file list
+alone cannot say when a particular line changed.
+
+The reviewer gets all open findings and accepted reasons for its work and up to
+six recent fixes or dismissals. For a partial assignment, Tenet shares a short
+excerpt budget across the assigned files. The full review still covers every
+selected file with a matching contract. For a late claim, explain what the repair
+broke, which premise changed or what evidence the earlier review missed. The
+checker can supply that evidence independently.
 
 The reviewer gives one answer for each open finding and each finding with an accepted reason.
 
@@ -228,6 +244,9 @@ return under a new number.
   current finding in the group. The coordinator can split the group when the reply completes.
 - An earlier pass can miss a problem that a later review finds and the author
   fixes. Restoring the old files must give a reviewer a chance to catch it.
+  Compare fixes across the contract because a repair can move the problem to
+  a file absent from the restored change. Recheck a past pass when those fixes
+  have changed, even if it means repeating work in another file.
   A checker can reconsider a known finding directly if another reviewer does
   not already own it.
 - Rerun an interrupted command to resume. The saved answer must still match the
@@ -239,7 +258,8 @@ return under a new number.
 When Tenet asks a model, it records the calls, lookups and answers in
 `.tenet/traces/`. It keeps the last 50 traces. `tenet serve` shows what each run
 waited for, which findings were disproved and what each model cost. You can also
-watch a run in progress.
+watch a run in progress. A rejected answer leaves the validation error in the
+trace, including the reason Tenet asked for a correction.
 
 The reported cost covers calls completed during this command, including duplicate
 requests. Resuming a review leaves earlier charges in the earlier run. A provider

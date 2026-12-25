@@ -14,15 +14,20 @@ files. Read `tenet rules <path>` before editing.
 
 ## Review a change
 
-1. Run `tenet` before committing. Allow two minutes. It reviews the whole diff from the merge base with
-   the main branch, including uncommitted work. Check the comparison, paths and any uncovered files.
-2. Read the whole report before editing. If Tenet names `.tenet/issues.txt`, read it first.
+1. Pick a case from the request that could expose a mistake and a nearby case that must still work.
+   For a membership suspension, try a link issued before suspension. Check that it stops working
+   during suspension and works again after restoration. Try the same person’s other studio too.
+2. Run `tenet` before committing. Allow two minutes. It reviews the whole diff from the merge base with
+   the main branch, including uncommitted work. Run your checks before reading the verdict. They can
+   run alongside Tenet if they leave the reviewed files unchanged.
+3. Check the comparison, paths and any uncovered files. Read the whole report before editing.
+   If Tenet names `.tenet/issues.txt`, open it for the full list.
    Several findings can share one issue number. Follow each from caller to result. Reproduce the
    failure or pinpoint the rule the change breaks. Check “Done when” against the request.
-3. Find every path that makes the same decision. Fix related issues together. Test each failure
-   and a nearby case that should still work. After removing retries from a sender, check that both
-   a 503 response and a failed connection reach the queue as failures. A success should end the job.
-4. Run `tenet` again **or** use `tenet reply` to check the edits and explain exceptions.
+4. Combine your results with the report. Trace the same case through other routes even if the first
+   works. An old link might bypass the check on the timeline. Fix related problems together and
+   test each failure and the cases you need to preserve.
+5. Run `tenet` again **or** use `tenet reply` to check the edits and explain exceptions.
    You can include several issue numbers and questions in one reply.
 
        tenet reply "1 is needed because earlier messages still load that URL. What would settle 2?"
@@ -34,8 +39,14 @@ files. Read `tenet rules <path>` before editing.
 
 ## When to keep editing
 
+- Finish when the whole change has passed and your own checks cover the request and prior behavior.
+  If nothing changed, Tenet can reuse its answers. If a check exposes a specific failure,
+  fix it, rerun that check and review the edited files.
+- If a review was interrupted, resume with the printed command. An unanswered question alone
+  does not mean a fixed problem has returned.
 - After edits, Tenet checks the repair and the full selected diff. For a late finding, identify
-  what changed or what the earlier review missed. Fix any remaining failure or rule violation.
+  what the repair broke, which assumption changed or what the earlier review missed. A real
+  violation still needs a fix or an explanation, even if the line has stayed the same.
   Before undoing a working fix, test the original case and the new one together.
 - If the same dispute repeats, explain the exception or ask once for the missing example. If the answer
   adds no evidence that changes the fix, pause edits on that issue and leave it open. A new number or

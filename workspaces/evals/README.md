@@ -1,22 +1,24 @@
 # How well Tenet works
 
-Give two authors the same draft. Let one see Tenet's review. Which author finishes the
-request without breaking existing behavior? How long does it take? How easily can a fresh
-author build on each version?
+Does an agent finish better work with Tenet? Give three authors the same draft.
+One works alone, one uses the previous release and one uses the candidate.
+Check what each submits, how long it takes and whether a fresh author can build on it.
 
-Start with one [workflow](#workflows). Run from the repository root after
-`bun install --frozen-lockfile`. Set `OPENROUTER_API_KEY` for paid model calls.
+Run from the repository root after `bun install --frozen-lockfile`. Reviews and
+author sessions need `OPENROUTER_API_KEY` and paid access to OpenRouter.
+
+To try one [workflow](#workflows) with a single review, run
 
     bun run evals --workflows offboard --save workspaces/evals/results/offboard.json
 
 This tests whether a contractor's download links stop working when they leave a studio.
-Omit `offboard` for all 16 workflows. Use `--at-once 2` to run up to two cases together.
+Omit `offboard` for the 16 original workflows. Use `--at-once 2` to run two cases together.
 Keep saved runs in `workspaces/evals/results/`. Use a new output file for each run.
 If a trial throws an error, the runner stops starting new trials and saves completed
 work, including trials already in flight. Check the list of cases before comparing
 a partial run.
 
-- See [what changed in 2.6](#review-sessions-in-26).
+- See [what changed in 2.7](#review-sessions-in-27).
 - Run [repair sessions](#repair-sessions) to measure time to a verified submission through the CLI.
 - Test [independent faults](#independent-faults) together to see what gets through the first review.
 - Try [incidents](#incidents) to compare repairs in public Python packages.
@@ -26,8 +28,8 @@ a partial run.
 
 ## Repair sessions
 
-Can an author finish a change and get a complete review within the same budget?
-Build the candidate with `bun run build`. Supply an earlier release as `baseline`.
+Set `baseline` to the path of the previous release. Keep it outside `bin/` and
+build the candidate with `bun run build`. Start with one case or run all 50.
 
     bun workspaces/evals/src/workflows/sessions.ts --baseline "$baseline" --candidate bin/tenet \
       --set all --at-once 4 --save workspaces/evals/results/sessions.json
@@ -40,28 +42,42 @@ apiece. One already works. These are small purpose-built services. The
 [package incidents](#incidents) are a separate test on real upstream projects.
 Select individual cases by name or repeat the comparison with `--repeat 3`.
 
-The [runner](src/workflows/sessions.ts) rotates three authors through the same draft.
-One works alone. Two use different versions of the compiled CLI in separate Git
-checkouts. Keep the branch and review history between turns. The author sees the
-real output and can test, edit, reply, retry an interrupted command, submit or ask
-the owner to resolve a dispute.
+The [workflow](src/workflows/sessions.ts) and [package](src/incidents/sessions.ts)
+runners rotate the order of the three authors. All use the same [author model](src/model.ts),
+request, rules and public examples. The experiment adds a [contract](src/cases.ts)
+requiring the behavior in `REQUEST.md` for every affected caller. The filename
+has no special meaning to Tenet.
 
-Allow 18 turns and 300 seconds per author. Stop starting calls once reported costs
-reach $1. The last call can exceed that amount. Tests, model calls and waiting for
-Tenet count toward the budget. Allow as many repairs and replies as fit. Count the
-first review as call one. Each rerun or reply adds one, including retries.
-Report internal model calls separately.
+For a nonempty draft, ask each author to test a difficult case and a nearby
+case that should still work before seeing feedback. The first review runs
+while the author tests the unchanged draft. Each assisted author keeps a
+separate Git checkout and review history. The author can edit several times
+before asking for another review, reply with an explanation or retry an
+interrupted command.
 
-A reviewed submission needs a complete pass on that tree. Every submission must
-also pass the examples and hidden checks of the request and prior behavior. Audit
-each earlier tree after the timer stops. Did a broken change pass? Did the first
-working repair clear immediately? Report verified submissions by calls one, two
-and three, and inspect every longer sequence. Count unfinished work and owner
-escalations as failures and charge them the full time window.
+Allow 18 turns and 300 seconds per author. Stop starting calls when reported costs
+reach $1. A final call can exceed that amount. Count tests, model calls and waits.
+Count overlapping work once in elapsed time. Count every CLI invocation, including
+replies and retries. Report model requests within a command separately.
 
-Give the next task to a fresh author without Tenet only when the first submission
-passed and the new task still needs work. Use the same budget. Compare follow-ups
-on pairs where both authors got the next task.
+### Scoring
+
+Count a verified submission when the author submits on time and the public
+examples and hidden checks for the request and prior behavior pass. Assisted
+authors also need a complete live pass on that exact tree.
+
+- Report verified submissions by runs one, two and three, then overall.
+  Inspect every fourth run. Charge unsuccessful attempts the full time window.
+  Separate broken code, working but unsubmitted changes, invalid answers,
+  unfinished reviews and disputes handed to the owner.
+- Audit earlier trees after the clock stops. Did Tenet pass a faulty draft?
+  Did it clear the first working repair immediately?
+- Give each remaining follow-up to a fresh unaided author on the verified
+  submission. Rerun the original checks. Compare pairs where both authors
+  needed the follow-up. Report already solved requests separately.
+
+Use the [decision criteria](../../.context/evaluation.md#decide-what-to-keep)
+to compare the candidate with each alternative.
 
 ### When a reason stops applying
 
@@ -91,10 +107,11 @@ Repeated readings share the same incident.
 
 ## Incidents
 
-The [cases](incidents) cover six packages. Use the 12 development cases (`tune`,
-the default) while changing Tenet. Use `--set hold` for the 36 incidents first
-compared in 2.4 and `--set fresh` for the 30 added for 2.5. Once a case has guided
-a change, it is no longer unseen. A case name selects just that case.
+Use the 12 development [cases](incidents) (`tune`, the default) while changing
+Tenet. For 2.7, `first` and `second` each contain three incidents from each of
+ten public Python packages. Earlier sets include `hold` (36 cases from 2.4) and
+`fresh` (30 from 2.5). Select a set with `--set` or supply case names instead.
+Once a case guides a change, it is no longer unseen.
 
 **Check the tests first.** Start Docker. The [runner](src/incidents/run.ts) downloads
 specific commits from GitHub and runs each check in a fresh container without network
@@ -108,14 +125,42 @@ On the original code, the public example and checks for existing behavior must p
 the requested behavior fails an assertion. The upstream fix must pass all three. Each
 follow-up must still fail on that fix.
 
-This runs selected behavior checks against each Python package, using the same pinned
-Python image. It skips project installation and the rest of the upstream test suite. The
-six starter contracts and a shared rule to honor the request are supplied by the experiment.
-They are not policies from the upstream maintainers.
+These checks use a pinned Python image. They skip project installation and the
+rest of the upstream test suite. The experiment supplies its own contracts.
+
+### Package sessions
+
+With Docker running and the [two binaries](#repair-sessions) ready, run the
+two batches separately. Together they cover 60 fixes and 23 follow-up requests.
+
+    sessions=workspaces/evals/src/incidents/sessions.ts
+    bun "$sessions" --baseline "$baseline" --candidate bin/tenet \
+      --set first --save workspaces/evals/results/first-sessions.json
+    bun "$sessions" --baseline "$baseline" --candidate bin/tenet \
+      --set second --save workspaces/evals/results/second-sessions.json
+
+An initial author gets seven turns, 150 seconds and $0.18 to draft the change.
+All three authors inherit the same result, even if it already works or the
+first author ran out of time. An empty draft needs an edit before review.
+Keep empty drafts and sessions without a review in the totals and report them
+separately. Charge each side for the shared draft once.
+
+Use the [same scoring](#scoring) as for workflows. Count paired wins, losses
+and ties for each batch. With `--repeat 3`, all three trials share a draft.
+Use only the first trial per incident for the pooled comparison.
+
+To test recovery, replace `--set first` with `--partial` for 12 deliberately
+incomplete [patches](partials). Use `--accepted` for the upstream fixes.
+Choose a new output file for each run. Score these controls separately.
+
+### Single review
+
+The earlier experiment below uses `run.ts`. It gives advice once and has no
+CLI recheck. Use its own saved runs with `--from`, `--report` and `--follow`.
 
 **Compare one repair.** In [sqlparse](incidents/sqlparse.yaml), stripping comments can
 also strip optimizer hints. An agent writes a first draft. Two fresh authors each get
-a copy, even if the draft already works. Only one sees Tenet's advice. A fresh author must make an edit before finishing.
+a copy, even if the draft already works. Only one sees Tenet's advice.
 If the first author runs out of turns, both continuations inherit the unfinished work.
 An empty draft bypasses review. Count those attempts separately.
 
@@ -179,6 +224,21 @@ or an intervening check was incomplete. Use `--set all` without a name for all
 
 ## Diagnose a miss
 
+Compare the first reports on five known failures with fresh history for each
+review. Use the same code and public examples for both versions.
+
+    bun workspaces/evals/src/workflows/prompts.ts --baseline "$baseline" --candidate bin/tenet \
+      --repeat 3 --at-once 4 --save workspaces/evals/results/prompts.json
+
+Try the original rule, a link to the request for context and a rule that
+explicitly requires the requested behavior. Score each cause the report
+explains. For regional editions, a missing translation and an intentionally
+blank one need separate checks. Read the reports on valid fixes and exceptions
+too. Keep the rule naming a suspended member's existing key separate. That
+example gives away the failure.
+
+To see how different hints change the author's repair, run
+
     bun workspaces/evals/src/workflows/diagnose.ts --save workspaces/evals/results/diagnosis.json
 
 This [experiment](src/workflows/diagnose.ts) reviews both the draft and the correct fix.
@@ -194,6 +254,252 @@ The [wording test](src/wording.ts) checks our own contract on two similar edits.
 change “review” to “check”. Only one tells the author to merge unchecked changes.
 
     bun workspaces/evals/src/wording.ts
+
+## Review sessions in 2.7
+
+**The strongest result was faster clearance on familiar changes.** We ran the
+same author model unaided, with 2.6.0 and with a fixed 2.7 candidate. On 46
+ordinary workflows, 2.7 needed fewer rechecks than 2.6. The unaided author
+finished just as many tasks as 2.7 in less time.
+
+| Ordinary workflows | Unaided | 2.6 | 2.7 candidate |
+| --- | ---: | ---: | ---: |
+| Verified by call 1 / 2 / 3 | — | 6 / 36 / 43 | 6 / 43 / 45 |
+| Verified at the end | 46 | 45 | 46 |
+| First working repairs cleared | — | 29/38 | 35/38 |
+| Sessions reaching a fourth call | — | 2 | 1 |
+| CLI calls / unfinished calls | — | 98 / 2 | 90 / 1 |
+| Passes on faulty code | — | 1 | 0 |
+| Median / 90th percentile, seconds | 20 / 29 | 37 / 70 | 35 / 51 |
+| Reported cost per verified finish | $0.004 | $0.048 | $0.039 |
+
+The candidate made 90 CLI calls with 1,579 model requests, including 128
+retries. The baseline made 98 calls with 1,857 requests, including 144 retries.
+Both had a median first review of 15 seconds. With the independent probe
+overlapping it, the estimated remaining wait was seven seconds for each.
+The median total time in later reviews fell from 8.1 to 7.5 seconds.
+
+On the four ten-file migrations, all three authors finished every change
+and follow-up. All four reached a verified submission by the second call
+with 2.7 and by the third with 2.6. The medians were 38 seconds with 2.7,
+43 with 2.6 and 30 unaided. These four changes share one project.
+
+The one 2.7 session that reached four calls involved a guest download. The
+reviewer tried to close an already closed finding. The third call stayed
+unfinished. The trace now shows the exact validation errors. We clarified
+how to report a recurrence. In a separate run after the change, all five
+known tasks finished in two or three calls with 2.7. These runs started from
+the workflow drafts, including the original guest task. The cached repair
+below is a different starting point.
+
+In `partial-shipment`, 2.6 objected to a working repair that rejected an
+explicit null quantity. The request allowed an omitted quantity. The author
+then allowed null too and received a pass on a broken result. The 2.7 and
+unaided authors both kept that distinction. All 46 matched follow-ups passed
+against unaided and all 45 matched follow-ups passed against 2.6.
+
+### What happened on real Python changes
+
+**We found no consistent gain over unaided work.** Each batch contained
+30 upstream incidents, three each from ten packages. We selected by symptom
+and checked each case against the parent and accepted fix before scoring.
+The rules came from this experiment. The checks cover selected behaviors.
+
+| All 60 shared drafts | Unaided | 2.6 | 2.7 candidate |
+| --- | ---: | ---: | ---: |
+| Verified in batch one / two | 21 / 23 | 20 / 22 | 21 / 21 |
+| Verified by call 1 / 2 / 3 | — | 25 / 29 / 37 | 28 / 34 / 36 |
+| Verified at the end | 44 | 42 | 42 |
+| Working code, including unsubmitted work | 44 | 47 | 44 |
+| Wrong submissions | 2 | 1 | 2 |
+| No CLI review | 60 | 10 | 12 |
+| Sessions reaching a fourth call | — | 8 | 8 |
+| CLI calls / interrupted calls | — | 110 / 11 | 87 / 3 |
+| Median / 90th percentile, seconds | 81 / 346 | 98 / 346 | 90 / 346 |
+| Reported cost per verified finish | $0.035 | $0.083 | $0.060 |
+
+The shared author left 14 drafts empty, 39 working and only seven with a
+change that failed the checks. Against unaided work, 2.7 won twice and lost
+twice in batch one. It won once and lost three times in batch two. The pooled
+gap was −3.3 percentage points (paired 95% interval −14.1 to +6.9). Removing
+one project at a time moved the gap from −5.6 to +1.9 points. The only
+positive result came from omitting Python Markdown. Against 2.6 there were
+four wins and four losses (interval −10.6 to +10.6 points).
+
+On the 12 follow-ups matched with unaided submissions, the candidate's
+successors passed 11 and unaided successors passed ten. On the 13 matched
+with 2.6, the counts were 12 and 11. The 2.7 sessions that failed included
+nine handoffs to an owner, seven turn limits and two wrong submissions.
+Two authors reached working code without submitting it.
+
+**Read the differences.** The candidate beat unaided work on a missing
+Click exception, a literal version pin and even batching on a stream.
+The first report on the version pin showed how parsing lost the caller's
+original spelling. In the batching case the author did the work before
+the first successful review. A win alone cannot establish that advice helped.
+
+The five losses were three Markdown changes, directory entries in Pathspec
+and SQL comment stripping. Two Markdown sessions started empty and never
+reached a review. The Pathspec author kept editing after a working pass
+and ran out of turns. The SQL author also had a working pass, then added
+an attribute to an object that did not allow it. The new code raised
+`AttributeError` and Tenet passed it.
+
+**Count repeated mistakes.** The candidate passed faulty code eight times
+across four incidents. Five passes concerned the same cache copy. It copied
+a subclass's audit list that the request required it to share. Four passes
+reused the first answer. Both versions missed that fault. Both also passed
+faulty intermediate changes to SQL input encoding and TOML encoding that the
+authors repaired before submitting. The SQL comment regression accounts for
+the remaining pass. No incomplete review counted as a verified submission.
+
+### What the development cases revealed
+
+We also tried 12 known package problems twice, once with a partial repair
+and once with the accepted upstream fix. Keep these sessions separate from
+the 60 new incidents.
+
+On partial repairs both assisted authors verified 10 of 12 submissions
+versus eight unaided. The 2.7 author reached working code on all 12, but
+handed a Click design dispute to the owner and hit the turn limit on a
+metadata change. Only seven submissions finished by the third call. Tenet
+passed faulty code five times across four cases. The author caught all four
+before submitting. On matched follow-ups, 2.7 tied unaided at six of seven
+and finished eight of ten versus nine with 2.6.
+
+On the accepted fixes, unaided and 2.7 authors verified all 12 submissions.
+The 2.6 author verified 11. On matched follow-ups, 2.7 and each alternative
+finished 14 of 16. Tenet 2.7 passed eight accepted fixes on the first call.
+Read the four objections before counting false alarms.
+
+**An accepted fix still swallowed the next SQL command.** In
+[`sql-script-blocks`](incidents/sqlparse.yaml), the candidate warned that
+the lexer could mistake the end of a `CASE` followed by `FOR UPDATE` for
+the end of a loop. The author reproduced it, changed the lexer and grouping
+rules, and cleared both findings on the second call.
+
+We tried this example after reading the report.
+
+```python
+import sqlparse
+
+block = "BEGIN SELECT id FROM tasks ORDER BY CASE WHEN ready THEN 1 ELSE 2 END FOR UPDATE; END;"
+script = block + " SELECT 8;"
+assert sqlparse.split(script) == [block, "SELECT 8;"]
+assert [str(stmt).strip() for stmt in sqlparse.parse(script)] == [block, "SELECT 8;"]
+```
+
+The upstream fix and both the unaided and 2.6 submissions returned one
+statement in both calls. The 2.7 submission returned two. Adding `ASC`
+between `END` and `FOR UPDATE` worked on all four. The original checks
+gave all three authors credit. This example stays separate from the score.
+
+### How to interpret the comparison
+
+An initial run confused the independent check with a request for observed
+results. Explanations in the code field produced 33 syntax errors in 150
+workflow probes. An unused field containing two literal quote characters
+could also trigger a handoff to the owner. We corrected both problems and
+reran all three arms on the same drafts. The tables use the corrected run
+only. The cases, including those used to debug the runner, are now known.
+
+The experiment ran concurrently with other model calls. Compare timings
+within the run. The candidate predates the final corrections to handling
+closed findings, expiring exceptions and restored files. We also removed
+a redundant request for verification in the author instructions and made
+empty follow-ups start with implementation in both languages. The final
+runner also labels the inherited diff as historical and rejects replies
+before a first report.
+
+**Four targeted reruns.** We retried four saved upstream drafts after these
+changes. With 2.7, SQL input encoding finished correctly. The Click pager
+and Pathspec directory changes worked but hit the turn limit. The first
+cache review identified the cloned attachment, but the author ran out of
+turns with a malformed response and a broken copy. These known cases tell
+us what still goes wrong. They do not replace the original results.
+
+**Audit the checks too.** Both assisted authors backed out a Markdown
+change after reviewers claimed it split consecutive lines. The original
+draft passed the checks. Replaying it alongside the upstream fix confirmed
+that consecutive lines stayed together. A blank line between two commands
+did expose a difference. The draft added an extra newline. We kept the
+original scores and [added that case](incidents/markdown-sessions.yaml)
+for future runs.
+
+### What the first report caught
+
+We kept six reviewer assignments and tried three versions of one rule on
+[five known failures](src/workflows/prompts.ts). Each version got three fresh
+readings on each binary. The regional draft had two causes, giving 18 chances
+to explain a cause and a consequence in 15 reports. We hid the binary names
+during grading. A block for another reason earned no credit.
+
+| What the contract said | Causes in 2.6 | Causes in 2.7 | All causes in one report, 2.6 | All causes in one report, 2.7 |
+| --- | ---: | ---: | ---: | ---: |
+| Original rule | 7/18 | 3/18 | 5/15 | 1/15 |
+| Link to the request as background | 5/18 | 6/18 | 4/15 | 3/15 |
+| Require the requested behavior for every caller | 10/18 | 12/18 | 7/15 | 9/15 |
+
+The explicit rule helped on language fallback, blank pages, rejected jobs
+and waitlists. Both versions still missed a suspended member's old key in
+all three readings. Adding a specific example of that key gave 0/3 with 2.6
+and 3/3 with 2.7. Both cleared the three corresponding fixes. The reviewer
+can now quote the unchanged route that bypasses a new guard. In a pilot,
+validation twice led a reviewer to drop that finding.
+
+**The hardest miss was a cached download.** In nine readings across the three
+rules, 2.6 traced a stale cache key four times, always by showing too few events
+after promotion. The 2.7 candidate found it once, showing the disclosure after
+demotion. In a separate four-reading experiment, a longer access prompt caught
+more suspended links but still missed every stale cache. We left it out.
+
+Of 36 working controls, 2.6 cleared 30 and 2.7 cleared 34. Both objections from
+2.7 concerned a real cleanup requirement. Three objections from 2.6 depended on
+what the first personal snapshot should contain, which the exception left unclear.
+All 180 reviews finished. These repeated readings measure known problems.
+
+### How the review changed after edits
+
+We replayed the five trees from the 2.6 release with prescribed edits, separate
+branch histories and alternating order. Both versions cleared the last tree.
+The candidate passed tree two and then found an unused default on tree three
+that was already present on tree one.
+
+| Version | New issue numbers | Proposals | Upheld, including repeats | CLI time | Reported cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2.6 | 3 | 43 | 5 | 136 s | $2.23 |
+| 2.7 candidate | 2 | 52 | 3 | 123 s | $2.73 |
+
+Two fresh authors then started from tree one, each with one binary and the
+freedom to make their own repairs. Both reached a pass. One took two calls with
+2.6, the other three with 2.7. They made different edits. The first author
+found that an early cached pass could hide a later finding after it moved, was
+fixed and the original tree returned. The release includes a regression test
+and invalidates that pass.
+
+### Other checks in 2.7
+
+- Across 51 Toolshed changes the reviewer and checker caught 32 of 34 planted
+  problems. The author saw 31 and 16 of 19 clean changes passed. All reviews
+  finished. Two runs gave these same counts, with six and eight unmatched
+  findings and median review times of nine and eight seconds.
+- The checker judged all 20 reasons as expected.
+- With two readings of eight pairs, Tenet caught the serious fault 15/16 times
+  alone and 16/16 beside another fault. Both causes reached the author together
+  7/16 times. All 16 clean controls passed.
+- Four of five fresh reviews caught the obsolete extension promise in each of
+  two runs. In the first, the tracked issue kept its number and cleared on repair.
+  In the second, the final reading missed the initial problem, leaving nothing
+  to track. Both runs caught the exact restoration and a different regression.
+- The wording check caught an instruction to merge unreviewed edits. It also
+  objected to a harmless synonym.
+- An exception let a sender retry only while it had one caller. A new worker
+  started using it. The first candidate linked the worker's error to the original
+  caller, leaving three of three reviews unfinished. A short instruction to check
+  both callers settled one of three. A worked example that keeps the original
+  number with the original caller settled all three. Each final trial caught both
+  faults, kept the exception through a harmless edit, cleared the fix and caught
+  both faults again on restoration. These are development cases.
 
 ## Review sessions in 2.6
 

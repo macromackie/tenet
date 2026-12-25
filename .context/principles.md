@@ -8,10 +8,11 @@ description: How to decide what belongs in Tenet and what to do when good aims c
 
 ## What deserves a finding?
 
-**Name the rule and the cause.** Code can point to a copy or count lines. The reviewer
-must show how the selected change breaks a rule the owner chose. Follow each operation
-from caller to result, even through unchanged files outside the selected paths.
-Use `tenet --all` to judge existing code in its own right.
+**Name the rule and the cause.** Show how the selected change breaks a contract
+the owner chose. A change can promise a new result and deliver it to only some
+callers. Point to the edit that creates that obligation and the route that escapes
+it, even if that route lies outside the selected files. Leave unrelated old defects
+out of a diff review. Use `tenet --all` to judge existing code in its own right.
 
 **Show the consequence.** Trace an input the caller can actually supply. Check the
 guards that might prevent the failure. Compare the result before and after the change.
@@ -19,6 +20,7 @@ Any of these can establish a breach.
 
 | Evidence | What to show |
 | --- | --- |
+| A new promise is only partly kept | The contract requires suspension to block member access. The new guard closes the timeline but an existing link still opens the file. |
 | Working behavior breaks | The active loan list used to return all rows. A new default limit hides loan 201. |
 | The change breaks an explicit design rule | The contract assigns fee policy to loans. The change moves the calculation into the queue and leaves only a forwarding function in loans. |
 | One policy now needs two edits | The booking email formats pickup and return dates separately. Change the existing date format in one place and the email shows two styles. |
@@ -29,11 +31,15 @@ real work toward a clear destination, protects callers and says when the old pat
 
 ## What does the author need?
 
-**Check the whole decision.** When one path fails, try the same case on the other
-paths that make that decision. Check which ones the contract requires to agree.
-Suppose guests can see only events since joining, while owners can see the full
-history. If an export leaks older events to guests, check the timeline and queued
-download too. Preserve the owner's view.
+**Check each route.** Trace the same case through every path to a required
+result, even if the first one works. Include routes that bypass the edited code.
+Follow the next call with earlier state still in place. Compare the nearest
+case the rule allows to differ.
+
+Suppose a guest may see only events since joining. An editor downloads the full
+history, then becomes a guest. With the same account and events, a fresh export
+may respect the cutoff while a cached download still returns everything. Check
+both routes again when the editor role returns.
 
 **Give the author one batch.** Combine findings one edit can settle. Keep independent
 defects separate even on the same line. If the rules conflict, name the decision the
@@ -43,6 +49,7 @@ issues and tell the author where to read them.
 **Test the advice.** Have an independent checker look for the strongest evidence against
 the finding. Would the proposed fix solve the failure and preserve nearby behavior?
 Show the relevant line, the consequence and [an example the author can try](research/repair.md#compare-the-advice).
+Distinguish tracing the code from running a test.
 State the required outcome under “Done when”. Leave the implementation open unless the rule specifies it.
 
 For the [loan lists](../workspaces/evals/cases/loans-that-have-ended.yaml), hard-coding
@@ -58,14 +65,22 @@ still work. Follow the edits through callers, including unchanged ones. Check th
 whole selected diff for other failures too. For a continuing breach, link the earlier
 finding and refresh the title, evidence, consequence and outcome together.
 
-**Explain a late finding.** Identify the new failure, the premise that changed or the
-specific path the earlier review missed. Have a fresh checker verify it against the
-rule and the code. A different preference about the same facts cannot justify another
-edit. A reachable failure the first reviewer overlooked still deserves a finding.
+**Explain a late finding.** Compare the repair with the last complete review.
+Which failure did the edit introduce? Which premise changed? Which failure or
+explicit design rule did the earlier review miss? A list of edited files alone
+cannot establish when a line changed. If the comparison is unavailable, check
+the full assignment and say what the current code proves.
+
+Have a fresh checker verify the claim and supply any missing proof it can establish.
+A real breach still matters when the reviewer left out the explanation. A change
+of preference alone cannot justify another edit.
 
 **Keep exceptions within their scope.** A comment edit leaves an exception for an
 interactive sender intact. If a new queued caller uses that sender, check the queued
 path against the rule. An exception for the interactive command can still be valid.
+If the owner allowed it only while that command was the sole caller, the exception
+expires. Reopen the original operation under its number and report any separate
+failure in the new caller as its own finding.
 
 **Keep the limits visible.** A reviewer can confirm a fix. A checker can accept a reason
 for an exception. State its scope and flag facts the checker could not verify. Explain

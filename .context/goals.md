@@ -6,10 +6,14 @@ description: What a good review changes for the owner, the author and the next p
 
 # Goals
 
-A clean change should pass the first time. For a typical diff that needs work, aim
-for **one thorough review, one batch of fixes and one short verification**. The first
-report should tell the author what would settle each issue and what must still work.
-The next review should check the repair, including its effects on other callers.
+**Help the author catch a mistake they would otherwise ship.** If the author would
+have fixed it anyway, did the review save work? Compare what the author submits
+and how the next change goes with and without Tenet.
+
+A clean change should pass the first time. For a typical diff that needs work,
+aim for one thorough review, one batch of fixes and one short verification.
+The first report should show what fails and what must still work. The next
+review should check the repair, including its effects on other callers.
 
 Aim to [finish correctly within three runs](evaluation.md#decide-what-to-keep).
 There is no cutoff. A missed failure or a regression introduced by the repair still
@@ -58,8 +62,9 @@ without demanding that the author finish the whole migration today.
 
 ## Who decides
 
-- **The owner** decides what must hold and resolves consequential choices the code cannot settle.
-- **The author** writes the code and the contracts, tests the result and explains exceptions.
+- **The owner** chooses the rules, identifies which specifications or examples define required
+  behavior and resolves consequential choices the code cannot settle.
+- **The author** writes the code and the contracts, checks the request independently and explains exceptions.
 - **Tenet** checks the change against the contracts. It shows the evidence and what would settle
   each issue. The author remains responsible for the fix and the decision to land.
 

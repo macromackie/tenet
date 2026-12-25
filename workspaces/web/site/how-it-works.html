@@ -107,8 +107,8 @@
       <h2>One run</h2>
       <ol>
         <li>
-          <strong>Tenet copies your files as they are now</strong>, committed or not. You can keep editing
-          while it works.
+          <strong>Tenet takes a snapshot</strong> including uncommitted work. You can test the same files
+          while it works. Later edits need another review.
         </li>
         <li>
           <strong>It picks the contracts.</strong> A contract applies when its path pattern matches a changed
@@ -124,8 +124,10 @@
         <li><strong>The coordinator puts the rest together</strong> and shows you what to do.</li>
       </ol>
       <p>
-        Only what your change makes worse counts against it. Use <code>tenet --all src/mail</code> to review
-        the existing code in that directory. Tenet keeps those reviews separate.
+        A finding must show how the change breaks a contract. That includes leaving a new requirement unmet on
+        an unchanged path. Unrelated old bugs are outside the review. Use
+        <code>tenet --all src/mail</code> to review existing code in that directory. Tenet keeps those reviews
+        separate.
       </p>
       <p>
         A run stops itself just before two minutes, because coding agents often cut a command off there. Use
@@ -134,10 +136,15 @@
       <h2>The three agents</h2>
       <h3>Reviewer</h3>
       <p>
-        Each reviewer follows an operation from caller to result and checks other paths that make the same
-        decision. It can look anywhere in the snapshot for evidence. A finding must point to the change and a
-        rule it breaks. A change can break an existing feature, put a decision in a module the rule forbids or
-        split one policy across two places that now need the same edit.
+        Tenet asks each reviewer to trace the same case through other routes even when the first works.
+        Suppose a contract says suspending a membership must block access to that studio. The timeline checks
+        membership, but what if the member opens a link issued before suspension? What happens to that link
+        after restoration? Does the same person keep access to their other studio?
+      </p>
+      <p>
+        Reviewers can look anywhere in the snapshot for evidence, including specifications and tests. A design
+        rule can also be broken directly, for example by moving a decision to a module the rule forbids or
+        splitting one policy across two places that now need the same edit.
       </p>
       <h3>Checker</h3>
       <p>
@@ -156,8 +163,9 @@
       <p>
         Fix related issues together and run your tests. Run <code>tenet</code> again or reply. Fresh reviewers
         use earlier decisions to check the repair and its effects. The review still covers the full selected
-        diff. For a new finding on an earlier edit, Tenet asks what changed or what the first review missed.
-        The checker tests the claim against the code and the rule.
+        diff. For a late finding, Tenet asks the reviewer and checker to explain what the repair broke, which
+        assumption changed or what the earlier review missed. A real violation can still count even if the
+        line has stayed the same.
       </p>
       <p>
         Suppose a sender and a queue both retry. Removing the sender’s loop stops the extra requests. If the

@@ -28,27 +28,31 @@ responsibility and update it when ownership moves. Otherwise use the code that a
 | `workspaces/cli/src/git.ts` | The change, and the code around it, as they were when the run began |
 | `workspaces/cli/build.ts` | Compile the executable in `bin/tenet` |
 | `workspaces/evals` | Changes with known answers, and what Tenet makes of them |
-| `workspaces/evals/src/cases.ts` | Build, freeze and clean up temporary checkouts for evaluation |
-| `workspaces/evals/src/turn.ts` | Apply an author’s edits, check examples and return the result of a probe |
+| `workspaces/evals/src/cases.ts` | Supply caller contracts and build, freeze and clean up temporary checkouts |
+| `workspaces/evals/src/model.ts` | Pin the author model and ask for structured answers |
+| `workspaces/evals/src/turn.ts` | Apply edits, run probes, track review commands within budget and identify incomplete attempts |
 | `workspaces/evals/src/parallel.ts` | Validate repetition counts, run trials in parallel and save completed results |
 | `workspaces/evals/src/review.ts` | Review drafts in process and find the trace written by either review method |
+| `workspaces/evals/src/sessions.ts` | Rotate authors, run the CLI versions, verify each tree, score repairs and decide when to try follow-ups |
 | `workspaces/evals/src/wording.ts` | Check when the repository’s plain language contract should block an edit |
 | `workspaces/evals/src/stability.ts` | Repeat one review and follow its issues through later edits |
 | `workspaces/evals/src/attention.ts` | Measure whether one fault hides another in the first review |
-| `workspaces/evals/src/incidents/cases.ts` | Load public repair tasks and verify their independent checks |
+| `workspaces/evals/src/incidents/cases.ts` | Load and select public repair tasks and verify their independent checks |
 | `workspaces/evals/src/incidents/environment.ts` | Fetch a pinned package and run one Python check in isolation |
 | `workspaces/evals/src/incidents/author.ts` | Give a Python author search, reads, edits and probes |
 | `workspaces/evals/src/incidents/experiment.ts` | Fork a common draft and run independent follow-ups |
-| `workspaces/evals/src/incidents/run.ts` | Select incidents and run or replay a comparison |
+| `workspaces/evals/src/incidents/sessions.ts` | Compare two live CLI versions and an unaided author through verified package submission |
+| `workspaces/evals/src/incidents/run.ts` | Run or replay a single-review comparison |
 | `workspaces/evals/src/incidents/report.ts` | Compare outcomes, cost and time on the same drafts |
 | `workspaces/evals/src/sandbox.ts` | Run proposed code in isolation and enforce memory and time limits |
 | `workspaces/evals/src/premises.ts` | Check whether an exception holds after an edit and compare the answer with a fresh review |
 | `workspaces/evals/src/workflows` | Service examples, draft changes and checks of behavior across two tasks |
 | `workspaces/evals/src/workflows/sets.ts` | Select the original, fresh and large session cases |
 | `workspaces/evals/src/workflows/project.ts` | Apply edits to source files in memory and check their behavior |
-| `workspaces/evals/src/workflows/run.ts` | Manage author turns, replies and escalation. Charge the budget and grade each handoff |
-| `workspaces/evals/src/workflows/sessions.ts` | Verify each CLI command against its tree and compare two releases and an unaided author through submission |
+| `workspaces/evals/src/workflows/run.ts` | Manage JavaScript author turns, charge the budget and grade handoffs |
+| `workspaces/evals/src/workflows/sessions.ts` | Compare JavaScript submissions and report the results |
 | `workspaces/evals/src/workflows/diagnose.ts` | Vary one reviewer input or author message on a known miss |
+| `workspaces/evals/src/workflows/prompts.ts` | Compare first reports under different contracts on the same change and its controls |
 | `workspaces/evals/src/workflows/replay.ts` | Rerun the checks on saved edits |
 | `workspaces/evals/src/report.ts` | Compare the two results and report elapsed time |
 | `workspaces/web` | The website: plain pages, served as they are, with no build step |

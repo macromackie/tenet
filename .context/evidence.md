@@ -9,6 +9,74 @@ description: The measurements and studies behind Tenet's choices, and what is st
 The results below come from December 2026. The [evaluation guide](evaluation.md) explains
 what each comparison can tell us. External studies are linked where they informed a decision.
 
+## How quickly did authors finish with 2.7?
+
+In the [2.7 comparison](../workspaces/evals/README.md#review-sessions-in-27),
+45 of 46 ordinary changes reached a verified submission within three reviews.
+The first working repair cleared in 35 of 38 cases, up from 29 with 2.6.
+The 90th percentile of total session time fell from 70 seconds with 2.6
+to 51 with the candidate. Authors finished all 46 changes with the
+candidate and all 46 unaided. The unaided median was 20 seconds versus
+35 with Tenet. These tasks were familiar.
+
+On [60 upstream incidents](../workspaces/evals/README.md#what-happened-on-real-python-changes)
+each assisted version verified 42 submissions versus 44 unaided. Three paired
+wins and five losses against unaided work leave a wide interval around the
+difference. Only seven inherited changes failed the behavior checks. Fourteen
+drafts were empty and 39 already worked. Keep tests of partial repairs separate.
+
+A passing SQL change broke when its author kept editing and assigned an
+unsupported attribute. The later review missed the runtime error. A different
+author asked four more times about the same faulty cache copy and got the same
+pass. Once the whole change passes, spend any remaining verification effort
+on the request and its closest counterexample.
+
+An upstream fix can also miss a case. The [SQL block example](../workspaces/evals/README.md#what-the-development-cases-revealed)
+passed the original tests in all three versions. Tenet 2.7 pointed out
+that a parser could interpret the end of a `CASE` followed by `FOR UPDATE`
+as a loop ending. Only its author fixed the swallowed command. We confirmed
+that difference after reading the report, so the original score stands.
+
+An interrupted review tried to settle a closed finding. An agent can now open
+the reviewer in `tenet serve` to see why Tenet rejected the answer. Keep a
+closed finding out of the list of decisions. If the problem comes back, link
+the new evidence to its number.
+
+## When does a clearer rule help?
+
+In the [first reports](../workspaces/evals/README.md#what-the-first-report-caught)
+on five known failures, the 2.7 reviewer explained 3 of 18 causes with the original
+rules, 6 when a rule linked to the request and 12 when a rule required the
+requested behavior for each caller. This comparison kept the reviewer count
+fixed. Each draft appeared three times.
+
+With the general requirement both versions still missed every example of
+a suspended member's existing key. With an example of the key in the contract,
+the candidate caught three of three. Both versions still struggle with cached
+downloads after a role change. Test access with earlier state present.
+
+When [an exception expired](../workspaces/evals/README.md#other-checks-in-27),
+the reviewer sometimes applied the old number to a new caller. The checker
+correctly left the review unfinished. A worked example helped the reviewer
+distinguish the two operations and keep the number with the original caller.
+
+## What did 2.6 miss?
+
+The four faulty passes in 2.6 produced one objection in 24 reviewer assignments.
+It concerned an allowed fallback. The checker dismissed it. No reviewer proposed
+the actual problems. Authors fixed three on their own. One submitted a draft that
+still let a suspended member use an existing link.
+
+An audit of a separate, blocked repair exposed a gap in the tests. Warm a download
+as an editor, then make the person a guest without adding any events. The export
+hid an older event but the download still returned it. The cache key omitted the
+membership change. Keep the original score and add this transition to later runs.
+
+The five self-review calls on the 2.6 release took 110 seconds. All five findings
+had evidence on the first tree. Four came later, including two cleanup requests
+in a test double. Each repair cleared at the next check. Reusing passes by file
+name would also hide genuine late discoveries. Keep the whole change in view.
+
 ## Can an author finish in two or three runs?
 
 **Usually, on the small changes we tested.** In the [2.6 comparison](../workspaces/evals/README.md#review-sessions-in-26),
@@ -352,8 +420,8 @@ wording alone. Check the [grader](research/grading.md) before attributing a miss
 
 ## Still a guess
 
-- The [evals](../workspaces/evals/README.md) now include six public Python packages alongside
-  Toolshed and four simulated services. They test selected behaviors in isolation. How well these results
+- The [evals](../workspaces/evals/README.md) include public Python packages alongside
+  Toolshed and simulated services. They test selected behaviors in isolation. How well these results
   transfer to larger applications, other languages or full project test suites remains open.
 - No study we found shows that lower perplexity, or a smaller codebase, makes later agent work more correct.
 - Whether agents run Tenet unasked, and whether a codebase gets easier to work in after months of it, can only be seen in use.

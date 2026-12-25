@@ -1,0 +1,459 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-keyword-migration
+    set: first
+    before: "af349876f4fb5df2b71a3f4878239b775bc89230"
+    after: "6e3786c599279f24e91b0d57ef448f7a85d7a69f"
+    request: |
+      Our new shipment types have many keyword options. With attr.define(kw_only=True),
+      keep inherited arguments as declared and let new fields opt into positional
+      use with kw_only=False. Keep attr.s strict by default, requiring keywords for
+      every field when kw_only=True. Let either decorator select the strict policy
+      with force_kw_only=True or the new one with force_kw_only=False.
+    example: |
+      import attr
+
+      @attr.define(kw_only=True)
+      class Shipment:
+          route: str
+          priority: int = 1
+
+      assert Shipment(route="east").priority == 1
+    check: |
+      import attr
+
+      @attr.define
+      class Parcel:
+          tracking: str
+          insured: bool = attr.field(kw_only=True)
+
+      for decorate, options in [(attr.define, {}), (attr.s, {"force_kw_only": False})]:
+          @decorate(kw_only=True, **options)
+          class Shipment(Parcel):
+              depot: str = attr.ib(kw_only=False)
+              route: str = attr.ib()
+
+          assert [f.kw_only for f in attr.fields(Shipment)] == [False, True, False, True]
+          box = Shipment("AB", "port", insured=True, route="sea")
+          assert (box.tracking, box.depot) == ("AB", "port")
+          try:
+              Shipment("AB", "port", "sea", insured=False)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("accepted a positional route")
+
+      @attr.define(kw_only=True, force_kw_only=True)
+      class Express(Parcel):
+          courier: str = attr.field(kw_only=False)
+
+      assert all(f.kw_only for f in attr.fields(Express))
+      assert Express(tracking="XY", courier="air", insured=False).courier == "air"
+      try:
+          Express("XY", "air", insured=False)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("forced keyword mode ignored")
+      assert Parcel("XY", insured=False).tracking == "XY"
+    preserve: |
+      import attr
+
+      @attr.s
+      class Record:
+          code = attr.ib()
+
+      @attr.s(kw_only=True)
+      class Legacy(Record):
+          label = attr.ib(kw_only=False)
+
+      assert Legacy(code="S", label="small").code == "S"
+      for args, kwargs in [(("S",), {"label": "small"}), (("small",), {"code": "S"})]:
+          try:
+              Legacy(*args, **kwargs)
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("legacy constructor accepted positional input")
+
+  - name: attrs-optional-converter
+    set: first
+    before: "ee0f19b696c60064c58cdc08b3265aef56d49ff8"
+    after: "e21793e90a25c7ea47a9c0369150067cc8322de0"
+    request: |
+      Wrapping a conversion pipeline in attr.converters.optional breaks imports
+      of nonempty readings. Support both pipelines and individual attr.Converter
+      objects, including those that need the record and field. Skip conversion
+      only for None, both at construction and on later assignments.
+    example: |
+      import attr
+
+      @attr.define
+      class Reading:
+          sample: int = attr.field(converter=attr.converters.optional(int))
+
+      assert Reading(None).sample is None
+      assert Reading("12").sample == 12
+    check: |
+      import attr
+
+      def scale(value, record, field):
+          return value * record.gain + field.metadata["offset"]
+
+      adjust = attr.Converter(scale, takes_self=True, takes_field=True)
+      for convert in (adjust, attr.converters.pipe(int, adjust)):
+          @attr.define
+          class Meter:
+              gain: int
+              sample: int = attr.field(converter=attr.converters.optional(convert),
+                                       metadata={"offset": 3})
+
+          try:
+              reading = Meter(2, 0)
+              assert reading.sample == 3
+              reading.sample = None
+              assert reading.sample is None
+              reading.gain = 4
+              reading.sample = 5 if convert is adjust else "5"
+              assert reading.sample == 23
+              assert Meter(7, None).sample is None
+          except TypeError as error:
+              raise AssertionError("optional conversion lost its context") from error
+    preserve: |
+      import attr
+
+      convert = attr.converters.optional(int)
+      assert convert("0") == 0
+      try:
+          convert("")
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("invalid input treated as absent")
+
+  - name: attrs-validation-scope
+    set: first
+    before: "ab7f8b2f4c0f747d5b1575247ce35e5adaad182e"
+    after: "af9c510912ce604a94896cc35c27368d5baf6ae6"
+    request: |
+      A batch import disables validation while it repairs old rows. A helper
+      also uses attr.validators.disabled(). Once the helper returns or raises,
+      the remaining rows get validated too early. Restore the caller's setting
+      on every exit, including when it disabled validation globally.
+    example: |
+      import attr
+
+      with attr.validators.disabled():
+          assert attr.validators.get_disabled()
+      assert not attr.validators.get_disabled()
+    check: |
+      import attr
+      from attr import validators
+
+      @attr.define
+      class Row:
+          total: int = attr.field(validator=validators.ge(0))
+
+      with validators.disabled():
+          with validators.disabled():
+              row = Row(-3)
+          assert validators.get_disabled()
+          row.total = -2
+          try:
+              with validators.disabled():
+                  raise LookupError("missing adjustment")
+          except LookupError:
+              pass
+          assert validators.get_disabled()
+          assert Row(-1).total == -1
+      assert not validators.get_disabled()
+
+      validators.set_disabled(True)
+      with validators.disabled():
+          row.total = 0
+      assert validators.get_disabled()
+    preserve: |
+      import attr
+      from attr import validators
+
+      @attr.define
+      class Line:
+          units: int = attr.field(validator=validators.gt(0))
+
+      try:
+          with validators.disabled():
+              line = Line(0)
+              raise RuntimeError("rollback")
+      except RuntimeError:
+          pass
+      else:
+          raise AssertionError("rollback swallowed")
+      try:
+          attr.validate(line)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("validation stayed off after rollback")
+    next:
+      - request: |
+          During the import we need to validate just the rows ready to export.
+          Add attr.validators.enabled() to turn validation on within a block.
+          Allow nested overrides and restore the previous setting even if a row fails.
+        check: |
+          import attr
+          from attr import validators
+
+          assert hasattr(validators, "enabled")
+
+          @attr.define
+          class Row:
+              total: int = attr.field(validator=validators.ge(0))
+
+          with validators.disabled():
+              row = Row(-1)
+              try:
+                  with validators.enabled():
+                      with validators.disabled():
+                          row.total = -3
+                      attr.validate(row)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("invalid export accepted")
+              assert validators.get_disabled()
+              with validators.enabled():
+                  row.total = 1
+              assert validators.get_disabled()
+          assert not validators.get_disabled()
+          attr.validate(row)
+
+  - name: attrs-transformer-aliases
+    set: second
+    before: "f3bcc37c3d2dc3199715f825a86b748c3b3805f9"
+    after: "862696afb52fb7c0d47d45e05ec4feb844c11001"
+    request: |
+      Our field_transformer indexes columns by constructor keyword. It sees None
+      for fields without an explicit alias. Give it the effective aliases, including
+      those derived from private names. When Attribute.evolve renames a field,
+      update a derived alias but keep a caller's explicit choice, even when it
+      matched the original default.
+    example: |
+      import attr
+
+      @attr.define
+      class Product:
+          _sku: str
+          price: int = attr.field(alias="cents")
+
+      assert Product(sku="box", cents=90).price == 90
+    check: |
+      import attr
+
+      def migrate(cls, fields):
+          assert [f.alias for f in fields] == ["sku", "size", "cost"]
+          return [f.evolve(name=name) for f, name in zip(fields, ["_code", "width", "_net"])]
+
+      @attr.define(field_transformer=migrate)
+      class Product:
+          _sku: str
+          size: int
+          _cost: int = attr.field(alias="cost")
+
+      item = Product(code="AB", width=12, cost=50)
+      assert (item._code, item.width, item._net) == ("AB", 12, 50)
+      name = attr.fields(Product)._code
+      assert name.evolve(name="_stock").alias == "stock"
+      assert name.evolve(alias="ref").evolve(name="_stock").alias == "ref"
+    preserve: |
+      import attr
+
+      def relabel(cls, fields):
+          return [f.evolve(alias="stock_id") if f.name == "_key" else f for f in fields]
+
+      @attr.define(field_transformer=relabel)
+      class Part:
+          _key: str
+          price: int = attr.field(alias="cents")
+
+      part = attr.evolve(Part(stock_id="bolt", cents=20), cents=25)
+      assert attr.asdict(part) == {"_key": "bolt", "price": 25}
+    next:
+      - request: |
+          We want to round-trip exported rows through their constructors.
+          Add use_alias=True to attr.asdict to emit constructor names throughout
+          nested records. Keep ordinary dictionary keys unchanged and keep
+          filters working on the original fields. Default exports stay as they are.
+        check: |
+          import attr
+
+          @attr.define
+          class Part:
+              _key: str
+              price: int = attr.field(alias="cents")
+
+          @attr.define
+          class Order:
+              _parts: list
+              notes: dict
+
+          part = Part("axle", 400)
+          order = Order([part], {"_key": "spare"})
+          try:
+              exported = attr.asdict(order, use_alias=True)
+          except TypeError as error:
+              raise AssertionError("alias export unavailable") from error
+          assert exported == {"parts": [{"key": "axle", "cents": 400}], "notes": {"_key": "spare"}}
+          assert Part(**exported["parts"][0]) == part
+          no_price = attr.asdict(order, use_alias=True, filter=lambda f, v: f.name != "price")
+          assert no_price["parts"] == [{"key": "axle"}]
+          assert attr.asdict(order)["_parts"][0] == {"_key": "axle", "price": 400}
+
+  - name: attrs-cached-property-errors
+    set: second
+    before: "82a14627fddbd0b2d802fbc574fa3b1ef010a801"
+    after: "88e2896ca9351cd48711bd320571a832ae122cd5"
+    request: |
+      Adding a cached_property to a slotted class hides the reason a regular
+      property raised AttributeError. Callers see a missing attribute instead.
+      Preserve the property's exception, both on direct access and when the
+      cached property reads it. Let callers retry after the data is available.
+      Keep custom __getattr__ fallbacks working.
+    example: |
+      import attr
+      from functools import cached_property
+
+      @attr.define
+      class Batch:
+          rows: list
+
+          @cached_property
+          def first(self):
+              return self.rows[0]
+
+      batch = Batch(["a"])
+      assert batch.first == "a"
+      batch.rows.clear()
+      assert batch.first == "a"
+    check: |
+      import attr
+      from functools import cached_property
+
+      class Pending(AttributeError):
+          pass
+
+      @attr.define
+      class Report:
+          rows: list
+
+          @property
+          def latest(self):
+              if not self.rows:
+                  raise Pending("feed offline")
+              return self.rows[-1]
+
+          @cached_property
+          def title(self):
+              return self.latest.upper()
+
+      report = Report([])
+      for label in ("latest", "title"):
+          try:
+              getattr(report, label)
+          except AttributeError as error:
+              assert isinstance(error, Pending) and error.args == ("feed offline",)
+          else:
+              raise AssertionError("empty feed ignored")
+      report.rows.append("urgent")
+      assert report.title == "URGENT"
+    preserve: |
+      import attr
+      from functools import cached_property
+
+      class Defaults:
+          def __getattr__(self, name):
+              if name == "label":
+                  return "draft"
+              raise AttributeError(name)
+
+      @attr.define
+      class Report(Defaults):
+          @cached_property
+          def title(self):
+              return self.label.upper()
+
+      report = Report()
+      assert report.title == "DRAFT"
+      assert not hasattr(report, "unrelated")
+
+  - name: attrs-collection-validators
+    set: second
+    before: "000c563473400aa086f6486a9c38ace0e77ea219"
+    after: "5bab46deb916520b153892d73400978ccb08ef96"
+    request: |
+      Our schema loader combines checks from different teams. Lists of validators
+      work for iterable members but fail on the container or in deep_mapping.
+      Let every validator argument of deep_iterable and deep_mapping accept a list
+      or tuple. Require every check in the group to pass in the supplied order.
+      Keep single validators and optional arguments working.
+    example: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Cart:
+          quantities: list = attr.field(validator=v.deep_iterable([v.instance_of(int), v.gt(0)]))
+
+      assert Cart([2, 1]).quantities == [2, 1]
+    check: |
+      import attr
+      from attr import validators as v
+
+      for group in (tuple, list):
+          try:
+              amounts = v.deep_iterable(
+                  group([v.instance_of(int), v.in_(range(1, 100))]),
+                  group([v.instance_of(list), v.min_len(1)]),
+              )
+              stock = v.deep_mapping(
+                  key_validator=group([v.instance_of(str), v.min_len(2)]),
+                  value_validator=group([amounts, v.max_len(2)]),
+                  mapping_validator=group([v.instance_of(dict), v.min_len(1)]),
+              )
+          except TypeError as error:
+              raise AssertionError("validator group rejected") from error
+
+          @attr.define
+          class Inventory:
+              stock_by_bin: dict = attr.field(validator=stock)
+
+          assert Inventory({"AB": [1, 2]}).stock_by_bin["AB"] == [1, 2]
+          for invalid in ({}, {"A": [3]}, {"AB": []}, {"AB": [1, 0]}, {"AB": [1, 2, 3]}):
+              try:
+                  Inventory(invalid)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError(f"skipped a validator for {invalid}")
+          for invalid in ({"AB": ["2"]}, {"AB": (2,)}, {("A", "B"): [2]}):
+              try:
+                  Inventory(invalid)
+              except TypeError:
+                  pass
+              else:
+                  raise AssertionError(f"missed a type check for {invalid}")
+    preserve: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Tags:
+          labels: dict = attr.field(validator=v.deep_mapping(key_validator=v.instance_of(str)))
+
+      assert Tags({"x": None}).labels == {"x": None}
+      try:
+          Tags({1: "bad"})
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("single key validator skipped")

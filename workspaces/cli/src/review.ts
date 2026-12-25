@@ -39,6 +39,11 @@ export type Verdict = Omit<Answers["check"]["findings"][number], "number">;
 /** Reviews a change against one contract, in as many parts as it was split into. */
 export async function reviewContract(tasks: Task[], desk: Desk): Promise<{ reused: boolean } | Unfinished> {
   const all = await Promise.all(tasks.map((task) => review(task, desk, tasks)));
+  // A sibling reviewer can finish a repair after this assignment saved its answer.
+  for (const [i, { key, contract }] of tasks.entries()) {
+    const saved = desk.memory.answers[key];
+    if (saved?.settled && "reused" in all[i]!) saved.fixes = desk.memory.fixes(contract.id, saved.settled);
+  }
   const unfinished = all.find((one) => "unfinished" in one);
   return unfinished ?? { reused: all.every((one) => "reused" in one && one.reused) };
 }
@@ -61,10 +66,8 @@ async function review(task: Task, desk: Desk, tasks: Task[]): Promise<{ reused: 
   const validate = (answer: Answers["review"], corrected: boolean, kept?: Answers["review"]) =>
     validateReview(answer, corrected, here, snapshot, files, kept);
 
-  // A later fix can reveal a breach we missed on this tree. Only known claims get a direct recheck.
-  const fixes = (known: number[]) =>
-    digest(here.filter((one) => one.state === "fixed" && !known.includes(one.number)));
-  const settled = saved?.settled && saved.fixes === fixes(saved.settled) ? saved.settled : undefined;
+  const settled =
+    saved?.settled && saved.fixes === memory.fixes(contract.id, saved.settled) ? saved.settled : undefined;
   // During a repair the same issue can move to a file absent from this earlier tree.
   const byNumber = (number: number) =>
     memory.findings.find((one) => one.number === number && one.contract === contract.id);
@@ -131,12 +134,12 @@ async function review(task: Task, desk: Desk, tasks: Task[]): Promise<{ reused: 
     delete memory.answers[key];
     memory.save();
     return {
-      unfinished: `The new evidence did not settle ${previousIssues(disputed)}. Run the review again.`,
+      unfinished: `The new evidence did not settle ${previousIssues(disputed)}.`,
     };
   }
   for (const finding of active) finding.review = key;
   const numbers = Array.from(active, (one) => one.number);
-  memory.keep(key, { answer: { problems }, settled: numbers, fixes: fixes(numbers) });
+  memory.keep(key, { answer: { problems }, settled: numbers, fixes: memory.fixes(contract.id, numbers) });
   memory.save();
   return { reused };
 }
@@ -160,7 +163,7 @@ function withEvidence({ evidence, ...claim }: Problem, snapshot: Snapshot): Prob
 async function check(
   claims: Claim[],
   contract: Contract,
-  { snapshot, reviewers }: Pick<Desk, "snapshot" | "reviewers">,
+  { snapshot, reviewers, changes }: Pick<Desk, "snapshot" | "reviewers" | "changes">,
   history: Finding[] = [],
 ): Promise<Verdict[] | Unfinished> {
   const paths = new Set(claims.flatMap(({ problem }) => [problem.path, problem.evidence?.path]));
@@ -169,7 +172,7 @@ async function check(
     role: "check",
     instructions: CHECK,
     sections: parts(snapshot, files).flatMap((part) => part.sections),
-    question: checkQuestion(contract, claims, history),
+    question: checkQuestion(contract, claims, history, snapshot, changes ?? ""),
     about: { contract: contract.id, problems: claims.map(({ problem }) => problem.problem) },
     check: (answer, _corrected, kept) => validateCheck(answer, claims, snapshot, kept),
   });
@@ -205,6 +208,7 @@ function validateCheck(
         `For finding ${number}, explain in "resolved" why the original open problem is gone or was mistaken. Give an empty string if it remains or you are unsure.`,
       );
     if (!stands || claim.reason !== undefined) continue;
+    if (!verdict.why.trim()) reject(number, `Give the deciding evidence in "why" for finding ${number}.`);
     if (!goesWrong?.trim()) {
       missing.add("goesWrong");
       reject(number, `Give the checked consequence in "goesWrong" for finding ${number}.`);
@@ -224,7 +228,7 @@ function validateCheck(
   const detail = missing.size ? ` Missing ${[...missing].join(" and ")}.` : "";
   return {
     retry,
-    unfinished: `The checker did not settle ${pending.size ? previousIssues(pending) : "every finding"}.${detail} Run the review again.`,
+    unfinished: `The checker did not settle ${pending.size ? previousIssues(pending) : "every finding"}.${detail}`,
     keep: { findings: findings.filter(({ number }) => !invalid.has(number)) },
   };
 }
@@ -275,14 +279,15 @@ function validateReview(
     return finding;
   }
   function problemError({ path, quote, earlier, problem, doneWhen }: Answers["review"]["problems"][number]) {
-    if (!files.some((file) => file.path === path))
-      return `${path} is outside your assigned files. Put it in "evidence". For "path" and "quote", give the assigned file and the added or removed line that caused the failure. Drop the claim if no assigned change caused it.`;
-    const changed = quotable(path, snapshot);
-    if (!changed) return `${path} is not in the change. Give the changed file that causes the problem.`;
+    const assigned = files.find((file) => file.path === path);
+    if (!assigned)
+      return `${path} is outside your assigned files. Put it in "evidence". For "path" and "quote", give the assigned file and the line that shows how the change fails. Drop the claim if no assigned change caused it.`;
     if (!problem.trim() || !doneWhen.trim()) return `Give the current problem and "doneWhen" for ${path}.`;
-    // The checker can investigate a misquoted new claim. A revision must supply current evidence.
-    if ((corrected && earlier === undefined) || contains(changed, quote)) return;
-    return `This is not an added or removed line of ${path}: "${quote}". Copy one exactly, or drop the problem if the change did not cause it. If the problem is the file itself, such as where it is, quote "${changed.split("\n")[0]}".`;
+    // A changed rule can leave an existing route open. The checker decides whether the edit caused the breach.
+    if ((corrected && earlier === undefined) || contains(snapshot.read(path) ?? "", quote)) return;
+    const file = describeFile(assigned);
+    if (contains(file, quote) || contains(snapshot.changedLines(path) ?? "", quote)) return;
+    return `This quote does not match ${path}: "${quote}". Copy an exact current or removed line, or quote "${file}" if the location itself breaks the rule.`;
   }
   const valid = problems.filter((problem) => {
     if (problem.earlier !== undefined) link(problem.earlier, problem.why);
@@ -297,7 +302,7 @@ function validateReview(
     if (finding.state !== "open" && finding.state !== "accepted")
       reject(
         number,
-        `Finding ${number} was already closed. Only link it to a current problem if it returned.`,
+        `Finding ${number} was already closed. Remove it from the "earlier" list. If it returned, link it in "problems".`,
       );
     else if (decision === "accepted" && finding.state !== "accepted")
       reject(
@@ -319,23 +324,21 @@ function validateReview(
   }
   const retry = correction();
   if (!retry) return { answer: { problems, earlier } };
-  const pending = new Set(here.filter((one) => one.number > 0 && invalid.has(one.number)).map(issueOf));
+  const pending = new Set(
+    here
+      .filter((one) => (one.state === "open" || one.state === "accepted") && invalid.has(one.number))
+      .map(issueOf),
+  );
   return {
     retry,
     unfinished: pending.size
-      ? `The reviewer did not settle ${previousIssues(pending)}. Run the review again.`
-      : "The reviewer did not give a usable answer. Run the review again.",
+      ? `The reviewer did not settle ${previousIssues(pending)}.`
+      : "The reviewer did not give a usable answer.",
     keep: {
       problems: valid.filter(({ earlier }) => earlier === undefined || !invalid.has(earlier)),
       earlier: earlier.filter(({ number }) => !invalid.has(number)),
     },
   };
-}
-
-/** What a finding can quote of a changed file: its line in the list of files, then every added and removed line. */
-function quotable(path: string, snapshot: Snapshot): string | undefined {
-  const change = snapshot.changes.find((one) => one.path === path);
-  return change && `${describeFile(change)}\n${snapshot.changedLines(path)}`;
 }
 
 /** Has the author's reasons against findings of one contract checked, and settles the findings by what comes of it. */

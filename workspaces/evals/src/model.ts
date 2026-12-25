@@ -4,6 +4,13 @@ import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import type { Static } from "@earendil-works/pi-schema";
 import { requireTool, type ModelChoice } from "@tenet/cli/reviewer";
 
+// Changing the reviewers must leave both sides of an author comparison on the same model.
+export const authorModel = {
+  provider: "openrouter",
+  modelId: "anthropic/claude-haiku-5.5",
+  thinkingLevel: "low",
+} as const satisfies ModelChoice["review"];
+
 const models = createModels();
 models.setProvider(openrouterProvider());
 

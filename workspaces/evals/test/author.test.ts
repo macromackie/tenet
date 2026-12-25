@@ -125,3 +125,56 @@ test("a probe that failed to run does not undo an edit or hide the failure", asy
   expect(result.done).toBe(true);
   expect(result.files[path]).toEndWith("count = 2\n");
 });
+
+test("only a review of the completed batch can clear a Python submission", async () => {
+  const reviews: string[] = [];
+  const session = {
+    base: { [path]: "count = 0" },
+    async review(files: Record<string, string>) {
+      reviews.push(files[path]!);
+      return { clear: true, cost: 0.04, feedback: "Pass" };
+    },
+  };
+  const draft = { ...task, files: { [path]: "count = 1" }, changes: { [path]: "+count = 1" }, session };
+  const result = await author(draft, performance.now() + 10000, 0, {
+    async submit({ independent, review, last }) {
+      if (independent) {
+        expect(review).toBeUndefined();
+        return { cost: 0.01, answer: { ...empty, probe: "print(count)" } };
+      }
+      if (last?.probe) return { cost: 0.01, answer: { ...empty, edits: [edit("1", "2")] } };
+      return { cost: 0.01, answer: empty };
+    },
+    async execute() {
+      return { ok: true, output: "1" };
+    },
+  });
+  expect(result.files[path]).toBe("count = 2");
+  expect(result.done).toBe(false);
+  expect(reviews).toEqual(["count = 1"]);
+});
+
+test("an empty Python draft only starts review when its author requests verification of a change", async () => {
+  const reviewed: string[] = [];
+  const files = { [path]: "count = 1" };
+  const session = {
+    base: files,
+    async review(current: Record<string, string>) {
+      reviewed.push(current[path]!);
+      return { clear: true, cost: 0.05, feedback: "Pass" };
+    },
+  };
+  const result = await author({ ...task, files, session }, performance.now() + 10000, 0, {
+    async submit({ last, review }) {
+      if (!last) return { cost: 0.01, answer: { ...empty, edits: [edit("1", "3")] } };
+      if (!review) return { cost: 0.01, answer: { ...empty, edits: [edit("3", "4")], verify: true } };
+      return { cost: 0.01, answer: empty };
+    },
+    async execute() {
+      return { ok: true, output: "" };
+    },
+  });
+  expect(reviewed).toEqual(["count = 4"]);
+  expect(result.done).toBe(true);
+  expect(result.cost).toBeCloseTo(0.08);
+});

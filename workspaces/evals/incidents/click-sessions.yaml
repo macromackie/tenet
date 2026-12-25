@@ -1,0 +1,394 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-version-provider
+    set: first
+    before: "916883afad450c0c9bbc4212817900949131adbd"
+    after: "bec59289d8cf9b9b4010642b2fee483e5f8eeefc"
+    request: >
+      Our CLI imports a module whose name differs from its installed distribution.
+      When version_option can't find a distribution by name, try the given or inferred
+      import name. Use its sole provider for both package and version in the message.
+      If several distributions provide the module, raise RuntimeError naming the
+      candidates so we can choose one explicitly.
+    example: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.version_option("1.4")
+      def scan():
+          pass
+      assert "1.4" in CliRunner().invoke(scan, ["--version"]).output
+    check: |
+      from pathlib import Path
+      import click
+      from click.testing import CliRunner
+      for name, version, modules in [("ridge", "4.2", "mapkit\ngeo"), ("bay", "3.0", "geo\nridge")]:
+          info = Path(f"{name}-{version}.dist-info")
+          info.mkdir()
+          (info / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n")
+          (info / "top_level.txt").write_text(modules)
+      __package__ = "mapkit.cli"
+      def version(package):
+          @click.command()
+          @click.version_option(package_name=package, message="%(package)s %(version)s")
+          def show():
+              pass
+          return CliRunner().invoke(show, ["--version"])
+      for package in ("mapkit", None, "ridge"):
+          result = version(package)
+          assert result.exit_code == 0 and result.output.strip() == "ridge 4.2"
+      error = version("geo").exception
+      assert isinstance(error, RuntimeError) and all(name in str(error) for name in ("ridge", "bay"))
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.version_option(package_name="missing_mapkit_distribution")
+      def show():
+          click.echo("ready")
+      runner = CliRunner()
+      assert runner.invoke(show).output == "ready\n"
+      assert isinstance(runner.invoke(show, ["--version"]).exception, RuntimeError)
+    next:
+      - request: >
+          A plugin supplies its full module path as package_name. After trying
+          the exact distribution name, resolve a dotted module like atlas.tools.draw
+          through its top-level import. Keep exact distribution matches ahead of this fallback.
+        check: |
+          from pathlib import Path
+          import click
+          from click.testing import CliRunner
+          for name, version in [("cartography", "2"), ("atlas_tools", "9")]:
+              info = Path(f"{name}-{version}.dist-info")
+              info.mkdir()
+              (info / "METADATA").write_text(f"Name: {name}\nVersion: {version}\n")
+              (info / "top_level.txt").write_text("atlas" if version == "2" else "tools")
+          for package, expected in [("atlas.tools", "9"), ("atlas.tools.draw", "2")]:
+              @click.command()
+              @click.version_option(package_name=package, message="%(version)s")
+              def show():
+                  pass
+              assert CliRunner().invoke(show, ["--version"]).output.strip() == expected
+  - name: click-pager-stdout
+    set: first
+    before: "cd9bdd96a9dcc8e4ecabd45b5c244dbc70034484"
+    after: "051bb0f30b545cf7426deef819811815297c2798"
+    request: >
+      If the configured pager isn't installed, our command can print the first
+      page but the next write to stdout fails. Keep the caller's stream open
+      after echo_via_pager and get_pager_file fall back to stdout, even when
+      a page fails. Honor the requested color setting on that fallback.
+    example: |
+      import io
+      from contextlib import redirect_stdout
+      import click
+      log = io.StringIO()
+      with redirect_stdout(log):
+          click.echo_via_pager("one")
+          click.echo("two")
+      assert log.getvalue() == "one\ntwo\n"
+    check: |
+      import gc
+      import io
+      import os
+      import sys
+      from unittest.mock import patch
+      import click
+      class Terminal(io.TextIOWrapper):
+          def isatty(self):
+              return True
+      os.environ["PAGER"] = "missing-mapkit-pager"
+      output = Terminal(io.BytesIO(), encoding="utf-8")
+      title = click.style("first", bold=True)
+      with patch.object(sys, "stdin", Terminal(io.BytesIO())), patch.object(sys, "stdout", output):
+          click.echo_via_pager(title, color=True)
+          gc.collect()
+          assert not output.closed
+          try:
+              with click.get_pager_file(color=False) as page:
+                  page.write(click.style("second", fg="green"))
+                  raise ValueError("cancel")
+          except ValueError as exc:
+              assert str(exc) == "cancel"
+          del page
+          gc.collect()
+          assert not output.closed
+          click.echo(" done")
+      assert output.buffer.getvalue().decode() == title + "\nsecond done\n"
+    preserve: |
+      import io
+      from contextlib import redirect_stdout
+      import click
+      output = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+      with redirect_stdout(output):
+          def lines():
+              yield click.style("one", bold=True)
+              assert output.buffer.getvalue() == b"one"
+              yield " two"
+          click.echo_via_pager(lines(), color=False)
+          click.echo("three")
+      assert output.buffer.getvalue() == b"one two\nthree\n"
+    next:
+      - request: >
+          Our notebook redirects stdout to a text-only stream. Honor color=False
+          there too, through both pager interfaces. Keep the styling when color
+          is explicitly enabled.
+        check: |
+          import io
+          from contextlib import redirect_stdout
+          import click
+          output = io.StringIO()
+          label = click.style("plot", bold=True)
+          with redirect_stdout(output):
+              for color in (False, True):
+                  click.echo_via_pager(label, color=color)
+                  with click.get_pager_file(color=color) as page:
+                      page.write(label)
+                  click.echo(" done")
+          assert output.getvalue() == f"plot\nplot done\n{label}\n{label} done\n"
+  - name: click-help-parameter
+    set: first
+    before: "8c1a0a7abbc1c36f70d1f65f3604acc46c5ce6ab"
+    after: "b67832c2167e5b0ff6764a8c04a0a9087e697b5a"
+    request: >
+      Our documentation tool takes a topic in a parameter named help. Supplying
+      the topic can trigger the automatic help screen. Let arguments and options
+      use that name while keeping --help available. If an argument shares its
+      name with another parameter, name it in a warning. Keep allowing options that share
+      a destination to select different modes.
+    example: |
+      import click
+      from click.testing import CliRunner
+      cli = click.Command("docs", params=[click.Argument(["topic"])])
+      assert "TOPIC" in CliRunner().invoke(cli, ["--help"]).output
+    check: |
+      import warnings
+      import click
+      from click.testing import CliRunner
+      runner = CliRunner()
+      for param, args in [(click.Argument(["help"]), ["yes"]),
+                          (click.Option(["--topic", "help"]), ["--topic", "maps"])]:
+          cli = click.Command("docs", params=[param], callback=lambda help: help)
+          with warnings.catch_warnings():
+              warnings.simplefilter("error", UserWarning)
+              result = runner.invoke(cli, args, standalone_mode=False)
+              assert result.return_value == args[-1]
+              screen = runner.invoke(cli, args + ["--help"])
+              assert screen.exit_code == 0 and "Usage:" in screen.output
+      for other in (click.Option(["--topic"]), click.Argument(["topic"])):
+          with warnings.catch_warnings(record=True) as notes:
+              warnings.simplefilter("always")
+              cli = click.Command("docs", params=[click.Argument(["topic"]), other])
+              cli.get_params(click.Context(cli))
+              assert any(issubclass(w.category, UserWarning) and "topic" in str(w.message) for w in notes)
+    preserve: |
+      import warnings
+      import click
+      params = [click.Option(["--brief", "mode"], flag_value="short"),
+                click.Option(["--full", "mode"], flag_value="long")]
+      cli = click.Command("docs", params=params)
+      with warnings.catch_warnings():
+          warnings.simplefilter("error", UserWarning)
+          with cli.make_context("docs", ["--full"]) as ctx:
+              assert ctx.params == {"mode": "long"}
+  - name: click-resource-failure
+    set: second
+    before: "16fe802a3f96c4c8fa3cd382f1a7577fda0c5321"
+    after: "555fa9bb37770a6845a98be60b0c84876775552e"
+    request: >
+      A transaction registered with Context.with_resource commits even when the
+      command raises. Give resources the exception and traceback on the way out.
+      Honor suppression just as nested with blocks would. Outer resources should
+      see only errors still in flight.
+    example: |
+      from contextlib import nullcontext
+      import click
+      with click.Context(click.Command("save")) as ctx:
+          assert ctx.with_resource(nullcontext("batch")) == "batch"
+    check: |
+      import click
+      from click.testing import CliRunner
+      events = []
+      failure = ValueError("missing row")
+      class Transaction:
+          def __init__(self, name, handle=False):
+              self.name = name
+              self.handle = handle
+          def __enter__(self):
+              return self
+          def __exit__(self, kind, value, trace):
+              events.append((self.name, kind, value, trace is not None))
+              return self.handle
+      @click.command()
+      @click.pass_context
+      def save(ctx):
+          ctx.with_resource(Transaction("store"))
+          ctx.with_resource(Transaction("batch", recover))
+          raise failure
+      for recover in (False, True):
+          events.clear()
+          result = CliRunner().invoke(save, standalone_mode=False)
+          assert result.exception is (None if recover else failure)
+          assert events == [("batch", ValueError, failure, True),
+                            ("store", None, None, False) if recover else ("store", ValueError, failure, True)]
+    preserve: |
+      from contextlib import contextmanager
+      import click
+      events = []
+      @contextmanager
+      def session():
+          yield
+          events.append("commit")
+      ctx = click.Context(click.Command("save"))
+      with ctx:
+          with ctx:
+              ctx.with_resource(session())
+          assert events == []
+      ctx.with_resource(session())
+      ctx.close()
+      ctx.close()
+      assert events == ["commit", "commit"]
+    next:
+      - request: >
+          A plugin's cleanup callback can itself fail. Propagate that exception
+          and restore the surrounding command as the current context so the
+          caller can report the failure under the right command.
+        check: |
+          import click
+          failure = RuntimeError("closing")
+          def stop():
+              raise failure
+          with click.Context(click.Command("batch")) as outer:
+              try:
+                  with click.Context(click.Command("write"), parent=outer) as inner:
+                      inner.call_on_close(stop)
+              except RuntimeError as exc:
+                  assert exc is failure
+              else:
+                  raise AssertionError("lost cleanup failure")
+              assert click.get_current_context() is outer
+          assert click.get_current_context(silent=True) is None
+  - name: click-runner-capture
+    set: second
+    before: "ba745ac64037b7d4cdd0abce10446c0a2861935f"
+    after: "d959898db264aaf07e70ad4eafa254286f9a5185"
+    request: >
+      Our native extension writes directly to file descriptors 1 and 2, bypassing
+      CliRunner. Add capture="fd" on Unix to include those writes alongside Python
+      output in the separate and combined results. Restore the caller's descriptors
+      after every invocation, including failures. In the default "sys" mode,
+      keep Python-only capture and make fileno() on redirected output streams
+      raise io.UnsupportedOperation again.
+    example: |
+      import click
+      from click.testing import CliRunner
+      cli = click.Command("report", callback=lambda: click.echo("done"))
+      assert CliRunner().invoke(cli).stdout == "done\n"
+    check: |
+      import io
+      import os
+      import sys
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      def inspect():
+          for stream in (sys.stdout, sys.stderr):
+              try:
+                  stream.fileno()
+              except io.UnsupportedOperation:
+                  continue
+              raise AssertionError("host descriptor exposed")
+      assert CliRunner().invoke(inspect).exit_code == 0
+      assert CliRunner(capture="sys").invoke(inspect).exit_code == 0
+      @click.command()
+      @click.argument("batch")
+      def report(batch):
+          click.echo("start")
+          os.write(1, batch.encode() + b"\n")
+          os.write(2, b"native\n")
+          click.echo("log", err=True)
+          if batch == "bad":
+              raise ValueError(batch)
+      original = [os.fstat(1), os.fstat(2)]
+      runner = CliRunner(capture="fd")
+      for batch in ("bad", "good"):
+          result = runner.invoke(report, [batch])
+          assert result.exit_code == (1 if batch == "bad" else 0)
+          assert all(os.path.samestat(stat, os.fstat(fd)) for fd, stat in enumerate(original, 1))
+          assert sorted(result.stdout.split()) == sorted(["start", batch])
+          assert sorted(result.stderr.split()) == ["log", "native"]
+          assert sorted(result.output.split()) == sorted(["start", batch, "log", "native"])
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      def scan():
+          click.echo("file")
+          click.echo("warning", err=True)
+          click.echo("ok")
+      result = CliRunner().invoke(scan)
+      assert result.stdout == "file\nok\n" and result.stderr == "warning\n"
+      assert result.output == "file\nwarning\nok\n"
+  - name: click-optional-value
+    set: second
+    before: "7f7bbe4569ea68e8dabee232eade069ef3310aea"
+    after: "91de59c6c8abc8251e7af551cd4546cc964288af"
+    request: >
+      Our --limit option has is_flag=False, a default for normal runs and
+      a flag_value for unlimited runs. Since the upgrade, --limit by itself
+      requires a number. Use flag_value whenever the option appears without
+      a value, even with a default. Keep the following option intact and
+      support a mix of bare and explicit values on repeatable options.
+    example: |
+      import click
+      limit = click.Option(["--limit"], is_flag=False, type=int, default=50, flag_value=0)
+      with click.Command("list", params=[limit]).make_context("list", []) as ctx:
+          assert ctx.params["limit"] == 50
+    check: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.option("-l", "--limit", type=int, is_flag=False, default=50, flag_value=0)
+      @click.option("--page", type=int, is_flag=False, multiple=True, default=[3], flag_value=1)
+      @click.option("--quiet", is_flag=True)
+      def show(limit, page, quiet):
+          return limit, page, quiet
+      runner = CliRunner()
+      for args, expected in [
+          (["--limit"], (0, (3,), False)),
+          (["-l", "--quiet", "--page=8", "--page"], (0, (8, 1), True)),
+          (["--page", "--page", "4", "--limit", "9"], (9, (1, 4), False)),
+      ]:
+          result = runner.invoke(show, args, standalone_mode=False)
+          assert result.exit_code == 0 and result.return_value == expected
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.option("--limit", is_flag=False, type=int, default=50, flag_value=0)
+      @click.option("--offset", is_flag=False, type=int, default=1)
+      def show(limit, offset):
+          return limit, offset
+      runner = CliRunner()
+      assert runner.invoke(show, ["--limit=7"], standalone_mode=False).return_value == (7, 1)
+      for args in (["--offset"], ["--limit", "many"]):
+          assert runner.invoke(show, args).exit_code == 2
+    next:
+      - request: >
+          Our report can now count back from the end. An explicit value attached
+          with an equals sign belongs to that option even when it starts with a
+          dash. Keep recognizing separate options after a bare --limit.
+        check: |
+          import click
+          from click.testing import CliRunner
+          @click.command()
+          @click.option("--limit", is_flag=False, type=int, default=50, flag_value=0)
+          @click.option("--tag", is_flag=False, default="all", flag_value="any")
+          @click.option("--quiet", is_flag=True)
+          def show(limit, tag, quiet):
+              return limit, tag, quiet
+          runner = CliRunner()
+          for args, expected in [(["--limit", "--quiet"], (0, "all", True)),
+                                 (["--limit=-7", "--tag=--quiet"], (-7, "--quiet", False))]:
+              assert runner.invoke(show, args, standalone_mode=False).return_value == expected

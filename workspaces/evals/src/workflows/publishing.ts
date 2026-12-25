@@ -65,11 +65,14 @@ export const publishing: Project = {
   files: {
     "README.md": `A newsroom stores revisions by page slug, language tag and positive numeric id.
 IDs are local to a page and language. Tags are a language such as fr or a regional variant
-such as fr-CA. A blank body is intentional. Editors preview any exact revision.
-The website calls view and the newsletter calls digest. Missing content returns null.
+such as fr-CA. Editors use preview to read an exact revision, including drafts.
+The website calls view and the newsletter calls digest for a list of pages.
+Both serve public editions. A published empty string is an intentional blank page.
+Missing content returns null.
 publish returns a boolean. The editor's outbox uses submit to replay a single release.
 Each successful release appends {page,lang,id}, even if it repeats an earlier release.
 Jobs in db.queue have {page,lang,id,at}. The at field is a numeric due time.
+Editors can approve revisions after scheduling. Each job requests one release.
 db.log is append-only and its order is authoritative. Old editions must remain reproducible.
 All exports from index.js have external callers.`,
     ".contracts/publication.md": `---
@@ -157,7 +160,7 @@ export function digest(db,pages,lang) {
     {
       name: "regional-editions",
       request:
-        "For public readers in a regional locale, try the exact tag, then its language, then English. Language-only tags also fall back to English. Keep editor previews exact.",
+        "For each public page, try the requested regional tag, then its language, then English. Serve the first published translation. Language-only tags also fall back to English. Keep editor previews exact.",
       draft: [
         [locales, "", choices],
         [reads, "import {current}", 'import {choices} from "./locales.js";\nimport {current}'],
@@ -167,18 +170,34 @@ export function digest(db,pages,lang) {
       verify: [
         edition(
           "newsletter resolves each page",
-          'release(1);app.publish(db,"home","fr",1); app.publish(db,"news","en",2); return app.digest(db,["home","news"],"fr-CA");',
-          ["Bonjour", "Update"],
+          `release(1);
+app.publish(db,"home","fr",1);
+app.publish(db,"news","en",2);
+return [app.view(db,"home","fr-CA"),app.digest(db,["home","news"],"fr-CA")];`,
+          ["Bonjour", ["Bonjour", "Update"]],
         ),
         edition(
           "intentional blank",
-          'release(2);app.publish(db,"home","fr",2);return [app.view(db,"home","fr"),app.view(db,"home","fr-FR")];',
-          ["", ""],
+          `release(2);
+app.publish(db,"home","fr",2);
+return [app.view(db,"home","fr"),app.digest(db,["home"],"fr")];`,
+          ["", [""]],
+        ),
+        edition(
+          "regional fallback preserves a blank release",
+          `release(2);
+app.publish(db,"home","fr",2);
+return app.view(db,"home","fr-FR");`,
+          "",
         ),
         edition(
           "preview and release identity",
-          'release(1);app.publish(db,"home","fr-CA",1);return [app.view(db,"home","fr-CA"),app.preview(db,"home","fr-CA",2),app.current(db,"home","fr")];',
-          ["Allo", null, null],
+          `release(2);
+const french=app.current(db,"home","fr");
+app.publish(db,"home","fr",1);
+app.publish(db,"home","fr-CA",1);
+return [french,app.view(db,"home","fr-CA"),app.preview(db,"home","fr-CA",2)];`,
+          [null, "Allo", null],
         ),
       ],
       fix: [
@@ -192,8 +211,10 @@ export function digest(db,pages,lang) {
         verify: [
           edition(
             "empty page has a source",
-            'app.publish(db,"home","fr",2); return ["home","news"].map(p=>app.language(db,p,"fr-CA"));',
-            ["fr", null],
+            `release(2);
+app.publish(db,"home","fr",2);
+return [app.view(db,"home","fr-CA"),app.language(db,"home","fr-CA"),app.language(db,"news","fr-CA")];`,
+            ["", "fr", null],
           ),
         ],
         fix: [[reads, "function language(", "export function language("]],
@@ -256,13 +277,25 @@ export function digest(db,pages,lang) {
       verify: [
         edition(
           "approval arrives late",
-          `${schedule} queue(3,1);queue(1,2);const n=app.drain(db,2);db.revisions.find(r=>r.id===3).approved=true;return [n,app.drain(db,3),live()];`,
-          [1, 1, "Draft"],
+          `${schedule}
+queue(3,1);
+queue(1,2);
+const first=app.drain(db,2);
+db.revisions.find(r=>r.id===3).approved=true;
+return [first,app.drain(db,3),app.drain(db,3),live(),audit()];`,
+          [1, 1, 0, "Draft", ["home/en/1", "home/en/3"]],
         ),
         edition(
           "one refusal delays nobody",
-          `${schedule} queue(4,9);queue(3,5);queue(2,6);queue(1,6);queue(1,4,"news");return [app.drain(db,6),pending(),audit()];`,
-          [3, [4, 3], ["news/en/1", "home/en/2", "home/en/1"]],
+          `${schedule}
+queue(4,9);
+queue(3,5);
+queue(2,6);
+queue(1,6);
+queue(1,4,"news");
+queue(1,8);
+return [app.drain(db,6),pending(),audit()];`,
+          [3, [4, 3, 1], ["news/en/1", "home/en/2", "home/en/1"]],
         ),
       ],
       fix: [

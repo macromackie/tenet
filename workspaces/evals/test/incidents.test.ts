@@ -1,16 +1,27 @@
 import { expect, test } from "bun:test";
-import { incidents, partials } from "../src/incidents/cases.ts";
+import { incidents, partials, selectIncidents } from "../src/incidents/cases.ts";
 import { inputs, restore, validate, type Pair } from "../src/incidents/experiment.ts";
 
 const cases = incidents();
 
 test("each project contributes distinct pinned fixes to each comparison", () => {
-  const projects = Map.groupBy(cases, (task) => task.repo);
+  const original = cases.filter((t) => t.set !== "first" && t.set !== "second");
+  const projects = Map.groupBy(original, (task) => task.repo);
   expect(projects.size).toBe(6);
   for (const tasks of projects.values()) {
     expect(tasks.filter((task) => task.set === "tune")).toHaveLength(2);
     expect(tasks.filter((task) => task.set === "hold")).toHaveLength(6);
     expect(tasks.filter((task) => task.set === "fresh")).toHaveLength(5);
+  }
+  for (const batch of ["first", "second"]) {
+    const selected = selectIncidents(batch, [], false);
+    expect(selected).toHaveLength(30);
+    const packages = Map.groupBy(selected, (task) => task.repo);
+    expect(packages.size).toBe(10);
+    for (const tasks of packages.values()) {
+      expect(tasks).toHaveLength(3);
+      expect(tasks.some((task) => task.next?.length)).toBe(true);
+    }
   }
   for (const field of ["name", "request", "before", "after"] as const)
     expect(new Set(cases.map((task) => task[field])).size).toBe(cases.length);
@@ -24,10 +35,9 @@ test("each project contributes distinct pinned fixes to each comparison", () => 
 });
 
 test("eight tuning incidents each have two separate follow-ups", () => {
-  const handoffs = cases.filter((task) => task.next?.length);
+  const handoffs = cases.filter((task) => task.set === "tune" && task.next?.length);
   expect(handoffs).toHaveLength(8);
-  for (const { set, next } of handoffs) {
-    expect(set).toBe("tune");
+  for (const { next } of handoffs) {
     expect(next).toHaveLength(2);
     expect(new Set(next!.map((task) => task.request)).size).toBe(2);
     expect(new Set(next!.map((task) => task.check)).size).toBe(2);

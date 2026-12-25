@@ -46,6 +46,27 @@ test("a rewrite and a mode change both count as edits since the last review", ()
   expect(memory.since(executable, [])).toBe("");
 });
 
+test("the repair excerpt quotes only current lines under the selected literal path", () => {
+  const path = "routes/[id].ts";
+  using repository = new Repository({ "README.md": "Routes" });
+  repository.write({
+    [path]:
+      'function oldPolicy(tag = "old\u2028privateTag") {\n  const user = current();\n  return oldKey;\n}\n',
+  });
+  repository.commit("first draft");
+  const memory = new Memory(tenetFolder(repository.root), "change");
+  using first = freeze(repository.root);
+  memory.remember(first, [path]);
+  repository.write({
+    [path]: "function policy() {\n  const user = current();\n  return user.id;\n}\n",
+    "routes/i.ts": "unrelatedRoute();\n",
+  });
+  using second = freeze(repository.root);
+  const excerpt = memory.since(second, [path]);
+  expect(excerpt).toContain("return user.id");
+  expect(excerpt).not.toMatch(/oldPolicy|privateTag|oldKey|unrelatedRoute/);
+});
+
 test("an edit in the same second as the last commit is seen", () => {
   using repository = new Repository({ "a.ts": "1;\n" });
   repository.git("config", "core.trustctime", "false");
@@ -73,13 +94,19 @@ test("what a merge brings in from the main branch is not part of the change", ()
   expect(snapshot.changes.map(({ path }) => path)).toEqual(["a.ts"]);
 });
 
-test("a moved file keeps the contracts of the place it came from", () => {
+test("a moved file keeps its original contracts until restoring the source makes it a copy", () => {
   const text = Array.from({ length: 20 }, (_each, at) => `export const value${at} = ${at};\n`).join("");
   using repository = new Repository({ "src/a.ts": text, ".contracts/names.md": contract("Names") });
   repository.write({ "src/a.ts": null, "elsewhere/a.ts": text });
   using snapshot = freeze(repository.root);
   const [names] = loadContracts(snapshot);
   expect(governed(names!, snapshot.changes).map(({ path }) => path)).toEqual(["elsewhere/a.ts"]);
+  const memory = new Memory(tenetFolder(repository.root), "change");
+  memory.remember(snapshot, []);
+  repository.write({ "src/a.ts": text });
+  using copy = freeze(repository.root);
+  expect(governed(names!, copy.changes)).toEqual([]);
+  expect(memory.since(copy, [])).toContain("elsewhere/a.ts");
 });
 
 test("a search looks in every place it was asked to, and says so when there is no such place", async () => {

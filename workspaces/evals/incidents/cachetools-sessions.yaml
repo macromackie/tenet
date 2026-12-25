@@ -1,0 +1,378 @@
+repo: tkem/cachetools
+source: src/cachetools
+cases:
+  - name: cache-growing-entry
+    set: first
+    before: "16e88894ef7d79b25a68f5a3b5411ed881342725"
+    after: "39b31bc9b63abe98497409945e9d382d8918c8fb"
+    request: |
+      We cap our caches by bytes. Replacing a thumbnail with a larger one can
+      evict other images even when the whole collection still fits. Keep every
+      entry that fits under the cache's normal eviction policy and keep currsize
+      accurate across replacements, including ones that really need space.
+    example: |
+      from cachetools import LRUCache
+      images = LRUCache(8, getsizeof=len)
+      images["oak"] = b"12"
+      images["oak"] = b"123"
+      assert images.currsize == 3
+    check: |
+      from cachetools import Cache, FIFOCache, LRUCache, TTLCache
+      for images in (Cache(9, len), FIFOCache(9, len), LRUCache(9, len),
+                     TTLCache(9, ttl=5, timer=lambda: 0, getsizeof=len)):
+          images.update(oak=b"ab", ash=b"cde", elm=b"fg")
+          images["elm"] = b"fg12"
+          assert set(images) == {"oak", "ash", "elm"}
+          assert images.currsize == 9
+          images.update(elm=b"fg1234")
+          assert dict(images) == {"ash": b"cde", "elm": b"fg1234"}
+          assert images.currsize == 9
+    preserve: |
+      from cachetools import FIFOCache
+      images = FIFOCache(8, getsizeof=len)
+      images.update(oak=b"123", ash=b"4567", elm=b"8")
+      images["oak"] = b"12345"
+      assert dict(images) == {"elm": b"8", "oak": b"12345"}
+      assert images.currsize == 6
+      images["oak"] = b"1"
+      assert images.currsize == 2
+      assert images.popitem() == ("elm", b"8")
+    next:
+      - request: |
+          Our getsizeof callable also holds optional size overrides. When the
+          overrides are empty it tests false, and the cache starts counting
+          entries instead of bytes. Honor the supplied callable even then.
+        check: |
+          from cachetools import Cache, LRUCache
+          class Sizes(dict):
+              def __call__(self, data):
+                  return self.get(data, len(data))
+          for policy in (Cache, LRUCache):
+              sizes = Sizes()
+              images = policy(6, getsizeof=sizes)
+              images["oak"] = b"1234"
+              images["elm"] = b"abc"
+              assert set(images) == {"elm"} and images.currsize == 3
+              sizes[b"z"] = 5
+              images["ash"] = b"z"
+              assert set(images) == {"ash"} and images.currsize == 5
+
+  - name: cached-method-overrides
+    set: first
+    before: "aa73a19299432530eb9b1c0f9acecde6ad96c9e0"
+    after: "ec0b97b8a43dbd61fa83d702dadd2ff21131bd26"
+    request: |
+      Our formatter overrides a cached method and calls super(). After the
+      first call the override disappears. Decorating the override too can
+      cause recursion. Keep both kinds of override working on repeated calls
+      and keep each method's cache and statistics separate.
+    example: |
+      from cachetools import cachedmethod
+      class Formatter:
+          def __init__(self):
+              self.words = {}
+          @cachedmethod(lambda f: f.words)
+          def label(self, word):
+              return word.title()
+      class Heading(Formatter):
+          def label(self, word):
+              return "# " + super().label(word)
+      assert Heading().label("news") == "# News"
+    check: |
+      from cachetools import cachedmethod
+      class Formatter:
+          def __init__(self):
+              self.raw, self.tags = {}, {}
+          @cachedmethod(lambda f: f.raw, info=True)
+          def format(self, word):
+              return word.strip()
+      class Title(Formatter):
+          def format(self, word):
+              return super().format(word).upper()
+      title = Title()
+      assert [title.format(" ink ") for _ in range(2)] == ["INK", "INK"]
+      class Tag(Title):
+          @cachedmethod(lambda f: f.tags, info=True)
+          def format(self, word):
+              return "#" + super().format(word)
+      tag = Tag()
+      assert tag.format(" ink ") == tag.format(" ink ") == "#INK"
+      assert Formatter.format(tag, " ink ") == "ink"
+      assert tag.format.cache_info().hits == 1
+      tag.format.cache_clear()
+      assert tag.raw and not tag.tags
+      assert tag.format(" ink ") == "#INK"
+      assert super(Title, tag).format.cache_info().hits == 2
+      other = Tag()
+      assert Formatter.format(other, " ink ") == "ink"
+      assert other.format(" ink ") == "#INK"
+    preserve: |
+      from cachetools import cachedmethod
+      class Column:
+          def __init__(self, prefix):
+              self.prefix, self.cells = prefix, {}
+          @cachedmethod(lambda c: c.cells, info=True)
+          def show(self, text):
+              return self.prefix + text
+      left, right = Column("L"), Column("R")
+      assert Column.show(left, "2") == left.show("2") == "L2"
+      assert left.show.cache_info().hits == 1
+      assert right.show("2") == "R2"
+      assert right.show.cache_info().hits == 0
+
+  - name: timed-cache-refresh-loop
+    set: first
+    before: "5af4208d6c182176b7d620ec04632664ec6e30a2"
+    after: "e142483178d6bfe522b54ec4b1ed59c7c48adf68"
+    request: |
+      Refreshing values while looping over a TTLCache or TLRUCache can skip
+      keys or visit them twice. Visit the original keys once in insertion order,
+      skipping any that have since expired or been removed. Leave new keys
+      for the next pass.
+    example: |
+      from cachetools import TTLCache
+      feed = TTLCache(4, ttl=8, timer=lambda: 0)
+      feed.update(local=1, sports=2)
+      assert list(feed) == ["local", "sports"]
+    check: |
+      from itertools import islice
+      from cachetools import TTLCache, TLRUCache
+      for feed in (TTLCache(8, 4, timer=lambda: now),
+                   TLRUCache(8, lambda k, v, t: t + 4, timer=lambda: now)):
+          now = 0
+          feed.update(local=1, travel=2)
+          now = 1
+          feed.update(arts=3, jobs=4)
+          seen = []
+          for key in islice(feed, 6):
+              seen.append(key)
+              feed[key] += 10
+              if len(seen) == 1:
+                  del feed["jobs"]
+                  feed["sports"] = 5
+                  now = 4
+          assert seen == ["local", "arts"]
+          assert dict(feed) == {"local": 11, "arts": 13, "sports": 5}
+    preserve: |
+      from cachetools import TTLCache, TLRUCache
+      for feed in (TTLCache(2, 5, timer=lambda: now),
+                   TLRUCache(2, lambda k, v, t: t + v, timer=lambda: now)):
+          now = 0
+          feed.update(local=5, jobs=8)
+          assert feed["local"] == 5
+          assert list(feed) == ["local", "jobs"]
+          now = 2
+          feed["arts"] = 7
+          assert set(feed) == {"local", "arts"}
+          now = 5
+          assert list(feed) == ["arts"]
+
+  - name: cached-method-pickle
+    set: second
+    before: "b34643f37174751df37016899f4e7f5f6b189012"
+    after: "2609f068f909197d46c1ad84083fb3b1226db3de"
+    request: |
+      We pickle pricing jobs to resume them later. A job stops serializing
+      as soon as we look up a cached method, even before the first call.
+      Support both idle and used methods when the job data and cached values
+      are picklable. A restored job should reuse its results and run new
+      calculations against its own data.
+    example: |
+      import pickle
+      from cachetools import cachedmethod
+      class Job:
+          def __init__(self):
+              self.results = {}
+          @cachedmethod(lambda job: job.results)
+          def quote(self, units):
+              return 4 * units
+      assert pickle.loads(pickle.dumps(Job())).quote(3) == 12
+    check: |
+      import pickle
+      from itertools import product
+      from cachetools import cachedmethod
+      for used, stats in product((False, True), repeat=2):
+          class Job:
+              def __init__(self):
+                  self.rate, self.results = 7, {}
+              @cachedmethod(lambda job: job.results, info=stats)
+              def quote(self, units):
+                  return self.rate * units
+          job = Job()
+          calculate = job.quote
+          if used:
+              assert calculate(2) == 14
+          try:
+              resumed = pickle.loads(pickle.dumps(job))
+          except (AttributeError, TypeError, pickle.PicklingError) as error:
+              raise AssertionError("Looking up quote prevented a round trip") from error
+          resumed.rate = 9
+          assert resumed.quote(2) == (14 if used else 18)
+          assert resumed.quote(3) == 27
+          assert job.quote(3) == 21
+          resumed.quote.cache_clear()
+          assert resumed.quote(2) == 18 and job.quote(2) == 14
+    preserve: |
+      from cachetools import cachedmethod
+      class Job:
+          def __init__(self):
+              self.results = {}
+          @cachedmethod(lambda job: job.results, info=True)
+          def quote(self, units):
+              return units * 7
+      job = Job()
+      assert job.quote(2) == Job.quote(job, 2) == 14
+      assert job.quote.cache_info().hits == job.quote.cache_info().misses == 1
+      job.quote.cache_clear()
+      assert not job.results and job.quote.cache_info().hits == 0
+
+  - name: cache-shallow-copy
+    set: second
+    before: "a14178f0cd3d03db5604e1518e0954cf4bd04645"
+    after: "01eba78f12fd6d1ca598ae8de60405f0e28bc305"
+    request: |
+      We use copy.copy to try a cache update before committing it. Entries
+      and evictions in the preview leak into the original. Make shallow copies
+      independent across the cache classes, including their size limits,
+      eviction history and expiry. Keep sharing keys, values and the objects
+      our subclasses attach to the cache.
+    example: |
+      from copy import copy
+      from cachetools import LRUCache
+      pages = LRUCache(3)
+      pages["draft"] = []
+      preview = copy(pages)
+      assert preview is not pages and preview["draft"] is pages["draft"]
+    check: |
+      from copy import copy
+      from cachetools import Cache, FIFOCache, LFUCache, LRUCache, RRCache, TTLCache, TLRUCache
+      class Pages(LRUCache):
+          def __init__(self):
+              super().__init__(3, getsizeof=len)
+              self.audit = []
+      for pages in (Cache(3, len), FIFOCache(3, len), LFUCache(3, len), Pages(),
+                    RRCache(3, getsizeof=len), TTLCache(3, 6, lambda: now, len),
+                    TLRUCache(3, lambda k, v, t: t + 6, lambda: now, len)):
+          now = 0
+          key, value = object(), [1, 2]
+          pages[key] = value
+          pages["old"] = [3]
+          trial = copy(pages)
+          assert trial[key] is value
+          if isinstance(pages, Pages):
+              assert trial.audit is pages.audit
+          del trial["old"]
+          trial["next"] = [4]
+          assert set(pages) == {key, "old"} and pages.currsize == 3
+          pages.clear()
+          assert trial.currsize == trial.maxsize == 3
+          assert dict(trial) == {key: value, "next": [4]}
+          trial["full"] = [5, 6, 7]
+          assert set(trial) == {"full"} and not pages
+          if isinstance(trial, (TTLCache, TLRUCache)):
+              now = 6
+              assert not trial
+      for pages in (LRUCache(2), LFUCache(2), TTLCache(2, 6, lambda: 0)):
+          pages.update(one=1, two=2)
+          assert pages["one"] == 1
+          trial = copy(pages)
+          assert pages["two"] == pages["two"] == 2
+          assert trial.popitem() == ("two", 2)
+          assert pages.popitem() == ("one", 1)
+    preserve: |
+      from copy import deepcopy
+      from cachetools import TTLCache, TLRUCache
+      for pages in (TTLCache(3, 4, timer=lambda: now),
+                    TLRUCache(3, lambda k, v, t: t + 4, timer=lambda: now)):
+          now = 0
+          pages["story"] = [1]
+          trial = deepcopy(pages)
+          trial["story"].append(2)
+          assert pages["story"] == [1]
+          now = 4
+          assert not trial and not pages
+    next:
+      - request: |
+          A deep copy of a TTLCache or TLRUCache breaks on the first write
+          when our clock implements __deepcopy__. Keep the copy usable with
+          its own copied clock so we can advance the original independently.
+        check: |
+          from copy import deepcopy
+          from cachetools import TTLCache, TLRUCache
+          class Clock:
+              def __init__(self, tick):
+                  self.tick = tick
+              def __call__(self):
+                  return self.tick
+              def __deepcopy__(self, memo):
+                  return Clock(self.tick)
+          for policy in (TTLCache, TLRUCache):
+              clock = Clock(12)
+              ttl = 4 if policy is TTLCache else lambda k, v, t: t + 4
+              pages = policy(3, ttl, timer=clock)
+              pages["old"] = 1
+              try:
+                  trial = deepcopy(pages)
+                  trial["new"] = 2
+              except TypeError as error:
+                  raise AssertionError("Cannot write to a deep copy") from error
+              clock.tick = 16
+              assert not pages and trial.timer() == 12
+              assert dict(trial) == {"old": 1, "new": 2}
+
+  - name: ttl-clock-rollback
+    set: second
+    before: "f281fbf9b3d403586327ef559dba546b114bda2d"
+    after: "ec33a65abac52f1e04a3946274b3ccbfcd819f0b"
+    request: |
+      After our wall clock steps back, a TTLCache can count an entry as live
+      but fail with KeyError on the next insert. A later write should expire
+      no earlier than the entries already there. Extend it only as far as
+      needed to keep that order. Keep lookups, eviction and expiry consistent
+      when we refresh a key or add one through @cached.
+    example: |
+      from cachetools import TTLCache
+      now = 11
+      reports = TTLCache(2, ttl=6, timer=lambda: now)
+      reports["daily"] = 1
+      now = 17
+      assert reports.get("daily") is None
+    check: |
+      from cachetools import TTLCache, cached
+      now = 30
+      reports = TTLCache(3, ttl=10, timer=lambda: now)
+      reports["weekly"] = 1
+      now = 33
+      reports["daily"] = 2
+      now = 25
+      reports["weekly"] = 3
+      now = 37
+      assert reports.get("weekly") == 3
+      now = 43
+      assert dict(reports.expire()) == {"weekly": 3, "daily": 2}
+      now = 50
+      results = TTLCache(2, ttl=10, timer=lambda: now)
+      @cached(results, info=True)
+      def run(name):
+          return name.upper()
+      assert run("one") == "ONE"
+      now = 46
+      assert run("two") == "TWO" and run("one") == "ONE"
+      now = 57
+      assert len(results) == len(list(results)) == 2
+      assert run("three") == "THREE"
+      assert run("one") == "ONE" and run.cache_info().hits == 2
+      now = 60
+      assert list(results.values()) == ["THREE"]
+    preserve: |
+      from datetime import datetime, timedelta
+      from cachetools import TTLCache
+      hour = timedelta(hours=1)
+      now = datetime(2025, 4, 6, 10)
+      reports = TTLCache(3, ttl=2 * hour, timer=lambda: now)
+      reports.update(daily=1, weekly=2)
+      now += hour
+      reports["daily"] = 3
+      now += hour
+      assert list(reports.expire()) == [("weekly", 2)]
+      assert reports.currsize == 1 and reports["daily"] == 3

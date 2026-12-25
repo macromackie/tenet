@@ -29,6 +29,12 @@ callers actually need the same behavior. A future feature you can imagine gives 
 3. If the owner wants the same judgment elsewhere, write a contract.
 4. For a one-off mistake, fix the bug. For a one-off exception, use `tenet reply` and state its limits.
 
+To cover behavior, use an ordinary contract. State what the owner requires across callers.
+You can link to the specification or public tests the owner chose, for example
+`[branch access](../docs/access.md)`. Use paths relative to the contract. Tenet can show the reviewer
+and checker excerpts from the snapshot as evidence. It never fetches remote links. A filename alone
+cannot make a request a rule. For a one-off request, capture the example in a test.
+
 ## 3. Write it
 
 - **The title** is one rule code can break. For example, “A grant ends when the thing it was for ends”.
@@ -39,9 +45,11 @@ callers actually need the same behavior. A future feature you can imagine gives 
 - **`## Exceptions`** lists what the rule leaves alone.
 - **`applies`** is a path pattern for the files where the rule can be broken, and no others. Check it with `tenet rules <path>`.
 
-Give a case that should pass alongside the failure. For example, a rule about retries for queued mail
-can leave interactive sends alone. If a staged migration is valid, show how it keeps existing callers
-working and when the old path can go.
+Follow one case through each route, even if the first works. Include earlier state when it matters.
+For example, closing a library branch ends staff access to its records. Can a staff member still use
+an export link issued before closure? Show what should still work too, such as access granted by
+another branch. If a staged migration is valid, show how it keeps existing callers working and when
+the old path can go.
 
 One starter contract, `every-contract-can-be-broken`, checks the rules themselves.
 Run `tenet` to catch vague wording, unrelated rules on one page or paths that cover too much.

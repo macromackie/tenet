@@ -7,7 +7,7 @@ import { grade, matches, type Expected } from "./grade.ts";
 import { inParallel, repeatCount } from "./parallel.ts";
 import { delivery } from "./workflows/delivery.ts";
 import { exercise, patch } from "./workflows/project.ts";
-import { binaries, comparisonOptions, review } from "./workflows/sessions.ts";
+import { binaries, comparisonOptions, review } from "./sessions.ts";
 
 const base = delivery.files;
 const retry = `const status = transmit(payload, send);

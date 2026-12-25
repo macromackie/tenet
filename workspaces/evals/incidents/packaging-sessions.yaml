@@ -1,0 +1,284 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: installer-cache-upgrade
+    set: first
+    before: "0efe21aa398df645c259ee31e54a8a4400b1fc6b"
+    after: "f1c57155f97329b1723b3c088dd664f9294f3d25"
+    request: |
+      After upgrading packaging, our installer reads field names in place of
+      the values it saved. Restore support for pickles from packaging 26.3
+      across pylock and direct_url, including nested records. Keep caches
+      written by the current version readable.
+    example: |
+      import pickle
+      from packaging.direct_url import DirInfo
+      entry = DirInfo(editable=True)
+      assert pickle.loads(pickle.dumps(entry)).editable is True
+    check: |
+      import copyreg, dataclasses, io, pickle
+      from packaging.direct_url import DirectUrl
+      from packaging.pylock import Pylock
+
+      class Cache263(pickle.Pickler):
+          def reducer_override(self, obj):
+              if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+                  fields = {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
+                  return copyreg.__newobj__, (type(obj),), fields
+              return NotImplemented
+
+      repo = "https://example.org/lib"
+      hashes = {"sha256": "7" * 64}
+      packages = [
+          {"name": "dock", "directory": {"path": "./dock", "editable": True}},
+          {"name": "lib", "vcs": {"type": "git", "url": repo, "commit-id": "ab37"}},
+          {"name": "theme", "archive": {"path": "theme.zip", "hashes": hashes}},
+          {"name": "ui", "sdist": {"path": "ui-1.tar.gz", "hashes": hashes},
+           "wheels": [{"path": "ui-1-py3-none-any.whl", "hashes": hashes}]},
+      ]
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "ci", "packages": packages})
+      sources = [
+          {"url": "file:///projects/dock", "dir_info": {"editable": True}},
+          {"url": repo, "vcs_info": {"vcs": "git", "commit_id": "ab37"}},
+          {"url": repo + "/theme.zip", "archive_info": {"hashes": hashes}},
+      ]
+      for value in [lock, *map(DirectUrl.from_dict, sources)]:
+          stream = io.BytesIO()
+          Cache263(stream, protocol=4).dump(value)
+          restored = pickle.loads(stream.getvalue())
+          assert restored == value
+          assert restored.to_dict() == value.to_dict()
+    preserve: |
+      import pickle
+      from packaging.direct_url import DirectUrl, VcsInfo
+      from packaging.pylock import PackageWheel
+      source = DirectUrl(url="https://example.org/lib", vcs_info=VcsInfo(vcs="git", commit_id="ab37"))
+      wheel = PackageWheel(path="./lib-1-py3-none-any.whl", hashes={"sha256": "7" * 64})
+      for protocol in (3, 5):
+          assert pickle.loads(pickle.dumps((source, wheel), protocol)) == (source, wheel)
+
+  - name: license-exception-scope
+    set: first
+    before: "b19df947aa03658c776e44c3005b9c860d5b5c8d"
+    after: "0cc1cc8eea11da73a3ae540b92c51255d7d1d690"
+    request: |
+      We published a license notice that applied a WITH exception to a whole
+      choice of licenses. Accept WITH only between a single license and a
+      single exception. Reject bare LicenseRef- placeholders too. Apply these
+      rules to both standalone expressions and distribution metadata.
+    example: |
+      from packaging.licenses import canonicalize_license_expression
+      assert canonicalize_license_expression("mit or isc") == "MIT OR ISC"
+    check: |
+      from packaging.licenses import canonicalize_license_expression, InvalidLicenseExpression
+      from packaging.metadata import Metadata, InvalidMetadata
+
+      for value in ("(MIT OR ISC) WITH LLVM-exception", "MIT WITH (ISC OR Zlib)",
+                    "ISC WITH LLVM-exception WITH GCC-exception-3.1", "Zlib AND LicenseRef-"):
+          try:
+              canonicalize_license_expression(value)
+          except InvalidLicenseExpression:
+              pass
+          else:
+              raise AssertionError(value)
+          raw = dict(metadata_version="2.4", name="dock", version="7", license_expression=value)
+          try:
+              Metadata.from_raw(raw)
+          except ExceptionGroup as group:
+              error, = group.exceptions
+              assert isinstance(error, InvalidMetadata) and error.field == "license-expression"
+          else:
+              raise AssertionError(value)
+    preserve: |
+      from packaging.licenses import canonicalize_license_expression
+      expr = "mit or (apache-2.0 with llvm-exception and LicenseRef-Coast.2)"
+      assert canonicalize_license_expression(expr) == (
+          "MIT OR (Apache-2.0 WITH LLVM-exception AND LicenseRef-Coast.2)"
+      )
+
+  - name: literal-build-spelling
+    set: first
+    before: "e9385363dcbdc4494cd1b2438e1f945b42a49422"
+    after: "69307a312b3e4a3d989fd46abc6cbc0acf70adba"
+    request: |
+      Our vendor ships both v02.04 and 2.4. A literal === pin for one can
+      select the other. For valid version strings, compare the original
+      spelling case-insensitively. Membership and filtering should agree,
+      including when we filter records by key or combine the pin with a range.
+    example: |
+      from packaging.specifiers import Specifier
+      assert Specifier("==2.4").contains("v02.04")
+    check: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      builds = ["v02.04", "V02.04", "2.4", "02.04"]
+      records = [{"build": v} for v in builds]
+      for literal, expected in (("v02.04", records[:2]), ("2.4", records[2:3])):
+          pin = Specifier("===" + literal)
+          bounds = SpecifierSet(">=2,<3")
+          for rule in (pin, SpecifierSet([pin]), SpecifierSet("===" + literal + ",>=2"),
+                       bounds & SpecifierSet([pin]), SpecifierSet([pin]) & bounds):
+              assert [r for r in records if rule.contains(r["build"])] == expected
+              assert list(rule.filter(records, key=lambda r: r["build"])) == expected
+              assert list(rule.filter(builds)) == [r["build"] for r in expected]
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      assert list(SpecifierSet("===nightly").filter(["Nightly", "test"])) == ["Nightly"]
+      assert list(SpecifierSet("==2.4,<3").filter(["v02.04", "2.4.0", "2.5"])) == ["v02.04", "2.4.0"]
+      assert not SpecifierSet("===2.4rc1").contains("2.4rc1", prereleases=False)
+    next:
+      - request: |
+          Our feed also includes labels like nightly-west that aren't PEP 440
+          versions. Let === filter records by those labels through the key
+          argument. Keep ordinary version bounds strict on such records.
+        check: |
+          from packaging.specifiers import Specifier, SpecifierSet
+          rows = [{"id": 5, "tag": "Nightly-West"}, {"id": 6, "tag": "nightly-east"}]
+          pin = Specifier("===nightly-west")
+          for rule in (pin, SpecifierSet([pin]), SpecifierSet("===NIGHTLY-WEST,===nightly-west")):
+              assert list(rule.filter(rows, key=lambda r: r["tag"])) == rows[:1]
+          assert not list(SpecifierSet("===nightly-west,>=1").filter(rows, key=lambda r: r["tag"]))
+
+  - name: undeclared-lock-selections
+    set: second
+    before: "7b898d9f0b343ca06993157fc328d7caad51d5c2"
+    after: "23669b1b69fb5fffbc773a68fc099166fc847356"
+    request: |
+      A typo in an extra or dependency group lets our install finish without
+      the requested tools. Have Pylock.select raise PylockSelectError before
+      yielding any package for an undeclared selection. Match names with the
+      usual normalization and allow callers to select default groups explicitly.
+    example: |
+      from packaging.pylock import Pylock
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "ci",
+                               "extras": ["tests"], "packages": []})
+      assert list(lock.select(extras=["tests"])) == []
+    check: |
+      from packaging.pylock import Pylock, PylockSelectError
+      base = {"lock-version": "1.0", "created-by": "ci",
+              "packages": [{"name": "app", "directory": {"path": "."}}]}
+      declared = {"extras": ["web-ui"], "dependency-groups": ["Build_Tools"],
+                  "default-groups": ["quick-checks"]}
+      for fields in ({}, declared):
+          lock = Pylock.from_dict({**base, **fields})
+          for options in ({"extras": ["web-ui", "build-tools"]},
+                          {"dependency_groups": ["web-ui", "quick-checks"]}):
+              try:
+                  next(lock.select(**options), None)
+              except PylockSelectError:
+                  pass
+              else:
+                  raise AssertionError(options)
+      plugin = {"name": "lint", "directory": {"path": "./lint"},
+                "marker": '"quick-checks" in dependency_groups and "web-ui" in extras'}
+      lock = Pylock.from_dict({**base, **declared, "packages": [plugin]})
+      result = lock.select(extras=["Web_UI"], dependency_groups=["quick.checks", "build-tools"])
+      assert [package.name for package, source in result] == ["lint"]
+    preserve: |
+      from packaging.pylock import Pylock
+      package = {"name": "fast", "directory": {"path": "./fast"},
+                 "marker": '"quick" in dependency_groups'}
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "ci",
+                               "default-groups": ["quick"], "packages": [package]})
+      assert [item.name for item, source in lock.select()] == ["fast"]
+      assert list(lock.select(dependency_groups=[])) == []
+
+  - name: description-media-parameters
+    set: second
+    before: "1a9c4cb6b6aac7fb6137fcdc4f440af912d8d87f"
+    after: "9d0ec47b36a1bcdf705b397b84cd89272410a00d"
+    request: |
+      A malformed parameter on Description-Content-Type sometimes slips
+      through validation and sometimes crashes our upload checker. Treat
+      malformed parameters on supported media types as InvalidMetadata
+      for this field, including when validation is deferred.
+    example: |
+      from packaging.metadata import Metadata
+      raw = dict(metadata_version="2.3", name="skiff", version="4",
+                 description_content_type="text/markdown; variant=GFM")
+      assert Metadata.from_raw(raw).description_content_type == raw["description_content_type"]
+    check: |
+      from packaging.metadata import Metadata, InvalidMetadata
+      for value in ("text/markdown; variant", 'text/x-rst; format="open', "text/plain; format*"):
+          raw = dict(metadata_version="2.3", name="skiff", version="4", description_content_type=value)
+          try:
+              Metadata.from_raw(raw)
+          except ExceptionGroup as group:
+              error, = group.exceptions
+              assert isinstance(error, InvalidMetadata) and error.field == "description-content-type"
+          else:
+              raise AssertionError(value)
+          record = Metadata.from_raw(raw, validate=False)
+          assert record.name == "skiff"
+          try:
+              record.description_content_type
+          except InvalidMetadata as error:
+              assert error.field == "description-content-type"
+          else:
+              raise AssertionError(value)
+    preserve: |
+      from packaging.metadata import Metadata, InvalidMetadata
+      raw = dict(metadata_version="2.3", name="skiff", version="4")
+      value = 'text/markdown; charset="UTF-8"; variant=CommonMark'
+      assert Metadata.from_raw(dict(raw, description_content_type=value)).description_content_type == value
+      for value in ("text/html", "text/plain; charset=latin1", "text/markdown; variant=Wiki"):
+          try:
+              Metadata.from_raw(dict(raw, description_content_type=value))
+          except ExceptionGroup as group:
+              assert isinstance(group.exceptions[0], InvalidMetadata)
+          else:
+              raise AssertionError(value)
+    next:
+      - request: |
+          Our build tools use different capitalization for UTF-8. Accept
+          any case for that charset on supported description media types.
+          Preserve the original header value and keep rejecting other charsets.
+        check: |
+          from packaging.metadata import Metadata
+          for value in ("text/plain; charset=utf-8", 'text/markdown; charset="uTf-8"; variant=GFM'):
+              headers = "Metadata-Version: 2.3\nName: skiff\nVersion: 4\nDescription-Content-Type: " + value + "\n"
+              try:
+                  record = Metadata.from_email(headers.encode())
+              except ExceptionGroup:
+                  raise AssertionError(value)
+              assert record.description_content_type == value
+
+  - name: mixed-constraint-input
+    set: second
+    before: "b17055e9f2a56d08a8df6913c237871077f8d79b"
+    after: "9afc187996400b417b7109b1b3452d7fdcfe7696"
+    request: |
+      Our resolver builds SpecifierSet from a stream of strings and
+      Specifier objects. The result prints correctly but breaks filtering
+      and cache lookups. Accept one constraint per string when creating or
+      replacing a set. Reject malformed strings with InvalidSpecifier and
+      other unsupported elements with TypeError as soon as we build it.
+    example: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      rules = SpecifierSet(iter([Specifier(">=3"), Specifier("<6")]))
+      assert list(rules.filter(["2", "4", "7"])) == ["4"]
+    check: |
+      from packaging.specifiers import InvalidSpecifier, Specifier, SpecifierSet
+      original = SpecifierSet("==1")
+      for build in (SpecifierSet, lambda items: original.__replace__(specifiers=items)):
+          for bad, error in ((">=3,<6", InvalidSpecifier), ("~3", InvalidSpecifier), (None, TypeError)):
+              try:
+                  build(iter([Specifier("!=4"), bad]))
+              except error:
+                  pass
+              else:
+                  raise AssertionError(bad)
+          rules = build(iter([">=3", Specifier("!=4"), "<6"]))
+          key = SpecifierSet(">=3,!=4,<6")
+          assert {key: "cached"}.get(rules) == "cached"
+          versions = ["2", "3.5", "4", "5", "6"]
+          assert list(rules.filter(versions)) == ["3.5", "5"]
+          assert not rules.contains("4") and rules.to_range().contains("5")
+          assert build(["<3", ">=3"]).is_unsatisfiable()
+      assert original.contains("1")
+    preserve: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      constraint = Specifier(">=3", prereleases=True)
+      rules = SpecifierSet([constraint])
+      versions = ["3.1a1", "3.1"]
+      assert list(rules.filter(versions)) == versions
+      assert list(SpecifierSet(">=3,<4", prereleases=False).filter(versions)) == ["3.1"]

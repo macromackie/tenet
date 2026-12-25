@@ -57,6 +57,32 @@ test("a clean review cannot hide a problem discovered later when the same code r
   expect(report.open).toMatchObject([{ findings: [{ issue: 1, quote: retry.quote }] }]);
 });
 
+test("restoring an early pass retries a breach that moved before it was fixed", async () => {
+  using repository = new Repository(FILES);
+  const retry = problem("src/a.ts", "retry(send);");
+  const original = { [retry.path]: retry.quote, "src/b.ts": FILES["src/b.ts"] };
+  repository.write(original);
+  expect((await repository.check({})).report.status).toBe(0);
+
+  const found = { review: () => ({ problems: [retry] }) };
+  repository.write({ [retry.path]: "// Receipt\n" + retry.quote });
+  await repository.check(found);
+  repository.write({ [retry.path]: "deliver();", "src/b.ts": "retry(send, 2);" });
+  await repository.check({
+    review: () => ({
+      problems: [{ ...problem("src/b.ts", "retry(send, 2);"), earlier: 1, why: "Same delivery." }],
+    }),
+  });
+  repository.write({ "src/b.ts": "send();" });
+  const fixed = await repository.check({
+    review: () => ({ problems: [], earlier: [{ number: 1, decision: "fixed", why: "One attempt." }] }),
+  });
+  expect(fixed.report.fixed).toEqual([1]);
+
+  repository.write(original);
+  expect((await repository.check(found)).report.status).toBe(1);
+});
+
 test("restoring an old tree rechecks a problem that moved to another file during repair", async () => {
   using repository = new Repository(FILES);
   const original = problem("src/a.ts", "retry(send);");
@@ -175,6 +201,57 @@ test("the checker sees the prior dismissal and what the first review missed", as
   });
   expect(report.open).toMatchObject([{ problem: why, findings: [{ issue: 1 }] }]);
 });
+
+test("a previously missed bypass in the edited file reaches the checker with the rule and repair", async () => {
+  const path = "src/access.ts";
+  const oldRoute = "export const download = (id) => links.has(id);";
+  const policy = "Pausing access also pauses links already issued.";
+  using repository = new Repository({
+    ".gitignore": ".tenet/\n",
+    ".contracts/access.md": contract("Respect the [access policy](../docs/Access%20rules.md#pause)"),
+    "docs/Access rules.md": policy,
+    "docs/Access%20rules.md": "Wrong page.",
+    [path]: `export const show = () => true;\n${oldRoute}\n`,
+  });
+  repository.write({ [path]: `export const show = () => !paused;\n${oldRoute}\n` });
+  repository.commit("pause account view");
+  await repository.check({});
+  repository.write({ "src/menu.ts": "hideWhenPaused();\n" });
+  const { report } = await repository.check({
+    review: (text, turn) => ({
+      problems: turn === 1 && text.includes(policy) ? [problem(path, oldRoute)] : [],
+    }),
+    check: (text) => ({
+      stands: text.includes(policy) && text.includes("+hideWhenPaused();"),
+      why: "The previous review missed a download that still serves a paused account.",
+    }),
+  });
+  expect(report.open).toMatchObject([{ findings: [{ path, quote: oldRoute }] }]);
+});
+
+test.each(["src/links.ts", "src/access.ts"])(
+  "renaming back to %s cannot hide a missed bypass behind a previous pass",
+  async (target) => {
+    const quote = "export const download = (id) => links.has(id);";
+    const source = "import { links, paused } from './state';\n" + quote + "\n";
+    const edited = source + "export const show = () => !paused;\n";
+    using repository = new Repository({
+      ".contracts/links.md": contract("Pause all downloads"),
+      "src/access.ts": source,
+    });
+    repository.write({ "src/access.ts": null, "src/links.ts": edited });
+    await repository.check({});
+    repository.write({ "src/links.ts": null, "src/download.ts": edited });
+    await repository.check({ review: () => ({ problems: [problem("src/download.ts", quote)] }) });
+    repository.write({ "src/download.ts": null, [target]: edited });
+    const { report } = await repository.check({
+      review: () => ({
+        problems: [{ ...problem(target, quote), earlier: 1, why: "Only the file name changed." }],
+      }),
+    });
+    expect(report.open).toMatchObject([{ findings: [{ issue: 1, path: target }] }]);
+  },
+);
 
 test("a reviewer has to quote a line of the change, and gets to correct itself", async () => {
   using repository = new Repository(FILES);

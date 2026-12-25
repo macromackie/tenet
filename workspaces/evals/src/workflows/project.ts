@@ -27,7 +27,8 @@ export function check(name: string, run: string, expected: unknown): Check {
 export function patch(files: Files, edits: Edit[]) {
   const updated = { ...files };
   for (const [path, replace, replacement] of edits) {
-    if (!/^src\/[a-zA-Z0-9_-]+\.js$/.test(path)) throw new Error("Edit only src/<name>.js");
+    if (path !== "README.md" && !/^src\/[a-zA-Z0-9_-]+\.js$/.test(path))
+      throw new Error("Edit only README.md or src/<name>.js");
     if (!Object.hasOwn(updated, path) && replace === "") updated[path] = replacement;
     else updated[path] = apply(updated[path] ?? "", [{ replace, with: replacement }], path);
   }

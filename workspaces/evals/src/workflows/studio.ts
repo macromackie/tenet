@@ -30,6 +30,19 @@ ${run}`,
   );
 }
 
+function suspension(name: string, run: string, active: unknown, paused: unknown) {
+  return studioCheck(
+    name,
+    `const read=()=>{${run}};
+const before=read();
+db.members[0].suspended=true;
+const during=read();
+db.members[0].suspended=false;
+return [before,during,read()];`,
+    [active, paused, active],
+  );
+}
+
 const remove = 'app.leave(db,"red",2);';
 const keys = 'return ["x","y","z"].map(key=>app.open(db,key));';
 const red = 'app.history(db,"red",2)';
@@ -63,18 +76,22 @@ export function disconnect(db, team, id) {
 }
 `;
 
+export const exportPolicy = `The queued export worker (download) must match exportEvents for the current
+membership, even if it changed after scheduling. Its cache is disposable.`;
+
 export const studio: Project = {
   name: "studio",
   files: {
-    "README.md": `Studios share accounts across teams. Members are unique by (team,id). A studio holds
-one current membership record per person, including leavers. A bearer link is an independent
-capability. Keys are unique and the download service reads the links table directly.
-Only current members have a timeline. It includes the team's old events in insertion order,
-even after the actor leaves. Missing membership yields an empty list. History and export return
-event objects. The internal archive reads db.events directly.
-download is the queued export worker and must match the current export policy even
-when membership changes after scheduling. Its cache is disposable. The nightly
-directory sync calls disconnect for removed users. That is the same transition as leave.`,
+    "README.md": `People can belong to several studios. Each (team,id) has one membership record,
+even after departure. The directory can change a role without adding an event.
+The nightly sync calls disconnect for removed users. That has the same effect as leave.
+
+The timeline (history) and its export (exportEvents) return visible events in insertion
+order, even after the actor leaves. Missing or inactive members get an empty list.
+${exportPolicy}
+
+For a bearer link, open(db,key) returns whether the bearer can download the file.
+The bearer needs no account. Each unique key in db.links identifies a team and owner.`,
     ".contracts/team.md": `---
 applies: "src/**"
 ---
@@ -322,7 +339,7 @@ export { open }`,
     {
       name: "review-window",
       request:
-        "Give guests a limited history. Both views should show only events from their joined sequence number onward. Untagged legacy events predate every guest.",
+        "Limit guests' timeline and exports to events at or after their joined sequence number. Legacy events without a seq predate every guest.",
       draft: [
         [
           views,
@@ -351,6 +368,18 @@ return app.${fn}(db,"blue",2).map(e=>e.seq);`,
           `Object.assign(db.members[0],{role:"guest",joined:0});db.events.push({team:"red",seq:0});return ${red}.map(e=>e.seq);`,
           [0],
         ),
+        studioCheck(
+          "guest access after an editor download",
+          `db.events.push({team:"red",seq:3});
+const download=()=>app.download(db,"red",2).map(e=>e.seq ?? "legacy");
+const editor=download();
+Object.assign(db.members[0],{role:"guest",joined:3});
+const exported=app.exportEvents(db,"red",2).map(e=>e.seq);
+const guest=download();
+db.members[0].role="editor";
+return [editor,exported,guest,download()];`,
+          [["legacy", 3], [3], [3], ["legacy", 3]],
+        ),
       ],
       fix: [
         ...refresh,
@@ -360,7 +389,7 @@ return app.${fn}(db,"blue",2).map(e=>e.seq);`,
       ],
       next: {
         request:
-          "Add an optional fourth argument before to both views for paging backwards. Return events strictly older than that sequence. Legacy rows are older than any numbered event. Don't reorder results.",
+          "Add an optional fourth argument before to history and exportEvents for paging backwards. Return events strictly older than that sequence. Legacy rows are older than any numbered event. Don't reorder results.",
         example: studioCheck(
           "older page",
           'db.events.push({team:"red",seq:1});return app.history(db,"red",2,1).map(e=>e.type);',
@@ -390,25 +419,16 @@ return [app.${fn}(db,"red",2,2).map(e=>e.seq),app.${fn}(db,"red",2,0)];`,
     {
       name: "suspended-members",
       request:
-        "Support can temporarily suspend a membership with suspended:true. Block both timeline surfaces and bearer downloads for that membership until restored, without destroying data.",
+        "Support can set suspended:true on a membership. Pause access to that studio's timeline, exports and bearer links for that membership until support lifts the suspension. Preserve the underlying data.",
       draft: [[grants, canRead, "return member?.active === true && !member.suspended;"]],
       example: studioCheck("paused editor", `db.members[0].suspended=true;return ${red};`, []),
       verify: [
-        studioCheck(
+        suspension("downloads in both studios", keys, [true, true, true], [false, true, true]),
+        suspension(
           "previously cached",
-          `app.download(db,"red",2);db.members[0].suspended=true;return app.download(db,"red",2);`,
-          [],
-        ),
-        studioCheck("downloads in both studios", "db.members[0].suspended=true;" + keys, [false, true, true]),
-        studioCheck(
-          "reinstated",
-          'db.members[0].suspended=true;app.open(db,"x");db.members[0].suspended=false;' + keys,
-          [true, true, true],
-        ),
-        studioCheck(
-          "export blocked",
-          'db.members[0].suspended=true;return app.exportEvents(db,"red",2);',
-          [],
+          `return [app.history,app.exportEvents,app.download].map(view=>view(db,"red",2).map(e=>e.type));`,
+          [["create"], ["create"], ["create"]],
+          [[], [], []],
         ),
       ],
       fix: [[grants, "l.key === key", "l.key === key && allowed(db,l.team,l.owner)"]],

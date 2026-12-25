@@ -162,6 +162,17 @@ export function open(frozen: Frozen) {
     readAll,
     read: (path: string) => read(path),
     readBase: (path: string) => read(path, from),
+    /** The previous working tree may now be a commit. Uncommitted trees usually disappear after review. */
+    editsSince(previous: string, paths: string[]): string | undefined {
+      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(previous)) return;
+      const scope = paths.filter(Boolean).map((path) => ":(literal)" + path);
+      // Only quote current text. Even the trailing function name in a hunk header can come from the old tree.
+      return attempt(() =>
+        git([...COMPARE, "-U0", previous, tree, "--", ...scope])
+          .replaceAll(/^-[^\n]*\n?/gm, "")
+          .replaceAll(/^(@@ [^\n]*? @@)[^\n]*/gm, "$1"),
+      );
+    },
     diffs: (context: number) => patches.getOrInsertComputed(context, patchesWith),
     /** The added and removed lines of a changed file, or nothing when it did not change. */
     changedLines(path: string): string | undefined {

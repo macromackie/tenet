@@ -62,7 +62,9 @@ export const venue: Project = {
     "README.md": `The desk confirms room bookings over a single day. Times are integer minutes
 with start < end. Each slot has room, start and end. A booking adds a string id
 unique across rooms and may include extra customer details. Keep bookings in
-creation order. Room names are words. Waitlisted bookings have separate ids.
+creation order. Room names are words. The optional db.waiting list holds requests
+in arrival order. Each has the same fields as a booking and its own unique id.
+Only confirmed bookings occupy a room.
 The public API lives in src/index.js. Commands return booleans.`,
     ".contracts/calendar.md": `---
 applies: "src/**"
@@ -255,7 +257,7 @@ export function cancel(db, id) {
     {
       name: "venue-waitlist",
       request:
-        "After a successful cancellation, scan db.waiting in order. Confirm every request in that room that now fits. Retain all others in line.",
+        "After a successful cancellation, confirm every waiting request that fits in that room. Earlier requests have priority when times conflict. Keep the remaining requests in their original order.",
       draft: [
         [
           bookings,
@@ -280,8 +282,21 @@ return [app.cancel(db,"A"),ids(db.bookings),ids(db.waiting)];`,
         ),
         schedule(
           "a replay never drains the queue",
-          `db.waiting=[booking("B",40,50)]; return [app.cancel(db,"X"),ids(db.waiting)];`,
-          [false, ["B"]],
+          `app.cancel(db,"A");
+db.waiting=[booking("B",20,40)];
+return [app.cancel(db,"A"),ids(db.bookings),ids(db.waiting)];`,
+          [false, [], ["B"]],
+        ),
+        schedule(
+          "a longer request needs both slots to reopen",
+          `db.waiting=[booking("B",20,30),booking("C",30,40),booking("D",20,40)];
+app.cancel(db,"A");
+const confirmed=ids(db.bookings);
+app.cancel(db,"B");
+const waiting=ids(db.waiting);
+app.cancel(db,"C");
+return [confirmed,waiting,ids(db.bookings),ids(db.waiting)];`,
+          [["B", "C"], ["D"], ["D"], []],
         ),
       ],
       fix: [

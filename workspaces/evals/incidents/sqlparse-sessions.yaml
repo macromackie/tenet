@@ -1,0 +1,250 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sql-intersect-filters
+    set: first
+    before: "694747fdbed387e05ba6904ed89183a42bb7c843"
+    after: "ab0f85c688858e4e7d4fe5f9b12e152e18b9de7a"
+    request: |
+      Our query inspector attributes both sides of an INTERSECT to the
+      first WHERE. End each Where group at the set operator, including
+      INTERSECT ALL and intersections inside a subquery. Keep words in
+      quoted values inside the predicate.
+    example: |
+      import sqlparse
+      from sqlparse.sql import Where
+      query = "SELECT id FROM runs WHERE age > 4 ORDER BY id"
+      clauses = sqlparse.parse(query)[0].get_sublists()
+      assert [str(c).strip() for c in clauses if isinstance(c, Where)] == ["WHERE age > 4"]
+    check: |
+      import sqlparse
+      from sqlparse.sql import Where
+      def filters(group):
+          for child in group.get_sublists():
+              if isinstance(child, Where):
+                  yield str(child).strip()
+              yield from filters(child)
+      for op in ["INTERSECT", "intersect all"]:
+          query = f"SELECT id FROM a WHERE tag = 'INTERSECT' {op} SELECT id FROM b WHERE cost < 9"
+          for sql in [query, f"SELECT id FROM ({query}) eligible ORDER BY id"]:
+              statement, = sqlparse.parse(sql)
+              assert str(statement) == sql
+              assert list(filters(statement)) == ["WHERE tag = 'INTERSECT'", "WHERE cost < 9"]
+    preserve: |
+      import sqlparse
+      from sqlparse.sql import Where
+      for op in ["UNION ALL", "EXCEPT"]:
+          query = f"SELECT id FROM a WHERE x IN (1, 2) {op} SELECT id FROM b WHERE ok = 1 LIMIT 4"
+          groups = sqlparse.parse(query)[0].get_sublists()
+          assert [str(g).strip() for g in groups if isinstance(g, Where)] == ["WHERE x IN (1, 2)", "WHERE ok = 1"]
+    next:
+      - request: |
+          We also import Oracle queries. Apply the same WHERE boundaries
+          to MINUS, including chains with INTERSECT. Keep numeric subtraction
+          inside the predicate.
+        check: |
+          import sqlparse
+          from sqlparse.sql import Where
+          query = ("SELECT id FROM a WHERE n - 1 > 0 MINUS SELECT id FROM b WHERE why = 'MINUS' "
+                   "INTERSECT SELECT id FROM c WHERE ok = 1")
+          groups = sqlparse.parse(query)[0].get_sublists()
+          assert [str(g).strip() for g in groups if isinstance(g, Where)] == [
+              "WHERE n - 1 > 0", "WHERE why = 'MINUS'", "WHERE ok = 1"
+          ]
+
+  - name: sql-insert-rows
+    set: first
+    before: "53dd1d566aefef305b13030cac14ae6fa71cadf7"
+    after: "fa7def01d00fc7c5c3047b077bc0f1a4cdc1d10a"
+    request: |
+      Reindenting a bulk INSERT splits individual rows across lines and
+      pushes each row farther right. Start VALUES on a new line with the
+      first row. Put each short row on its own line and align the opening
+      parentheses, even with comma_first. Keep INSERT SELECT formatting.
+    example: |
+      import sqlparse
+      assert sqlparse.format("SELECT qty, price FROM sales", reindent=True) == "SELECT qty,\n       price\nFROM sales"
+    check: |
+      import sqlparse
+      rows = ["(3, coalesce(null, 0))", "(4, 'a,b')", "(5, null)"]
+      query = "insert into sales values " + ", ".join(rows) + ";"
+      for first, separator in [(False, ",\n       "), (True, "\n     , ")]:
+          expected = "insert into sales\nvalues " + separator.join(rows) + ";"
+          for source in [query, expected]:
+              assert sqlparse.format(source, reindent=True, comma_first=first) == expected
+      single = "INSERT INTO sales VALUES (4, 'x')"
+      assert sqlparse.format(single, reindent=True) == "INSERT INTO sales\nVALUES (4, 'x')"
+    preserve: |
+      import sqlparse
+      query = "INSERT INTO sales SELECT id, note FROM loads"
+      assert sqlparse.format(query, reindent=True) == "INSERT INTO sales\nSELECT id,\n       note\nFROM loads"
+      raw = "insert into sales values (1,'one'), (2,'two')"
+      assert sqlparse.format(raw, keyword_case="upper") == "INSERT INTO sales VALUES (1,'one'), (2,'two')"
+
+  - name: sql-lexer-isolation
+    set: first
+    before: "fbf9a576fe40ad8e4d51bb922bb454c317f73403"
+    after: "907fb496f90f2719095a1f01fe24db1e5c0e15a8"
+    request: |
+      Registering a warehouse dialect on one Lexer changes how other
+      connections read queries. Give each explicitly initialized Lexer()
+      its own configuration. Expose the shared lexer used by tokenize,
+      parse and format through Lexer.get_default_instance(). Changes
+      and resets there should affect only those shared callers.
+    example: |
+      from sqlparse.lexer import Lexer
+      from sqlparse import tokens as T
+      dialect = Lexer()
+      dialect.default_initialization()
+      dialect.add_keywords({"SHIPNOW": T.Keyword})
+      assert list(dialect.get_tokens("shipnow")) == [(T.Keyword, "shipnow")]
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      from sqlparse.lexer import Lexer, tokenize
+      local, other = Lexer(), Lexer()
+      local.default_initialization()
+      other.default_initialization()
+      local.add_keywords({"SHIPNOW": T.Keyword})
+      assert list(other.get_tokens("shipnow")) == [(T.Name, "shipnow")]
+      assert list(tokenize("shipnow")) == [(T.Name, "shipnow")]
+      shared = Lexer.get_default_instance()
+      shared.add_keywords({"WARESCAN": T.Keyword.DML})
+      assert list(tokenize("warescan")) == [(T.Keyword.DML, "warescan")]
+      assert sqlparse.parse("warescan parcels")[0].get_type() == "WARESCAN"
+      assert sqlparse.format("warescan parcels", keyword_case="upper") == "WARESCAN parcels"
+      assert list(local.get_tokens("warescan")) == [(T.Name, "warescan")]
+      Lexer.get_default_instance().default_initialization()
+      assert list(tokenize("warescan")) == [(T.Name, "warescan")]
+      assert sqlparse.parse("warescan parcels")[0].get_type() == "UNKNOWN"
+      assert sqlparse.format("warescan parcels", keyword_case="upper") == "warescan parcels"
+      assert list(local.get_tokens("shipnow")) == [(T.Keyword, "shipnow")]
+    preserve: |
+      import sqlparse
+      from sqlparse.lexer import Lexer
+      from sqlparse import tokens as T
+      dialect = Lexer()
+      dialect.default_initialization()
+      dialect.add_keywords({"SELECT": T.Name})
+      assert list(dialect.get_tokens("select")) == [(T.Keyword.DML, "select")]
+      assert sqlparse.format("select 'shipnow' from parcels", keyword_case="upper") == "SELECT 'shipnow' FROM parcels"
+
+  - name: sql-cli-encoding
+    set: second
+    before: "c92e281c19f43bbcb945b5a8c43211263ee25386"
+    after: "35c6db5d6572479aced1b113763190b8ae85d78a"
+    request: |
+      We format exports from several older databases. Add --encoding to
+      sqlformat so it can read files and stdin in the selected encoding.
+      Use that encoding for output files too. Default to UTF-8 and let
+      stdout keep its normal encoding.
+    example: |
+      from pathlib import Path
+      from sqlparse.cli import main
+      Path("jobs.sql").write_text("select id from jobs")
+      assert main(["jobs.sql", "-k", "upper", "-o", "out.sql"]) == 0
+      assert Path("out.sql").read_text() == "SELECT id FROM jobs"
+    check: |
+      import subprocess
+      import sys
+      from pathlib import Path
+      for codec, label in [("cp1252", "café €"), ("utf-16", "東京")]:
+          source = f"select '{label}'".encode(codec)
+          expected = f"SELECT '{label}'"
+          Path("old.sql").write_bytes(source)
+          cmd = [sys.executable, "-m", "sqlparse", "-k", "upper", "--encoding", codec]
+          output = Path(f"{codec}.sql")
+          saved = subprocess.run([*cmd, "old.sql", "-o", output], capture_output=True)
+          assert saved.returncode == 0 and output.read_bytes() == expected.encode(codec)
+          piped = subprocess.run([*cmd, "-"], input=source, capture_output=True)
+          assert piped.returncode == 0 and piped.stdout == expected.encode(sys.stdout.encoding)
+    preserve: |
+      import subprocess
+      import sys
+      from pathlib import Path
+      cmd = [sys.executable, "-m", "sqlparse", "-", "-o", "out.sql", "-k", "lower"]
+      result = subprocess.run(cmd, input="SELECT 'piñata'".encode(), capture_output=True)
+      assert result.returncode == 0 and Path("out.sql").read_bytes() == "select 'piñata'".encode()
+    next:
+      - request: |
+          We now archive exports as UTF-8 and send UTF-16 copies to a
+          reporting tool. Let --output-encoding override the encoding of
+          the output file. Keep using --encoding to read files and stdin.
+        check: |
+          import subprocess
+          import sys
+          from pathlib import Path
+          source = "select 'café €'".encode("cp1252")
+          Path("old.sql").write_bytes(source)
+          for name, codec in [("old.sql", "utf-8"), ("-", "utf-16")]:
+              output = Path(f"{codec}.sql")
+              cmd = [sys.executable, "-m", "sqlparse", name, "-k", "upper", "-o", output,
+                     "--encoding", "cp1252", "--output-encoding", codec]
+              result = subprocess.run(cmd, input=source if name == "-" else b"", capture_output=True)
+              assert result.returncode == 0 and output.read_bytes() == "SELECT 'café €'".encode(codec)
+
+  - name: sql-spurious-aliases
+    set: second
+    before: "91cfc1bfcd86640538fa98b6ceaae64d0d4c9328"
+    after: "e8ae45d9f0e4238add9e24af2b8cfbc1665aab77"
+    request: |
+      Our lineage tool walks the groups in a query. Entire lists and
+      predicates report names or aliases borrowed from their children.
+      Have get_alias, get_real_name and get_name return None on groups
+      other than identifiers and functions. Keep name lookups working
+      on the individual columns and calls.
+    example: |
+      import sqlparse
+      column = sqlparse.parse("a.id AS ticket")[0].tokens[0]
+      assert column.get_alias() == "ticket" and column.get_real_name() == "id"
+    check: |
+      import sqlparse
+      from sqlparse.sql import Function, Identifier
+      def inspect(group):
+          if not isinstance(group, (Identifier, Function)):
+              assert (group.get_alias(), group.get_real_name(), group.get_name()) == (None, None, None)
+          for child in group.get_sublists():
+              inspect(child)
+      for query in [
+          "SELECT a.id AS ticket, cost fee FROM orders a WHERE actual = planned",
+          "SELECT coalesce(s.fee, 0) AS base FROM sales s",
+          "CASE WHEN qty = 0 THEN 'none' ELSE label END AS result",
+      ]:
+          inspect(sqlparse.parse(query)[0])
+    preserve: |
+      import sqlparse
+      column = sqlparse.parse("a.cost fee")[0].tokens[0]
+      assert (column.get_real_name(), column.get_alias(), column.get_name()) == ("cost", "fee", "fee")
+      call = sqlparse.parse("coalesce(s.fee, 0)")[0].tokens[0]
+      assert call.get_real_name() == call.get_name() == "coalesce"
+      assert call.get_alias() is None
+
+  - name: sql-comment-newlines
+    set: second
+    before: "ca6d149e0a8d2dfd95a44f859c891122983943ff"
+    after: "1499cffcd7c4d635b4297b44d48fb4fe94cf988e"
+    request: |
+      PostgreSQL joins adjacent string literals only when whitespace
+      between them includes a newline. Removing a trailing line comment
+      with strip_comments joins the lines and breaks our queries. Keep
+      those line breaks throughout the statement, including blank lines
+      and comments inside subqueries.
+    example: |
+      import sqlparse
+      assert sqlparse.format("SELECT 'in'\n'voice'", strip_comments=True) == "SELECT 'in'\n'voice'"
+    check: |
+      import sqlparse
+      def lines(query):
+          return [line.strip() for line in sqlparse.format(query, strip_comments=True).splitlines()]
+      for break_text in ["\n", "\r\n"]:
+          query = "SELECT 'in' -- part" + break_text + "'voice'"
+          assert lines(query) == ["SELECT 'in'", "'voice'"]
+      assert lines("SELECT sku -- note\n\nFROM sales") == ["SELECT sku", "", "FROM sales"]
+      query = "SELECT (SELECT sku-- key\nFROM stock) AS item -- label\nFROM sales"
+      assert lines(query) == ["SELECT (SELECT sku", "FROM stock) AS item", "FROM sales"]
+    preserve: |
+      import sqlparse
+      query = "SELECT '-- keep' /* omit */ FROM sales"
+      assert sqlparse.format(query, strip_comments=True).split() == "SELECT '-- keep' FROM sales".split()
+      assert sqlparse.format("SELECT/* gap */qty", strip_comments=True).split() == ["SELECT", "qty"]
+      assert sqlparse.format(query) == query

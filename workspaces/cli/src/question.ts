@@ -1,4 +1,5 @@
 // The exact words a reviewer sees. Changing a word here changes the question, so saved answers to the old one are not reused.
+import { posix } from "node:path";
 import type { Contract } from "./contracts.ts";
 import { type Change, type Line, nearest, type Snapshot } from "./git.ts";
 import type { Hint, Measure } from "./measure.ts";
@@ -9,25 +10,25 @@ export type Section = { title: string; text: string };
 
 export const EARLIER = `Trace the original trigger on today's code, including moves, changed callers and new rules. Answer each open or accepted finding exactly once.
 
-- If an existing exception still applies, put its number in "earlier" with "decision": "accepted". In "why", check the premise against all current uses. Keeping an exception is not a fix.
+- If a reason already accepted for this finding still applies, put its number in "earlier" with "decision": "accepted". In "why", check the premise against all current uses. Keeping an exception is not a fix.
 - If the problem is gone or was mistaken, use "earlier" with "decision": "fixed". In "why", show what removed the trigger or disproved it and what still works.
 - If the breach remains or returns, give one complete current entry in "problems" with "earlier" set to its finding number. In "why", identify the same obligation and operation and the facts that still fail or overturn an exception. Rewrite the problem and "doneWhen" together. Update or omit old evidence.
 
 Give a different breach a separate entry without a link, even on the same line.`;
 
 const SCOPE =
-  "Compare the same case before and after the change. Check exceptions, deliberate differences and actual migration steps. Ignore pre-existing problems. Code brought in from outside the repository is new. A pure move counts only if the destination breaks the rule.";
+  "Compare the same case before and after. Respect exceptions, deliberate differences and real migration steps. Ignore unrelated old problems. When the contract requires a new outcome, leaving one route unchanged can break that promise. Code brought in from outside the repository is new. A pure move counts only if the destination breaks the rule.";
 
 const PROOF = `Use a case the callers, data or contract allow. Trace the input through the guards to a wrong result. A direct violation of a written design rule also counts. Establish ownership from the rule or existing work. Calling the owner need not duplicate its job. For a split policy, show the same decision in both places and which result would be wrong after changing just one. For wording, show the wrong action a reader would take by following the text. Do not invent a step in the workflow. Leave out preferences and hypothetical features.`;
 
-export const REVIEW = `You review one change against one contract. Start with the assigned diff (+ added, - removed). Use the supplied files. Make any needed "search" and "read" calls together.
+export const REVIEW = `You review one change against one contract. Start with the assigned diff (+ added, - removed). Use complete files already shown. Request missing evidence in one batch of "search" and "read" calls.
 
-Follow each operation the rule protects from caller to result, including unchanged callers. When one path fails, check every other path that makes the same decision or publishes that result. Try the closest case that should still work. Check independent failures too.
+What does the rule require for each caller? Try to disprove each outcome independently. Even if the edited path works, trace other ways to get that result, including paths that bypass the edited code. Where state matters, start with existing data, make the change and try again. Check the next call after failure and the nearest case that must keep working. Check every assigned file before answering.
 
 Report only breaks caused by your assigned changes. ${SCOPE}
 ${PROOF}
 
-Give each problem once. Name the rule, cause and consequence. Use the assigned file as "path". Quote the responsible added or removed line, or the file entry for a pure move. If the break appears elsewhere, put that other file and quote in "evidence". In "doneWhen", cover the affected paths together and preserve the working case. Leave the implementation open unless the rule specifies it.
+Give each problem once. Name the rule, cause and consequence. Use the assigned file as "path". Quote the line that shows the break. It may be a removed line, a file entry for a move, or an unchanged line in the assigned file that bypasses a new requirement. If the break appears elsewhere, put that other file and quote in "evidence". In "doneWhen", cover the affected paths together and preserve the working case. Leave the implementation open unless the rule specifies it.
 
 Call "verdict" after checking the whole assignment. If it keeps the contract, return no problems.`;
 
@@ -36,7 +37,7 @@ export const CHECK = `You are the checker. Judge each finding independently by t
 A finding stands only when this change breaks the contract. ${SCOPE}
 ${PROOF}
 
-Test the reviewer's explanation yourself. If an example is weak, try a case that distinguishes the two paths before deciding. For a late or repeated claim, identify the changed premise or concrete evidence missed earlier. A new wording alone changes nothing. A past dismissal can be wrong.
+Identify the assigned edit that breaks the rule or leaves a required outcome incomplete. An unchanged line can demonstrate a bypass. Test the reviewer's explanation yourself. Try the same case through another route and after a relevant state change. Check which outcomes the contract actually requires. A weak example can have a sound replacement. A different requirement needs its own rule.
 
 For a linked earlier finding, check the obligation and affected operation. Set "different" to true if either differs, even on the same line. Judge the current claim on its own merits. When dismissing a revision or correcting a link, check the original open finding too. For that decision "resolved" is required. Explain why the original trigger is gone or the original claim was mistaken and the required behavior holds. Use an empty string if you cannot establish that. Disproving a new claim alone cannot close an old one.
 
@@ -45,7 +46,7 @@ An accepted reason applies only within its stated scope. To reopen it, show what
 For each new or revised finding that stands, supply both fields.
 
 - "goesWrong" replaces the entire explanation. Name the requirement, the current cause and the consequence. Show the proof, including what changed or was missed for a reversal.
-- "doneWhen" gives the checked outcome in one sentence. Test the fix against the failing case, other paths to that result and the nearest working case. Preserve what the contract and existing callers require. A limit or interface introduced by this draft can itself be wrong. Try inputs just beyond any new limit. Correct advice that leaves the defect or loses needed behavior. Require a particular implementation only if the contract does.
+- "doneWhen" gives the checked outcome in one sentence. Cover the failing case, all routes to that result and the closest working case, including repeated use. Preserve what the contract and existing callers require. A limit or interface introduced by this draft can itself be wrong. Try inputs just beyond any new limit. Correct advice that leaves the defect or loses needed behavior. Require a particular implementation only if the contract does.
 
 Only for a finding marked "The author's reason", judge the reply instead. Omit "goesWrong" and "doneWhen". The finding stands only if the code contradicts the reason (quote it under "contradiction") or the reason fails to explain the exception. A promise to fix it later or bare disagreement is insufficient.
 
@@ -106,6 +107,61 @@ function shorten(snapshot: Snapshot, path: string): string {
 /** Sections with an empty line between them, without those that have nothing to say. */
 const page = (...sections: (string | false | undefined)[]) => sections.filter(Boolean).join("\n\n");
 
+/** A relative link can supply evidence without making the linked file another rule. */
+function rule(contract: Contract, snapshot: Snapshot) {
+  const links = new Set<string>();
+  Bun.markdown.render(contract.text, {
+    link(label, { href }) {
+      const raw = href.split(/[?#]/)[0];
+      if (!raw || links.size >= 4) return label;
+      let target: string;
+      try {
+        target = decodeURIComponent(raw);
+      } catch {
+        return label;
+      }
+      if (/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(target)) return label;
+      const path = posix.join(posix.dirname(contract.path), target);
+      if (snapshot.paths.has(path) && path !== contract.path) links.add(path);
+      return label;
+    },
+  });
+  const evidence = [];
+  for (const path of links) {
+    const text = snapshot.read(path);
+    if (text) evidence.push(`## ${path}\n${excerpt(text, 3000)}`);
+  }
+  return page(
+    `# The contract\n\n${contract.text}`,
+    evidence.length > 0 && "# Files linked by the contract (evidence only)",
+    ...evidence,
+  );
+}
+
+function repair(changes: string) {
+  return (
+    changes &&
+    `# Edited since the last complete review\n\n${excerpt(changes, 4000)}\n\nThe assigned diff is against the base. A line marked + there may already have been reviewed. For each new claim explain in "why" what the repair broke, which premise changed or exactly what the previous review missed. A change of preference is insufficient.`
+  );
+}
+
+/** A long first file should not crowd every other file out of the reminder. */
+function assignedLines(files: Change[], snapshot: Snapshot) {
+  const patches = snapshot.diffs(0);
+  const each = Math.floor(6000 / files.length);
+  return files
+    .map(({ path }) => {
+      const text = patches.get(path) || NO_LINES;
+      const half = Math.floor(each / 2);
+      const lines =
+        text.length <= each
+          ? text
+          : text.slice(0, half) + "\n… (middle omitted) …\n" + text.slice(text.length - half);
+      return `${path}\n${lines}`;
+    })
+    .join("\n");
+}
+
 /** What one reviewer looks at: some of the changed files, with one contract in mind. */
 type View = { contract: Contract; files: Change[]; measure: () => Promise<Measure> };
 
@@ -117,17 +173,22 @@ export async function reviewQuestion(
 ): Promise<string> {
   const hints = evidence(files, await measure());
   return page(
-    `# The contract\n\n${contract.text}`,
+    rule(contract, snapshot),
     numbers(hints),
     await lookAhead(hints.leftovers, snapshot),
     `# Your files\n\nOnly these files can be "path". Any file can supply evidence.\n${files.map(({ path }) => `- ${path}`).join("\n")}`,
     files.length < snapshot.changes.length &&
-      `# Assigned lines against the base\n\n${excerpt(files.map(({ path }) => `${path}\n${snapshot.diffs(0).get(path) || NO_LINES}`).join("\n"), 6000)}`,
-    changes &&
-      `# Edited since the last complete review\n\n${excerpt(changes, 3000)}\n\nStart with the repair. Check what these edits can change, including unchanged callers. Then check the whole assigned diff. For any new issue explain in "why" what this edit broke or what the earlier review missed.`,
+      `# Assigned lines against the base\n\n${assignedLines(files, snapshot)}`,
+    repair(changes),
+    changes && "Trace the repair through unchanged callers and check the full assignment.",
     previous.length > 0 &&
-      `${priorDecisions(previous)}\n\nLink a returning fixed finding by number. Explain the change or earlier mistake in "why".`,
+      `${priorDecisions(previous)}\n\nLeave closed findings out of the "earlier" list. If the same breach returns, link its number in "problems" and explain why.`,
     earlier.length > 0 && `# Found earlier\n\n${EARLIER}\n\n${earlier.map(recall).join("\n\n")}`,
+    earlier.some((finding) => finding.state === "accepted") &&
+      `Check the original operation first. For example, suppose finding 4 was excused only while A was the sole caller. B now uses the same code. If both operations break the rule:
+- In "problems", report A's failure with "earlier": 4 and explain in "why" how the exception expired.
+- Add B's failure to "problems" without a number.
+- Leave 4 out of the "earlier" list.`,
   );
 }
 
@@ -196,15 +257,29 @@ export type Claim = {
   reason?: string;
 };
 
-export const checkQuestion = (contract: Contract, claims: Claim[], prior: Finding[]): string =>
+export const checkQuestion = (
+  contract: Contract,
+  claims: Claim[],
+  prior: Finding[],
+  snapshot: Snapshot,
+  changes: string,
+): string =>
   page(
-    `# The contract\n\n${contract.text}`,
+    rule(contract, snapshot),
+    repair(changes),
+    changes &&
+      !claims[0]?.reason &&
+      "Verify the reason for raising each claim now, even if the reviewer omitted it. Include the specific evidence in goesWrong for each claim that stands.",
     priorDecisions(prior),
     ...claims.map(({ problem, previous, why, reason }, at) =>
       page(
         `# Finding ${at + 1}\n\n${describeProblem(problem)}`,
         previous && `Earlier finding\n${recall(previous)}`,
         why && `Reviewer’s explanation: ${why}`,
+        changes &&
+          !why &&
+          !reason &&
+          "No explanation for raising this now. Establish the missed evidence or changed premise yourself.",
         reason && `The author's reason: ${reason}`,
         reason &&
           problem.refused &&

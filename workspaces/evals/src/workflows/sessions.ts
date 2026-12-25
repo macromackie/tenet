@@ -1,168 +1,59 @@
-// Compare complete repair sessions on one draft, including the wait for each CLI command.
-import { existsSync } from "node:fs";
-import { relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { issuesFile } from "@tenet/cli/cli";
-import { freeze } from "@tenet/cli/git";
-import { tenetFolder } from "@tenet/cli/memory";
-import { MODELS, requireAccess } from "@tenet/cli/reviewer";
-import { applyChanges, changedFiles, type Files, withDraft } from "../cases.ts";
-import { inParallel, repeatCount } from "../parallel.ts";
+import { withDraft } from "../cases.ts";
+import { authorModel } from "../model.ts";
 import { median } from "../report.ts";
-import { watchTrace } from "../review.ts";
+import {
+  type Arm,
+  arms,
+  type Binaries,
+  compare,
+  comparisonOptions,
+  followUp,
+  reviewer,
+  type Round,
+  runSessions,
+  scoreSession,
+} from "../sessions.ts";
+import { sessionBudget } from "../turn.ts";
 import { failures } from "./project.ts";
-import { assess, assignment, attempt, correct, edit, handoff, publicInput, sessionBudget } from "./run.ts";
+import { assess, sessionAssignment, attempt, correct, edit, handoff, publicInput } from "./run.ts";
 import { findWorkflow, sessionWorkflows, type Workflow } from "./sets.ts";
-
-export type Binaries = { baseline: string; candidate: string };
-const arms = ["alone", "baseline", "candidate"] as const;
-type Arm = (typeof arms)[number];
-
-export const comparisonOptions = {
-  baseline: { type: "string" },
-  candidate: { type: "string" },
-  repeat: { type: "string", default: "1" },
-  "at-once": { type: "string", default: "2" },
-  save: { type: "string" },
-} as const;
-
-export function binaries(values: { baseline?: string | undefined; candidate?: string | undefined }) {
-  if (!values.candidate || !values.baseline)
-    throw new Error("Pass --candidate and --baseline with the paths to two compiled Tenet binaries.");
-  const paths = { candidate: resolve(values.candidate), baseline: resolve(values.baseline) };
-  function version(path: string) {
-    const { success, stdout } = Bun.spawnSync([path, "--version"]);
-    if (!success || !stdout.toString().startsWith("tenet "))
-      throw new Error(`Expected a Tenet binary at ${path}`);
-    return stdout.toString().trim();
-  }
-  const versions = { candidate: version(paths.candidate), baseline: version(paths.baseline) };
-  return { paths, versions };
-}
-
-export async function review(
-  binary: string,
-  root: string,
-  reply: string,
-  stopAt: number,
-  history: { tree: string; status: number; unfinished: string[] }[],
-) {
-  const started = performance.now();
-  using snapshot = freeze(root);
-  const { tree } = snapshot;
-  const home = tenetFolder(root);
-  const issues = issuesFile(home);
-  const readTrace = watchTrace(home);
-  const command = [binary];
-  if (reply) command.push("reply", "--", reply);
-  const timeout = Math.ceil(stopAt - performance.now());
-  const child = timeout > 0 ? Bun.spawn(command, { cwd: root, stderr: "pipe", timeout }) : undefined;
-  const [stdout, stderr, status] = child
-    ? await Promise.all([child.stdout.text(), child.stderr.text(), child.exited])
-    : (["", "Review timed out.", 2] as const);
-  const seconds = (performance.now() - started) / 1000;
-  // The author gets the printed words but cannot open files in this checkout.
-  let feedback = stdout + stderr;
-  if (stdout.includes(`Read ${relative(root, issues)} before editing.`) && existsSync(issues))
-    feedback += "\n" + (await Bun.file(issues).text());
-  const trace = readTrace();
-  const requests = trace?.agents.flatMap((agent) => agent.calls) ?? [];
-  const cost = requests.reduce((sum, call) => sum + (call.cost ?? 0), 0);
-  const retries = requests.filter((call) => call.again).length;
-  const unfinished: string[] = [];
-  if (trace) {
-    if (trace.tree !== tree) unfinished.push("The review covered a different tree.");
-    if (trace.unfinished !== 0) unfinished.push("The review did not finish.");
-    if (
-      status === 0 &&
-      (trace.open !== 0 || !trace.contracts.length || trace.contracts.some((c) => c.result !== "kept"))
-    )
-      unfinished.push("The CLI passed without clearing every contract.");
-  } else {
-    // An exact reuse with no model calls writes no trace.
-    const reused = history.some((r) => r.tree === tree && r.status === status && !r.unfinished.length);
-    if (!reused || !feedback.includes("tree " + tree.slice(0, 7))) unfinished.push("No review of this tree.");
-  }
-  if (status !== 0 && status !== 1) unfinished.push("No verdict.");
-  const clear = status === 0 && !unfinished.length;
-  return {
-    tree,
-    reply,
-    feedback,
-    status,
-    cost,
-    seconds,
-    unfinished,
-    clear,
-    trace,
-    calls: requests.length,
-    retries,
-  };
-}
-
-type Round = Awaited<ReturnType<typeof review>> & { files: Files };
 
 export async function sessions(work: Workflow, binaries: Binaries, index: number, editor = edit) {
   const { project, task } = work;
-  const job = assignment(work);
+  const job = sessionAssignment(work);
 
   function assisted(binary: string, rounds: Round[]) {
-    return withDraft(job.base, job.draft, async ({ root }) => {
-      let current = job.draft;
-      return attempt(job, editor, {
-        async review(files, stopAt, reply) {
-          applyChanges(root, changedFiles({ from: current, to: files }));
-          current = files;
-          const result = await review(binary, root, reply, stopAt, rounds);
-          rounds.push({ ...result, files });
-          return result;
-        },
-      });
-    });
+    return withDraft(job.base, job.draft, ({ root }) =>
+      attempt(job, editor, { review: reviewer(binary, root, job.draft, rounds) }),
+    );
   }
 
   async function run(arm: Arm) {
     const rounds: Round[] = [];
     const initial = arm === "alone" ? await attempt(job, editor, {}) : await assisted(binaries[arm], rounds);
-    // Only final verification counts against an author's time. Audit earlier reviews after the clock stops.
-    const reviews = [];
-    for (const { files, ...result } of rounds) {
+    const scores = await scoreSession(initial.result, rounds, async (files) => {
       const checks = await assess(job, files);
-      const works = correct(checks);
-      const falseGreen = result.status === 0 && (!result.clear || !works);
-      reviews.push({ ...result, ...checks, correct: works, falseGreen });
-    }
-    // A later explanation or refactor cannot earn first-try credit for an earlier working repair.
-    const repaired = reviews.findIndex((r) => r.correct);
-    const first = {
-      ...initial.result,
-      reviews,
-      repair: repaired > 0 ? repaired + 1 : null,
-      clearedRepair: repaired > 0 ? reviews[repaired]!.clear : null,
-      chargedSeconds: initial.result.passed ? initial.result.seconds : sessionBudget.seconds,
-    };
-    const alreadySolved =
-      first.passed && !(await failures(initial.files, [task.next.example, ...task.next.verify])).length;
-    const next =
-      first.passed && !alreadySolved
-        ? (await attempt(handoff(job, task, initial.files), editor, {})).result
-        : undefined;
-    return { first, alreadySolved, next };
+      return { ...checks, correct: correct(checks) };
+    });
+    const first = { ...initial.result, ...scores };
+    const follow = await followUp(
+      first,
+      async () => !(await failures(initial.files, [task.next.example, ...task.next.verify])).length,
+      () => attempt(handoff(job, task, initial.files), editor, {}),
+    );
+    return { first, alreadySolved: follow?.alreadySolved ?? false, next: follow?.result };
   }
 
-  const order: Arm[] = index % 2 ? ["candidate", "baseline"] : ["baseline", "candidate"];
-  order.splice(index % 3, 0, "alone");
-  const outcomes = {} as Record<Arm, Awaited<ReturnType<typeof run>>>;
-  for (const arm of order) outcomes[arm] = await run(arm);
+  const outcomes = await compare(index, run);
   return {
     name: task.name,
     set: work.set,
     project: project.name,
     clean: !task.fix.length,
     input: publicInput(job, task),
-    model: editor === edit ? MODELS.review : undefined,
+    model: editor === edit ? authorModel : undefined,
     budget: sessionBudget,
-    order,
     ...outcomes,
   };
 }
@@ -207,7 +98,7 @@ function report(results: Trial[]) {
       `  Calls to verified submission: median ${counts[rank(0.5)] ?? "unreached"}, p90 ${counts[rank(0.9)] ?? "unreached"}.`,
     );
     console.log(
-      `  ${reviews.length} reviews, ${green} false greens, ${incomplete} incomplete. ${requests} review model calls including ${retries} retries. Median wait: ${median(initial).toFixed(1)}s first review, ${median(wait).toFixed(1)}s all rechecks.`,
+      `  ${reviews.length} reviews, ${green} false greens, ${incomplete} incomplete. ${requests} review model calls including ${retries} retries. Median duration: ${median(initial).toFixed(1)}s first review, ${median(wait).toFixed(1)}s all rechecks.`,
     );
   }
   for (const arm of ["baseline", "alone"] as const) {
@@ -232,39 +123,13 @@ if (import.meta.main) {
     options: { ...comparisonOptions, set: { type: "string" } },
   });
   if (new Set(positionals).size !== positionals.length) throw new Error("Select each workflow only once.");
-  const repeat = repeatCount(values.repeat);
   const set = values.set ?? (positionals.length ? "all" : "original");
   const choices = sessionWorkflows.filter((w) => set === "all" || set === w.set);
   if (!choices.length) throw new Error("Use --set original, fresh, large or all.");
   const selected = positionals.length ? positionals.map((name) => findWorkflow(name, choices)) : choices;
-  const { paths, versions } = binaries(values);
-  await requireAccess();
-  const results = await inParallel(
-    Array.from({ length: repeat }, (_, trial) =>
-      selected.map((work, index) => ({ work, index, trial })),
-    ).flat(),
-    async ({ work, index, trial }) => {
-      const result = await sessions(work, paths, index + trial);
-      console.log(result.name, ...arms.map((a) => `${a} ${result[a].first.passed ? "pass" : "fail"}`));
-      return { ...result, versions, trial: trial + 1 };
-    },
-    values,
-  );
+  const results = await runSessions(selected, values, sessions);
   for (const [set, trials] of Map.groupBy(results, (r) => r.set)) {
     console.log(`${set}: ${trials.length} trials on ${new Set(trials.map((r) => r.name)).size} workflows`);
     report(trials);
   }
-  if (
-    results.some((r) =>
-      arms.some((a) => {
-        const { first, next } = r[a];
-        return (
-          first.reviews.some((s) => s.unfinished.length) ||
-          first.steps.at(-1)?.error ||
-          next?.steps.at(-1)?.error
-        );
-      }),
-    )
-  )
-    process.exitCode = 2;
 }

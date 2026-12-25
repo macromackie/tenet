@@ -16,6 +16,29 @@ import { startingContracts } from "@tenet/cli/cli";
 import type { Expected } from "./grade.ts";
 
 export type Files = Record<string, string>;
+export function callerContract(applies: string, request = "[REQUEST.md](../REQUEST.md)") {
+  return `---
+applies: "${applies}"
+---
+# Keep the behavior callers rely on
+
+Meet the request in ${request} for every affected caller. Keep the existing public behavior
+outside that request, including error handling and repeated use.
+
+## Why
+
+A fix in one entry point can leave another caller with the old behavior.
+
+## Bad
+
+An option works on the first invocation but disappears when the same object is used again.
+
+## Good
+
+Both calls honor the option. Callers who omit it still get the previous default.
+`;
+}
+
 export function starterFiles(moduleMap?: string): Files {
   return Object.fromEntries(
     Object.entries(startingContracts(moduleMap)).map(([name, text]) => [`.contracts/${name}.md`, text]),

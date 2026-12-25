@@ -4,7 +4,7 @@ import { execute, loadSource } from "./environment.ts";
 type Task = { request: string; check: string };
 type Incident = Task & {
   name: string;
-  set: "tune" | "hold" | "fresh";
+  set: "tune" | "hold" | "fresh" | "first" | "second";
   before: string;
   after: string;
   example: string;
@@ -21,6 +21,23 @@ export function incidents() {
       const { repo, source, cases } = read<Package & { cases: Incident[] }>("incidents", file);
       return cases.map((item) => ({ ...item, repo, source }));
     });
+}
+
+export function selectIncidents(set: string | undefined, names: string[], partial: boolean) {
+  if (set && names.length) throw new Error("Choose a set or named cases.");
+  if (new Set(names).size !== names.length) throw new Error("Select each incident only once.");
+  const available = incidents();
+  const selected = names.length
+    ? names.map((name) => {
+        const task = available.find((t) => t.name === name);
+        if (!task) throw new Error(`Unknown incident: ${name}`);
+        return task;
+      })
+    : available.filter((t) => set === "all" || t.set === (set ?? "tune"));
+  if (partial && selected.some((t) => t.set !== "tune"))
+    throw new Error("Partial fixes are available only on the development set.");
+  if (!selected.length) throw new Error("No matching cases.");
+  return selected;
 }
 
 export async function verify(files: Files, task: Case, next?: Task) {

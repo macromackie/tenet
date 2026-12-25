@@ -1,0 +1,321 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+cases:
+  - name: tomlkit-batch-replacement
+    set: first
+    before: "ec7e2427531bbded59ccf46caa93f3bfb7132aa9"
+    after: "63853a9b7618ec985e9c5511fc6abf1b7353cac0"
+    request: |
+      Our editor can replace a job in an array of tables with a string. The
+      edit appears to succeed until we save. Raise ValueError for non-table
+      entries in index or slice assignments. Reject the whole edit if even
+      one entry is invalid so we can correct it and save the same document.
+    example: |
+      from tomlkit import parse
+      doc = parse('[[job]]\nname = "lint"\n')
+      doc["job"][0] = {"name": "format"}
+      assert doc["job"][0]["name"] == "format"
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "[[job]]\nid = 1 # nightly\n[[job]]\nid = 2\n[[job]]\nid = 3\n"
+      doc = parse(text)
+      jobs = doc["job"]
+      for index, value in [(-1, "skip"), (slice(1, 3), [{"id": 4}, False]),
+                           (slice(None, None, 2), iter([{"id": 5}, [6]]))]:
+          try:
+              jobs[index] = value
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Accepted a job that is not a table")
+          assert list(jobs) == tomllib.loads(text)["job"]
+          assert dumps(doc) == text
+      jobs[1:] = [{"id": 9}]
+      assert tomllib.loads(dumps(doc))["job"] == [{"id": 1}, {"id": 9}]
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse, table
+      doc = parse("[[job]]\nid = 1\n[[job]]\nid = 2\n")
+      jobs = doc["job"]
+      jobs[-1] = table().add("id", 6)
+      jobs[:1] = ({"id": n} for n in (4, 5))
+      assert [job["id"] for job in jobs] == [4, 5, 6]
+      assert tomllib.loads(dumps(doc)) == doc.unwrap()
+    next:
+      - request: |
+          We also append batches of jobs from an iterator. Make extend and +=
+          reject a bad batch with ValueError without appending any part of it.
+          A retry with valid jobs should add each one exactly once in order.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          for use_extend in (True, False):
+              text = "[[job]]\nid = 1\n"
+              doc = parse(text)
+              jobs = doc["job"]
+              for bad in (True, False):
+                  batch = iter([{"id": 2}, 3 if bad else {"id": 3}])
+                  try:
+                      if use_extend:
+                          jobs.extend(batch)
+                      else:
+                          jobs += batch
+                  except ValueError:
+                      assert bad and dumps(doc) == text and len(jobs) == 1
+                  else:
+                      assert not bad
+              assert tomllib.loads(dumps(doc))["job"] == [{"id": i} for i in (1, 2, 3)]
+
+  - name: tomlkit-encoder-context
+    set: first
+    before: "dee4dccd45309ff68f7675edbcfb909c259a5318"
+    after: "2510cccbb44d56e05eb3f6ba1921091b0720b4ac"
+    request: |
+      Our export plugins can ask for the containing table or the sort setting.
+      A plugin asking only for _parent gets an unexpected keyword. One asking
+      only for _sort_keys misses sorted exports. Supply each keyword the
+      encoder accepts, including through **kwargs. Keep the value argument
+      separate even if its name matches a context keyword.
+    example: |
+      from tomlkit import item, register_encoder
+      @register_encoder
+      def label(value):
+          return item("custom")
+      assert item(object()) == "custom"
+    check: |
+      import tomllib
+      from tomlkit import dumps, item, register_encoder, table, unregister_encoder
+      value = object()
+      parent = table()
+      def by_parent(value, *, _parent):
+          return item(_parent is parent)
+      def by_order(value, _sort_keys=False):
+          return item(_sort_keys)
+      def both(value, **options):
+          return item(options["_parent"] is parent and options["_sort_keys"])
+      def named(_parent, **options):
+          return item(_parent is value and options["_sort_keys"])
+      for encoder in (by_order, by_parent, both, named):
+          register_encoder(encoder)
+          assert item(value, _parent=parent, _sort_keys=True).unwrap() is True
+          if encoder is by_order:
+              for sort in (False, True):
+                  text = dumps({"feed": {"mode": value}}, sort_keys=sort)
+                  assert tomllib.loads(text)["feed"]["mode"] is sort
+          unregister_encoder(encoder)
+    preserve: |
+      from tomlkit import item, register_encoder
+      from tomlkit.exceptions import ConvertError
+      calls = []
+      @register_encoder
+      def skip(value, /):
+          raise ConvertError("Unknown type")
+      @register_encoder
+      def broken(value, _parent=None, _sort_keys=False):
+          calls.append(value)
+          raise TypeError("Missing unit")
+      token = object()
+      try:
+          item(token)
+      except TypeError as error:
+          assert str(error) == "Missing unit" and calls == [token]
+      else:
+          raise AssertionError("An encoder error was swallowed")
+
+  - name: tomlkit-split-settings
+    set: first
+    before: "3cc03fe34d522becf689bc9a72c1781ce7356115"
+    after: "55d07680cabf023885d511d2bf2000963e4e3dc7"
+    request: |
+      Our build settings declare a cache subtable before [build] and finish
+      the cache settings after another section. Updating the cache and the
+      publish destination together can lose other build settings or crash.
+      The new cache can be a table, an array of tables or false. Keep both
+      edits and unrelated settings in memory and on disk in either update
+      order, even if we already removed the old cache subtable.
+    example: |
+      from tomlkit import parse
+      doc = parse("[build.cache.disk]\nsize = 3\n[build]\nslots = 4\n")
+      assert doc["build"]["cache"]["disk"]["size"] == 3
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = ("[build.cache.disk]\nsize = 3\n[build]\nslots = 4\n"
+              "[build.publish]\nport = 8000\n[build.cache]\nttl = 10\n")
+      for cache in ({"ttl": 90}, [{"ttl": 45}], False):
+          patch = {"cache": cache, "publish": {"port": 8080}}
+          for remove in (True, False):
+              for order in (patch, dict(reversed(patch.items()))):
+                  doc = parse(text)
+                  build = doc["build"]
+                  if remove:
+                      build["cache"].pop("disk")
+                  try:
+                      build.update(order)
+                  except IndexError as error:
+                      raise AssertionError("Could not update the split settings") from error
+                  expected = {"slots": 4, **patch}
+                  assert build.unwrap() == expected
+                  assert doc.unwrap() == {"build": expected}
+                  assert tomllib.loads(dumps(doc)) == {"build": expected}
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "[build.cache]\nttl = 30\n[release]\nslots = 2\n[build]\nslots = 4\n"
+      doc = parse(text)
+      doc["build"].update({"slots": 8})
+      expected = tomllib.loads(text)
+      expected["build"]["slots"] = 8
+      assert tomllib.loads(dumps(doc)) == expected
+
+  - name: tomlkit-sort-sections
+    set: second
+    before: "3ea5ff331c35a382b25bb27b26e588f43db76860"
+    after: "543fcef39c6aceb4f5ebca15ec0def00d5568386"
+    request: |
+      Our config exporter sorts nested keys when it starts from a dict, but
+      only top-level keys after reading a file. Make sort_keys=True sort
+      parsed tables recursively, including inline tables inside arrays and
+      each entry in a top-level array of tables. Keep comments with their
+      settings, keep inline tables inline and preserve list order. Leave
+      the original document untouched for the editor.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("weight = 7\ncost = 2\n")
+      assert dumps(doc, sort_keys=True).startswith("cost = 2\n")
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      from tomlkit.items import InlineTable
+      text = ("[plan]\nweight = 7\n# per box\ncost = 2\n"
+              "stops = [{zone=8, bay=3}, {zone=1, bay=5}]\n"
+              "[[route]]\nmiles = 12\nid = 8\n"
+              "[[route]]\nmiles = 4\nid = 1\n")
+      doc = parse(text)
+      output = dumps(doc, sort_keys=True)
+      result = tomllib.loads(output)
+      assert result == tomllib.loads(text)
+      plan = result["plan"]
+      assert list(plan) == ["cost", "stops", "weight"]
+      assert all(list(stop) == ["bay", "zone"] for stop in plan["stops"])
+      assert all(list(route) == ["id", "miles"] for route in result["route"])
+      assert all(isinstance(stop, InlineTable) for stop in parse(output)["plan"]["stops"])
+      assert "# per box\ncost" in output
+      assert dumps(doc) == text
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "[store]\nzone = 7\nbins = [9, 1]\n[store.address]\nzip = 12345\n"
+      assert dumps(parse(text)) == text
+      data = tomllib.loads(text)
+      sorted_store = tomllib.loads(dumps(data, sort_keys=True))["store"]
+      assert list(sorted_store) == ["bins", "zone", "address"]
+      assert sorted_store == data["store"]
+    next:
+      - request: |
+          Routes now contain their own array of legs. Sorting puts the route
+          weight under the last leg when the legs header sorts before weight.
+          Keep all route settings in their own section, including inline
+          tables, and keep sorting keys within each section.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          text = ("[route]\nweight = 7\ncost = 6\nunits = {weight='kg', cost='USD'}\n"
+                  "[[route.legs]]\nmiles = 12\nid = 8\n"
+                  "[[route.legs]]\nmiles = 4\nid = 1\n")
+          doc = parse(text)
+          result = tomllib.loads(dumps(doc, sort_keys=True))
+          assert result == tomllib.loads(text)
+          route = result["route"]
+          assert list(route) == ["cost", "units", "weight", "legs"]
+          assert list(route["units"]) == ["cost", "weight"]
+          assert all(list(leg) == ["id", "miles"] for leg in route["legs"])
+          assert dumps(doc) == text
+
+  - name: tomlkit-historical-offsets
+    set: second
+    before: "6746dc7dc41a54c3998fcd7701ef7ddfe3fb6c02"
+    after: "0666206d5267779966390f4ebfa22a45cdd3745a"
+    request: |
+      Some historical timestamps have UTC offsets that include seconds.
+      The TOML we export for them cannot be read back. Write these times
+      in UTC without changing the instant or the in-memory local time.
+      This should work for Python datetimes and TOML datetime items,
+      including after edits and arithmetic. Keep whole-minute offsets.
+    example: |
+      from datetime import datetime, timezone
+      from tomlkit import dumps, parse
+      stamp = datetime(1900, 1, 1, tzinfo=timezone.utc)
+      assert parse(dumps({"stamp": stamp}))["stamp"] == stamp
+    check: |
+      import tomllib
+      from datetime import datetime, timedelta, timezone
+      from tomlkit import dumps, item
+      from tomlkit.items import DateTime
+      for seconds in (19, -2254):
+          zone = timezone(timedelta(seconds=seconds))
+          stamp = datetime(1890, 1, 1, 0, 0, 9, 123456, zone)
+          direct = DateTime(1890, 1, 1, 0, 0, 9, 123456, zone)
+          wrapped = item(stamp)
+          delta = timedelta(seconds=75)
+          for value, expected in [(stamp, stamp), (direct, stamp), (wrapped, stamp),
+                                  (wrapped + delta, stamp + delta),
+                                  (wrapped.replace(day=2), stamp.replace(day=2))]:
+              try:
+                  saved = tomllib.loads(dumps({"stamp": value}))["stamp"]
+              except tomllib.TOMLDecodeError as error:
+                  raise AssertionError("Unreadable timestamp") from error
+              assert saved == expected and saved.utcoffset() == timedelta(0)
+              assert value == expected and value.tzinfo == zone
+    preserve: |
+      import tomllib
+      from datetime import datetime, timedelta, timezone
+      from tomlkit import dumps, item
+      for zone in (None, timezone.utc, timezone(timedelta(hours=5, minutes=45))):
+          stamp = datetime(2020, 6, 1, 12, 34, tzinfo=zone)
+          saved = tomllib.loads(dumps({"stamp": item(stamp)}))["stamp"]
+          assert saved == stamp and saved.utcoffset() == stamp.utcoffset()
+
+  - name: tomlkit-inline-deletion
+    set: second
+    before: "3cdcbde4f35afd83010fcd0a29e5f3665d674628"
+    after: "87fc86a8d1b4d920a7ed277eaea947c6228729ed"
+    request: |
+      Removing one dotted key from an inline table can leave two definitions
+      of its parent in the file. It happens when several keys share two or
+      more levels of nesting. Let us delete or pop a leaf and save valid
+      TOML. Keep the other entries under that prefix and unrelated branches.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("limits = {disk.soft = 5, disk.hard = 8}\n")
+      del doc["limits"]["disk"]["soft"]
+      assert parse(dumps(doc))["limits"]["disk"] == {"hard": 8}
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for prefix in ("eu.disk", "eu.cache.disk"):
+          text = ("limits = {" + prefix + ".soft = 5, eu.cores = 4, "
+                  + prefix + ".hard = 8, us.cores = 6}\n")
+          for leaf in ("soft", "hard"):
+              doc = parse(text)
+              expected = tomllib.loads(text)
+              limits, wanted = doc["limits"], expected["limits"]
+              for key in prefix.split("."):
+                  limits, wanted = limits[key], wanted[key]
+              removed = wanted.pop(leaf)
+              if leaf == "soft":
+                  del limits[leaf]
+              else:
+                  assert limits.pop(leaf) == removed
+              try:
+                  saved = tomllib.loads(dumps(doc))
+              except tomllib.TOMLDecodeError as error:
+                  raise AssertionError("Invalid inline table after deletion") from error
+              assert saved == expected and doc.unwrap() == expected
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      doc = parse("limits = {disk.soft = 5, cores = 2}\n")
+      del doc["limits"]["disk"]["soft"]
+      assert tomllib.loads(dumps(doc)) == {"limits": {"disk": {}, "cores": 2}}

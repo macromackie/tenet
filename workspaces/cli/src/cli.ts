@@ -125,7 +125,13 @@ export async function main(args: string[], cwd: string): Promise<number> {
   if (!reply) branch.remember(scope, snapshot.base);
   const memory = branch.history(scope);
   const flags = scope.base === EVERYTHING ? ["--all"] : scope.base ? ["--base", scope.base] : [];
-  if (!changes.length) {
+  const report = await checkChange({ plan: review, memory, folder }, { stopAt: STOP_AFTER_MS, reply });
+  if (report.unfinished.length)
+    printUnfinished(
+      report.unfinished,
+      commandLine(report.unfinished.some((one) => one.wholeChange) ? flags : args),
+    );
+  else if (!changes.length) {
     const where = paths.length ? " under " + paths.join(", ") : "";
     const since = snapshot.base === EVERYTHING ? "" : " since " + snapshot.base;
     const next = paths.length
@@ -149,8 +155,7 @@ export async function main(args: string[], cwd: string): Promise<number> {
           unread(snapshot.paths),
       );
   }
-  const report = await checkChange({ plan: review, memory, folder }, { stopAt: STOP_AFTER_MS, reply });
-  present(report, commandLine(args), flags, cwd, issuesFile(folder));
+  present(report, flags, cwd, issuesFile(folder));
   return report.status;
 }
 
@@ -162,7 +167,7 @@ function commandLine(args: string[]) {
 
 export const issuesFile = (folder: string) => join(folder, "issues.txt");
 
-function present(report: Report, again: string, flags: string[], cwd: string, issuesFile: string) {
+function present(report: Report, flags: string[], cwd: string, issuesFile: string) {
   const {
     plan: { snapshot, changes, paths },
     open,
@@ -178,7 +183,8 @@ function present(report: Report, again: string, flags: string[], cwd: string, is
     );
   for (const f of report.moved)
     print(
-      `Issue ${issueOf(f)} moved to ${f.path}, outside this review. It remains open. Run ${commandLine(flags)} to include it.`,
+      `Issue ${issueOf(f)} moved to ${f.path}, outside this review. It remains open.` +
+        (unfinished.length ? "" : ` Run ${commandLine(flags)} to include it.`),
     );
   if (heard) printReply(heard, report.plan.contracts);
   for (const f of closed)
@@ -204,9 +210,7 @@ function present(report: Report, again: string, flags: string[], cwd: string, is
       );
     }
   }
-  if (unfinished.length)
-    printUnfinished(unfinished, unfinished.some((one) => one.wholeChange) ? commandLine(flags) : again);
-  if (open.length) {
+  if (open.length && !unfinished.length) {
     const rerun = commandLine([
       ...flags,
       ...paths.map((path) => relative(cwd, join(snapshot.root, path)) || "."),
@@ -237,6 +241,8 @@ async function evaluate(
   const others = contracts.filter((one) => one !== contract);
   const trial = { snapshot, folder, contract, old, others };
   const { misread, named, seen, unfinished, cost } = await tryOut(trial, { on, stopAt: STOP_AFTER_MS });
+  if (unfinished.length > 0)
+    printUnfinished(unfinished, commandLine(["eval", name, ...(on ? ["--on", on] : [])]));
   if (misread) printMisread(misread);
   const governs = !named || governed(contract, named.snapshot.changes).length > 0;
   if (named) printCaught(named, { on, contract, old, governs });
@@ -254,9 +260,7 @@ async function evaluate(
   for (const { commit, title, findings, snapshot: change } of seen)
     for (const one of findings)
       print(`\n${commit} ${title}\n${describeLanded({ ...one, findings: [one] }, change)}`);
-  if (unfinished.length > 0)
-    printUnfinished(unfinished, commandLine(["eval", name, ...(on ? ["--on", on] : [])]));
-  else
+  if (!unfinished.length)
     print(
       "\nIf you would not act on one of these findings, or one is missing, edit the contract and run this again. Only its new words are asked about.",
     );
@@ -265,9 +269,10 @@ async function evaluate(
 }
 
 function printUnfinished(unfinished: Report["unfinished"], again: string) {
-  print(`\nNot finished: ${unfinished.map(({ name }) => name).join(", ")}`);
+  print(
+    `Not finished. To continue, run\n  ${again}\n\nNo answer for ${unfinished.map(({ name }) => name).join(", ")}.`,
+  );
   for (const why of new Set(unfinished.map((one) => one.why))) print(`  ${why.slice(0, 300)}`);
-  print(`To continue, run ${again}.`);
 }
 
 /** The examples that did not show a fresh reader what they are there to show. */

@@ -1,0 +1,314 @@
+repo: theskumar/python-dotenv
+source: src/dotenv
+cases:
+  - name: dotenv-load-opt-out
+    set: first
+    before: "666984de9a730a54438362b1adedd09bb1e9f5c7"
+    after: "c715d19fb88e81f04cf3506a3c2c2812621d1b46"
+    request: |
+      Several dependencies call load_dotenv on startup. Our .env belongs to a
+      different tool. Let us disable loading with PYTHON_DOTENV_DISABLED set
+      to 1, true, t, yes or y, ignoring case. While disabled, load_dotenv
+      should return False without searching or reading, even with an explicit
+      source or override=True. Keep dotenv_values available for inspection.
+    example: |
+      import os
+      from io import StringIO
+      from dotenv import load_dotenv
+      assert load_dotenv(stream=StringIO("THEME=light\n"))
+      assert os.environ["THEME"] == "light"
+    check: |
+      import os
+      from io import StringIO
+      from pathlib import Path
+      from dotenv import load_dotenv
+      os.environ["THEME"] = "dark"
+      path = Path("preview.env")
+      path.write_text("THEME=light\n")
+      incoming = StringIO("FONT=serif\n")
+      for flag in ("1", "TrUe", "T", "YES", "y"):
+          os.environ["PYTHON_DOTENV_DISABLED"] = flag
+          assert load_dotenv(path, override=True) is False
+          assert load_dotenv(stream=incoming) is False
+          assert incoming.tell() == 0 and "FONT" not in os.environ
+          assert os.environ["THEME"] == "dark"
+      assert load_dotenv() is False
+      os.environ["PYTHON_DOTENV_DISABLED"] = "0"
+      assert load_dotenv(stream=incoming) and os.environ["FONT"] == "serif"
+    preserve: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      os.environ["PYTHON_DOTENV_DISABLED"] = "yes"
+      assert dotenv_values(stream=StringIO("THEME=sand\n")) == {"THEME": "sand"}
+      assert "THEME" not in os.environ
+      for flag in ("", "false", "no"):
+          os.environ["PYTHON_DOTENV_DISABLED"] = flag
+          os.environ["THEME"] = "dark"
+          assert load_dotenv(stream=StringIO("THEME=light\n"))
+          assert os.environ["THEME"] == "dark"
+
+  - name: dotenv-bare-settings
+    set: first
+    before: "723809fd9e5b6bb5c016c48bc42246f369e8485b"
+    after: "23509f2f8856305f18c3e6dd28c42623ba320ae1"
+    request: |
+      Our template lists optional settings by name. dotenv_values should
+      include a name without an equals sign with value None, even after
+      export or before a comment. Leave these names alone in os.environ
+      when loading, even with override. An explicit empty assignment should
+      still set the value to the empty string.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("ACCENT=\n")) == {"ACCENT": ""}
+    check: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      text = "export REGION # from host\nLABEL=\nTITLE=release\nACCENT"
+      os.environ.update(REGION="north", LABEL="draft")
+      assert dotenv_values(stream=StringIO(text)) == {
+          "REGION": None, "LABEL": "", "TITLE": "release", "ACCENT": None
+      }
+      load_dotenv(stream=StringIO(text), override=True)
+      assert os.environ["REGION"] == "north" and "ACCENT" not in os.environ
+      assert os.environ["LABEL"] == "" and os.environ["TITLE"] == "release"
+    preserve: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      data = "export BASE = north\nLINK=${BASE}/news\n"
+      assert dotenv_values(stream=StringIO(data)) == {"BASE": "north", "LINK": "north/news"}
+      os.environ["BASE"] = "south"
+      load_dotenv(stream=StringIO(data))
+      assert os.environ["BASE"] == "south" and os.environ["LINK"] == "south/news"
+    next:
+      - request: |
+          A typo like BAD NAME=value is now accepted as two settings on one
+          line. Ignore the entire malformed line, including any assignment
+          after a bare name or a closed quoted value. Keep the valid lines
+          on either side.
+        check: |
+          import os
+          from io import StringIO
+          from dotenv import dotenv_values, load_dotenv
+          text = "COLOR\nBAD NAME=extra\nLEFT='red' RIGHT=blue\nEND=done\n"
+          assert dotenv_values(stream=StringIO(text)) == {"COLOR": None, "END": "done"}
+          load_dotenv(stream=StringIO(text))
+          assert os.environ["END"] == "done"
+          assert not {"NAME", "LEFT", "RIGHT"} & os.environ.keys()
+
+  - name: dotenv-edit-errors
+    set: first
+    before: "828bdfe5ba91b736b545561ebb53326f1f88f6e5"
+    after: "6a49d6d88fd9bd99bef8d63b9eb6f2e46ecc7072"
+    request: |
+      Our settings editor uses the filename on an OSError to show which
+      profile needs attention. When a directory is missing or read-only,
+      set_key and unset_key can report a random temporary name. Report
+      the requested path in filename, keep the original error type and
+      error number, and leave the file intact for a retry.
+    example: |
+      from pathlib import Path
+      from dotenv import get_key, set_key
+      profile = Path("profile.env")
+      set_key(profile, "LEVEL", "quiet")
+      assert get_key(profile, "LEVEL") == "quiet"
+    check: |
+      import errno
+      from pathlib import Path
+      from dotenv import get_key, set_key, unset_key
+      folder = Path("profiles")
+      profile = folder / "night.env"
+      try:
+          set_key(profile, "LEVEL", "low")
+      except FileNotFoundError as error:
+          assert error.errno == errno.ENOENT and error.filename == str(profile)
+      else:
+          raise AssertionError("The parent directory is missing")
+      folder.mkdir()
+      profile.write_text("LEVEL=high\n")
+      folder.chmod(0o555)
+      try:
+          for edit, args in ((set_key, ("low",)), (unset_key, ())):
+              try:
+                  edit(str(profile), "LEVEL", *args)
+              except PermissionError as error:
+                  assert error.errno == errno.EACCES and error.filename == str(profile)
+              else:
+                  raise AssertionError("The directory is read-only")
+              assert profile.read_text() == "LEVEL=high\n"
+      finally:
+          folder.chmod(0o755)
+      set_key(profile, "LEVEL", "low")
+      assert get_key(profile, "LEVEL") == "low"
+      assert unset_key(profile, "LEVEL") == (True, "LEVEL")
+    preserve: |
+      from pathlib import Path
+      from dotenv import unset_key
+      profile = Path("new.env")
+      assert unset_key(profile, "LEVEL") == (None, "LEVEL")
+      assert not profile.exists()
+      profile.write_text("# Evening\nLEVEL=high\n")
+      assert unset_key(profile, "FONT") == (None, "FONT")
+      assert profile.read_text() == "# Evening\nLEVEL=high\n"
+
+  - name: dotenv-empty-snapshot
+    set: second
+    before: "bca6644d9aedbe287b792b756b3ae3d650cd0d3a"
+    after: "3f0e3e0b461cf7127e2753efbdf896bdff31db2e"
+    request: |
+      A worker reuses one DotEnv instance throughout a job. If the profile
+      starts empty, settings added halfway through the job leak into later
+      lookups. Treat the first empty result like any other snapshot for
+      dict(), get() and set_as_environment_variables(), with or without
+      interpolation. A new instance should see the new settings.
+    example: |
+      from pathlib import Path
+      from dotenv.main import DotEnv
+      path = Path("worker.env")
+      path.write_text("MODE=fast\n")
+      job = DotEnv(path)
+      assert job.get("MODE") == "fast"
+      path.write_text("MODE=slow\n")
+      assert job.get("MODE") == "fast"
+    check: |
+      import os
+      from pathlib import Path
+      from dotenv.main import DotEnv
+      path = Path("worker.env")
+      for interpolate, initial in ((True, ""), (False, "# No overrides\n")):
+          path.write_text(initial)
+          job = DotEnv(path, interpolate=interpolate)
+          assert job.dict() == {}
+          path.write_text("MODE=fast\n")
+          assert job.get("MODE") is None
+          assert job.set_as_environment_variables() is False
+          assert "MODE" not in os.environ and job.dict() == {}
+          assert DotEnv(path).get("MODE") == "fast"
+    preserve: |
+      import os
+      from pathlib import Path
+      from dotenv.main import DotEnv
+      path = Path("worker.env")
+      path.write_text("MODE=fast\nTAG=${MODE}-1\n")
+      job = DotEnv(path)
+      assert job.get("TAG") == "fast-1"
+      path.write_text("")
+      assert job.set_as_environment_variables() and os.environ["TAG"] == "fast-1"
+      assert DotEnv(path).dict() == {}
+
+  - name: dotenv-debug-search
+    set: second
+    before: "9acba4af31757e99e2d6e6700de621ee8f9b98ae"
+    after: "8dd413e84b1fb1b3368c02106aab07a533fae015"
+    request: |
+      Under a debugger, load_dotenv picks up settings beside the launcher's
+      code. While a Python trace function is active, start discovery in
+      the working directory and search its parents. Make find_dotenv and
+      both implicit loaders agree. Resume searching from the caller when
+      tracing stops. Keep explicit paths working throughout.
+    example: |
+      from pathlib import Path
+      from dotenv import find_dotenv
+      path = Path(".env").resolve()
+      path.write_text("VIEW=list\n")
+      assert find_dotenv(usecwd=True) == str(path)
+    check: |
+      import os, runpy, sys
+      from pathlib import Path
+      from dotenv import dotenv_values
+      project = Path("project").resolve()
+      launcher = Path("tools").resolve()
+      (project / "src").mkdir(parents=True)
+      launcher.mkdir()
+      (project / ".env").write_text("VIEW=grid\n")
+      (launcher / ".env").write_text("VIEW=list\n")
+      script = launcher / "start.py"
+      script.write_text(
+          "from dotenv import dotenv_values, find_dotenv, load_dotenv\n"
+          "path = find_dotenv()\n"
+          "settings = dotenv_values()\n"
+          "load_dotenv(override=True)\n"
+      )
+      os.chdir(project / "src")
+      sys.settrace(lambda *args: None)
+      try:
+          debug = runpy.run_path(str(script))
+          assert debug["path"] == str(project / ".env")
+          assert debug["settings"]["VIEW"] == os.environ["VIEW"] == "grid"
+          assert dotenv_values(launcher / ".env")["VIEW"] == "list"
+      finally:
+          sys.settrace(None)
+      normal = runpy.run_path(str(script))
+      assert normal["path"] == str(launcher / ".env")
+      assert normal["settings"]["VIEW"] == os.environ["VIEW"] == "list"
+    preserve: |
+      import runpy
+      from pathlib import Path
+      tools = Path("tools")
+      tools.mkdir()
+      (tools / "job.env").write_text("VIEW=card\n")
+      Path("job.env").write_text("VIEW=list\n")
+      script = tools / "lookup.py"
+      script.write_text(
+          "from dotenv import find_dotenv\n"
+          "local = find_dotenv('job.env')\n"
+          "cwd = find_dotenv('job.env', usecwd=True)\n"
+      )
+      found = runpy.run_path(str(script))
+      assert found["local"] == str((tools / "job.env").resolve())
+      assert found["cwd"] == str(Path("job.env").resolve())
+    next:
+      - request: |
+          Our interactive shell runs through a launcher that sets __file__.
+          If either Python prompt, sys.ps1 or sys.ps2, is present, search
+          from the working directory even without a debugger. Keep notebook
+          discovery working when __main__ has no __file__ and neither
+          prompt is set.
+        check: |
+          import __main__, runpy, sys
+          from pathlib import Path
+          tools = Path("tools")
+          tools.mkdir()
+          Path(".env").write_text("VIEW=project\n")
+          (tools / ".env").write_text("VIEW=launcher\n")
+          script = tools / "shell.py"
+          script.write_text("from dotenv import dotenv_values\nview = dotenv_values()['VIEW']\n")
+          for prompt in ("ps1", "ps2"):
+              setattr(sys, prompt, ">>> ")
+              assert runpy.run_path(str(script))["view"] == "project"
+              delattr(sys, prompt)
+          del __main__.__file__
+          assert runpy.run_path(str(script))["view"] == "project"
+
+  - name: dotenv-spaced-values
+    set: second
+    before: "6ca2e2ab399c7e41be276bc830f21af3092f5d28"
+    after: "7b172fe24830bb8fd8cd943b73570e8cd6515ba1"
+    request: |
+      A label disappears when our exporter pads columns with two spaces.
+      Preserve runs of spaces and tabs inside unquoted values. Trim trailing
+      whitespace and treat a hash after whitespace as the start of a comment.
+      Keep hashes within words and leave quoted values alone.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("LABEL=Route 7\n")) == {"LABEL": "Route 7"}
+    check: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      text = "export LABEL=Zone  A\t  # platform\r\nCODE=bus#2\t\tEast\t# route\r\nEND=ok\t "
+      expected = {"LABEL": "Zone  A", "CODE": "bus#2\t\tEast", "END": "ok"}
+      assert dotenv_values(stream=StringIO(text)) == expected
+      load_dotenv(stream=StringIO(text))
+      assert all(os.environ.get(k) == v for k, v in expected.items())
+    preserve: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      text = "NOTE='  red  # blue  '\nSTOP=\"Bay\t#4 \"\nTAG=A#3 # gate\n"
+      assert dotenv_values(stream=StringIO(text)) == {
+          "NOTE": "  red  # blue  ", "STOP": "Bay\t#4 ", "TAG": "A#3"
+      }

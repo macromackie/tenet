@@ -1,0 +1,284 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-shared-abbreviations
+    set: first
+    before: "ec8c305fb14eb081bb874c917d8b91d3c5122334"
+    after: "33359faa385f59b84cd87df5f4b0996055a482e2"
+    request: |
+      Our handbook repeats abbreviation definitions on every page. Let the abbr
+      extension take a glossary dictionary of terms and titles. A page can replace
+      a title or suppress a term with a definition like *[API]: "". Reset should
+      restore the shared glossary. For both local and shared terms, prefer the
+      longest matching phrase even when its first word has its own definition.
+    example: |
+      from markdown import markdown
+      html = markdown("Ask HR.\n\n*[HR]: Human Resources", extensions=["markdown.extensions.abbr"])
+      assert '<abbr title="Human Resources">HR</abbr>' in html
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.abbr import AbbrExtension
+      from xml.etree.ElementTree import fromstring
+      def terms(md, source):
+          page = fromstring(md.convert(source))
+          assert "".join(page.itertext()) == text
+          return [(node.text, node.get("title")) for node in page.iter("abbr")]
+      text = "AC Rail, AC and HQ."
+      local = "\n\n*[AC]: Company\n*[AC Rail]: Operator"
+      assert terms(Markdown(extensions=[AbbrExtension()]), text + local) == [
+          ("AC Rail", "Operator"), ("AC", "Company")
+      ]
+      glossary = {"AC": "Company", "HQ": "Headquarters", "AC Rail": "Operator"}
+      md = Markdown(extensions=[AbbrExtension(glossary=glossary)])
+      assert terms(md, text + '\n\n*[AC]: Current\n*[HQ]: ""') == [
+          ("AC Rail", "Operator"), ("AC", "Current")
+      ]
+      assert terms(md.reset(), text) == [
+          ("AC Rail", "Operator"), ("AC", "Company"), ("HQ", "Headquarters")
+      ]
+    preserve: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=["markdown.extensions.abbr"])
+      page = fromstring(md.convert("*ID* and IDLE\n\n*[ID]: Identifier"))
+      assert page.findtext("em/abbr") == "ID" and "".join(page.itertext()) == "ID and IDLE"
+      assert len(list(page.iter("abbr"))) == 1
+      assert "<abbr" not in md.reset().convert("ID")
+    next:
+      - request: |
+          We publish the same page with different glossaries. Let it suppress a term
+          that some glossaries omit, even twice. Keep other terms active and allow
+          the next page to use the full glossary again.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.abbr import AbbrExtension
+          from xml.etree.ElementTree import fromstring
+          for glossary in [{"HQ": "Office"}, {"AC": "Company", "HQ": "Office"}]:
+              had_term = "AC" in glossary
+              md = Markdown(extensions=[AbbrExtension(glossary=glossary)])
+              try:
+                  page = fromstring(md.convert('AC and HQ\n\n*[AC]: ""\n*[AC]: ""'))
+              except KeyError as exc:
+                  raise AssertionError("Removing an absent term interrupted rendering") from exc
+              assert "".join(page.itertext()) == "AC and HQ"
+              assert [node.text for node in page.iter("abbr")] == ["HQ"]
+              assert ("<abbr" in md.reset().convert("AC")) == had_term
+
+  - name: markdown-admonition-code
+    set: first
+    before: "25b64df6a9066b8eef7e68101567de938e38ea0e"
+    after: "5a2fee340845ee5a70f6570c35b53fd4a37ade1c"
+    request: |
+      A command at the start of a titled admonition turns into prose inside the
+      title. When the first line immediately follows the opener and has two levels
+      of indentation, render a separate code block. Respect tab_length and keep
+      any later explanation in the admonition.
+    example: |
+      from markdown import markdown
+      html = markdown('!!! tip "Setup"\n    Save first.', extensions=["markdown.extensions.admonition"])
+      assert "<p>Save first.</p>" in html
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      for width, opening, title in [(2, '!!! tip "Build"', "Build"), (4, "!!! note", "Note")]:
+          indent = " " * width
+          src = f"{opening}\n{indent*2}run *all*\n{indent*2}run tests\n\n{indent}See *logs*.\n\nDone."
+          html = markdown(src, extensions=["markdown.extensions.admonition"], tab_length=width)
+          page = fromstring(f"<root>{html}</root>")
+          box = page.find("div")
+          assert box.findtext("p") == title and box.find("p/p") is None
+          assert box.findtext("pre/code", "").rstrip() == "run *all*\nrun tests"
+          assert box.findtext("p/em") == "logs" and page.findtext("p") == "Done."
+          separated = f"{opening}\n{indent*2}first()\n\n{indent*2}second()"
+          block = markdown(separated, extensions=["markdown.extensions.admonition"], tab_length=width)
+          assert fromstring(block).findtext("pre/code", "").rstrip() == "first()\n\nsecond()"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = '!!! note ""\n    Read *this*.\n\n        save --all'
+      box = fromstring(markdown(src, extensions=["markdown.extensions.admonition"]))
+      assert box.find("p[@class='admonition-title']") is None
+      assert box.findtext("p/em") == "this" and box.findtext("pre/code").strip() == "save --all"
+
+  - name: markdown-comment-links
+    set: first
+    before: "22e89c1fc346f72218a10e392a0c3b4731912522"
+    after: "2b49115b1002142afbd84b3002f13c0e98a0f487"
+    request: |
+      Our newsletter editor hides links in the middle of a paragraph with HTML
+      comments. Removing the comment markers after conversion reveals unreadable
+      link labels when they contain formatting. Render the full label inside the
+      comment, including nested markup, just as for visible links. Leave comments
+      at the start of a line literal.
+    example: |
+      from markdown import markdown
+      assert '<a href="/draft">Draft</a>' in markdown("Hold <!-- [Draft](/draft) -->")
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = "Try <!-- [**Run `make`** now](/build) --> or <!-- [*Read* more][guide] --> today.\n\n[guide]: /read"
+      html = markdown(src)
+      assert html.count("<!--") == html.count("-->") == 2
+      first, second = [part.split("-->")[0].strip() for part in html.split("<!--")[1:]]
+      assert "make" in first and "Read" in second
+      assert " ".join("".join(fromstring(html).itertext()).split()) == "Try or today."
+      build, guide = fromstring(first), fromstring(second)
+      assert build.get("href") == "/build" and build.findtext("strong/code") == "make"
+      assert "".join(build.itertext()) == "Run make now"
+      assert guide.get("href") == "/read" and guide.findtext("em") == "Read"
+      assert "".join(guide.itertext()) == "Read more"
+    preserve: |
+      from markdown import markdown
+      comment = "<!-- [*Wait*](/later) -->"
+      html = markdown(comment + "\n\nSee [*Launch*](/now).")
+      assert comment in html and '<a href="/now"><em>Launch</em></a>' in html
+
+  - name: markdown-bare-attributes
+    set: second
+    before: "e76f0b739b5c081f5b6da56a0a5b647c07e4252c"
+    after: "b97b56cb3d65b46eb976ef69c8718fc8de431b69"
+    request: |
+      Our download links sometimes suggest the filename "download". In attr_list,
+      preserve the difference between a bare attribute and an explicit value equal
+      to its name, on both inline and block elements. Keep bare nonboolean attributes
+      bare in HTML and XHTML. Use each format's own boolean attributes for the usual
+      HTML short form and XHTML name-as-value form. Keep fenced code options working.
+    example: |
+      from markdown import markdown
+      html = markdown('[Report](/file){download="sales.pdf"}', extensions=["markdown.extensions.attr_list"])
+      assert 'download="sales.pdf"' in html
+    check: |
+      from html.parser import HTMLParser
+      from markdown import Markdown
+      class Attributes(HTMLParser):
+          def handle_starttag(self, tag, attrs):
+              if tag in ("a", "h2"):
+                  tags.append(dict(attrs))
+      md = Markdown(extensions=["markdown.extensions.attr_list"])
+      src = ('[Auto](/a){download data-print}\n\n[Named](/b){download="download" data-print="data-print"}'
+             '\n\n## Sales {data-pane hidden checked}\n\n## Costs {hidden="hidden" checked="checked"}')
+      for fmt in ["html", "xhtml", "html"]:
+          tags = []
+          md.set_output_format(fmt)
+          Attributes().feed(md.reset().convert(src))
+          auto, named, sales, costs = tags
+          assert auto["download"] is None and auto["data-print"] is None
+          assert named["download"] == "download" and named["data-print"] == "data-print"
+          assert sales["data-pane"] is None and sales["hidden"] is None
+          assert costs["hidden"] == (None if fmt == "html" else "hidden")
+          assert sales["checked"] == costs["checked"] == (None if fmt == "html" else "checked")
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = "~~~{.text data-copy}\ncopy me\n~~~"
+      html = markdown(src, extensions=["markdown.extensions.attr_list", "markdown.extensions.fenced_code"])
+      code = fromstring(html).find("code")
+      assert code.get("data-copy") == "data-copy" and code.text.strip() == "copy me"
+    next:
+      - request: |
+          A template can emit data-toc-label with no value. Use the heading text
+          for that navigation entry. Keep an explicitly empty label empty and
+          remove both forms of the attribute from the rendered headings.
+        check: |
+          from markdown import Markdown
+          md = Markdown(extensions=["markdown.extensions.attr_list", "markdown.extensions.toc"])
+          try:
+              html = md.convert('# Sales {data-toc-label}\n\n# Costs {data-toc-label=""}')
+          except TypeError as exc:
+              raise AssertionError("A bare navigation label stopped the conversion") from exc
+          assert [item["name"] for item in md.toc_tokens] == ["Sales", ""]
+          assert "data-toc-label" not in html
+
+  - name: markdown-escaped-anchors
+    set: second
+    before: "0b5e80efbb83f119e0e38801bf5b5b5864c67cd0"
+    after: "7aace29bd33bc1734082b677c6f06aac0dcc6ac2"
+    request: |
+      Our API guide gives headings IDs with backslash-escaped punctuation. The
+      permalink works, but a sidebar built from Markdown.toc or toc_tokens links
+      to a different fragment. Keep those IDs consistent with the rendered
+      headings and the in-page table of contents, including nested entries.
+    example: |
+      from markdown import Markdown
+      md = Markdown(extensions=["markdown.extensions.attr_list", "markdown.extensions.toc"])
+      md.convert("# Flags {#options}")
+      assert md.toc_tokens[0]["id"] == "options"
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=["markdown.extensions.attr_list", TocExtension(permalink="@")])
+      headings = r'# Add {#add\+one}' + "\n\n" + r'## Pick {id="pick\[0\]"}'
+      for marker in ["", "[TOC]\n\n"]:
+          html = md.reset().convert(marker + headings)
+          expected = ["add+one", "pick[0]"]
+          top = md.toc_tokens[0]
+          assert [top["id"], top["children"][0]["id"]] == expected
+          page = fromstring(f"<root>{html}</root>")
+          for level, name in enumerate(expected, 1):
+              heading = page.find(f"h{level}")
+              assert heading.get("id") == name and heading.find("a").get("href") == "#" + name
+          embedded = page.findall("div[@class='toc']")
+          assert len(embedded) == (1 if marker else 0)
+          for toc in [fromstring(md.toc)] + embedded:
+              assert [a.get("href") for a in toc.iter("a")] == ["#" + name for name in expected]
+    preserve: |
+      from markdown import Markdown
+      md = Markdown(extensions=["markdown.extensions.attr_list", "markdown.extensions.toc"])
+      md.convert('# Home {#top}\n\n# Top\n\n# Top')
+      assert [entry["id"] for entry in md.toc_tokens] == ["top", "top_1", "top_2"]
+
+  - name: markdown-block-order
+    set: second
+    before: "4260e7b4e68385ea084fd68fe8b20eb332ddd793"
+    after: "f2ae4e4a453ba621a141ace7f1603c3a057fade2"
+    request: |
+      Our extension numbers steps as it reads them. Inside a markdown-enabled
+      HTML container, a step after a nested HTML block can get number one.
+      Let block processors see the steps in document order and under their
+      actual enclosing elements, even across raw blocks and nested containers.
+    example: |
+      from markdown import markdown
+      html = markdown('<section markdown="1">\n\n*Start*\n\n</section>', extensions=["markdown.extensions.md_in_html"])
+      assert "<p><em>Start</em></p>" in html
+    check: |
+      from markdown import Markdown
+      from markdown.blockprocessors import BlockProcessor
+      from xml.etree.ElementTree import SubElement, fromstring
+      class Step(BlockProcessor):
+          number = 0
+          def test(self, parent, block):
+              return block.startswith("@step ")
+          def run(self, parent, blocks):
+              self.number += 1
+              label = blocks.pop(0).split()[1]
+              SubElement(parent, "mark").text = f"{self.number}. {label} ({parent.tag})"
+      md = Markdown(extensions=["markdown.extensions.md_in_html"])
+      md.parser.blockprocessors.register(Step(md.parser), "step", 105)
+      parts = ['<article markdown="1">', '@step Open', '<aside>Tools</aside>', '@step Cut',
+               '<section markdown="1">', '@step Fold', '</section>', '@step Seal', '</article>']
+      page = fromstring(md.convert("\n\n".join(parts)))
+      assert [e.text for e in page.iter("mark")] == [
+          "1. Open (article)", "2. Cut (article)", "3. Fold (section)", "4. Seal (article)"
+      ]
+      assert page.findtext("aside") == "Tools" and page.find("section/mark") is not None
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = '<article markdown="1">\n\n*First*\n\n<aside>*Raw*</aside>\n\n**Last**\n\n</article>'
+      page = fromstring(markdown(src, extensions=["markdown.extensions.md_in_html"]))
+      assert page.findtext("p/em") == "First" and page.findtext("p/strong") == "Last"
+      assert page.findtext("aside") == "*Raw*"
+    next:
+      - request: |
+          Our template now emits a status icon and its label on the same line
+          inside a markdown-enabled section. Keep the text and links after each
+          HTML block, even when another icon follows without a line break.
+        check: |
+          from markdown import markdown
+          from xml.etree.ElementTree import fromstring
+          src = '<section markdown="1">\n<div></div>**Ready**<div></div> [Go](/start)\n</section>'
+          page = fromstring(markdown(src, extensions=["markdown.extensions.md_in_html"]))
+          assert len(list(page.iter("div"))) == 2
+          assert page.findtext(".//strong") == "Ready" and page.find(".//a").get("href") == "/start"
+          assert "".join(page.itertext()).split() == ["Ready", "Go"]

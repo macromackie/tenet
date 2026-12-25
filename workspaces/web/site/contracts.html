@@ -109,6 +109,21 @@ A failed job that puts itself back on the queue:
         with <code>tenet reply</code>. If it should apply more widely, add it under
         <code>## Exceptions</code> and show a case that should pass.
       </p>
+      <p>
+        To review behavior, state the outcome the owner requires in an ordinary contract. For example, when a
+        library closes a branch, staff should lose access to that branch’s records, even through an old export
+        link. Their rights at another branch should stay intact.
+      </p>
+      <p>
+        You can link to the specification or public tests the owner chose. Use a Markdown link relative to the
+        contract, such as <code>[branch access](../docs/access.md)</code>. Tenet can show the reviewer and
+        checker the beginning of linked files in the repository as evidence. It never fetches remote links or
+        infers requirements from filenames.
+      </p>
+      <p>
+        For a one-off request, put the example in a test. If your contracts cover only design, a pass covers
+        only design.
+      </p>
       <h2 id="try">Try it on changes that already landed</h2>
       <p>
         Try a contract on a change that broke the rule. In this example a library closed a branch, but its

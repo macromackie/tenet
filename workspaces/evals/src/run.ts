@@ -1,6 +1,7 @@
 // Runs Tenet on changes with known answers. See ../README.md.
 import { join } from "node:path";
 import { inParallel } from "./parallel.ts";
+import { incomplete } from "./turn.ts";
 import { parseArgs } from "node:util";
 import { loadContracts } from "@tenet/cli/contracts";
 import { freeze } from "@tenet/cli/git";
@@ -125,10 +126,8 @@ if (values.workflows) {
   );
   summarizeWorkflows(results);
   if (
-    results.some(
-      (p) =>
-        p.assisted.first.advice?.unfinished.length ||
-        [p.alone, p.assisted].some((a) => [a.first, a.next].some((s) => s.steps.at(-1)?.error)),
+    results.some(({ assisted, alone }) =>
+      incomplete([assisted.first.advice], [alone.first, alone.next, assisted.first, assisted.next]),
     )
   )
     process.exitCode = 2;

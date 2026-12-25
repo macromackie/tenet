@@ -81,7 +81,7 @@ export const ANSWERS = {
         title: opt(str({ description: "Short title naming the fault" })),
         path: str({ description: "The changed file that causes the problem" }),
         quote: str({
-          description: "The added or removed line that causes it, copied exactly, without the leading + or -",
+          description: "The line showing the failure in the assigned file, copied without the diff marker",
         }),
         problem: str({ description: "What is wrong and what it leads to, in one to three plain sentences" }),
         evidence: opt(Quote),
@@ -403,6 +403,7 @@ export async function openReviewers(
         typeof checked === "string"
           ? { retry: checked, unfinished: `the reviewer gave no usable answer: ${checked}` }
           : checked;
+      if (agent) (agent.validationErrors ??= []).push(correction.retry);
       if (corrections >= LIMITS.corrections)
         return finish({
           unfinished: answer ? correction.unfinished : (notes?.unfinished ?? correction.unfinished),

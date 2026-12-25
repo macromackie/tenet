@@ -13,18 +13,24 @@ and `reply`. Only `tenet --help` and `tenet --version` are exempt.
 ## Finish a change
 
 1. Run `tenet rules src/mail` to read the contracts for the files you plan to change.
-2. Edit the code and run `tenet`. It checks the whole change from the merge base, including
-   uncommitted work. Tests can run alongside the review if they leave the reviewed files alone.
+   Check [which behavior the owner wants reviewed](#change-a-rule).
+2. Pick a case from the request that could expose a mistake in your draft and a nearby
+   case to preserve. Run `tenet` on the whole change from the merge base, including
+   uncommitted work. Try both cases before reading the verdict. You can run them while
+   you wait if they leave the reviewed files unchanged.
 3. Read the whole report before editing. If Tenet names `.tenet/issues.txt`, open it for the full
-   list. If your terminal clipped the output, capture it on a rerun. For each issue, reproduce
-   the failure or identify the rule the change breaks. Check “Done when” against the request.
-4. Trace the other paths that make the same decision. Fix related problems together and
-   test both the failure and a case that should still work. Run `tenet` again, or use
-   `tenet reply` to check the edits and explain exceptions in one run.
+   list. If your terminal clipped the output, capture it on a rerun. Reproduce each failure
+   or identify the rule the change breaks. Check “Done when” against the request.
+4. Combine your test results with the report. Trace each affected route, including
+   the next call after a failure. Fix related problems together. Test the repairs and
+   the cases to preserve. When the batch is ready, run `tenet` again or use `tenet reply`
+   to explain exceptions and check the edits.
 5. Before landing, check the paths and comparison. After committing, compare the tree ID
    in the summary with the start of `git rev-parse HEAD^{tree}`. If they differ or the
    review covered only part of the change, run `tenet` on the whole change. Verify the
-   original request and run the repository's checks, even after a pass.
+   original request and run the repository's checks, even after a pass. When the scope
+   is complete and the checks pass, finish. Repeating a review of the same tree can
+   reuse the same answers.
 
 In the [recorded example](../workspaces/web/site/index.html), a sender retries mail that the queue
 already retries. Several findings need one edit, so the author gets one issue number. Removing the
@@ -56,9 +62,11 @@ especially those the checker could not verify.
 
 ## When to pause
 
-For a late objection, look for a new failure, a changed assumption or a case an earlier
-review missed. Check the current callers and rule. If the issue is real, test the failing
-case and the behavior the last repair protected. Keep both working.
+For a late objection, check the current callers and rule. Did the repair break
+something? Did an assumption change? Did the earlier review miss a failure or
+an explicit design rule? If the issue is real, test the new case alongside the
+one the last repair protected. An interrupted review leaves a question unanswered.
+Resume it with the printed command before concluding that a fixed problem has returned.
 
 If the same dispute repeats, explain the exception or ask once for the missing example.
 If the answer adds no fact that changes the fix, **pause edits on that issue and leave it
@@ -66,6 +74,17 @@ open**. A new number or wording alone changes nothing. Show the owner the eviden
 what you tried and the decision you need. Continue independent work.
 
 ## Change a rule
+
+If the owner wants Tenet to check behavior, state the rule in an ordinary contract.
+You can link to the specification or public tests the owner chose. For example,
+a rule in `.contracts/` could say that downloads through existing links must
+follow the current `[membership policy](../docs/access.md)`.
+
+Tenet can show the reviewer and checker short excerpts from those files in the
+frozen tree. It never fetches remote links. The contract says what the owner
+requires. A filename like `REQUEST.md` gives a document no special authority.
+For a one-off request, capture the example in a test. If the owner adopted only
+design rules, a pass covers only those rules.
 
 Edit the contract like any other file. Tenet uses the new wording, lists contract
 changes and explains when a finding closes because its contract went away.

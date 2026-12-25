@@ -6,15 +6,16 @@ description: What makes a review useful, how Tenet works and how to tell whether
 
 # What Tenet is for
 
-Tenet helps an author finish a correct change and leave the next change easier to make.
-The owner chooses the rules. The author records them in plain English as contracts.
-Tenet checks the change against those contracts. The author chooses the design and
-checks that it solves the original request.
+Tenet helps authors catch mistakes before they ship and make the next change
+easier. The owner chooses the rules. The author records them in plain English
+as contracts. A pass covers those contracts on the reviewed change. The author
+still checks the original request.
 
-Run `tenet` on the diff. Read the full report, fix related problems together and test
-the result. Run `tenet` again, or use `tenet reply` to explain exceptions and check
-the edits in one run. Tenet checks the repair in the context of the whole selected
-diff. Take unresolved tradeoffs to the owner.
+Run `tenet` on the diff. While it runs, try a difficult case and a nearby one that
+should still work. Keep the files unchanged. Read the full report, fix related
+problems together and test the result. Run `tenet` again, or use `tenet reply` to
+explain exceptions and check the edits in one run. Take unresolved tradeoffs to
+the owner.
 
 Every command except `tenet --help` and `tenet --version` requires a valid
 `OPENROUTER_API_KEY` and a connection to OpenRouter.

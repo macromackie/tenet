@@ -27,6 +27,7 @@ export type Agent = About & {
   model: string;
   effort: string;
   calls: Call[];
+  validationErrors?: string[];
   answer?: unknown;
   unfinished?: string;
 };

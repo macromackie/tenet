@@ -12,6 +12,7 @@ test("every run records who was asked what, and only this machine can read it", 
   await repository.check({
     review: (_transcript, time) =>
       time === 1 ? ["read", { path: "src/b.ts" }] : { problems: [problem("src/a.ts", "x = 1")] },
+    check: (_transcript, time) => (time === 1 ? { doneWhen: "" } : {}),
   });
   const folder = tenetFolder(repository.root);
   const [name = ""] = readdirSync(tracesFolder(folder));
@@ -28,6 +29,7 @@ test("every run records who was asked what, and only this machine can read it", 
   expect(second).toMatchObject({
     role: "check",
     problems: ["x = 1 is wrong."],
+    validationErrors: [expect.stringContaining("doneWhen")],
     answer: { findings: [{ stands: true }] },
   });
 
