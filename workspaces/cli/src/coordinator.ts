@@ -5,6 +5,7 @@ import type { Snapshot } from "./git.ts";
 import { describeProblem, digest } from "./question.ts";
 import type { Arranged, Compared, Finding, Memory } from "./memory.ts";
 import { judge, type Verdict } from "./review.ts";
+import { issueOf } from "./findings.ts";
 import type { Reviewers, Unfinished } from "./reviewer.ts";
 
 const ARRANGE = `Several reviewers each checked one change against one contract, and none of them saw what the others found. You put their findings together before the author of the change reads them.
@@ -87,8 +88,6 @@ function items(all: Finding[], { groups, worst = [] }: Arranged): Item[] {
     return [{ findings, ...(title ? { title } : {}), problem, doneWhen }];
   });
 }
-
-export const issueOf = (finding: Finding) => finding.issue ?? finding.number;
 
 /** Keep reply numbers stable when a group loses a member or changes priority. */
 export function numberIssues(open: Item[], history: Finding[]) {

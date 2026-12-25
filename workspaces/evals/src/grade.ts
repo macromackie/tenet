@@ -1,7 +1,7 @@
 import { bool, obj, str, type Static } from "@earendil-works/pi-schema";
 import { issuePage, summary } from "@tenet/cli/cli";
 import type { Report } from "@tenet/cli/check";
-import { issueOf } from "@tenet/cli/coordinator";
+import { issueOf } from "@tenet/cli/findings";
 import type { Problem } from "@tenet/cli/memory";
 import { describeProblem } from "@tenet/cli/question";
 import { MODELS, type Answers } from "@tenet/cli/reviewer";

@@ -1,7 +1,8 @@
 // Recheck saved edits after correcting a test. Preserve the original time, cost and stopping decision.
 import { isDeepStrictEqual } from "node:util";
 import { summarizeWorkflows } from "../report.ts";
-import { assess, assignment, handoff, publicInput, verdict, findWorkflow, type Pair } from "./run.ts";
+import { assess, assignment, handoff, publicInput, verdict, type Pair } from "./run.ts";
+import { findWorkflow } from "./sets.ts";
 
 export async function replay(pair: Pair) {
   const work = findWorkflow(pair.name);

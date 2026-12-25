@@ -5,6 +5,8 @@ import { assignMove, type ReviewPlan } from "./plan.ts";
 import { digest } from "./question.ts";
 import type { Verdict } from "./review.ts";
 
+export const issueOf = (finding: Finding) => finding.issue ?? finding.number;
+
 /** Disproving a revision or finding a different problem leaves the original to settle. */
 export function unresolvedOriginal(previous: Finding | undefined, verdict: Verdict) {
   return previous?.state === "open" && (verdict.different || !verdict.stands) ? previous : undefined;
@@ -21,12 +23,11 @@ export function record(
   let unanswered: number | undefined;
   if (original) {
     if (verdict.resolved?.trim()) {
-      original.state = "fixed";
-      forgetException(original);
       original.note = verdict.resolved;
-    } else unanswered = original.number;
+      close(original, verdict.resolved);
+    } else unanswered = issueOf(original);
   } else if (previous?.state === "accepted" && verdict.different) {
-    unanswered = previous.number;
+    unanswered = issueOf(previous);
   }
   const finding = { ...problem, contract: contract.id, rule: digest(contract.text) };
   if (!verdict.stands) {
@@ -49,12 +50,19 @@ export function record(
   delete previous.title;
   forgetException(previous);
   delete previous.note;
+  delete previous.resolution;
   return { finding: Object.assign(previous, open), unanswered };
 }
 
 function forgetException(finding: Finding) {
   delete finding.reason;
   delete finding.checked;
+}
+
+function close(finding: Finding, why: string) {
+  finding.resolution = finding.reason ? `Former exception: ${finding.reason}\nClosed because: ${why}` : why;
+  finding.state = "fixed";
+  forgetException(finding);
 }
 
 export function decide(finding: Finding, reason: string, verdict: Verdict) {
@@ -69,11 +77,10 @@ export function settle(
   settled: NonNullable<Answers["review"]["earlier"]>,
   contract: Contract,
 ) {
-  for (const { number, fixed } of settled) {
-    if (!fixed) continue;
+  for (const { number, decision, why } of settled) {
+    if (decision !== "fixed") continue;
     const finding = here.find((one) => one.number === number)!;
-    finding.state = "fixed";
-    forgetException(finding);
+    close(finding, why);
     if (finding.rule !== digest(contract.text))
       finding.note = "it is fixed under the new wording of its contract";
   }
@@ -111,10 +118,8 @@ export function followChange(findings: Finding[], { contracts, snapshot, selecte
     if (change) finding.path = change.path;
     if (!active || !selected(finding.path)) continue;
     if (contract && change) continue;
-    finding.state = "fixed";
-    forgetException(finding);
-    if (!contract) finding.note = "its contract was removed";
-    else finding.note = "its file is no longer in the change";
+    finding.note = contract ? "its file is no longer in the change" : "its contract was removed";
+    close(finding, finding.note);
   }
   return ambiguous;
 }

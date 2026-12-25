@@ -13,7 +13,8 @@ import { grade, stages } from "./grade.ts";
 import { probes } from "./probes.ts";
 import { editor, summarizeRepairs } from "./repair.ts";
 import { median, summarizeWorkflows } from "./report.ts";
-import { workflows, workflow, findWorkflow } from "./workflows/run.ts";
+import { workflow } from "./workflows/run.ts";
+import { findWorkflow, workflows } from "./workflows/sets.ts";
 import { plainAgent } from "./plain-agent.ts";
 
 type Reason = { case: string; finding: Finding; reason: string; accept: boolean; because: string };

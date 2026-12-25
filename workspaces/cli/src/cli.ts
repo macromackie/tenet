@@ -12,7 +12,8 @@ import noOptionWithoutACaller from "../../../.contracts/no-option-without-a-call
 import codeReadsAsExpected from "../../../.contracts/code-reads-as-expected.md" with { type: "text" };
 import { checkChange, type Report } from "./check.ts";
 import { type Contract, governed, isContractPath, loadContracts, parseContract } from "./contracts.ts";
-import { issueOf, type Heard, type Item } from "./coordinator.ts";
+import type { Heard, Item } from "./coordinator.ts";
+import { issueOf } from "./findings.ts";
 import { CannotRun, type Change, currentBranch, EVERYTHING, freeze, rootOf, type Snapshot } from "./git.ts";
 import { type Caught, type Misread, TIMES, tryOut } from "./eval.ts";
 import { requireAccess } from "./reviewer.ts";

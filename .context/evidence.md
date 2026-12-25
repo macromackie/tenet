@@ -9,9 +9,71 @@ description: The measurements and studies behind Tenet's choices, and what is st
 The results below come from December 2026. The [evaluation guide](evaluation.md) explains
 what each comparison can tell us. External studies are linked where they informed a decision.
 
+## Can an author finish in two or three runs?
+
+**Usually, on the small changes we tested.** In the [2.6 comparison](../workspaces/evals/README.md#review-sessions-in-26),
+40 of 46 ordinary tasks reached a verified submission by the second run and 42
+by the third. Version 2.5 reached 37 and 43. Working repairs cleared immediately
+in 32 of 37 cases with 2.6 versus 29 with 2.5. All four ten-file migrations
+finished by the second run with 2.6. They share one project.
+
+The [targets](evaluation.md#decide-what-to-keep) separate these outcomes.
+The candidate met the three-run goal but fell short on immediate clearance
+and time saved. In the slowest tenth, ordinary sessions took about 68 seconds
+versus 69. The candidate finished 43 ordinary tasks, 2.5 finished 44 and
+unaided authors finished 46. Every matched follow-up passed. Only the new
+set of 30 tasks was unseen among these ordinary changes.
+
+The candidate passed four faulty drafts versus two with 2.5. Authors caught
+three of the four before submitting. Check the request independently even
+after a pass. In a [separate experiment](../workspaces/evals/README.md#what-a-missing-rule-costs)
+a contract requiring the behavior in `REQUEST.md` prompted more objections to
+dropped retries and skipped bookings. Both versions still missed a suspended
+member's working download key in all five readings. Giving the rule a specific
+example of the existing key that must stop working led both versions to catch it
+five times out of five. On the reference fix the candidate also raised one
+objection. Pair every new example with a nearby change that should pass.
+
+The [package experiments](../workspaces/evals/README.md#other-checks-in-26)
+still give mixed results. The next study should test changes that add a restriction
+through one route while an unchanged route still bypasses it. Pair the failure
+with an intentional exception and check what the author actually fixes.
+
+## Why did one change need 14 runs?
+
+The 2.5 release review covered 13 different trees, each with 72 to 77 changed
+files. The reviewer itself changed during the work. Thirty new issue numbers
+appeared after the third call. One number can group several findings. The
+traces account for 6 minutes 44 seconds of the 24 minutes between starting
+the first review and finishing the last.
+
+- A reviewer wrote that an exception still applied but marked the issue fixed.
+  Tenet forgot the reason. Two runs later the same objection came back with
+  neither relevant file changed. An exception now has its own decision.
+- In a different case, the author started giving an evaluation agent the whole
+  report. The grader still counted only the first few diagnoses. That edit made
+  an earlier objection valid again. A permanent dismissal would have hidden it.
+- Reviewers supplied explanations for 94 of 156 proposals without a link to an
+  earlier finding. The checker never saw those explanations. It now sees them
+  alongside recent decisions and checks the evidence itself.
+- In runs six through thirteen, 565 of 777 assignments had no edits to their own
+  files or contract. Yet those assignments produced 16 of 17 newly upheld claims
+  without links to previous findings. These are checker decisions. They would
+  need independent review to count as real defects. Reusing reviews by file alone
+  would have hidden them.
+
+We replayed the nine recoverable trees from calls five through thirteen in
+order. Each binary started with fresh history and received the same edits,
+without the original author's replies. Version 2.5 produced 15 distinct issue
+numbers. The 2.6 candidate produced eight. Neither cleared the final tree.
+Provider throttling left six questions unfinished on the candidate's second
+tree. Across the eight pairs where both reviews finished, 2.6 took 251 seconds
+and $8.16 versus 223 seconds and $7.62. Fewer issues can also mean missed
+problems. These forced edits cannot tell us when a real author would finish.
+
 ## Does 2.5 help the author finish?
 
-**The results are mixed.** The [new comparisons](../workspaces/evals/README.md#review-sessions-in-25)
+**The results are mixed.** The [2.5 comparisons](../workspaces/evals/README.md#review-sessions-in-25)
 measure a first review, a repair sequence, a complete session and the next task
 separately. A more useful first finding can still cost the author an extra round.
 

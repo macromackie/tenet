@@ -5,7 +5,8 @@ import { MODELS } from "@tenet/cli/reviewer";
 import { inParallel } from "../parallel.ts";
 import { review } from "../review.ts";
 import { patch } from "./project.ts";
-import { assignment, tryAdvice, findWorkflow, type Editor } from "./run.ts";
+import { assignment, tryAdvice, type Editor } from "./run.ts";
+import { findWorkflow } from "./sets.ts";
 
 const controls = {
   "suspended-members": {

@@ -34,7 +34,8 @@
         <dt><code>tenet</code></dt>
         <dd>
           Reviews the whole change since the merge base with the main branch, including uncommitted work.
-          After edits, it checks fixes and looks for new problems across that same comparison.
+          After edits, it checks repairs and accepted exceptions against the current callers and rules. It
+          still looks for new problems across the whole change.
         </dd>
         <dt><code>tenet &lt;path&gt;</code></dt>
         <dd>
@@ -111,8 +112,9 @@
         </dd>
       </dl>
       <p>
-        <code>tenet eval</code> ends with <code>0</code> when everything was measured, whatever it found, and
-        with <code>2</code> when something was not.
+        For <code>tenet eval</code>, <code>0</code> means the measurement finished, whatever it found. On
+        <code>2</code>, read the message. Resume an interrupted run with the printed command. If the contract
+        covers no file in the named commit, check the commit and the contract’s <code>applies</code> pattern.
       </p>
       <h2 id="key">The environment variable</h2>
       <dl>

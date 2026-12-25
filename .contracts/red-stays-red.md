@@ -22,7 +22,7 @@ The finding is gone because its line was edited, and nobody looked at whether th
 
 ## Good
 
-    if (settled.fixed) finding.state = "fixed";
+    if (settled.decision === "fixed") finding.state = "fixed";
 
 ## Exceptions
 

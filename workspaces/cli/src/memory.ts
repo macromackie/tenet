@@ -25,10 +25,12 @@ export type Finding = Problem & {
   refused?: { reason: string; why: string }[];
   /** Why it was closed, when nobody said it was fixed. */
   note?: string;
+  /** A past exception can explain a fix. It cannot authorize a recurrence. */
+  resolution?: string;
 };
 
 /** A completed review records every active finding, including ones excused without a new claim. */
-type Saved = { answer: Answers["review"]; settled?: number[] };
+type Saved = { answer: Answers["review"]; settled?: number[]; fixes?: string; pending?: string };
 /** What the coordinator made of a set of open findings: which ones belong together, and which ones to settle first. */
 export type Arranged = { key: string } & Answers["arrange"];
 /** Contracts that get in each other's way, and the wording of all contracts that this was found for, as a hash. */

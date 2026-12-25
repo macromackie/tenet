@@ -16,13 +16,15 @@ and `reply`. Only `tenet --help` and `tenet --version` are exempt.
 2. Edit the code and run `tenet`. It checks the whole change from the merge base, including
    uncommitted work. Tests can run alongside the review if they leave the reviewed files alone.
 3. Read the whole report before editing. If Tenet names `.tenet/issues.txt`, open it for the full
-   list. If your terminal clipped the output, capture it on a rerun. For each issue, reproduce the failure or identify
-   the rule the change breaks. Check “Done when” against the request and current behavior.
-4. Fix related problems together. Test both the failure and what must keep working. Then
-   run `tenet` or use `tenet reply` to check the edits and explain exceptions in one run.
-5. Before landing, check the paths, comparison and tree ID. If the snapshot or scope differs
-   from what you intend to land, review the whole change again. Verify the original request
-   and run the repository's checks, even after a pass.
+   list. If your terminal clipped the output, capture it on a rerun. For each issue, reproduce
+   the failure or identify the rule the change breaks. Check “Done when” against the request.
+4. Trace the other paths that make the same decision. Fix related problems together and
+   test both the failure and a case that should still work. Run `tenet` again, or use
+   `tenet reply` to check the edits and explain exceptions in one run.
+5. Before landing, check the paths and comparison. After committing, compare the tree ID
+   in the summary with the start of `git rev-parse HEAD^{tree}`. If they differ or the
+   review covered only part of the change, run `tenet` on the whole change. Verify the
+   original request and run the repository's checks, even after a pass.
 
 In the [recorded example](../workspaces/web/site/index.html), a sender retries mail that the queue
 already retries. Several findings need one edit, so the author gets one issue number. Removing the
@@ -41,20 +43,22 @@ If a contract's patterns stop covering an unresolved issue on a selected file, r
 to check it. Tenet keeps that issue open and withholds a passing result.
 
 Use the issue numbers you saw. You can ask questions and give reasons for several
-issues in one reply. Each contract judges the reason separately for the original findings
-still open after the edits. Include the tree ID and accepted reasons in the pull request,
+issues in one reply. Name the fact or owner decision behind each exception and where
+it applies. Each contract judges the reason separately for the original findings still
+open after the edits. Include the tree ID and accepted reasons in the pull request,
 especially those the checker could not verify.
 
 | Exit code | What to do |
 | --- | --- |
 | 0 | Check which paths and comparison you reviewed and which files had no matching contract. |
-| 1 | Fix or explain open issues. Check for unfinished work too. |
+| 1 | Fix or explain open issues. If the report says “Not finished”, use the printed command to resume that work. |
 | 2 | No verdict. Restore OpenRouter access if needed. Resume with the printed command or use `tenet rules <path>` to check coverage. |
 
 ## When to pause
 
-Keep editing for a reproducible failure, a rule still broken or new evidence that changes
-the fix. Before undoing a working repair, identify which assumption failed and test both cases.
+For a late objection, look for a new failure, a changed assumption or a case an earlier
+review missed. Check the current callers and rule. If the issue is real, test the failing
+case and the behavior the last repair protected. Keep both working.
 
 If the same dispute repeats, explain the exception or ask once for the missing example.
 If the answer adds no fact that changes the fix, **pause edits on that issue and leave it

@@ -13,8 +13,9 @@ must show how the selected change breaks a rule the owner chose. Follow each ope
 from caller to result, even through unchanged files outside the selected paths.
 Use `tenet --all` to judge existing code in its own right.
 
-**Show the consequence.** Try the same input on paths that should agree. Check whether
-the rule actually requires agreement. Any of these can establish a breach.
+**Show the consequence.** Trace an input the caller can actually supply. Check the
+guards that might prevent the failure. Compare the result before and after the change.
+Any of these can establish a breach.
 
 | Evidence | What to show |
 | --- | --- |
@@ -28,9 +29,16 @@ real work toward a clear destination, protects callers and says when the old pat
 
 ## What does the author need?
 
+**Check the whole decision.** When one path fails, try the same case on the other
+paths that make that decision. Check which ones the contract requires to agree.
+Suppose guests can see only events since joining, while owners can see the full
+history. If an export leaks older events to guests, check the timeline and queued
+download too. Preserve the owner's view.
+
 **Give the author one batch.** Combine findings one edit can settle. Keep independent
 defects separate even on the same line. If the rules conflict, name the decision the
-owner must make. Show complete diagnoses in order. On a long report, index the remaining issues and tell the author where to read them.
+owner must make. Show complete diagnoses in order. On a long report, index the remaining
+issues and tell the author where to read them.
 
 **Test the advice.** Have an independent checker look for the strongest evidence against
 the finding. Would the proposed fix solve the failure and preserve nearby behavior?
@@ -45,16 +53,19 @@ For the [loan lists](../workspaces/evals/cases/loans-that-have-ended.yaml), hard
 
 ## What changes after an edit?
 
-**Check the repair against the current code.** Use the latest edits to guide a fresh
-look at the full selected diff. Try the original trigger and check for new failures.
-If the same obligation remains unmet for that operation, keep the issue number and
-refresh the title, evidence, consequence and outcome together. A moved line proves
-little. For a late finding on earlier edits, explain what the first review missed.
+**Start with the repair.** Try the original trigger and the closest case that should
+still work. Follow the edits through callers, including unchanged ones. Check the
+whole selected diff for other failures too. For a continuing breach, link the earlier
+finding and refresh the title, evidence, consequence and outcome together.
 
-**Check that earlier decisions still apply.** An exception for a sender used only
-by an interactive command can survive a comment edit. A new queued caller or a stricter
-rule can invalidate it. Give a fresh checker any new or revised claim. Before reversing
-advice, explain which premise failed or what stronger evidence came to light.
+**Explain a late finding.** Identify the new failure, the premise that changed or the
+specific path the earlier review missed. Have a fresh checker verify it against the
+rule and the code. A different preference about the same facts cannot justify another
+edit. A reachable failure the first reviewer overlooked still deserves a finding.
+
+**Keep exceptions within their scope.** A comment edit leaves an exception for an
+interactive sender intact. If a new queued caller uses that sender, check the queued
+path against the rule. An exception for the interactive command can still be valid.
 
 **Keep the limits visible.** A reviewer can confirm a fix. A checker can accept a reason
 for an exception. State its scope and flag facts the checker could not verify. Explain

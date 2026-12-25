@@ -36,8 +36,8 @@
       <figure>
         <svg viewBox="0 0 400 446" role="img" aria-labelledby="fan-title">
           <title id="fan-title">
-            Your change goes to one reviewer for each contract, all at the same time. Findings go to a
-            checker. The coordinator puts the ones that stand together and gives them to you.
+            In this example, four reviewers each check one contract. Two have findings. Checkers challenge
+            those findings and the coordinator groups the ones that stand into issues for you.
           </title>
           <g>
             <rect x="110" y="2" width="180" height="42" />
@@ -134,16 +134,16 @@
       <h2>The three agents</h2>
       <h3>Reviewer</h3>
       <p>
-        Each reviewer follows an operation from caller to result. It can look anywhere in the snapshot for
-        evidence. A finding must point to the change and a rule it breaks. A change can break an existing
-        feature, put a decision in a module the rule forbids or split one policy across two places that now
-        need the same edit.
+        Each reviewer follows an operation from caller to result and checks other paths that make the same
+        decision. It can look anywhere in the snapshot for evidence. A finding must point to the change and a
+        rule it breaks. A change can break an existing feature, put a decision in a module the rule forbids or
+        split one policy across two places that now need the same edit.
       </p>
       <h3>Checker</h3>
       <p>
-        The checker looks for a counterexample. Do the two callers need different behavior? Is this a safe
-        step in a migration? If the finding stands, the checker asks whether the proposed fix would resolve
-        the failure and preserve a case that works today. “Done when” describes the outcome. You choose the
+        The checker tries to disprove each finding. Can a caller actually trigger the failure? Do two similar
+        paths need different behavior? Is this a safe step in a migration? If the finding stands, “Done when”
+        describes the outcome that resolves the problem and preserves a case that works today. You choose the
         implementation.
       </p>
       <h3>Coordinator</h3>
@@ -154,9 +154,10 @@
       </p>
       <h2>After an edit</h2>
       <p>
-        Fix related issues together and run your tests. Run <code>tenet</code> again or reply. The next review
-        still covers the full selected diff. Reviewers check earlier decisions against the current code and
-        look for problems the latest edits introduced.
+        Fix related issues together and run your tests. Run <code>tenet</code> again or reply. Fresh reviewers
+        use earlier decisions to check the repair and its effects. The review still covers the full selected
+        diff. For a new finding on an earlier edit, Tenet asks what changed or what the first review missed.
+        The checker tests the claim against the code and the rule.
       </p>
       <p>
         Suppose a sender and a queue both retry. Removing the sender’s loop stops the extra requests. If the
@@ -179,9 +180,10 @@
         contract can allow the exception while another still requires a fix.
       </p>
       <p>
-        The summary lists accepted reasons and marks any Tenet could not verify. A new caller or a change to
-        the rule can reopen an issue. For example, an exception based on a sender handling only interactive
-        requests needs another look when a queue starts using it.
+        A fix removes the problem. An accepted exception allows it while the reason holds. The summary lists
+        accepted reasons and marks any Tenet could not verify. A new caller or a change to the rule can reopen
+        an issue. An exception for a sender used only for interactive requests needs another look when a queue
+        starts using it. If the problem goes away and returns later, Tenet checks it again.
       </p>
       <p>
         A finding stays open until a reviewer confirms a fix, a reason is accepted, the file leaves the change

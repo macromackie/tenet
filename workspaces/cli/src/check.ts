@@ -11,11 +11,10 @@ import {
   type Item,
   pendingIssues,
   numberIssues,
-  issueOf,
 } from "./coordinator.ts";
 import { currentBranch } from "./git.ts";
 import { measureBeside } from "./measure.ts";
-import { followChange } from "./findings.ts";
+import { followChange, issueOf } from "./findings.ts";
 import type { Finding, Memory } from "./memory.ts";
 import { reviewContract } from "./review.ts";
 import { openReviewers, type Provider, type Unfinished } from "./reviewer.ts";
@@ -149,12 +148,16 @@ export async function checkChange(run: Run, options: Options): Promise<Report> {
   const fixed = new Set(closed.map(issueOf));
   for (const f of memory.findings)
     if (f.state === "open" || f.state === "accepted" || f.note) fixed.delete(issueOf(f));
-  for (const { finding, verdict } of heard?.judged ?? [])
-    if ("unfinished" in verdict)
-      missing.set(
-        finding.contract,
-        `Your reason for issue ${issueOf(finding)} could not be checked. ${verdict.unfinished}`,
-      );
+  // The checker applies a reply to all findings of one contract together, or to none of them.
+  for (const [contract, batch] of Map.groupBy(heard?.judged ?? [], ({ finding }) => finding.contract)) {
+    const { verdict } = batch[0]!;
+    if (!("unfinished" in verdict)) continue;
+    const issues = new Set(batch.map(({ finding }) => `issue ${issueOf(finding)}`));
+    missing.set(
+      contract,
+      `Your reply is still pending for ${new Intl.ListFormat("en").format(issues)}. ${verdict.unfinished}`,
+    );
+  }
   numberIssues(open, memory.findings);
   const unfinished: Report["unfinished"] = [...missing, ...coordinator.missing].map(([name, why]) => ({
     name,

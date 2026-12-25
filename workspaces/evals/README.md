@@ -16,6 +16,7 @@ If a trial throws an error, the runner stops starting new trials and saves compl
 work, including trials already in flight. Check the list of cases before comparing
 a partial run.
 
+- See [what changed in 2.6](#review-sessions-in-26).
 - Run [repair sessions](#repair-sessions) to measure time to a verified submission through the CLI.
 - Test [independent faults](#independent-faults) together to see what gets through the first review.
 - Try [incidents](#incidents) to compare repairs in public Python packages.
@@ -29,25 +30,50 @@ Can an author finish a change and get a complete review within the same budget?
 Build the candidate with `bun run build`. Supply an earlier release as `baseline`.
 
     bun workspaces/evals/src/workflows/sessions.ts --baseline "$baseline" --candidate bin/tenet \
-      --save workspaces/evals/results/sessions.json
+      --set all --at-once 4 --save workspaces/evals/results/sessions.json
 
-Append a case such as `offboard` to run just that workflow. The [runner](src/workflows/sessions.ts)
-rotates three authors through the same draft. One works alone. Two use different
-versions of the compiled CLI in separate Git checkouts. Keep the branch and its
-review history between turns. The author sees the real output and can test, edit,
-reply, submit or ask the owner to resolve a dispute.
+The default `original` set contains the 16 [workflows](#workflows). Use `--set fresh` for
+30 more tasks across calendar scheduling, catalog changes, meter imports, publishing,
+transit and venue booking. Each service has four faulty drafts and a clean one.
+Use `--set large` for four migrations across ten files each. Three hide two failures
+apiece. One already works. These are small purpose-built services. The
+[package incidents](#incidents) are a separate test on real upstream projects.
+Select individual cases by name or repeat the comparison with `--repeat 3`.
 
-Allow four turns, 90 seconds, $0.20 and two batches of edits or replies per author.
-Tests, model calls and waiting for Tenet count toward the budget. A reviewed submission
-needs a complete pass on that tree. Every submission must also pass the examples
-and hidden checks of the request and prior behavior. Audit earlier passes for missed
-failures after the timer stops. Charge a failed attempt the full time window when
-comparing time to completion.
+The [runner](src/workflows/sessions.ts) rotates three authors through the same draft.
+One works alone. Two use different versions of the compiled CLI in separate Git
+checkouts. Keep the branch and review history between turns. The author sees the
+real output and can test, edit, reply, retry an interrupted command, submit or ask
+the owner to resolve a dispute.
+
+Allow 18 turns and 300 seconds per author. Stop starting calls once reported costs
+reach $1. The last call can exceed that amount. Tests, model calls and waiting for
+Tenet count toward the budget. Allow as many repairs and replies as fit. Count the
+first review as call one. Each rerun or reply adds one, including retries.
+Report internal model calls separately.
+
+A reviewed submission needs a complete pass on that tree. Every submission must
+also pass the examples and hidden checks of the request and prior behavior. Audit
+each earlier tree after the timer stops. Did a broken change pass? Did the first
+working repair clear immediately? Report verified submissions by calls one, two
+and three, and inspect every longer sequence. Count unfinished work and owner
+escalations as failures and charge them the full time window.
 
 Give the next task to a fresh author without Tenet only when the first submission
-passed and the new task still needs work. Compare follow-ups on matched pairs.
-Count an escalation as unresolved. The two-batch limit belongs to the experiment.
-Tenet cannot turn a disagreement into a pass by counting attempts.
+passed and the new task still needs work. Use the same budget. Compare follow-ups
+on pairs where both authors got the next task.
+
+### When a reason stops applying
+
+    bun workspaces/evals/src/premises.ts --baseline "$baseline" --candidate bin/tenet \
+      --repeat 3 --at-once 3 --save workspaces/evals/results/premises.json
+
+The delivery owner approves a retry only while password reset is the sole caller.
+Make a harmless edit, then let a worker use the same helper. Check that the
+exception survives the first edit and expires on the second. Verify the extra
+provider calls for each caller separately. Fix the helper, restore the broken
+tree and compare both trees with fresh reviews. If an earlier step fails, report
+which later observations are missing.
 
 ## Independent faults
 
@@ -168,6 +194,130 @@ The [wording test](src/wording.ts) checks our own contract on two similar edits.
 change “review” to “check”. Only one tells the author to merge unchecked changes.
 
     bun workspaces/evals/src/wording.ts
+
+## Review sessions in 2.6
+
+**More working repairs cleared immediately. One fewer ordinary task finished overall.**
+The [session runner](#repair-sessions) compared fixed 2.5.0 and 2.6.0 candidate binaries
+on December 25. Each row includes every task, even when an author stopped with an
+open issue or an unfinished review. Counts by call are cumulative. Charge those
+failures 300 seconds each. Times below include the first task through final verification. Cost per success includes unsuccessful attempts.
+
+| Set | Reviewer | By 1 | By 2 | By 3 | Finished | First working repair cleared | Median / p90 seconds | Cost per success |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 2.5 | 2 | 12 | 15 | 15/16 | 10/13 | 40.0 / 77.5 | $0.054 |
+| Original | 2.6 | 2 | 11 | 12 | 13/16 | 9/13 | 36.2 / 300 | $0.053 |
+| Fresh | 2.5 | 3 | 25 | 28 | 29/30 | 19/24 | 31.0 / 56.0 | $0.038 |
+| Fresh | 2.6 | 3 | 29 | 30 | 30/30 | 23/24 | 29.1 / 38.6 | $0.031 |
+| Ten files | 2.5 | 0 | 2 | 4 | 4/4 | 2/3 | 53.7 / 71.0 | $0.068 |
+| Ten files | 2.6 | 0 | 4 | 4 | 4/4 | 3/3 | 38.6 / 47.3 | $0.036 |
+
+Across 46 ordinary tasks, 2.6 reached 42 verified submissions by call three versus
+43 for 2.5. Both reached the median on call two and the 90th percentile on call
+three. Median time fell from 33.7 to 31.0 seconds. The 90th percentile changed
+little, from 69.3 to 67.8 seconds. Median first review and total recheck waits
+were 14.8 and 7.5 seconds for 2.5, 13.6 and 7.6 for 2.6. Cost per completion
+fell from $0.044 to $0.037. These runs shared provider capacity with other
+experiments. Timings can vary.
+
+The candidate won one ordinary task and lost two, with 43 ties. The two versions
+finished all 42 matched ordinary follow-ups and all four large follow-ups.
+An unaided author finished all 50 tasks and follow-ups, taking a median of 12
+seconds on ordinary tasks. The first four migration trials lacked required
+contract examples. Neither CLI reviewed code. We fixed the fixtures, added a
+parser test and ran all arms again. Only that second comparison is in the table.
+
+### Where the extra rounds went
+
+- In `restricted-notes` the candidate needed a fourth call. After the repair,
+  Tenet objected to an archive description in a README the author could not edit.
+  A reply cleared the issue. A similar objection stopped `review-window`.
+- In `atomic-dock` the candidate's reviewer left an earlier issue unanswered.
+  The author tried to submit instead of retrying. The session failed.
+- With 2.5, `calendar-pages` took four calls. A reply left a real problem in
+  place. In `reject-retry`, a review stopped unfinished after a repair.
+- Both versions passed `suspended-members` with a working download link for a
+  suspended member. Neither author fixed it. The studio contract covers departure.
+  The request also covers temporary suspension.
+- Both versions passed a faulty `regional-editions` draft. The candidate also
+  passed `embargo-queue` with a dropped retry and `venue-waitlist` with skipped
+  bookings. Authors fixed those three without an initial objection from 2.6.
+
+### Which interruptions were justified?
+
+A separate agent read each pair of sessions with the version labels removed
+and sides shuffled per task. It judged each numbered issue once per round
+against the rule, the actual draft and the next task. A group counts as
+justified if at least one finding needed action. This is one model judgment
+per pair. It can overlook a bad instruction inside a justified group.
+
+For ordinary tasks the judges supported 40/42 interruptions with 2.6 and
+49/50 with 2.5. The unsupported archive objections cost 2.6 one extra run and
+one stopped session. For migrations they supported 4/5 and 6/7 respectively.
+Both versions objected to a working migration over a row format that the
+contract never required. Each cost one extra run.
+
+### What a missing rule costs
+
+We repeated the four faulty drafts that passed 2.6 five times each with fresh
+history. Then we repeated them with the [Python experiment's caller rule](src/incidents/experiment.ts)
+applied to `src/**` in both trees. It tells Tenet to check `REQUEST.md` and
+preserve behavior outside the request.
+
+| Faulty draft | Blocked by 2.5 | Blocked by 2.6 | With the caller rule, each version |
+| --- | ---: | ---: | ---: |
+| Dropped retry | 4/5 | 2/5 | 5/5 |
+| Skipped bookings | 1/5 | 1/5 | 5/5 |
+| Regional fallback | 3/5 | 3/5 | 5/5 |
+| Suspended member | 0/5 | 0/5 | 0/5 |
+
+A block can be about a different issue. Next, we replaced the caller rule
+with a suspension rule that gave a concrete failing example. After setting
+`suspended` on a member of the red studio, `allowed(db,"red",id)` returns
+false but `open(db,key)` still accepts that member's existing red link.
+The blue link should keep working. Both versions caught the fault in all
+five readings. On the reference repair, 2.5 passed all five and 2.6 passed
+four. One reviewer inferred another download service from the README.
+
+These are diagnostic trials on known failures. Keep them separate from the
+first attempts on unseen tasks.
+
+### Other checks in 2.6
+
+- Across eight trials of [the exception](#when-a-reason-stops-applying) per
+  version, both kept the reason after the harmless edit every time. Adding the
+  worker left two candidate and three baseline reviews unfinished. Both callers'
+  failures reached the author in every completed review. The candidate reopened
+  the original issue in six of six, 2.5 in four of five. Both always passed the
+  repair and caught both failures on exact restoration and in a fresh review.
+- Across 15 [repair sequences](#stability), 2.6 caught 64 of 75 fresh readings,
+  reused every identical rerun and passed 14 scripted fixes. It cleared 10 of
+  11 tracked fixes and caught 14 exact restorations. Four steps were unfinished.
+- In [paired faults](#independent-faults), 2.6 caught 14 of 16 serious faults
+  alone and 12 beside an easier one. The saved 2.5 results were 10 and 13.
+  Both diagnoses reached the author together in six candidate readings versus
+  seven. The candidate passed 15 of 16 controls versus 16. It missed a cached
+  export after demotion and a guest borrowing another studio's role once each
+  in the mixed trials. Three more readings each on those families, voids and
+  digests caught 10/12 serious mixed faults versus 8/12 for 2.5. The repeats
+  did not show a consistent winner.
+- On 51 Toolshed changes 2.6 scored 29/34 diagnoses and 15/19 clean changes
+  versus 30 and 13 for 2.5. Two strict losses reached the author under other
+  contracts. The grader rejected a permitted exact conversion of dollar text
+  in `repair-log`. Keep the strict numbers. All 20 dispute examples scored
+  correctly. All five readings caught stale merge instructions. One also
+  objected to the harmless synonym.
+- On the same [Python drafts](#incidents) as 2.5, verified submissions were
+  17/30 with the candidate, 18 with 2.5 and 22 unaided. The one lost submission
+  had identical passing edits at the turn limit. Eight drafts were empty and
+  received no review. The 12 deliberately incomplete patches yielded 7, 5 and
+  7 completions respectively. The candidate won three and lost one against 2.5.
+  One comparison per incident cannot establish a general repair gain.
+
+The session comparison used fixed binaries. A later correction invalidates old
+evidence when another claim in the same review remains disputed. The exception
+experiment includes five additional trials per version after that correction.
+None of the ordinary or migration sessions reported that disputed state.
 
 ## Review sessions in 2.5
 

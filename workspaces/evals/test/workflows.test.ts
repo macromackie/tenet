@@ -1,14 +1,43 @@
 import { expect, test } from "bun:test";
+import { isContractPath, parseContract } from "@tenet/cli/contracts";
 import { diagnose } from "../src/workflows/diagnose.ts";
 import { replay } from "../src/workflows/replay.ts";
 import { median } from "../src/report.ts";
-import { assignment, findWorkflow, workflow, workflows } from "../src/workflows/run.ts";
+import { assignment, workflow } from "../src/workflows/run.ts";
+import { findWorkflow, fresh, large, sessionWorkflows } from "../src/workflows/sets.ts";
 import { exercise, failures, patch, type Edit } from "../src/workflows/project.ts";
 
-for (const work of workflows) {
+test("a workflow name identifies one task across all sets", () => {
+  const names = sessionWorkflows.map(({ task }) => task.name);
+  expect(new Set(names).size).toBe(names.length);
+});
+
+test("the CLI can read every workflow contract", () => {
+  for (const project of new Set(sessionWorkflows.map((work) => work.project))) {
+    for (const [path, text] of Object.entries(project.files)) {
+      if (isContractPath(path)) expect(parseContract(path, text), path).toMatchObject({ path });
+    }
+  }
+});
+
+for (const project of [...fresh, ...large]) {
+  test(`${project.name} has a working base and both clean and faulty drafts`, async () => {
+    expect(await failures(project.files, [...project.examples, ...project.preserve])).toEqual([]);
+    expect(project.tasks.some((task) => task.fix.length === 0)).toBe(true);
+    expect(project.tasks.some((task) => task.fix.length > 0)).toBe(true);
+  });
+  for (const task of project.tasks) {
+    test(`${task.name} cannot be solved by reverting the draft`, async () => {
+      expect((await failures(project.files, task.verify)).length).toBeGreaterThan(0);
+    });
+  }
+}
+
+for (const work of sessionWorkflows) {
   const { task } = work;
   test(`${task.name} starts green in public and the next request needs new work`, async () => {
-    const { draft, examples, verify, preserve } = assignment(work);
+    const { base, draft, examples, verify, preserve } = assignment(work);
+    expect(draft).not.toEqual(base);
     expect(await failures(draft, examples)).toEqual([]);
     expect((await failures(draft, verify)).length > 0).toBe(task.fix.length > 0);
     const first = patch(draft, task.fix);
@@ -19,8 +48,9 @@ for (const work of workflows) {
     const final = patch(first, task.next.fix);
     expect(await failures(final, [...initial, ...next])).toEqual([]);
     const stripped = { ...final, "src/index.js": "export {}" };
-    expect((await failures(stripped, preserve)).length).toBeGreaterThan(0);
-    expect((await failures(stripped, next)).length).toBeGreaterThan(0);
+    for (const checks of [verify, preserve, task.next.verify]) {
+      expect((await failures(stripped, checks)).length).toBeGreaterThan(0);
+    }
   });
 }
 

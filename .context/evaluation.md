@@ -8,9 +8,9 @@ description: How to tell whether Tenet helps an agent finish better work in less
 
 **Does the same agent finish better work sooner with Tenet?** Count a verified completion
 only when the author submits the change and independent checks pass for both the request
-and existing behavior. An assisted author also needs a complete Tenet pass on that exact
-change. Report correct but unsubmitted work, wrong passes, owner decisions and timeouts
-separately.
+and existing behavior. In a repair session, an assisted author also needs a complete
+Tenet pass on that exact change. Record every pass on a faulty draft, even if the
+author fixes it before submitting. Check whether the contracts covered the failure.
 
 Repository tests can check how Tenet handles scripted answers. Use live reviews to
 measure what authors actually see, how long they wait and what the review costs.
@@ -35,31 +35,39 @@ the fixes work together. Audit unexpected findings too.
 
 **After edits.** Review the same edit twice. Keep the branch’s earlier reviews, issue numbers
 and cached answers for one run. Start the other with empty storage. This measures the
-combined effect of history on that edit. Try a partial repair,
-a different valid solution, a move and a reply alongside edits. For each exception, pair a
-harmless edit with one that breaks its premise. Distinguish restoring the exact faulty tree
-from a recurrence through another caller. Test the new caller with fresh history too.
+combined effect of history on that edit. Try a partial repair, a different valid solution,
+a move and a repair that introduces a second fault. For each exception, pair a harmless
+edit with one that breaks its premise. Test a new caller and an exact restoration separately.
 
-**Author decisions.** A scripted fix tests whether the review can recognize a repair.
-Run [repair sessions](../workspaces/evals/src/workflows/sessions.ts) with the compiled
-CLI, `OPENROUTER_API_KEY` and access to OpenRouter. Let the author see each real answer
-before choosing to edit, test, reply, submit or ask the owner.
-In the pilot, allow two repair batches after the initial review. One response
-with applied edits, a reply or both counts as one batch, however many files
-it changes. A test alone, a rejected patch or a submission consumes a turn
-without starting another review. Reserve a turn for submission. Changing an
-issue number cannot renew that allowance. If another batch is needed, record the open work
-and count the attempt as unfinished. Check how often this stops wasted edits and how often
-it cuts off useful recovery. The CLI has no such limit.
+**Late findings.** When did enough evidence first exist to prove the problem? Check
+whether a reviewer proposed it then, a checker dismissed it or the report left it out.
+Separate a missed problem from a new regression. For a reversal, name the fact that
+changed or the earlier mistake. Inspect clean passes too. A reviewer can miss a serious
+fault even while blocking the change for another reason.
+
+**Author decisions.** A scripted repair tests whether Tenet can recognize the fix.
+To learn whether the advice helps someone make it, run [repair sessions](../workspaces/evals/README.md#repair-sessions)
+with the compiled CLI, `OPENROUTER_API_KEY` and access to OpenRouter. Let the author see
+each real report before choosing to edit, test, reply, submit or ask the owner.
+
+Count each invocation of `tenet` or `tenet reply` as one run, including interrupted
+attempts and retries by the author. Count model requests inside a command separately.
+Report verified submissions by runs one, two and three, then by the end of the session.
+Keep timeouts, escalations and unsubmitted work in the denominator. Continue within
+the same time, spending and turn limits. There is no separate cap on repairs or replies.
 
 ## Compare the same draft
 
-Give fresh authors copies of the same draft. Compare the candidate, Tenet 2.4.0 and
-an unaided author. Match model, tools, tests, time and spending limits. Charge review
-to the assisted author. Alternate the order. Keep ordinary drafts, including correct
-ones, separate from [deliberately faulty drafts](research/repair.md#choose-the-starting-point).
+Give fresh authors copies of the same draft. Compare the candidate, Tenet 2.5.0 and
+an unaided author. Match author model, tools, tests and budgets. Charge review to
+the assisted author. Rotate the order. Use a fixed binary for each version. Report
+Tenet reviewing its own changing implementation separately.
 
-Use the [16 workflows](../workspaces/evals/README.md#workflows) and
+Keep ordinary drafts, including correct ones, separate from [deliberately faulty drafts](research/repair.md#choose-the-starting-point).
+Set aside large changes spanning several rules before running the comparison.
+Report those results separately so small diffs cannot hide long reviews.
+
+Use the [original workflows](../workspaces/evals/README.md#workflows) and
 [12 partial fixes](../workspaces/evals/README.md#incidents) for development.
 Vary evidence, the briefing on earlier decisions and scheduling separately.
 Replay the [same sequence of edits](../workspaces/evals/README.md#stability) with
@@ -86,6 +94,8 @@ failure, report it as an experiment in [contract wording](research/evidence.md#c
 least 30 unseen incidents across several repositories. Include clean changes, difficult
 failures, valid exceptions and migrations. Keep all variants of one incident together.
 Once an incident guides a change to Tenet, use a fresh one to see if the change helps elsewhere.
+For a disputed design finding, have someone who cannot see which version produced it
+check the rule, the code and the follow-up task. Record unresolved judgments separately.
 
 ## Check the whole design
 
@@ -110,18 +120,29 @@ tell us little about the work it took.
 ## Decide what to keep
 
 **Stop and investigate** if an open issue silently disappears, an incomplete review
-passes or a serious regression gets through that the previous version caught.
+passes or the candidate misses a serious regression the previous version caught.
 
-These are targets for comparison with 2.4.0. See [evidence](evidence.md) for measured results.
+These are targets for comparison with 2.5.0. See [evidence](evidence.md) for measured results.
 
 | Measure | Target |
 | --- | --- |
+| Ordinary changes | At least 90% reach a verified submission by run three. |
+| Large changes | A median of three runs or fewer to a verified submission. Report the 90th percentile and investigate every session that reaches a fourth run. |
 | Useful advice | At least 9 in 10 visible findings withstand independent review. |
-| Convergence | At least 90% of independently verified complete fixes clear on the next review. Cut wasted rounds per session by at least 25%. |
+| Convergence | At least 90% of working repairs clear immediately. Cut wasted runs per session by at least 25%. |
 | Finished work | At least as many verified submissions and follow-ups that preserve earlier behavior. |
 | Speed and cost | Cut 90th percentile time to verified completion by 20% without increasing spend per success. |
 
-Count a round as wasted only if a false, stale, contradictory or already settled demand
+For each initially faulty draft, score the first reviewed repair that passes the
+checks for the request and existing behavior. Did Tenet clear that tree immediately?
+Show how many drafts never reached a working repair. A design rule can still be
+broken on a working tree. Judge that objection separately before counting a wasted run.
+
+For run counts, the median is the first run by which at least half of all sessions
+reach a verified submission. Use 90% for the 90th percentile. Report “unreached”
+for each threshold the group never meets.
+
+Count a run as wasted only if a false, stale, contradictory or already settled demand
 was the sole reason for another edit or dispute. Separate real problems discovered late
 from new defects introduced by the repair.
 

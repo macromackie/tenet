@@ -42,10 +42,12 @@ responsibility and update it when ownership moves. Otherwise use the code that a
 | `workspaces/evals/src/incidents/run.ts` | Select incidents and run or replay a comparison |
 | `workspaces/evals/src/incidents/report.ts` | Compare outcomes, cost and time on the same drafts |
 | `workspaces/evals/src/sandbox.ts` | Run proposed code in isolation and enforce memory and time limits |
+| `workspaces/evals/src/premises.ts` | Check whether an exception holds after an edit and compare the answer with a fresh review |
 | `workspaces/evals/src/workflows` | Service examples, draft changes and checks of behavior across two tasks |
+| `workspaces/evals/src/workflows/sets.ts` | Select the original, fresh and large session cases |
 | `workspaces/evals/src/workflows/project.ts` | Apply edits to source files in memory and check their behavior |
-| `workspaces/evals/src/workflows/run.ts` | Manage author turns, repair batches, replies and escalation. Charge the budget and grade each handoff |
-| `workspaces/evals/src/workflows/sessions.ts` | Run two compiled CLI versions, verify the tree and verdict from each command and compare with an unaided author |
+| `workspaces/evals/src/workflows/run.ts` | Manage author turns, replies and escalation. Charge the budget and grade each handoff |
+| `workspaces/evals/src/workflows/sessions.ts` | Verify each CLI command against its tree and compare two releases and an unaided author through submission |
 | `workspaces/evals/src/workflows/diagnose.ts` | Vary one reviewer input or author message on a known miss |
 | `workspaces/evals/src/workflows/replay.ts` | Rerun the checks on saved edits |
 | `workspaces/evals/src/report.ts` | Compare the two results and report elapsed time |

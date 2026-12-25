@@ -186,6 +186,60 @@ test("retrying an interrupted reply still answers the entire issue", async () =>
   expect(report.accepted.map((f) => f.contract).sort()).toEqual(["names", "words"]);
 });
 
+test("an incomplete check of a reply names every issue still waiting for a decision", async () => {
+  using repository = new Repository(FILES);
+  const path = "src/a.ts";
+  repository.write({ [path]: "x();\ny();\n" });
+  await repository.check({ review: () => ({ problems: [problem(path, "x();"), problem(path, "y();")] }) });
+  const reason = "Both names are coordinates.";
+  const { report } = await repository.check(
+    {
+      hear: () => ({ reasons: [1, 2].map((number) => ({ number, reason })), answer: "" }),
+      check: () => ["verdict", { findings: [{ number: 2, stands: false, why: "y is the axis." }] }],
+    },
+    { reply: reason },
+  );
+  expect(report.open).toHaveLength(2);
+  expect(report.accepted).toEqual([]);
+  expect(report.unfinished[0]?.why).toContain("issue 1");
+  expect(report.unfinished[0]?.why).toContain("issue 2");
+});
+
+test("an invented exception leaves the public issue open for the author's reply", async () => {
+  using repository = new Repository({ ...FILES, ".contracts/words.md": contract("Words are whole") });
+  const { memory } = await sharedIssue(repository);
+  const line = "export const x = 2;";
+  repository.write({ "src/a.ts": line + "\n" });
+  const number = (text: string) =>
+    memory.findings.find((f) => f.contract === (text.includes("# Names say") ? "names" : "words"))!.number;
+  const reason = "x is the coordinate.";
+  const hear = () => ({ reasons: [{ number: 1, reason }], answer: "" });
+  const pending = await repository.check(
+    {
+      hear,
+      review: (text) => ({
+        problems: [],
+        earlier: [{ number: number(text), decision: "accepted", why: "Already allowed." }],
+      }),
+    },
+    { reply: reason },
+  );
+  expect(pending.report.unfinished).toHaveLength(2);
+  for (const failure of pending.report.unfinished) expect(failure.why).toContain("issue 1");
+  expect(pending.report.open).toMatchObject([{ findings: [{ issue: 1 }, { issue: 1 }] }]);
+  expect(pending.report.accepted).toEqual([]);
+  const retried = await repository.check(
+    {
+      hear,
+      review: (text) => ({
+        problems: [{ ...problem("src/a.ts", line), earlier: number(text), why: "The name is unchanged." }],
+      }),
+    },
+    { reply: reason },
+  );
+  expect(retried.report.accepted.map((f) => f.contract).sort()).toEqual(["names", "words"]);
+});
+
 for (const first of ["reply", "review"]) {
   test(`a shared issue's reply reaches only the remaining finding with current evidence (${first} first)`, async () => {
     using repository = new Repository({ ...FILES, ".contracts/words.md": contract("Words are whole") });
@@ -209,7 +263,7 @@ for (const first of ["reply", "review"]) {
           if (text.includes("# Names say"))
             return {
               problems: [],
-              earlier: [{ number: number("names"), fixed: true, why: "It names the axis." }],
+              earlier: [{ number: number("names"), decision: "fixed", why: "It names the axis." }],
             };
           return {
             problems: [{ ...problem(path, line), earlier: number("words"), why: "Same coordinate." }],

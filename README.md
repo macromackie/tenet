@@ -24,7 +24,7 @@ through OpenRouter. Model calls cost money.
     tenet
 
 mise skips releases less than a day old by default. To install this release now, run
-`mise use -g github:macromackie/tenet@2.5.0`. Leave out `-g` to pin it for one repository.
+`mise use -g github:macromackie/tenet@2.6.0`. Leave out `-g` to pin it for one repository.
 Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To build from source, use `bun install --frozen-lockfile`, `bun run build` and `bun link`
 with [Bun](https://bun.sh) 1.5.
@@ -38,12 +38,13 @@ Run `tenet` for the whole change since the merge base with the main branch, incl
 An independent checker challenges findings and checks the proposed outcome.
 Findings that one edit settles can share an issue number.
 
-Read the issues together. For long reports, Tenet prints a path to `.tenet/issues.txt` with every issue in full.
-Fix related problems in one batch, then test the failure and a case that
-should keep working. For the sender, try a server that always returns 503 and one that accepts the
-first request. The queue should make three attempts in the first case and stop after one in the second.
+Read the whole report before editing. If Tenet names `.tenet/issues.txt`, open it for the full list.
+Trace each problem to the decision behind it. Check every path that makes that decision and fix
+related problems together. For the sender, try a server that always returns 503 and one that refuses
+every connection. The queue should try three times in either case. An immediate success should end
+the job after one attempt.
 
-Run `tenet` again **or** use `tenet reply`. A reply checks the edits while you ask questions or explain exceptions.
+Run `tenet` again or use `tenet reply` to check the edits, ask questions and explain exceptions in one run.
 
     tenet reply "I removed the loop. Where do failed jobs retry now?"
 
@@ -52,12 +53,14 @@ it checks all of `src/mail` again. Issues elsewhere stay open. After a focused r
 the whole change before landing.
 
 Use the issue numbers you saw. A checker considers your reason for each finding still open after the
-edits. A new caller or a change to a rule can invalidate an accepted exception.
+edits. A fix removes the problem. An accepted exception allows it under the conditions you explained.
+A new caller or a change to a rule can invalidate that reason.
 
-Keep going when the evidence shows a failure or a rule you still break. If the same dispute repeats,
-ask once for a concrete example or explain the exception. If the answer adds nothing that changes the
-fix, leave the issue open. Show the owner the evidence, what you tried and the decision you need.
-Continue independent work.
+After an edit, Tenet checks the repair and its effects across the full selected diff. For a late
+finding, check what changed or what the earlier review missed. Fix any remaining failure or rule
+violation. If a dispute repeats, ask once for a concrete example or explain the exception. If
+the answer adds nothing that changes the fix, leave the issue open. Show the owner the evidence,
+what you tried and the decision you need. Continue independent work.
 
 - **Exit 0.** Check the scope, uncovered files and any exceptions. Verify the original request separately.
 - **Exit 1.** Fix or explain open issues. If the review was interrupted, resume with the printed command.

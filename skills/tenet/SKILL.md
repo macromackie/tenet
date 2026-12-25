@@ -17,11 +17,11 @@ files. Read `tenet rules <path>` before editing.
 1. Run `tenet` before committing. Allow two minutes. It reviews the whole diff from the merge base with
    the main branch, including uncommitted work. Check the comparison, paths and any uncovered files.
 2. Read the whole report before editing. If Tenet names `.tenet/issues.txt`, read it first.
-   Findings that one edit settles can share an issue number.
-   Follow the quoted code from caller to result. Reproduce the failure or pinpoint the rule the change
-   breaks. Check “Done when” against the request and working cases.
-3. Fix related issues together. Test the failure and a case that should still work. After removing
-   retries from a sender, verify that a failure reaches the queue and a success completes the job.
+   Several findings can share one issue number. Follow each from caller to result. Reproduce the
+   failure or pinpoint the rule the change breaks. Check “Done when” against the request.
+3. Find every path that makes the same decision. Fix related issues together. Test each failure
+   and a nearby case that should still work. After removing retries from a sender, check that both
+   a 503 response and a failed connection reach the queue as failures. A success should end the job.
 4. Run `tenet` again **or** use `tenet reply` to check the edits and explain exceptions.
    You can include several issue numbers and questions in one reply.
 
@@ -29,12 +29,14 @@ files. Read `tenet rules <path>` before editing.
 
    Use the numbers you saw. Give a fact the checker can verify or name the owner decision and its limits.
    A checker considers the reason separately under each contract for findings still open after the edits.
-   An exception can stop applying if a caller or rule changes.
+   A fix removes the problem. An accepted exception depends on its stated conditions. Check whether
+   a new caller or a change to a rule invalidates them.
 
 ## When to keep editing
 
-- Continue for a reproducible failure, a rule still broken or new evidence that changes the fix.
-  Before undoing a working fix, identify which earlier assumption failed and test both cases.
+- After edits, Tenet checks the repair and the full selected diff. For a late finding, identify
+  what changed or what the earlier review missed. Fix any remaining failure or rule violation.
+  Before undoing a working fix, test the original case and the new one together.
 - If the same dispute repeats, explain the exception or ask once for the missing example. If the answer
   adds no evidence that changes the fix, pause edits on that issue and leave it open. A new number or
   wording alone changes nothing. Tell the owner what you tried, what the evidence shows and which decision

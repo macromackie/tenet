@@ -22,7 +22,7 @@ import {
   ProviderDoc,
 } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { arr, bool, int, obj, opt, type Static, str } from "@earendil-works/pi-schema";
+import { arr, bool, int, obj, oneOf, opt, type Static, str } from "@earendil-works/pi-schema";
 import { CannotRun, type Snapshot } from "./git.ts";
 import { digest, type Lookup, look, type Section } from "./question.ts";
 import type { About, Agent, Trace } from "./trace.ts";
@@ -91,7 +91,7 @@ export const ANSWERS = {
         ),
         why: opt(
           str({
-            description: "For a linked problem, which facts still fail or overturn the earlier decision",
+            description: "For a continuing or late problem, what still fails, changed or was missed earlier",
           }),
         ),
       }),
@@ -101,8 +101,11 @@ export const ANSWERS = {
       arr(
         obj({
           number: int(),
-          fixed: bool({ description: "True if resolved, false if the accepted reason still applies" }),
-          why: str({ description: "The current facts that establish this" }),
+          decision: oneOf(["fixed", "accepted"], {
+            description:
+              "Use fixed if the original problem is gone or was mistaken. Use accepted if the existing exception still applies.",
+          }),
+          why: str({ description: "Show which current facts settle the problem or preserve the exception." }),
         }),
         {
           description:
@@ -183,6 +186,7 @@ export const ANSWERS = {
 
 export type Role = keyof typeof ANSWERS;
 export type Answers = { [R in Role]: Static<(typeof ANSWERS)[R]> };
+type Correction<R extends Role> = { retry: string; unfinished: string; keep?: Answers[R] };
 
 export type Question<R extends Role> = {
   role: R;
@@ -191,8 +195,12 @@ export type Question<R extends Role> = {
   sections?: Section[];
   question: string;
   about?: About;
-  /** Says what is wrong with an answer, so that the reviewer can correct it. It may ask less of one that was corrected before. */
-  check?: (answer: Answers[R], corrected: boolean) => string | undefined;
+  /** A correction can keep valid parts and ask just for the rest. */
+  check?: (
+    answer: Answers[R],
+    corrected: boolean,
+    kept?: Answers[R],
+  ) => string | undefined | Correction<R> | { answer: Answers[R] };
 };
 /** There is no answer, and this is why. */
 export type Unfinished = { unfinished: string };
@@ -200,7 +208,7 @@ export type Reply<R extends Role> = { answer: Answers[R] } | Unfinished;
 
 export type Reviewers = {
   ask: <R extends Role>(question: Question<R>) => Promise<Reply<R>>;
-  /** Dollars spent so far. */
+  /** Dollars spent by this invocation, including duplicate requests. */
   cost: () => Promise<number>;
   close: () => Promise<void>;
 };
@@ -222,7 +230,12 @@ export async function requireAccess() {
     throw new CannotRun("Could not verify access to OpenRouter. Check your connection and try again.");
 }
 
-type Notes = { answer: Answers[Role] | null };
+type Notes = {
+  answer: Answers[Role] | null;
+  corrections?: number;
+  kept?: Answers[Role];
+  unfinished?: string;
+};
 const NotesDoc = defineDoc<Notes>({
   kind: "tenet.notes",
   version: 1,
@@ -309,7 +322,8 @@ export async function openReviewers(
   const models = createModels();
   const sessions = new Map<string, Session>();
   const agents = new Map<string, Agent>();
-  models.setProvider(inTurn(provider, { sessions, agents, trace }));
+  const watched = { sessions, agents, trace, spent: 0 };
+  models.setProvider(inTurn(provider, watched));
   const harness = await Harness.open(
     await openNodeSqliteStorage(file),
     {
@@ -373,30 +387,42 @@ export async function openReviewers(
 
     // The same requestId joins the submission an interrupted run made, so nothing is asked twice.
     await conversation.submit({ type: "input", content: question.question, requestId: "question" }, context);
-    for (let correction = 0; ; correction++) {
+    for (;;) {
       await conversation.waitForIdle(context);
       const notes = await harness.snapshot(NotesDoc, conversation.id, context);
       const failure = (await harness.snapshot(LiveDoc, conversation.id, context))?.runFailure;
       const answer = notes?.answer as Answers[R] | null;
-      const wrong = answer ? question.check?.(answer, correction > 0) : `Finish now by calling "verdict".`;
-      if (answer && !wrong) return finish({ answer });
+      const corrections = notes?.corrections ?? 0;
+      const checked = answer
+        ? (question.check?.(answer, corrections > 0, notes?.kept as Answers[R] | undefined) ?? { answer })
+        : `Finish now by calling "verdict".`;
+      if (typeof checked === "object" && "answer" in checked) return finish(checked);
       if (!answer && failure && failure.reason !== "turn_limit")
         return finish({ unfinished: failure.detail ?? failure.reason });
-      if (correction === LIMITS.corrections)
-        return finish({ unfinished: `the reviewer gave no usable answer: ${wrong}` });
+      const correction: Correction<R> =
+        typeof checked === "string"
+          ? { retry: checked, unfinished: `the reviewer gave no usable answer: ${checked}` }
+          : checked;
+      if (corrections >= LIMITS.corrections)
+        return finish({
+          unfinished: answer ? correction.unfinished : (notes?.unfinished ?? correction.unfinished),
+        });
       await harness.commit(async (tx) => {
-        (await tx.doc(NotesDoc, conversation.id)).answer = null;
-        await conversation.admit(tx, { type: "input", content: wrong! });
+        const next = await tx.doc(NotesDoc, conversation.id);
+        next.answer = null;
+        next.corrections = corrections + 1;
+        if ("keep" in correction) {
+          next.kept = correction.keep;
+          next.unfinished = correction.unfinished;
+        }
+        await conversation.admit(tx, { type: "input", content: correction.retry });
       }, context);
     }
   }
 
   return {
     ask,
-    async cost() {
-      const { models: spent } = await harness.usage(context);
-      return Object.values(spent).reduce((sum, usage) => sum + usage.cost.total, 0);
-    },
+    cost: async () => watched.spent,
     // Work still running is stopped without counting as a failure. Opening the file again continues it.
     close: () => harness.close(context),
   };
@@ -422,7 +448,12 @@ export function requireTool(modelId: string, name: string) {
 }
 
 /** What is known about the requests that go through the provider: who sends them, and where they are written down. */
-type Watched = { sessions: Map<string, Session>; agents: Map<string, Agent>; trace: Trace | undefined };
+type Watched = {
+  sessions: Map<string, Session>;
+  agents: Map<string, Agent>;
+  trace: Trace | undefined;
+  spent: number;
+};
 
 type Answering = AssistantMessageEvent[];
 
@@ -482,7 +513,8 @@ function atFastest<M extends Model<Api>>(model: M): M {
  * Lets a limited number of requests run together. One that is slow is sent a second time, and the answer that is complete
  * first counts, because a run lasts as long as its slowest answer.
  */
-function inTurn(provider: Provider, { sessions, agents, trace }: Watched): Provider {
+function inTurn(provider: Provider, watched: Watched): Provider {
+  const { sessions, agents, trace } = watched;
   let running = 0;
   const waiting: (() => void)[] = [];
   const started = new Map<string, Promise<void>>();
@@ -516,7 +548,10 @@ function inTurn(provider: Provider, { sessions, agents, trace }: Watched): Provi
       try {
         const all = await listen(send, how, responding, heard);
         const last = all.at(-1);
-        if (last?.type === "done") call?.done(callOf(last.message));
+        if (last?.type === "done") {
+          watched.spent += last.message.usage.cost.total;
+          call?.done(callOf(last.message));
+        }
         return all;
       } catch (error) {
         call?.failed(over.signal.aborted ? "The other copy answered first." : (error as Error).message);

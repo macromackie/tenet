@@ -6,9 +6,14 @@ description: What a good review changes for the owner, the author and the next p
 
 # Goals
 
-A clean change should pass the first time. For a typical change that needs work, aim
-for **one thorough review, one batch of fixes and one short verification**. The author
-should know what would settle each issue before starting the repair.
+A clean change should pass the first time. For a typical diff that needs work, aim
+for **one thorough review, one batch of fixes and one short verification**. The first
+report should tell the author what would settle each issue and what must still work.
+The next review should check the repair, including its effects on other callers.
+
+Aim to [finish correctly within three runs](evaluation.md#decide-what-to-keep).
+There is no cutoff. A missed failure or a regression introduced by the repair still
+matters on the fourth run. Find out why it took that long to catch.
 
 ## What matters most
 

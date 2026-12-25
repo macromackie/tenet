@@ -61,11 +61,13 @@ demonstrate how Tenet handles a failure. It cannot approve an author's change.
 4. **Review.** Reviewers work in parallel. Each sees its contract, assigned files, previous decisions and the
    surrounding changes that fit in the question. Tenet labels complete files, excerpts and cuts within
    excerpts. Use the supplied code where complete and look up missing evidence in the frozen files.
-   Follow the operation from the current caller to the result. Report a failing case, a
-   direct breach of a design rule or a policy that already needs two edits.
-5. **Check.** A fresh checker tries to disprove each new or revised claim. It checks the
-   consequence and the outcome that would settle it. It must say what still needs to work.
-   A confirmed problem without that answer leaves the review unfinished.
+   Follow the operation from caller to result. If a path fails, check other paths
+   responsible for the same decision. Report a failing case, a direct breach of a
+   design rule or a policy that already needs two edits.
+5. **Check.** A fresh checker tries to disprove each new or revised claim. It compares
+   the nearest failing and working cases and checks the outcome that would settle the
+   issue. It must say what still needs to work. A confirmed problem without that answer
+   leaves the review unfinished.
 6. **Group.** Combine findings that one edit can settle. The issue gets one visible number.
    Each contract still decides separately on reasons offered in a reply.
 7. **Report.** Start with the result, scope and tree. Show the current problem and “Done when”
@@ -85,7 +87,9 @@ Rerun with the same inputs to continue interrupted questions.
 | **Checker** | One for each reviewer that finds something, and one for each contract that the author gives reasons about | Does this finding stand? If so, what would resolve it? |
 | **Coordinator** | One | Nothing. It puts findings together and talks to the author |
 
-A checker has not seen the discussion before it, whether it is asked about a new finding or about the author's reason against an old one.
+A checker starts a fresh conversation. For a proposed finding, it can see the reviewer's
+explanation and earlier decisions. It checks these against the contract and current
+code. For a dispute, it checks the author's reason against the finding as it stands now.
 
 ## Trying a contract
 
@@ -187,35 +191,59 @@ Git ignores `.tenet/`. The last review on a branch records the comparison and pa
 `tenet reply`. A reply checks the current diff before it applies a reason. An edit may
 already have fixed the issue or changed the claim the author meant to answer.
 
-After an edit, a fresh reviewer sees the whole assignment. For the same base and scope,
-Tenet names files edited since the last complete review, including files that left the diff.
-Git object IDs and modes distinguish edits even when line counts match. The reviewer gets
-all open findings and accepted reasons for its work and up to six recent fixes or dismissals.
-This gives it the earlier decisions without carrying over the conversation.
+After an edit, a fresh reviewer starts with the repair and checks the whole assignment.
+For the same base and scope, Tenet names files edited since the last complete review,
+including files that left the diff. Git object IDs and modes distinguish edits even
+when line counts match. The reviewer gets all open findings and accepted reasons for
+its work and up to six recent fixes or dismissals. When a reviewer owns only
+part of the change, a short excerpt of its assigned lines sits beside the question.
+The full review still covers every selected file with a matching contract.
 
-- Account for each open finding and exception. A fix closes the finding. An exception holds
-  only while its premise holds. A new caller can invalidate it.
-- Link a continuing breach to its number and supply current evidence. The checker verifies
-  the same rule and operation are involved. Refresh the entire explanation together.
-  A different operation needs its own finding, even on the same line.
+The reviewer gives one answer for each open finding and each finding with an accepted reason.
+
+| Decision | What happens |
+| --- | --- |
+| Fixed | Explain why the trigger is gone or the claim was mistaken. The finding closes. Any former exception stays in the history. Restoring the breach requires a fresh decision. |
+| Still accepted | Use this only when a checker already accepted a reason for this finding. Explain why it still applies. A rule’s written exceptions alone cannot give a finding this status. |
+| Current breach | Link the finding by number and give current evidence. A checker verifies the same rule and operation are involved and decides whether the claim stands. |
+
+A different operation needs its own finding, even on the same line. A dismissed claim
+never became an issue. If new evidence establishes a breach, report it as new and
+explain what changed or was missed. The checker can see that explanation even without
+a link to an earlier finding. An older fix outside the six recent decisions can
+return under a new number.
+
+## Moves and interruptions
+
+- If a reviewer or checker skips a finding or answers it twice, keep the other
+  valid answers. Ask for the missing or conflicting decisions within the same
+  retry limit. An unresolved omission or contradiction leaves the review unfinished.
 - Follow a rename recorded by Git. For an untracked move, a matching line is a clue.
   Give one reviewer the candidate destinations. Ask for a wider review when a
   candidate lies outside the selected paths.
 - A disputed link cannot silently close the old issue. The checker may close it by
   separately explaining why the original trigger is gone and required behavior holds.
-  An interrupted reply keeps the original issue numbers so a retry reaches the same findings.
+- An interrupted reply keeps the original issue numbers so a retry reaches the same findings.
   Until the coordinator finishes, the count refers to those original groups. Read each
   current finding in the group. The coordinator can split the group when the reply completes.
-- Reuse a settled review only when its inputs and decisions still match. Restoring an old
-  tree after a fix can reopen the finding. A new failure elsewhere can still surface.
-  Tenet keeps interrupted questions separately and clears each conversation when it
-  finishes. Rerun the same command to resume. No manual cleanup is needed.
+- An earlier pass can miss a problem that a later review finds and the author
+  fixes. Restoring the old files must give a reviewer a chance to catch it.
+  A checker can reconsider a known finding directly if another reviewer does
+  not already own it.
+- Rerun an interrupted command to resume. The saved answer must still match the
+  question, including any accepted reasons. Tenet clears each conversation when it
+  finishes. No manual cleanup is needed.
 
 ## Watching a run
 
-Every run writes down in `.tenet/traces/` what each agent did: which model it used, when each call to the model began and ended,
-what it looked up, what it said and what that cost. The last 50 runs are kept. `tenet serve` shows them in a browser: who was asked,
-which findings were disproved, what the run waited for, and what each model cost. It also shows a run that is still going.
+When Tenet asks a model, it records the calls, lookups and answers in
+`.tenet/traces/`. It keeps the last 50 traces. `tenet serve` shows what each run
+waited for, which findings were disproved and what each model cost. You can also
+watch a run in progress.
+
+The reported cost covers calls completed during this command, including duplicate
+requests. Resuming a review leaves earlier charges in the earlier run. A provider
+may bill a canceled request without reporting its cost to Tenet.
 
 A trace quotes code. `tenet serve` checks access at startup, then serves the page
 only on this machine. The page loads nothing from elsewhere.

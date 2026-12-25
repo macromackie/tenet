@@ -6,7 +6,7 @@ import { grade } from "./grade.ts";
 import { inParallel, repeatCount } from "./parallel.ts";
 import { review } from "./review.ts";
 import { patch, runCheck, type Check, type Edit } from "./workflows/project.ts";
-import { findWorkflow } from "./workflows/run.ts";
+import { findWorkflow } from "./workflows/sets.ts";
 
 type Fault = { edit: Edit; fails: [string, ...string[]]; because: string };
 type Family = { name: string; contract: string; serious: Fault; easy: Fault };

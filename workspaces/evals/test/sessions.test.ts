@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assignment, attempt, findWorkflow } from "../src/workflows/run.ts";
+import { assignment, attempt, handoff, sessionBudget } from "../src/workflows/run.ts";
+import { findWorkflow } from "../src/workflows/sets.ts";
 import { sessions } from "../src/workflows/sessions.ts";
 import type { Edit } from "../src/workflows/project.ts";
 
@@ -68,21 +69,79 @@ echo '{"tree":"'"$tree"'","unfinished":0,"open":0,"contracts":[{"result":"kept"}
   expect(result.alone.alreadySolved).toBe(true);
   expect(result.alone.next).toBeUndefined();
   expect(result.baseline.first.passed).toBe(false);
+  expect(result.baseline.first.chargedSeconds).toBe(sessionBudget.seconds);
+  expect(result.baseline.first.clearedRepair).toBe(false);
   expect(result.baseline.next).toBeUndefined();
   expect(result.candidate.first.reviews.map((r) => r.falseGreen)).toEqual([true, false]);
   expect(result.candidate.first.cost).toBeCloseTo(0.06);
+  expect(result.candidate.first.clearedRepair).toBe(true);
   expect(result.candidate.next?.passed).toBe(true);
 });
 
-test("renumbering an issue cannot buy a third automatic repair", async () => {
+test("a fourth review can settle the work but repeated replies cannot renew the spending limit", async () => {
   const job = assignment(findWorkflow("interactive-invite"));
-  let issue = 0;
-  const { result } = await attempt(job, async ({ review }) => submit([], "Why " + review + "?"), {
-    review: async () => ({ feedback: String(++issue), cost: 0.02, clear: false }),
-  });
-  expect(result.stop).toBe("repairs");
+  async function tryReplies(clearOn: number) {
+    let calls = 0;
+    const { result } = await attempt(
+      job,
+      async ({ review }) => (review === "clear" ? submit() : submit([], "Why " + review + "?")),
+      {
+        review: async () => {
+          const clear = ++calls === clearOn;
+          return { feedback: clear ? "clear" : String(calls), cost: 0.2, clear };
+        },
+      },
+    );
+    return { calls, result };
+  }
+  expect((await tryReplies(4)).result.passed).toBe(true);
+  const { calls, result } = await tryReplies(6);
+  expect(result.stop).toBe("cost");
   expect(result.passed).toBe(false);
-  expect(issue).toBe(3);
+  expect(calls).toBe(5);
+});
+
+test("the follow-up names the active request and keeps the original requirements for contracts", () => {
+  const work = findWorkflow("provider-replay");
+  const job = assignment(work);
+  const next = handoff(job, work.task, job.draft);
+  expect(next.draft["REQUEST.md"]).toStartWith(`# Current request\n\n${next.request}`);
+  expect(next.draft["REQUEST.md"]).toContain(`# Previous request\n\n${job.request}`);
+  expect(next.base).toEqual(next.draft);
+  expect(job.draft["REQUEST.md"]).toBe(job.request);
+});
+
+test("only an unfinished review can be retried and it keeps the exact reply", async () => {
+  const replies: string[] = [];
+  const { result } = await attempt(
+    assignment(findWorkflow("interactive-invite")),
+    async ({ review, last }) => {
+      if (review === "clear") return submit();
+      if (review === "open" && last) {
+        expect(last.error).toBe("There is no interrupted review to retry.");
+        return submit([], "1 already covered");
+      }
+      const turn = submit();
+      return { ...turn, answer: { ...turn.answer, retry: true } };
+    },
+    {
+      review: async (_, __, reply) => {
+        replies.push(reply);
+        if (replies.length === 1) return { feedback: "open", cost: 0.02, clear: false };
+        if (replies.length < 4)
+          return {
+            feedback: "interrupted",
+            cost: 0.02,
+            clear: false,
+            unfinished: ["The review did not finish."],
+          };
+        return { feedback: "clear", cost: 0.02, clear: true };
+      },
+    },
+  );
+  expect(replies).toEqual(["", "1 already covered", "1 already covered", "1 already covered"]);
+  expect(result.cost).toBeCloseTo(0.13);
+  expect(result.passed).toBe(true);
 });
 
 test("a rejected edit cancels its reply but a failed probe does not", async () => {
@@ -122,6 +181,6 @@ test("a last-turn edit cannot spend another review without a turn to submit", as
       review: async () => ({ feedback: "issue", cost: 0.02, clear: false }),
     },
   );
-  expect(result.cost).toBeCloseTo(0.06);
+  expect(result.cost).toBeCloseTo(sessionBudget.turns * 0.01 + 0.02);
   expect(result.passed).toBe(false);
 });
