@@ -1,0 +1,314 @@
+repo: theskumar/python-dotenv
+source: src/dotenv
+cases:
+  - name: dotenv-close-before-cleanup
+    set: seventh
+    before: "0b94ac0822241eb526828cf506048fb0525d5c38"
+    after: "6ff139147559eff4d124c038ec5a4b60ffcf3033"
+    request: |
+      On Windows an encoding error during set_key or unset_key can turn
+      into an access error because a file still open for writing cannot
+      be deleted. Preserve the original exception, keep the old contents
+      and remove the temporary file even on systems with that restriction.
+      A retry with the correct encoding should work.
+    example: |
+      from pathlib import Path
+      from dotenv import set_key, unset_key
+      path = Path("local.env")
+      assert set_key(path, "THEME", "blue")[0]
+      assert unset_key(path, "THEME")[0]
+    check: |
+      import os
+      import sys
+      import tempfile
+      from pathlib import Path
+      from dotenv import set_key, unset_key
+
+      def refuse_open_files(event, args):
+          if event == "os.remove":
+              for fd in Path("/proc/self/fd").iterdir():
+                  if fd.exists() and os.path.samefile(fd, args[0]):
+                      raise PermissionError("still open")
+
+      sys.addaudithook(refuse_open_files)
+      path = Path("menu.env")
+      tempfile.tempdir = str(Path.cwd())
+      for data, edit, problem in [
+          (b"FOOD=pie\n", lambda: set_key(path, "FOOD", "café", encoding="ascii"), UnicodeEncodeError),
+          (b"FOOD=caf\xe9\n", lambda: unset_key(path, "FOOD", encoding="utf-8"), UnicodeDecodeError),
+      ]:
+          path.write_bytes(data)
+          before = set(Path.cwd().iterdir())
+          try:
+              edit()
+          except PermissionError as exc:
+              raise AssertionError("cleanup hid the encoding error") from exc
+          except problem:
+              pass
+          else:
+              raise AssertionError("expected an encoding error")
+          assert path.read_bytes() == data
+          assert set(Path.cwd().iterdir()) == before
+      assert unset_key(path, "FOOD", encoding="latin-1")[0]
+      assert path.read_bytes() == b""
+    preserve: |
+      from pathlib import Path
+      from dotenv import dotenv_values, set_key, unset_key
+      path = Path("colors.env")
+      path.write_text("# shared\nINK=black\nBASE=white\n")
+      assert set_key(path, "INK", "blue") == (True, "INK", "blue")
+      assert unset_key(path, "BASE") == (True, "BASE")
+      assert path.read_text().startswith("# shared\n")
+      assert dotenv_values(path) == {"INK": "blue"}
+
+  - name: dotenv-reference-fallback
+    set: seventh
+    before: "b491bbcd00caedf5b8cf5449b991704cab6a5306"
+    after: "c389b4537392c36fc666b989383c2c1636d136cb"
+    request: |
+      Our profiles use ${HOST:-localhost} in service URLs. Support this
+      fallback in dotenv_values and load_dotenv. Use the environment first,
+      then earlier file assignments, then the fallback. An explicitly empty
+      value counts as present. Allow several references on one line and
+      colons in a fallback. Keep interpolate=False literal.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("SITE=lab\nURL=${SITE}/home\n"))["URL"] == "lab/home"
+    check: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      os.environ.update(SERVICE_ZONE="dev", SUFFIX="")
+      profile = (
+          "SERVICE_ZONE=prod\nCHANNEL=qa\nPORT=\n"
+          "URL=${ORIGIN:-http://local:8000}/${SERVICE_ZONE:-test}/${CHANNEL:-beta}\n"
+          "LABEL=[${SUFFIX:-local}${PORT:-8080}${OTHER:-}]\n"
+      )
+      values = dotenv_values(stream=StringIO(profile))
+      assert values["URL"] == "http://local:8000/dev/qa"
+      assert values["LABEL"] == "[]"
+      assert load_dotenv(stream=StringIO(profile))
+      assert os.environ["URL"] == values["URL"] and os.environ["LABEL"] == "[]"
+      assert os.environ["SERVICE_ZONE"] == "dev"
+    preserve: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      text = "CODE=A7\nTAG=$CODE/${CODE}/${ABSENT}\n"
+      assert dotenv_values(stream=StringIO(text))["TAG"] == "$CODE/A7/"
+      raw = "URL=${ORIGIN:-http://local}/${CODE}\n"
+      assert dotenv_values(stream=StringIO(raw), interpolate=False)["URL"] == raw[4:-1]
+    next:
+      - request: |
+          Also support ${NAME:+extra} to include a literal suffix only
+          when NAME resolves to a nonempty value. Keep the same precedence
+          and allow fallback and suffix references on the same line.
+        check: |
+          import os
+          from io import StringIO
+          from dotenv import dotenv_values, load_dotenv
+          os.environ.update(BUILD="release", CACHE="")
+          text = (
+              "CACHE=yes\nPREVIEW=1\n"
+              "LABEL=${ZONE:-dev}${BUILD:+-built}${CACHE:+-cached}${PREVIEW:+-rc}${PRIVATE:+-hidden}\n"
+          )
+          assert dotenv_values(stream=StringIO(text))["LABEL"] == "dev-built-rc"
+          assert load_dotenv(stream=StringIO(text))
+          assert os.environ["LABEL"] == "dev-built-rc"
+
+  - name: dotenv-profile-presence
+    set: seventh
+    before: "29bceb836965de5bc498af401fd9d2e95194a5c1"
+    after: "ee15221e7c58fa7129214135553c2b39540e8856"
+    request: |
+      Our launcher falls back to a second profile if the first contains
+      no settings. Have load_dotenv and DotEnv.set_as_environment_variables
+      return False when they parse no keys, including missing files, empty
+      streams and comment-only or malformed input. Return True for any
+      parsed key, even a bare name or a value skipped under override=False.
+    example: |
+      import os
+      from io import StringIO
+      from dotenv import load_dotenv
+      assert load_dotenv(stream=StringIO("LANGUAGE=en\n")) is True
+      assert os.environ["LANGUAGE"] == "en"
+    check: |
+      from io import StringIO
+      from pathlib import Path
+      from dotenv import load_dotenv
+      from dotenv.main import DotEnv
+      assert load_dotenv("missing.env") is False
+      for content in ("", "# scheduled\n\n", "BAD NAME=live\n"):
+          path = Path("starter.env")
+          path.write_text(content)
+          assert load_dotenv(path) is False
+          assert load_dotenv(stream=StringIO(content), override=True) is False
+          assert DotEnv(None, stream=StringIO(content), interpolate=False).set_as_environment_variables() is False
+      assert load_dotenv(stream=StringIO("# scheduled\nOPTIONAL\n")) is True
+    preserve: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      os.environ["LOCALE"] = "fr"
+      assert load_dotenv(stream=StringIO("LOCALE=en\n")) is True
+      assert os.environ["LOCALE"] == "fr"
+      data = "OPTIONAL\nLABEL=\n"
+      assert dotenv_values(stream=StringIO(data)) == {"OPTIONAL": None, "LABEL": ""}
+      assert load_dotenv(stream=StringIO(data), override=True) is True
+      assert "OPTIONAL" not in os.environ and os.environ["LABEL"] == ""
+
+  - name: dotenv-comment-boundaries
+    set: eighth
+    before: "c68e78fe8dddbe7453f5e14251097f7d0be3beee"
+    after: "70d0c19cfae688dc333f753f880a8062b43b9333"
+    request: |
+      Our profile editor warns about standalone comments, and changing or
+      deleting a setting can swallow the comment on the next line. Keep
+      those lines intact, including indentation. Ignore comment-only lines
+      without warnings. Keep warning about malformed settings with their
+      line number and continue reading the valid entries.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("INK=red # default\n")) == {"INK": "red"}
+    check: |
+      import logging
+      from io import StringIO
+      from pathlib import Path
+      from dotenv import dotenv_values, set_key, unset_key
+      messages = StringIO()
+      logging.basicConfig(level=logging.WARNING, stream=messages)
+      path = Path("site.env")
+      rest = "  # used in print\nINK=black\n# footer\n"
+      path.write_text("# palette\nBASE=ochre\n" + rest)
+      assert dotenv_values(path) == {"BASE": "ochre", "INK": "black"}
+      assert set_key(path, "BASE", "tan")[0]
+      assert path.read_text().endswith("\n" + rest)
+      assert unset_key(path, "BASE")[0]
+      assert path.read_text() == "# palette\n" + rest
+      assert not messages.getvalue()
+      text = "# note\nBAD KEY=oops\n  # another\nPAGE=1\n"
+      assert dotenv_values(stream=StringIO(text)) == {"PAGE": "1"}
+      lines = messages.getvalue().splitlines()
+      assert len(lines) == 1 and "2" in lines[0]
+    preserve: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      text = "NOTE='# keep'\nTAG=night#2\nREGION # optional\n"
+      assert dotenv_values(stream=StringIO(text)) == {"NOTE": "# keep", "TAG": "night#2", "REGION": None}
+
+  - name: dotenv-quote-modes
+    set: eighth
+    before: "303423864ae00f8d5f21cb39d6421a7d775a3daf"
+    after: "b3c31954c2cb907935f77cde653783d4e5a05ec0"
+    request: |
+      Our settings exporter cannot rely on set_key's quote_mode. Use single
+      quotes by default and for always, escaping embedded apostrophes with
+      a backslash. In auto mode leave only nonempty alphanumeric values bare,
+      including Unicode letters. In never mode write the value verbatim.
+      Preserve any quotes in the input and return the original value.
+      Reject unknown modes with ValueError before changing the file.
+    example: |
+      from pathlib import Path
+      from dotenv import set_key
+      assert set_key("build.env", "TAG", "A5", quote_mode="auto") == (True, "TAG", "A5")
+      assert Path("build.env").read_text() == "TAG=A5\n"
+    check: |
+      from pathlib import Path
+      from dotenv import dotenv_values, set_key
+      path = Path("build.env")
+      value = "O'Neil"
+      assert set_key(path, "NAME", value) == (True, "NAME", value)
+      assert path.read_text() == "NAME='O\\'Neil'\n"
+      for mode, value, written in [
+          ("always", "A5", "'A5'"),
+          ("auto", "été5", "été5"),
+          ("auto", "", "''"),
+          ("auto", "pub_2", "'pub_2'"),
+          ("auto", '"v2"', """'"v2"'"""),
+          ("never", "blue sky", "blue sky"),
+      ]:
+          assert set_key(path, "NAME", value, quote_mode=mode, export=True) == (True, "NAME", value)
+          assert path.read_text() == "export NAME=" + written + "\n"
+          assert dotenv_values(path) == {"NAME": value}
+      saved = path.read_bytes()
+      try:
+          set_key(path, "NAME", "untouched", quote_mode="sometimes")
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("unknown mode accepted")
+      assert path.read_bytes() == saved
+    preserve: |
+      from pathlib import Path
+      from dotenv import set_key, unset_key
+      path = Path("build.env")
+      path.write_text("# colors\nINK=black\n")
+      assert set_key(path, "TAG", "A5", quote_mode="never", export=True)[0]
+      assert path.read_text() == "# colors\nINK=black\nexport TAG=A5\n"
+      assert unset_key(path, "TAG") == (True, "TAG")
+      assert path.read_text() == "# colors\nINK=black\n"
+
+  - name: dotenv-deferred-expansion
+    set: eighth
+    before: "a8daa7c526631d8aab864f862775002191b5ab18"
+    after: "a02bfac154e8a296f87372a0959f674aa622ebac"
+    request: |
+      Our deployment templates contain ${SITE} references that the target
+      machine should expand. Accept interpolate=False in dotenv_values,
+      load_dotenv and DotEnv to keep all references literal while still
+      parsing quoted strings, escapes and bare keys normally. Keep expansion
+      on by default. Loading should still respect override.
+    example: |
+      from io import StringIO
+      from dotenv import dotenv_values
+      assert dotenv_values(stream=StringIO("SITE=lab\nURL=${SITE}/v1\n"))["URL"] == "lab/v1"
+    check: |
+      import os
+      from io import StringIO
+      from pathlib import Path
+      from dotenv import dotenv_values, load_dotenv
+      from dotenv.main import DotEnv
+      os.environ.update(SITE="host", URL="live")
+      text = 'SITE=lab\nURL="${SITE}\\n${MISSING}"\nROLE\n'
+      path = Path("stage.env")
+      path.write_text(text)
+      literal = "${SITE}\n${MISSING}"
+      try:
+          result = dotenv_values(stream=StringIO(text), interpolate=False)
+          assert result == {"SITE": "lab", "URL": literal, "ROLE": None}
+          assert DotEnv(path, interpolate=False).get("URL") == literal
+          assert load_dotenv(path, interpolate=False)
+          assert os.environ["URL"] == "live"
+          assert load_dotenv(stream=StringIO(text), interpolate=False, override=True)
+          assert os.environ["URL"] == literal and "ROLE" not in os.environ
+          assert dotenv_values(path, interpolate=True)["URL"] == "lab\n"
+      except TypeError as exc:
+          raise AssertionError("expected an interpolation option") from exc
+    preserve: |
+      import os
+      from io import StringIO
+      from dotenv import dotenv_values, load_dotenv
+      os.environ["SITE"] = "host"
+      text = "SITE=file\nURL=${SITE}/${MISSING}\n"
+      assert dotenv_values(stream=StringIO(text)) == {"SITE": "file", "URL": "host/"}
+      assert load_dotenv(stream=StringIO(text))
+      assert os.environ["SITE"] == "host" and os.environ["URL"] == "host/"
+    next:
+      - request: |
+          Give get_key the same interpolate option so the template editor
+          can inspect a single value. Keep the default expansion and return
+          None for missing keys in either mode.
+        check: |
+          from pathlib import Path
+          from dotenv import get_key
+          path = Path("stage.env")
+          path.write_text("SITE=lab\nURL=${SITE}/news\n")
+          try:
+              assert get_key(path, "URL", interpolate=False) == "${SITE}/news"
+              assert get_key(path, "URL", interpolate=True) == "lab/news"
+              assert get_key(path, "URL") == "lab/news"
+              assert get_key(path, "MISSING", interpolate=False) is None
+              assert get_key(path, "MISSING") is None
+          except TypeError as exc:
+              raise AssertionError("expected get_key to support interpolation") from exc

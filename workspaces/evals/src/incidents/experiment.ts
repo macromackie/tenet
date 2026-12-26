@@ -2,14 +2,15 @@ import { MODELS } from "@tenet/cli/reviewer";
 import { callerContract, changedFiles, type Files, starterFiles, withDraft } from "../cases.ts";
 import { review } from "../review.ts";
 import { authorModel } from "../model.ts";
-import { sessionBudget, type Session } from "../turn.ts";
+import { finishAttempt, sessionBudget, type Session } from "../turn.ts";
 import { author, authorBudget, editable, instructions } from "./author.ts";
 import { type Case, partial, verify } from "./cases.ts";
 import { execute, loadSource } from "./environment.ts";
 
+const python = "**/*.{py,pyi}";
 const contracts = starterFiles();
-contracts[".contracts/callers.md"] = callerContract("**/*.py", "REQUEST.md");
-export const sessionContracts = { ...contracts, ".contracts/callers.md": callerContract("**/*.py") };
+contracts[".contracts/callers.md"] = callerContract(python, "REQUEST.md");
+export const sessionContracts = { ...contracts, ".contracts/callers.md": callerContract(python) };
 
 const limit = 150_000;
 
@@ -19,6 +20,7 @@ function startAttempt(ms: number) {
 }
 
 type Outcome = Awaited<ReturnType<typeof attempt>>["result"];
+export type Capture = Omit<Awaited<ReturnType<typeof author>>, "files">;
 export type Pair = {
   name: string;
   repo: string;
@@ -33,11 +35,31 @@ export type Pair = {
   assisted: Outcome;
 };
 
-// Reusing an unaided result requires the same starting code, task, checks and author settings.
-export function inputs(task: Case) {
+// Pin a captured author's view to its edit. A stale window of reads changes the next turn.
+export function inputs(task: Case, handoff?: { changes: Files; capture: Capture }) {
+  const rules = handoff ? sessionContracts : contracts;
   return Bun.hash(
-    JSON.stringify({ task, contracts, model: authorModel, authorBudget, limit, instructions }),
+    JSON.stringify({
+      task,
+      contracts: rules,
+      model: authorModel,
+      authorBudget: handoff ? sessionBudget : authorBudget,
+      limit: handoff ? sessionBudget.seconds * 1000 : limit,
+      instructions,
+      handoff,
+    }),
   ).toString(16);
+}
+
+export async function captureDraft(task: Case, base: Files) {
+  const { name, repo, before, request, example } = task;
+  const { files, ...capture } = await author(
+    { base, files: base, request, example, contracts: sessionContracts, firstEdit: true },
+    startAttempt(sessionBudget.seconds * 1000).stopAt,
+    0,
+  );
+  const changes = changedFiles({ from: base, to: files });
+  return { name, repo, before, request, changes, capture, inputs: inputs(task, { changes, capture }) };
 }
 
 export function restore(base: Files, changes: Files) {
@@ -55,17 +77,18 @@ export function validate(task: Case, pair: Pair) {
 
 export async function attempt(
   task: Case,
-  base: Files,
-  changes: Files,
+  draft: Files,
   options: {
+    base?: Files;
     clock?: ReturnType<typeof startAttempt>;
     advice?: Awaited<ReturnType<typeof review>> | undefined;
     next?: NonNullable<Case["next"]>[number];
-    session?: Session & { base: Files };
+    session?: Session;
+    resume?: Capture | undefined;
   } = {},
 ) {
-  const { advice, next, session } = options;
-  const { started, stopAt } = options.clock ?? startAttempt(session ? sessionBudget.seconds * 1000 : limit);
+  const { advice, next, session, base = draft } = options;
+  const clock = options.clock ?? startAttempt(session ? sessionBudget.seconds * 1000 : limit);
   const request = next
     ? `Keep this earlier behavior: ${task.request}\nNew request: ${next.request}`
     : task.request;
@@ -74,48 +97,49 @@ export async function attempt(
     session,
     example: task.example,
     contracts: session ? sessionContracts : contracts,
-    files: base,
-    changes,
+    files: draft,
+    base,
     review: advice?.feedback,
+    resume: options.resume,
   };
-  const { files, ...work } = await author(input, stopAt, advice?.cost ?? 0);
+  const { files, steps, done, stop, cost } = await author(input, clock.stopAt, advice?.cost ?? 0);
   const checks = await verify(files, task, next);
-  const finished = performance.now();
   const result = {
-    ...work,
+    steps,
+    done,
+    ...finishAttempt(stop, clock, checks.correct),
     checks,
-    changes: changedFiles({ from: base, to: files }),
+    changes: changedFiles({ from: draft, to: files }),
     advice,
-    passed: work.done && checks.correct && finished <= stopAt,
-    stop: finished > stopAt ? "time" : work.stop,
-    cost: work.cost + (advice?.cost ?? 0),
-    seconds: (finished - started) / 1000,
+    cost: cost + (advice?.cost ?? 0),
   };
   return { files, result };
 }
 
-async function accepted(task: Case, base: Files) {
-  const files = await loadSource(task.repo, task.source, task.after);
+type Supplied = "partial" | "accepted" | Files;
+
+async function suppliedDraft(task: Case, base: Files, source: Supplied, capture?: Capture) {
+  if (source === "partial") return partial(task, base);
+  const files =
+    source === "accepted" ? await loadSource(task.repo, task.source, task.after) : restore(base, source);
+  const changes = changedFiles({ from: base, to: files });
+  if (!capture && !Object.keys(changes).length) throw new Error(`No changes for ${task.name}.`);
   const checks = await verify(files, task);
-  if (!checks.correct || Object.keys(base).some((path) => !(path in files)))
+  if (source === "accepted" && (!checks.correct || Object.keys(base).some((path) => !(path in files))))
     throw new Error(`${task.name} needs a complete, passing upstream patch.`);
-  return { files, checks, changes: changedFiles({ from: base, to: files }) };
+  return { files, checks, changes };
 }
 
-// Supplied controls have no first-author time or cost.
-export async function makeDraft(task: Case, base: Files, kind: "partial" | "accepted" | "natural") {
-  if (kind === "natural") return attempt(task, base, {});
-  const { files, checks, changes } =
-    kind === "partial" ? await partial(task, base) : await accepted(task, base);
+export async function makeDraft(task: Case, base: Files, source: "natural" | Supplied, capture?: Capture) {
+  if (source === "natural") return attempt(task, base);
+  const { files, checks, changes } = await suppliedDraft(task, base, source, capture);
+  // A capture records work in progress, including authors who made no edit before the deadline.
+  const work = capture ?? { steps: [], seconds: 0, cost: 0, done: true, stop: "finished" };
   const result: Outcome = {
+    ...work,
     checks,
     changes,
-    steps: [],
-    seconds: 0,
-    cost: 0,
-    done: true,
-    stop: "finished",
-    passed: checks.correct,
+    passed: work.done && checks.correct,
     advice: undefined,
   };
   return { files, result };
@@ -137,14 +161,13 @@ export async function compare(
     { ...contracts, ...base, "REQUEST.md": request },
     draft.result.changes,
     async (snapshot) => {
-      const diff = Object.fromEntries(snapshot.diffs(5));
       async function continueDraft(assisted: boolean) {
         const clock = startAttempt(limit);
         const advice =
           assisted && snapshot.changes.length
             ? await review(snapshot, MODELS, undefined, clock.stopAt)
             : undefined;
-        const { result } = await attempt(task, draft.files, diff, { clock, advice });
+        const { result } = await attempt(task, draft.files, { base, clock, advice });
         return result;
       }
       const arms = saved
@@ -186,7 +209,7 @@ export async function follow(task: Case, pair: Pair) {
     const starting = await verify(files, task);
     for (const next of task.next) {
       const already = (await execute(files, next.check)).ok;
-      const { result } = await attempt(task, files, {}, { next });
+      const { result } = await attempt(task, files, { next });
       trials.push({
         origin,
         request: next.request,

@@ -1,0 +1,484 @@
+repo: Textualize/rich
+source: rich
+cases:
+  - name: rich-styled-tabs
+    set: fifth
+    before: "aca9467ec6a482b3bed1ba7d2e3de72271c5f817"
+    after: "62c8abaf97b8e7e4b1e1ae167e05717e008a0ab9"
+    request: |
+      Our tab-separated report loses highlights in the middle of a tab
+      and the columns drift after wide characters and line breaks.
+      Text.expand_tabs should advance to the next tab stop in terminal
+      cells, starting over on each line. Give every replacement space
+      the tab's styles and keep the surrounding letters styled as before.
+      Console.render should honor the tab size on a Text object and
+      fall back to the console's tab size when none is set.
+    example: |
+      from rich.text import Text
+      row = Text("ID\tPrice")
+      row.expand_tabs(4)
+      assert row.plain == "ID  Price"
+    check: |
+      from rich.console import Console
+      from rich.text import Text
+      console = Console(width=40, tab_size=5)
+      report = Text("界\tA\tZ\nw\tB")
+      report.stylize("bold", 1, 4)
+      report.stylize("underline", 3, 5)
+      report.stylize("italic", 7, 8)
+      report.expand_tabs(4)
+      assert report.plain == "界  A   Z\nw   B"
+      styles = [report.get_style_at_offset(console, i) for i in range(len(report))]
+      assert [i for i, style in enumerate(styles) if style.bold] == [1, 2, 3, 4, 5, 6]
+      assert [i for i, style in enumerate(styles) if style.underline] == [4, 5, 6, 7]
+      assert [i for i, style in enumerate(styles) if style.italic] == [10, 11, 12]
+      for row, expected in [
+          (Text("界\tX"), "界   X"),
+          (Text("界\tX", tab_size=3), "界 X"),
+          (Text("abcd\t\tX", tab_size=4), "abcd        X"),
+      ]:
+          original = row.plain
+          assert "".join(part.text for part in console.render(row)) == expected + "\n"
+          assert row.plain == original
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      row = Text("ok\tend", style="bold", tab_size=6)
+      row.expand_tabs(3)
+      assert row.plain == "ok end"
+      row.expand_tabs(2)
+      assert row.plain == "ok end"
+      console = Console()
+      assert all(row.get_style_at_offset(console, i).bold for i in range(len(row)))
+    next:
+      - request: |
+          We also expand tabs before we have a console. Let expand_tabs()
+          default to eight cells when neither the call nor the Text specifies
+          a size. Continue to honor a size set on the Text.
+        check: |
+          from rich.text import Text
+          for row, expected in [
+              (Text("界\tX"), "界      X"),
+              (Text("界\tX", tab_size=4), "界  X"),
+          ]:
+              row.expand_tabs()
+              assert row.plain == expected
+
+  - name: rich-broken-pipe
+    set: fifth
+    before: "ae15db600976a7999d21653002f338d0761b180c"
+    after: "c478588f3c228a4e86741a057c42b452d7bc6bce"
+    request: |
+      Piping our report into head can leave a traceback when the reader
+      exits early. If writing or flushing console output raises
+      BrokenPipeError, call Console.on_broken_pipe() once for that
+      failure. Let a subclass handle it and return. By default make the
+      console quiet, prevent another broken pipe when stdout flushes at
+      shutdown, and exit with status 1. Keep propagating other I/O errors.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      output = StringIO()
+      Console(file=output).print("summary")
+      assert output.getvalue() == "summary\n"
+    check: |
+      import os
+      from contextlib import redirect_stdout
+      from io import StringIO
+      from rich.console import Console
+      class Report(Console):
+          failures = 0
+          def on_broken_pipe(self):
+              self.failures += 1
+      class Disconnected(StringIO):
+          def write(self, data):
+              raise BrokenPipeError()
+      class FullBuffer(StringIO):
+          def flush(self):
+              raise BrokenPipeError()
+      try:
+          buffered = FullBuffer()
+          for sink in [Disconnected(), buffered]:
+              report = Report(file=sink)
+              with report:
+                  report.print("line one")
+                  report.print("line two")
+                  assert report.failures == 0
+              assert report.failures == 1
+          assert buffered.getvalue() == "line one\nline two\n"
+          read, write = os.pipe()
+          os.close(read)
+          with os.fdopen(write, "w") as stream, redirect_stdout(stream):
+              console = Console()
+              try:
+                  console.print("result")
+              except SystemExit as error:
+                  assert error.code == 1 and console.quiet
+              else:
+                  raise AssertionError("The default handler should exit")
+              if not stream.closed:
+                  stream.flush()
+      except BrokenPipeError as error:
+          raise AssertionError("The pipe error escaped the console") from error
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      class FailedDisk(StringIO):
+          def write(self, value):
+              raise OSError("out of space")
+      console = Console(file=FailedDisk(), quiet=True)
+      console.print("skip")
+      console.quiet = False
+      try:
+          console.print("save")
+      except OSError as error:
+          assert str(error) == "out of space"
+      else:
+          raise AssertionError("A disk error disappeared")
+    next:
+      - request: |
+          Our handler switches to a backup file when the reader leaves.
+          Discard the failed batch once the handler returns. Send only
+          subsequent output to the backup, even if the previous write
+          succeeded and only the flush failed.
+        check: |
+          from io import StringIO
+          from rich.console import Console
+          class FailedWrite(StringIO):
+              def write(self, data):
+                  raise BrokenPipeError()
+          class FailedFlush(StringIO):
+              def flush(self):
+                  raise BrokenPipeError()
+          class Failover(Console):
+              def on_broken_pipe(self):
+                  self.file = backup
+          for primary, written in [(FailedWrite(), ""), (FailedFlush(), "begin\nload\n")]:
+              backup = StringIO()
+              console = Failover(file=primary)
+              with console:
+                  console.print("begin")
+                  console.print("load")
+              console.print("resume")
+              console.print("done")
+              assert primary.getvalue() == written
+              assert backup.getvalue() == "resume\ndone\n"
+
+  - name: rich-panel-captions
+    set: fifth
+    before: "7d36119f8378b36129502c3281a7faffef837e02"
+    after: "21b3800894f6a81d3f68a0e34796be67e3ccd39f"
+    request: |
+      The titles and subtitles punch holes in the background of our
+      status panels. Let both captions and their padding inherit the
+      panel style like the rest of the frame, including on Panel.fit.
+      Border styles should override the panel and explicit caption
+      styles should still win. Keep the body independent of the border
+      and leave caller-supplied Text reusable.
+    example: |
+      from rich.console import Console
+      from rich.panel import Panel
+      console = Console(width=24)
+      with console.capture() as output:
+          console.print(Panel("online", title="host"))
+      assert "host" in output.get() and "online" in output.get()
+    check: |
+      from rich.console import Console
+      from rich.panel import Panel
+      from rich.text import Text
+      console = Console(width=32)
+      footer = Text("CD", style="italic")
+      footer.stylize("on red", 1, 2)
+      for make in [Panel, Panel.fit]:
+          for border, background in [("yellow", "blue"), ("yellow on green", "green")]:
+              panel = make("all services", title="A[on magenta]B[/]", title_align="left",
+                           subtitle=footer, subtitle_align="right",
+                           style="bold on blue", border_style=border)
+              rows = console.render_lines(panel, pad=False)
+              for row, label, accent in [(rows[0], "AB", "magenta"), (rows[-1], "CD", "red")]:
+                  line = "".join(part.text for part in row)
+                  styles = [part.style for part in row for char in part.text]
+                  start = line.index(" " + label + " ")
+                  for i in range(4):
+                      style = styles[start + i]
+                      expected = accent if i == 2 else background
+                      assert style.bgcolor and style.bgcolor.name == expected
+                      assert style.bold and style.color.name == "yellow"
+                      if label == "CD" and i in (1, 2):
+                          assert style.italic
+              body = next(part.style for part in rows[1] if "s" in part.text)
+              assert body.bgcolor.name == "blue" and body.bold and not body.color
+      assert footer.plain == "CD"
+      assert not footer.get_style_at_offset(console, 0).bgcolor
+    preserve: |
+      from rich.console import Console
+      from rich.panel import Panel
+      console = Console(width=24)
+      frame = Panel("ok", title="[red]North[/]", subtitle="South",
+                    border_style="cyan", title_align="left", subtitle_align="right")
+      rows = console.render_lines(frame)
+      top, bottom = ("".join(part.text for part in row) for row in (rows[0], rows[-1]))
+      assert top.index("North") < bottom.index("South")
+      assert len(top) == len(bottom) == 24
+      assert next(part.style for part in rows[0] if "N" in part.text).color.name == "red"
+    next:
+      - request: |
+          Panel.fit also cuts off a long subtitle when the body and
+          title are short. If space allows, make room for the whole
+          subtitle just as for a title. Use display cells for wide
+          characters and report that width when measuring the panel.
+        check: |
+          from rich.cells import cell_len
+          from rich.console import Console
+          from rich.panel import Panel
+          console = Console(width=40)
+          def size(**captions):
+              panel = Panel.fit("ok", **captions)
+              with console.capture() as output:
+                  console.print(panel)
+              lines = output.get().splitlines()
+              if "subtitle" in captions:
+                  assert captions["subtitle"] in lines[-1]
+              return cell_len(lines[0]), console.measure(panel).maximum
+          label = "京都 express"
+          expected = size(title=label)
+          assert size(subtitle=label) == size(title="ID", subtitle=label) == expected
+          assert expected[0] == expected[1] < 40
+
+  - name: rich-captured-output
+    set: sixth
+    before: "0ba607dc080c9f102b5ae5346bcdb70d6e9c969d"
+    after: "e2a982d5ea747f0deb7f78e8eaa5b4be7d9194cf"
+    request: |
+      Our exported job log contains previews we only captured in memory
+      and repeats the first lines of buffered reports. With record=True,
+      record output once when it goes to the console. Keep capture()
+      and begin_capture()/end_capture() output out of the stream and
+      the recording, even if a preview fails partway through. Keep text
+      and HTML exports in sync and preserve clearing between jobs.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      stream = StringIO()
+      console = Console(file=stream, record=True)
+      console.print("queued")
+      assert console.export_text() == stream.getvalue() == "queued\n"
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      stream = StringIO()
+      console = Console(file=stream, record=True, log_time=False, log_path=False)
+      console.print("open")
+      try:
+          with console.capture() as preview:
+              console.print("[bold]draft[/bold]")
+              console.print("cost")
+              assert console.export_text(clear=False) == "open\n"
+              raise ValueError("missing price")
+      except ValueError:
+          assert preview.get() == "draft\ncost\n"
+      console.begin_capture()
+      console.log("estimate")
+      assert console.end_capture().strip() == "estimate"
+      with console:
+          console.print("approved")
+          with console:
+              console.print("posted")
+          assert console.export_text(clear=False) == stream.getvalue() == "open\n"
+          console.print("close")
+      expected = "open\napproved\nposted\nclose\n"
+      assert stream.getvalue() == console.export_text(clear=False) == expected
+      html = console.export_html()
+      assert "draft" not in html and "estimate" not in html
+      assert html.count("approved") == html.count("posted") == 1
+      console.print("fresh")
+      assert console.export_text() == "fresh\n"
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      stream = StringIO()
+      console = Console(file=stream, record=True, force_terminal=True, color_system="standard")
+      console.print("[bold]start[/bold]", end="!")
+      encoded = console.export_text(styles=True, clear=False)
+      assert encoded == stream.getvalue() and "\x1b[" in encoded
+      assert console.export_text() == "start!"
+      assert console.export_text() == ""
+    next:
+      - request: |
+          A plugin now captures its own output inside our preview, or
+          while we buffer a real report. Give the inner capture only
+          what it prints. Keep the outer lines together and record only
+          the real report.
+        check: |
+          from io import StringIO
+          from rich.console import Console
+          stream = StringIO()
+          console = Console(file=stream, record=True)
+          with console.capture() as outer:
+              console.print("draft")
+              with console.capture() as inner:
+                  console.print("plugin")
+              console.print("total")
+          assert inner.get() == "plugin\n"
+          assert outer.get() == "draft\ntotal\n"
+          with console:
+              console.print("begin")
+              console.begin_capture()
+              console.print("sample")
+              assert console.end_capture() == "sample\n"
+              console.print("finish")
+          assert stream.getvalue() == console.export_text() == "begin\nfinish\n"
+
+  - name: rich-terminal-overrides
+    set: sixth
+    before: "edc6b0a39b6df1c0e26d409bb5c5eda7149b2de6"
+    after: "863d3daa54565cd169139616b71ab4bd8548e3ec"
+    request: |
+      Our build log accepts terminal codes through a pipe, and our
+      plain-text archive sometimes runs on a terminal. Let us set
+      TTY_COMPATIBLE to 1 or 0 to override terminal detection. Honor
+      force_terminal first, then TTY_COMPATIBLE, then FORCE_COLOR, then
+      the stream. Ignore other TTY_COMPATIBLE values. An empty FORCE_COLOR
+      should turn terminal support off, and a nonempty one should turn it
+      on. Recheck the environment when we query is_terminal again.
+      Only a nonempty NO_COLOR should suppress colors by default. Keep
+      explicit no_color and force_interactive choices independent.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      sink = StringIO()
+      console = Console(file=sink, force_terminal=False)
+      console.print("[red]error[/red]")
+      assert sink.getvalue() == "error\n"
+    check: |
+      import os
+      from io import StringIO
+      from unittest.mock import patch
+      from rich.console import Console
+      class Terminal(StringIO):
+          def isatty(self):
+              return True
+      for stream, env, options, terminal, colored in [
+          (StringIO(), {"TTY_COMPATIBLE": "1", "FORCE_COLOR": ""}, {}, True, True),
+          (Terminal(), {"TTY_COMPATIBLE": "0", "FORCE_COLOR": "1"}, {}, False, False),
+          (Terminal(), {"FORCE_COLOR": ""}, {}, False, False),
+          (StringIO(), {"TTY_COMPATIBLE": "auto", "FORCE_COLOR": "0"}, {}, True, True),
+          (Terminal(), {"TTY_COMPATIBLE": "auto", "NO_COLOR": ""}, {}, True, True),
+          (StringIO(), {"TTY_COMPATIBLE": "1", "NO_COLOR": "0"}, {}, True, False),
+          (StringIO(), {"TTY_COMPATIBLE": "1", "NO_COLOR": "1"}, {"no_color": False}, True, True),
+          (StringIO(), {"TTY_COMPATIBLE": "1"}, {"force_terminal": False}, False, False),
+          (StringIO(), {"TTY_COMPATIBLE": "0"}, {"force_terminal": True}, True, True),
+      ]:
+          with patch.dict(os.environ, env, clear=True):
+              console = Console(file=stream, **options)
+              assert console.is_terminal is terminal
+              assert console.is_interactive is terminal
+              console.print("[red]failure[/red]")
+              output = stream.getvalue()
+              assert "failure" in output and ("\x1b[" in output) is colored
+      with patch.dict(os.environ, FORCE_COLOR="1", clear=True):
+          console = Console(file=StringIO())
+          assert console.is_terminal
+          os.environ["TTY_COMPATIBLE"] = "0"
+          assert not console.is_terminal
+          os.environ.clear()
+          assert not console.is_terminal
+    preserve: |
+      import os
+      from io import StringIO
+      from unittest.mock import patch
+      from rich.console import Console
+      with patch.dict(os.environ, NO_COLOR="yes", clear=True):
+          sink = StringIO()
+          console = Console(file=sink, force_terminal=True, no_color=False, force_interactive=False)
+          assert console.is_terminal and not console.is_interactive
+          console.print("[red]offline[/red]")
+          assert "\x1b[" in sink.getvalue()
+          assert Console(file=StringIO(), force_interactive=True).is_interactive
+    next:
+      - request: |
+          Our hosted log accepts colors but can't redraw progress bars.
+          Add TTY_INTERACTIVE to override is_interactive independently
+          of terminal support. Accept 0 and 1, ignore other values, and
+          let explicit force_interactive take priority.
+        check: |
+          import os
+          from io import StringIO
+          from unittest.mock import patch
+          from rich.console import Console
+          for tty, flag, expected in [("1", "0", False), ("0", "1", True),
+                                      ("1", "auto", True), ("0", "", False)]:
+              with patch.dict(os.environ, TTY_COMPATIBLE=tty, TTY_INTERACTIVE=flag, clear=True):
+                  console = Console(file=StringIO())
+                  assert console.is_interactive is expected
+                  assert console.is_terminal == (tty == "1")
+                  manual = Console(file=StringIO(), force_interactive=not expected)
+                  assert manual.is_interactive is (not expected)
+
+  - name: rich-ansi-line-endings
+    set: sixth
+    before: "9cb198944f8184df92217efc8b20d3fffa4b4fa0"
+    after: "58ac15120fe254886c10d6253667733c83604cb4"
+    request: |
+      Joining separately decoded log entries runs them together because
+      Text.from_ansi drops the last line feed. Preserve every LF, including
+      leading, repeated and trailing ones. AnsiDecoder.decode should
+      yield the corresponding lines, including an empty last line after
+      a final LF. Treat a bare carriage return as a progress line rewrite.
+      Keep styles across blank lines until reset and respect Text's
+      separate end setting.
+    example: |
+      from rich.text import Text
+      line = Text.from_ansi("\x1b[31mblocked\x1b[0m\nretry")
+      assert line.plain == "blocked\nretry"
+    check: |
+      from rich.ansi import AnsiDecoder
+      from rich.console import Console
+      from rich.text import Text
+      console = Console()
+      for data, expected in [
+          ("\n", ["", ""]),
+          ("\nready\n\n", ["", "ready", "", ""]),
+          ("one\rtwo\rthree\n", ["three", ""]),
+          ("sent\n0%\r90%\rdone", ["sent", "done"]),
+          ("\x1b[1mopen\n\nclose\x1b[0m!\n", ["open", "", "close!", ""]),
+      ]:
+          text = Text.from_ansi(data, end="|")
+          assert text.plain == "\n".join(expected) and text.end == "|"
+          assert [line.plain for line in AnsiDecoder().decode(data)] == expected
+      log = Text.from_ansi("\x1b[1mopen\n\nclose\x1b[0m!\n")
+      log.append(Text.from_ansi("exit\n"))
+      assert log.plain == "open\n\nclose!\nexit\n"
+      bold = "".join(char for i, char in enumerate(log.plain)
+                     if char != "\n" and log.get_style_at_offset(console, i).bold)
+      assert bold == "openclose"
+    preserve: |
+      from rich.ansi import AnsiDecoder
+      from rich.console import Console
+      from rich.text import Text
+      console = Console()
+      decoder = AnsiDecoder()
+      assert decoder.decode_line("old\r\x1b[4mnew").plain == "new"
+      line = decoder.decode_line("more\x1b[0m.")
+      assert line.get_style_at_offset(console, 0).underline
+      assert not line.get_style_at_offset(console, 4).underline
+      assert Text.from_ansi("").plain == ""
+      assert Text.from_ansi("tail").plain == "tail"
+    next:
+      - request: |
+          Our Windows workers send CRLF alongside LF. Decode CRLF as
+          one line break without erasing the preceding text. Continue
+          to handle bare carriage returns as progress rewrites, even
+          in a line that ends with CRLF.
+        check: |
+          from rich.ansi import AnsiDecoder
+          from rich.console import Console
+          from rich.text import Text
+          data = "start\r\n\x1b[1mready\r\n\r\nrun\x1b[0m\nwait\rdone\r\n"
+          expected = ["start", "ready", "", "run", "done", ""]
+          result = Text.from_ansi(data)
+          assert result.plain == "\n".join(expected)
+          assert [line.plain for line in AnsiDecoder().decode(data)] == expected
+          console = Console()
+          assert result.get_style_at_offset(console, result.plain.index("run")).bold
+          assert not result.get_style_at_offset(console, result.plain.index("done")).bold

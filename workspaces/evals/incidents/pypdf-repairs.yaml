@@ -1,0 +1,428 @@
+repo: py-pdf/pypdf
+source: pypdf
+cases:
+  - name: pdf-internal-links
+    set: third
+    before: "1dc3918a6cf1305b915926a2e9e6da78dd3f2915"
+    after: "0d8e9aa301d34a8fae5a1b39edbe4e50fa362dfb"
+    request: |
+      We combine chapters with PdfWriter.append and merge. Links made with
+      target_page_index disappear when their destinations use numeric page
+      indexes. Keep those links and their view settings for both /Dest and
+      /GoTo actions. Follow the source page through reordering and insertion.
+      Leave out links to pages we chose to skip.
+    example: |
+      from pypdf import PdfWriter
+      from pypdf.annotations import Link
+      chapter = PdfWriter()
+      cover = chapter.add_blank_page(300, 400)
+      chapter.add_annotation(0, Link(rect=(10, 20, 40, 30), target_page_index=1))
+      chapter.add_blank_page(320, 400)
+      assert len(cover.annotations) == 1
+    check: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      from pypdf.annotations import Link
+      from pypdf.generic import DictionaryObject, Fit, NameObject
+      chapter = PdfWriter()
+      chapter.add_blank_page(300, 400)
+      for target in (3, 2, 1):
+          box = (10, 10 * target, 40, 10 * target + 8)
+          link = chapter.add_annotation(0, Link(rect=box, target_page_index=target,
+                                                fit=Fit.fit_horizontally(310)))
+          if target == 1:
+              link[NameObject("/A")] = DictionaryObject({
+                  NameObject("/S"): NameObject("/GoTo"),
+                  NameObject("/D"): link.pop("/Dest"),
+              })
+      for width in (310, 320, 330):
+          chapter.add_blank_page(width, 400)
+      source = BytesIO()
+      chapter.write(source)
+      for insert in (False, True):
+          book = PdfWriter()
+          book.add_blank_page(100, 200)
+          book.add_blank_page(110, 200)
+          if insert:
+              book.merge(1, PdfReader(source), pages=[3, 0, 1])
+          else:
+              book.append(PdfReader(source), pages=[3, 0, 1])
+          output = BytesIO()
+          book.write(output)
+          pages = PdfReader(output).pages
+          links = pages[2 if insert else 3].annotations or []
+          assert len(links) == 2
+          targets = {}
+          for ref in links:
+              item = ref.get_object()
+              dest = item["/Dest"] if "/Dest" in item else item["/A"]["/D"]
+              assert dest[1:] == ["/FitH", 310]
+              targets[item["/Rect"][1]] = dest[0]
+          index = 1 if insert else 2
+          assert targets == {30: pages[index].indirect_reference, 10: pages[index + 2].indirect_reference}
+    preserve: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      from pypdf.annotations import Link
+      chapter = PdfWriter()
+      chapter.add_blank_page(220, 340)
+      target = chapter.add_blank_page(230, 340)
+      chapter.add_annotation(0, Link(rect=(4, 6, 36, 18), url="https://example.org/map"))
+      local = chapter.add_annotation(0, Link(rect=(40, 6, 72, 18), target_page_index=1))
+      local["/Dest"][0] = target.indirect_reference
+      stream = BytesIO()
+      chapter.write(stream)
+      book = PdfWriter()
+      book.add_blank_page(170, 220)
+      book.append(PdfReader(stream))
+      links = [ref.get_object() for ref in book.pages[1].annotations]
+      assert any("/A" in link and link["/A"]["/URI"] == "https://example.org/map" for link in links)
+      assert any("/Dest" in link and link["/Dest"][0] == book.pages[2].indirect_reference for link in links)
+    next:
+      - request: |
+          Viewers also lose links in a chapter we write directly. When
+          add_annotation gets a target_page_index that already exists,
+          save a reference to that page so inserting a cover won't redirect
+          the link. Keep accepting links to pages we will add later.
+        check: |
+          from io import BytesIO
+          from pypdf import PdfReader, PdfWriter
+          from pypdf.annotations import Link
+          from pypdf.generic import Fit
+          chapter = PdfWriter()
+          chapter.add_blank_page(130, 210)
+          chapter.add_blank_page(160, 210)
+          chapter.add_annotation(0, Link(rect=(1, 2, 30, 12), target_page_index=1,
+                                         fit=Fit.fit_horizontally(155)))
+          chapter.insert_blank_page(100, 210, index=0)
+          saved = BytesIO()
+          chapter.write(saved)
+          pages = PdfReader(saved).pages
+          dest = pages[1].annotations[0].get_object()["/Dest"]
+          assert dest[0] == pages[2].indirect_reference
+          assert dest[1:] == ["/FitH", 155]
+
+  - name: pdf-writer-context
+    set: third
+    before: "54c6b01eaef8760796d81916e56717674ee64c04"
+    after: "deea9f4be85583360747c57af90e4f0337c090ae"
+    request: |
+      Entering a PdfWriter context loses the clone, our constructor options
+      and edits we made before the with block. Keep that state. Write to a
+      separate output on exit even with clone_from. If the writer reads
+      the document from fileobj itself, leave that input untouched.
+    example: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      output = BytesIO()
+      with PdfWriter(output) as report:
+          report.add_blank_page(420, 320)
+      assert len(PdfReader(output).pages) == 1
+    check: |
+      from io import BytesIO
+      from pathlib import Path
+      from pypdf import PdfReader, PdfWriter
+      template = PdfWriter()
+      template.add_blank_page(200, 300)
+      original = BytesIO()
+      template.write(original)
+      for output in (BytesIO(), Path("report.pdf")):
+          writer = PdfWriter(output, clone_from=PdfReader(original), strict=True)
+          writer.add_metadata({"/Title": "Survey"})
+          writer.add_blank_page(210, 300)
+          with writer as report:
+              assert report.strict and len(report.pages) == 2
+              report.add_blank_page(220, 300)
+          saved = PdfReader(output)
+          assert saved.metadata.title == "Survey"
+          assert [p.mediabox.width for p in saved.pages] == [200, 210, 220]
+      with PdfWriter(original) as preview:
+          assert len(preview.pages) == 1
+    preserve: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      template = PdfWriter()
+      template.add_blank_page(190, 270)
+      stream = BytesIO()
+      template.write(stream)
+      source = stream.getvalue()
+      with PdfWriter(stream) as preview:
+          preview.add_blank_page(240, 300)
+      assert stream.getvalue() == source
+      assert len(PdfWriter(clone_from=PdfReader(stream)).pages) == 1
+
+  - name: pdf-nested-names
+    set: third
+    before: "09b79f3036e7a250ed845343d59b171c0f72b63d"
+    after: "b48b43f690c4f46208b3656e16216b2a82ea0f21"
+    request: |
+      Our archive uses several levels of /Kids in its PDF name trees.
+      Some attachments are invisible and new named destinations disappear
+      on save. Read the nested entries and keep both old and new names
+      usable after adding files or destinations. When appending another
+      PDF, keep the archive's destination if the same name exists in both.
+    example: |
+      from pypdf import PdfWriter
+      archive = PdfWriter()
+      archive.add_blank_page(200, 300)
+      archive.add_named_destination("Index", 0)
+      archive.add_attachment("index.txt", b"2024")
+      assert "Index" in archive.named_destinations
+      assert archive.attachments["index.txt"] == [b"2024"]
+    check: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      from pypdf.generic import ArrayObject, DictionaryObject, NameObject
+      def reopen(writer):
+          stream = BytesIO()
+          writer.write(stream)
+          return PdfReader(stream)
+      archive = PdfWriter()
+      for page, name in enumerate(("April", "June")):
+          archive.add_blank_page(200 + page, 300)
+          archive.add_named_destination(name, page)
+          archive.add_attachment(name, name.encode())
+      for kind in ("/Dests", "/EmbeddedFiles"):
+          root = archive.root_object["/Names"][kind]
+          pairs = root.pop("/Names")
+          branches = ArrayObject()
+          for key, value in zip(pairs[::2], pairs[1::2]):
+              bounds = ArrayObject([key, key])
+              leaf = DictionaryObject({NameObject("/Limits"): bounds,
+                                       NameObject("/Names"): ArrayObject([key, value])})
+              branch = DictionaryObject({NameObject("/Limits"): bounds,
+                                         NameObject("/Kids"): ArrayObject([archive._add_object(leaf)])})
+              branches.append(archive._add_object(branch))
+          root[NameObject("/Kids")] = branches
+      source = reopen(archive)
+      assert set(source.attachments) == {"April", "June"}
+      for append in (False, True):
+          book = PdfWriter(clone_from=source)
+          if append:
+              extra = PdfWriter()
+              extra.add_blank_page(210, 300)
+              extra.add_named_destination("April", 0)
+              extra.add_named_destination("May", 0)
+              book.append(reopen(extra))
+          else:
+              book.add_named_destination("May", 1)
+          book.add_attachment("May", b"draft")
+          saved = reopen(book)
+          assert dict(saved.attachments) == {"April": [b"April"], "June": [b"June"], "May": [b"draft"]}
+          targets = {k: saved.get_destination_page_number(v) for k, v in saved.named_destinations.items()}
+          assert targets == {"April": 0, "June": 1, "May": 2 if append else 1}
+    preserve: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      book = PdfWriter()
+      book.add_blank_page(220, 270)
+      book.add_attachment("map", b"draft")
+      book.add_attachment("map", b"final")
+      book.add_named_destination("Map", 0)
+      stream = BytesIO()
+      book.write(stream)
+      saved = PdfReader(stream)
+      assert saved.attachments["map"] == [b"draft", b"final"]
+      assert saved.get_destination_page_number(saved.named_destinations["Map"]) == 0
+
+  - name: pdf-multiline-highlights
+    set: fourth
+    before: "32fd5fbbce7616ff5a6a506c69ea986fd2861692"
+    after: "cf2dabb9bd14aebbb04e924d0c0e5737a938b97f"
+    request: |
+      When we merge a saved review PDF onto a writer page, a highlight that
+      spans several lines only covers the first line. Keep every region
+      of each highlight in order. Move and scale all of them with the
+      page for transformed merges. We reuse the same review page.
+    example: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      from pypdf.annotations import Highlight
+      from pypdf.generic import ArrayObject, NumberObject
+      notes = PdfWriter()
+      notes.add_blank_page(300, 400)
+      points = ArrayObject(map(NumberObject, [5, 30, 65, 30, 5, 20, 65, 20]))
+      notes.add_annotation(0, Highlight(rect=(5, 20, 65, 30), quad_points=points))
+      source = BytesIO()
+      notes.write(source)
+      page = PdfReader(source).pages[0]
+      copy = PdfWriter().add_blank_page(300, 400)
+      copy.merge_page(page)
+      assert copy.annotations[0].get_object()["/QuadPoints"] == points
+    check: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter, Transformation
+      from pypdf.annotations import Highlight
+      from pypdf.generic import ArrayObject, NumberObject
+      notes, proof = PdfWriter(), PdfWriter()
+      notes.add_blank_page(200, 320)
+      regions = [8, 70, 60, 70, 8, 62, 60, 62, 4, 56, 98, 56, 4, 48, 98, 48,
+                 4, 42, 32, 42, 4, 34, 32, 34]
+      points = ArrayObject(map(NumberObject, regions))
+      notes.add_annotation(0, Highlight(rect=(4, 34, 98, 70), quad_points=points))
+      source = BytesIO()
+      notes.write(source)
+      page = PdfReader(source).pages[0]
+      front = proof.add_blank_page(440, 680)
+      front.merge_transformed_page(page, Transformation().scale(2, 1.5).translate(11, 13))
+      proof.add_blank_page(200, 320).merge_page(page)
+      saved = BytesIO()
+      proof.write(saved)
+      large, normal = PdfReader(saved).pages
+      moved = [v * 2 + 11 if i % 2 == 0 else v * 1.5 + 13 for i, v in enumerate(regions)]
+      assert large.annotations[0].get_object()["/QuadPoints"] == moved
+      assert normal.annotations[0].get_object()["/QuadPoints"] == regions
+      assert page.annotations[0].get_object()["/QuadPoints"] == regions
+    preserve: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      from pypdf.annotations import Link
+      notes, proof = PdfWriter(), PdfWriter()
+      notes.add_blank_page(200, 300)
+      notes.add_annotation(0, Link(rect=(3, 14, 41, 27), url="https://example.org/notes"))
+      source = BytesIO()
+      notes.write(source)
+      page = PdfReader(source).pages[0]
+      target = proof.add_blank_page(300, 400)
+      target.merge_translated_page(page, 30, 40)
+      link = target.annotations[0].get_object()
+      assert link["/Rect"] == [33, 54, 71, 67]
+      assert link["/A"]["/URI"] == "https://example.org/notes"
+    next:
+      - request: |
+          Some links are only partly clickable after we shear or rotate
+          the review page. Set each merged annotation's /Rect to the
+          tight axis-aligned bounds of the whole transformed rectangle.
+        check: |
+          from math import isclose, sqrt
+          from io import BytesIO
+          from pypdf import PdfReader, PdfWriter, Transformation
+          from pypdf.annotations import Link
+          notes, proof = PdfWriter(), PdfWriter()
+          notes.add_blank_page(100, 200)
+          notes.add_annotation(0, Link(rect=(10, 20, 50, 40), url="https://example.org"))
+          source = BytesIO()
+          notes.write(source)
+          page = PdfReader(source).pages[0]
+          for matrix, expected in (
+              ((1, 0, -0.5, 1, 30, 0), [20, 20, 70, 40]),
+              (Transformation().rotate(45).translate(100, 0),
+               [100 - 15 * sqrt(2), 15 * sqrt(2), 100 + 15 * sqrt(2), 45 * sqrt(2)]),
+          ):
+              target = proof.add_blank_page(220, 320)
+              target.merge_transformed_page(page, matrix)
+              rect = target.annotations[0].get_object()["/Rect"]
+              assert len(rect) == 4 and all(isclose(a, b, abs_tol=0.0001) for a, b in zip(rect, expected))
+
+  - name: pdf-identical-pages
+    set: fourth
+    before: "8ce5fdb6b6d6f606b31077a665d1890cb5f63213"
+    after: "3b2749bea089be88bd2a0f90ce0466463061d9d2"
+    request: |
+      Our booklet has several identical blank dividers. Removing one by
+      page or by reference can remove a different divider. get_reference
+      also points to the wrong object when two pages or annotations look
+      alike. Use the actual object we passed when it belongs to the document.
+      Keep the existing fallback for a separate copy with equal contents.
+    example: |
+      from pypdf import PdfWriter
+      book = PdfWriter()
+      cover = book.add_blank_page(200, 300)
+      insert = book.add_blank_page(205, 300)
+      book.remove_page(insert)
+      assert book.get_reference(cover) == cover.indirect_reference
+      assert len(book.pages) == 1
+    check: |
+      from pypdf import PdfWriter
+      from pypdf.annotations import Link
+      from pypdf.generic import NullObject
+      for by_reference in (True, False):
+          book = PdfWriter()
+          first, middle, last = [book.add_blank_page(210, 300) for _ in range(3)]
+          removed = middle.indirect_reference
+          book.remove_page(removed if by_reference else middle, clean=True)
+          assert [p.indirect_reference for p in book.pages] == [first.indirect_reference, last.indirect_reference]
+          assert isinstance(removed.get_object(), NullObject)
+          assert book.get_reference(last) == last.indirect_reference
+      for _ in range(2):
+          mark = book.add_annotation(0, Link(rect=(4, 22, 20, 30), url="https://example.org"))
+          assert book.get_reference(mark) == mark.indirect_reference
+    preserve: |
+      from copy import copy
+      from pypdf import PdfWriter
+      book = PdfWriter()
+      first = book.add_blank_page(210, 280)
+      book.add_blank_page(240, 280)
+      second = book.add_blank_page(210, 280)
+      assert book.get_reference(copy(second)) == first.indirect_reference
+      book.remove_page(copy(second))
+      assert book.pages[0].mediabox.width == 240
+      book.remove_page(0)
+      assert book.pages[0].indirect_reference == second.indirect_reference
+
+  - name: pdf-shared-drawings
+    set: fourth
+    before: "a3451e8f30454cc5500e03d81f6827351499af8a"
+    after: "5a9a0da71714c4361b38ebdcaf304291569d7a2f"
+    request: |
+      Each page in our forms has a /Contents array with a shared drawing
+      and its own marks. After copying the pages into a writer, moving one
+      page's contents can erase the drawing on the others. Keep the pages
+      independently editable whether we clone the document or append it.
+      All the drawings should survive saving and reopening.
+    example: |
+      from pypdf import PdfWriter
+      from pypdf.generic import DecodedStreamObject
+      writer = PdfWriter()
+      page = writer.add_blank_page(140, 200)
+      drawing = DecodedStreamObject()
+      drawing.set_data(b"12 20 80 40 re S\n")
+      page.replace_contents(drawing)
+      assert page.get_contents().operations[0][0] == [12, 20, 80, 40]
+    check: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter, Transformation
+      from pypdf.generic import ArrayObject, DecodedStreamObject, NameObject
+      def reopen(writer):
+          stream = BytesIO()
+          writer.write(stream)
+          return PdfReader(stream)
+      def drawing(x):
+          line = DecodedStreamObject()
+          line.set_data(f"{x} 15 40 25 re S\n".encode())
+          return template._add_object(line)
+      template = PdfWriter()
+      frame = drawing(8)
+      for x in (55, 60, 65):
+          page = template.add_blank_page(180, 280)
+          page[NameObject("/Contents")] = ArrayObject([frame, drawing(x)])
+      for clone in (True, False):
+          source = reopen(template)
+          if clone:
+              forms = PdfWriter(clone_from=source)
+          else:
+              forms = PdfWriter()
+              forms.append(source)
+          forms.pages[1].add_transformation(Transformation().translate(3, 7))
+          forms.pages[2].add_transformation(Transformation().translate(5, 9))
+          pages = reopen(forms).pages
+          assert len(pages) == 3
+          for page, x, offset in zip(pages, (55, 60, 65), ((0, 0), (3, 7), (5, 9))):
+              ops = page.get_contents().operations
+              assert [args[0] for args, op in ops if op == b"re"] == [8, x]
+              moves = [args for args, op in ops if op == b"cm"]
+              assert (sum(m[4] for m in moves), sum(m[5] for m in moves)) == offset
+    preserve: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      from pypdf.generic import DecodedStreamObject
+      book = PdfWriter()
+      page = book.add_blank_page(160, 240)
+      for x in (20, 30):
+          contents = DecodedStreamObject()
+          contents.set_data(f"{x} 10 20 50 re f\n".encode())
+          page.replace_contents(contents)
+      saved = BytesIO()
+      book.write(saved)
+      ops = PdfReader(saved).pages[0].get_contents().operations
+      assert [args[0] for args, op in ops if op == b"re"] == [30]

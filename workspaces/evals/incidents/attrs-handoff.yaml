@@ -1,0 +1,632 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-assignment-conversion
+    set: ninth
+    before: "8ae0bd904d6147ce37750fa7ec336f951c14495c"
+    after: "679e4b443d5558d5e64133ec9047e7a4e737426b"
+    request: |
+      A quantity imported as text becomes a number at construction, but
+      editing the same field can store text or fail validation. By default,
+      attr.define and attr.mutable should convert each assignment once before
+      validation, including inherited fields. Keep the old value if either
+      step fails. Disabling validators should still allow conversion. Respect
+      explicit on_setattr hooks, field opt-outs and the attr.s defaults.
+    example: |
+      import attr
+
+      @attr.define
+      class Order:
+          units: int = attr.field(converter=int)
+
+      assert Order("7").units == 7
+    check: |
+      import attr
+
+      @attr.mutable(slots=False)
+      class Cart:
+          units: int = attr.field(converter=lambda n: int(n) + 1)
+
+      cart = Cart("1")
+      cart.units = "3"
+      assert cart.units == 4
+
+      @attr.define
+      class Shipment(Cart):
+          price: int = attr.field(converter=int, validator=attr.validators.gt(0))
+
+      row = Shipment("1", "4")
+      assert row.units == 2
+      row.units = "8"
+      row.price = "5"
+      assert (row.units, row.price) == (9, 5)
+      for bad in ("free", "-3"):
+          try:
+              row.price = bad
+          except ValueError:
+              assert row.price == 5
+          else:
+              raise AssertionError("invalid edit committed")
+      with attr.validators.disabled():
+          row.price = "-1"
+      assert row.price == -1
+    preserve: |
+      import attr
+
+      @attr.s
+      class Legacy:
+          units = attr.ib(converter=int)
+
+      @attr.define(on_setattr=lambda obj, field, value: value + "!")
+      class Draft:
+          units: int = attr.field(converter=int)
+          cost: int = attr.field(converter=int, on_setattr=attr.setters.NO_OP)
+
+      legacy = Legacy("1")
+      draft = Draft("2", "3")
+      assert (legacy.units, draft.units, draft.cost) == (1, 2, 3)
+      legacy.units = draft.units = draft.cost = "4"
+      assert (legacy.units, draft.units, draft.cost) == ("4", "4!", "4")
+    next:
+      - request: |
+          Our editor also sends numbers that have already been converted.
+          Add attr.setters.convert_if(types) for on_setattr pipelines. Run
+          the field converter only when the input is an instance of the
+          supplied type or tuple of types. Pass other values through to
+          subsequent hooks. Keep construction unchanged.
+        check: |
+          import attr
+
+          assert hasattr(attr.setters, "convert_if")
+
+          @attr.define(on_setattr=[
+              attr.setters.convert_if((str, bytes)), attr.setters.validate
+          ])
+          class Stock:
+              count: int = attr.field(converter=lambda v: int(v) + 1,
+                                      validator=attr.validators.gt(0))
+              sku: str
+
+          item = Stock(2, "ABC")
+          assert item.count == 3
+          item.count = 4
+          assert item.count == 4
+          item.count = b"6"
+          item.sku = "DEF"
+          assert (item.count, item.sku) == (7, "DEF")
+          try:
+              item.count = -1
+          except ValueError:
+              assert item.count == 7
+          else:
+              raise AssertionError("validation skipped")
+          convert = attr.setters.convert_if(str)
+          assert convert(item, attr.fields(Stock).count, "1") == 2
+
+  - name: attrs-exception-notes
+    set: ninth
+    before: "58cd3ae112abf36fcd8c1cdf2a55e21b3a5734d3"
+    after: "1921da6eac6231b7bc058b076c0648b2d1b5c042"
+    request: |
+      Our error reporter fails while annotating a frozen exception. Let
+      handlers add, replace and remove exception notes and change
+      __suppress_context__ just as on BaseException. Keep normal fields
+      frozen and leave the same names protected on ordinary records.
+    example: |
+      import attr
+
+      @attr.frozen
+      class Rejected(Exception):
+          code: int
+
+      error = Rejected(409)
+      error.__cause__ = ValueError("conflict")
+      assert isinstance(error.__cause__, ValueError)
+    check: |
+      import attr
+
+      for slots in (True, False):
+          @attr.frozen(slots=slots)
+          class Rejected(Exception):
+              code: int
+
+          error = Rejected(409)
+          try:
+              error.add_note("row 8")
+              error.__suppress_context__ = True
+          except attr.exceptions.FrozenInstanceError:
+              raise AssertionError("reporter cannot annotate error") from None
+          assert error.__notes__ == ["row 8"] and error.__suppress_context__
+          error.__notes__ = ["redacted"]
+          error.add_note("retry")
+          assert error.__notes__ == ["redacted", "retry"]
+          del error.__notes__
+          assert not hasattr(error, "__notes__")
+          error.add_note("new attempt")
+          error.__suppress_context__ = False
+          assert error.__notes__ == ["new attempt"] and not error.__suppress_context__
+          try:
+              error.__suppress_context__ = "yes"
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("invalid context flag accepted")
+    preserve: |
+      import attr
+
+      @attr.frozen
+      class Rejected(Exception):
+          code: int
+
+      @attr.frozen(slots=False)
+      class Report:
+          code: int
+
+      for obj, key in ((Rejected(1), "code"), (Report(2), "__notes__"),
+                       (Report(3), "__suppress_context__")):
+          for action in (lambda: setattr(obj, key, True), lambda: delattr(obj, key)):
+              try:
+                  action()
+              except attr.exceptions.FrozenInstanceError:
+                  continue
+              raise AssertionError("frozen record changed")
+    next:
+      - request: |
+          Our retry worker uses attr.evolve to correct the error code.
+          Carry any exception notes over to the replacement in an independent
+          list. Leave exceptions without notes alone.
+        check: |
+          import attr
+
+          @attr.frozen
+          class Rejected(Exception):
+              code: int
+
+          error = Rejected(400)
+          assert not hasattr(attr.evolve(error, code=401), "__notes__")
+          error.add_note("row 17")
+          error.add_note("first try")
+          retry = attr.evolve(error, code=409)
+          assert getattr(retry, "__notes__", None) == ["row 17", "first try"]
+          retry.add_note("conflict")
+          assert error.__notes__ == ["row 17", "first try"]
+          assert (error.code, retry.code) == (400, 409)
+
+  - name: attrs-shared-slots
+    set: ninth
+    before: "e09b1d642339d7d94ba58d7855da40e65ed1a88f"
+    after: "1f627dd3d53e04be96a2f26d7f9f1cdde34953c4"
+    request: |
+      A base class reads its own slot and finds it empty after a slotted
+      subclass redeclares that field. Reuse the original storage so writes
+      through either class agree. Handle slots from plain Python bases and
+      attrs bases, even across an intermediate subclass that shadows the
+      slot. Keep the subclass's field settings and weak reference support.
+    example: |
+      import attr
+
+      @attr.s(slots=True)
+      class Row:
+          count = attr.ib()
+
+      @attr.s(slots=True)
+      class Imported(Row):
+          count = attr.ib(converter=int)
+
+      assert Imported("8").count == 8
+    check: |
+      import attr
+      import weakref
+
+      @attr.s(slots=True)
+      class Row:
+          count = attr.ib()
+
+      @attr.define
+      class Imported(Row):
+          count: int = attr.field(converter=int)
+          source: str = "csv"
+
+      row = Imported("8")
+      Row.count.__set__(row, 11)
+      assert row.count == 11 and row.source == "csv"
+      row.count = 14
+      assert Row.count.__get__(row) == 14
+      assert weakref.ref(row)() is row
+
+      class Sensor:
+          __slots__ = ("level",)
+
+      class Device(Sensor):
+          __slots__ = ("__weakref__",)
+          level = None
+
+      @attr.s(slots=True)
+      class Meter(Device):
+          level = attr.ib(default=3)
+
+      reading = Meter()
+      assert Sensor.level.__get__(reading) == 3
+      reading.level = 5
+      assert Sensor.level.__get__(reading) == 5
+      Sensor.level.__set__(reading, 8)
+      assert reading.level == 8
+      assert weakref.ref(reading)() is reading
+    preserve: |
+      import attr
+      import weakref
+
+      @attr.s(slots=True)
+      class Row:
+          count = attr.ib()
+
+      @attr.s(slots=True)
+      class Item(Row):
+          price = attr.ib(default=2)
+
+      item = Item(6)
+      assert attr.astuple(item) == (6, 2)
+      assert weakref.ref(item)() is item
+      assert not hasattr(item, "__dict__")
+    next:
+      - request: |
+          A vendor declares a single slot with __slots__ = "serial".
+          Support this spelling too, including when the attrs subclass
+          adds fields without redeclaring the vendor's slot.
+        check: |
+          import attr
+
+          class Device:
+              __slots__ = "serial"
+
+          try:
+              @attr.define
+              class Scanner(Device):
+                  serial: int = attr.field(converter=int)
+
+              @attr.s(slots=True)
+              class Reader(Device):
+                  label = attr.ib()
+          except AttributeError:
+              raise AssertionError("single slot name split apart") from None
+
+          scanner = Scanner("82")
+          assert Device.serial.__get__(scanner) == 82
+          Device.serial.__set__(scanner, 90)
+          assert scanner.serial == 90
+          reader = Reader("desk")
+          reader.serial = 32
+          assert (reader.label, Device.serial.__get__(reader)) == ("desk", 32)
+
+  - name: attrs-custom-initializer
+    set: tenth
+    before: "467e28b268d566701d2523c2b1681375188dbcb0"
+    after: "654aa924750d374bac7f5252d9899cddecc50dd9"
+    request: |
+      Our records need a custom constructor to unpack a row. We keep
+      duplicating the field initialization and missing validators. When
+      attr.s or attr.define leaves __init__ to us, provide __attrs_init__
+      with the usual generated signature and behavior. Support explicit
+      init=False and automatic detection, including frozen classes.
+      Run converters, factories, validators and post-init as usual. Leave
+      classes with generated __init__ alone.
+    example: |
+      import attr
+
+      @attr.define
+      class Payment:
+          cents: int = attr.field(converter=int)
+
+      assert Payment("35").cents == 35
+    check: |
+      import attr
+      import inspect
+
+      posted = []
+
+      def positive(obj, field, value):
+          if value <= 0:
+              raise ValueError("amount")
+
+      @attr.frozen
+      class Payment:
+          _cents: int = attr.field(converter=int, validator=positive)
+          currency: str = attr.field(kw_only=True, default="EUR")
+          tags: list = attr.field(init=False, factory=list)
+
+          def __init__(self, row):
+              self.__attrs_init__(**row)
+
+          def __attrs_post_init__(self):
+              posted.append((self._cents, self.currency))
+
+      assert hasattr(Payment, "__attrs_init__")
+      args = inspect.signature(Payment.__attrs_init__).parameters
+      assert tuple(args) == ("self", "cents", "currency")
+      assert args["currency"].kind is inspect.Parameter.KEYWORD_ONLY
+      first = Payment({"cents": "25"})
+      second = Payment({"cents": "39", "currency": "GBP"})
+      assert first.tags is not second.tags
+      try:
+          Payment({"cents": "-1"})
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("negative payment accepted")
+      assert posted == [(25, "EUR"), (39, "GBP")]
+
+      @attr.s(init=False)
+      class Invoice:
+          number = attr.ib(converter=int)
+
+          def __init__(self, text):
+              self.__attrs_init__(text.removeprefix("INV-"))
+
+      assert Invoice("INV-42").number == 42
+    preserve: |
+      import attr
+
+      @attr.s
+      class Payment:
+          cents = attr.ib(converter=int)
+
+      assert Payment("8").cents == 8
+      assert not hasattr(Payment, "__attrs_init__")
+
+      @attr.define
+      class Note:
+          text: str
+
+          def __init__(self):
+              self.text = "draft"
+
+      assert Note().text == "draft"
+    next:
+      - request: |
+          Let frozen records with custom constructors use cache_hash=True
+          when they delegate to __attrs_init__. The first hash should use
+          the initialized values and later calls should reuse it. Keep
+          rejecting cache_hash when hashing is disabled.
+        check: |
+          import attr
+
+          class Code:
+              def __init__(self, value):
+                  self.value = value
+                  self.calls = 0
+
+              def __hash__(self):
+                  self.calls += 1
+                  return self.value
+
+          for slots in (True, False):
+              try:
+                  @attr.frozen(cache_hash=True, slots=slots)
+                  class Key:
+                      code: Code
+
+                      def __init__(self, raw):
+                          self.__attrs_init__(Code(int(raw)))
+              except TypeError:
+                  raise AssertionError("cannot enable hash cache") from None
+
+              key = Key("7")
+              assert key.code.calls == 0
+              assert hash(key) == hash(key)
+              assert key.code.calls == 1
+
+          try:
+              @attr.s(init=False, hash=False, cache_hash=True)
+              class Unhashed:
+                  code = attr.ib()
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("enabled a cache without hashing")
+
+  - name: attrs-record-patterns
+    set: tenth
+    before: "20c2d4fc0c72a844e12899d5d5e0adbc4741ce2c"
+    after: "8613af97bb9b81526ca1e8385f1f48916f607588"
+    request: |
+      Our message router can match records by keyword but positional
+      patterns raise TypeError. Make attr.s and attr.define support
+      positional matching by default. Use the stored names of positional
+      constructor fields in order, including inherited fields. Recompute
+      the pattern for subclasses unless they supply their own __match_args__.
+      Let callers opt out with match_args=False.
+    example: |
+      import attr
+
+      @attr.define
+      class Start:
+          job: int
+
+      match Start(7):
+          case Start(job=value):
+              assert value == 7
+          case _:
+              raise AssertionError("missing job")
+    check: |
+      import attr
+
+      @attr.s
+      class Event:
+          _job = attr.ib()
+          trace = attr.ib(init=False, default=False)
+
+      assert getattr(Event, "__match_args__", None) == ("_job",)
+
+      @attr.define
+      class Alert(Event):
+          urgent: bool = attr.field(kw_only=True)
+          reason: str = "offline"
+
+      match Alert(42, "timeout", urgent=True):
+          case Alert(job, reason, urgent=True):
+              assert (job, reason) == (42, "timeout")
+          case _:
+              raise AssertionError("alert did not match")
+      assert Alert.__match_args__ == ("_job", "reason")
+      assert Event.__match_args__ == ("_job",)
+
+      for decorate in (attr.s, attr.define):
+          @decorate(match_args=False)
+          class Private:
+              code = attr.ib()
+
+          assert not hasattr(Private, "__match_args__")
+
+          @decorate(kw_only=True)
+          class Options:
+              debug = attr.ib()
+
+          assert Options.__match_args__ == ()
+    preserve: |
+      import attr
+
+      @attr.define
+      class Record:
+          __match_args__ = ("tag",)
+          code: int
+          tag: str
+
+      match Record(5, "sent"):
+          case Record("sent"):
+              pass
+          case _:
+              raise AssertionError("custom positional pattern changed")
+    next:
+      - request: |
+          Our old positional patterns must survive a new routing field
+          inserted in the constructor. Add match=False to attr.ib and
+          attr.field to omit one field from generated positional patterns.
+          Keep the field available to constructors and keyword patterns.
+          Respect this choice in subclasses.
+        check: |
+          import attr
+
+          try:
+              @attr.s
+              class Message:
+                  job = attr.ib()
+                  route = attr.ib(match=False)
+
+              @attr.define
+              class Retry(Message):
+                  worker: str = attr.field(match=False)
+                  attempt: int
+          except TypeError:
+              raise AssertionError("cannot exclude routing fields") from None
+
+          assert Message.__match_args__ == ("job",)
+          assert Retry.__match_args__ == ("job", "attempt")
+          match Retry(9, "west", "A", 2):
+              case Retry(9, 2, route="west", worker="A"):
+                  pass
+              case _:
+                  raise AssertionError("routing information lost")
+
+  - name: attrs-generated-namespace
+    set: tenth
+    before: "d40d9f3c97302f3d9bfe7c72e4d5b542e041f3d8"
+    after: "1fcd29f8641efbff7e1b2130a38a4404a899bd50"
+    request: |
+      Our plugin loader builds records with attr.make_class. Attaching
+      methods and constants afterward is too late for the base class's
+      __init_subclass__ and descriptor setup. Accept a class_body dictionary
+      at class creation with either form of field specification. Keep body
+      members out of the fields. If the field dictionary also supplies
+      initialization hooks, those should take precedence. Leave class_body
+      intact so we can reuse it.
+    example: |
+      import attr
+
+      Point = attr.make_class("Point", ["x", "y"])
+      assert attr.astuple(Point(3, 4)) == (3, 4)
+    check: |
+      import attr
+
+      seen = []
+
+      class Plugin:
+          def __init_subclass__(cls):
+              seen.append((cls.kind, cls))
+
+      class Label:
+          def __set_name__(self, owner, name):
+              self.name = name
+
+          def __get__(self, instance, owner):
+              return f"{owner.kind}.{self.name}={instance.value}"
+
+      body = {"kind": "rpm", "display": Label(), "double": lambda self: self.value * 2}
+      original = body.copy()
+      try:
+          Gauge = attr.make_class("Gauge", ["value"], bases=(Plugin,), class_body=body)
+      except (TypeError, AttributeError):
+          raise AssertionError("class body unavailable during creation") from None
+      assert seen == [("rpm", Gauge)]
+      gauge = Gauge(12)
+      assert gauge.display == "rpm.display=12" and gauge.double() == 24
+      assert attr.asdict(gauge) == {"value": 12}
+      assert body == original
+
+      def bump(self):
+          self.value += 1
+
+      def double(self):
+          self.value *= 2
+
+      body = {"__attrs_post_init__": double}
+      fields = {"value": attr.ib(converter=int), "__attrs_post_init__": bump}
+      Adjusted = attr.make_class("Adjusted", fields, class_body=body, slots=True)
+      Scaled = attr.make_class("Scaled", ["value"], class_body=body)
+      assert Adjusted("3").value == 4
+      assert Scaled(3).value == 6
+      assert body == {"__attrs_post_init__": double}
+    preserve: |
+      import attr
+
+      @attr.define
+      class Reading:
+          value: int
+
+      def normalize(self):
+          self.unit = self.unit.upper()
+
+      Sample = attr.make_class("Sample", {
+          "unit": attr.ib(default="m"),
+          "__attrs_post_init__": normalize,
+      }, bases=(Reading,), slots=True)
+      assert attr.astuple(Sample(6)) == (6, "M")
+      assert isinstance(Sample(4, "kg"), Reading)
+    next:
+      - request: |
+          Our loader now reuses the same field dictionary for multiple
+          classes. Keep the caller's dictionary intact, including constructor
+          and pre- and post-init hooks. Reusing it with different class
+          bodies should give each class the original hooks.
+        check: |
+          import attr
+
+          def initialize(self, value):
+              self.__attrs_init__(int(value))
+
+          def prepare(self):
+              self.started = True
+
+          def finish(self):
+              self.value *= self.scale
+
+          fields = {"value": attr.ib(), "__init__": initialize,
+                    "__attrs_pre_init__": prepare, "__attrs_post_init__": finish}
+          original = fields.copy()
+          classes = [
+              attr.make_class(name, fields, class_body={"scale": scale}, init=False)
+              for name, scale in (("Pair", 2), ("Pack", 6))
+          ]
+          assert fields == original
+          pair, pack = (cls("4") for cls in classes)
+          assert pair.started and pack.started
+          assert (pair.value, pack.value) == (8, 24)

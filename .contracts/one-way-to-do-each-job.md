@@ -4,10 +4,13 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # There is one way to do each job
 
-Before adding a function, type, setting, index or dependency, look for one that already does the job.
-Keep one implementation of each shared decision. To report a duplicate, name the policy and show which result
-would be wrong after changing it in just one place. Two copies can agree today and still break this rule.
+Keep one implementation of each shared decision. Look for an existing owner first.
 Give new callers one path. Remove the old one when its last caller moves.
+
+Show why the callers share a rule today. For each implementation, trace an input that reaches
+it and lets it decide the result. A guard whose outcome is already fixed by validation makes
+no second decision. Even if both agree, show which caller a fix in just one place would miss.
+Name the paths the fix must reach and the differences to preserve.
 
 ## Why
 
@@ -24,15 +27,14 @@ Invoice line items use `formatMoney` from `src/money.ts`. The total has its own 
 
     import { formatMoney } from "../money.ts";
 
-A staged migration can move one caller while the others keep working:
+A staged migration can move one caller while the others keep working.
 
     // New reports use formatMoney. Remove legacyPrice once invoices move too.
     return formatMoney(invoice.totalCents);
 
 ## Exceptions
 
-- Two pieces of code may look alike when they serve different jobs that will change for different reasons.
-  A shared guard or error message alone does not make two operations the same job.
+- Independent decisions may use the same guard, calculation or error message.
 - Two implementations may coexist during a migration when the change identifies the destination, moves a caller
   or a responsibility toward it, and says when the old path can go. Existing callers must keep working.
   A migration note alone cannot justify adding a second implementation.

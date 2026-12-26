@@ -187,8 +187,8 @@ A failed job that puts itself back on the queue:
         <dd>Only the queue retries.</dd>
       </dl>
       <p>
-        You can still write a contract for a rule that a check covers. Add <code>## Proven by</code> and name
-        the check. The reviewer then judges only whether that check still proves the rule.
+        To review the check itself, name it under <code>## Proven by</code> and ask whether it still proves
+        the rule. Tenet reads the check. You run it.
       </p>
       <h2>The six to start from</h2>
       <p><code>tenet init</code> adds these without overwriting your files. Keep the ones that suit you.</p>
@@ -197,11 +197,14 @@ A failed job that puts itself back on the queue:
         <dd>Give each responsibility one owner. Check where the work happens after a move.</dd>
         <dt><code>one-way-to-do-each-job</code></dt>
         <dd>
-          Keep a shared decision in one place. During a migration, keep existing callers working and say when
-          the old path can go.
+          Keep one implementation when callers must follow the same rule. Independent decisions can look
+          alike. During a migration, keep callers working and say when the old path can go.
         </dd>
         <dt><code>nothing-left-behind</code></dt>
-        <dd>Remove what served only the old behavior. Check instructions and external readers too.</dd>
+        <dd>
+          Remove what served only the old behavior. Check instructions and external readers too. Keep public
+          entry points until the owner retires them, even after their last local use.
+        </dd>
         <dt><code>no-option-without-a-caller</code></dt>
         <dd>Add choices only when current callers need them. Check what a new default changes.</dd>
         <dt><code>code-reads-as-expected</code></dt>

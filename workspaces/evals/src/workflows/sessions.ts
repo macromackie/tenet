@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { withDraft } from "../cases.ts";
 import { authorModel } from "../model.ts";
-import { median } from "../report.ts";
+import { median, rank, timing } from "../report.ts";
 import {
   type Arm,
   arms,
@@ -61,8 +61,6 @@ export async function sessions(work: Workflow, binaries: Binaries, index: number
 type Trial = Awaited<ReturnType<typeof sessions>>;
 
 function report(results: Trial[]) {
-  // Failures still count toward the number of completions required to reach each percentile.
-  const rank = (fraction: number) => Math.ceil(results.length * fraction) - 1;
   for (const arm of arms) {
     const stages = results.map((r) => r[arm].first);
     const completed = stages.filter((s) => s.passed);
@@ -70,16 +68,18 @@ function report(results: Trial[]) {
     const both = results.filter((r) => r[arm].next?.passed).length;
     const already = results.filter((r) => r[arm].alreadySolved).length;
     const reviews = stages.flatMap((s) => s.reviews);
-    const timeouts = stages.filter((s) => s.timedOut).length;
+    const timeouts = stages.filter((s) => s.stop === "time").length;
     const owners = stages.filter((s) => s.stop === "owner").length;
-    const times = stages.map((s) => s.chargedSeconds).sort((a, b) => a - b);
+    const times = stages.map((s) => s.chargedSeconds);
     const cost = stages.reduce((total, s) => total + s.cost, 0);
     const each = passed ? `, $${(cost / passed).toFixed(3)} per completion` : "";
     console.log(
-      `${arm}: ${passed}/${results.length} verified, ${both}/${passed - already} follow-ups passed, ${already} already solved. ${timeouts} timeouts, ${owners} escalations. Median ${median(times).toFixed(1)}s, p90 ${times[rank(0.9)]!.toFixed(1)}s. $${cost.toFixed(3)}${each}.`,
+      `${arm}: ${passed}/${results.length} verified, ${both}/${passed - already} follow-ups passed, ${already} already solved. ${timeouts} timeouts, ${owners} escalations. ${timing(times)}. $${cost.toFixed(3)}${each}.`,
     );
     if (arm === "alone") continue;
     const counts = completed.map((s) => s.reviews.length).sort((a, b) => a - b);
+    // Failed sessions still count toward the number of completions needed.
+    const calls = (fraction: number) => counts[rank(results.length, fraction)] ?? "unreached";
     const by = [1, 2, 3].map((n) => counts.filter((c) => c <= n).length);
     const repairs = stages.filter((s) => s.repair !== null);
     const cleared = repairs.filter((s) => s.clearedRepair).length;
@@ -94,9 +94,7 @@ function report(results: Trial[]) {
     console.log(
       `  Verified by call 1/2/3: ${by.join("/")} of ${results.length}. ${tail} reached call 4. ${cleared}/${repairs.length} first working repairs cleared immediately. ${missing} never reached a working repair.`,
     );
-    console.log(
-      `  Calls to verified submission: median ${counts[rank(0.5)] ?? "unreached"}, p90 ${counts[rank(0.9)] ?? "unreached"}.`,
-    );
+    console.log(`  Calls to verified submission: median ${calls(0.5)}, p90 ${calls(0.9)}.`);
     console.log(
       `  ${reviews.length} reviews, ${green} false greens, ${incomplete} incomplete. ${requests} review model calls including ${retries} retries. Median duration: ${median(initial).toFixed(1)}s first review, ${median(wait).toFixed(1)}s all rechecks.`,
     );
@@ -125,7 +123,7 @@ if (import.meta.main) {
   if (new Set(positionals).size !== positionals.length) throw new Error("Select each workflow only once.");
   const set = values.set ?? (positionals.length ? "all" : "original");
   const choices = sessionWorkflows.filter((w) => set === "all" || set === w.set);
-  if (!choices.length) throw new Error("Use --set original, fresh, large or all.");
+  if (!choices.length) throw new Error("Use --set original, fresh, large, dispatch or all.");
   const selected = positionals.length ? positionals.map((name) => findWorkflow(name, choices)) : choices;
   const results = await runSessions(selected, values, sessions);
   for (const [set, trials] of Map.groupBy(results, (r) => r.set)) {

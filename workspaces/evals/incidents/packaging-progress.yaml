@@ -1,0 +1,391 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: extras-selected-together
+    set: seventh
+    before: "491af5d517cdf6d72c2cf754f6eafd247ab8f559"
+    after: "7d0611d420c80d4da99eb5c254e7c4acdbabbe30"
+    request: |
+      Our installer misses dependencies that need two extras together.
+      Let Marker.evaluate and prepare_environment take a set or frozenset
+      of names for extra. Normalize each name and capture the selection
+      when preparing. For a nonempty set, == tests membership and != tests
+      absence, with the literal on either side. Raise UndefinedComparison
+      for other operators. Apply these rules to evaluate_prepared too.
+      Treat an empty selection like the empty string. Keep singular names
+      and the separate extras variable used in lock files working.
+    example: |
+      from packaging.markers import Marker
+      assert Marker("extra == 'sql-ui'").evaluate({"extra": "SQL.UI"})
+    check: |
+      from packaging.markers import Marker, UndefinedComparison, prepare_environment
+      names = {"SQL_UI", "Charts"}
+      env = {"extra": names}
+      try:
+          saved = prepare_environment(env)
+      except (TypeError, AttributeError, UndefinedComparison) as exc:
+          raise AssertionError("could not prepare two extras") from exc
+      for expr, want in [
+          ("extra == 'charts' and 'SQL.UI' == extra", True),
+          ("'sql-ui' != extra or extra == 'web'", False),
+          ("extra != 'charts' and extra == 'sql-ui'", False),
+          ("'web' != extra and extra != 'sql'", True),
+      ]:
+          marker = Marker(expr)
+          assert marker.evaluate(env) is want
+          assert marker.evaluate({"extra": frozenset(names)}) is want
+          assert marker.evaluate_prepared(saved) is want
+      assert names == {"SQL_UI", "Charts"}
+      names.clear()
+      assert Marker("extra == 'charts'").evaluate_prepared(saved)
+      for expr in ("extra in 'sql-ui'", "'sql-ui' < extra"):
+          marker = Marker(expr)
+          for evaluate in (lambda: marker.evaluate({"extra": {"SQL_UI"}}),
+                           lambda: marker.evaluate_prepared(saved)):
+              try:
+                  evaluate()
+              except UndefinedComparison:
+                  continue
+              raise AssertionError(expr)
+      for expr in ("extra == ''", "'' == extra", "extra != 'docs'"):
+          assert Marker(expr).evaluate(env)
+          assert Marker(expr).evaluate_prepared({"extra": frozenset()})
+    preserve: |
+      from packaging.markers import Marker, prepare_environment
+      marker = Marker("extra == 'fast-json'")
+      assert marker.evaluate_prepared(prepare_environment({"extra": "Fast.JSON"}))
+      assert Marker("extra == ''").evaluate({"extra": None})
+      assert Marker("'debug-ui' in extras").evaluate({"extras": {"Debug.UI"}}, context="lock_file")
+
+  - name: cross-build-without-platforms
+    set: seventh
+    before: "b097450461523502ada842f98274449ad74ff1ff"
+    after: "4e79787a31c99348649bb0dafee2a5078d3595be"
+    request: |
+      When no target platforms survive filtering, our cross-build offers
+      wheels for the build machine. In cpython_tags, generic_tags and
+      compatible_tags, only omitted platforms or None should use the host.
+      Honor explicit iterables, even falsey ones. An empty target list
+      still allows the usual universal tags from compatible_tags. Preserve
+      platform order for every ABI, including with one-shot inputs.
+    example: |
+      from packaging.tags import generic_tags
+      result = generic_tags("lab", ["abi"], platforms=["target"])
+      assert list(map(str, result)) == ["lab-abi-target", "lab-none-target"]
+    check: |
+      from packaging import tags
+      class Targets(list):
+          def __bool__(self):
+              return False
+
+      def cpython(platforms):
+          return tags.cpython_tags((3, 10), ["cp310"], platforms)
+
+      def generic(platforms):
+          return tags.generic_tags("lab", ["abi"], platforms)
+
+      def compatible(platforms):
+          return tags.compatible_tags((3, 10), "cp310", platforms)
+
+      for generate in (cpython, generic, compatible):
+          universal = list(generate(iter(())))
+          assert bool(universal) == (generate is compatible)
+          for empty in ([], ()):
+              assert list(generate(empty)) == universal
+          targets = ["arm-test", "x86-test"]
+          expected = list(generate(targets))
+          assert list(generate(Targets(targets))) == expected
+          assert list(generate(iter(targets))) == expected
+          assert [t.platform for t in expected if t.platform != "any"][:4] == targets * 2
+    preserve: |
+      from packaging import tags
+      assert list(tags.cpython_tags((3, 10))) == list(tags.cpython_tags((3, 10), platforms=None))
+      assert any(t.platform != "any" for t in tags.generic_tags("lab", ["abi"]))
+      pure = list(tags.compatible_tags((3, 10), "cp310", iter(())))
+      assert str(pure[0]) == "cp310-none-any"
+      assert pure[1:] == list(tags.pure_python_tags((3, 10)))
+    next:
+      - request: |
+          Our targets can overlap across deployment profiles. In all three
+          generators, use each explicitly supplied platform string once.
+          Keep the first occurrence order for each interpreter and ABI.
+        check: |
+          from packaging import tags
+          for generate in (lambda p: tags.cpython_tags((3, 10), ["cp310"], p),
+                           lambda p: tags.generic_tags("lab", ["abi"], p),
+                           lambda p: tags.compatible_tags((3, 10), "cp310", p)):
+              a, b = "west", "east"
+              assert list(generate(iter([a, a, b, a]))) == list(generate([a, b]))
+              assert list(generate([b, a, b])) == list(generate([b, a]))
+
+  - name: published-range-endpoints
+    set: seventh
+    before: "ae4946b30f8ae5226e92500722e55618e91f9864"
+    after: "eb7b2cbb5c65ef537e60bb512af610100d59f263"
+    request: |
+      Our resolver explains conflicts using version numbers nobody has
+      published. Add VersionRange.snap_bounds(versions) for display.
+      Within each interval, narrow finite ends to the first and last
+      supplied versions inside it, inclusive. Leave unbounded ends and
+      intervals with no supplied versions alone. Pick endpoints before
+      applying prerelease policy or === exceptions, then keep those rules.
+      Leave the original intact. Accept an unsorted iterable of strings
+      and Version objects. Raise InvalidVersion on invalid strings even
+      for an empty range. Repeating the operation should give an equal range.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      allowed = SpecifierSet(">=1,<4").to_range()
+      assert list(allowed.filter(["1.5", "4"])) == ["1.5"]
+    check: |
+      from packaging.ranges import VersionRange
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version, InvalidVersion
+      assert hasattr(VersionRange, "snap_bounds"), "no range display operation"
+
+      def window(spec):
+          return SpecifierSet(spec).to_range()
+
+      versions = [Version("7"), "3.1", "2", "6", "3.6", "3.1", "0.9"]
+      source = window("<1") | window(">=3,<4") | window(">=5,<6") | window(">=6.5")
+      display = source.snap_bounds(iter(versions))
+      for v in ("0.1", "0.9", "3.1", "3.4", "3.6", "5.4", "7", "20"):
+          assert v in display, v
+      for v in ("0.95", "3", "3.7", "6.9"):
+          assert v in source and v not in display, v
+      assert "2" not in display and "6" not in display
+      assert display.snap_bounds(versions) == display
+
+      published = ["1.4a1", "1.6", "2"]
+      stable = SpecifierSet(">=1,<3", prereleases=False).to_range().snap_bounds(published)
+      assert list(stable.filter(published)) == ["1.6", "2"]
+      assert stable.contains("1.4a1", prereleases=True)
+      assert "1.5" in stable and "1.3" not in stable
+      special = (window(">=1,<3") | window("===nightly")).snap_bounds(published)
+      assert "nightly" in special and "1" not in special
+      try:
+          VersionRange.empty().snap_bounds(["1", "dev-channel"])
+      except InvalidVersion:
+          pass
+      else:
+          raise AssertionError("accepted a malformed version")
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      source = SpecifierSet(">=2,<6,!=4.*").to_range()
+      assert list(source.filter(["3", "3.5a1", "4.1", "5"])) == ["3", "5"]
+      assert source.contains("3.5a1", prereleases=True)
+
+  - name: spaced-vendor-constraints
+    set: eighth
+    before: "a00861f4cb12f5705a95e277862cdcd7387abfde"
+    after: "5a7d3386d2777180a381eb947f21293124ce8df5"
+    request: |
+      Our exporter writes a vendor pin and a second constraint together,
+      like agent===2.5,!= 2.4. Both Requirement and Requires-Dist metadata
+      reject this. Handle comma-separated constraints containing ===
+      with spaces or tabs between operators and versions. Keep the
+      literal spelling, extras, optional parentheses and environment
+      marker. Continue rejecting incomplete constraints and keep commas
+      in direct download URLs.
+    example: |
+      from packaging.requirements import Requirement
+      dep = Requirement("agent[dist]===Vendor.3")
+      assert dep.extras == {"dist"} and str(dep.specifier) == "===Vendor.3"
+    check: |
+      from packaging.requirements import Requirement, InvalidRequirement
+      from packaging.markers import Marker
+      from packaging.metadata import Metadata
+      for constraints in ("===2.5,!= 2.4", "(===Vendor.3,>= 2, <4)",
+                          ">=1,===02.0,<=\t9", "( === X.1, != 1.4 )"):
+          text = f"agent[dist]{constraints} ; os_name == 'posix'"
+          try:
+              dep = Requirement(text)
+          except InvalidRequirement as exc:
+              raise AssertionError(constraints) from exc
+          expected = constraints.strip("()").replace(" ", "").replace("\t", "").split(",")
+          assert sorted(str(s) for s in dep.specifier) == sorted(expected)
+          assert dep.extras == {"dist"} and dep.marker == Marker("os_name == 'posix'")
+          assert Requirement(str(dep)) == dep
+          data = dict(name="cli", metadata_version="2.1", version="1", requires_dist=[text])
+          assert Metadata.from_raw(data).requires_dist == [dep]
+    preserve: |
+      from packaging.requirements import Requirement, InvalidRequirement
+      url = "https://example.org/wheels/build,notes.zip"
+      assert Requirement("agent @ " + url).url == url
+      for broken in ("agent>= 2,<= ", "agent[dist](>= 1,!= )", "agent>= 1,, <2"):
+          try:
+              Requirement(broken)
+          except InvalidRequirement:
+              continue
+          raise AssertionError(broken)
+
+  - name: per-package-source-preference
+    set: eighth
+    before: "8af75907bf1140071a6a706874fcf1d73cc39c71"
+    after: "9c652e4b4ced3c94f133a1b91c726023f0950b4f"
+    request: |
+      Our build farm recompiles a few dependencies from source even when
+      wheels match. Add an optional prefer_sdist_predicate keyword to
+      Pylock.select. Call it once per selected package with an sdist,
+      passing its normalized name, including for source-only packages.
+      A true result picks that sdist. Otherwise use the usual wheel
+      priority and source fallback. Skip the callback for direct installs,
+      filtered packages and wheel-only entries. Keep selection lazy and
+      preserve validation errors.
+    example: |
+      from packaging.pylock import Pylock
+      src = {"path": "store/ui-3.zip", "hashes": {"sha256": "a" * 64}}
+      pkg = {"name": "ui", "sdist": src}
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "build", "packages": [pkg]})
+      assert next(lock.select())[1].filename == "ui-3.zip"
+    check: |
+      from packaging.pylock import Pylock
+      from packaging.tags import Tag
+
+      def artifact(file):
+          return {"path": "store/" + file, "hashes": {"sha256": "c" * 64}}
+
+      def entry(name):
+          stem = name.replace("-", "_") + "-3"
+          return {"name": name, "sdist": artifact(stem + ".zip"),
+                  "wheels": [artifact(stem + "-" + tag + "-none-any.whl") for tag in ("py3", "py312")]}
+
+      wheels = entry("image")
+      del wheels["sdist"]
+      packages = [entry("color-map"), entry("text"), dict(entry("old"), marker="python_version < '2'"),
+                  {"name": "local", "directory": {"path": "src"}}, wheels,
+                  {"name": "tools", "sdist": artifact("tools-1.zip")}]
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "build", "packages": packages})
+      calls = []
+
+      def prefer(name):
+          calls.append(name)
+          return name == "color-map"
+
+      tags = [Tag(py, "none", "any") for py in ("py312", "py3")]
+      try:
+          chosen = lock.select(tags=tags, prefer_sdist_predicate=prefer)
+      except TypeError as exc:
+          raise AssertionError("source preference unavailable") from exc
+      assert not calls
+      assert next(chosen)[1].filename == "color_map-3.zip"
+      assert calls == ["color-map"]
+      assert [file.path for pkg, file in chosen] == [
+          "store/text-3-py312-none-any.whl", "src", "store/image-3-py312-none-any.whl", "store/tools-1.zip"]
+      assert calls == ["color-map", "text", "tools"]
+      fallback = lock.select(tags=[Tag("py2", "none", "any")], prefer_sdist_predicate=lambda name: False)
+      assert next(fallback)[1].filename == "color_map-3.zip"
+    preserve: |
+      from packaging.pylock import Pylock, PylockSelectError
+      from packaging.tags import Tag
+      wheel = {"path": "ui-1-py3-none-any.whl", "hashes": {"sha256": "a" * 64}}
+      pkg = {"name": "ui", "wheels": [wheel]}
+      doc = {"lock-version": "1.0", "created-by": "build", "packages": [pkg]}
+      lock = Pylock.from_dict(doc)
+      try:
+          list(lock.select(tags=[Tag("py2", "none", "any")]))
+      except PylockSelectError:
+          pass
+      else:
+          raise AssertionError("incompatible wheel selected")
+      pkg["sdist"] = dict(wheel, path="ui-1.zip")
+      assert next(Pylock.from_dict(doc).select())[1].filename == wheel["path"]
+    next:
+      - request: |
+          Some workers can only install wheels. Add a keyword-only
+          wheels_only=False to Pylock.select. When true, ignore source
+          preferences and choose a compatible wheel. If none is available
+          for a distribution, raise PylockSelectError naming that package.
+          Continue handling direct installs as usual.
+        check: |
+          from packaging.pylock import Pylock, PylockSelectError
+          from packaging.tags import Tag
+          src = {"path": "ui-1.zip", "hashes": {"sha256": "f" * 64}}
+          wheel = dict(src, path="ui-1-py3-none-any.whl")
+          pkg = {"name": "ui", "sdist": src, "wheels": [wheel]}
+          direct = {"name": "local", "directory": {"path": "checkout"}}
+          doc = {"lock-version": "1.0", "created-by": "build", "packages": [direct, pkg]}
+          def select(py):
+              return list(Pylock.from_dict(doc).select(tags=[Tag(py, "none", "any")],
+                          prefer_sdist_predicate=lambda name: True, wheels_only=True))
+          try:
+              assert [file.path for _, file in select("py3")] == ["checkout", wheel["path"]]
+          except TypeError as exc:
+              raise AssertionError("cannot request wheels only") from exc
+          for py in ("py2", "py3"):
+              if py == "py3":
+                  del pkg["wheels"]
+              try:
+                  select(py)
+              except PylockSelectError as exc:
+                  assert "ui" in str(exc)
+              else:
+                  raise AssertionError("unexpected source install")
+
+  - name: replace-requirement-fields
+    set: eighth
+    before: "7464e38990e0e140206051d8ebadd1c2f83239e6"
+    after: "4b243af94ff6885c89b8acd7a22fc5714b18cb96"
+    request: |
+      Our resolver edits a shared Requirement when preparing each target.
+      Give Requirement a __replace__ method that takes keyword updates to
+      name, extras, url, marker and specifier using their existing types.
+      Return an independent instance of the same class with normal
+      subclass initialization. Keep omitted fields and allow clearing
+      url or marker with None. Retain prerelease overrides on sets and
+      individual constraints. Raise InvalidRequirement for invalid combinations
+      or a value that would parse as another field. Reject unknown keywords
+      with TypeError.
+    example: |
+      from packaging.requirements import Requirement
+      req = Requirement("tool[dev]>=1")
+      assert req.extras == {"dev"} and str(req.specifier) == ">=1"
+    check: |
+      from packaging.requirements import Requirement, InvalidRequirement
+      from packaging.specifiers import SpecifierSet
+      from packaging.markers import Marker
+
+      class Target(Requirement):
+          def __init__(self, text):
+              super().__init__(text)
+              self.target = self.name.lower()
+
+      original = Target("worker[docs]>=2 ; python_version >= '3.10'")
+      assert hasattr(original, "__replace__"), "no replacement method"
+      original.specifier.prereleases = False
+      next(iter(original.specifier)).prereleases = True
+      updated = original.__replace__(name="Agent", marker=None)
+      assert isinstance(updated, Target) and updated.target == "agent"
+      assert updated.marker is None and original.marker is not None
+      assert updated.extras == original.extras and original.name == "worker"
+      assert updated.specifier.prereleases is False
+      assert next(iter(updated.specifier)).prereleases is True
+      updated.extras.clear()
+      next(iter(updated.specifier)).prereleases = False
+      assert original.extras == {"docs"} and next(iter(original.specifier)).prereleases is True
+
+      url = "https://example.org/worker.zip"
+      direct = original.__replace__(url=url, specifier=SpecifierSet(), extras=set())
+      assert direct.url == url and not direct.extras and direct.marker == original.marker
+      pins = SpecifierSet("==4", prereleases=True)
+      marker = Marker("os_name == 'posix'")
+      restored = direct.__replace__(url=None, specifier=pins, marker=marker)
+      pins.prereleases = False
+      assert restored == Requirement("worker==4 ; os_name == 'posix'")
+      assert restored.specifier.prereleases is True
+      for change in ({"url": url}, {"name": "worker[dev]"}, {"extras": {"a,b"}}):
+          try:
+              Requirement("worker>=1").__replace__(**change)
+          except InvalidRequirement:
+              continue
+          raise AssertionError(change)
+      try:
+          original.__replace__(pin="==1")
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("accepted an unknown keyword")
+    preserve: |
+      from packaging.requirements import Requirement
+      dep = Requirement("pack_A[fast.io] @ https://example.org/pkg ; os_name == 'nt'")
+      assert Requirement(str(dep)) == dep
+      assert dep.name == "pack_A" and dep.extras == {"fast.io"}

@@ -1,0 +1,357 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+cases:
+  - name: tomlkit-priority-order
+    set: fifth
+    before: "73078ea2b86cd7a89ee27d5be9232ae1b3e85409"
+    after: "7bf7284dbd622557d9909f8fee017a4cb169a139"
+    request: |
+      Sorting our queue with array.sort() changes the preview but the
+      saved file still has the old order. Keep both in sync for ordinary
+      values and inline tables, including stable sorts by a custom key in
+      either direction. Keep the spacing and priority labels at their
+      original positions. If a key lookup fails, let us retry on the
+      unchanged array.
+    example: |
+      from tomlkit import parse
+      queue = parse("queue = [8, 2, 5]\n")["queue"]
+      assert queue.sort() is None
+      assert list(queue) == [2, 5, 8]
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "queue = [\n  8, # first\n  2, # next\n  5, # last\n]\n"
+      doc = parse(text)
+      queue = doc["queue"]
+      try:
+          queue.sort(key={8: 2, 2: 1}.__getitem__)
+      except KeyError:
+          assert list(queue) == [8, 2, 5] and dumps(doc) == text
+      else:
+          raise AssertionError("Ignored missing priority")
+      queue.sort()
+      assert list(queue) == [2, 5, 8]
+      assert dumps(doc) == "queue = [\n  2, # first\n  5, # next\n  8, # last\n]\n"
+      text = ("queue = [{id='R', age=3}, {id='K', age=5}, {id='A', age=3}]\n"
+              "paused = false\n")
+      doc = parse(text)
+      queue = doc["queue"]
+      expected = tomllib.loads(text)
+      def by_age(entry):
+          return entry["age"]
+      for descending in (True, False):
+          assert queue.sort(key=by_age, reverse=descending) is None
+          expected["queue"].sort(key=by_age, reverse=descending)
+          assert list(queue) == expected["queue"]
+          assert doc.unwrap() == tomllib.loads(dumps(doc)) == expected
+      queue[0]["age"] = expected["queue"][0]["age"] = 7
+      assert tomllib.loads(dumps(doc)) == expected
+    preserve: |
+      from tomlkit import dumps, parse
+      text = "queue = [8, 2, 5] # local\n"
+      doc = parse(text)
+      queue = doc["queue"]
+      assert sorted(queue) == [2, 5, 8] and dumps(doc) == text
+      queue[1] = 4
+      assert dumps(doc) == "queue = [8, 4, 5] # local\n"
+    next:
+      - request: |
+          We moved the jobs to [[queue]] sections. Give arrays of tables
+          the same stable in-place sort by key, including reverse order.
+          Keep the detail sections with their jobs. Subsequent edits by
+          index must reach the job at its new position.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          text = "".join(
+              f"[[queue]]\nage={age}\n[queue.detail]\nid='{name}'\n"
+              for name, age in [("R", 3), ("K", 5), ("A", 3)]
+          )
+          doc = parse(text)
+          expected = tomllib.loads(text)
+          def by_age(entry):
+              return entry["age"]
+          for descending in (False, True):
+              assert doc["queue"].sort(key=by_age, reverse=descending) is None
+              expected["queue"].sort(key=by_age, reverse=descending)
+              assert list(doc["queue"]) == expected["queue"]
+              assert doc.unwrap() == tomllib.loads(dumps(doc)) == expected
+          doc["queue"][0]["age"] = expected["queue"][0]["age"] = 6
+          assert tomllib.loads(dumps(doc)) == expected
+
+  - name: tomlkit-section-export
+    set: fifth
+    before: "62a67082374af1c34944aecf917d5fa454a09cd3"
+    after: "bd31dbd8e2762c88af534ac72cb5c48644d3b4af"
+    request: |
+      We export part of a parsed document with dumps or dump. For deep
+      dotted settings like team.eu.build.cache.size the export of team
+      drops eu too. Remove only the selected prefix. Keep dotted keys,
+      quoted names and comments intact, and let us export an inline table
+      as a value with its braces. Leave the full document unchanged.
+    example: |
+      import tomllib
+      from tomlkit import dumps, parse
+      doc = parse("team.eu.size = 4\n")
+      assert tomllib.loads(dumps(doc["team"])) == {"eu": {"size": 4}}
+    check: |
+      import tomllib
+      from io import StringIO
+      from tomlkit import dump, dumps, parse
+      for path in ("eu.build.cache", '"us.west".build.cache.disk'):
+          text = f"team.{path}.size = 4 # quota\n"
+          doc = parse(text)
+          selection = doc["team"]
+          stream = StringIO()
+          dump(selection, stream)
+          output = dumps(selection)
+          assert output == stream.getvalue()
+          assert tomllib.loads(output) == tomllib.loads(text)["team"]
+          assert path + ".size" in output and "# quota" in output
+          region = next(iter(selection))
+          assert tomllib.loads(dumps(selection[region])) == tomllib.loads(text)["team"][region]
+          assert dumps(doc) == text
+      text = "active = {build.cache.size = 9, jobs = 2}\n"
+      doc = parse(text)
+      output = dumps(doc["active"])
+      assert output.strip().startswith("{") and output.strip().endswith("}")
+      assert tomllib.loads("active = " + output) == tomllib.loads(text)
+      assert dumps(doc) == text
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "[team]\nactive = true # staffed\n"
+      doc = parse(text)
+      assert dumps(doc) == text
+      assert tomllib.loads(dumps(doc["team"])) == {"active": True}
+      plain = {"units": {"west": 4, "east": 3}}
+      saved = tomllib.loads(dumps(plain, sort_keys=True))
+      assert saved == plain and list(saved["units"]) == ["east", "west"]
+
+  - name: tomlkit-conflicting-sections
+    set: fifth
+    before: "f40ae46323992b1cda523424bdfb30de899eb4f6"
+    after: "d3c76f0bbe90af4b12a3b83bd8e59bc9061dfe85"
+    request: |
+      Our import validates a file by calling parse. A later table header
+      can redefine a setting under [station] when an unrelated section
+      comes between them. We only discover the conflict on access or lose
+      data silently. Raise TOMLKitError during parsing for a value reused
+      as a table and for a table already defined by a dotted key. Still
+      allow a new sibling or a new subtable below a dotted parent.
+    example: |
+      from tomlkit import parse
+      doc = parse("[station]\nid=8\n[map]\nx=1\n[station.radio]\nchannel=9\n")
+      assert doc["station"]["radio"]["channel"] == 9
+    check: |
+      from tomlkit import parse
+      from tomlkit.exceptions import TOMLKitError
+      for first in ("radio = false", "radio = [1, 2]", "radio.channel = 9",
+                    'radio.band.low = 4', '"radio".channel = 10'):
+          for gap in ("[map]\nx=2\n", "[map]\nx=2\n[time]\ny=3\n"):
+              text = f"[station]\n{first}\n{gap}[station.radio]\npower=3\n"
+              try:
+                  parse(text)
+              except TOMLKitError:
+                  continue
+              raise AssertionError(f"Validated a conflicting section after {first}")
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for child in ("radio2", "radio.band", '"radio.band"'):
+          text = ("[station]\nradio.channel=9\n[map]\nx=2\n"
+                  f"[station.{child}]\npower=3\n")
+          doc = parse(text)
+          assert doc.unwrap() == tomllib.loads(text)
+          assert dumps(doc) == text
+
+  - name: tomlkit-settings-merge
+    set: sixth
+    before: "a3ed6a1102b31db7fb618b27612cce8c287b0f2e"
+    after: "0c2c30d9ac854ec58aa61512acb60d81de3eff97"
+    request: |
+      Our editor previews overrides with | and applies them with |=.
+      Merging a parsed table can appear to succeed while the saved file
+      ignores the changes. Support both operators on documents, tables
+      and inline tables with the same result as update. Keep the preview
+      separate and update existing references in place on apply. Both
+      paths should keep comments on untouched settings.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("[plan]\nslots = 3\n")
+      doc["plan"].update({"slots": 6})
+      assert parse(dumps(doc))["plan"]["slots"] == 6
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      expected = {"slots": 6, "region": "eu", "enabled": True}
+      for header in ("", "[plan]\n"):
+          text = header + "slots = 3\nregion = 'eu' # fixed\n"
+          for patch in ({"slots": 6, "enabled": True}, parse("slots = 6\nenabled = true\n")):
+              doc = parse(text)
+              settings = doc["plan"] if header else doc
+              preview = settings | patch
+              assert preview == expected
+              assert "# fixed" in dumps(preview)
+              assert tomllib.loads(dumps(preview)) == expected
+              assert dumps(doc) == text
+              alias = settings
+              settings |= patch
+              assert tomllib.loads(dumps(doc)) == ({"plan": expected} if header else expected)
+              assert "# fixed" in dumps(doc)
+              assert settings is alias and alias.unwrap() == expected
+      text = "plan = {slots = 3, region = 'eu'}\n"
+      doc = parse(text)
+      patch = {"slots": 6, "enabled": True}
+      preview = doc["plan"] | patch
+      assert dumps(doc) == text
+      assert tomllib.loads(dumps({"plan": preview}))["plan"] == expected
+      plan = doc["plan"]
+      doc["plan"] |= patch
+      assert plan.unwrap() == expected
+      assert doc.unwrap() == tomllib.loads(dumps(doc)) == {"plan": expected}
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      doc = parse("revision = 1\n[plan]\nslots = 3\n")
+      doc.update({"revision": 2})
+      doc["plan"].update({"cost": 5})
+      expected = {"revision": 2, "plan": {"slots": 3, "cost": 5}}
+      assert doc.unwrap() == tomllib.loads(dumps(doc)) == expected
+
+  - name: tomlkit-retired-tables
+    set: sixth
+    before: "fdfbc8a18c5fd5cfdcaaf11bfd59c4151da1f2ca"
+    after: "f9b4b227f88ade30c1a95721f40eb19e237fa224"
+    request: |
+      We replace old [quota] or [[quota]] sections with a flag, a limit
+      list or an inline table. When quota is between two other sections,
+      the saved value ends up inside the previous one. Keep it under the
+      original parent, at the root or inside a plan. Preserve neighboring
+      sections and their comments, and allow changing the value back to
+      a section.
+    example: |
+      from tomlkit import parse
+      doc = parse("[billing]\nid=3\n[quota]\nlimit=8\n[logs]\nkeep=2\n")
+      doc["quota"] = False
+      assert doc.unwrap() == {"billing": {"id": 3}, "quota": False, "logs": {"keep": 2}}
+    check: |
+      import tomllib
+      from tomlkit import dumps, inline_table, parse
+      from tomlkit.items import InlineTable, Table
+      for prefix in ("", "plan."):
+          for header in (f"[{prefix}quota]", f"[[{prefix}quota]]"):
+              text = (f"version=1\n[{prefix}billing]\nid=3 # account\n"
+                      f"{header}\nlimit=8\n[{prefix}logs]\nkeep=2 # days\n")
+              for value, wanted in [
+                  (False, False), ([2, 4], [2, 4]), (inline_table().add("limit", 7), {"limit": 7}),
+              ]:
+                  doc = parse(text)
+                  expected = tomllib.loads(text)
+                  parent = doc["plan"] if prefix else doc
+                  target = expected["plan"] if prefix else expected
+                  parent["quota"] = value
+                  target["quota"] = wanted
+                  saved = dumps(doc)
+                  restored = tomllib.loads(saved)
+                  assert doc.unwrap() == restored == expected
+                  if wanted is False:
+                      assert (restored["plan"] if prefix else restored)["quota"] is False
+                  if isinstance(value, InlineTable):
+                      copy = parse(saved)
+                      assert isinstance((copy["plan"] if prefix else copy)["quota"], InlineTable)
+                  assert "# account" in saved and "# days" in saved
+                  parent["quota"] = {"limit": 10}
+                  target["quota"] = {"limit": 10}
+                  saved = dumps(doc)
+                  assert tomllib.loads(saved) == expected
+                  copy = parse(saved)
+                  assert isinstance((copy["plan"] if prefix else copy)["quota"], Table)
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "quota=false\nversion=1\n[billing]\nid=3\n"
+      doc = parse(text)
+      doc["quota"] = [{"limit": 4}, {"limit": 6}]
+      saved = dumps(doc)
+      assert "[[quota]]" in saved
+      assert tomllib.loads(saved) == {**tomllib.loads(text), "quota": [{"limit": 4}, {"limit": 6}]}
+
+  - name: tomlkit-appended-text
+    set: sixth
+    before: "79039653cbe5ff2a2e23042717455a2ac4875539"
+    after: "61941deb3c7155e88d5f038148b33a599c04a530"
+    request: |
+      We append user text to double-quoted templates with + and +=.
+      Quotes, backslashes and line breaks in a Python string can make
+      the saved file invalid or change the text on reload. Keep the
+      exact combined value, including in multiline templates. Preserve
+      the template's quoting style and comment. Existing escapes should
+      still work when both operands are TOML strings of the same kind.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse('label = "zone" # caption\n')
+      doc["label"] += " west"
+      assert dumps(doc) == 'label = "zone west" # caption\n'
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for quote in ('"', '"""'):
+          text = f'label = {quote}zone\\t{quote} # caption\n'
+          for suffix in (r'\north\temp', '"beta"', 'a\nb\tc', '"""end"""'):
+              doc = parse(text)
+              proposal = doc["label"] + suffix
+              assert dumps(doc) == text
+              doc["label"] += suffix
+              for result in ({"label": proposal}, doc):
+                  saved = dumps(result)
+                  assert "# caption" in saved
+                  body = saved.split("=", 1)[1].lstrip()
+                  assert body.startswith('"') and body.startswith('"""') == (quote == '"""')
+                  try:
+                      restored = tomllib.loads(saved)
+                  except tomllib.TOMLDecodeError as error:
+                      raise AssertionError("Unreadable template") from error
+                  assert result["label"] == restored["label"] == "zone\t" + suffix
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = 'label = "top\\n"\nsuffix = "path\\\\file"\n'
+      doc = parse(text)
+      doc["label"] += doc["suffix"]
+      expected = tomllib.loads(text)
+      expected["label"] += expected["suffix"]
+      assert tomllib.loads(dumps(doc)) == expected
+      doc = parse("label = 'path'\n")
+      doc["label"] += r"\next"
+      assert dumps(doc) == "label = 'path\\next'\n"
+    next:
+      - request: |
+          Our translations now come from a second TOML field with its
+          own quoting style. Append its decoded value even when the
+          two fields use different quotes. Keep literal quotes when
+          possible and switch to escaped text if the combined value
+          cannot fit in a single-line literal. Leave the source field
+          and the destination comment intact.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          for head, tail in [
+              ('"site"', r"'\north'"),
+              ("'site'", r'"\nnext"'),
+              ("'site'", '"O\'Brien"'),
+              ("'site'", r'"\\path"'),
+          ]:
+              text = f"label = {head} # sign\nsuffix = {tail}\n"
+              expected = tomllib.loads(text)
+              expected["label"] += expected["suffix"]
+              doc = parse(text)
+              doc["label"] += doc["suffix"]
+              saved = dumps(doc)
+              assert "# sign" in saved
+              try:
+                  assert tomllib.loads(saved) == expected
+              except tomllib.TOMLDecodeError as error:
+                  raise AssertionError("Unreadable translated label") from error
+              if expected["label"] == r"site\path":
+                  assert r"'site\path'" in saved

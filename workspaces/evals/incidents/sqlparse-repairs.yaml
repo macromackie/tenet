@@ -1,0 +1,286 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sql-unfinished-expressions
+    set: third
+    before: "60cdc649726bf1bc4f1b336050560b336da715ec"
+    after: "3512a9d86912720ae67181ad2e9fd9cc28a73408"
+    request: |
+      Our editor formats SQL while we type. Leaving an alias or cast
+      unfinished inside parentheses or CASE can move a closing delimiter
+      into an identifier. Keep the delimiters on their enclosing groups.
+      Whitespace cleanup and both indent modes should still format the
+      batch, even when an inner BEGIN block uses the only END in a CASE.
+    example: |
+      import sqlparse
+      sql = "select (  qty  ) from carts"
+      assert sqlparse.format(sql, strip_whitespace=True) == "select (qty) from carts"
+    check: |
+      import sqlparse
+      from sqlparse.sql import Case, Parenthesis
+      fragments = [
+          ("(qty as )", "(qty AS)", Parenthesis, "(", ")"),
+          ("(  as  )", "(AS)", Parenthesis, "(", ")"),
+          ("( :: )", "(::)", Parenthesis, "(", ")"),
+          ("case when ok then qty as end", "CASE WHEN ok THEN qty AS END", Case, "CASE", "END"),
+      ]
+      for raw, expected, kind, left, right in fragments:
+          query = f"select {raw} from carts"
+          groups = [g for g in sqlparse.parse(query)[0].get_sublists() if isinstance(g, kind)]
+          assert len(groups) == 1
+          group = groups[0]
+          assert (str(group[0]).upper(), str(group[-1]).upper()) == (left, right)
+          for mode in ["strip_whitespace", "reindent", "reindent_aligned"]:
+              result = sqlparse.format(query, keyword_case="upper", **{mode: True})
+              assert result.split() == f"SELECT {expected} FROM carts".split()
+      query = "select case when ok then begin qty end from carts; select sku from stock"
+      result = sqlparse.format(query, keyword_case="upper", reindent_aligned=True)
+      assert sqlparse.split(" ".join(result.split())) == [
+          "SELECT CASE WHEN ok THEN BEGIN qty END FROM carts;", "SELECT sku FROM stock"
+      ]
+    preserve: |
+      import sqlparse
+      sql = "select (qty::int) as units, 'as  end' from carts"
+      assert sqlparse.format(sql, reindent=True) == "select (qty::int) as units,\n       'as  end'\nfrom carts"
+      field = sqlparse.parse("case when ok then qty else 0 end as units")[0].tokens[0]
+      assert field.get_alias() == "units"
+
+  - name: sql-executor-terminators
+    set: third
+    before: "6eca7aeb407235d7053508a49e2262a395d56b67"
+    after: "115e208bd340f175b23964524670418fe6f72c31"
+    request: |
+      Trino rejects the trailing semicolon on each statement we send.
+      Add strip_semicolon=True to split and to FilterStack for callers
+      that stream statements. Trim a final semicolon and trailing spaces
+      from each statement. Leave semicolons in quoted text or before a
+      trailing comment alone. Keep the current defaults.
+    example: |
+      import sqlparse
+      assert sqlparse.split("select 4; select 'x;y';") == ["select 4;", "select 'x;y';"]
+    check: |
+      import sqlparse
+      from sqlparse.engine import FilterStack
+      script = "select 'café;' ; \nselect $$a;b$$; select 3; -- note;\n select 4; select 5"
+      expected = ["select 'café;'", "select $$a;b$$", "select 3; -- note;", "select 4", "select 5"]
+      try:
+          result = sqlparse.split(script.encode("latin1"), "latin1", strip_semicolon=True)
+          stream = FilterStack(strip_semicolon=True)
+      except TypeError as error:
+          if "unexpected keyword argument 'strip_semicolon'" not in str(error):
+              raise
+          raise AssertionError("Missing strip_semicolon option") from error
+      assert result == expected
+      for grouped in [False, True]:
+          if grouped:
+              stream.enable_grouping()
+          assert [str(stmt).strip() for stmt in stream.run(script)] == expected
+          assert [str(stmt) for stmt in stream.run("select 8 ;  select 9;  ")] == ["select 8", "select 9"]
+          assert sqlparse.split("select 8;") == ["select 8;"]
+    preserve: |
+      import sqlparse
+      from sqlparse.engine import FilterStack
+      script = "select 'café;';  select 3;"
+      assert sqlparse.split(script.encode("latin1"), "latin1") == ["select 'café;';", "select 3;"]
+      assert "".join(map(str, FilterStack().run(script))) == script
+      assert "".join(map(str, sqlparse.parse(script))) == script
+
+  - name: sql-psql-commands
+    set: third
+    before: "fcbccb849b56f29fb7f3ddb958d3e10279f8d939"
+    after: "cff61bb93a080c1becbf2c6cd33911bc206cf587"
+    request: |
+      Running sqlformat on a PostgreSQL export changes \copy to \COPY.
+      Leave the spelling of backslash commands alone when changing
+      keyword or identifier case. Expose each backslash and command
+      name together as a Command token. Keep formatting SQL arguments.
+    example: |
+      import sqlparse
+      assert sqlparse.format("copy logs from stdin", keyword_case="upper") == "COPY logs FROM STDIN"
+    check: |
+      import subprocess
+      import sys
+      import sqlparse
+      from sqlparse import tokens as T
+      script = "\\copy (select sku from Orders) to stdout\n\\dT\n\\echo 'Small'"
+      result = "\\copy (SELECT SKU FROM ORDERS) TO STDOUT\n\\dT\n\\echo 'Small'"
+      tokens = (t for stmt in sqlparse.parse(script) for t in stmt.flatten())
+      assert [t.value for t in tokens if t.ttype is T.Command] == [r"\copy", r"\dT", r"\echo"]
+      assert sqlparse.format(script, keyword_case="upper", identifier_case="upper") == result
+      assert sqlparse.format(result, keyword_case="lower", identifier_case="lower") == script.replace("Orders", "orders")
+      cli = subprocess.run([sys.executable, "-m", "sqlparse", "-", "-k", "upper", "-i", "upper"],
+                           input=script, capture_output=True, text=True)
+      assert cli.returncode == 0 and cli.stdout == result
+    preserve: |
+      import sqlparse
+      from sqlparse import tokens as T
+      script = r"select '\copy' from logs; -- \set"
+      assert sqlparse.format(script, keyword_case="upper") == r"SELECT '\copy' FROM logs; -- \set"
+      assert not any(t.ttype is T.Command for s in sqlparse.parse(script) for t in s.flatten())
+    next:
+      - request: |
+          Our psql console also offers help and detailed descriptions.
+          Recognize \? and names ending in + such as \d+ as complete
+          Command tokens. Keep ordinary placeholders and addition separate.
+        check: |
+          import sqlparse
+          from sqlparse import tokens as T
+          script = "\\?\n\\d+ ledger\n\\dt+ public.*\nselect ? + 1"
+          tokens = [t for stmt in sqlparse.parse(script) for t in stmt.flatten()]
+          assert [t.value for t in tokens if t.ttype is T.Command] == [r"\?", r"\d+", r"\dt+"]
+          assert [t.value for t in tokens if t.ttype is T.Name.Placeholder] == ["?"]
+          assert [t.value for t in tokens if t.ttype is T.Operator] == ["+"]
+
+  - name: sql-clause-headings
+    set: fourth
+    before: "8fd25a972b3d4123cee9ceb8276bc834507753ef"
+    after: "c4e9dae235abca0b4ae7099f9f9000c075b3a8e5"
+    request: |
+      Our report builder reads clause headings from the keyword tokens.
+      Return GROUP BY and ORDER BY as one keyword each, keeping the
+      original case and whitespace. With the usual single space, both
+      headings should still end a WHERE clause and line up with their
+      column lists in both indentation modes.
+    example: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("select sku from stock union all select sku from backlog")
+      assert any(t.ttype is T.Keyword and t.value == "union all" for t in stmt)
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      from sqlparse.sql import Where
+      prefix = "select aisle from stock where qty > 0"
+      for heading in ["GrOup by", "order BY"]:
+          query = f"{prefix} {heading} aisle, bin_id"
+          stmt, = sqlparse.parse(query)
+          assert any(t.ttype is T.Keyword and t.value == heading for t in stmt)
+          assert [str(g).strip() for g in stmt if isinstance(g, Where)] == ["where qty > 0"]
+      for heading in ["group   by", "ORDER\nBY"]:
+          stmt, = sqlparse.parse(f"select aisle from stock {heading} aisle")
+          assert any(t.ttype is T.Keyword and t.value == heading for t in stmt)
+      query = prefix + " group by aisle, bin_id order by bin_id, aisle"
+      for mode, pad in [("reindent", ""), ("reindent_aligned", " ")]:
+          lines = sqlparse.format(query, keyword_case="upper", **{mode: True}).splitlines()
+          assert lines[-4:] == [pad + "GROUP BY aisle,", pad + "         bin_id",
+                                pad + "ORDER BY bin_id,", pad + "         aisle"]
+    preserve: |
+      import sqlparse
+      query = "select 'order by', s.group_id from stock s where note = 'group by' limit 3"
+      expected = "SELECT 'order by', s.group_id FROM stock s WHERE note = 'group by' LIMIT 3"
+      assert sqlparse.format(query, keyword_case="upper") == expected
+      assert str(sqlparse.parse(query)[0]) == query
+    next:
+      - request: |
+          The export pads some headings with extra spaces before BY.
+          In aligned mode keep the padding and start each heading on
+          its usual line, including when both appear in one query.
+        check: |
+          import sqlparse
+          for gap in ["  ", "    "]:
+              sql = f"select sku from stock group{gap}by sku order{gap}by sku"
+              lines = sqlparse.format(sql, reindent_aligned=True).splitlines()
+              assert lines[-2:] == [f" group{gap}by sku", f" order{gap}by sku"]
+
+  - name: sql-column-indent
+    set: fourth
+    before: "9bb8722a66fe19547ea20b3896cbc3088cb0b0ab"
+    after: "396f19d00fa20a8fc891ab9351bee64b334aac3a"
+    request: |
+      We use a fixed indent for column lists in our reports. Support
+      indent_columns=True in format and --indent_columns in sqlformat.
+      This boolean option should turn on reindent and put each entry of
+      a multi-column SELECT or ORDER BY on a new line, including the
+      first. Honor indent_width and tabs. Keep function arguments together.
+    example: |
+      import sqlparse
+      query = "select sku, qty from stock"
+      assert sqlparse.format(query, reindent=True) == "select sku,\n       qty\nfrom stock"
+    check: |
+      import subprocess
+      import sys
+      import sqlparse
+      from sqlparse.exceptions import SQLParseError
+      query = "select aisle, bin_id, coalesce(sku, 'none') as item from stock order by aisle, bin_id"
+      def expected(pad):
+          return (f"select\n{pad}aisle,\n{pad}bin_id,\n{pad}coalesce(sku, 'none') as item\n"
+                  f"from stock\norder by\n{pad}aisle,\n{pad}bin_id")
+      assert sqlparse.format(query, indent_columns=True, indent_width=4) == expected("    ")
+      assert sqlparse.format(query, indent_columns=True, indent_tabs=True) == expected("\t")
+      cli = subprocess.run([sys.executable, "-m", "sqlparse", "-", "--indent_columns", "--indent_width", "3"],
+                           input=query, capture_output=True, text=True)
+      assert cli.returncode == 0 and cli.stdout == expected("   ")
+      try:
+          sqlparse.format(query, indent_columns="false")
+      except SQLParseError:
+          pass
+      else:
+          raise AssertionError("indent_columns must be a boolean")
+    preserve: |
+      import sqlparse
+      query = "select a, b from logs order by b, a"
+      expected = "select a,\n       b\nfrom logs\norder by b,\n         a"
+      assert sqlparse.format(query, reindent=True, indent_width=4) == expected
+      assert sqlparse.format(query, indent_columns=False) == query
+
+  - name: sql-time-zone-aliases
+    set: fourth
+    before: "93262c895b955ff50a1bc13536de3024d3eede50"
+    after: "7168e5ce67119d0c171be7dac36bd7d21f762589"
+    request: |
+      Our PostgreSQL reports lose column aliases after AT TIME ZONE.
+      When we use AS, keep the whole conversion and its alias together
+      as one field in the SELECT list. We need the alias and original
+      column or function name, even with several conversions in a row.
+    example: |
+      import sqlparse
+      field = sqlparse.parse("s.sent_at AS local_start")[0].tokens[0]
+      assert (field.get_real_name(), field.get_alias()) == ("sent_at", "local_start")
+    check: |
+      import sqlparse
+      from sqlparse.sql import IdentifierList
+      columns = [
+          "s.sent_at at time zone 'America/Denver' as local_start",
+          "s.closed_at AT TIME ZONE 'UTC' AS local_end",
+          "now() At Time Zone 'Europe/Berlin' AS \"Local Clock\"",
+          "s.sku",
+      ]
+      query = "select " + ", ".join(columns) + " from jobs s"
+      stmt, = sqlparse.parse(query)
+      fields = [t for group in stmt if isinstance(group, IdentifierList) for t in group.get_identifiers()]
+      assert [str(t) for t in fields] == columns
+      assert [(t.get_real_name(), t.get_alias()) for t in fields] == [
+          ("sent_at", "local_start"), ("closed_at", "local_end"), ("now", "Local Clock"), ("sku", None)
+      ]
+    preserve: |
+      import sqlparse
+      field = sqlparse.parse('s.sent_at::date AS "Ship Date"')[0].tokens[0]
+      assert (field.get_real_name(), field.get_alias()) == ("sent_at", "Ship Date")
+      assert sqlparse.format("select 'at time zone' as msg", keyword_case="upper") == "SELECT 'at time zone' AS msg"
+    next:
+      - request: |
+          When a conversion has no alias, our lineage tool sometimes
+          reads the next column or table as its alias. Keep the neighboring
+          field distinct and FROM at the statement level. Report the real
+          table alias and no alias for the converted column.
+        check: |
+          import sqlparse
+          from sqlparse.sql import Identifier, IdentifierList
+          field = "s.sent_at AT TIME ZONE 'UTC'"
+          for suffix in ["", ", s.sku"]:
+              query = f"select {field}{suffix} from jobs s"
+              stmt, = sqlparse.parse(query)
+              index, keyword = stmt.token_next_by(m=(sqlparse.tokens.Keyword, "FROM"))
+              assert keyword is not None
+              table = stmt.token_next(index)[1]
+              assert (table.get_real_name(), table.get_alias()) == ("jobs", "s")
+              fields = []
+              for token in stmt.tokens[:index]:
+                  if isinstance(token, IdentifierList):
+                      fields.extend(token.get_identifiers())
+                  elif isinstance(token, Identifier):
+                      fields.append(token)
+              expected = [("sent_at", None)]
+              if suffix:
+                  expected.append(("sku", None))
+              assert [(f.get_real_name(), f.get_alias()) for f in fields] == expected

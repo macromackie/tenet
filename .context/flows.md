@@ -14,30 +14,36 @@ and `reply`. Only `tenet --help` and `tenet --version` are exempt.
 
 1. Run `tenet rules src/mail` to read the contracts for the files you plan to change.
    Check [which behavior the owner wants reviewed](#change-a-rule).
-2. Pick a case from the request that could expose a mistake in your draft and a nearby
-   case to preserve. Run `tenet` on the whole change from the merge base, including
-   uncommitted work. Try both cases before reading the verdict. You can run them while
-   you wait if they leave the reviewed files unchanged.
-3. Read the whole report before editing. If Tenet names `.tenet/issues.txt`, open it for the full
-   list. If your terminal clipped the output, capture it on a rerun. Reproduce each failure
-   or identify the rule the change breaks. Check “Done when” against the request.
-4. Combine your test results with the report. Trace each affected route, including
-   the next call after a failure. Fix related problems together. Test the repairs and
-   the cases to preserve. When the batch is ready, run `tenet` again or use `tenet reply`
-   to explain exceptions and check the edits.
-5. Before landing, check the paths and comparison. After committing, compare the tree ID
-   in the summary with the start of `git rev-parse HEAD^{tree}`. If they differ or the
-   review covered only part of the change, run `tenet` on the whole change. Verify the
-   original request and run the repository's checks, even after a pass. When the scope
-   is complete and the checks pass, finish. Repeating a review of the same tree can
-   reuse the same answers.
+2. Fix known mistakes first. Run `tenet` on the whole change from the merge base,
+   including uncommitted work. Run remaining checks alongside it if they leave the
+   reviewed files unchanged. Before reading the verdict, check the request and a
+   nearby working case at the public entry point. Reuse passing results when the inputs still match.
+3. Read the whole report. If Tenet names `.tenet/issues.txt`, open it. Compare
+   “Done when” with the request. Reproduce each claimed failure or locate
+   the breach of a written rule. Keep the examples, results and owner decisions for
+   the next report.
+4. Ask what could still fail after the obvious fix. Trace each route, including
+   the next call after a failure. Fix related problems together. Check the diff.
+   Run `tenet` once for the batch alongside affected tests. To ask a question,
+   correct a claim or explain an exception, use `tenet reply` instead. It checks edits too.
+5. Check the scope, uncovered files and accepted reasons. Verify the request,
+   prior behavior and the repository's required checks. After committing, compare
+   the summary's tree ID with the start of `git rev-parse HEAD^{tree}`. If they
+   differ or the review covered only part of the change, run `tenet` on the
+   whole change. Include the tree ID and accepted reasons in the pull request,
+   especially those the checker could not verify.
+
+**When the whole diff passes and your checks agree, finish.** Repeating the
+same review can reuse the same answers. If your check fails after a pass,
+reproduce it on the reviewed files. Check the test's assumptions before
+changing working code. A real failure still needs a fix and another review.
 
 In the [recorded example](../workspaces/web/site/index.html), a sender retries mail that the queue
 already retries. Several findings need one edit, so the author gets one issue number. Removing the
 loop is only part of the fix. If the sender swallows the failure, the queue cannot retry. Test a
 failed send as well as a successful one.
 
-    tenet reply "I removed the loop. Where do failed jobs retry now?"
+    tenet reply "Where do failed jobs retry now?"
 
 ## Reply and recheck
 
@@ -48,11 +54,16 @@ the branch diff. Issues outside the selected paths stay open for a later review.
 If a contract's patterns stop covering an unresolved issue on a selected file, restore coverage
 to check it. Tenet keeps that issue open and withholds a passing result.
 
-Use the issue numbers you saw. You can ask questions and give reasons for several
-issues in one reply. Name the fact or owner decision behind each exception and where
-it applies. Each contract judges the reason separately for the original findings still
-open after the edits. Include the tree ID and accepted reasons in the pull request,
-especially those the checker could not verify.
+Use the issue numbers you saw. You can address several in one reply. Name the
+fact or owner decision behind each correction or exception and where it applies.
+Your reason goes to every original finding in that issue still open after
+edits. A checker judges each finding separately, even when several share
+a contract. Say which claim you dispute and which still needs a fix.
+
+If you disprove part of a finding, look for “Narrowed” under the same number.
+Earlier replies explain how the decision changed. Follow the updated “Done when”.
+For example, if only HTTP errors trigger extra attempts, fix those retries and
+keep the test showing connection failures already reach the queue.
 
 | Exit code | What to do |
 | --- | --- |
@@ -78,7 +89,9 @@ what you tried and the decision you need. Continue independent work.
 If the owner wants Tenet to check behavior, state the rule in an ordinary contract.
 You can link to the specification or public tests the owner chose. For example,
 a rule in `.contracts/` could say that downloads through existing links must
-follow the current `[membership policy](../docs/access.md)`.
+follow the current `[membership policy](../docs/access.md)`. If a review
+keeps raising cases the service excludes, link the part of the policy
+that [defines the supported inputs](research/interruptions.md#which-inputs-count).
 
 Tenet can show the reviewer and checker short excerpts from those files in the
 frozen tree. It never fetches remote links. The contract says what the owner

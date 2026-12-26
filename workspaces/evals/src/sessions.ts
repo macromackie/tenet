@@ -14,7 +14,7 @@ export type Binaries = { baseline: string; candidate: string };
 export const arms = ["alone", "baseline", "candidate"] as const;
 export type Arm = (typeof arms)[number];
 
-export function orderFor(index: number) {
+function orderFor(index: number) {
   const order: Arm[] = index % 2 ? ["candidate", "baseline"] : ["baseline", "candidate"];
   order.splice(index % 3, 0, "alone");
   return order;
@@ -28,7 +28,10 @@ export const comparisonOptions = {
   save: { type: "string" },
 } as const;
 
-export function binaries(values: { baseline?: string | undefined; candidate?: string | undefined }) {
+type Options = { baseline?: string | undefined; candidate?: string | undefined; repeat: string };
+
+async function schedule<T>(selected: T[], values: Options) {
+  const repeat = repeatCount(values.repeat);
   if (!values.candidate || !values.baseline)
     throw new Error("Pass --candidate and --baseline with the paths to two compiled Tenet binaries.");
   const paths = { candidate: resolve(values.candidate), baseline: resolve(values.baseline) };
@@ -39,7 +42,25 @@ export function binaries(values: { baseline?: string | undefined; candidate?: st
     return stdout.toString().trim();
   }
   const versions = { candidate: version(paths.candidate), baseline: version(paths.baseline) };
-  return { paths, versions };
+  await requireAccess();
+  return { paths, versions, jobs: trials(selected, repeat) };
+}
+
+// Alternate the first author both across cases and across repeats of the same case.
+export function trials<T>(selected: T[], repeat: number) {
+  return Array.from({ length: repeat }, (_, offset) =>
+    selected.map((task, index) => ({ task, index: index + offset, trial: offset + 1 })),
+  ).flat();
+}
+
+export async function reviewTrials<T>(selected: T[], values: Options) {
+  const { paths, versions, jobs } = await schedule(selected, values);
+  const reviews = jobs.flatMap(({ task, index, trial }) =>
+    orderFor(index)
+      .filter((arm) => arm !== "alone")
+      .map((arm) => ({ task, trial, arm })),
+  );
+  return { paths, versions, reviews };
 }
 
 type Outcome = {
@@ -54,15 +75,10 @@ function incompleteSession({ first, next }: Outcome) {
 
 export async function runSessions<T, R extends { name: string } & Record<Arm, Outcome>>(
   selected: T[],
-  values: Parameters<typeof binaries>[0] & Parameters<typeof inParallel>[2] & { repeat: string },
+  values: Options & Parameters<typeof inParallel>[2],
   run: (task: T, paths: Binaries, index: number) => Promise<R>,
 ) {
-  const repeat = repeatCount(values.repeat);
-  const { paths, versions } = binaries(values);
-  await requireAccess();
-  const jobs = Array.from({ length: repeat }, (_, trial) =>
-    selected.map((task, index) => ({ task, index: index + trial, trial: trial + 1 })),
-  ).flat();
+  const { paths, versions, jobs } = await schedule(selected, values);
   const results = await inParallel(
     jobs,
     async ({ task, index, trial }) => {
@@ -122,6 +138,7 @@ export async function review(
   if (status !== 0 && status !== 1) unfinished.push("No verdict.");
   const clear = status === 0 && !unfinished.length;
   return {
+    launched: !!child,
     tree,
     reply,
     feedback,
@@ -149,7 +166,7 @@ export function reviewer(
     applyChanges(root, changedFiles({ from: current, to: files }));
     current = files;
     const result = await review(binary, root, reply, stopAt, rounds);
-    rounds.push({ ...result, files });
+    if (result.launched) rounds.push({ ...result, files });
     return result;
   };
 }

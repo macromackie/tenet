@@ -1,0 +1,380 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sql-editor-ancestry
+    set: ninth
+    before: "8ad44059d4d9ab5a8a7489a963dcb8de45ca3a0a"
+    after: "fae3d94f7f3039d5d7b264b6b4aad69c6b03c9a4"
+    request: |
+      Our editor follows tokens back to the statement that owns them.
+      It loses top-level keywords after parsing and new tokens after an
+      edit. Set the direct parent for every child of a parsed or manually
+      constructed TokenList, including whitespace. Keep ancestry accurate
+      when insert_before or insert_after adds a token or a whole group,
+      even at the end. Preserve insertion order and the skip_ws option.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select sku from stock")
+      name = next(t for t in stmt.flatten() if t.value == "sku")
+      assert name.within(sql.Identifier)
+    check: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      stmt, = sqlparse.parse("select fee, sum(qty) from stock where id=3")
+      assert all(t.is_child_of(stmt) for t in stmt.tokens)
+      assert all(t.has_ancestor(stmt) for t in stmt.flatten())
+      qty = next(t for t in stmt.flatten() if t.value == "qty")
+      assert qty.within(sql.Function) and not qty.is_child_of(stmt)
+
+      key = sql.Token(T.Name, "sku")
+      field = sql.Identifier([key])
+      gap = sql.Token(T.Whitespace, " ")
+      row = sql.Statement([field, gap])
+      assert key.is_child_of(field) and key.has_ancestor(row)
+      assert gap.parent is row
+      prefix = sql.Token(T.Keyword.DML, "select ")
+      comma = sql.Token(T.Punctuation, ",")
+      other = sql.Identifier([sql.Token(T.Name, "cost")])
+      row.insert_before(field, prefix)
+      row.insert_after(field, comma, skip_ws=False)
+      row.insert_after(comma, other)
+      assert str(row) == "select sku, cost"
+      assert all(t.parent is row for t in (prefix, field, comma, gap, other))
+      assert other[0].is_child_of(other) and other[0].has_ancestor(row)
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      text = "select sku, price from bins"
+      stmt, = sqlparse.parse(text)
+      fields = next(t for t in stmt.get_sublists() if isinstance(t, sql.IdentifierList))
+      assert [str(f) for f in fields.get_identifiers()] == ["sku", "price"]
+      assert str(stmt) == text and stmt.parent is None
+      assert not stmt.get_token_at_offset(0).within(sql.Function)
+    next:
+      - request: |
+          We also replace one field at a time. Add TokenList.replace(old, new)
+          for a direct child and an unattached replacement. Keep its position
+          and the surrounding tokens, detach the old child and connect the new
+          subtree. Raise ValueError without changing either tree if old isn't
+          a direct child.
+        check: |
+          from sqlparse import sql, tokens as T
+          def field(name):
+              return sql.Identifier([sql.Token(T.Name, name)])
+          first, old, new = field("sku"), field("qty"), field("cost")
+          fields = sql.IdentifierList([first, sql.Token(T.Punctuation, ","), old])
+          row = sql.Statement([fields])
+          assert hasattr(fields, "replace")
+          fields.replace(old, new)
+          assert str(row) == "sku,cost" and fields[0] is first
+          assert old.parent is None and not old[0].has_ancestor(row)
+          assert new.parent is fields and new[0].has_ancestor(row)
+          try:
+              row.replace(first, old)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("a grandchild was accepted")
+          assert str(row) == "sku,cost" and first.parent is fields and old.parent is None
+
+  - name: sql-binary-patterns
+    set: ninth
+    before: "e37ea5b48b1ec156d75e105ccbf031efac79ea68"
+    after: "3e89727b57710c2385da9b73964c0256b9565e72"
+    request: |
+      Our MySQL filter inspector drops case-sensitive patterns. Read
+      REGEXP BINARY and NOT REGEXP BINARY as a single comparison operator
+      with the original spelling and whitespace. Wrap both operands and
+      the operator in sql.Comparison, including bound patterns. Changing
+      keyword case should leave the operator alone. Plain REGEXP can still
+      compare against a column whose name starts with binary.
+    example: |
+      from sqlparse import lexer, tokens as T
+      assert list(lexer.tokenize("not regexp")) == [(T.Operator.Comparison, "not regexp")]
+    check: |
+      import sqlparse
+      from sqlparse import lexer, sql, tokens as T
+      for positive, negative in [("regexp binary", "NOT REGEXP BINARY"),
+                                 ("ReGeXp\n  BINARY", "Not\tREGEXP  binary")]:
+          predicates = [f"sku {positive} ?", f"part {negative} '^sku-'"]
+          query = "select * from bins where " + " and ".join(predicates)
+          assert [v for t, v in lexer.tokenize(query) if t is T.Operator.Comparison] == [
+              positive, negative]
+          stmt, = sqlparse.parse(query)
+          where = next(t for t in stmt.get_sublists() if isinstance(t, sql.Where))
+          pairs = [c for c in where.get_sublists() if isinstance(c, sql.Comparison)]
+          assert [str(c) for c in pairs] == predicates
+          assert [(str(c.left), str(c.right)) for c in pairs] == [("sku", "?"), ("part", "'^sku-'")]
+          assert sqlparse.format(query, keyword_case="upper") == (
+              "SELECT * FROM bins WHERE " + " AND ".join(predicates))
+    preserve: |
+      import sqlparse
+      from sqlparse import lexer, sql, tokens as T
+      for operator in ("regexp", "NOT REGEXP"):
+          query = f"sku {operator} binary_code"
+          assert (T.Operator.Comparison, operator) in list(lexer.tokenize(query))
+          expr, = sqlparse.parse(query)
+          assert isinstance(expr[0], sql.Comparison)
+          assert str(expr[0].right) == "binary_code"
+      assert sqlparse.format("select 'regexp binary'", keyword_case="upper") == "SELECT 'regexp binary'"
+    next:
+      - request: |
+          A second exporter spells the same operator RLIKE. Handle RLIKE
+          BINARY and NOT RLIKE BINARY the same way, including line breaks
+          and placeholders. Keep plain RLIKE working with binary_code.
+        check: |
+          import sqlparse
+          from sqlparse import lexer, sql, tokens as T
+          for op, value in [("rlike binary", "'^AB'"), ("Not RLIKE\nBINARY", "?"),
+                            ("rlike", "binary_code")]:
+              expr = f"sku {op} {value}"
+              assert [v for t, v in lexer.tokenize(expr) if t is T.Operator.Comparison] == [op]
+              stmt, = sqlparse.parse(expr)
+              assert isinstance(stmt[0], sql.Comparison) and str(stmt[0].right) == value
+              assert sqlparse.format(expr, keyword_case="upper") == expr
+
+  - name: sql-operator-gaps
+    set: ninth
+    before: "b9d81ac4fe49114f57dc33c0d635f99ff56e62f2"
+    after: "d296ead1ddd5373ccac5e03279c782d538f30f98"
+    request: |
+      Our SQL generator packs binary operators against their operands.
+      Add use_space_around_operators=True to sqlparse.format to insert
+      missing spaces on both sides of arithmetic, concatenation and
+      comparison operators, including inside expressions and calls.
+      Preserve existing spaces, quoted text and wildcards. Keep the
+      option off by default and validate it like the other boolean options.
+    example: |
+      import sqlparse
+      assert sqlparse.format("select qty*price", keyword_case="upper") == "SELECT qty*price"
+    check: |
+      import sqlparse
+      from sqlparse.exceptions import SQLParseError
+      def spaced(text):
+          return sqlparse.format(text, use_space_around_operators=True)
+      examples = [
+          ("select *,qty*price+fee from items where (a-b)%2>=1 and c||d='a+b'",
+           "select *,qty * price + fee from items where (a - b) % 2 >= 1 and c || d = 'a+b'"),
+          ("select case when x>=3 then qty*tax else 0 end from stock",
+           "select case when x >= 3 then qty * tax else 0 end from stock"),
+          ("select f(qty+fee), count(*), a.* from tbl where a.x<>'a+b'",
+           "select f(qty + fee), count(*), a.* from tbl where a.x <> 'a+b'"),
+          ("select qty  +cost as due", "select qty  + cost as due")]
+      for source, expected in examples:
+          assert spaced(source) == expected
+          assert spaced(expected) == expected
+      try:
+          sqlparse.format("select 1", use_space_around_operators="no")
+      except SQLParseError:
+          pass
+      else:
+          raise AssertionError("expected a boolean option")
+    preserve: |
+      import sqlparse
+      query = "select a.*, count(*), qty*price from orders where cost>=1"
+      assert sqlparse.format(query) == query
+      assert sqlparse.format(query, use_space_around_operators=False) == query
+      assert sqlparse.split("select 'a+b;'; select 2") == ["select 'a+b;';", "select 2"]
+    next:
+      - request: |
+          Some expressions start with a sign. When spacing operators,
+          keep unary plus and minus attached to the name they precede,
+          including inside parentheses. Continue spacing binary operators
+          and keep negative numbers intact.
+        check: |
+          import sqlparse
+          def spaced(text):
+              return sqlparse.format(text, use_space_around_operators=True)
+          assert spaced("select -qty+fee, +tax from t where qty>-5") == (
+              "select -qty + fee, +tax from t where qty > -5")
+          assert spaced("select (-qty)*fee from bins") == "select (-qty) * fee from bins"
+          assert spaced("select a+(-b) from t where c=(-tax)") == "select a + (-b) from t where c = (-tax)"
+
+  - name: sql-statement-snapshots
+    set: tenth
+    before: "8ce446ed3f945f697a166551447f203510f25f2d"
+    after: "fac38cd03bea712e096222f16199a7482a4837da"
+    request: |
+      Our editor snapshots parsed statements with copy.deepcopy before
+      changing them. Token types pretend to support missing Python
+      protocols and copying fails. Unknown attributes that start with
+      two underscores should behave as absent on any token type. Keep
+      ordinary dynamic subtypes working. Each copy needs independent
+      tokens, valid parent links and the original SQL text.
+    example: |
+      import sqlparse
+      from sqlparse import tokens as T
+      stmt, = sqlparse.parse("select sku from stock")
+      assert stmt.get_type() == "SELECT" and stmt[0].ttype in T.Keyword
+    check: |
+      import copy, sqlparse
+      from sqlparse import tokens as T
+      for kind in (T.Token, T.Keyword.DML, T.Name.Warehouse.Column):
+          assert not hasattr(kind, "__unknown_protocol__")
+          assert getattr(kind, "__missing", None) is None
+      query = "select qty+fee as total from invoices where sku='1'"
+      original, = sqlparse.parse(query)
+      first = copy.deepcopy(original)
+      second = copy.deepcopy(first)
+      for edited in (first, second):
+          assert str(edited) == query
+          assert all(t.has_ancestor(edited) and not t.has_ancestor(original)
+                     for t in edited.flatten())
+          cost = next(t for t in edited.flatten() if t.value == "fee")
+          cost.value = "tax"
+          assert str(edited) == query.replace("fee", "tax")
+      assert str(original) == query
+    preserve: |
+      from sqlparse import sql, tokens as T
+      kind = T.Name.Warehouse.Column
+      assert kind is T.Name.Warehouse.Column
+      assert kind.parent is T.Name.Warehouse and kind in T.Name
+      assert kind not in T.Keyword
+      assert sql.Token(kind, "sku").match(kind, "sku")
+      assert T.DML is T.Keyword.DML
+    next:
+      - request: |
+          Our highlighter calls Token.match with the same token types on
+          the live query and its snapshot. Make those calls agree after a
+          deep copy, including custom subtypes. Keep case-sensitive names,
+          case-insensitive keywords and distinct subtypes working.
+        check: |
+          import copy, sqlparse
+          from sqlparse import sql, tokens as T
+          stmt, = sqlparse.parse("select sku from stock")
+          snapshot = copy.deepcopy(stmt)
+          assert snapshot[0].match(T.DML, "Select")
+          assert not snapshot[0].match(T.DDL, "select")
+          name = next(t for t in snapshot.flatten() if t.value == "sku")
+          assert name.match(T.Name, "sku") and not name.match(T.Name, "SKU")
+          kind = T.Name.Warehouse.Column
+          token = copy.deepcopy(sql.Token(kind, "item"))
+          assert token.match(kind, "item")
+          assert not token.match(T.Name.Warehouse.Table, "item")
+
+  - name: sql-localized-columns
+    set: tenth
+    before: "07a2e81532daf62f1f4360e48ff322abeade7315"
+    after: "b72a8ff42f53cba0517b1dd9e8af051b4a060ecf"
+    request: |
+      Our SQLite reports lose unquoted column names and aliases that
+      start with non-Latin letters. Recognize names beginning with
+      Unicode letters as single Name tokens, including qualified fields
+      and names with digits, underscores, # or $ after the first letter.
+      Keep the spelling for name and alias lookups. Apply identifier
+      case changes to these names as for ASCII columns. Keep numbers,
+      keywords and quoted text distinct.
+    example: |
+      from sqlparse import lexer, tokens as T
+      assert list(lexer.tokenize("stock_1")) == [(T.Name, "stock_1")]
+    check: |
+      import sqlparse
+      from sqlparse import lexer, sql, tokens as T
+      for name in ("数量", "кол_2", "κόστος", "مبلغ", "材料#1", "费用$3"):
+          assert list(lexer.tokenize(name)) == [(T.Name, name)]
+      text = "select 公司.金额 as сумма, ποσό as إجمالي from 公司"
+      stmt, = sqlparse.parse(text)
+      assert str(stmt) == text
+      fields = next(t for t in stmt.get_sublists() if isinstance(t, sql.IdentifierList))
+      assert [(c.get_parent_name(), c.get_real_name(), c.get_alias())
+              for c in fields.get_identifiers()] == [
+          ("公司", "金额", "сумма"), (None, "ποσό", "إجمالي")]
+      assert sqlparse.format(text, identifier_case="upper") == (
+          "select 公司.金额 as СУММА, ΠΟΣΌ as إجمالي from 公司")
+    preserve: |
+      import sqlparse
+      from sqlparse import lexer, tokens as T
+      assert list(lexer.tokenize("1_data")) == [(T.Name, "1_data")]
+      assert list(lexer.tokenize("12.75")) == [(T.Number.Float, "12.75")]
+      query = """select sku, "сумма", 'ποσό' from sales"""
+      assert sqlparse.format(query, identifier_case="upper") == (
+          """select SKU, "сумма", 'ποσό' from SALES""")
+    next:
+      - request: |
+          Another exporter writes accents as combining marks after the
+          base letter. Keep those marks in unquoted names and aliases,
+          including within a word. Preserve the exact source characters
+          without normalization when parsing or changing identifier case.
+        check: |
+          import sqlparse
+          from sqlparse import lexer, tokens as T
+          field, alias = "cre\u0301dit", "cafe\u0301"
+          text = f"select {field} as {alias} from ledger"
+          assert [v for t, v in lexer.tokenize(text) if t is T.Name] == [field, alias, "ledger"]
+          stmt, = sqlparse.parse(text)
+          assert str(stmt) == text
+          column = next(stmt.get_sublists())
+          assert (column.get_real_name(), column.get_alias()) == (field, alias)
+          assert sqlparse.format(text, identifier_case="upper") == (
+              f"select {field.upper()} as {alias.upper()} from LEDGER")
+
+  - name: sql-computed-fields
+    set: tenth
+    before: "50de51a5d6abb2a2f8649091912090983dab843d"
+    after: "90ef13bf9a8ebdefab25669173e07ae5530e9c89"
+    request: |
+      Our column inspector mistakes computed expressions for plain names.
+      Expose arithmetic and concatenation as sql.Operation groups in
+      select lists and on either side of a comparison. Keep a chain
+      such as qty*cost+fee together. An aliased expression should still
+      expose its alias and contain the operation, with or without AS.
+      Keep function calls inside expressions accessible. Leave wildcards
+      and plain fields alone.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select sku from bins")
+      assert isinstance(stmt[2], sql.Identifier) and stmt[2].get_name() == "sku"
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      assert hasattr(sql, "Operation")
+      text = "select f(a)||b label, qty*cost+fee, price-discount as net from bins"
+      stmt, = sqlparse.parse(text)
+      assert str(stmt) == text
+      fields = next(t for t in stmt.get_sublists() if isinstance(t, sql.IdentifierList))
+      tag, gross, net = fields.get_identifiers()
+      assert isinstance(gross, sql.Operation) and str(gross) == "qty*cost+fee"
+      assert (tag.get_alias(), net.get_alias()) == ("label", "net")
+      def operations(group):
+          return [t for t in group.get_sublists() if isinstance(t, sql.Operation)]
+      assert [str(t) for t in operations(tag)] == ["f(a)||b"]
+      assert [str(t) for t in operations(net)] == ["price-discount"]
+      assert any(isinstance(t, sql.Function) and str(t) == "f(a)"
+                 for t in operations(tag)[0].get_sublists())
+      stmt, = sqlparse.parse("select * from bins where qty+1>=reorder and tax<=fee+2")
+      where = next(t for t in stmt.get_sublists() if isinstance(t, sql.Where))
+      pairs = [c for c in where.get_sublists() if isinstance(c, sql.Comparison)]
+      assert [str(c) for c in pairs] == ["qty+1>=reorder", "tax<=fee+2"]
+      assert isinstance(pairs[0].left, sql.Operation)
+      assert isinstance(pairs[1].right, sql.Operation)
+    preserve: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      stmt, = sqlparse.parse("select *, b.sku as item from bins b")
+      fields = next(t for t in stmt.get_sublists() if isinstance(t, sql.IdentifierList))
+      star, item = fields.get_identifiers()
+      assert star.ttype is T.Wildcard
+      assert item.get_real_name() == "sku" and item.get_alias() == "item"
+      assert sqlparse.format("select 'a+b'", keyword_case="upper") == "SELECT 'a+b'"
+    next:
+      - request: |
+          Our aggregate inspector sees no arguments for sum(qty*cost).
+          Return a single operation as one complete argument from
+          Function.get_parameters, just as in a longer argument list.
+          Keep ordinary single arguments and empty calls working.
+        check: |
+          import sqlparse
+          from sqlparse import sql
+          def parameters(expr):
+              stmt, = sqlparse.parse(f"select {expr} from bins")
+              call = next(t for t in stmt.get_sublists() if isinstance(t, sql.Function))
+              return list(call.get_parameters())
+          for expr in ("qty*cost", "qty*cost+fee", "qty + fee"):
+              args = parameters(f"sum({expr})")
+              assert len(args) == 1 and isinstance(args[0], sql.Operation)
+              assert str(args[0]) == expr
+          assert [str(t) for t in parameters("coalesce(qty*cost, 0)")] == ["qty*cost", "0"]
+          assert [str(t) for t in parameters("sum(qty)")] == ["qty"]
+          assert parameters("f()") == []

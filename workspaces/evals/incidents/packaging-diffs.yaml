@@ -1,0 +1,422 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: stale-group-cycle
+    set: fifth
+    before: "6973aafb53dd00ae0e0bd767f884996bb11d2e99"
+    after: "2d57ce2b15a85be2c2b07ad5831ed4921429edcb"
+    request: |
+      Our build dashboard reuses a DependencyGroupResolver for several
+      targets. After one fails, the next target can blame the wrong edge
+      of the same cycle. Report the include that returns to a group on
+      the current path, just as a fresh resolver would. If two branches
+      reach the same loop, report it once via the first branch. Keep the
+      requested group, the including group and the original spelling of
+      the offending include on each error. Report independent failures
+      together and preserve repeated requirements on successful calls.
+    example: |
+      from packaging.dependency_groups import DependencyGroupResolver
+      groups = {"qa": [{"include-group": "Base"}], "base": ["pytest"]}
+      assert [r.name for r in DependencyGroupResolver(groups).resolve("qa")] == ["pytest"]
+    check: |
+      from packaging.dependency_groups import CyclicDependencyGroup, DependencyGroupResolver
+
+      def include(name):
+          return {"include-group": name}
+
+      resolver = DependencyGroupResolver({
+          "publish": [include("Lint"), include("Docs")],
+          "lint": [include("Build_Tools")],
+          "build-tools": [include("Docs")],
+          "docs": [include("LINT")],
+          "bundle": [include("Docs"), include("Images")],
+          "images": [include("images")],
+      })
+
+      def cycles(target):
+          try:
+              resolver.resolve(target)
+          except ExceptionGroup as errors:
+              assert all(isinstance(e, CyclicDependencyGroup) for e in errors.exceptions)
+              assert all(e.requested_group == target for e in errors.exceptions)
+              return sorted((e.group, e.include_group) for e in errors.exceptions)
+          raise AssertionError("accepted a cyclic target")
+
+      for _ in range(2):
+          assert cycles("publish") == [("docs", "LINT")]
+          assert cycles("docs") == [("build-tools", "Docs")]
+          assert cycles("build-tools") == [("lint", "Build_Tools")]
+          assert cycles("bundle") == [("build-tools", "Docs"), ("images", "images")]
+    preserve: |
+      from packaging.dependency_groups import DependencyGroupResolver
+      from packaging.requirements import InvalidRequirement
+      shared = {"include-group": "Common"}
+      resolver = DependencyGroupResolver({
+          "common": ["rich>=10"],
+          "lint": [shared, "black"],
+          "qa": [{"include-group": "lint"}, "pytest", shared],
+          "broken": [shared, {"include-group": "missing"}, {"include-group": "bad"}],
+          "bad": ["invalid req!"],
+      })
+      for _ in range(2):
+          try:
+              resolver.resolve("broken")
+          except ExceptionGroup as errors:
+              assert len(errors.exceptions) == 2
+              assert any(isinstance(e, InvalidRequirement) for e in errors.exceptions)
+              assert any(isinstance(e, LookupError) for e in errors.exceptions)
+          else:
+              raise AssertionError("lost a failed include")
+          assert [str(r) for r in resolver.resolve("QA")] == ["rich>=10", "black", "pytest", "rich>=10"]
+    next:
+      - request: |
+          To show where a loop starts, give each CyclicDependencyGroup
+          raised by the resolver an include_path tuple. Include every
+          normalized group name from the requested root through the
+          repeated group. Each error should keep its path after later calls.
+        check: |
+          from packaging.dependency_groups import CyclicDependencyGroup, DependencyGroupResolver
+          groups = {
+              "run-ci": [{"include-group": "Docs"}, {"include-group": "Test"}],
+              "docs": [{"include-group": "API"}],
+              "api": [{"include-group": "DOCS"}],
+              "test": [{"include-group": "Test"}],
+          }
+          resolver = DependencyGroupResolver(groups)
+
+          def failures(name):
+              try:
+                  resolver.resolve(name)
+              except ExceptionGroup as errors:
+                  assert all(isinstance(e, CyclicDependencyGroup) for e in errors.exceptions)
+                  return errors.exceptions
+              raise AssertionError("expected cycle errors")
+
+          saved = failures("Run_CI")
+          later, = failures("api")
+          assert getattr(later, "include_path", None) == ("api", "docs", "api")
+          assert sorted(e.include_path for e in saved) == [
+              ("run-ci", "docs", "api", "docs"), ("run-ci", "test", "test")
+          ]
+
+  - name: preview-after-intersection
+    set: fifth
+    before: "1b66ec21f7d107a29955b2300806b0d5328b85bc"
+    after: "25b1f44e0e9e1a7ccce330c457ba64a74f973836"
+    request: |
+      Our index has stable releases on either side of a supported window
+      and only previews inside it. SpecifierSet.filter returns nothing.
+      With automatic preview selection, fall back to all matching previews
+      when no final release meets every constraint. Keep input order and
+      duplicates, including on one-pass feeds. Honor explicit preview choices
+      and constraints that opt in to previews.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      rule = SpecifierSet(">=8,<10")
+      assert list(rule.filter(["8.2", "9.1b1", "10.2"])) == ["8.2"]
+    check: |
+      from packaging.specifiers import SpecifierSet
+      from packaging.version import Version
+      feed = ["7.9", Version("9.4rc1"), "10.1", "8.1.dev3", "9.2", "8.1.dev3", "7.9rc1", "10.1b1"]
+      for rule in (SpecifierSet(">=8,<10,!=9.2"),
+                   SpecifierSet("<10") & "!=9.2" & ">=8"):
+          assert list(rule.filter(iter(feed))) == [feed[1], feed[3], feed[5]]
+          assert list(rule.filter(iter(feed + ["8.6.post1"]))) == ["8.6.post1"]
+          assert list(rule.filter(iter(feed), prereleases=False)) == []
+          assert list(rule.filter(["7.9", "9.2", "10.1"])) == []
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      feed = ["7.4", "8.1b1", "8.1", "9.1a2", "10.3"]
+      for rule in (SpecifierSet(">=8,<10", prereleases=True), SpecifierSet(">=8.1b1,<10")):
+          assert list(rule.filter(iter(feed))) == feed[1:4]
+          assert list(rule.filter(feed, prereleases=False)) == ["8.1"]
+      stable = SpecifierSet(">=8,<10", prereleases=False)
+      assert list(stable.filter(["8.1b1"])) == []
+      assert list(stable.filter(feed, prereleases=True)) == feed[1:4]
+      assert list(SpecifierSet().filter(["7.4a1"])) == ["7.4a1"]
+    next:
+      - request: |
+          The mirror fetches the next page only when asked. With automatic
+          preview selection, yield each matching final release before
+          pulling another item, even for an empty SpecifierSet. Keep
+          previews pending until the feed ends without a matching final.
+        check: |
+          from packaging.specifiers import SpecifierSet
+          for rule in (SpecifierSet(), SpecifierSet(">=8,<10")):
+              delivered = []
+
+              def pages():
+                  yield "8.2a1"
+                  yield "8.1"
+                  assert delivered == ["8.1"]
+                  yield "8.5rc1"
+                  yield "9.1"
+                  assert delivered == ["8.1", "9.1"]
+
+              for result in rule.filter(pages()):
+                  delivered.append(result)
+              assert delivered == ["8.1", "9.1"]
+              previews = iter(["8.2a1", "9.3b2"])
+              matches = rule.filter(previews)
+              assert next(matches) == "8.2a1"
+              assert list(previews) == []
+              assert list(matches) == ["9.3b2"]
+
+  - name: multipart-package-description
+    set: fifth
+    before: "e808c8aa0ed5d471f524d648904322ccd1c420e4"
+    after: "1b00eeffc6bec070c10e7e6ecf03c03f9789eed2"
+    request: |
+      An old exporter sent multipart mail as distribution metadata.
+      Reading one of these records aborts our import. For both text and
+      bytes, have parse_email flag the multipart body as an unparsed
+      description and keep usable headers, including a separate Description
+      header. Let Metadata.from_email recover those fields with validation
+      off and report the unparsed fields together with validation on.
+    example: |
+      from packaging.metadata import parse_email
+      raw, unknown = parse_email("Name: lathe\nVersion: 4\n\nCutting tools")
+      assert raw["description"] == "Cutting tools" and not unknown
+    check: |
+      from packaging.metadata import InvalidMetadata, Metadata, parse_email
+      headers = "Metadata-Version: 2.2\nName: lathe\nVersion: 4\nX-Rack: C7\n"
+      body = ('Content-Type: multipart/mixed; boundary="sections"\n\n'
+              '--sections\nContent-Type: text/plain\n\npart one\n'
+              '--sections\nContent-Type: text/plain\n\npart two\n--sections--\n')
+      for note in (None, "Printed catalogue"):
+          record = headers + (f"Description: {note}\n" if note else "") + body
+          for data in (record, record.encode()):
+              raw, rejected = parse_email(data)
+              assert raw["name"] == "lathe" and raw.get("description") == note
+              assert rejected["x-rack"] == ["C7"] and "description" in rejected
+              obj = Metadata.from_email(data, validate=False)
+              assert str(obj.version) == "4" and obj.description == note
+              try:
+                  Metadata.from_email(data)
+              except ExceptionGroup as errors:
+                  assert all(isinstance(e, InvalidMetadata) for e in errors.exceptions)
+                  assert {e.field for e in errors.exceptions} == {"description", "content-type", "x-rack"}
+              else:
+                  raise AssertionError("validated multipart metadata")
+    preserve: |
+      from packaging.metadata import Metadata, parse_email
+      headers = "Metadata-Version: 2.2\nName: lathe\nVersion: 4\n"
+      for data in (headers + "\nCafé", (headers + "\nCafé").encode()):
+          assert Metadata.from_email(data).description == "Café"
+      raw, errors = parse_email(headers + "Description: older\n\nnewer")
+      assert "description" not in raw and errors["description"] == ["older", "newer"]
+      raw, errors = parse_email(headers.encode() + b"\n\xff")
+      assert "description" not in raw and "description" in errors
+
+  - name: mismatched-lock-distributions
+    set: sixth
+    before: "a3b6a1f6c34182414558ad3628814cce1f039004"
+    after: "f0469a6f877b1f87973456d096dd1e379ddea051"
+    request: |
+      A stale mirror slipped another project's wheel into a lock file
+      alongside the right builds. Reject any wheel or sdist whose filename
+      disagrees with the package name or its declared version. Apply this in
+      Pylock.from_dict and validate. Point PylockValidationError.context at
+      the offending artifact, including its index for a wheel. Keep filename
+      precedence and accept equivalent name and version spellings. Packages
+      without a version still need the name check.
+    example: |
+      from packaging.pylock import Pylock
+      wheel = {"path": "store/paint_kit-4-py3-none-any.whl", "hashes": {"sha256": "c" * 64}}
+      pkg = {"name": "paint-kit", "version": "4.0", "wheels": [wheel]}
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "mirror", "packages": [pkg]})
+      lock.validate()
+    check: |
+      from dataclasses import replace
+      from packaging.pylock import Pylock, PylockValidationError
+
+      def artifact(name):
+          return {"path": "cache/" + name, "hashes": {"sha256": "1" * 64}}
+
+      def reject(load, path):
+          try:
+              load()
+          except PylockValidationError as error:
+              assert error.context == "packages[1]." + path
+          else:
+              raise AssertionError("mislabeled distribution accepted")
+
+      first = {"name": "tools", "sdist": artifact("tools-1.zip")}
+      wheel = artifact("paint_kit-4-py3-none-any.whl")
+      pkg = {"name": "paint-kit", "version": "4", "wheels": [wheel]}
+
+      def load(package):
+          return Pylock.from_dict({"lock-version": "1.0", "created-by": "mirror",
+                                   "packages": [first, package]})
+
+      for project, version in (("paint", "4"), ("paint_kit", "4.0+debug")):
+          other = artifact(f"{project}-{version}-1-py3-none-any.whl")
+          reject(lambda: load(dict(pkg, wheels=[wheel, other])), "wheels[1]")
+          source = artifact(f"{project}-{version}.tar.gz")
+          reject(lambda: load(dict(pkg, sdist=source)), "sdist")
+      wrong = dict(artifact("paint_kit-4.zip"), name="wrong-4.zip")
+      reject(lambda: load({"name": "paint-kit", "sdist": wrong}), "sdist")
+      reject(lambda: load({"name": "paint", "wheels": [wheel]}), "wheels[0]")
+      lock = load(pkg)
+      a, b = lock.packages
+      bad = replace(b.wheels[0], path=None, url="https://mirror.test/paint_kit-5-py3-none-any.whl")
+      edited = replace(lock, packages=[a, replace(b, wheels=[bad])])
+      reject(edited.validate, "wheels[0]")
+    preserve: |
+      from packaging.pylock import Pylock, PylockValidationError
+      hashes = {"sha256": "2" * 64}
+      source = {"hashes": hashes, "url": "https://mirror.test/Paint_Kit-4.zip?revision=1"}
+      wheel = {"hashes": hashes, "name": "paint_kit-4.0.0-2-py3-none-any.whl",
+               "url": "https://mirror.test/download", "path": "cache/opaque"}
+      pkg = {"name": "paint-kit", "sdist": source, "wheels": [wheel]}
+      doc = {"lock-version": "1.0", "created-by": "mirror", "packages": [pkg]}
+      for item in (pkg, dict(pkg, version="4.0")):
+          lock = Pylock.from_dict(dict(doc, packages=[item]))
+          lock.validate()
+          assert lock.packages[0].wheels[0].filename == wheel["name"]
+          assert lock.packages[0].sdist.filename == "Paint_Kit-4.zip"
+      for broken in (dict(wheel, name="broken.whl"), dict(wheel, hashes={})):
+          pkg["wheels"] = [broken]
+          try:
+              Pylock.from_dict(doc)
+          except PylockValidationError:
+              pass
+          else:
+              raise AssertionError("accepted a broken wheel")
+    next:
+      - request: |
+          Some mirrored packages have no version field. For these, require
+          all their wheels and the sdist to describe the same release.
+          Reject conflicts with PylockValidationError. Keep the version
+          unset on valid records and allow different builds of one release.
+        check: |
+          from packaging.pylock import Pylock, PylockValidationError
+
+          def file(path):
+              return {"path": path, "hashes": {"sha256": "f" * 64}}
+
+          def load(second, source):
+              pkg = {"name": "north", "wheels": [
+                  file("north-3-1-py3-none-any.whl"),
+                  file(f"north-{second}-2-py3-none-any.whl"),
+              ]}
+              if source:
+                  pkg["sdist"] = file(f"north-{source}.tar.gz")
+              return Pylock.from_dict({"lock-version": "1.0", "created-by": "export", "packages": [pkg]})
+
+          assert load("3.0", "3.0.0").packages[0].version is None
+          assert load("3.0", None).packages[0].version is None
+          for versions in (("4", "3"), ("3", "3+east"), ("4", "4"), ("4", None)):
+              try:
+                  load(*versions)
+              except PylockValidationError:
+                  pass
+              else:
+                  raise AssertionError("mixed releases for one package")
+
+  - name: old-resolver-constraints
+    set: sixth
+    before: "963118e37caae97bc8b72f72956c7fb4ca9857ec"
+    after: "4bed32d920ca7211dd65fdf0a1ee06376e9c4733"
+    request: |
+      A rolling upgrade broke our resolver's saved Specifier and SpecifierSet
+      objects. Read pickles written by packaging 25.0 and 26.0, including
+      sets saved as frozensets. Keep preview settings, wildcard exclusions
+      and literal pins working in lookups, intersections and filtering.
+      We also need to save and reopen those constraints after using them.
+    example: |
+      import pickle
+      from packaging.specifiers import SpecifierSet
+      rule = SpecifierSet(">=4,<5", prereleases=True)
+      assert "4.9b1" in pickle.loads(pickle.dumps(rule))
+    check: |
+      import base64
+      import pickle
+      from packaging.specifiers import Specifier, SpecifierSet
+
+      records = (
+        (
+            "gASVCQEAAAAAAACMFHBhY2thZ2luZy5zcGVjaWZpZXJzlIwJU3BlY2lmaWVylJOUKYGUfZQojAVfc3Bl"
+            "Y5SMAj09lIwFMy43LiqUhpSMDF9wcmVyZWxlYXNlc5SJdWJoAIwMU3BlY2lmaWVyU2V0lJOUKYGUfZQo"
+            "jAZfc3BlY3OUKGgCKYGUfZQoaAWMAiE9lIwFMS44LiqUhpRoCU51YmgCKYGUfZQoaAWMAj49lIwDMS41"
+            "lIaUaAlOdWJoAimBlH2UKGgFjAE8lIwBMpSGlGgJTnVikZRoCYh1YmgLKYGUfZQoaA4oaAIpgZR9lCho"
+            "BYwDPT09lIwJbmlnaHRseS14lIaUaAlOdWKRlGgJiXVih5Qu"
+        ),
+        (
+            "gASV3wEAAAAAAACMFHBhY2thZ2luZy5zcGVjaWZpZXJzlIwJU3BlY2lmaWVylJOUKYGUTn2UKIwMX3By"
+            "ZXJlbGVhc2VzlImMBV9zcGVjlIwCPT2UjAUzLjcuKpSGlIwNX3NwZWNfdmVyc2lvbpROdYaUYmgAjAxT"
+            "cGVjaWZpZXJTZXSUk5QpgZROfZQoaAWIjAZfc3BlY3OUKGgCKYGUTn2UKGgFTmgGjAIhPZSMBTEuOC4q"
+            "lIaUaApOdYaUYmgCKYGUTn2UKGgFTmgGjAE8lIwBMpSGlGgKaBqMEXBhY2thZ2luZy52ZXJzaW9ulIwH"
+            "VmVyc2lvbpSTlCmBlE59lCiMBF9kZXaUTowGX2Vwb2NolEsAjApfa2V5X2NhY2hllE6MBl9sb2NhbJRO"
+            "jAVfcG9zdJROjARfcHJllE6MCF9yZWxlYXNllEsChZR1hpRihpR1hpRiaAIpgZROfZQoaAVOaAaMAj49"
+            "lIwDMS41lIaUaApoL2geKYGUTn2UKGghTmgiSwBoI05oJE5oJU5oJk5oJ0sBSwWGlHWGlGKGlHWGlGKR"
+            "lHWGlGJoDSmBlE59lChoBYloEChoAimBlE59lChoBU5oBowDPT09lIwJbmlnaHRseS14lIaUaApOdYaU"
+            "YpGUdYaUYoeULg=="
+        ),
+      )
+      for record in records:
+          try:
+              restored = pickle.loads(base64.b64decode(record))
+              for _ in range(2):
+                  prefix, window, label = restored
+                  assert prefix == Specifier("==3.7.*") and prefix.prereleases is False
+                  assert "3.7.1" in prefix and "3.7.1rc2" not in prefix
+                  assert window.prereleases is True and label.prereleases is False
+                  assert {window: "wheel"}[SpecifierSet("!=1.8.*,<2,>=1.5")] == "wheel"
+                  feed = ["1.4", "1.6", "1.7rc2", "1.8.3", "2"]
+                  assert list(window.filter(iter(feed))) == feed[1:3]
+                  assert (window & "==1.8.3").is_unsatisfiable()
+                  assert "NIGHTLY-X" in label and "nightly-y" not in label
+                  restored = pickle.loads(pickle.dumps(restored))
+          except (TypeError, AttributeError, KeyError) as exc:
+              raise AssertionError("saved constraint is unusable") from exc
+    preserve: |
+      import pickle
+      from packaging.specifiers import Specifier, SpecifierSet
+      for policy in (None, True, False):
+          rule = SpecifierSet(">=3,<4", prereleases=policy)
+          pin = Specifier("!=3.1.*", prereleases=policy)
+          saved, exclusion = pickle.loads(pickle.dumps((rule, pin), protocol=4))
+          assert saved.prereleases == rule.prereleases and exclusion.prereleases == pin.prereleases
+          assert list(saved.filter(["3.4", "3.5a1"])) == (["3.4", "3.5a1"] if policy else ["3.4"])
+          assert "3.1.2" not in exclusion and "3.2" in exclusion
+          saved.prereleases = not bool(policy)
+          assert rule.prereleases == policy
+
+  - name: epoch-prefix-padding
+    set: sixth
+    before: "cc0c65cb43537491ba468da1ba9b9f49c932d9eb"
+    after: "c52d2b30465ace6d11f54c01b6ea30419a94b5ef"
+    request: |
+      After an epoch bump our generated constraints still use four release
+      numbers, but the index drops trailing zeroes. A prefix like 2!7.1.0.*
+      should include 2!7.1 and its local builds. Apply the usual zero padding
+      to wildcard matches, wildcard exclusions and compatible releases.
+      Keep the epoch and every explicit prefix component significant, and
+      respect preview settings and the compatible release's lower bound.
+    example: |
+      from packaging.specifiers import Specifier
+      assert "7.1" in Specifier("==7.1.0.*")
+      assert "2!7.1.0.4" in Specifier("==2!7.1.0.*")
+    check: |
+      from packaging.requirements import Requirement
+      from packaging.specifiers import Specifier
+      from packaging.version import Version
+      feed = ["12!6", Version("12!6+vendor"), "12!6.0.post2", "12!6.0.0.4",
+              "12!6.0.1", "12!6.1", "6", "13!6"]
+      expected = feed[:4]
+      for rule in (Specifier("==12!6.0.0.*"), Requirement("jet~=12!6.0.0.0").specifier):
+          assert list(rule.filter(iter(feed))) == expected
+          assert [row for row in feed if row in rule] == expected
+      excluded = Requirement("jet!=12!6.0.0.*").specifier
+      assert list(excluded.filter(feed)) == feed[4:]
+      preview = Specifier("==12!6.0.0.*")
+      assert preview.contains("12!6rc2", prereleases=True)
+      assert not preview.contains("12!6rc2", prereleases=False)
+    preserve: |
+      from packaging.specifiers import Specifier, SpecifierSet
+      feed = ["2!7.1.0.2", "2!7.1.0.3", "2!7.1.0.4+dev", "2!7.1.1", "3!7.1.0.4"]
+      assert list(Specifier("~=2!7.1.0.3").filter(feed)) == feed[1:3]
+      ordinary = SpecifierSet("~=7.1.0,!=7.1.2")
+      assert list(ordinary.filter(["7.1", "7.1.2", "7.1.3", "7.2", "1!7.1"])) == ["7.1", "7.1.3"]
+      assert "2!7.1" not in Specifier("==2!7.1.1.*")

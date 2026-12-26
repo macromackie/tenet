@@ -6,6 +6,7 @@
     "@earendil-works/pi-ai": "1.11.0",
     "@earendil-works/pi-schema": "1.11.0",
     "@tenet/cli": "workspace:*",
+    "diff": "8.0.4",
     "quickjs-emscripten": "0.31.0"
   }
 }

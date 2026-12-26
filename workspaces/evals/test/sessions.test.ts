@@ -2,19 +2,64 @@ import { expect, test } from "bun:test";
 import { mkdtempDisposableSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ReviewSession, sessionBudget } from "../src/turn.ts";
+import { withDraft } from "../src/cases.ts";
+import { compare, reviewer, type Round, trials } from "../src/sessions.ts";
+import { finishAttempt, ReviewSession, sessionBudget, sessionOptions } from "../src/turn.ts";
 import { assignment, attempt, handoff } from "../src/workflows/run.ts";
 import { findWorkflow } from "../src/workflows/sets.ts";
 import { sessions } from "../src/workflows/sessions.ts";
 import type { Edit } from "../src/workflows/project.ts";
 
-test("only a standalone request can hand work to an owner", () => {
+test("the same draft changes author order across repeated trials", async () => {
+  const jobs = trials(["first", "second"], 3);
+  const orders = [];
+  for (const { task, trial, index } of jobs) {
+    const { order } = await compare(index, async (arm) => arm);
+    orders.push([task, trial, ...order]);
+  }
+  expect(orders).toEqual([
+    ["first", 1, "alone", "baseline", "candidate"],
+    ["second", 1, "candidate", "alone", "baseline"],
+    ["first", 2, "candidate", "alone", "baseline"],
+    ["second", 2, "baseline", "candidate", "alone"],
+    ["first", 3, "baseline", "candidate", "alone"],
+    ["second", 3, "alone", "candidate", "baseline"],
+  ]);
+});
+
+test("a deadline reached before launch leaves the review unfinished without counting an invocation", async () => {
+  const files = { "src/index.ts": "export const size = 2;" };
+  const rounds: Round[] = [];
+  await withDraft({ "src/index.ts": "export const size = 1;" }, files, async ({ root }) => {
+    const run = reviewer("unused", root, files, rounds);
+    const result = await run(files, performance.now() - 1, "");
+    expect(result.clear).toBe(false);
+    expect(result.unfinished).toContain("No verdict.");
+    expect(rounds).toHaveLength(0);
+  });
+});
+
+test("a correct submission needs time for verification", () => {
+  const started = performance.now();
+  const clock = { started, stopAt: Infinity };
+  expect(finishAttempt("finished", clock, true).passed).toBe(true);
+  expect(finishAttempt("finished", clock, false).passed).toBe(false);
+  expect(finishAttempt("open", clock, true).passed).toBe(false);
+  const late = finishAttempt("finished", { started, stopAt: started - 1 }, true);
+  expect(late).toMatchObject({ stop: "time", passed: false });
+});
+
+test("an unaided author can escalate alone and sees no review actions", () => {
   const session = new ReviewSession({}, {}, Infinity);
+  expect(Object.keys(sessionOptions(session.context()).actions)).toEqual(["escalate"]);
   expect(session.command({ ...probe().answer, escalate: '""', reply: "''" })).toEqual({});
   const dispute = { ...submit().answer, escalate: "Which of the two priorities is required?" };
   expect(session.command({ ...dispute, read: ["x.py"] })).toHaveProperty("error");
   expect(session.command({ ...dispute, probe: "return 1" })).toHaveProperty("error");
   expect(session.command(dispute)).toEqual({ escalate: true });
+  const draft = new ReviewSession(undefined, {}, Infinity);
+  expect(sessionOptions(draft.context()).actions).toEqual({});
+  expect(draft.command(dispute)).toHaveProperty("error");
 });
 
 function submit(edits: Edit[] = [], reply = "") {
@@ -47,10 +92,10 @@ tree=$(git write-tree)
 mkdir -p .tenet/traces
 if test -f .tenet/first; then
   test -f .tenet/issues.txt
-  test "$1 $2 $3" = "reply -- 1 fixed"
+  test "$#" = 0
   test "$tree" != "$(cat .tenet/first)"
   if test "${name}" = stale; then tree=$(cat .tenet/first); fi
-  echo "reply received"
+  echo "edits reviewed"
 else
   echo "$tree" > .tenet/first
   echo "draft"
@@ -81,9 +126,11 @@ echo '{"tree":"'"$tree"'","unfinished":0,"open":0,"contracts":[{"result":"kept"}
     if (input.review.startsWith("draft")) {
       expect(input.last?.probe?.output).toBe("1");
       expect(input.review.includes("Full diagnosis")).toBe(input.review.includes(".tenet/issues.txt"));
-      return submit(task.fix, "1 fixed");
+      expect(sessionOptions(input).actions.reply).toBeUndefined();
+      const fix = submit(task.fix);
+      return { ...fix, answer: { ...fix.answer, verify: true } };
     }
-    expect(input.review.trim()).toBe("reply received");
+    expect(input.review.trim()).toBe("edits reviewed");
     return submit();
   });
   expect(result.alone.first.passed).toBe(true);
@@ -109,7 +156,7 @@ test("an empty workflow starts with implementation and no draft review", async (
       expect(independent).toBeUndefined();
       if (!last) return submit([], "I handled the retry");
       if (!last.error) return submit();
-      expect(last.error).toContain("No review to reply to yet");
+      expect(last.error).toContain("No open review to answer");
       const turn = submit(work.task.fix);
       return { ...turn, answer: { ...turn.answer, verify: true } };
     },
@@ -134,10 +181,14 @@ test("only an explicit review of the complete batch can clear it for submission"
     const reviewed: string[] = [];
     const { result } = await attempt(
       job,
-      async ({ independent, last }) => {
+      async ({ independent, last, before, changedSinceReview }) => {
         if (independent) return probe();
         if (last?.probe) return submit(work.task.fix);
         if (last?.applied.includes("README.md")) {
+          expect(before["README.md"]).toBe(readme);
+          expect(new Set(changedSinceReview)).toEqual(
+            new Set(["README.md", ...work.task.fix.map(([path]) => path)]),
+          );
           const turn = submit();
           return { ...turn, answer: { ...turn.answer, verify } };
         }
@@ -154,6 +205,29 @@ test("only an explicit review of the complete batch can clear it for submission"
     expect(reviewed).toEqual(verify ? [readme, updated] : [readme]);
     expect(result.passed).toBe(verify);
   }
+});
+
+test("a premature submission and a probe on unchanged files leave the issue open for a reply", async () => {
+  const job = assignment(findWorkflow("interactive-invite"));
+  const replies: string[] = [];
+  const question = "Does issue 1 apply to interactive invitations?";
+  const check = probe();
+  const turns = [
+    probe(),
+    submit(),
+    { ...check, answer: { ...check.answer, verify: true } },
+    submit([], question),
+    submit(),
+  ];
+  const { result } = await attempt(job, async () => turns.shift()!, {
+    review: async (_, __, reply) => {
+      replies.push(reply);
+      return { feedback: reply ? "clear" : "open", cost: 0.02, clear: !!reply };
+    },
+  });
+  expect(replies).toEqual(["", question]);
+  expect(result.passed).toBe(true);
+  expect(result.cost).toBeCloseTo(0.09);
 });
 
 test("a fourth review can settle the work but repeated replies cannot renew the spending limit", async () => {
@@ -201,7 +275,8 @@ test("only an unfinished review can be retried and it keeps the exact reply", as
       if (review === "clear") return submit();
       if (review === "open" && last?.error) {
         expect(last.error).toBe("There is no interrupted review to retry.");
-        return submit([], "1 already covered");
+        const reply = submit([], "1 already covered");
+        return { ...reply, answer: { ...reply.answer, verify: true } };
       }
       const turn = submit();
       return { ...turn, answer: { ...turn.answer, retry: true } };
@@ -254,8 +329,12 @@ test("a last-turn edit cannot spend another review without a turn to submit", as
   const work = findWorkflow("retry-budget");
   const { result } = await attempt(
     assignment(work),
-    async ({ turnsLeft }) => {
-      if (turnsLeft === 1) return submit(work.task.fix, "fixed");
+    async (input) => {
+      if (input.turnsLeft === 2) expect(sessionOptions(input).actions.verify).toBeDefined();
+      if (input.turnsLeft === 1) {
+        expect(Object.keys(sessionOptions(input).actions)).toEqual(["escalate"]);
+        return submit(work.task.fix, "fixed");
+      }
       return probe();
     },
     {

@@ -1,0 +1,385 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: preview-window-leaks
+    set: third
+    before: "9377ef40591513b0de635a9607491f32daf6d13f"
+    after: "c411a96fea8dd0091db7044c52d26bfb2e70cfa8"
+    request: |
+      We allow previews on one release line. Combining it with our stable
+      range opts every line into previews. Keep the opt-in within the
+      window that requested it, even when overlapping ranges merge. If we
+      cut a section out and add it back as stable, it should stay stable.
+      Keep the usual fallback when no final release matches.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      preview = SpecifierSet(">=6.1rc1,<7").to_range()
+      assert list(preview.filter(["6.1rc2", "6.4", "7.2"])) == ["6.1rc2", "6.4"]
+    check: |
+      from packaging.specifiers import SpecifierSet
+
+      def window(text):
+          return SpecifierSet(text).to_range()
+
+      stable = window(">=5,<9")
+      preview = window(">=6.1rc1") & window("<7")
+      feed = ["5.4b2", "6.1b3", "6.1rc2", "6.3.dev1", "6.4", "7.1a2", "8.6"]
+      rows = list(enumerate(feed))
+      for rule in (stable | preview, preview.union(stable), stable | window(">=6.1rc1,<7")):
+          assert list(rule.filter(iter(feed))) == ["6.1rc2", "6.3.dev1", "6.4", "8.6"]
+          assert list(rule.filter(rows, key=lambda r: r[1])) == rows[2:5] + rows[6:]
+          assert list(rule.filter(["5.4b2", "7.1a2"])) == ["5.4b2", "7.1a2"]
+          reopened = (rule - window(">=6.2,<6.4")) | stable
+          assert list(reopened.filter(feed)) == ["6.1rc2", "6.4", "8.6"]
+          assert list(rule.filter(feed)) == ["6.1rc2", "6.3.dev1", "6.4", "8.6"]
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      feed = ["5.4b2", "6.1rc2", "6.4", "8.6"]
+      for setting in (True, False):
+          left = SpecifierSet(">=5,<9", prereleases=setting).to_range()
+          right = SpecifierSet(">=6.1rc1,<7", prereleases=setting).to_range()
+          combined = left | right
+          assert list(combined.filter(feed)) == (feed if setting else feed[2:])
+          assert list(combined.filter(feed, prereleases=not setting)) == (feed[2:] if setting else feed)
+
+  - name: remote-package-diagnostics
+    set: third
+    before: "458b0ae53e5a4261df851657d147e590b4546eb2"
+    after: "1a9c4cb6b6aac7fb6137fcdc4f440af912d8d87f"
+    request: |
+      Our build workers send validation errors back through a pickle queue.
+      A metadata error or dependency group cycle can break the whole batch
+      on receipt. Make InvalidMetadata and CyclicDependencyGroup survive the
+      trip alone and inside exception groups. Keep the original messages,
+      offending fields and group names available to the caller.
+    example: |
+      from packaging.metadata import InvalidMetadata
+      error = InvalidMetadata("version", "missing release")
+      assert error.field == "version" and str(error) == "missing release"
+    check: |
+      import pickle
+      from packaging.dependency_groups import DependencyGroupResolver, CyclicDependencyGroup
+      from packaging.metadata import InvalidMetadata, Metadata
+
+      def receive(error):
+          try:
+              return pickle.loads(pickle.dumps(error, protocol=4))
+          except TypeError as exc:
+              raise AssertionError("worker error lost in transit") from exc
+
+      groups = {"ship": [{"include-group": "test"}], "test": [{"include-group": "Build"}],
+                "build": [{"include-group": "TEST"}]}
+      raw = dict(metadata_version="2.2", name="bad name", version="unpublished")
+      for validate in (lambda: Metadata.from_raw(raw),
+                       lambda: DependencyGroupResolver(groups).resolve("ship")):
+          try:
+              validate()
+          except ExceptionGroup as errors:
+              batch = receive(errors)
+              assert len(batch.exceptions) == len(errors.exceptions)
+              for old, new in zip(errors.exceptions, batch.exceptions):
+                  for copy in (new, receive(old)):
+                      assert type(copy) is type(old) and str(copy) == str(old)
+                      if isinstance(old, InvalidMetadata):
+                          assert copy.field == old.field
+                      else:
+                          assert isinstance(old, CyclicDependencyGroup)
+                          assert (copy.requested_group, copy.group, copy.include_group) == (
+                              old.requested_group, old.group, old.include_group
+                          )
+          else:
+              raise AssertionError("invalid package accepted")
+    preserve: |
+      from packaging.dependency_groups import CyclicDependencyGroup, DependencyGroupResolver
+      from packaging.metadata import InvalidMetadata, Metadata
+      entry = Metadata.from_raw(dict(name="chart", version="broken"), validate=False)
+      assert entry.name == "chart"
+      try:
+          entry.version
+      except InvalidMetadata as error:
+          assert error.field == "version" and "broken" in str(error)
+      else:
+          raise AssertionError("invalid version accepted")
+      resolver = DependencyGroupResolver({"self": [{"include-group": "self"}], "ok": ["wheel"]})
+      try:
+          resolver.resolve("self")
+      except ExceptionGroup as errors:
+          error, = errors.exceptions
+          assert isinstance(error, CyclicDependencyGroup)
+          assert error.group == error.include_group == error.requested_group == "self"
+      else:
+          raise AssertionError("cycle resolved")
+      assert [r.name for r in resolver.resolve("ok")] == ["wheel"]
+
+  - name: truncated-wheel-tags
+    set: third
+    before: "ffb76f30eb15753142d6c4b95c693f3e909cf135"
+    after: "c5b253b24ba5d4c242a73ff19b02ef0833ba5859"
+    request: |
+      Our index accepts wheels with a missing interpreter, ABI or platform.
+      A blank member in a dot-separated list also slips through when other
+      members are usable. Reject the whole tag in either case. Expose
+      packaging.tags.InvalidTag as a ValueError for tag callers and keep the
+      usual filename and lock validation errors for those callers.
+    example: |
+      from packaging.tags import parse_tag
+      from packaging.utils import parse_wheel_filename
+      tag = "py2.py3-none-any"
+      assert parse_wheel_filename(f"lake-8-{tag}.whl")[-1] == parse_tag(tag)
+    check: |
+      from packaging import tags
+      from packaging.pylock import Pylock, PylockValidationError
+      from packaging.utils import parse_wheel_filename, InvalidWheelFilename
+
+      def reject(call, kind):
+          try:
+              call()
+          except kind as error:
+              return error
+          raise AssertionError("accepted an incomplete tag")
+
+      for tag in ("-none-any", "py3--any", "py3-none-", ".py3-none-any",
+                  "cp311-abi3..none-any", "py3-none-any."):
+          file = f"lake-8-4test-{tag}.whl"
+          for strict in (False, True):
+              error = reject(lambda: tags.parse_tag(tag, validate_order=strict), ValueError)
+              assert isinstance(error, tags.InvalidTag)
+              reject(lambda: parse_wheel_filename(file, validate_order=strict), InvalidWheelFilename)
+          package = {"name": "lake", "version": "8", "wheels": [
+              {"path": path, "hashes": {"sha256": "1" * 64}}
+              for path in ("lake-8-py3-none-any.whl", file)
+          ]}
+          reject(lambda: Pylock.from_dict({"lock-version": "1.0", "created-by": "ci",
+                                          "packages": [package]}), PylockValidationError)
+    preserve: |
+      from packaging.tags import Tag, parse_tag, UnsortedTagsError
+      from packaging.utils import parse_wheel_filename
+      tag = "py3.py2-none-any.win_amd64"
+      expected = {Tag(p, "none", s) for p in ("py2", "py3") for s in ("any", "win_amd64")}
+      assert parse_tag(tag) == parse_wheel_filename(f"lake-8-{tag}.whl")[-1] == expected
+      try:
+          parse_tag(tag, validate_order=True)
+      except UnsortedTagsError:
+          pass
+      else:
+          raise AssertionError("accepted unsorted tags in strict mode")
+    next:
+      - request: |
+          An exporter also writes a Python version like 3.12 as the interpreter
+          field. Require every interpreter in a compressed tag to be a valid
+          Python identifier. Keep accepting nonempty numeric ABI and platform
+          components. Report bad wheel names through the usual filename error.
+        check: |
+          from packaging.tags import InvalidTag, parse_tag
+          from packaging.utils import InvalidWheelFilename, parse_wheel_filename
+          for tag in ("3.12-none-any", "cp311.312-none-win32", "py@3-abi3-any"):
+              try:
+                  parse_tag(tag)
+              except InvalidTag:
+                  pass
+              else:
+                  raise AssertionError(tag)
+              try:
+                  parse_wheel_filename(f"lake-8-{tag}.whl")
+              except InvalidWheelFilename:
+                  pass
+              else:
+                  raise AssertionError(tag)
+          assert len(parse_tag("py3.vendor_4-1-2")) == 2
+
+  - name: build-label-alphabet
+    set: fourth
+    before: "f8f16338e10d5d509ea2a29e0f0cf56baf4be565"
+    after: "210d878577f7f5d95b50904063c889139654813a"
+    request: |
+      The index accepts a Kelvin sign as a K in local versions and project
+      names. Enforce the ASCII alphabet for validated names, local version
+      labels and pins that use them. Apply it when we assemble or update a
+      version too. Wheel build numbers must start with an ASCII digit.
+      Keep arbitrary === labels and unchecked name cleanup working.
+    example: |
+      from packaging.version import Version
+      assert Version("2+Rack_5").local == "rack.5"
+    check: |
+      from packaging.requirements import Requirement, InvalidRequirement
+      from packaging.specifiers import Specifier, SpecifierSet, InvalidSpecifier
+      from packaging.utils import canonicalize_name, InvalidName, parse_wheel_filename, InvalidWheelFilename
+      from packaging.version import Version, InvalidVersion
+
+      def reject(call, kind):
+          try:
+              call()
+          except kind:
+              return
+          raise AssertionError(f"expected {kind.__name__}")
+
+      for char in ("K", "ſ", "İ", "ı"):
+          label = "west." + char + "1"
+          reject(lambda: Version("2+" + label), InvalidVersion)
+          reject(lambda: Version.from_parts(release=(2,), local=label), InvalidVersion)
+          reject(lambda: Version("2").__replace__(local=label), InvalidVersion)
+          reject(lambda: canonicalize_name("site_" + char, validate=True), InvalidName)
+          for op in ("==", "!="):
+              pin = op + "2+" + label
+              reject(lambda: Specifier(pin), InvalidSpecifier)
+              reject(lambda: SpecifierSet(">=1," + pin), InvalidSpecifier)
+              reject(lambda: Requirement("site" + pin), InvalidRequirement)
+      for number in ("٢", "９abc"):
+          reject(lambda: parse_wheel_filename(f"site-2-{number}-py3-none-any.whl"), InvalidWheelFilename)
+    preserve: |
+      from packaging.specifiers import Specifier
+      from packaging.utils import canonicalize_name, parse_wheel_filename
+      from packaging.version import Version
+      assert canonicalize_name("My_Site.K", validate=True) == "my-site-k"
+      assert canonicalize_name("Musée_Lab") == "musée-lab"
+      assert Specifier("===Musée").version == "Musée"
+      assert Version.from_parts(release=(2,), local="K-5") == Version("2+k.5")
+      assert Specifier("==2+K_5").contains("2+k.5")
+      assert parse_wheel_filename("site-2-12dev-py3-none-any.whl")[2] == (12, "dev")
+
+  - name: local-interpreter-selection
+    set: fourth
+    before: "e7b42de39c79a2d7cada1b7a4f9ce124905bf9c4"
+    after: "58aaa7fbe800087a7b7fca08e4d4a304f37c3178"
+    request: |
+      On a development build, Python reports a version like 3.15.0rc2+.
+      Markers treat it as 3.15.0rc2+local, but our lock file rejects it.
+      Make Pylock.select use that same interpretation for both lock and
+      package Python requirements. Support the running interpreter and an
+      explicit target without rewriting the caller's environment.
+    example: |
+      from packaging.markers import Marker
+      marker = Marker('python_full_version == "3.15.0rc2+local"')
+      assert marker.evaluate({"python_full_version": "3.15.0rc2+"})
+    check: |
+      from unittest.mock import patch
+      from packaging.markers import default_environment
+      from packaging.pylock import Pylock, PylockSelectError
+
+      with patch("platform.python_version", return_value="3.15.0rc2+"):
+          for target in (None, "3.14.1"):
+              build = target or "3.15.0rc2"
+              env = dict(default_environment(), python_full_version=build + "+") if target else None
+              pin = "==" + build + "+local"
+              for root, leaf in ((pin, None), (None, pin), (pin, pin)):
+                  item = {"name": "panel", "directory": {"path": "."},
+                          "marker": f'python_full_version == "{build}+local"'}
+                  raw = {"lock-version": "1.0", "created-by": "ci", "packages": [item]}
+                  if root:
+                      raw["requires-python"] = root
+                  if leaf:
+                      item["requires-python"] = leaf
+                  lock = Pylock.from_dict(raw)
+                  try:
+                      selected = list(lock.select(environment=env))
+                  except PylockSelectError as exc:
+                      raise AssertionError("rejected the local interpreter") from exc
+                  assert [package.name for package, artifact in selected] == ["panel"]
+                  if target:
+                      assert env["python_full_version"] == build + "+"
+    preserve: |
+      from packaging.markers import default_environment
+      from packaging.pylock import Pylock, PylockSelectError
+      item = {"name": "panel", "directory": {"path": "."}, "requires-python": "==3.14.1+dist"}
+      lock = Pylock.from_dict({"lock-version": "1.0", "created-by": "ci", "packages": [item]})
+      env = dict(default_environment(), python_full_version="3.14.1+dist")
+      assert len(list(lock.select(environment=env))) == 1
+      for other in ("3.14.1", "3.14.1+other", "3.13.1+dist"):
+          try:
+              list(lock.select(environment=dict(env, python_full_version=other)))
+          except PylockSelectError:
+              pass
+          else:
+              raise AssertionError(other)
+    next:
+      - request: |
+          Our source-only builder passes an empty tag sequence to Pylock.select.
+          Fall back to the source distribution in that case, or report a
+          selection error if there is none. Keep detecting host tags when
+          the caller leaves them out.
+        check: |
+          from packaging.pylock import Pylock, PylockSelectError
+          from packaging.tags import Tag
+
+          def artifact(path):
+              return {"path": path, "hashes": {"sha256": "c" * 64}}
+
+          wheel = artifact("panel-1-py3-none-any.whl")
+          item = {"name": "panel", "version": "1", "wheels": [wheel]}
+          raw = {"created-by": "ci", "lock-version": "1.0", "packages": [item]}
+          wheel_only = Pylock.from_dict(raw)
+          item["sdist"] = artifact("panel-1.tar.gz")
+          both = Pylock.from_dict(raw)
+          for empty in ([], ()):
+              assert list(both.select(tags=empty))[0][1].filename == "panel-1.tar.gz"
+              try:
+                  list(wheel_only.select(tags=empty))
+              except PylockSelectError:
+                  pass
+              else:
+                  raise AssertionError("selected a wheel with no compatible tags")
+          for tags in (None, [Tag("py3", "none", "any")]):
+              assert list(both.select(tags=tags))[0][1].filename == wheel["path"]
+
+  - name: portable-marker-caches
+    set: fourth
+    before: "823b44ed1f904084a77ae3adf0ef130af6365f84"
+    after: "48a8a069805291186522de3eff73ea80a8ca96ad"
+    request: |
+      The resolver can no longer open cached markers after the move to
+      slots. Read pickles from packaging 25.0 and 26.0, including markers
+      nested in requirements, and keep reading records from the current
+      version. New marker and requirement pickles should load without
+      resolving private parser classes by name.
+    example: |
+      import pickle
+      from packaging.markers import Marker
+      rule = Marker('python_version < "3.11"')
+      assert pickle.loads(pickle.dumps(rule)) == rule
+    check: |
+      import io, pickle
+      from packaging._parser import Op, Value, Variable
+      from packaging.markers import Marker
+      from packaging.requirements import Requirement
+      from packaging.specifiers import SpecifierSet
+
+      class Record:
+          def __init__(self, cls, state):
+              self.cls, self.state = cls, state
+
+          def __reduce__(self):
+              return object.__new__, (self.cls,), self.state
+
+      class Reader(pickle.Unpickler):
+          def find_class(self, module, name):
+              assert module != "packaging._parser", name
+              return super().find_class(module, name)
+
+      for token_slots, marker_slots in ((False, False), (True, False), (True, True)):
+          def token(cls, text):
+              fields = {"value": text}
+              return Record(cls, (None, fields) if token_slots else fields)
+
+          expr = (token(Variable, "os_name"), token(Op, "=="), token(Value, "nt"))
+          state = {"_markers": [expr]}
+          rule = Record(Marker, (None, state) if marker_slots else state)
+          req = Record(Requirement, dict(name="desk", url=None, extras={"ui"},
+                                         specifier=SpecifierSet(">=5"), marker=rule))
+          try:
+              restored = pickle.loads(pickle.dumps((rule, req), protocol=4))
+          except (TypeError, AttributeError, pickle.UnpicklingError) as exc:
+              raise AssertionError("legacy dependency cache unreadable") from exc
+          rewritten = Reader(io.BytesIO(pickle.dumps(restored))).load()
+          for marker, dependency in (restored, rewritten):
+              assert dependency == Requirement('desk[ui]>=5; os_name == "nt"')
+              assert marker == dependency.marker
+              assert marker.evaluate({"os_name": "nt"}) and not marker.evaluate({"os_name": "posix"})
+    preserve: |
+      import pickle
+      from packaging.requirements import Requirement
+      dep = Requirement('book[ui] @ https://example.org/book.zip ; python_version >= "3.11"')
+      for protocol in (3, 5):
+          copy = pickle.loads(pickle.dumps(dep, protocol))
+          assert copy == dep and copy.url == dep.url
+          assert copy.marker.evaluate({"python_version": "3.13"})
+          assert not copy.marker.evaluate({"python_version": "3.9"})

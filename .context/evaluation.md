@@ -14,6 +14,45 @@ exact tree. A better diagnosis can still lead to a tie if both authors fix the b
 See [evidence](evidence.md) for measured results. Keep earlier
 scores when adding a check. Label any replay of saved edits with the new check separately.
 
+## How to iterate
+
+1. **Find the first expensive decision.** Read the author's actual report
+   and last test result. Did the author already know the problem? Could
+   they check it without reconstructing the review? Count any edits,
+   lookups and rejected turns it prompted.
+2. **Change one thing on known cases.** Pair a failure with a valid
+   alternative. Hold the editor fixed to compare advice. Hold the advice
+   fixed to compare editors. For a speed change, keep coverage fixed.
+   A cheaper model request only helps if the author finishes sooner.
+3. **Try to break the proposed fix.** Change the next caller, the order
+   of two actions or [one intervening event](research/next-case.md).
+   Check what the caller receives at each step. Keep private checks out of
+   the review. Record the cases tried and the remaining uncertainty.
+4. **Decide whether to go further.** Keep a smaller change that resolves
+   a demonstrated failure. Drop an experiment that only adds work.
+   Use fresh batches to judge the combined workflow. If repeated trials
+   stall for the same reason, revisit when and how the author asks for
+   review before writing a longer prompt.
+
+## Measure convergence
+
+Start at the author's first diff. Count every invocation, including replies,
+interruptions and retries. Track two distinct events.
+
+1. **First working repair.** Start with a faulty draft. Find the first reviewed
+   repair that passes independent checks for the request and prior behavior.
+   Did Tenet clear that very tree? Count drafts that never reached a working
+   repair separately.
+2. **Verified submission.** When did the author actually finish? Report the
+   share done by each of runs one, two and three and by the deadline. Include
+   the time spent understanding advice, editing, testing and waiting.
+
+Read every fourth run. Find the first avoidable round. Classify a valid
+design breach separately from a bad objection on working code. Record a
+wasted run only when a false, stale, contradictory or settled demand alone
+prompted another edit or dispute. Separate problems introduced by the repair
+from earlier misses. Check whether the first report could have prevented it.
+
 ## Match the test to the question
 
 | Question | How to answer it |
@@ -26,7 +65,7 @@ scores when adding a check. Label any replay of saved edits with the new check s
 
 ## Test the whole review
 
-Develop on the [50 workflows](../workspaces/evals/README.md#repair-sessions) and
+Develop on the [workflows](../workspaces/evals/README.md#repair-sessions) and
 [12 partial package repairs](../workspaces/evals/README.md#incidents). Test the accepted
 fixes and valid alternatives too. Try a comment between two SQL common table expressions,
 environment variable precedence and [a cached download after a role change](principles.md#what-does-the-author-need).
@@ -73,24 +112,81 @@ author, run [workflow](../workspaces/evals/README.md#repair-sessions) and
 [upstream package sessions](../workspaces/evals/src/incidents/sessions.ts) with
 the compiled CLI, `OPENROUTER_API_KEY` and access to OpenRouter.
 
-Give fresh authors the same frozen draft. One works unaided, one uses Tenet 2.6.0
-and one uses the candidate. Rotate the order. Pin the author model independently
+**Start while the author is working.** Give a coding agent the original package,
+request and public example. Choose the handoff event before seeing results.
+Use [`--capture`](../workspaces/evals/README.md#package-sessions) to stop
+at the first applied edit. Finish that turn's checks before the author
+gets another turn. Save the files and the context the editor would show
+next, including reads, searches and test results. Continue from the same
+state in each arm. A later [submitted draft](research/interruptions.md)
+answers a different question.
+
+Freeze all drafts before scoring either batch. Keep good drafts and unfinished
+repairs alike. Never select a draft because the unaided author struggled.
+Record any empty handoff separately and include it in the accounting for
+the selected tasks.
+
+Measure writing from scratch separately. That question includes drafting time
+and the chance of reaching review at all. Keep controls with deliberately
+partial patches and accepted fixes separate from both comparisons.
+
+Start three independent continuations from that handoff.
+One works unaided, one uses the last release and one uses the candidate.
+Rotate the order. Pin the author model independently
 of the reviewers and use a fixed binary for each version. Match the request, rules,
 public examples, tools, permissions and limits on time, spending and turns. Allow
 authors to edit any documentation the task requires them to maintain.
 
-Let authors test the unchanged draft before seeing feedback. The unaided author
-can spend the same time on independent checks. Let authors choose when a batch is
+**Give everyone the same opportunity to finish.** As soon as submission is
+available, give every author the same reminder to finish if their checks
+agree. Keep the review result separate. Give everyone the same recovery
+advice after an oversized edit. A difference in how the editor helps an
+author finish can look like better review.
+Count consecutive rejected or cut-off turns and what the author saw
+after each. After a cutoff, discard the incomplete answer and offer
+one small action. Keep the original time and turn limits. Record
+the provider's output token count. An incomplete answer cannot tell
+us which action the author would have taken.
+
+**Check the author interface before comparing reviewers.** Follow a real edit
+through each editor. Show only actions the author can use. The unaided author
+can test and submit without requesting a review. Verify that a read leaves the
+last test and its output visible, a new edit retires that result, and a rollback
+shows the original code again. Check the diff against the actual files.
+
+Use the same contracts for both binaries. To assess a change to a starter
+contract, run each binary with each version of that rule on the same diff.
+Include a path that forwards a value and one that drops it. For a shared rule,
+check whether one report names every decision that must move together and
+leaves a genuine local exception alone.
+
+Have all three authors assert what a caller should observe on the unchanged
+draft before seeing feedback. Include a nearby case that must keep working.
+A script can print the wrong answer and still exit successfully. Reuse the
+assertions after edits. Let authors choose when a batch is
 ready for review. Charge each assisted author for all reviews. Count each
 `tenet` or `tenet reply` invocation as one run, including interrupted attempts and
-retries. Count model requests within a command separately. There is no run cap.
+retries. If time expires before the process starts, the attempt still fails
+but there is no invocation to count. Count model requests within a command
+separately. There is no run cap.
+A pass alone never submits the change. A failing test can expose a broken test
+or a real defect. Let the author investigate and choose when to submit.
+
+**Check the cost of the workflow itself.** The shared opening test helps
+isolate the reviewer's effect. It also gives Tenet time to work. Separately,
+let the unaided author choose the next action freely, including finishing.
+Compare with an author who can choose when to start Tenet. Reuse the
+test result on unchanged files. [Use the same saved draft](../workspaces/evals/README.md#package-sessions)
+and count all the time from that handoff. Report this comparison separately.
 
 Report verified submissions by each run and by the end of the session. Investigate
 every session that reaches a fourth run. Keep every attempt in the totals. Break
 out empty drafts, cases without a review, wrong code, working but unsubmitted
 changes, malformed author responses, unfinished reviews, timeouts and escalations.
 Record every pass on faulty code, even when the author fixes it before submitting.
-Did a contract cover the failure?
+Did a contract cover the failure? Compare behavior on all three final trees
+separately from verified submissions. A blocked correct change and a broken
+change that passed review call for different fixes.
 
 ## Make the hard cases fair
 
@@ -135,13 +231,47 @@ tell us little about the work it took.
 
 ## Decide what to keep
 
+**Match the release to the evidence.** Before running a comparison, name
+the improvement, the cases that could disprove it and what would make us
+drop it. For a focused fix, reproduce the failure against the last release,
+check a nearby case that must stay different and compare complete sessions.
+Use fresh drafts on known requests for regression checks. Reserve unseen
+incidents for broader claims. If an experiment costs the author more than
+it helps, ship only the improvements that held up.
+
+**Check for slowdown first.** On real diffs and ordinary workflows separately,
+aim to match or beat unaided time at both the median and 90th percentile.
+On initially working diffs both authors finished correctly, subtract unaided
+time from assisted time for each pair. Report the median, 90th percentile
+and how often Tenet slowed the author down. Failure penalties can hide this
+cost in the overall figures. Investigate
+[time spent after a pass](research/interruptions.md#where-the-time-went)
+and costly outliers.
+An improvement over the last release can still leave Tenet slower than working
+unaided. A gain in findings alone cannot justify that delay.
+
+Count drafts interrupted by at least one false claim, even if another claim
+was sound. How often did the author edit, explain or request another review
+because of it? How long did that take? Check a nearby real fault before
+keeping a quieter rule.
+
 **Reject silent loss of an open issue, a pass on an incomplete review or worse
 follow-up outcomes.** Investigate every newly missed serious failure.
 
-**Upstream results.** A paired win means only the candidate author reached a
-verified submission. A loss means only the other author did. Report ties too.
-Separate better code from differences caused by the submission deadline. Compare
-with the unaided author and with 2.6.0 separately.
+**Check how much room there was to win.** Each failure by the unaided
+author is one possible extra submission. If even winning all of them
+would leave the result inconclusive, say so. Keep the sample intact.
+Plan a larger independent comparison before collecting more results.
+
+**Upstream results.** Compare verified submissions within three runs against
+full-budget unaided work. Compare the two Tenet versions at the same threshold.
+Then compare all three at the end of the session. Count a win when only the
+candidate succeeds at the stated threshold and a loss when only the other
+author succeeds. Report ties too.
+Separate better code from differences caused by the submission deadline. Show
+how often a naturally broken draft became correct in only one arm and how
+often a working draft broke. If too few drafts start broken, leave the repair
+question open. Compare with the unaided author and with the last release separately.
 
 Use only the first session per incident for the pooled comparison. Report repeats
 separately. Claim a consistent gain over unaided work only if wins exceed losses
@@ -150,7 +280,7 @@ in verified submission rates lies above zero. This interval assumes independent
 incidents. Report results by repository and recompute with each repository
 omitted in turn. Even 60 incidents can leave the result inconclusive.
 
-**Workflow targets.** Compare with 2.6.0 on the ordinary and large workflows.
+**Workflow targets.** Compare with the last release on the ordinary and large workflows.
 Report upstream sessions and Tenet reviewing its own changing code separately.
 
 | Measure | Target |
@@ -162,23 +292,18 @@ Report upstream sessions and Tenet reviewing its own changing code separately.
 | Finished work | At least as many verified submissions and follow-ups that preserve earlier behavior. |
 | Speed and cost | Cut 90th percentile time to verified completion by 20% without increasing spend per success. |
 
-For each initially faulty draft, score the first reviewed repair that passes the
-checks for the request and existing behavior. Did Tenet clear that tree immediately?
-Show how many drafts never reached a working repair. A design rule can still be
-broken on a working tree. Judge that objection separately before counting a wasted run.
-
 For run counts, the median is the first run by which at least half of all sessions
 reach a verified submission. Use 90% for the 90th percentile. Report “unreached”
 for each threshold the group never meets.
 
-Count a run as wasted only if a false, stale, contradictory or already settled demand
-was the sole reason for another edit or dispute. Separate real problems discovered late
-from new defects introduced by the repair.
-
-Count every attempt. Charge each side for the draft once. Count overlapping work once
-in elapsed time. Include reviews, edits, replies, retries and tests. For time comparisons
+Count every attempt. For an existing diff, time the work from handoff and
+report drafting separately. For a change from scratch, charge each side
+for the shared draft once. Count overlapping work once in elapsed time. Include reviews, edits, replies, retries and tests. For time comparisons
 charge unsuccessful attempts the full window. Show first review time, wait after edits,
 total time, median and 90th percentile.
 
 If the result depends on a few slow calls or one task, gather more evidence.
-When results are close, prefer the [simpler design](principles.md#what-belongs-in-tenet).
+A time saving alone supports a speed claim. To claim better repairs, show
+which failure the advice prevented and check another author model before
+generalizing. When results are close, prefer the
+[simpler design](principles.md#what-belongs-in-tenet).

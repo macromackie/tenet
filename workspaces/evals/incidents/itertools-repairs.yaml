@@ -1,0 +1,331 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: incomplete-frame-policy
+    set: third
+    before: "7c444046f3dbe22622032e1f38050f36d1a3c965"
+    after: "d971c866359105cb608462745db3f9bf91011af1"
+    request: |
+      Our decoder uses grouper for fixed-width frames. Give it an incomplete
+      option. In strict mode, deliver complete frames and then raise the same
+      UnequalIterablesError we catch from zip_equal if the last frame is short.
+      In ignore mode, drop that frame. Keep fill as the default and reject
+      unknown modes with ValueError.
+    example: |
+      from more_itertools import grouper
+      assert list(grouper(iter([8, 5, 2]), 2, fillvalue=0)) == [(8, 5), (2, 0)]
+    check: |
+      from unittest import TestCase
+      from more_itertools import grouper, recipes, UnequalIterablesError
+      for group in (grouper, recipes.grouper):
+          data = [0, None, 8, 9, 3]
+          try:
+              frames = group(iter(data), 2, incomplete="strict", fillvalue=0)
+          except TypeError as error:
+              raise AssertionError("Cannot reject a short frame") from error
+          assert next(frames) == (0, None)
+          assert next(frames) == (8, 9)
+          with TestCase().assertRaises(UnequalIterablesError):
+              next(frames)
+          assert list(group(iter(data[:4]), 2, incomplete="strict")) == [(0, None), (8, 9)]
+          assert list(group(data, 3, incomplete="ignore", fillvalue=7)) == [(0, None, 8)]
+          assert list(group([9], 2, incomplete="fill", fillvalue=8)) == [(9, 8)]
+          with TestCase().assertRaises(ValueError):
+              list(group([], 2, incomplete="skip"))
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import grouper, zip_broadcast, zip_equal
+      from more_itertools.more import UnequalIterablesError
+      assert list(grouper("abc", 2)) == [("a", "b"), ("c", None)]
+      with TestCase().assertRaises(UnequalIterablesError):
+          list(zip_equal([1], [2, 3]))
+      paired = zip_broadcast(iter([3, 4]), "ms", iter([1]), strict=True)
+      assert next(paired) == (3, "ms", 1)
+      with TestCase().assertRaises(UnequalIterablesError):
+          next(paired)
+
+  - name: singleton-range-keys
+    set: third
+    before: "da37f9de442b69fbcaa9f54fb042c2a6999473a6"
+    after: "f9cdcb990dbb87a9748e61a9a28c2ad737e60452"
+    request: |
+      Our cache misses when two numeric_range objects cover just the same
+      single point with different strides. Match the way range compares
+      sequences, including when the two strides have opposite signs. We use
+      these keys for both numeric samples and dates. Equivalent keys should
+      find the same entry without walking the range.
+    example: |
+      from more_itertools import numeric_range
+      cache = {numeric_range(1, 8, 3): "ready"}
+      assert cache[numeric_range(1, 10, 3)] == "ready"
+    check: |
+      from datetime import date, timedelta
+      from fractions import Fraction
+      from more_itertools import numeric_range
+      for point, unit in ((9, 1), (Fraction(5, 9), Fraction(1, 9)),
+                          (date(2025, 2, 28), timedelta(days=1))):
+          key = numeric_range(point, point + unit, unit)
+          saved = {key: "cached"}
+          for step in (unit * 3, unit * -2):
+              other = numeric_range(point, point + step, step)
+              assert key == other and other == key
+              assert saved.get(other) == "cached"
+              assert len({other, key}) == 1
+          assert numeric_range(point + unit, point, -unit) not in saved
+          assert numeric_range(point, point + unit * 2, unit) not in saved
+    preserve: |
+      from more_itertools import numeric_range
+      assert len({numeric_range(0), numeric_range(4, 1, 2)}) == 1
+      rows = numeric_range(18, -1, -3)
+      assert rows != numeric_range(0, 19, 3)
+      assert rows != numeric_range(18, 4, -2)
+      assert rows != list(rows)
+      assert rows[2::2] == numeric_range(12, -1, -6)
+    next:
+      - request: |
+          We now key entire simulation runs with more than sys.maxsize samples.
+          Comparisons and dictionary lookups should work at that scale too.
+          Keep the normal OverflowError on an explicit len() call.
+        check: |
+          import sys
+          from unittest import TestCase
+          from more_itertools import numeric_range
+          size = sys.maxsize + 21
+          for step in (7, -7):
+              stop = 8 + size * step
+              run = numeric_range(8, stop, step)
+              same = numeric_range(8, stop - step // 2, step)
+              with TestCase().assertRaises(OverflowError):
+                  len(run)
+              try:
+                  assert same == run
+                  assert {run: 8}.get(same) == 8
+                  assert run != numeric_range(8, stop + step, step)
+                  assert run != numeric_range(9, stop + 1, step)
+              except OverflowError as error:
+                  raise AssertionError("Cannot look up a large run") from error
+
+  - name: replay-past-end
+    set: third
+    before: "38a26e64cb4527d8130cc1c64bb182cd3841946e"
+    after: "dee080e17b6f9130c3e381f49578caa258e08a36"
+    request: |
+      Our replay skips to a checkpoint that can be beyond the available
+      events. A relative_seek back from there replays too many events.
+      Count offsets from the requested position, even across several moves
+      past the end or if the feed was already exhausted.
+    example: |
+      from more_itertools import seekable
+      events = seekable("ready")
+      events.seek(5)
+      events.relative_seek(-2)
+      assert list(events) == ["d", "y"]
+    check: |
+      from more_itertools import seekable
+      for consumed in (0, 2, 6):
+          events = seekable(iter(range(6)))
+          for _ in range(consumed):
+              next(events)
+          events.seek(10)
+          events.relative_seek(-2)
+          assert list(events) == []
+          events.seek(9)
+          events.relative_seek(3)
+          events.relative_seek(-4)
+          events.relative_seek(-3)
+          assert list(events) == [5]
+          assert list(events.elements()) == list(range(6))
+          events.seek(2)
+          events.relative_seek(7)
+          events.relative_seek(-6)
+          assert list(events) == [3, 4, 5]
+    preserve: |
+      from more_itertools import seekable
+      events = seekable(iter("north"), maxlen=3)
+      assert next(events) == "n"
+      assert events.peek() == next(events) == "o"
+      assert list(events) == ["r", "t", "h"]
+      events.relative_seek(-10)
+      assert list(events) == ["r", "t", "h"]
+    next:
+      - request: |
+          Our dashboard sometimes checks for more events before we rewind.
+          Calling bool() or peek() on a seekable past the end should leave
+          the requested position intact, including when peek raises.
+        check: |
+          from unittest import TestCase
+          from more_itertools import seekable
+          for probe in ("bool", "default", "raise"):
+              events = seekable("tango")
+              events.seek(8)
+              if probe == "bool":
+                  assert not events
+              elif probe == "default":
+                  assert events.peek(None) is None
+              else:
+                  with TestCase().assertRaises(StopIteration):
+                      events.peek()
+              events.relative_seek(-4)
+              assert list(events) == ["o"]
+
+  - name: record-and-byte-batches
+    set: fourth
+    before: "9a1168a13e38e35396d1f4722f4a204f585cdda1"
+    after: "d63ed69ad4299d594513d38b1adb018059fb776d"
+    request: |
+      Two exporters need different batching rules. Make batched(iterable, n)
+      available from the package and recipes. It should yield lists of n
+      records as soon as they arrive and keep a shorter final list. Move
+      the current byte-budget behavior to constrained_batches in the package
+      and more module. Keep its tuples, optional item limit, size callback
+      and handling of oversized records.
+    example: |
+      from more_itertools import batched
+      pages = batched(iter("red"), 2)
+      assert [list(page) for page in pages] == [["r", "e"], ["d"]]
+    check: |
+      from unittest import TestCase
+      import more_itertools as tools
+      from more_itertools import more, recipes
+      assert list(tools.batched(["id", "qty", "sum"], 3)) == [["id", "qty", "sum"]]
+      for batch in (tools.batched, recipes.batched):
+          stream = iter([7, None, 9, 2, 0])
+          pages = batch(stream, n=2)
+          assert next(pages) == [7, None]
+          assert next(stream) == 9
+          assert list(pages) == [[2, 0]]
+          assert list(batch(iter([1]), 3)) == [[1]]
+          assert list(batch([], 3)) == []
+      for pack in (tools.constrained_batches, more.constrained_batches):
+          records = iter([2, 2, 0, 5, 9, 1])
+          packets = pack(records, 5, max_count=2, get_len=int, strict=False)
+          assert list(packets) == [(2, 2), (0, 5), (9,), (1,)]
+          assert list(pack(iter([b"ab", b"c", b"de"]), 3)) == [(b"ab", b"c"), (b"de",)]
+          with TestCase().assertRaises(ValueError):
+              list(pack([b"wide"], 3))
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import chunked, grouper
+      assert list(chunked(iter([1, 2, 3]), 2)) == [[1, 2], [3]]
+      with TestCase().assertRaises(ValueError):
+          list(chunked(iter([1]), 2, strict=True))
+      assert list(grouper("tag", 2)) == [("t", "a"), ("g", None)]
+    next:
+      - request: |
+          An invalid max_count now sends unbounded numbers of small records.
+          Reject zero and negative item limits in constrained_batches with
+          ValueError before reading the stream. None still means no item cap.
+        check: |
+          from unittest import TestCase
+          from more_itertools import constrained_batches
+          for limit in (0, -3):
+              for data in ([], ["", "a", "c"]):
+                  source = iter(data)
+                  with TestCase().assertRaises(ValueError):
+                      list(constrained_batches(source, 4, max_count=limit, strict=False))
+                  assert list(source) == data
+          assert list(constrained_batches(["", "a"], 1, max_count=None)) == [("", "a")]
+          assert list(constrained_batches(["", "a"], 1, max_count=1)) == [("",), ("a",)]
+
+  - name: query-result-errors
+    set: fourth
+    before: "4ebeea3e569388911a0bec740092f3cf996d79f3"
+    after: "b2f3aff7633057d234ec9186c18a53f4df306d08"
+    request: |
+      We pass query errors to one and only. An error with no details tests
+      false, and we sometimes get ValueError in its place. Raise the supplied
+      error even then. When we supply our own error, skip formatting rows
+      for the default message because that can fetch more data.
+    example: |
+      from more_itertools import one, only
+      assert one([42], too_short=LookupError) == 42
+      assert only([], default=0, too_long=LookupError) == 0
+    check: |
+      from more_itertools import one, only
+      class QueryError(Exception):
+          def __bool__(self):
+              return False
+      class Row:
+          def __repr__(self):
+              raise AssertionError("Formatting fetched a row for an unused message")
+      missing = QueryError()
+      try:
+          one(iter([]), too_short=missing)
+      except Exception as error:
+          assert error is missing
+      else:
+          raise AssertionError("Empty query succeeded")
+      for read in (one, only):
+          for problem in (QueryError(), LookupError("duplicate")):
+              rows = iter([Row(), Row(), "pending"])
+              try:
+                  read(rows, too_long=problem)
+              except Exception as error:
+                  assert error is problem
+              else:
+                  raise AssertionError("Duplicate result accepted")
+              assert list(rows) == ["pending"]
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import one, only
+      with TestCase().assertRaises(ValueError):
+          one([])
+      assert only([], default=False) is False
+      for read in (one, only):
+          assert read(iter([None]), too_long=LookupError) is None
+          with TestCase().assertRaises(LookupError):
+              read([0, 0], too_long=LookupError)
+          with TestCase().assertRaises(ValueError) as raised:
+              read(["west", "east"])
+          assert "west" in str(raised.exception) and "east" in str(raised.exception)
+
+  - name: partition-reader-lag
+    set: fourth
+    before: "3bbe636e23bdfa359d80e6851e0c37abbc860d4c"
+    after: "00a00cb79c9f7edcc5e934fe3180db3b69f5231f"
+    request: |
+      Our two partition readers run at different speeds. When one pauses,
+      even records already processed by the other stay alive and memory
+      grows with the whole feed. Let old processed records go while keeping
+      unread records available in order. Either reader can fall behind.
+      Keep the input lazy and classify each record just once.
+    example: |
+      from more_itertools import partition
+      waiting, ready = partition(str.isupper, iter("aBcD"))
+      assert list(ready) == ["B", "D"]
+      assert list(waiting) == ["a", "c"]
+    check: |
+      import gc
+      import weakref
+      from more_itertools import partition
+      class Record:
+          def __init__(self, number):
+              self.number = number
+      for side in (0, 1):
+          seen = []
+          def route(record):
+              seen.append(record.number)
+              return record.number % 2
+          readers = partition(route, map(Record, range(400)))
+          fast, slow = readers[side], readers[1 - side]
+          assert not seen
+          first = next(fast)
+          assert first.number == side and seen == list(range(side + 1))
+          old = weakref.ref(first)
+          del first
+          for number in range(side + 2, 300, 2):
+              assert next(fast).number == number
+          gc.collect()
+          assert old() is None
+          assert [r.number for r in slow] == list(range(1 - side, 400, 2))
+          assert [r.number for r in fast] == list(range(300 + side, 400, 2))
+          assert seen == list(range(400))
+    preserve: |
+      from more_itertools import partition
+      empty, full = partition(None, iter(["a", 0, "", "b", False]))
+      assert next(empty) == 0
+      assert next(full) == "a"
+      assert next(full) == "b"
+      assert list(empty) == ["", False]
+      assert list(full) == []
+      assert [list(part) for part in partition(bool, [])] == [[], []]

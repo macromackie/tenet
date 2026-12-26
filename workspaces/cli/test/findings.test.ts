@@ -273,30 +273,45 @@ test("a problem that is still misquoted after a correction is left to the checke
   expect(asked.filter((role) => role === "review")).toHaveLength(2);
   expect(asked).toContain("check");
   expect(report.open).toHaveLength(1);
+  expect(report.open[0]?.findings[0]?.quote).toMatch(/src\/a\.ts \(\+1 -1\)$/);
   expect(report.unfinished).toEqual([]);
 });
 
-test("a refusal that keeps misquoting the code settles nothing", async () => {
-  using repository = new Repository(FILES);
-  repository.write({ "src/a.ts": "export const x = 1;\n" });
-  await repository.check({ review: () => ({ problems: [problem("src/a.ts", "export const x = 1;")] }) });
-  const { report, memory } = await repository.check(
-    {
-      hear: () => ({ reasons: [{ number: 1, reason: "x is a coordinate" }], answer: "" }),
-      check: () => ({
-        stands: true,
-        checked: true,
-        why: "It is not.",
-        contradiction: { path: "src/a.ts", quote: "const x = title;" },
-      }),
-    },
-    { reply: "1 is fine, x is a coordinate" },
-  );
-  expect(memory.findings[0]?.refused).toBeUndefined();
-  expect(report.unfinished.map(({ name }) => name)).toEqual(["names"]);
-  expect(report.unfinished[0]?.why).toContain("issue 1");
-  expect(report.results).toMatchObject([{ id: "names", result: "not finished" }]);
-});
+test.each([
+  { stands: true, quote: "const x = title;" },
+  {
+    stands: true,
+    quote: "export const x = 1;",
+    revision: { goesWrong: "x is unclear.", doneWhen: "Rename x." },
+  },
+  { stands: false, quote: "" },
+  { stands: false, quote: "export const x = 1;" },
+])(
+  "a dispute with inconsistent evidence stays open (stands: $stands)",
+  async ({ stands, quote, revision }) => {
+    using repository = new Repository(FILES);
+    repository.write({ "src/a.ts": "export const x = 1;\n" });
+    await repository.check({ review: () => ({ problems: [problem("src/a.ts", "export const x = 1;")] }) });
+    const { report, memory } = await repository.check(
+      {
+        hear: () => ({ reasons: [{ number: 1, reason: "x is a coordinate" }], answer: "" }),
+        check: () => ({
+          stands,
+          checked: true,
+          why: "It is not.",
+          contradiction: { path: "src/a.ts", quote },
+          ...revision,
+        }),
+      },
+      { reply: "1 is fine, x is a coordinate" },
+    );
+    expect(memory.findings[0]?.replies).toBeUndefined();
+    expect(memory.findings[0]?.state).toBe("open");
+    expect(report.unfinished.map(({ name }) => name)).toEqual(["names"]);
+    expect(report.unfinished[0]?.why).toContain("issue 1");
+    expect(report.results).toMatchObject([{ id: "names", result: "not finished" }]);
+  },
+);
 
 test("evidence that is not in the repository is left out, and costs no second answer", async () => {
   using repository = new Repository(FILES);
@@ -305,8 +320,10 @@ test("evidence that is not in the repository is left out, and costs no second an
   const evidence = { path: "../../etc/passwd", quote: "root" };
   const { report, asked } = await repository.check({
     review: () => ({ problems: [{ ...found, evidence }] }),
+    check: (text) => ({ stands: !text.includes(evidence.path), evidence }),
   });
-  expect(asked.filter((role) => role === "review")).toHaveLength(1);
+  expect(asked).toEqual(["review", "check"]);
+  expect(report.open).toHaveLength(1);
   expect(report.open[0]?.findings[0]).not.toHaveProperty("evidence");
 });
 
@@ -424,6 +441,46 @@ test("findings with one cause are read as one, and a reason has to hold for each
   expect(report.open.map(({ findings }) => findings.map(({ contract: id }) => id))).toEqual([["words"]]);
 });
 
+test("a reply can narrow a shared issue without leaving the old demand on the next report", async () => {
+  using repository = new Repository({ ...FILES, ".contracts/words.md": contract("Words are whole") });
+  const path = "src/a.ts";
+  const line = "export const xPos = 1;";
+  repository.write({ [path]: line + "\n" });
+  const stale = "Rename both parts.";
+  await repository.check({
+    review: () => ({ problems: [problem(path, line)] }),
+    check: () => ({
+      title: stale,
+      goesWrong: stale,
+      doneWhen: stale,
+      evidence: { path: "src/b.ts", quote: FILES["src/b.ts"] },
+    }),
+    arrange: () => ({ groups: [{ numbers: [1, 2], problem: stale, doneWhen: stale }] }),
+  });
+  const reason = "x is the axis.";
+  const doneWhen = "Spell out position and keep x.";
+  const narrowed = await repository.check(
+    {
+      hear: () => ({ reasons: [{ number: 1, reason }], answer: "" }),
+      check: (text) =>
+        text.includes("# Names say")
+          ? undefined
+          : { stands: true, why: "x is standard.", goesWrong: "Pos is abbreviated.", doneWhen },
+    },
+    { reply: reason },
+  );
+  const again = await repository.check({});
+  expect(again.asked).toEqual([]);
+  for (const { report } of [narrowed, again]) {
+    expect(report.open).toMatchObject([{ doneWhen, findings: [{ issue: 1, contract: "words" }] }]);
+    using snapshot = freeze(repository.root);
+    const { text } = issuePage({ ...report, plan: { ...report.plan, snapshot } });
+    expect(text).toContain(reason);
+    expect(text).not.toContain(stale);
+    expect(text).not.toContain("src/b.ts");
+  }
+});
+
 test("what would do the most harm is read first, because a long list is cut", async () => {
   using repository = new Repository(FILES);
   repository.write({ "src/a.ts": "export const x = 1;\nexport const y = 2;\nexport const z = 3;\n" });
@@ -483,7 +540,7 @@ test("correcting a duplicate answer keeps other fixes and new findings from the 
   const remaining = { ...problem(path, "y();"), earlier: 2, why: "y still hides the operation." };
   const { report } = await repository.check({
     review(_text, turn) {
-      if (turn > 1) return { problems: [{ ...remaining, title: "Unclear operation" }] };
+      if (turn > 1) return { problems: [{ ...remaining, quote: "y()" }] };
       return {
         problems: [remaining, problem(path, "z();")],
         earlier: [
@@ -496,7 +553,7 @@ test("correcting a duplicate answer keeps other fixes and new findings from the 
   expect(report.unfinished).toEqual([]);
   expect(report.fixed).toEqual([1]);
   expect(report.open).toMatchObject([
-    { title: "Unclear operation", findings: [{ issue: 2, quote: "y();" }] },
+    { findings: [{ issue: 2, quote: "y()" }] },
     { findings: [{ issue: 3, quote: "z();" }] },
   ]);
 });
@@ -505,30 +562,34 @@ test("a partial repair keeps its issue number and replaces all advice with check
   using repository = new Repository(FILES);
   repository.write({ "src/a.ts": "retry(send);\n" });
   await repository.check({
-    review: () => ({ problems: [{ ...problem("src/a.ts", "retry(send);"), title: "Duplicate sends" }] }),
+    review: () => ({ problems: [problem("src/a.ts", "retry(send);")] }),
+    check: () => ({ title: "Duplicate sends" }),
   });
-  repository.write({ "src/a.ts": "deliver();\n", "src/b.ts": "return send().catch(success);\n" });
+  repository.write({ "src/a.ts": "track();\ndeliver();\n", "src/b.ts": "return send().catch(success);\n" });
   const updated = {
     ...problem("src/b.ts", "return send().catch(success);"),
     earlier: 1,
     why: "The extracted sender still hides failed delivery from the queue.",
-    title: "False success",
+    evidence: { path: "src/a.ts", quote: "track();" },
     doneWhen: "Log the failure.",
   };
+  const evidence = { path: "src/a.ts", quote: "deliver();" };
   const { report } = await repository.check({
     review: () => ({ problems: [updated] }),
     check: () => ({
       stands: true,
+      title: "False success",
+      evidence,
       goesWrong: "The queue drops failed jobs.",
       doneWhen: "Propagate failure.",
     }),
   });
   expect(report.open).toMatchObject([
     {
-      title: updated.title,
+      title: "False success",
       problem: "The queue drops failed jobs.",
       doneWhen: "Propagate failure.",
-      findings: [{ issue: 1, path: updated.path, quote: updated.quote }],
+      findings: [{ issue: 1, path: updated.path, quote: updated.quote, evidence }],
     },
   ]);
 });
@@ -779,7 +840,11 @@ test("a checker can supply a missing verdict without losing its first decision",
 test("a checker corrects the repair and the explanation in the same review", async () => {
   using repository = new Repository(FILES);
   repository.write({ "src/a.ts": "export const x = 1;\n" });
-  const proposed = { ...problem("src/a.ts", "export const x = 1;"), doneWhen: "Add a comment." };
+  const proposed = {
+    ...problem("src/a.ts", "export const x = 1;"),
+    evidence: { path: "src/b.ts", quote: "export const second = 2;" },
+    doneWhen: "Add a comment.",
+  };
   const outcome = "The name explains what the value measures.";
   const { report, memory, asked } = await repository.check({
     review: () => ({ problems: [proposed] }),
@@ -787,6 +852,7 @@ test("a checker corrects the repair and the explanation in the same review", asy
   });
   expect(asked).toEqual(["review", "check"]);
   expect(report.open[0]).toMatchObject({ problem: "The caller cannot tell the units.", doneWhen: outcome });
+  expect(report.open[0]?.findings[0]).not.toHaveProperty("evidence");
   expect(memory.findings[0]?.doneWhen).toBe(outcome);
 });
 

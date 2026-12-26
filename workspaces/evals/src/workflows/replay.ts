@@ -1,7 +1,8 @@
 // Recheck saved edits after correcting a test. Preserve the original time, cost and stopping decision.
 import { isDeepStrictEqual } from "node:util";
 import { summarizeWorkflows } from "../report.ts";
-import { assess, assignment, handoff, publicInput, verdict, type Pair } from "./run.ts";
+import { verified } from "../turn.ts";
+import { assess, assignment, correct, handoff, publicInput, type Pair } from "./run.ts";
 import { findWorkflow } from "./sets.ts";
 
 export async function replay(pair: Pair) {
@@ -17,7 +18,7 @@ export async function replay(pair: Pair) {
       [arm.next, await assess(handoff(job, work.task, first), next)],
     ] as const) {
       if (!stage.changes) throw new Error("This run did not save the changed files.");
-      Object.assign(stage, verdict(stage, checks));
+      Object.assign(stage, checks, { passed: verified(stage.stop, correct(checks)) });
     }
   }
 }

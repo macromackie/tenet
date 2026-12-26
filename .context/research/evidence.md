@@ -2,7 +2,7 @@
 type: benchmark
 title: Did the reviewer see the evidence?
 description: Change one piece of evidence and replay the same defect and its safe counterpart.
-generated: { by: codex/gpt-6, at: "2026-12-24T08:13:48Z" }
+generated: { by: codex/gpt-6, at: "2026-12-26T17:30:00Z" }
 sources:
   - id: sweep
     resource: https://arxiv.org/html/2611.35250v1
@@ -12,6 +12,8 @@ sources:
     resource: https://arxiv.org/pdf/2612.17494
   - id: civer
     resource: https://arxiv.org/html/2610.36010v1
+  - id: trajectories
+    resource: https://arxiv.org/abs/2611.31316
 ---
 
 # Did the reviewer see the evidence?
@@ -82,6 +84,22 @@ Those were comparisons on one model, and historical comments can omit real probl
 [Tenet's own experiments](../../workspaces/evals/README.md#what-we-tried-and-dropped) also found little
 benefit from giving the checker more code.
 
+## When the author has already tested the change
+
+In a [study of 339 agent implementations](https://arxiv.org/abs/2611.31316),
+reviewers found more reference comments on average when they could read
+the author's history. Shorter views also helped. The researchers measured
+matches to synthetic comments. They did not establish that an author
+would finish sooner.
+
+Try a smaller comparison first. Give a reviewer a diff, then try a fresh
+review of the same diff with one public failing assertion and its actual
+output. Include a version where the expected result is wrong. Does the
+reviewer check the expectation? Does the author learn anything new?
+Compare the edits and elapsed time. Keep private grader output hidden.
+Tenet does not collect the editor's history. An author can already put
+a relevant example in a test or explain a mistaken claim in a reply.
+
 ## Find the wait
 
 Use [`tenet serve`](../design.md#watching-a-run) to trace a slow review from the final answer
@@ -100,6 +118,16 @@ may cost money without delaying the answer.
 Change one thing at a time. Use the same tasks and budgets, interleave runs and compare slow
 cases as well as typical ones. Check [time to a correct result](../evaluation.md#decide-what-to-keep)
 before treating a faster model call as an improvement.
+
+**Count the time after the answer.** On the seven losses in the
+[first-edit comparison](../../workspaces/evals/README.md#what-got-in-the-way),
+the candidate sessions took 1,271 seconds before failure penalties.
+Just 169.5 seconds were spent waiting for review beyond concurrent work.
+The editor lost 600 seconds to 34 cut-off responses, including 30
+immediately after another cutoff. All seven would still have taken
+longer than unaided work if the same actions had run with zero review
+wait. That subtraction diagnoses where time went. Faster feedback
+could also change what the author does next.
 
 ## Repeat the review
 

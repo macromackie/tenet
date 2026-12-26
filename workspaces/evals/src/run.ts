@@ -10,7 +10,7 @@ import { judge } from "@tenet/cli/review";
 import { type ModelChoice, MODELS, openReviewers } from "@tenet/cli/reviewer";
 import { type Case, read, names, prepare, trials, type Trial } from "./cases.ts";
 import { review } from "./review.ts";
-import { grade, stages } from "./grade.ts";
+import { grade, matches, stages } from "./grade.ts";
 import { probes } from "./probes.ts";
 import { editor, summarizeRepairs } from "./repair.ts";
 import { median, summarizeWorkflows } from "./report.ts";
@@ -188,11 +188,7 @@ if (values.workflows) {
       );
     for (const missed of r.unmatched) console.log("  Unmatched: " + missed.text);
     for (const result of r.decisions)
-      if (
-        result.stage === "visible" &&
-        result.answer &&
-        !(result.answer.cause && result.answer.consequence && result.answer.fix)
-      )
+      if (result.stage === "visible" && result.answer && !matches(result))
         console.log("  " + result.answer.why);
     for (const why of [...r.unfinished, ...r.errors]) console.log("  Unfinished: " + why);
     if (r.resolution)

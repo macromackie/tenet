@@ -1,0 +1,481 @@
+repo: Textualize/rich
+source: rich
+cases:
+  - name: rich-renderable-adapters
+    set: ninth
+    before: "189731826bf64e084c9fd642321b9fb1a3177a94"
+    after: "20b27d53e4229b6f9f9b9411dc25e5a76228388f"
+    request: |
+      Our job objects return a badge from __rich__, and the badge returns
+      styled text. A table reserves the whole line for a short badge and
+      printing the job can show the badge object's repr. Follow __rich__
+      through successive adapters when measuring, rendering and printing.
+      Respect the final renderable's width and styles. Stop on cycles, even
+      when two adapter types keep constructing fresh copies of each other.
+      In print, fall back to a readable object string for those cycles.
+      Leave classes alone and keep the repr fallback for objects that
+      appear to have every attribute.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      class Badge:
+          def __rich__(self):
+              return "[bold]ready[/]"
+      console = Console(file=StringIO())
+      console.print(Badge())
+      assert console.file.getvalue() == "ready\n"
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.text import Text
+      class Badge:
+          def __rich__(self):
+              return Text("done", style="bold")
+      class Job:
+          def __rich__(self):
+              return Badge()
+      c = Console(file=StringIO(), width=32)
+      assert c.measure(Job()) == c.measure(Text("done"))
+      parts = [s for s in c.render(Job()) if s.text.strip()]
+      assert "".join(s.text for s in parts) == "done" and all(s.style.bold for s in parts)
+      c.print(Job())
+      assert c.file.getvalue() == "done\n"
+
+      class Loop:
+          def __rich__(self):
+              return self.other()
+          def __repr__(self):
+              return "<pending>"
+      class Retry(Loop):
+          other = Loop
+      Loop.other = Retry
+      c.print(Loop())
+      assert c.file.getvalue().splitlines()[-1] == "<pending>"
+      c.print(Job)
+      assert "Job" in c.file.getvalue().splitlines()[-1]
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.text import Text
+      class Proxy:
+          def __getattr__(self, name):
+              return self
+          def __repr__(self):
+              return "<proxy>"
+      class Label:
+          def __rich__(self):
+              return Text("OK")
+      c = Console(file=StringIO(), width=20)
+      assert c.measure(Label()) == (2, 2)
+      c.print(Proxy())
+      c.print(Label())
+      assert c.file.getvalue() == "<proxy>\nOK\n"
+    next:
+      - request: |
+          Nested wrappers of the same type can be finite. Follow a chain
+          of distinct wrapper instances through four levels, keeping the
+          cycle protection for runaway adapters.
+        check: |
+          from io import StringIO
+          from rich.console import Console
+          from rich.text import Text
+          class Wrapper:
+              def __init__(self, inner):
+                  self.inner = inner
+              def __rich__(self):
+                  return self.inner
+          item = Text("ok")
+          for _ in range(4):
+              item = Wrapper(item)
+          c = Console(file=StringIO(), width=16)
+          assert c.measure(item) == (2, 2)
+          c.print(item)
+          assert c.file.getvalue() == "ok\n"
+
+  - name: rich-pretty-ansi-styles
+    set: ninth
+    before: "828db35a68535504e13d76467a2902fc0c3243f7"
+    after: "0425c792c11360185654a81ad53488ce8223d0f7"
+    request: |
+      Our worker objects use ANSI color in __repr__. Pretty prints the
+      escape codes into log files and hands them to our highlighter as
+      ordinary text. Decode them into Rich styles before highlighting,
+      including inside collections that Console.print formats for us.
+      Honor resets and keep the styles across lines. Keep pretty_repr
+      usable for callers that need the raw string and leave literal
+      backslash escapes alone.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.pretty import Pretty
+      c = Console(file=StringIO())
+      c.print(Pretty({"ready": True}))
+      assert c.file.getvalue().strip() == "{'ready': True}"
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.pretty import Pretty
+      class Worker:
+          def __repr__(self):
+              return "job \x1b[1;38;5;123mup\nnow\x1b[0m done"
+      c = Console(file=StringIO(), record=True, width=80)
+      def annotate(text):
+          assert text.plain == "job up\nnow done"
+          text.stylize("italic", 0, 3)
+          return text
+      parts = c.render(Pretty(Worker(), highlighter=annotate))
+      chars = [(ch, part.style) for part in parts for ch in part.text]
+      assert "".join(ch for ch, _ in chars).strip() == "job up\nnow done"
+      assert chars[0][1].italic
+      for _, style in chars[4:6] + chars[7:10]:
+          assert style.bold and style.color.number == 123
+      reset = chars[11][1]
+      assert not reset or (not reset.bold and not reset.color)
+      c.print([Worker()], highlight=False)
+      output = c.file.getvalue()
+      assert "\x1b" not in output and "up\nnow done" in output
+      assert c.export_text() == output
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.pretty import Pretty, pretty_repr
+      class Label:
+          def __repr__(self):
+              return "\x1b[31mwarn\x1b[0m"
+      assert pretty_repr(Label()) == repr(Label())
+      c = Console(file=StringIO())
+      literal = r"\x1b[31mwarn"
+      c.print(Pretty([literal]))
+      assert c.file.getvalue().strip() == repr([literal])
+    next:
+      - request: |
+          A table still allocates room for the invisible color codes.
+          Make measurements of Pretty use the visible width of the widest
+          line, including double-width characters.
+        check: |
+          from rich.console import Console
+          from rich.pretty import Pretty
+          class Station:
+              def __repr__(self):
+                  return "\x1b[32m東京\x1b[0m\nOK"
+          c = Console(width=60)
+          assert c.measure(Pretty(Station())) == (4, 4)
+          assert c.measure(Pretty([Station()])) == (5, 5)
+
+  - name: rich-text-control-offsets
+    set: ninth
+    before: "78a02294670ddd7091a4050b30a40029db3fc923"
+    after: "236096ea8fcc0fc5d919a80ad9be78ea6151429e"
+    request: |
+      Status messages from a device contain bells and carriage returns.
+      Even when the controls disappear, highlighting starts too late.
+      Strip bell along with backspace, vertical tab, form feed and
+      carriage return in ordinary text. Count only retained characters
+      when constructing Text, replacing plain or appending strings.
+      Clip existing styles when the cleaned value shrinks. Inspection
+      should still show these five characters as readable Python escapes.
+      Expose that conversion as rich.control.make_control_codes_readable
+      so our own help viewer can use it too. Preserve tabs and newlines.
+    example: |
+      from rich.text import Text
+      label = Text("a\rb")
+      assert label.plain == "ab"
+    check: |
+      from rich import control
+      from rich.console import Console
+      from rich.text import Text
+      raw = "A\a\bB\v\fC\r"
+      assert control.strip_control_codes(raw) == "ABC"
+      assert control.make_control_codes_readable(raw) == r"A\a\bB\v\fC\r"
+      text = Text(raw)
+      assert len(text) == 3 and text.plain == "ABC"
+      text.append("D\a\rE", style="bold")
+      assert len(text) == 5 and text.plain == "ABCDE"
+      c = Console()
+      assert text.get_style_at_offset(c, 3).bold and text.get_style_at_offset(c, 4).bold
+      text.plain = "1\a2\r3\v4"
+      assert len(text) == 4 and text.plain == "1234"
+      text.append(Text("!", style="italic"))
+      assert text.get_style_at_offset(c, 3).bold
+      last = text.get_style_at_offset(c, 4)
+      assert last.italic and not last.bold
+      text.plain = "\r\a\b"
+      assert not text and text.plain == "" and not text.spans
+    preserve: |
+      from io import StringIO
+      import rich
+      from rich.console import Console
+      from rich.text import Text
+      assert Text("left\tright\nnext").plain == "left\tright\nnext"
+      def send():
+          """Use A\aB\bC\vD\fE\rF."""
+      c = Console(file=StringIO(), width=90)
+      rich.inspect(send, console=c)
+      assert r"A\aB\bC\vD\fE\rF" in c.file.getvalue()
+    next:
+      - request: |
+          The new device also pads its fields with NUL. Drop it from
+          ordinary text and display it as the four characters \x00 in
+          help text, including inspected docstrings.
+        check: |
+          from io import StringIO
+          import rich
+          from rich.console import Console
+          from rich.control import make_control_codes_readable, strip_control_codes
+          from rich.text import Text
+          assert strip_control_codes("A\0B") == "AB"
+          line = Text("A\0")
+          line.append("\0B")
+          assert len(line) == 2 and line.plain == "AB"
+          assert make_control_codes_readable("A\0B") == r"A\x00B"
+          def read():
+              """Format A\0B."""
+          c = Console(file=StringIO())
+          rich.inspect(read, console=c)
+          assert r"A\x00B" in c.file.getvalue()
+
+  - name: rich-cell-vertical-alignment
+    set: tenth
+    before: "e57f4729b03c82e2966581c584009bb00b174ebf"
+    after: "5b8f4fbe23d525b0496ad544b69fe23e858ee08a"
+    request: |
+      A one-line badge beside a multiline description always sits at
+      the column's preferred height. Let a body cell's own vertical
+      setting override its column for just that cell. A missing or None
+      setting should inherit the column alignment. Rename vertical_align
+      to vertical on Column and Table.add_column to match Align. Keep
+      top as the default. Line up headers at the bottom and footers at
+      the top regardless of cell and column preferences. This should
+      work with or without padding.
+    example: |
+      from rich.console import Console
+      from rich.table import Table
+      table = Table.grid()
+      table.add_row("A", "1\n2")
+      view = "".join(part.text for part in Console(width=30).render(table))
+      assert view.splitlines() == ["A1", " 2"]
+    check: |
+      from rich.align import Align
+      from rich.console import Console
+      from rich.table import Column, Table
+      def lines(table):
+          text = "".join(s.text for s in Console(width=40).render(table))
+          return text.replace(" ", "").splitlines()
+      grid = Table.grid()
+      grid.add_row(Align("B", vertical="bottom"), "1\n2")
+      assert lines(grid) == ["1", "B2"]
+
+      class Badge:
+          vertical = "middle"
+          def __rich__(self):
+              return "M"
+      for padding in (0, (0, 1)):
+          first = Column(Align("H", vertical="top"), "F", vertical="bottom")
+          table = Table(first, show_footer=True, padding=padding, box=None)
+          table.add_column("I", "G", vertical="middle")
+          table.add_column("a\nb", "x\ny")
+          table.add_row(Badge(), Align("T", vertical="top"), "1\n2\n3")
+          table.add_row(Align("B"), "C", "4\n5\n6")
+          assert lines(table) == [
+              "a", "HIb", "T1", "M2", "3", "4", "C5", "B6", "FGx", "y",
+          ]
+    preserve: |
+      from rich.console import Console
+      from rich.table import Table
+      table = Table.grid()
+      table.add_column(width=4, justify="right")
+      table.add_column(width=1)
+      table.add_row("a", "x\ny")
+      table.add_row("bb", "z")
+      view = "".join(s.text for s in Console(width=40).render(table))
+      assert view.splitlines() == ["   ax", "    y", "  bbz"]
+    next:
+      - request: |
+          Our summaries need a different alignment for a whole row.
+          Accept vertical on Table.add_row. Let it override column
+          preferences while honoring an explicit cell setting. Other
+          rows should keep their column preferences.
+        check: |
+          from rich.align import Align
+          from rich.console import Console
+          from rich.table import Column, Table
+          grid = Table.grid(Column(vertical="bottom"), Column(), Column())
+          try:
+              grid.add_row("A", Align("B", vertical="bottom"), "1\n2\n3", vertical="middle")
+          except TypeError:
+              raise AssertionError("Cannot set a row alignment") from None
+          grid.add_row("C", "D", "4\n5")
+          out = "".join(s.text for s in Console(width=30).render(grid))
+          assert out.replace(" ", "").splitlines() == ["1", "A2", "B3", "D4", "C5"]
+
+  - name: rich-json-data-encoding
+    set: tenth
+    before: "9ad5191913ed1d5ae3ebfd8285f0f8b36af78907"
+    after: "470a52130b1b13720dad6dfe71e762c5c96bca2b"
+    request: |
+      We print Python data as JSON in our audit logs. We need stable
+      key order, readable Unicode, a converter for custom values and
+      the option to reject nonfinite numbers. Support the json.dumps
+      settings sort_keys, ensure_ascii, default, allow_nan, check_circular
+      and skipkeys (spelled skip_keys in Rich) on JSON.from_data and
+      both print_json functions with data=. Honor those settings when
+      constructing a JSON renderable from a string as well. Use the
+      standard encoder defaults and preserve Rich's indentation,
+      highlighting and error handling.
+    example: |
+      import json
+      from rich.json import JSON
+      report = JSON.from_data({"status": "ready"})
+      assert json.loads(report.text.plain) == {"status": "ready"}
+    check: |
+      import json
+      from io import StringIO
+      import rich
+      from rich.console import Console
+      from rich.json import JSON
+      options = dict(sort_keys=True, ensure_ascii=False, indent=4, highlight=False)
+      item = object()
+      data = {"z": item, "a": {"z": 3, "b": "é"}}
+      expected = json.dumps(data, sort_keys=True, ensure_ascii=False, indent=4, default=lambda v: "東京")
+      try:
+          rendered = JSON.from_data(data, default=lambda v: "東京", **options)
+      except TypeError:
+          raise AssertionError("Cannot choose JSON encoder settings") from None
+      assert rendered.text.plain == expected and not rendered.text.spans
+      unsorted = json.dumps(data, default=lambda v: "東京")
+      assert JSON(unsorted, **options).text.plain == expected
+      rich.reconfigure(file=StringIO(), width=100)
+      c = Console(file=StringIO(), width=100)
+      for console, emit in [(c, c.print_json), (rich.get_console(), rich.print_json)]:
+          with console.capture() as output:
+              emit(data=data, default=lambda v: "東京", **options)
+          assert output.get().strip() == expected
+          with console.capture() as skipped:
+              emit(data={("bad",): 1, "good": 2}, skip_keys=True)
+          assert json.loads(skipped.get()) == {"good": 2}
+          try:
+              emit(data=[float("nan")], allow_nan=False)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Strict output contained NaN")
+          values = iter([item, "resolved"])
+          with console.capture() as converted:
+              emit(data=item, check_circular=False, default=lambda v: next(values))
+          assert json.loads(converted.get()) == "resolved"
+    preserve: |
+      import json
+      from rich.console import Console
+      from rich.json import JSON
+      rows = {"z": "café", "a": 2}
+      expected = json.dumps(rows, indent=2)
+      doc = JSON.from_data(rows)
+      assert doc.text.plain == expected and doc.text.spans
+      assert JSON.from_data(object(), default=lambda v: 7).text.plain == "7"
+      c = Console(width=80)
+      with c.capture() as out:
+          c.print_json(json.dumps(rows), data={"ignored": True})
+      assert out.get().strip() == expected
+      try:
+          c.print_json(rows)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("A positional dict bypassed the string check")
+    next:
+      - request: |
+          Our importer also supplies JSON strings directly to print_json.
+          Apply the encoder settings to that path in both print functions,
+          including when a data argument is also present. Still reject
+          malformed input.
+        check: |
+          import json
+          from io import StringIO
+          import rich
+          from rich.console import Console
+          rich.reconfigure(file=StringIO())
+          c = Console(file=StringIO())
+          for console, emit in [(c, c.print_json), (rich.get_console(), rich.print_json)]:
+              with console.capture() as out:
+                  emit('{"z":"é","a":1}', data={"unused": 1}, ensure_ascii=False, sort_keys=True)
+              assert out.get().strip() == json.dumps({"a": 1, "z": "é"}, ensure_ascii=False, indent=2)
+              for raw in ("[NaN]", "{"):
+                  try:
+                      emit(raw, allow_nan=False)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError("Invalid JSON escaped strict encoding")
+
+  - name: rich-emoji-presentation
+    set: tenth
+    before: "bf721033215da2e9906d9083ecf9a03be4722bb4"
+    after: "78b8c4422c6224a13cb2781015eea204cf6db354"
+    request: |
+      We use monochrome symbols in our terminal logs and colorful ones
+      in notifications. Accept -text and -emoji suffixes on emoji codes
+      wherever Rich expands them. Append the Unicode presentation selector
+      U+FE0E for text and U+FE0F for emoji. Let Emoji take a variant
+      keyword. For strings without style tags, let Console, markup.render
+      and Text.from_markup take an emoji_variant default. An explicit
+      suffix wins. Preserve unknown codes verbatim, style boundaries
+      around explicit variants and the option to turn expansion off.
+    example: |
+      from rich.emoji import Emoji
+      assert Emoji.replace(":warning:") == "⚠"
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.emoji import Emoji
+      from rich.markup import render
+      from rich.text import Text
+      assert Emoji.replace(":WARNING-text::heart-emoji:") == "⚠\ufe0e❤\ufe0f"
+      assert str(Emoji("heart", variant="text")) == "❤\ufe0e"
+      source = ":warning: :airplane-emoji: :unknown-text: :heart-blue:"
+      expected = "⚠\ufe0e ✈\ufe0f :unknown-text: :heart-blue:"
+      c = Console(file=StringIO(), emoji_variant="text", width=80)
+      for markup in (True, False):
+          assert c.render_str(source, markup=markup).plain == expected
+          assert c.render_str(source, markup=markup, emoji=False).plain == source
+      c.print(Emoji("sun", style="bold", variant="emoji"))
+      assert c.file.getvalue().strip() == "☀\ufe0f"
+      for parse in (render, Text.from_markup):
+          assert parse(source, emoji_variant="text").plain == expected
+          assert parse(":sun:", emoji_variant="emoji").plain == "☀\ufe0f"
+          label = parse("[bold]:sun-text:[/]:heart-emoji:")
+          assert label.plain == "☀\ufe0e❤\ufe0f"
+          assert label.get_style_at_offset(c, 1).bold and not label.get_style_at_offset(c, 2).bold
+    preserve: |
+      from rich.console import Console
+      from rich.emoji import Emoji, NoEmoji
+      from rich.text import Text
+      source = ":sun: :not_a_symbol:"
+      assert Console().render_str(source).plain == "☀ :not_a_symbol:"
+      assert Text.from_markup("[bold]:heart:[/]", emoji=False).plain == ":heart:"
+      assert str(Emoji("airplane")) == "✈"
+      try:
+          Emoji("not_a_symbol")
+      except NoEmoji:
+          pass
+      else:
+          raise AssertionError("Unknown emoji object accepted")
+    next:
+      - request: |
+          Strings with style tags now need the same default presentation
+          as plain strings. Apply emoji_variant inside and outside tags
+          in the same message. Keep explicit suffixes and disabled
+          expansion working.
+        check: |
+          from rich.console import Console
+          from rich.markup import render
+          from rich.text import Text
+          source = ":heart:[bold]:warning::airplane-text:[/]:sun:"
+          expected = "❤\ufe0f⚠\ufe0f✈\ufe0e☀\ufe0f"
+          c = Console(emoji_variant="emoji")
+          assert c.render_str(source).plain == expected
+          for parse in (render, Text.from_markup):
+              label = parse(source, emoji_variant="emoji")
+              assert label.plain == expected
+              assert label.get_style_at_offset(c, 2).bold and not label.get_style_at_offset(c, 6).bold
+              raw = parse(source, emoji_variant="emoji", emoji=False)
+              assert raw.plain == ":heart::warning::airplane-text::sun:"

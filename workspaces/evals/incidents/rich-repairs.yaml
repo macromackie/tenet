@@ -1,0 +1,477 @@
+repo: Textualize/rich
+source: rich
+cases:
+  - name: rich-nested-displays
+    set: third
+    before: "4309fd235e6c96c6d056a0007337fb78a1b30f3d"
+    after: "27d923023127ac66359a18b5b02b83c1e534db3e"
+    request: |
+      Our import dashboard stops with LiveError when a plugin opens its own
+      Live or Progress on the same console. Allow nesting. A refresh from any
+      depth should show all active displays once, outermost first. When a
+      child closes, write a final line for a persistent display and skip
+      the final write for a transient one. Keep the parent updating and
+      redirecting output until it closes.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.live import Live
+      out = StringIO()
+      with Live("loading", console=Console(file=out), auto_refresh=False) as board:
+          board.update("ready")
+      assert "ready" in out.getvalue()
+    check: |
+      import sys
+      from io import StringIO
+      from rich.console import Console
+      from rich.errors import LiveError
+      from rich.live import Live
+      from rich.progress import Progress
+      out, original = StringIO(), sys.stdout
+      console = Console(file=out, force_terminal=True, width=50)
+      def display(label, transient=False):
+          return Live(label, console=console, auto_refresh=False, transient=transient)
+      with display("import") as board:
+          try:
+              with Progress("{task.description}", console=console, auto_refresh=False, transient=True) as jobs:
+                  row = jobs.add_task("parse")
+                  with display("scan", transient=True) as detail:
+                      jobs.update(row, description="index")
+                      mark = out.tell()
+                      detail.update("writing", refresh=True)
+                      frame = out.getvalue()[mark:]
+                      labels = ["import", "index", "writing"]
+                      assert all(frame.count(label) == 1 for label in labels)
+                      assert frame.index("import") < frame.index("index") < frame.index("writing")
+                      assert "parse" not in frame and "scan" not in frame
+                      mark = out.tell()
+                  board.refresh()
+                  frame = out.getvalue()[mark:]
+                  assert "index" in frame and "writing" not in frame
+              with display("receipt"):
+                  mark = out.tell()
+              assert "receipt" in out.getvalue()[mark:]
+          except LiveError as error:
+              raise AssertionError("Nested display rejected") from error
+          mark = out.tell()
+          board.update("done", refresh=True)
+          print("audit")
+          frame = out.getvalue()[mark:]
+          assert "audit" in frame and "done" in frame and "index" not in frame
+      assert sys.stdout is original
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.live import Live
+      left, right = StringIO(), StringIO()
+      with Live("old", console=Console(file=left), auto_refresh=False) as first:
+          with Live("separate", console=Console(file=right), auto_refresh=False):
+              first.update("latest")
+          assert first.is_started
+      assert left.getvalue().strip() == "latest"
+      assert right.getvalue().strip() == "separate"
+    next:
+      - request: |
+          A plugin can also run on its own after the import. Let the same
+          Live instance run independently after serving as a child. It should
+          refresh normally and restore output when it stops.
+        check: |
+          import sys
+          from io import StringIO
+          from rich.console import Console
+          from rich.live import Live
+          stream, stdout, stderr = StringIO(), sys.stdout, sys.stderr
+          console = Console(file=stream, force_terminal=True)
+          plugin = Live("phase", console=console, auto_refresh=False, transient=True)
+          with Live("batch", console=console, auto_refresh=False):
+              with plugin:
+                  plugin.refresh()
+          mark = stream.tell()
+          try:
+              with plugin:
+                  plugin.update("solo", refresh=True)
+                  assert "solo" in stream.getvalue()[mark:]
+          except RecursionError as error:
+              sys.stdout, sys.stderr = stdout, stderr
+              raise AssertionError("Restarting a former child recurses") from error
+          assert sys.stdout is stdout and sys.stderr is stderr
+          assert "batch" not in stream.getvalue()[mark:]
+
+  - name: rich-wide-word-folding
+    set: third
+    before: "b32e42bda00c6275d4e18dcbe298268094359549"
+    after: "59b1aca63bf9ec69ada93af960d8b2a7bd920477"
+    request: |
+      Our narrow itinerary drops characters in long station names that mix
+      Latin letters and double-width characters. Move a word that won't fit
+      to a new line first. If it still needs folding, fit as much as possible
+      from left to right without splitting a character. Keep the styles on
+      the right letters and use any remaining room for the next word.
+    example: |
+      from rich.console import Console
+      from rich.text import Text
+      rows = Text("via 東京").wrap(Console(), 5)
+      assert [line.plain.rstrip() for line in rows] == ["via", "東京"]
+    check: |
+      from rich.console import Console
+      from rich.text import Text
+      for width, label, expected in [
+          (5, "A東B京C都D駅", ["A東B", "京C都", "D駅"]),
+          (6, "go 東京都駅X 南", ["go", "東京都", "駅X 南"]),
+          (4, "ok 上海abc南京z 3", ["ok", "上海", "abc", "南京", "z 3"]),
+      ]:
+          console = Console(width=width)
+          name = Text(label)
+          name.stylize("bold", label.index("京"), label.index("京") + 1)
+          rows = name.wrap(console, width)
+          assert [row.plain.rstrip() for row in rows] == expected
+          assert [letter for row in rows for i, letter in enumerate(row.plain)
+                  if row.get_style_at_offset(console, i).bold] == ["京"]
+          with console.capture() as output:
+              console.print(name)
+          assert [line.rstrip() for line in output.get().splitlines()] == expected
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      for width, label, mode, expected in [
+          (5, "ab cd ef", "fold", ["ab cd", "ef"]),
+          (5, "A東B京 南", "fold", ["A東B", "京 南"]),
+          (4, "A東B京 南", "fold", ["A東B", "京", "南"]),
+          (5, "東京港", "crop", ["東京"]),
+          (5, "ABCDEFG", "ellipsis", ["ABCD…"]),
+      ]:
+          rows = Text(label).wrap(Console(width=width), width, overflow=mode)
+          lines = [row.plain.rstrip() for row in rows]
+          assert lines == expected, lines
+
+  - name: rich-detached-streams
+    set: third
+    before: "8dbfc8d0f485ba739820af3cf336896f8c9561be"
+    after: "eaba86262174e2b12bb065f7269a425a2971585e"
+    request: |
+      Our desktop app starts with stdout and stderr set to None, as under
+      pythonw. Rich should accept writes to a missing stream, still let us
+      capture and record output, and use the stream when we attach it later.
+      A missing stream isn't a terminal. Restore automatic terminal detection
+      for real streams when FORCE_COLOR is absent.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      out = StringIO()
+      console = Console(file=out)
+      with console.capture() as preview:
+          console.print("send")
+      assert preview.get() == "send\n" and not out.getvalue()
+    check: |
+      import sys
+      from io import StringIO
+      from unittest.mock import patch
+      from rich.console import Console
+      from rich import print as rich_print
+      class Terminal(StringIO):
+          def isatty(self):
+              return True
+      with patch.object(sys, "stdout", None), patch.object(sys, "stderr", None):
+          for name in ("stdout", "stderr"):
+              try:
+                  console = Console(stderr=name == "stderr", record=True)
+                  assert not console.is_terminal
+                  console.print("boot")
+                  with console.capture() as view:
+                      console.print("preview")
+                  assert view.get() == "preview\n"
+                  assert "boot" in console.export_text()
+                  rich_print("silent")
+              except AttributeError as error:
+                  raise AssertionError("Console needs a stream to render") from error
+              with patch.object(sys, name, Terminal()) as terminal:
+                  assert console.is_terminal
+                  console.print("attached")
+                  assert terminal.getvalue() == "attached\n"
+                  assert Console(stderr=name == "stderr").is_terminal
+    preserve: |
+      from io import StringIO
+      from unittest.mock import patch
+      import os, sys
+      from rich.console import Console
+      sink = StringIO()
+      with patch.object(sys, "stdout", None), patch.dict(os.environ, FORCE_COLOR=""):
+          assert Console(file=sink).is_terminal
+          console = Console(file=sink, force_terminal=False)
+          assert not console.is_terminal
+          console.print("[bold]saved[/bold]")
+      assert sink.getvalue() == "saved\n"
+    next:
+      - request: |
+          Our log window acts like an empty collection until it receives
+          its first write. Honor an explicitly supplied file even when it
+          tests false. Use the standard stream again if we set file to None.
+        check: |
+          from contextlib import redirect_stdout
+          from io import StringIO
+          from rich.console import Console
+          class Window(StringIO):
+              def __bool__(self):
+                  return bool(self.getvalue())
+          fallback, window = StringIO(), Window()
+          with redirect_stdout(fallback):
+              console = Console(file=window)
+              console.print("ready")
+              console.print("busy")
+              console.file = None
+              console.print("closed")
+          assert window.getvalue() == "ready\nbusy\n"
+          assert fallback.getvalue() == "closed\n"
+
+  - name: rich-stream-progress
+    set: fourth
+    before: "50a7ec897ed6f1f5022eac2218e3c693115ec420"
+    after: "3b36864ad00ff10276bc86e089d4a08f6f34b890"
+    request: |
+      We start a download before we know its size. Accept total=None on
+      Progress tasks and standalone ProgressBar widgets. Pulse while counting
+      bytes. Return None for remaining work, time remaining and a standalone
+      bar's percentage. Hide percentages, ETA and total sizes in the display.
+      Show ? for the total in counts and download summaries. When the size
+      arrives, use the bytes already counted and finish normally.
+    example: |
+      from rich.progress import Progress
+      progress = Progress(auto_refresh=False)
+      row = progress.add_task("download", total=8)
+      progress.advance(row, 2)
+      assert progress.tasks[0].remaining == 6
+    check: |
+      from rich.console import Console
+      from rich.progress import DownloadColumn, MofNCompleteColumn, Progress, TimeRemainingColumn, TotalFileSizeColumn
+      from rich.progress_bar import ProgressBar
+      console = Console(width=70, force_terminal=True, color_system="truecolor")
+      tick = 0
+      jobs = Progress(console=console, auto_refresh=False, get_time=lambda: tick)
+      row = jobs.add_task("archive", total=None)
+      try:
+          tick = 1
+          jobs.advance(row, 512)
+          tick = 2
+          jobs.update(row, advance=1024)
+      except TypeError as error:
+          raise AssertionError("Cannot count bytes without a total") from error
+      task = jobs.tasks[0]
+      assert not task.finished and task.completed == 1536
+      assert task.remaining is None and task.time_remaining is None
+      assert not TimeRemainingColumn().render(task).plain.strip()
+      assert not TotalFileSizeColumn().render(task).plain.strip()
+      assert MofNCompleteColumn().render(task).plain.strip() == "1536/?"
+      assert DownloadColumn(binary_units=True).render(task).plain.strip() == "1.5/? KiB"
+      with console.capture() as view:
+          console.print(jobs)
+      assert "archive" in view.get() and "%" not in view.get()
+      bar = ProgressBar(width=12, total=None, completed=6, animation_time=0)
+      pulse = ProgressBar(width=12, pulse=True, animation_time=0)
+      assert bar.percentage_completed is None
+      def show(widget):
+          with console.capture() as view:
+              console.print(widget)
+          return view.get()
+      assert show(bar) == show(pulse)
+      bar.update(6, total=12)
+      assert bar.percentage_completed == 50
+      jobs.update(row, total=3072)
+      assert task.remaining == 1536 and task.percentage == 50
+      with console.capture() as view:
+          console.print(jobs)
+      assert "50%" in view.get()
+      jobs.advance(row, 1536)
+      assert jobs.finished and task.remaining == 0
+    preserve: |
+      from rich.progress import Progress, DownloadColumn
+      jobs = Progress(auto_refresh=False)
+      row = jobs.add_task("map", total=2000)
+      jobs.update(row, completed=1500)
+      assert DownloadColumn().render(jobs.tasks[0]).plain == "1.5/2.0 kB"
+      jobs.update(row, advance=500)
+      assert jobs.finished
+      jobs.reset(row)
+      assert not jobs.finished and jobs.tasks[0].remaining == 2000
+    next:
+      - request: |
+          We also stream records through track and Progress.track. If an
+          iterable has no length and we omit the total, show the same
+          indeterminate progress without reading ahead. Keep using supplied
+          totals and known lengths.
+        check: |
+          from io import StringIO
+          from rich.console import Console
+          from rich.progress import Progress, track
+          out = StringIO()
+          console = Console(file=out)
+          jobs = Progress(console=console, auto_refresh=False)
+          seen = []
+          def records():
+              for item in (2, 5, 8):
+                  seen.append(item)
+                  yield item
+          try:
+              stream = jobs.track(records())
+              assert next(stream) == 2 and seen == [2]
+              assert jobs.tasks[0].total is None
+              assert list(stream) == [5, 8] and jobs.tasks[0].completed == 3
+              assert list(track(records(), auto_refresh=False, console=console)) == [2, 5, 8]
+          except ValueError as error:
+              raise AssertionError("Unable to track a stream") from error
+          assert "%" not in out.getvalue()
+          list(jobs.track(records(), total=8))
+          list(jobs.track(range(4)))
+          assert [t.total for t in jobs.tasks[1:]] == [8, 4]
+
+  - name: rich-failed-display-start
+    set: fourth
+    before: "aa7926c1431eebfb2ccaab9f3b63a4ac6cd8dfe6"
+    after: "5ccf4ed37686b69aa1412272cfdf60fc10ad9f5d"
+    request: |
+      A bad markup tag in a progress description makes our error message
+      disappear. If the initial render fails when starting Progress or Live,
+      let the caller see the error, restore the streams that were active
+      before startup, and leave the console ready for another live display.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.live import Live
+      out = StringIO()
+      with Live("ready", console=Console(file=out), auto_refresh=False):
+          pass
+      assert "ready" in out.getvalue()
+    check: |
+      import sys
+      from contextlib import redirect_stdout, redirect_stderr
+      from io import StringIO
+      from rich.console import Console
+      from rich.errors import MarkupError
+      from rich.live import Live
+      from rich.progress import Progress
+      stream = StringIO()
+      console = Console(file=stream, force_terminal=True, width=50)
+      jobs = Progress("{task.description}", console=console, auto_refresh=False)
+      jobs.add_task("broken[/bold]")
+      class BrokenRow:
+          def __rich_console__(self, console, options):
+              raise ValueError("missing column")
+      detail = Live(BrokenRow(), console=console, auto_refresh=False, redirect_stdout=False)
+      for display, failure in [(jobs, MarkupError), (detail, ValueError)]:
+          mark = stream.tell()
+          out, err = StringIO(), StringIO()
+          with redirect_stdout(out), redirect_stderr(err):
+              try:
+                  if display is jobs:
+                      jobs.start()
+                  else:
+                      with detail:
+                          pass
+              except failure:
+                  assert sys.stdout is out and sys.stderr is err
+                  print("recovered", file=sys.stderr)
+              else:
+                  raise AssertionError("The first render should fail")
+              with Live("retry", console=console, auto_refresh=False) as retry:
+                  retry.update("restored", refresh=True)
+              assert sys.stdout is out and sys.stderr is err
+          assert err.getvalue() == "recovered\n"
+          assert "restored" in stream.getvalue()[mark:]
+    preserve: |
+      import sys
+      from io import StringIO
+      from rich.console import Console
+      from rich.live import Live
+      stream, err = StringIO(), sys.stderr
+      console = Console(file=stream, force_terminal=True)
+      display = Live("working", console=console, auto_refresh=False)
+      display.start(refresh=True)
+      try:
+          print("notice", file=sys.stderr)
+          assert "notice" in stream.getvalue() and display.is_started
+      finally:
+          display.stop()
+      assert sys.stderr is err and not display.is_started
+    next:
+      - request: |
+          Our renderer consumes a row each time it runs. If rendering
+          fails during startup and cleanup also fails, let us catch the
+          original error. Keep restoring the streams and console.
+        check: |
+          import sys
+          from contextlib import redirect_stderr
+          from io import StringIO
+          from rich.console import Console
+          from rich.live import Live
+          console = Console(file=StringIO(), force_terminal=True)
+          missing = LookupError("missing field")
+          class Rows:
+              def __init__(self):
+                  self.failure = missing
+              def __rich_console__(self, console, options):
+                  failure, self.failure = self.failure, RuntimeError("already consumed")
+                  raise failure
+          with redirect_stderr(StringIO()) as stream:
+              try:
+                  Live(Rows(), console=console, auto_refresh=False).start(refresh=True)
+              except (RuntimeError, LookupError) as error:
+                  assert error is missing
+              else:
+                  raise AssertionError("The initial failure disappeared")
+              assert sys.stderr is stream
+              with Live("next", console=console, auto_refresh=False):
+                  pass
+              assert "next" in console.file.getvalue()
+
+  - name: rich-soft-wrap-background
+    set: fourth
+    before: "05ff970926cbd0b5d0acb6fc18cdbd1fc971e582"
+    after: "3286095ff8b70e093dbbc4136ff7ba7d51944bec"
+    request: |
+      With soft wrapping, a background passed to Console.print colors the
+      start of the following line. End the background before each line feed
+      and resume it on the next text, including line breaks inside custom
+      renderables. Keep blank lines, inline styles, long lines and the
+      caller's choice of ending.
+    example: |
+      from rich.console import Console
+      console = Console(width=4, color_system=None)
+      with console.capture() as output:
+          console.print("longer", style="on blue", soft_wrap=True, end="")
+      assert output.get() == "longer"
+    check: |
+      from io import StringIO
+      from rich.ansi import AnsiDecoder
+      from rich.console import Console
+      from rich.segment import Segment
+      from rich.style import Style
+      class Report:
+          def __rich_console__(self, console, options):
+              yield Segment("north\n\nsouth", Style(bold=True))
+              yield Segment(" gate\nwest")
+      for item, expected, ending in [
+          ("north\n\nsouth gate\nwest", ["north", "", "south gate", "west", ""], "\n"),
+          (Report(), ["north", "", "south gate", "west"], ""),
+      ]:
+          out = StringIO()
+          console = Console(file=out, width=4, force_terminal=True, color_system="standard")
+          console.print(item, style="on blue", soft_wrap=True, end=ending)
+          decoder = AnsiDecoder()
+          rows = []
+          for raw in out.getvalue().split("\n"):
+              row = decoder.decode_line(raw)
+              rows.append(row.plain)
+              assert not decoder.style.bgcolor or decoder.style.bgcolor.is_default
+              for i in range(len(row)):
+                  style = row.get_style_at_offset(console, i)
+                  assert style.bgcolor and style.bgcolor.number == 4
+                  if isinstance(item, Report) and row.plain.startswith("south"):
+                      assert bool(style.bold) == (i < 5)
+          assert rows == expected
+    preserve: |
+      from rich.console import Console
+      from rich.text import Text
+      console = Console(width=4, color_system=None)
+      with console.capture() as output:
+          console.print(Text("a\n\nb"), soft_wrap=True, end="!")
+          console.print("123456", style="on blue")
+      assert output.get() == "a\n\nb!1234\n56\n"

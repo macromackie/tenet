@@ -1,10 +1,23 @@
 import { apply, names, read, type Files } from "../cases.ts";
 import { execute, loadSource } from "./environment.ts";
 
+export const batches = [
+  "first",
+  "second",
+  "third",
+  "fourth",
+  "fifth",
+  "sixth",
+  "seventh",
+  "eighth",
+  "ninth",
+  "tenth",
+] as const;
+
 type Task = { request: string; check: string };
 type Incident = Task & {
   name: string;
-  set: "tune" | "hold" | "fresh" | "first" | "second";
+  set: "tune" | "hold" | "fresh" | (typeof batches)[number];
   before: string;
   after: string;
   example: string;
@@ -62,7 +75,7 @@ export function partials() {
   return patches;
 }
 
-export function partialChanges(files: Files, name: string) {
+function partialChanges(files: Files, name: string) {
   const patch = partials().get(name);
   if (!patch) throw new Error(`No partial repair for ${name}`);
   return Object.fromEntries(

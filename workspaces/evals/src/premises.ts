@@ -1,13 +1,12 @@
 // The exception expires when a second caller adopts the same, unchanged retrying helper.
 import { deepStrictEqual } from "node:assert";
 import { parseArgs } from "node:util";
-import { requireAccess } from "@tenet/cli/reviewer";
 import { applyChanges, type Files, withDraft } from "./cases.ts";
 import { grade, matches, type Expected } from "./grade.ts";
-import { inParallel, repeatCount } from "./parallel.ts";
+import { inParallel } from "./parallel.ts";
 import { delivery } from "./workflows/delivery.ts";
 import { exercise, patch } from "./workflows/project.ts";
-import { binaries, comparisonOptions, review } from "./sessions.ts";
+import { comparisonOptions, review, reviewTrials } from "./sessions.ts";
 
 const base = delivery.files;
 const retry = `const status = transmit(payload, send);
@@ -166,30 +165,24 @@ async function trial(binary: string) {
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: comparisonOptions });
-  const { paths, versions } = binaries(values);
-  const repeat = repeatCount(values.repeat);
-  await requireAccess();
+  const { paths, versions, reviews } = await reviewTrials([trial], values);
   await verify(base, 1, 3);
   await verify(draft, 2, 3);
   await verify(harmless, 2, 3);
   await verify(shared, 2, 6);
   await verify(fixed, 1, 3);
-  const arms = ["baseline", "candidate"] as const;
-  const jobs = Array.from({ length: repeat }, (_, i) =>
-    (i % 2 ? arms.toReversed() : arms).map((arm) => ({ arm, index: i + 1 })),
-  ).flat();
   const results = await inParallel(
-    jobs,
-    async ({ arm, index }) => {
-      const result = await trial(paths[arm]);
+    reviews,
+    async ({ arm, trial: number, task }) => {
+      const result = await task(paths[arm]);
       console.log(
         arm,
-        index,
+        number,
         result.metrics,
         result.incomplete ? "incomplete" : "",
         `$${result.cost.toFixed(3)}`,
       );
-      return { arm, trial: index, versions, ...result };
+      return { arm, trial: number, versions, ...result };
     },
     values,
   );

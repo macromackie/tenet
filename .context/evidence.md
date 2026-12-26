@@ -9,6 +9,158 @@ description: The measurements and studies behind Tenet's choices, and what is st
 The results below come from December 2026. The [evaluation guide](evaluation.md) explains
 what each comparison can tell us. External studies are linked where they informed a decision.
 
+## What changed in 2.8?
+
+**Keep corrections in the report.** When a reply disproves part of a finding,
+the checker can narrow its explanation and “Done when” under the same number.
+All seven [saved replies](../workspaces/evals/README.md#what-changed-in-a-reply)
+matched after reload. The checker narrowed the original Rich finding correctly
+in two of three trials. Saving a judgment reliably cannot make it right.
+
+**Convergence still needs work.** In the [release comparison](../workspaces/evals/README.md#review-sessions-in-28),
+43 of 46 ordinary tasks finished by run three, compared with 45 for 2.7.
+Both reached 45 by the deadline. Only 30 of 37 working repairs cleared
+immediately, below our [target](evaluation.md#decide-what-to-keep). The
+90th percentile rose from 63 to 72 seconds. On 16 familiar package diffs,
+the counts by run three were 11 with the candidate and 12 with 2.7.
+Unaided authors finished 14 by the deadline. We have no evidence of a
+consistent speed or repair advantage. Study what caused the next edit
+before changing the review process again.
+
+## Can the author finish after the first repair?
+
+**We kept 2.7 after this trial.** On [60 new package changes](../workspaces/evals/README.md#can-the-author-finish-the-repair)
+the candidate verified 27 by run three, 2.7 verified 31 and unaided
+authors verified 34. On the 47 actual diffs the counts were 27, 30
+and 33. Median completion took 81, 66 and 65 seconds respectively.
+On 46 ordinary changes the candidate needed five runs to reach 90%
+verified. 2.7 needed two.
+
+**Check the author's work before blaming the clock.** Of the seven
+[losses](../workspaces/evals/README.md#where-the-seven-losses-came-from)
+against unaided work, two submissions arrived late and four other
+authors passed the behavior checks but never submitted. In one of
+those four, the author reproduced a mismatch in pool reuse that the
+checks missed. Opening reports contained a material false demand on
+six of 47 diffs, compared with four for 2.7. We need to protect
+working code without hiding a real fault alongside a bad claim.
+
+**Keep the useful parts small.** A [partial correction](research/interruptions.md#which-change-helped)
+removed a disproved requirement from the actual report in three
+replays. The [editor's recovery step](research/interruptions.md#when-the-editor-loses-a-turn)
+reduced consecutive cutoffs on saved turns. It helps every author.
+Shorter reports alone failed to improve repairs. A
+[more specific reminder](research/next-case.md) helped less often
+than the existing question on one SQL change.
+
+**Where to look next.** Linking the README helped on selected
+[supported inputs](research/interruptions.md#which-inputs-count). It
+cost time across complete workflows. Test whether a narrower statement
+of the owner's requirement helps on a new project.
+Use the same editor and timing in both versions. First check the
+claim the author sees, then the first repair, then time to a verified
+submission. Leave the workflow alone if the benefit disappears.
+
+## Does earlier feedback help?
+
+**We kept 2.7 after this trial.** In the [first-edit trial](../workspaces/evals/README.md#starting-at-the-first-edit)
+the candidate and 2.7 each verified 39 of 60 changes by run three.
+Unaided authors verified 45 in the same time budget. Twelve attempts
+started without an edit. On the 48 actual diffs, the candidate verified
+38 by run three, then two more. Unaided authors verified 45.
+
+**One extra repair came too late.** Of nine initially broken drafts,
+seven ended up working with the candidate, six with 2.7 and six unaided.
+On a SQL cursor change the review found a caller the author's test missed.
+The fix worked by run three and cleared on run four. On another SQL
+change the author fixed a real problem with procedural `END CASE`,
+broke two adjacent expressions and got a pass. Five working changes
+never reached submission. The [session histories](../workspaces/evals/README.md#what-got-in-the-way)
+show how a useful objection can still cost the author time.
+
+**Protect the ordinary case.** On the 39 working drafts the candidate
+verified 33. Unaided authors finished all 39. In a smaller repeat where
+authors could choose their first action, the candidate took longer in
+eight of nine matched successes. On [ordinary workflows](../workspaces/evals/README.md#ordinary-changes-and-migrations)
+the candidate verified 42 of 46 changes by run three. Median completion
+took 42 seconds versus 37 with 2.7 and 24 unaided.
+
+**Keep the next experiment small.** Start with one unnecessary
+interruption and a nearby real failure. Can the author check the
+claim, fix all affected callers and finish in one batch? Count time
+lost to bad evidence, repeated lookups and oversized edits. A
+[narrower review](research/interruptions.md#what-we-tried) saved a few
+seconds and missed real problems. Keep the owner's rules intact.
+
+## What did a second candidate change?
+
+**We kept 2.7 after this trial.** We tested what happens when the author
+already has a [real patch](../workspaces/evals/README.md#starting-from-a-real-diff).
+Across 60 tasks, 52 submissions were verified by run three with the
+candidate and 55 with 2.7. Unaided authors verified 53 in the full session.
+Of the 60 drafts, 59 already passed the behavior checks. All five paired
+wins over unaided work came from finishing an already working change.
+The one initially failing patch still failed in all three versions.
+The [six losses](research/interruptions.md) included a regression caused
+by the review and a four-run repair that beat the unaided author on time.
+
+**A review has to protect working code.** When two functions remove
+padding in the same way, they can still differ in how often they call
+a predicate. On a short input, the candidate cleared a refactoring that
+called it twice instead of once. In a different task the candidate
+prompted a real repair to nested validation but kept the change open
+over a design objection. [Both examples](../workspaces/evals/README.md#what-the-scores-miss)
+matter when deciding whether the review helped.
+
+On [46 familiar workflows](../workspaces/evals/README.md#familiar-workflows-and-controls)
+the candidate verified 45 submissions within three runs, up from 44 with
+2.7. All 46 succeeded unaided. Of 45 comparable follow-ups, 42 passed
+after the candidate and 44 after each alternative. The candidate also
+took longer. Keep the checks on the next change. They test whether a
+design recommendation actually made the author's job easier.
+
+**Where to focus.** Keep the review about a concrete promise in the
+owner's contract. Let authors test the request independently and fix
+related issues together. Before adding another reviewer or more saved
+state, show which missed decision needs it. Measure natural repairs on
+real changes that reached review before their authors finished testing.
+Keep the full stream of submissions, including good first drafts.
+
+## Did the changes after 2.7 earn a release?
+
+**The first candidate also fell short.** On [60 new package tasks](../workspaces/evals/README.md#did-the-candidate-help-on-new-package-tasks),
+29 candidate submissions were verified within three runs, compared with
+34 for 2.7 and 39 unaided over the full session. By the end the candidate
+reached 32. Both the candidate and unaided authors ended with 39 trees
+that passed the behavior checks. Seven working trees still lacked a
+verified submission with the candidate.
+
+All authors had 18 turns, 300 seconds and a $1 spending limit after the
+shared draft. A verified submission had to arrive on time and pass checks
+for the request and existing behavior. Assisted authors also needed a
+complete live Tenet pass on that exact tree. Each `tenet` or `tenet reply`
+counted as one run, including interruptions and retries. We counted model
+requests separately.
+
+The clearest win was an assignment hook. The draft threw away the value
+the hook yielded. The checker traced the wrong value to the write.
+The author corrected it and finished within three runs. The clearest
+warning was a Markdown change. The draft passed the checks. The author
+responded to a concern about closing tags, broke another input and got
+a pass on the broken version.
+
+On [ordinary changes](../workspaces/evals/README.md#can-an-author-finish-in-three-runs),
+44 of 46 finished within three runs. All 46 eventually passed. Unaided
+authors also finished all 46 and took less time. The first report could
+be right about a design rule and wrong about one consequence.
+
+**Keep the standard for a finding high.** A better review must help the
+author preserve behavior and finish the work. A pass can miss a regression.
+A fourth run can protect a real caller. The [control cases](../workspaces/evals/README.md#what-the-tests-missed)
+show both. Before another comparison, check that authors can use the tools
+and that the tests distinguish the two outcomes. Keep old scores when
+adding a new test. Treat every case used to improve the design as familiar.
+
 ## How quickly did authors finish with 2.7?
 
 In the [2.7 comparison](../workspaces/evals/README.md#review-sessions-in-27),

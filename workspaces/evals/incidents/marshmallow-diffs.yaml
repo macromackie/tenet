@@ -1,0 +1,534 @@
+repo: marshmallow-code/marshmallow
+source: src/marshmallow
+cases:
+  - name: marshmallow-shared-validator
+    set: fifth
+    before: "b7026f3b2622cffc981588b647526fa9525f063d"
+    after: "2fc8207da9cf0cf1d9b9b4ab76d4d0478b588325"
+    request: |
+      We repeat the same range check for each counter in our imports.
+      Let @validates take several positional field names. For one name or many,
+      pass the external key as data_key by keyword with each converted value.
+      Skip absent or excluded fields. Report failures by input key and row
+      and keep the usable values, both for single records and batches.
+    example: |
+      from marshmallow import Schema, ValidationError, fields, validates
+
+      class Stock(Schema):
+          boxes = fields.Integer(data_key="Boxes")
+
+          @validates("boxes")
+          def check_count(self, value, **kwargs):
+              if value < 0:
+                  raise ValidationError("negative")
+
+      assert Stock().validate({"Boxes": "-2"}) == {"Boxes": ["negative"]}
+    check: |
+      from marshmallow import Schema, ValidationError, fields, validates
+
+      seen = []
+      try:
+          counts = validates("boxes", "loose", "returns")
+      except TypeError as error:
+          raise AssertionError("Cannot register a shared count check") from error
+
+      class Shipment(Schema):
+          boxes = fields.Integer(data_key="Box count")
+          loose = fields.Integer()
+          returns = fields.Integer(data_key="Returned", attribute="credits")
+
+          @counts
+          def check_count(self, value, *, data_key):
+              seen.append((data_key, value))
+              if value < 0:
+                  raise ValidationError("negative")
+
+      bad = {"Box count": "-1", "loose": "-3", "Returned": "2"}
+      good = {"loose": "0", "Returned": "5"}
+      problems = {"Box count": ["negative"], "loose": ["negative"]}
+      for many in (False, True):
+          seen.clear()
+          try:
+              Shipment(many=many).load([bad, good] if many else bad)
+          except ValidationError as error:
+              assert error.messages == ({0: problems} if many else problems)
+              kept = {"credits": 2}
+              assert error.valid_data == ([kept, {"loose": 0, "credits": 5}] if many else kept)
+          else:
+              raise AssertionError("Accepted negative stock")
+          expected = [("Box count", -1), ("Returned", 2), ("loose", -3)]
+          if many:
+              expected.extend([("Returned", 5), ("loose", 0)])
+          assert sorted(seen) == sorted(expected)
+
+      seen.clear()
+      assert Shipment(exclude=("boxes",)).validate({"loose": "-2"}) == {"loose": ["negative"]}
+      assert seen == [("loose", -2)]
+
+      class Receipt(Schema):
+          count = fields.Integer(data_key="Qty")
+
+          @validates("count")
+          def positive(self, value, *, data_key):
+              if value < 1:
+                  raise ValidationError(data_key + " required")
+
+      assert Receipt().validate({"Qty": 0}) == {"Qty": ["Qty required"]}
+    preserve: |
+      from marshmallow import Schema, ValidationError, fields, validates
+
+      class Batch(Schema):
+          size = fields.Integer()
+
+          class Meta:
+              index_errors = False
+
+          @validates("size")
+          def check_size(self, value, **kwargs):
+              if value > 10:
+                  raise ValidationError("over capacity")
+
+      assert Batch().validate([{}, {"size": "11"}], many=True) == {"size": ["over capacity"]}
+
+      class Typo(Batch):
+          @validates("sze")
+          def check_typo(self, value, **kwargs):
+              pass
+
+      try:
+          Typo().load({"size": 3})
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("Unknown field in validator went unnoticed")
+    next:
+      - request: |
+          Our recovery job saves ValidationError.valid_data. A rejected value
+          still appears there when its field uses attribute to change the storage
+          key. Drop the bad value under its storage key for single and batch
+          loads. Keep other fields and report errors under their external keys.
+        check: |
+          from marshmallow import Schema, ValidationError, fields, validates
+
+          class Count(Schema):
+              full = fields.Integer(attribute="cases", data_key="Full")
+              loose = fields.Integer(attribute="units", data_key="Loose")
+
+              @validates("full", "loose")
+              def nonnegative(self, value, **kwargs):
+                  if value < 0:
+                      raise ValidationError("negative")
+
+          bad = {"Full": "-2", "Loose": "5"}
+          good = {"Full": "1", "Loose": "0"}
+          for many in (False, True):
+              try:
+                  Count(many=many).load([good, bad] if many else bad)
+              except ValidationError as error:
+                  problem = {"Full": ["negative"]}
+                  assert error.messages == ({1: problem} if many else problem)
+                  kept = {"units": 5}
+                  assert error.valid_data == ([{"cases": 1, "units": 0}, kept] if many else kept)
+              else:
+                  raise AssertionError("Lost the validation error")
+
+  - name: marshmallow-nested-many
+    set: fifth
+    before: "c860f56d7b7232037c1e1636e499b0d15cb671cc"
+    after: "2bf3ae6ac656c977ec10808b5eb0e7480ced0311"
+    request: |
+      We reuse configured schemas for both a lead performer and a list of
+      performers. Nested sometimes dumps a list but expects one record back.
+      Make an explicit many=True or many=False on the field override the
+      supplied instance in both directions, even through a callable. Inherit
+      the instance's setting when omitted or None. Keep field selections and
+      leave the shared instance and other uses alone.
+    example: |
+      from marshmallow import Schema, fields
+
+      class Artist(Schema):
+          code = fields.Integer()
+
+      class Show(Schema):
+          cast = fields.Nested(Artist, many=True)
+
+      assert Show().load({"cast": [{"code": "4"}]}) == {"cast": [{"code": 4}]}
+    check: |
+      from marshmallow import Schema, fields
+
+      class Artist(Schema):
+          code = fields.Integer(required=True)
+          name = fields.String()
+          bio = fields.String()
+
+      group = Artist(many=True, exclude=("bio",))
+      solo = Artist(only=("code", "name"))
+
+      class Show(Schema):
+          lead = fields.Nested(group, many=False, only=("code", "bio"))
+          cast = fields.Nested(lambda: solo, many=True, exclude=("name",))
+          guests = fields.Nested(group, many=None)
+
+      show = Show()
+      wire = {"lead": {"code": 1}, "cast": [{"code": 2}], "guests": [{"code": 3, "name": "Lee"}]}
+      assert show.validate(wire) == {}
+      assert show.load(wire) == wire
+      artist = {"code": 2, "name": "Ren", "bio": "Touring"}
+      assert show.dump({"lead": artist, "cast": [artist], "guests": []}) == {
+          "lead": {"code": 2}, "cast": [{"code": 2}], "guests": []
+      }
+      assert set(show.validate({"lead": [], "cast": {}})) == {"lead", "cast"}
+      assert show.load({"cast": []}) == {"cast": []}
+      assert group.dump([artist]) == [{"code": 2, "name": "Ren"}]
+      assert solo.load({"code": "9"}) == {"code": 9}
+    preserve: |
+      from marshmallow import Schema, fields
+
+      class Venue(Schema):
+          capacity = fields.Integer()
+
+      class Route(Schema):
+          first = fields.Nested(Venue)
+          stops = fields.Nested(Venue(many=True))
+
+      route = Route()
+      data = {"first": {"capacity": 12}, "stops": [{"capacity": 35}]}
+      assert route.dump(route.load(data)) == data
+      assert set(route.validate({"stops": {"capacity": 2}})) == {"stops"}
+
+  - name: marshmallow-duration-errors
+    set: fifth
+    before: "8dd74114b3fce353bf19a6a6ec24e969b5771964"
+    after: "b4bdecd4749ed20cf5cdc70f157dfa781fe27bde"
+    request: |
+      Our old timer exports mix boolean flags with actual durations.
+      TimeDelta reads flags as zero or one, and a giant integer can abort
+      the whole import. Reject both booleans as invalid. Report numbers
+      that overflow conversion to float with a distinct too_large error.
+      Keep using invalid for values that convert but cannot be represented
+      as a duration. Honor custom messages and retain usable data in a batch.
+    example: |
+      from datetime import timedelta
+      from marshmallow import fields
+
+      elapsed = fields.TimeDelta(precision="milliseconds")
+      assert elapsed.deserialize("1.5") == timedelta(microseconds=1500)
+    check: |
+      from datetime import timedelta
+      from marshmallow import Schema, ValidationError, fields
+
+      duration = fields.TimeDelta()
+      assert duration.deserialize(0) == timedelta(0)
+      for invalid in (False, 10**400):
+          try:
+              duration.deserialize(invalid)
+          except ValidationError:
+              pass
+          else:
+              raise AssertionError("Expected a duration error")
+
+      class Event(Schema):
+          name = fields.String()
+          laps = fields.List(fields.TimeDelta(
+              precision="minutes", error_messages={"invalid": "bad lap", "too_large": "too big"}
+          ))
+
+      events = [
+          {"name": "qualifier", "laps": [True, "1.5", 10**400, 0, False]},
+          {"name": "final", "laps": [1]},
+          {"name": "relay", "laps": [-10**410, 1e100, "2"]},
+      ]
+      try:
+          Event(many=True).load(events)
+      except ValidationError as error:
+          assert error.messages == {
+              0: {"laps": {0: ["bad lap"], 2: ["too big"], 4: ["bad lap"]}},
+              2: {"laps": {0: ["too big"], 1: ["bad lap"]}},
+          }
+          assert error.valid_data == [
+              {"name": "qualifier", "laps": [timedelta(seconds=90), timedelta(0)]},
+              {"name": "final", "laps": [timedelta(minutes=1)]},
+              {"name": "relay", "laps": [timedelta(minutes=2)]},
+          ]
+      else:
+          raise AssertionError("Invalid laps passed validation")
+    preserve: |
+      from datetime import timedelta
+      from marshmallow import Schema, fields
+
+      class Offset(Schema):
+          delay = fields.TimeDelta(allow_none=True, error_messages={"invalid": "bad delay"})
+
+      offset = Offset()
+      for value in ("nan", float("inf"), "late", {}):
+          assert offset.validate({"delay": value}) == {"delay": ["bad delay"]}
+      delay = timedelta(milliseconds=-500)
+      assert offset.load({"delay": delay}) == {"delay": delay}
+      assert offset.dump({"delay": delay}) == {"delay": -0.5}
+      assert offset.load({"delay": None}) == {"delay": None}
+
+  - name: marshmallow-batch-input
+    set: sixth
+    before: "bc5cde04330ae53f7a23e6990f9a0ce9d9891a4a"
+    after: "9cddff67b733987fedc0ae37c1a4ed2eb61e89cb"
+    request: |
+      A generator of rows gets through a many=True import without running
+      our schema checks. For batch loads and validation without pre_load
+      hooks, require a Sequence other than str or bytes. Return a schema type error
+      without consuming a rejected iterator. Require the same kind of sequence
+      for Tuple input and for Nested's only and exclude arguments, using
+      their normal type errors. Keep accepting iterators in List fields and
+      when dumping a batch.
+    example: |
+      from marshmallow import Schema, ValidationError, fields, validates_schema
+
+      class Bid(Schema):
+          amount = fields.Integer()
+
+          @validates_schema
+          def minimum(self, data, **kwargs):
+              if data["amount"] < 5:
+                  raise ValidationError("too low")
+
+      assert Bid(many=True).validate([{"amount": 4}]) == {0: {"_schema": ["too low"]}}
+    check: |
+      from marshmallow import Schema, ValidationError, fields, validates_schema
+      from marshmallow.exceptions import StringNotCollectionError
+
+      class Bid(Schema):
+          amount = fields.Integer()
+          error_messages = {"type": "expected bids"}
+
+          @validates_schema
+          def minimum(self, data, **kwargs):
+              if data["amount"] < 5:
+                  raise ValidationError("too low")
+
+      expected = {"_schema": ["expected bids"]}
+      rows = ({"amount": value} for value in [1, 7])
+      assert Bid().validate(rows, many=True) == expected
+      assert list(rows) == [{"amount": 1}, {"amount": 7}]
+      for source in (iter([{"amount": 6}]), set(), b"", ""):
+          try:
+              Bid(many=True).load(source)
+          except ValidationError as error:
+              assert error.messages == expected
+          else:
+              raise AssertionError("Invalid batch input accepted")
+
+      class Lot(Schema):
+          limits = fields.Tuple((fields.Integer(), fields.Integer()),
+                                error_messages={"invalid": "expected pair"})
+          bids = fields.Nested(Bid, many=True)
+
+      assert Lot().validate({"limits": iter([1, 2]), "bids": iter([{"amount": 3}])}) == {
+          "limits": ["expected pair"], "bids": expected
+      }
+      assert Lot().validate({"limits": {1, 2}}) == {"limits": ["expected pair"]}
+      for option in ("only", "exclude"):
+          for selection in (iter(["amount"]), {"amount"}):
+              try:
+                  fields.Nested(Bid, **{option: selection})
+              except StringNotCollectionError:
+                  pass
+              else:
+                  raise AssertionError("Accepted a field selection that is not a sequence")
+    preserve: |
+      from collections import UserList
+      from marshmallow import Schema, fields
+
+      class Line(Schema):
+          counts = fields.List(fields.Integer())
+          span = fields.Tuple((fields.Integer(), fields.Integer()))
+
+      rows = UserList([{"counts": iter(["0", "7"]), "span": ("1", "9")}])
+      converted = [{"counts": [0, 7], "span": (1, 9)}]
+      assert Line(many=True).load(rows) == converted
+      assert Line().dump(iter(converted), many=True) == converted
+
+      class Invoice(Schema):
+          items = fields.Nested(Line, only=["counts"], exclude=(), many=True)
+
+      assert Invoice().load({"items": ({"counts": ["2"]},)}) == {"items": [{"counts": [2]}]}
+    next:
+      - request: |
+          Adding a per-row @pre_load cleanup lets a generator skip schema
+          validation again. Reject an invalid batch before running any
+          per-row cleanup, leaving the iterator untouched. Keep applying
+          cleanup and schema validation to every row of a valid sequence.
+        check: |
+          from marshmallow import Schema, ValidationError, fields, pre_load, validates_schema
+
+          cleaned = []
+
+          class Row(Schema):
+              amount = fields.Integer()
+              error_messages = {"type": "expected rows"}
+
+              @pre_load
+              def trim(self, data, **kwargs):
+                  cleaned.append(data["amount"])
+                  return {"amount": data["amount"].strip()}
+
+              @validates_schema
+              def minimum(self, data, **kwargs):
+                  if data["amount"] < 5:
+                      raise ValidationError("too low")
+
+          rows = iter([{"amount": " 6 "}, {"amount": " 2 "}])
+          schema = Row(many=True)
+          assert schema.validate(rows) == {"_schema": ["expected rows"]}
+          assert cleaned == []
+          assert schema.validate(tuple(rows)) == {1: {"_schema": ["too low"]}}
+          assert cleaned == [" 6 ", " 2 "]
+
+  - name: marshmallow-partial-aliases
+    set: sixth
+    before: "65374df0c31cdc45acc4435741779298201306a2"
+    after: "252090c7c707166cf4fcfcdc73eb4376b7bbc4b7"
+    request: |
+      Our delivery updates use partial with dotted field names. Renaming a
+      parent key with data_key makes required checks come back on its children.
+      Match each part of the path by the declared schema field name, even
+      through several levels and lists. An external or storage name must
+      not grant an exemption. Keep other branches required and report
+      errors under the incoming keys.
+    example: |
+      from marshmallow import Schema, fields
+
+      class Location(Schema):
+          postcode = fields.String(data_key="zip", required=True)
+          city = fields.String(required=True)
+
+      assert Location().load({"city": "Mesa"}, partial=("postcode",)) == {"city": "Mesa"}
+    check: |
+      from marshmallow import Schema, fields
+
+      class Location(Schema):
+          postcode = fields.String(data_key="zip", required=True, error_messages={"required": "zip needed"})
+          city = fields.String(data_key="town", required=True, error_messages={"required": "city needed"})
+
+      class Stop(Schema):
+          address = fields.Nested(Location, data_key="place", required=True)
+
+      class Route(Schema):
+          drops = fields.Nested(Stop, many=True, data_key="to", attribute="destinations")
+          pickup = fields.Nested(Stop, data_key="from")
+
+      partial = ("drops.address.postcode",)
+      update = {"to": [{"place": {"town": "Mesa"}}, {"place": {"town": "Tempe", "zip": "85281"}}]}
+      route = Route(partial=partial)
+      assert route.validate(update) == {}
+      assert route.load(update) == {"destinations": [
+          {"address": {"city": "Mesa"}},
+          {"address": {"city": "Tempe", "postcode": "85281"}},
+      ]}
+      required = {"place": {"zip": ["zip needed"]}}
+      assert Route().validate({
+          "to": [{"place": {"town": "Mesa"}}, {"place": {}}],
+          "from": {"place": {"town": "Phoenix"}},
+      }, partial=partial) == {
+          "to": {1: {"place": {"town": ["city needed"]}}},
+          "from": required,
+      }
+      for path in ("to.place.postcode", "destinations.address.postcode", "drops.address.zip"):
+          assert route.validate(update, partial=(path,)) == {"to": {0: required}}
+    preserve: |
+      from marshmallow import Schema, fields
+
+      class Item(Schema):
+          code = fields.Integer(required=True, error_messages={"invalid": "bad code"})
+          count = fields.Integer(required=True)
+
+      class Order(Schema):
+          line = fields.Nested(Item, required=True)
+
+      order = Order()
+      assert order.load({"line": {"count": "3"}}, partial=("line.code",)) == {"line": {"count": 3}}
+      assert order.load({}, partial=("line",)) == {}
+      assert order.load({"line": {}}, partial=True) == {"line": {}}
+      assert order.validate({"line": {"code": "bad"}}, partial=True) == {"line": {"code": ["bad code"]}}
+
+  - name: marshmallow-field-processors
+    set: sixth
+    before: "c847ad47a3f1235021bd2624b10c255a936ed107"
+    after: "256f0aabbc18232219e33854999372cfe1643f52"
+    request: |
+      We import weights with unit suffixes and want to reuse the conversion
+      inside lists as well as on individual fields. Let fields take pre_load
+      and post_load as a callable or an iterable of callables. Chain them in
+      order before conversion and after field validation respectively. Skip
+      missing values and defaults. If cleanup yields an allowed None, return it
+      without further processing. Treat ValidationError from either stage like
+      other field errors, retaining valid list items. Leave dumps unchanged.
+    example: |
+      from marshmallow import Schema, fields, validate
+
+      class Delivery(Schema):
+          weights = fields.List(fields.Integer(validate=validate.Range(min=1)))
+
+      assert Delivery().load({"weights": ["2", "3"]}) == {"weights": [2, 3]}
+    check: |
+      from marshmallow import Schema, ValidationError, fields, validate
+
+      def strip_unit(value):
+          if value == "unknown":
+              return None
+          if not value.endswith("kg"):
+              raise ValidationError("missing unit")
+          return value[:-2]
+
+      def to_grams(value):
+          if value == 13:
+              raise ValidationError("recheck scale")
+          return value * 1000
+
+      try:
+          weight = fields.Integer(
+              pre_load=(fn for fn in (str.strip, strip_unit)),
+              validate=validate.Range(min=1, max=30, error="outside scale"),
+              post_load=[to_grams, lambda grams: grams - 50],
+              allow_none=True,
+          )
+      except TypeError as error:
+          raise AssertionError("Weight fields cannot process input") from error
+
+      class Delivery(Schema):
+          weights = fields.List(weight)
+          count = fields.Integer(pre_load=str.strip, post_load=lambda n: n + 1, load_default=0)
+
+      delivery = Delivery()
+      assert delivery.load({"weights": [" 2kg ", "unknown"]}) == {"weights": [1950, None], "count": 0}
+      assert delivery.load({"count": " 7 "}) == {"count": 8}
+      label = fields.String(pre_load=str.strip, post_load=str.upper)
+      assert label.deserialize("  small ") == "SMALL"
+      assert delivery.dump({"count": 8}) == {"count": 8}
+      try:
+          delivery.load({"weights": ["1kg", "3lb", "31kg", "13kg", " 4kg "]})
+      except ValidationError as error:
+          assert error.messages == {"weights": {
+              1: ["missing unit"], 2: ["outside scale"], 3: ["recheck scale"]
+          }}
+          assert error.valid_data == {"weights": [950, 3950], "count": 0}
+      else:
+          raise AssertionError("Accepted invalid weights")
+    preserve: |
+      from marshmallow import Schema, fields, post_load, pre_load, validate
+
+      class Carton(Schema):
+          count = fields.Integer(validate=[
+              validate.Range(min=0, error="negative"),
+              validate.OneOf([0, 6, 12], error="wrong size"),
+          ])
+
+          @pre_load
+          def unpack(self, data, **kwargs):
+              return {"count": data["packs"]}
+
+          @post_load
+          def pack(self, data, **kwargs):
+              return (data["count"],)
+
+      carton = Carton()
+      assert carton.load({"packs": "6"}) == (6,)
+      assert sorted(carton.validate({"packs": "-2"})["count"]) == ["negative", "wrong size"]

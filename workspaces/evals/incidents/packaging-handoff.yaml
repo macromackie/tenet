@@ -1,0 +1,487 @@
+repo: pypa/packaging
+source: src/packaging
+cases:
+  - name: lock-marker-contexts
+    set: ninth
+    before: "8e49b4373731bffb110c9583e64ad802cb67c7ea"
+    after: "3910129009b25dd1aa1fe32e644bc891188c56fe"
+    request: |
+      Our lock file uses conditions like 'lint' in dependency_groups.
+      Let Marker and Requirement parse extras and dependency_groups.
+      For `in` and `not in`, compare whole names in the supplied set or
+      frozenset using the same normalization as extra. Add a context
+      argument to Marker.evaluate. In lock_file, default both new
+      variables to empty sets. In metadata, the default context, only
+      extra defaults to an empty string. In requirement, default none
+      of the three. Honor explicit values in every context and raise
+      KeyError on a missing variable without a default.
+    example: |
+      from packaging.requirements import Requirement
+      dep = Requirement("spell ; extra == 'user-guide'")
+      assert dep.marker.evaluate({"extra": "User.Guide"})
+    check: |
+      from packaging.markers import Marker, InvalidMarker
+      from packaging.requirements import Requirement
+      text = "'Fast.IO' in extras and 'qa-suite' in dependency_groups and 'qa' not in dependency_groups"
+      try:
+          condition = Marker(text)
+      except InvalidMarker:
+          raise AssertionError("cannot read lock file condition") from None
+      dep = Requirement("runner ; " + text)
+      chosen = {"extras": frozenset({"FAST_io"}), "dependency_groups": {"QA.Suite"}}
+      for marker in (condition, dep.marker, Requirement(str(dep)).marker):
+          assert marker.evaluate(chosen, context="lock_file")
+          assert marker.evaluate(chosen, context="requirement")
+          assert marker.evaluate(chosen)
+          assert not marker.evaluate({"extras": chosen["extras"]}, context="lock_file")
+          assert not marker.evaluate(dict(chosen, extras={"fast"}), context="lock_file")
+          assert not marker.evaluate(dict(chosen, dependency_groups={"qa", "qa-suite"}), context="lock_file")
+      assert chosen == {"extras": {"FAST_io"}, "dependency_groups": {"QA.Suite"}}
+      for key in ("extras", "dependency_groups", "extra"):
+          marker = Marker("extra == ''" if key == "extra" else f"'dev' not in {key}")
+          for context in ("metadata", "requirement", "lock_file"):
+              supplied = "metadata" if key == "extra" else "lock_file"
+              if context == supplied:
+                  assert marker.evaluate(context=context)
+                  continue
+              try:
+                  marker.evaluate(context=context)
+              except KeyError:
+                  continue
+              raise AssertionError((key, context))
+    preserve: |
+      from packaging.markers import Marker
+      marker = Marker("extra == '' and python_version >= '3.9'")
+      assert marker.evaluate({"python_version": "3.11"})
+      assert marker.evaluate({"extra": None, "python_version": "3.10"})
+      assert Marker("'win' in sys_platform").evaluate({"sys_platform": "win32"})
+    next:
+      - request: |
+          Let our installer ask Requirement.applies(environment=None,
+          context="metadata") directly. Return True when no marker is
+          present. Otherwise match Marker.evaluate, including missing
+          variable errors and the caller's context.
+        check: |
+          from packaging.requirements import Requirement
+          assert hasattr(Requirement, "applies"), "no requirement check"
+          assert Requirement("plain").applies(context="lock_file")
+          dep = Requirement("builder ; 'CI.Test' in dependency_groups")
+          assert not dep.applies(context="lock_file")
+          assert dep.applies({"dependency_groups": {"ci_test"}}, context="lock_file")
+          assert Requirement("plain ; extra == ''").applies()
+          try:
+              dep.applies(context="requirement")
+          except KeyError:
+              pass
+          else:
+              raise AssertionError("missing group selection went unnoticed")
+
+  - name: compressed-tag-order
+    set: ninth
+    before: "af0026cff97a8f28d165d6ac4afb58b2cdc8ffc5"
+    after: "905c90c1eb8c77dede11899194ca4b0f5eaf188d"
+    request: |
+      Our upload checker needs to flag unsorted compressed wheel tags.
+      Keep reading historical files by default. Add a keyword-only
+      validate_order=False to parse_tag and parse_wheel_filename. When
+      enabled, require the dot-separated entries within each field to
+      be in lexicographic order as written. Allow ties. Report the
+      offending field in tags.UnsortedTagsError, a ValueError. For wheel
+      filenames, report InvalidWheelFilename identifying the wheel by its stem.
+    example: |
+      from packaging.utils import parse_wheel_filename
+      tags = parse_wheel_filename("client-1-py2.py3-none-any.whl")[-1]
+      assert {tag.interpreter for tag in tags} == {"py2", "py3"}
+    check: |
+      from packaging import tags
+      from packaging.utils import InvalidWheelFilename, parse_wheel_filename
+      assert hasattr(tags, "UnsortedTagsError"), "missing tag order error"
+      assert issubclass(tags.UnsortedTagsError, ValueError)
+      for value, field in [
+          ("cp39.cp310-none-any", "cp39.cp310"),
+          ("cp311-abi3.none.cp311-any", "abi3.none.cp311"),
+          ("py3-none-win_amd64.linux_x86_64", "win_amd64.linux_x86_64"),
+      ]:
+          assert tags.parse_tag(value, validate_order=False) == tags.parse_tag(value)
+          try:
+              tags.parse_tag(value, validate_order=True)
+          except tags.UnsortedTagsError as exc:
+              assert field in str(exc)
+          else:
+              raise AssertionError(value)
+          for prefix in ("cli-2-", "cli-2-7rc-"):
+              filename = prefix + value + ".whl"
+              assert parse_wheel_filename(filename, validate_order=False)[-1] == tags.parse_tag(value)
+              try:
+                  parse_wheel_filename(filename, validate_order=True)
+              except InvalidWheelFilename as exc:
+                  assert filename.removesuffix(".whl") in str(exc)
+              else:
+                  raise AssertionError(filename)
+      ordered = "cp310.cp39-abi3.none-linux_x86_64.win_amd64.win_amd64"
+      filename = "cli-2-7rc-" + ordered + ".whl"
+      tags_found = tags.parse_tag(ordered, validate_order=True)
+      assert len(tags_found) == 8
+      assert parse_wheel_filename(filename, validate_order=True)[2:] == ((7, "rc"), tags_found)
+      for parse, value in ((tags.parse_tag, ordered), (parse_wheel_filename, filename)):
+          try:
+              parse(value, True)
+          except TypeError:
+              continue
+          raise AssertionError("positional validation flag")
+    preserve: |
+      from packaging.tags import parse_tag
+      from packaging.utils import parse_wheel_filename
+      legacy = "py3.py2-none.abi3-win32.linux_i686"
+      result = parse_wheel_filename("old_cli-1.0-" + legacy + ".whl")
+      assert result[0] == "old-cli" and result[2] == ()
+      assert result[-1] == parse_tag(legacy) and len(result[-1]) == 8
+    next:
+      - request: |
+          Some publishers repeat a tag with different capitalization.
+          Add an independent reject_duplicates=False keyword on both
+          parsers. When enabled, reject repeated entries within any
+          one field ignoring case. Use tags.DuplicateTagError, a
+          ValueError, and InvalidWheelFilename for filenames.
+        check: |
+          from packaging import tags
+          from packaging.utils import InvalidWheelFilename, parse_wheel_filename
+          assert hasattr(tags, "DuplicateTagError"), "no duplicate tag error"
+          assert issubclass(tags.DuplicateTagError, ValueError)
+          for text in ("py3.py2.PY3-none-any", "cp310-abi3.ABI3-win32", "py3-none-any.any"):
+              filename = "tool-2-1-" + text + ".whl"
+              for parse, value, error in ((tags.parse_tag, text, tags.DuplicateTagError),
+                                          (parse_wheel_filename, filename, InvalidWheelFilename)):
+                  try:
+                      parse(value, reject_duplicates=True)
+                  except error:
+                      continue
+                  raise AssertionError(value)
+          value = "cp39.cp310-cp39-any"
+          assert tags.parse_tag(value, reject_duplicates=True) == tags.parse_tag(value)
+          try:
+              tags.parse_tag(value, reject_duplicates=True, validate_order=True)
+          except tags.UnsortedTagsError:
+              pass
+          else:
+              raise AssertionError("order check lost")
+
+  - name: impossible-build-constraints
+    set: ninth
+    before: "06c6555f44f0f7b84459c876375c5b1d52ee7fef"
+    after: "3f4f5d46808f51709aba8341d4121f20752b3235"
+    request: |
+      Our resolver downloads the index even when a build's constraints
+      contradict each other. Add SpecifierSet.is_unsatisfiable(). Return
+      True only if no version can meet the whole set, including sets
+      combined with &. Consider possible versions independently of which
+      ones have been published. Honor wildcard exclusions, compatible
+      releases, epochs, local and post releases, and case-insensitive
+      literal === pins. Respect changes to the set's prerelease policy.
+    example: |
+      from packaging.specifiers import SpecifierSet
+      selected = SpecifierSet("~=4.1.3") & "!=4.1.4"
+      assert list(selected.filter(["4.1.4", "4.1.5", "4.2"])) == ["4.1.5"]
+    check: |
+      from packaging.specifiers import SpecifierSet
+      assert hasattr(SpecifierSet, "is_unsatisfiable"), "no conflict check"
+      for text in (
+          ">=2,<4,!=2.*,!=3.*", "~=2.7.1,!=2.7.*", "<0",
+          "==1!5.2,==5.2", "==3+lab,!=3.0", ">5,<5.post2",
+          ">=7rc1,<7", "===Nightly,>=1", "===1.02,===1.2",
+      ):
+          assert SpecifierSet(text).is_unsatisfiable(), text
+      for text in (
+          "", ">2.1,<2.1.1", "~=2.7,!=2.7.*",
+          "==3+lab,<=3.0", ">5.post1,<5.post3", "==1!2.*,>=1!2.1",
+          "===Nightly,===NIGHTLY", "===1.02,==1.2",
+      ):
+          assert not SpecifierSet(text).is_unsatisfiable(), text
+
+      allowed = SpecifierSet(">=7rc1,<=7")
+      assert not allowed.is_unsatisfiable()
+      preview = allowed & SpecifierSet("!=7")
+      for policy in (True, False, True):
+          preview.prereleases = policy
+          assert preview.is_unsatisfiable() is (not policy)
+      assert "7" in allowed and not allowed.is_unsatisfiable()
+    preserve: |
+      from packaging.specifiers import SpecifierSet
+      releases = ["1.9", "2", "2+local", "2.post1", "2.1rc1"]
+      selected = SpecifierSet(">=2,!=2.post1", prereleases=False)
+      assert list(selected.filter(releases)) == ["2", "2+local"]
+      assert list(selected.filter(releases, prereleases=True)) == ["2", "2+local", "2.1rc1"]
+    next:
+      - request: |
+          Let a client preview a policy change with a keyword-only
+          prereleases override on is_unsatisfiable. True and False
+          apply just to that query. None or omission uses the current
+          policy. Keep the set and subsequent answers unchanged.
+        check: |
+          from packaging.specifiers import SpecifierSet
+          preview = SpecifierSet(">=3b2,<3rc1", prereleases=False)
+          assert preview.is_unsatisfiable()
+          try:
+              assert not preview.is_unsatisfiable(prereleases=True)
+          except TypeError:
+              raise AssertionError("no policy override") from None
+          assert preview.prereleases is False and preview.is_unsatisfiable(prereleases=None)
+          preview.prereleases = True
+          assert preview.is_unsatisfiable(prereleases=False)
+          assert preview.prereleases is True and not preview.is_unsatisfiable()
+          assert SpecifierSet(">=2,<2").is_unsatisfiable(prereleases=True)
+          assert not SpecifierSet(">=3rc1,<=3").is_unsatisfiable(prereleases=False)
+
+  - name: write-wheel-metadata
+    set: tenth
+    before: "888eb1452625196985701e2727c5416b70e969fd"
+    after: "3b20e0fd026f90c0f7094e083d09a70bef86d051"
+    request: |
+      Our wheel builder can read distribution metadata but has to
+      rebuild the headers by hand. Add Metadata.as_rfc822() returning
+      a fresh email message for the METADATA file. Keep Unicode text
+      in as_string() and return matching UTF-8 data from as_bytes().
+      Write validated values under their standard header names and
+      skip absent fields. Repeat list fields except Keywords, which
+      takes one comma-separated header. Give each Project-URL its label
+      and URL. Fold multiline headers with indented continuations.
+      Keep the description intact in the body.
+    example: |
+      from packaging.metadata import Metadata
+      meta = Metadata.from_raw(dict(metadata_version="2.3", name="reader", version="v02"))
+      assert str(meta.version) == "2"
+    check: |
+      from email.parser import Parser
+      from packaging.metadata import Metadata
+      from packaging.requirements import Requirement
+      raw = dict(metadata_version="2.3", name="reader", version="v02.0",
+                 summary="Café", description="Notes ☕\n\nFrom the team\n",
+                 keywords=["tea", "coffee"], license="First line\nSecond line",
+                 project_urls={"Home": "https://example.org", "Docs": "https://example.org/docs"},
+                 classifiers=["Topic :: Education", "Topic :: Utilities"],
+                 requires_dist=["book >=1", "ink ; os_name == 'nt'"])
+      meta = Metadata.from_raw(raw)
+      assert hasattr(meta, "as_rfc822"), "no METADATA writer"
+      message = meta.as_rfc822()
+      text = message.as_string()
+      assert message.as_bytes() == text.encode("utf-8")
+      assert "Café" in text
+      parsed = Parser().parsestr(text)
+      assert parsed["Name"] == "reader" and parsed["Version"] == "2.0"
+      assert parsed["Metadata-Version"] == "2.3" and "Author" not in parsed
+      assert parsed.get_all("Classifier") == raw["classifiers"]
+      assert len(parsed.get_all("Keywords")) == 1
+      assert [word.strip() for word in parsed["Keywords"].split(",")] == raw["keywords"]
+      assert Metadata.from_email(text).project_urls == raw["project_urls"]
+      assert [Requirement(dep) for dep in parsed.get_all("Requires-Dist")] == meta.requires_dist
+      assert parsed["License"].split() == ["First", "line", "Second", "line"]
+      assert len(parsed["License"].splitlines()) == 2
+      assert "Description" not in parsed and parsed.get_payload() == raw["description"]
+      del message["Name"]
+      assert meta.as_rfc822()["Name"] == "reader"
+      small = Metadata.from_email("Metadata-Version: 2.1\nName: spare\nVersion: 1\n\n")
+      assert Metadata.from_email(small.as_rfc822().as_bytes()).name == "spare"
+    preserve: |
+      from packaging.metadata import Metadata
+      text = "Metadata-Version: 2.3\nName: kit\nVersion: 1\nKeywords: box, tools\n\nRead me\n"
+      for content in (text, text.encode()):
+          meta = Metadata.from_email(content)
+          assert meta.description == "Read me\n" and meta.keywords == ["box", "tools"]
+          assert meta.project_urls is None
+    next:
+      - request: |
+          Our public mirror omits selected metadata fields. Give
+          as_rfc822 an omit keyword accepting an iterable of raw field
+          names. Suppress every occurrence for that message, including
+          the body for description. Raise ValueError for unknown names
+          or required fields. Leave the metadata intact.
+        check: |
+          from packaging.metadata import Metadata
+          meta = Metadata.from_raw(dict(metadata_version="2.3", name="cli", version="1",
+                                        description="internal", requires_dist=["a", "b"],
+                                        author="Team", summary="Tools"))
+          try:
+              public = meta.as_rfc822(omit=iter(["description", "requires_dist", "author"]))
+          except TypeError:
+              raise AssertionError("cannot omit fields") from None
+          assert "internal" not in public.as_string()
+          assert public["Summary"] == "Tools" and "Requires-Dist" not in public and "Author" not in public
+          full = meta.as_rfc822()
+          assert len(full.get_all("Requires-Dist")) == 2 and full.get_payload() == "internal"
+          for key in ("name", "version", "metadata_version", "unknown"):
+              try:
+                  meta.as_rfc822(omit=["author", key])
+              except ValueError:
+                  continue
+              raise AssertionError(key)
+
+  - name: structured-build-versions
+    set: tenth
+    before: "77a4f3fe0bcf9aacb74959a1f2f73ed0b2133eac"
+    after: "59f183fe90da403e41eef339ce9088bda0fe4cd3"
+    request: |
+      Our release service stores version fields separately. Let us
+      construct a Version with Version.from_parts using keyword-only
+      arguments. Require a release tuple. Default epoch to zero and pre,
+      post, dev and local to None. Apply the existing field validation
+      from __replace__, raising InvalidVersion for invalid values.
+      Both paths should accept prerelease labels such as Alpha, BETA,
+      c, pre and preview in (label, number) pairs. Match the spelling,
+      comparisons and hashing of parsed versions. Preserve subclasses.
+      Expose normalize_pre(label) in packaging.version to return the
+      canonical prerelease label or lowercase an unfamiliar label.
+    example: |
+      from packaging.version import Version
+      assert str(Version("1.0Preview3+LAB_01")) == "1.0rc3+lab.1"
+    check: |
+      from packaging import version
+      from packaging.version import Version, InvalidVersion
+
+      class Build(Version):
+          pass
+
+      assert hasattr(Version, "from_parts"), "cannot assemble a version"
+      assert Build.from_parts(release=(0,)) == Version("0")
+      base = Build("2!1.3.0.post0.dev1+LAB_01")
+      originals = {base: "base"}
+      for label, suffix in (("Alpha", "a"), ("BETA", "b"), ("C", "rc"), ("pRe", "rc"),
+                            ("Preview", "rc"), ("RC", "rc")):
+          assert version.normalize_pre(label) == suffix
+          expected = Version(f"2!1.3.0{suffix}3.post0.dev1+lab.1")
+          made = Build.from_parts(epoch=2, release=(1, 3, 0), pre=(label, 3),
+                                  post=0, dev=1, local="LAB_01")
+          for candidate in (made, base.__replace__(pre=(label, 3))):
+              assert isinstance(candidate, Build)
+              assert str(candidate) == str(expected)
+              assert {expected: "preview"}[candidate] == "preview" and candidate < base
+      assert version.normalize_pre("NightLY") == "nightly"
+      assert originals[Version("2!1.3.post0.dev1+lab.1")] == "base" and base.pre is None
+      for invalid in (dict(epoch=-1), dict(release=()), dict(release=(1, -1)),
+                      dict(pre=("next", 1)), dict(pre=("alpha", -1)),
+                      dict(post=-1), dict(dev=-1), dict(local="a..b")):
+          for create in (Build.from_parts, base.__replace__):
+              try:
+                  create(**{"release": (1,), **invalid})
+              except InvalidVersion:
+                  continue
+              raise AssertionError(invalid)
+      for args in ((), ((1, 0),)):
+          try:
+              Version.from_parts(*args)
+          except TypeError:
+              continue
+          raise AssertionError("release must be a required keyword")
+    preserve: |
+      from packaging.version import Version
+      original = Version("1!3.0b2.post1.dev3+X")
+      clean = original.__replace__(pre=None, local=None)
+      assert str(clean) == "1!3.0.post1.dev3"
+      assert original.pre == ("b", 2) and original.local == "x"
+      assert Version("1.0rc1") < Version("1.0") < Version("1.0.post1")
+    next:
+      - request: |
+          The release form now sends pre as a string too. In from_parts
+          and __replace__, accept a prerelease label followed by optional
+          decimal digits, defaulting to zero. Use the same aliases as
+          tuple inputs. Reject signs, trailing text and unknown labels
+          with InvalidVersion.
+        check: |
+          from packaging.version import Version, InvalidVersion
+          for create in (Version.from_parts, Version("5").__replace__):
+              for text, expected in (("Alpha", "5a0"), ("pREView003", "5rc3"), ("B2", "5b2")):
+                  try:
+                      result = create(release=(5,), pre=text)
+                  except InvalidVersion:
+                      raise AssertionError(text) from None
+                  assert str(result) == expected
+              for text in ("b-2", "alpha+2", "rc2.dev1", "next1", ""):
+                  try:
+                      create(release=(5,), pre=text)
+                  except InvalidVersion:
+                      continue
+                  raise AssertionError(text)
+
+  - name: mobile-wheel-targets
+    set: tenth
+    before: "7ca67dc89c204fd4773793da8d9cfb38b738ea07"
+    after: "08c75d0881f9190add04c162b930c27b0fd759a3"
+    request: |
+      Our mobile build farm offers iOS 25 wheels even though Apple
+      skipped from 18 to 26. Add tvos_platforms, watchos_platforms and
+      visionos_platforms alongside ios_platforms. Use each lowercase
+      OS name as its prefix. Keep the iOS version and multiarch arguments
+      and descending order, starting at the target minor and trying
+      .9 through .0 on older majors. Before 26 include only majors
+      12–18 for iOS and tvOS, 9–11 for watchOS and 2 for visionOS.
+      Honor these gaps even for a target in the gap. Route the current
+      system through platform_tags and sys_tags, keeping iPadOS on
+      iOS tags. Use the interpreter's multiarch and the system's major
+      and minor by default. Fall back to the oldest supported version
+      if the system cannot report a release.
+    example: |
+      from packaging.tags import ios_platforms
+      assert list(ios_platforms((12, 1), "arm64-iphoneos")) == [
+          "ios_12_1_arm64_iphoneos", "ios_12_0_arm64_iphoneos"]
+    check: |
+      import platform
+      import sys
+      import sysconfig
+      from unittest.mock import patch
+      from packaging import tags
+      assert "ios_25_9_arm64_iphoneos" not in tags.ios_platforms((26, 1), "arm64-iphoneos")
+      sysconfig.get_config_vars()
+      for system, prefix, arch, oldest, last in [
+          ("iOS", "ios", "arm64-iphoneos", 12, 18),
+          ("iPadOS", "ios", "arm64-iphonesimulator", 12, 18),
+          ("tvOS", "tvos", "arm64-appletvos", 12, 18),
+          ("watchOS", "watchos", "arm64_32-watchos", 9, 11),
+          ("visionOS", "visionos", "arm64-xros", 2, 2),
+      ]:
+          generate = getattr(tags, prefix + "_platforms")
+          suffix = arch.replace("-", "_")
+          targets = list(generate(version=(26, 1), multiarch=arch))
+          legacy = list(generate((last, 9), arch))
+          assert targets == [f"{prefix}_26_1_{suffix}", f"{prefix}_26_0_{suffix}", *legacy]
+          assert len(legacy) == 10 * (last - oldest + 1)
+          assert legacy[0] == f"{prefix}_{last}_9_{suffix}"
+          assert legacy[-1] == f"{prefix}_{oldest}_0_{suffix}"
+          assert list(generate((25, 3), arch)) == legacy
+          assert not list(generate((oldest - 1, 9), arch))
+          assert list(generate((27, 0), arch))[1] == f"{prefix}_26_9_{suffix}"
+          with (patch.object(platform, "system", return_value=system),
+                patch.object(sys.implementation, "_multiarch", arch)):
+              with patch.object(platform, "ios_ver", create=True, return_value=(system, "26.1.4", "", False)):
+                  assert list(tags.platform_tags()) == targets
+                  assert next(tags.sys_tags()).platform == targets[0]
+              def no_release(system="", release="", model="", is_simulator=False):
+                  return system, release, model, is_simulator
+              with patch.object(platform, "ios_ver", create=True, side_effect=no_release):
+                  assert list(tags.platform_tags()) == [legacy[-1]]
+    preserve: |
+      from packaging.tags import ios_platforms, android_platforms
+      platforms = list(ios_platforms((13, 0), "x86_64-iphonesimulator"))
+      assert platforms[:2] == ["ios_13_0_x86_64_iphonesimulator", "ios_12_9_x86_64_iphonesimulator"]
+      assert len(platforms) == 11
+      assert next(android_platforms(31, "arm64-v8a")) == "android_31_arm64_v8a"
+    next:
+      - request: |
+          Our builds can now declare a minimum deployment target. Add
+          an optional minimum_version keyword to all four mobile Apple
+          generators. Exclude tags older than that major and minor,
+          keeping the minimum itself if supported. Never add versions
+          from a gap or below the platform floor. None keeps all tags.
+        check: |
+          from packaging import tags
+          generators = tags.ios_platforms, tags.tvos_platforms, tags.watchos_platforms, tags.visionos_platforms
+          for generate in generators:
+              all_tags = list(generate((26, 2), "arm64"))
+              def select(minimum):
+                  return list(generate((26, 2), "arm64", minimum_version=minimum))
+              try:
+                  assert select((26, 1)) == all_tags[:2]
+              except TypeError:
+                  raise AssertionError("no deployment minimum") from None
+              assert select((24, 0)) == all_tags[:3]
+              assert select((26, 3)) == []
+              assert select((1, 0)) == all_tags
+              assert select(None) == all_tags

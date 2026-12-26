@@ -417,15 +417,17 @@ function describe(item: Item, waiting: string[], snapshot: Snapshot) {
   lines.push(...sources, wrap(problem), wrap("Done when: " + doneWhen));
   if (title || first.title || findings.length > 1)
     lines.push("   " + [...new Set(findings.map((f) => f.contract))].join(" · "));
-  for (const { refused } of findings)
-    for (const past of refused ?? []) lines.push(wrap(`Refused: "${past.reason}" ${past.why}`));
+  for (const { replies } of findings)
+    for (const past of replies ?? [])
+      lines.push(wrap(`${past.narrowed ? "Narrowed" : "Refused"}: "${past.reason}" ${past.why}`));
   if (findings.every(refusedTwice))
     lines.push("   Fix it or ask the contract owner. Two reasons were refused.");
   return lines.join("\n");
 }
 
 /** A checker gives way to someone who keeps rewording a reason, and that settles nothing. */
-const refusedTwice = ({ refused = [] }: Finding) => refused.length > 1;
+const refusedTwice = ({ replies = [] }: Finding) =>
+  replies.length > 1 && replies.slice(-2).every((reply) => !reply.narrowed);
 
 const firstLine = (quote: string) => quote.trim().split("\n")[0]?.trim() ?? "";
 

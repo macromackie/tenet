@@ -1,0 +1,375 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sql-batch-format
+    set: fifth
+    before: "13577264eb38b88e24825022fea4bd4351449e7c"
+    after: "31903e09db518ee3969110073427196ef9cd46c3"
+    request: |
+      Our commit hook passes all changed SQL files to sqlformat at once.
+      Add --in-place to rewrite one or more files with the selected
+      formatting and encoding. Keep stdout empty. If a file can't be
+      read, report its path on stderr, finish the other files and exit
+      unsuccessfully. Reject stdin in place. For multiple inputs require
+      --in-place and reject -o before writing anything. Keep single-file
+      output and stdin working as usual.
+    example: |
+      import subprocess, sys
+      run = subprocess.run([sys.executable, "-m", "sqlparse", "-k", "upper", "-"],
+                           input=b"select 9", capture_output=True)
+      assert run.returncode == 0 and run.stdout == b"SELECT 9"
+    check: |
+      from pathlib import Path
+      import subprocess, sys
+      def format_files(*args):
+          return subprocess.run([sys.executable, "-m", "sqlparse", "--encoding", "latin1",
+                                 "-k", "upper", *args], input=b"select 3", capture_output=True)
+      a, b, out = map(Path, ["open shift.sql", "close.sql", "review.sql"])
+      a.write_bytes(b"select 'caf\xe9' from shops")
+      b.write_bytes(b"select 'soir' from shifts")
+      out.write_bytes(b"pending")
+      for args in [(a, b), ("-o", out, a, b), ("--in-place", "-o", out, a, b),
+                   ("--in-place", "-")]:
+          run = format_files(*args)
+          assert run.returncode and run.stderr and not run.stdout
+          assert a.read_bytes() == b"select 'caf\xe9' from shops"
+          assert b.read_bytes() == b"select 'soir' from shifts" and out.read_bytes() == b"pending"
+      run = format_files("--in-place", a, "missing.sql", b)
+      assert run.returncode and b"missing.sql" in run.stderr and not run.stdout
+      assert a.read_bytes() == b"SELECT 'caf\xe9' FROM shops"
+      assert b.read_bytes() == b"SELECT 'soir' FROM shifts"
+      b.write_bytes(b"select 42")
+      run = format_files("--in-place", a, b)
+      assert run.returncode == 0 and not run.stdout and b.read_bytes() == b"SELECT 42"
+      a.write_bytes(b"select 7")
+      run = format_files("--in-place", a)
+      assert run.returncode == 0 and not run.stdout and a.read_bytes() == b"SELECT 7"
+    preserve: |
+      from pathlib import Path
+      import subprocess, sys
+      query = Path("items.sql")
+      query.write_text("SELECT sku FROM stock")
+      cmd = [sys.executable, "-m", "sqlparse", "-k", "lower"]
+      run = subprocess.run([*cmd, query], capture_output=True)
+      assert run.returncode == 0 and run.stdout == b"select sku from stock"
+      run = subprocess.run([*cmd, "-o", "copy.sql", query], capture_output=True)
+      assert run.returncode == 0 and not run.stdout
+      assert Path("copy.sql").read_text() == "select sku from stock"
+      assert query.read_text() == "SELECT sku FROM stock"
+    next:
+      - request: |
+          CI needs a read-only --check mode for one or more files. List
+          only paths that would change, one per line in input order on
+          stdout. Apply the usual format options. Report unreadable paths
+          on stderr and continue. Exit successfully only if every file was
+          readable and already formatted.
+        check: |
+          from pathlib import Path
+          import subprocess, sys
+          paths = [Path(name) for name in ("z.sql", "stable.sql", "a.sql")]
+          sources = ["select 1", "SELECT 2", "select 3"]
+          for path, source in zip(paths, sources):
+              path.write_text(source)
+          cmd = [sys.executable, "-m", "sqlparse", "--check", "-k", "upper"]
+          run = subprocess.run([*cmd, *paths], capture_output=True, text=True)
+          assert run.returncode and run.stdout.splitlines() == ["z.sql", "a.sql"]
+          assert [p.read_text() for p in paths] == sources
+          run = subprocess.run([*cmd, "gone.sql", paths[0]], capture_output=True, text=True)
+          assert run.returncode and "gone.sql" in run.stderr and run.stdout.splitlines() == ["z.sql"]
+          assert paths[0].read_text() == sources[0]
+          run = subprocess.run([*cmd, "gone.sql", paths[1]], capture_output=True, text=True)
+          assert run.returncode and "gone.sql" in run.stderr and not run.stdout
+          run = subprocess.run([*cmd, paths[1]], capture_output=True)
+          assert run.returncode == 0 and not run.stdout
+
+  - name: sql-procedure-handlers
+    set: fifth
+    before: "cd4a723ee509437166b0f3e0fd62322ecc7bbd99"
+    after: "990500a149920b02b2b6e5ffe6e747dea7c6739e"
+    request: |
+      Our MySQL importer sends a procedure and the commands after it as
+      one statement when the procedure declares an error handler. In
+      split, parse and parsestream, keep the whole procedure together
+      and return later commands separately. Cover EXIT and CONTINUE
+      handlers, including empty blocks, single statements and line breaks
+      in the declaration. Preserve procedures with FOR loops or nested
+      IF statements and keep quoted text intact.
+    example: |
+      import sqlparse
+      proc = "CREATE PROCEDURE ping() BEGIN SELECT 'ok;'; END;"
+      assert sqlparse.split(proc + " CALL ping();") == [proc, "CALL ping();"]
+    check: |
+      import sqlparse
+      from io import StringIO
+      declarations = [
+          "DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN END;",
+          "declare continue handler\nfor not found set done = 1;",
+          "DECLARE CONTINUE HANDLER FOR 1062 BEGIN SELECT 'duplicate;'; SET done = 1; END; "
+          "DECLARE EXIT HANDLER  FOR SQLEXCEPTION BEGIN ROLLBACK; SELECT 'failed'; END;",
+      ]
+      for declaration in declarations:
+          proc = ("CREATE PROCEDURE ship() BEGIN DECLARE done INT DEFAULT 0; "
+                  + declaration + " INSERT INTO sent SELECT * FROM pending; SELECT done; END;")
+          commands = [proc, "CALL ship();", "SELECT 'finished;';"]
+          script = "\n".join(commands)
+          assert sqlparse.split(script) == commands
+          assert [str(s).strip() for s in sqlparse.parse(script)] == commands
+          assert [str(s).strip() for s in sqlparse.parsestream(StringIO(script))] == commands
+    preserve: |
+      import sqlparse
+      proc = ("CREATE PROCEDURE choose_bin() BEGIN IF ready THEN "
+              "IF stocked THEN SELECT 'HANDLER FOR x; END;'; ELSE SELECT 1; END IF; "
+              "ELSE SELECT 2; END IF; SELECT 3; END;")
+      loop = ("CREATE PROCEDURE replenish() BEGIN "
+              "FOR item IN (SELECT sku FROM bins) DO CALL restock(item.sku); "
+              "END FOR; SELECT 3; END;")
+      commands = [proc, "CALL choose_bin();", loop, "CALL replenish();"]
+      assert sqlparse.split("\n".join(commands)) == commands
+      assert [str(s).strip() for s in sqlparse.parse(" ".join(commands))] == commands
+    next:
+      - request: |
+          Some of those routines also declare cursors. Keep each cursor's
+          SELECT and the rest of the routine in the same statement, even
+          with a handler later in the declaration list. Return the commands
+          after the routine separately in split and parse.
+        check: |
+          import sqlparse
+          for handler in ["", "DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1; "]:
+              proc = ("CREATE PROCEDURE audit_bins() BEGIN DECLARE done INT DEFAULT 0; "
+                      "DECLARE inventory CURSOR FOR SELECT sku FROM bins; "
+                      + handler + "OPEN inventory; CLOSE inventory; END;")
+              parts = [proc, "CALL audit_bins();", "SELECT 1;"]
+              script = "\n".join(parts)
+              assert sqlparse.split(script) == parts
+              assert [str(s).strip() for s in sqlparse.parse(script)] == parts
+
+  - name: sql-exponent-aliases
+    set: fifth
+    before: "23d29933ddc4272b495d36e0e32d3eaf0c3ef76d"
+    after: "e66046785b816e5c2d22f101f36faefd19c4a771"
+    request: |
+      Our query generator uses table aliases like e42. The lineage report
+      loses those aliases because sqlparse reads them as floats. Treat
+      names starting with e or E and digits as identifiers, including
+      longer names, implicit aliases and aliases with AS. The alias lookups
+      and identifier case formatting should agree. Preserve scientific
+      literals like 12E4 and -1.5e-3 as single floats with the original
+      exponent case.
+    example: |
+      import sqlparse
+      source = sqlparse.parse("invoices i42")[0].tokens[0]
+      assert source.get_real_name() == "invoices" and source.get_alias() == "i42"
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      from sqlparse.sql import IdentifierList
+      query = "select * from orders e24, credits AS E89, invoices e5_local"
+      stmt, = sqlparse.parse(query)
+      lists = [g for g in stmt.get_sublists() if isinstance(g, IdentifierList)]
+      assert len(lists) == 1
+      fields = list(lists[0].get_identifiers())
+      assert all(hasattr(f, "get_alias") for f in fields)
+      assert [(f.get_real_name(), f.get_alias()) for f in fields] == [
+          ("orders", "e24"), ("credits", "E89"), ("invoices", "e5_local")
+      ]
+      query = "select e24.fee, e5_local, E98from, 4e-5 from orders e24"
+      names = [t.value for t in sqlparse.parse(query)[0].flatten() if t.ttype in T.Name]
+      assert names == ["e24", "fee", "e5_local", "E98from", "orders", "e24"]
+      assert sqlparse.format(query, identifier_case="upper") == (
+          "select E24.FEE, E5_LOCAL, E98FROM, 4e-5 from ORDERS E24"
+      )
+    preserve: |
+      import sqlparse
+      from sqlparse import tokens as T
+      query = "select 12E4, -2.50e-10, 1.2E-3, 'E89' from ledger"
+      floats = [t.value for t in sqlparse.parse(query)[0].flatten() if t.ttype in T.Number.Float]
+      assert floats == ["12E4", "-2.50e-10", "1.2E-3"]
+      assert sqlparse.format(query, identifier_case="lower") == query
+    next:
+      - request: |
+          Our exporter writes an explicit plus sign on positive exponents.
+          Recognize the complete scientific literal as one float even with
+          that sign. Keep addition after an identifier separate and leave
+          the exponent untouched when changing identifier case.
+        check: |
+          import sqlparse
+          from sqlparse import tokens as T
+          query = "select 13e+5, -4.5E+09, e8+2 from samples"
+          leaves = list(sqlparse.parse(query)[0].flatten())
+          assert [t.value for t in leaves if t.ttype in T.Number.Float] == ["13e+5", "-4.5E+09"]
+          assert [t.value for t in leaves if t.ttype in T.Operator] == ["+"]
+          assert sqlparse.format(query, identifier_case="upper") == (
+              "select 13e+5, -4.5E+09, E8+2 from SAMPLES"
+          )
+
+  - name: sql-transaction-openers
+    set: sixth
+    before: "acd8e5817b5be5f9b9a7b159c1bacc45179f4e44"
+    after: "5ca50a2ee9b39e9efeea33e01f132d628144fb69"
+    request: |
+      After a sqlparse upgrade our migration runner sends BEGIN WORK and
+      all later commands in a single call. Treat BEGIN WORK,
+      BEGIN TRANSACTION (including a transaction name) and SQLite BEGIN
+      DEFERRED, IMMEDIATE or EXCLUSIVE as transaction openers. End each at
+      its semicolon, even with comments or newlines after BEGIN. Make split
+      with and without strip_semicolon agree with parse on the boundaries.
+      Keep anonymous BEGIN blocks and plain BEGIN transactions working.
+    example: |
+      import sqlparse
+      parts = ["BEGIN;", "DELETE FROM queue;", "ROLLBACK;"]
+      assert sqlparse.split(" ".join(parts)) == parts
+    check: |
+      import sqlparse
+      for start in ["begin transaction nightly;", "BEGIN\nWORK;", "Begin Deferred Transaction;",
+                    "BEGIN /* writer */\nIMMEDIATE TRANSACTION;", "begin -- lock\nexclusive;"]:
+          parts = [start, "UPDATE jobs SET note='ready;';", "ROLLBACK;",
+                   "BEGIN TRANSACTION;", "SELECT 'retry;';", "COMMIT;"]
+          script = "\n".join(parts)
+          assert sqlparse.split(script) == parts
+          assert sqlparse.split(script, strip_semicolon=True) == [p[:-1] for p in parts]
+          assert [str(s).strip() for s in sqlparse.parse(script)] == parts
+    preserve: |
+      import sqlparse
+      block = "BEGIN /* WORK */ SELECT 'transaction;'; SELECT 2; END;"
+      parts = [block, "BEGIN;", "SELECT 'END;';", "COMMIT;"]
+      script = "\n".join(parts)
+      assert sqlparse.split(script) == parts
+      assert sqlparse.split(script, strip_semicolon=True) == [p[:-1] for p in parts]
+      assert [str(s).strip() for s in sqlparse.parse(script)] == parts
+    next:
+      - request: |
+          SQL Server migrations also use BEGIN TRAN and BEGIN DISTRIBUTED
+          TRANSACTION. Give them the same statement boundaries, including
+          optional names. Keep tran and distributed usable as ordinary
+          column names elsewhere.
+        check: |
+          import sqlparse
+          for start in ["BEGIN TRAN;", "begin /* retry */ tran billing;",
+                        "BEGIN\nDISTRIBUTED TRANSACTION invoice_sync;"]:
+              parts = [start, "SELECT 3;", "ROLLBACK;"]
+              batch = " ".join(parts)
+              assert sqlparse.split(batch) == parts
+              assert sqlparse.split(batch, strip_semicolon=True) == [p[:-1] for p in parts]
+              assert [str(s).strip() for s in sqlparse.parse(batch)] == parts
+          query = "select tran, distributed from tags"
+          assert sqlparse.format(query, keyword_case="upper") == "SELECT tran, distributed FROM tags"
+
+  - name: sql-adjacent-backticks
+    set: sixth
+    before: "fe39072fc24e879034fb1e439fb0a47c7c66d4a2"
+    after: "e575ae2c37359ab51b23ce44ccda4bb9bbfd3a5f"
+    request: |
+      Our MySQL exports omit spaces before backtick names. Two statements
+      with user@`host` can run together, and a semicolon inside a column
+      name after an operator can split a query. Keep each quoted name as
+      one Name token, including doubled backticks. Keep adjacent operators
+      separate from names and ? placeholders. Splitting, parsing, keyword
+      case and operator spacing should respect those boundaries.
+    example: |
+      import sqlparse
+      parts = ["select `bin;label` from bins;", "select 2;"]
+      assert sqlparse.split(" ".join(parts)) == parts
+    check: |
+      import sqlparse
+      from sqlparse import tokens as T
+      parts = ["grant select on shop.* to reader@`east-db`;",
+               "grant select on stock.* to loader@`west-db`;",
+               "select gross+`from;cost`, net-`n``select`, tax/? from sales;", "select 1;"]
+      script = "\n".join(parts)
+      assert sqlparse.split(script) == parts
+      statements = sqlparse.parse(script)
+      assert [str(s).strip() for s in statements] == parts
+      leaves = [t for s in statements for t in s.flatten()]
+      assert [t.value for t in leaves if t.ttype in T.Name and t.value.startswith("`")] == [
+          "`east-db`", "`west-db`", "`from;cost`", "`n``select`"
+      ]
+      assert [t.value for t in leaves if t.ttype in T.Name.Placeholder] == ["?"]
+      assert sqlparse.format(parts[2], keyword_case="upper", use_space_around_operators=True) == (
+          "SELECT gross + `from;cost`, net - `n``select`, tax / ? FROM sales;"
+      )
+    preserve: |
+      import sqlparse
+      query = "select @origin, rate<>?, 'a+`b`' from goods"
+      assert sqlparse.format(query, keyword_case="upper", use_space_around_operators=True) == (
+          "SELECT @origin, rate <> ?, 'a+`b`' FROM goods"
+      )
+      assert sqlparse.split("select 'a;`b`'; select 7;") == ["select 'a;`b`';", "select 7;"]
+    next:
+      - request: |
+          Preserve the spelling of backtick names when changing identifier
+          case too. In a qualified name, convert each unquoted part as usual.
+          Keep double-quoted names and string literals unchanged.
+        check: |
+          import sqlparse
+          query = """select Gross+`TaxRate`, Sku.`Bin``Id`, `Shop`.Qty, "MiXeD", 'xY' from Bins"""
+          assert sqlparse.format(query, identifier_case="upper") == (
+              """select GROSS+`TaxRate`, SKU.`Bin``Id`, `Shop`.QTY, "MiXeD", 'xY' from BINS"""
+          )
+          assert sqlparse.format(query, identifier_case="lower") == (
+              """select gross+`TaxRate`, sku.`Bin``Id`, `Shop`.qty, "MiXeD", 'xY' from bins"""
+          )
+
+  - name: sql-wrap-arguments
+    set: sixth
+    before: "3013ef4826ce8f7bf46c450debe816c9fcae2a05"
+    after: "6a830d8e48955549c5baf975c86155a12b1d1b2d"
+    request: |
+      With reindent enabled, wrap_after ignores long function calls in
+      our SELECT lists. Wrap the arguments at commas when the call runs
+      past the limit. Keep the first argument beside the function name.
+      Indent continuations one indent_width beyond the start of the name.
+      Keep commas inside quoted strings intact and put a space after
+      commas within a line. Support both format and sqlformat. Leave short
+      calls and calls with wrapping disabled on one line.
+    example: |
+      import sqlparse
+      query = "select pair(x, y) from bins"
+      assert sqlparse.format(query, reindent=True, wrap_after=32) == "select pair(x, y)\nfrom bins"
+    check: |
+      import subprocess, sys
+      import sqlparse
+      calls = [
+          ("coalesce", "backup_account", "region_default", "global_default"),
+          ("concat", "billing_name", "shipping_name", "'city,state'"),
+      ]
+      for name, first, second, third in calls:
+          query = f"select {name}({first},{second},{third}) from customers"
+          for width in [2, 4]:
+              pad = " " * (len("select ") + width)
+              expected = f"select {name}({first},\n{pad}{second},\n{pad}{third})\nfrom customers"
+              result = sqlparse.format(query, reindent=True, wrap_after=32, indent_width=width)
+              assert result == expected
+              cmd = [sys.executable, "-m", "sqlparse", "-r", "--wrap_after", "32",
+                     "--indent_width", str(width), "-"]
+              run = subprocess.run(cmd, input=query, capture_output=True, text=True)
+              assert run.returncode == 0 and run.stdout == expected
+      query = "select concat(town,',',region) from depots"
+      for limit in [0, 100]:
+          assert sqlparse.format(query, reindent=True, wrap_after=limit) == (
+              "select concat(town, ',', region)\nfrom depots"
+          )
+    preserve: |
+      import sqlparse
+      query = "select coalesce(backup_account, region_default, global_default) from customers"
+      for limit in [0, 100]:
+          assert sqlparse.format(query, reindent=True, wrap_after=limit) == (
+              "select coalesce(backup_account, region_default, global_default)\nfrom customers"
+          )
+      assert sqlparse.format(query, wrap_after=32) == query
+      assert sqlparse.format("select qty, sku from bins", reindent=True) == "select qty,\n       sku\nfrom bins"
+    next:
+      - request: |
+          Honor comma_first on wrapped function arguments. Move the comma
+          and one space to the start of the continuation, keeping the
+          argument text in the same column. Leave inline commas alone.
+        check: |
+          import sqlparse
+          query = "select coalesce(backup_account, region_default, global_default) from stores"
+          for width in [2, 4]:
+              pad = " " * (len("select ") + width - 2)
+              result = sqlparse.format(query, reindent=True, wrap_after=32,
+                                       comma_first=True, indent_width=width)
+              assert result == (f"select coalesce(backup_account\n{pad}, region_default"
+                                f"\n{pad}, global_default)\nfrom stores")
+          assert sqlparse.format("select pair(a, b) from bins", reindent=True,
+                                 wrap_after=100, comma_first=True) == "select pair(a, b)\nfrom bins"

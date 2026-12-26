@@ -2,11 +2,15 @@ import { expect, test } from "bun:test";
 import { author, authorBudget } from "../src/incidents/author.ts";
 
 const path = "package/units.py";
+const base = {
+  [path]: "# blank\n".repeat(20000) + "count = 1\n",
+  "package/tests/test_units.py": "count = 1",
+};
 const task = {
-  files: { [path]: "# blank\n".repeat(20000) + "count = 1\n", "package/tests/test_units.py": "count = 1" },
+  files: base,
+  base,
   request: "Return a positive even count.",
   example: "assert count > 0",
-  changes: {},
   contracts: {},
   check: "hidden assertion",
 };
@@ -24,16 +28,17 @@ test("the author can inspect a distant definition and recover from a failed exam
         expect(matches).toContain("package/units.py:20001 count = 1");
         return answer({ read: [`${path}:20001-20020`] });
       }
+      if (last.error) {
+        expect(last.applied).toEqual([]);
+        expect(last.probe?.output).toBe("0");
+        expect(excerpts[0]!.text).toContain("count = 0");
+        return answer({ edits: [edit("count = 0", "count = 4")] });
+      }
       if (last.probe) {
         expect(last.probe.output).toBe("0");
         expect(exampleResult.ok).toBe(false);
         expect(last.applied).toEqual([path]);
         return answer({ edits: [edit("count = 0", "count = 2"), edit("count = 1", "count = 4")] });
-      }
-      if (last.error) {
-        expect(last.applied).toEqual([]);
-        expect(excerpts[0]!.text).toContain("count = 0");
-        return answer({ edits: [edit("count = 0", "count = 4")] });
       }
       if (last.applied.length) return answer({});
       expect(excerpts[0]!.text).toContain("count = 1");
@@ -47,6 +52,26 @@ test("the author can inspect a distant definition and recover from a failed exam
   expect(result.done).toBe(true);
   expect(result.files[path]!.slice(-10)).toBe("count = 4\n");
   expect(result.cost).toBeCloseTo(0.06);
+});
+
+test("authors can find, read and update a public type stub with its implementation", async () => {
+  const stub = "package/units.pyi";
+  const files = { ...base, [stub]: "count: str" };
+  const result = await author({ ...task, base: files, files }, performance.now() + 10000, 0, {
+    async submit({ last, matches, excerpts }) {
+      if (!last) return { cost: 0, answer: { ...empty, search: ["count:"], read: [stub] } };
+      if (last.applied.length) return { cost: 0, answer: empty };
+      expect(matches).toContain(stub + ":1 count: str");
+      expect(excerpts[0]?.text).toBe("count: str");
+      const edits = [edit("count = 1", "count = 4"), { path: stub, replace: "str", with: "int" }];
+      return { cost: 0, answer: { ...empty, edits } };
+    },
+    async execute() {
+      return { ok: true, output: "" };
+    },
+  });
+  expect(result.done).toBe(true);
+  expect(result.files[stub]).toBe("count: int");
 });
 
 test("invalid edits cannot change tests and review spending can stop the next model call", async () => {
@@ -96,7 +121,7 @@ test("a passing example alone cannot finish a new request, but a sound inherited
   expect(blank.stop).toBe("turns");
   expect(blank.steps[0]!.error).toContain("No code changed");
   const existing = await author(
-    { ...task, changes: { [path]: "+count = 2" } },
+    { ...task, files: { ...base, [path]: "count = 2" } },
     performance.now() + 10000,
     0,
     tools,
@@ -126,51 +151,74 @@ test("a probe that failed to run does not undo an edit or hide the failure", asy
   expect(result.files[path]).toEndWith("count = 2\n");
 });
 
-test("only a review of the completed batch can clear a Python submission", async () => {
+test("a premature Python submission can recover by checking and reviewing the edited files", async () => {
   const reviews: string[] = [];
   const session = {
-    base: { [path]: "count = 0" },
     async review(files: Record<string, string>) {
       reviews.push(files[path]!);
       return { clear: true, cost: 0.04, feedback: "Pass" };
     },
   };
-  const draft = { ...task, files: { [path]: "count = 1" }, changes: { [path]: "+count = 1" }, session };
+  const draft = { ...task, base: { [path]: "count = 0" }, files: { [path]: "count = 1" }, session };
+  const probe = "assert count % 2 == 0";
   const result = await author(draft, performance.now() + 10000, 0, {
-    async submit({ independent, review, last }) {
+    async submit({ independent, review, last, changes, excerpts }) {
       if (independent) {
         expect(review).toBeUndefined();
-        return { cost: 0.01, answer: { ...empty, probe: "print(count)" } };
+        return { cost: 0.01, answer: { ...empty, probe } };
       }
-      if (last?.probe) return { cost: 0.01, answer: { ...empty, edits: [edit("1", "2")] } };
+      if (!excerpts.length) return { cost: 0.01, answer: { ...empty, read: [path] } };
+      if (last?.error) return { cost: 0.01, answer: { ...empty, probe, verify: true } };
+      if (last?.probe && !last.probe.ok) {
+        expect(last.probe.output).toBe("AssertionError");
+        expect(last.script).toBe(probe);
+        return { cost: 0.01, answer: { ...empty, edits: [edit("1", "2")] } };
+      }
+      expect(changes[path]).toContain("count = 2");
+      if (last?.applied.length) {
+        expect(last.probe).toBeUndefined();
+        expect(last.script).toBe(probe);
+        expect(review).toBeUndefined();
+      } else {
+        expect(last?.probe?.ok).toBe(true);
+        expect(review).toBe("Pass");
+      }
       return { cost: 0.01, answer: empty };
     },
-    async execute() {
-      return { ok: true, output: "1" };
+    async execute(files, script) {
+      const ok = script === task.example || files[path] === "count = 2";
+      return { ok, output: ok ? "" : "AssertionError" };
     },
   });
   expect(result.files[path]).toBe("count = 2");
-  expect(result.done).toBe(false);
-  expect(reviews).toEqual(["count = 1"]);
+  expect(result.done).toBe(true);
+  expect(reviews).toEqual(["count = 1", "count = 2"]);
 });
 
-test("an empty Python draft only starts review when its author requests verification of a change", async () => {
+test("only the requested edit starts review and it can run alongside its example", async () => {
   const reviewed: string[] = [];
   const files = { [path]: "count = 1" };
+  const checking = Promise.withResolvers<void>();
+  const reviewing = Promise.withResolvers<void>();
   const session = {
-    base: files,
     async review(current: Record<string, string>) {
       reviewed.push(current[path]!);
+      reviewing.resolve();
+      await checking.promise;
       return { clear: true, cost: 0.05, feedback: "Pass" };
     },
   };
-  const result = await author({ ...task, files, session }, performance.now() + 10000, 0, {
+  const result = await author({ ...task, base: files, files, session }, performance.now() + 10000, 0, {
     async submit({ last, review }) {
       if (!last) return { cost: 0.01, answer: { ...empty, edits: [edit("1", "3")] } };
       if (!review) return { cost: 0.01, answer: { ...empty, edits: [edit("3", "4")], verify: true } };
       return { cost: 0.01, answer: empty };
     },
-    async execute() {
+    async execute(current) {
+      if (current[path] === "count = 4") {
+        checking.resolve();
+        await reviewing.promise;
+      }
       return { ok: true, output: "" };
     },
   });

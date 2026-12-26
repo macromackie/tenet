@@ -1,0 +1,348 @@
+repo: Textualize/rich
+source: rich
+cases:
+  - name: rich-remaining-iterator-work
+    set: seventh
+    before: "4001aa91790c5faf46d9fbca35d335d76de52376"
+    after: "3520930cca919b9b0a3b8f9e2e0c2ff7c66c01ab"
+    request: |
+      Our import job resumes with a partially consumed iterator. Rich shows
+      a spinner even when the iterator knows how many items remain. In track
+      and Progress.track, take the length at the start of iteration, falling
+      back to Python's length hint for unsized inputs. Use positive estimates
+      for new and existing tasks. Missing or zero estimates leave new totals
+      unknown and existing totals intact. Keep iteration lazy. An explicit
+      total, even zero, should bypass estimation.
+    example: |
+      from rich.progress import Progress
+      p = Progress(auto_refresh=False)
+      assert list(p.track(["a", "b"])) == ["a", "b"]
+      assert p.tasks[0].total == 2
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.progress import Progress, track
+      p = Progress(auto_refresh=False)
+      rows = iter(["sent", "next", "last"])
+      next(rows)
+      run = iter(p.track(rows))
+      assert next(run) == "next"
+      assert p.tasks[0].total == 2
+      assert list(run) == ["last"] and p.tasks[0].finished
+
+      class Jobs:
+          def __length_hint__(self):
+              return 3
+          def __iter__(self):
+              yield "open"
+              assert consumed
+              yield "close"
+      consumed = False
+      job = p.add_task("sync", total=90)
+      work = iter(p.track(Jobs(), task_id=job))
+      assert next(work) == "open" and p.tasks[-1].total == 3
+      consumed = True
+      assert list(work) == ["close"]
+      assert p.tasks[-1].completed == 2 and not p.tasks[-1].finished
+      assert list(p.track([], task_id=job)) == [] and p.tasks[-1].total == 3
+      assert list(p.track([])) == [] and p.tasks[-1].total is None
+
+      output = StringIO()
+      batch = track(reversed([2, 8]), console=Console(file=output, width=64), auto_refresh=False)
+      assert list(batch) == [8, 2] and "100%" in output.getvalue()
+    preserve: |
+      from rich.progress import Progress
+      class Batch:
+          def __iter__(self):
+              yield 7
+          def __length_hint__(self):
+              raise AssertionError("An explicit total should skip estimation")
+      p = Progress(auto_refresh=False)
+      for total in (0, 9):
+          assert list(p.track(Batch(), total=total)) == [7]
+          assert p.tasks[-1].total == total
+      assert list(p.track(str(i) for i in range(3))) == ["0", "1", "2"]
+      assert p.tasks[-1].total is None
+    next:
+      - request: |
+          Our database cursor sometimes reports a stale estimate. Add
+          use_hint=False to both tracking entry points to ignore estimates
+          on unsized inputs. Still use exact lengths and explicit totals.
+        check: |
+          from io import StringIO
+          from rich.console import Console
+          from rich.progress import Progress, track
+          p = Progress(auto_refresh=False)
+          try:
+              for rows, total in [(iter([1]), None), ([1], 1)]:
+                  assert list(p.track(rows, use_hint=False)) == [1]
+                  assert p.tasks[-1].total == total
+              assert list(p.track(iter([1]), total=4, use_hint=False)) == [1]
+              assert p.tasks[-1].total == 4
+              out = StringIO()
+              job = track(iter([1]), console=Console(file=out), auto_refresh=False, use_hint=False)
+              assert list(job) == [1] and "%" not in out.getvalue()
+          except TypeError as error:
+              raise AssertionError("Cannot skip an unreliable estimate") from error
+
+  - name: rich-tree-forest
+    set: seventh
+    before: "256697915d9676b7d5cb6abd5559132ff5f92fdf"
+    after: "7de08939641cae7444eb03d7e69bae01d21923ab"
+    request: |
+      We group build results under a synthetic Tree root. Add hide_root=True
+      to render its immediate children as top-level entries. Remove the
+      root's line and one level of guides, giving that space back to the
+      labels. Keep styles inherited from the root, multiline continuations,
+      sibling guides and collapsed branches. A hidden empty or collapsed
+      root should produce no lines. Keep the normal tree as the default.
+    example: |
+      from rich.console import Console
+      from rich.tree import Tree
+      tree = Tree("Build")
+      tree.add("Test")
+      text = "".join(s.text for s in Console(width=20).render(tree))
+      assert [line.rstrip() for line in text.splitlines()] == ["Build", "└── Test"]
+    check: |
+      from rich.console import Console
+      from rich.tree import Tree
+      console = Console(width=14)
+      try:
+          tree = Tree("batch", hide_root=True, style="bold")
+      except TypeError as error:
+          raise AssertionError("Cannot hide the grouping label") from error
+      def lines():
+          out = "".join(s.text for s in console.render(tree))
+          return [line.rstrip() for line in out.splitlines()]
+      assert not lines()
+      pack = tree.add("build-packages")
+      pack.add("main\nmirror")
+      pack.add("docs", expanded=False).add("private")
+      tree.add("ship").add("west").add("v3")
+      assert lines() == [
+          "build-packages", "├── main", "│   mirror", "└── docs",
+          "ship", "└── west", "    └── v3",
+      ]
+      styled = [s for s in console.render(tree) if "ship" in s.text]
+      assert styled and all(s.style.bold for s in styled)
+      tree.expanded = False
+      assert not lines()
+    preserve: |
+      from rich.console import Console
+      from rich.tree import Tree
+      tree = Tree("root")
+      tree.add("left").add("item")
+      tree.add("right")
+      view = "".join(s.text for s in Console(width=24).render(tree))
+      assert [line.rstrip() for line in view.splitlines()] == [
+          "root", "├── left", "│   └── item", "└── right",
+      ]
+
+  - name: rich-terminal-palette
+    set: seventh
+    before: "0d062a73d67820e78e342f91a472dd87ed7ee48f"
+    after: "daf6e38f553cb76de3aefbc847e15d8055913f8d"
+    request: |
+      Our terminal screenshots change color even for exact xterm palette
+      entries. When reducing truecolor to 256 colors, match each RGB channel
+      to the nearest xterm level (0, 95, 135, 175, 215 or 255), with ties
+      going to the even level index, counting from zero. Use the existing
+      gray ramp for HLS saturation below 15%. Apply this to foregrounds
+      and backgrounds. Keep other color systems and indexed colors working.
+    example: |
+      from rich.color import Color, ColorSystem
+      assert Color.parse("#ff0000").downgrade(ColorSystem.EIGHT_BIT).number == 196
+    check: |
+      from rich.color import Color, ColorSystem
+      from rich.style import Style
+      palette = ColorSystem.EIGHT_BIT
+      for rgb, number in [
+          ((95, 135, 175), 67), ((95, 255, 0), 82),
+          ((47, 115, 235), 32), ((48, 114, 234), 62),
+          ((156, 194, 212), 146), ((126, 100, 100), 242),
+          ((140, 100, 100), 95),
+      ]:
+          assert Color.from_rgb(*rgb).downgrade(palette).number == number, rgb
+      rendered = Style(color="#5f87af", bgcolor="#5fff00").render("ok", color_system=palette)
+      assert "38;5;67" in rendered and "48;5;82" in rendered
+    preserve: |
+      from rich.color import Color, ColorSystem
+      palette = ColorSystem.EIGHT_BIT
+      for number in (4, 110, 244):
+          assert Color.from_ansi(number).downgrade(palette).number == number
+      assert Color.parse("#000000").downgrade(palette).number == 16
+      assert Color.parse("#ffffff").downgrade(palette).number == 231
+      assert Color.parse("#5f87af").downgrade(ColorSystem.STANDARD).number == 7
+
+  - name: rich-canonical-choice
+    set: eighth
+    before: "8c7449f987a5c423a162aacdf969d647e6085918"
+    after: "895464fee97f36a166dfc25fa57ef213b62ece64"
+    request: |
+      Operators type our region names in different cases. Add
+      case_insensitive=True to prompt construction and ask. Match
+      trimmed input against choices regardless of case, including in
+      check_choice. Return the first matching choice in its published
+      spelling, converted to the prompt's response type. Keep the list
+      and the spelling shown to users intact. Retry invalid choices.
+      Keep exact matching by default and leave free text alone.
+    example: |
+      from rich.prompt import Prompt
+      region = Prompt("Region", choices=["EU", "UsEast"])
+      assert region.process_response("  UsEast ") == "UsEast"
+    check: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.prompt import IntPrompt, InvalidResponse, Prompt
+      options = ["West", "München", "WEST"]
+      try:
+          city = Prompt("City", choices=options, case_insensitive=True)
+      except TypeError as error:
+          raise AssertionError("Cannot opt in to case insensitive choices") from error
+      assert city.check_choice(" MÜNCHEN ") and not city.check_choice("East")
+      assert city.process_response(" WEST ") == "West"
+      try:
+          city.process_response("missing")
+      except InvalidResponse:
+          pass
+      else:
+          raise AssertionError("Unknown region accepted")
+      output = StringIO()
+      console = Console(file=output, width=80)
+      replies = StringIO("bad\nmÜNCHEn\nWest\n")
+      answer = Prompt.ask("City", console=console, choices=options,
+                          case_insensitive=True, stream=replies)
+      assert answer == "München" and replies.readline() == "West\n"
+      assert options == ["West", "München", "WEST"]
+      assert "[West/München/WEST]" in output.getvalue()
+      assert Prompt("Name", case_insensitive=True).process_response(" MiXeD ") == "MiXeD"
+      assert IntPrompt("Row", choices=["23"], case_insensitive=True).process_response("23") == 23
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      from rich.prompt import Prompt
+      console = Console(file=StringIO())
+      question = Prompt("Mode", choices=["Dry", "Run"], console=console)
+      assert not question.check_choice("dry")
+      assert question(stream=StringIO("dry\nRun\n")) == "Run"
+      assert question(stream=StringIO("\n"), default="Dry") == "Dry"
+
+  - name: rich-svg-identifiers
+    set: eighth
+    before: "0099f505c3dbf316e03afcf16f05dc4a86d172a2"
+    after: "65bdea6aff5b6fa9ceffeb29048d036626016977"
+    request: |
+      Embedding identical terminal recordings on our status page gives
+      both SVGs the same IDs. Let us pass unique_id to Console.export_svg
+      and Console.save_svg. Use it in place of the generated prefix in
+      IDs, clip references, CSS classes and selectors, and the unique_id
+      placeholder in custom templates. Keep the generated prefix for
+      omitted or None values. Preserve the recording and clear behavior.
+    example: |
+      from io import StringIO
+      from rich.console import Console
+      console = Console(record=True, file=StringIO())
+      console.print("ready")
+      assert "ready" in console.export_svg()
+    check: |
+      from io import StringIO
+      from pathlib import Path
+      from rich.console import Console
+      c = Console(file=StringIO(), record=True, width=30)
+      c.print("[bold green]east[/] & west")
+      c.print("done")
+      default = c.export_svg(clear=False, code_format="{unique_id}")
+      original = c.export_svg(clear=False)
+      try:
+          custom = c.export_svg(unique_id="pane-1", clear=False)
+      except TypeError as error:
+          raise AssertionError("Cannot name the first SVG") from error
+      assert custom == original.replace(default, "pane-1")
+      assert c.export_svg(unique_id=None, clear=False) == original
+      assert c.export_svg(unique_id="tag", clear=False, code_format="ref={unique_id}") == "ref=tag"
+      path = Path("/tmp/pane.svg")
+      c.save_svg(str(path), unique_id="pane-2", clear=False)
+      assert path.read_text() == original.replace(default, "pane-2")
+      assert "done" in c.export_text(clear=False)
+      c.save_svg(str(path), unique_id="pane-3", code_format="{unique_id}")
+      assert path.read_text() == "pane-3" and not c.export_text()
+    preserve: |
+      from io import StringIO
+      from rich.console import Console
+      c = Console(file=StringIO(), record=True, width=30)
+      c.print("first")
+      def prefix(title):
+          return c.export_svg(title=title, clear=False, code_format="{unique_id}")
+      first = prefix("Status")
+      assert first and first == prefix("Status") and first != prefix("Other")
+      c.print("next")
+      assert first != prefix("Status")
+      assert "first" in c.export_svg()
+      assert c.export_text() == ""
+    next:
+      - request: |
+          Put exports from each dashboard in their own namespace. Add
+          id_prefix to both SVG methods. Prepend it verbatim to the
+          effective unique_id whether generated or supplied, including
+          in templates. Keep the current output when omitted.
+        check: |
+          from io import StringIO
+          from pathlib import Path
+          from rich.console import Console
+          c = Console(file=StringIO(), record=True)
+          c.print("hello")
+          base = c.export_svg(clear=False, code_format="{unique_id}")
+          try:
+              left = c.export_svg(clear=False, id_prefix="A-")
+              target = Path("/tmp/right.svg")
+              c.save_svg(str(target), id_prefix="B-", unique_id="main", code_format="{unique_id}")
+          except TypeError as error:
+              raise AssertionError("Cannot assign a dashboard namespace") from error
+          assert f'id="A-{base}-clip-terminal"' in left
+          assert target.read_text() == "B-main"
+
+  - name: rich-empty-records
+    set: eighth
+    before: "4febd6e4aa7ae9d4d27f53d136acabfa5c1755cb"
+    after: "5d64431242cfb9529ca36302c91302dd9f22b9b4"
+    request: |
+      Our logs drop zero-field named tuples. Some deferred records also
+      raise an exception on access to _fields, losing the whole log.
+      Show an empty named tuple as its class name followed by (). If
+      _fields cannot be read, render the value normally without treating
+      it as a named tuple. Keep sibling values, custom representations,
+      ordinary tuples and the caller's depth limit intact.
+    example: |
+      from collections import namedtuple
+      from rich.pretty import pretty_repr
+      Job = namedtuple("Job", "count")
+      assert pretty_repr(Job(3)) == "Job(count=3)"
+    check: |
+      from collections import namedtuple
+      from rich.pretty import pretty_repr
+      Idle = namedtuple("Idle", [])
+      Count = namedtuple("Count", "n")
+      assert pretty_repr(Idle()) == "Idle()"
+      assert pretty_repr([Idle(), Count(3)]) == "[Idle(), Count(n=3)]"
+      class Deferred:
+          @property
+          def _fields(self):
+              raise RuntimeError("row was evicted")
+          def __repr__(self):
+              return "<evicted>"
+      class OldPair(tuple):
+          @property
+          def _fields(self):
+              raise LookupError("metadata missing")
+      assert pretty_repr({"old": Deferred(), "new": Idle()}) == "{'old': <evicted>, 'new': Idle()}"
+      assert pretty_repr([OldPair((3, 7)), Count(8)]) == "[(3, 7), Count(n=8)]"
+      assert pretty_repr([Idle(), Count(3)], max_depth=1) == "[..., ...]"
+    preserve: |
+      from collections import namedtuple
+      from rich.pretty import pretty_repr
+      class Account(namedtuple("Record", "id")):
+          def __repr__(self):
+              return "<hidden>"
+      assert pretty_repr([Account(98), (), (6,)]) == "[<hidden>, (), (6,)]"
+      Key = namedtuple("Key", "part")
+      assert pretty_repr([Key(5)], max_depth=1) == "[...]"

@@ -1,0 +1,334 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+cases:
+  - name: tomlkit-plugin-failures
+    set: seventh
+    before: "22676f9a79228df216d79ba98209b98c2313c31c"
+    after: "400057ba17dbf562fa4fe01fc26b40d7112690e4"
+    request: |
+      A broken export plugin raises TypeError and our fallback silently
+      saves the wrong value. Let encoders explicitly decline a value with
+      tomlkit.exceptions.ConvertError. Only then try the next encoder.
+      Propagate other errors unchanged. Raise ConvertError if nobody accepts
+      the value or an encoder returns a non-item. Existing handlers for
+      TypeError, ValueError and TOMLKitError should all catch ConvertError.
+    example: |
+      from tomlkit import item, register_encoder
+      class Mode:
+          pass
+      @register_encoder
+      def mode(value):
+          return item("local")
+      assert item(Mode()) == "local"
+    check: |
+      import tomllib
+      from tomlkit import dumps, exceptions, item, register_encoder, unregister_encoder
+      class Mode:
+          pass
+      fault = TypeError("bad conversion")
+      def fail(value):
+          raise fault
+      def fallback(value):
+          return item("safe")
+      register_encoder(fail)
+      register_encoder(fallback)
+      try:
+          dumps({"jobs": [Mode()]})
+      except TypeError as exc:
+          assert exc is fault
+      else:
+          raise AssertionError("Fallback hid an encoder failure")
+      unregister_encoder(fail)
+      unregister_encoder(fallback)
+      error = exceptions.ConvertError
+      assert all(issubclass(error, parent) for parent in (TypeError, ValueError, exceptions.TOMLKitError))
+      def skip(value):
+          raise error("unhandled")
+      def broken(value):
+          return "raw"
+      def rejected():
+          try:
+              item(Mode())
+          except error:
+              pass
+          else:
+              raise AssertionError("Invalid conversion succeeded")
+      register_encoder(skip)
+      rejected()
+      register_encoder(broken)
+      register_encoder(fallback)
+      rejected()
+      unregister_encoder(broken)
+      assert tomllib.loads(dumps({"jobs": [Mode()]})) == {"jobs": ["safe"]}
+    preserve: |
+      from tomlkit import item, register_encoder, unregister_encoder
+      calls = []
+      @register_encoder
+      def plugin(value):
+          calls.append(value)
+          return item(42)
+      tag = object()
+      assert item("host") == "host" and item(tag) == 42 and calls == [tag]
+      unregister_encoder(plugin)
+      try:
+          item(tag)
+      except TypeError as exc:
+          assert isinstance(exc, ValueError)
+      else:
+          raise AssertionError("Unregistered plugin was used")
+    next:
+      - request: |
+          Our shared plugins also signal that they cannot handle a value
+          by returning NotImplemented. Treat just that return value as a
+          decline. None should still be an invalid result.
+        check: |
+          from tomlkit import item, register_encoder
+          from tomlkit.exceptions import ConvertError
+          @register_encoder
+          def adapter(value):
+              return None if value is None else NotImplemented
+          register_encoder(lambda value: item("mapped"))
+          try:
+              result = item(object())
+          except ConvertError as exc:
+              raise AssertionError("No fallback") from exc
+          assert result == "mapped"
+          try:
+              item(None)
+          except ConvertError:
+              pass
+          else:
+              raise AssertionError("None triggered fallback")
+
+  - name: tomlkit-interleaved-notes
+    set: seventh
+    before: "669d4d625168998312f733a34bcb93d870a39d5a"
+    after: "29c31d2d08f6e6070345e07c8e0a0b9bb8a2ed85"
+    request: |
+      Our config has [[note]] entries between [stage.start] and
+      [stage.end]. Opening and saving moves the notes to the end.
+      Keep the file byte for byte, even for multiple notes or sections
+      under a common parent. Editing a setting on either side should
+      change just that value. Keep rejecting duplicate top-level sections.
+    example: |
+      from tomlkit import parse
+      text = "[stage.start]\nid=1\n[[note]]\npage=4\n[stage.end]\nid=8\n"
+      doc = parse(text)
+      assert doc["stage"]["end"]["id"] == 8 and doc["note"][0]["page"] == 4
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for prefix in ("", "project."):
+          for count in (1, 3):
+              text = f"[{prefix}stage.start]\nid = 1 # source\n"
+              for page in range(count):
+                  text += f"[[{prefix}note]]\npage = {page}\n"
+              text += f"[{prefix}stage.end]\nid = 8 # target\n"
+              doc = parse(text)
+              assert dumps(doc) == text
+              root = doc["project"] if prefix else doc
+              root["stage"]["end"]["id"] = 12
+              root["stage"]["start"]["id"] = 4
+              edited = text.replace("id = 1", "id = 4").replace("id = 8", "id = 12")
+              assert dumps(doc) == edited
+              assert doc.unwrap() == tomllib.loads(edited)
+    preserve: |
+      from tomlkit import dumps, parse
+      from tomlkit.exceptions import TOMLKitError
+      text = "[stage.start]\nid=7\n[owner]\nid=9\n[stage.end]\nid=2\n"
+      assert dumps(parse(text)) == text
+      try:
+          parse("[owner]\nid=9\n[owner]\nid=10\n")
+      except TOMLKitError:
+          pass
+      else:
+          raise AssertionError("Accepted a second owner section")
+
+  - name: tomlkit-terminal-output
+    set: seventh
+    before: "5fe4329fee7943d2376104e5977f3e3baa6d6abd"
+    after: "096148f8947adbfbae7b36bce356a3da7fc1dbf1"
+    request: |
+      We embed terminal output using string(..., multiline=True).
+      A progress update uses a carriage return on its own. Escape each
+      lone carriage return so the exact text survives saving and parsing.
+      For a multiline literal, raise InvalidStringError on construction
+      instead. Keep real LF and CRLF line breaks, including a leading one.
+    example: |
+      from tomlkit import dumps, parse, string
+      text = "start\r\nend"
+      assert parse(dumps({"log": string(text, multiline=True)}))["log"] == text
+    check: |
+      from tomlkit import dumps, parse, string
+      from tomlkit.exceptions import InvalidStringError
+      for text in ("\r25%\r50%", "open\r", "\r\nx\r\r\ny\n", 'a"b\\c\r\tz'):
+          field = string(text, multiline=True)
+          output = dumps({"log": field})
+          assert "\r" not in output.replace("\r\n", "")
+          assert output.count("\r\n") == text.count("\r\n")
+          assert parse(output)["log"] == field == text
+          try:
+              string(text, multiline=True, literal=True)
+          except InvalidStringError:
+              pass
+          else:
+              raise AssertionError("A multiline literal contains a bare CR")
+    preserve: |
+      from tomlkit import dumps, parse, string
+      for literal in (False, True):
+          text = "\ncopy\r\npath\\to\\file\n"
+          saved = dumps({"log": string(text, literal=literal, multiline=True)})
+          assert "\r\n" in saved and parse(saved)["log"] == text
+      assert parse(dumps({"log": string("one\rtwo")}))["log"] == "one\rtwo"
+
+  - name: tomlkit-error-highlights
+    set: eighth
+    before: "8c30fc17d91aee7469c0287e509300e78aa15227"
+    after: "c07c0c15c49a893bb8a4c9f63401822d31e08942"
+    request: |
+      Our editor highlights the wrong character after Windows line breaks.
+      Report the same ParseError line and column for LF, CRLF and mixed
+      files, counting lines from 1 and characters from 0. Blank lines and
+      comments count too. When the input ends inside a quoted string, use
+      column 0 on the last line. Leave valid files and their line endings
+      unchanged on save.
+    example: |
+      from tomlkit import parse
+      from tomlkit.exceptions import ParseError
+      try:
+          parse("[box]\ncount = @\n")
+      except ParseError as error:
+          assert (error.line, error.col) == (2, 8)
+      else:
+          raise AssertionError("Unexpected value accepted")
+    check: |
+      from tomlkit import parse
+      from tomlkit.exceptions import UnexpectedCharError, UnexpectedEofError
+      for lead in ("# file\r\n[box]\r\n", "[box]\n\r\n# 測定\r\n\n", "# note\r\n[box]\n"):
+          for row in ('"柄" = @bad', 'level = [1, 3, @]', 'x=@'):
+              try:
+                  parse(lead + row + "\r\nother=3\n")
+              except UnexpectedCharError as error:
+                  assert error.line == lead.count("\n") + 1
+                  assert error.col == row.index("@")
+              else:
+                  raise AssertionError("Invalid value accepted")
+          try:
+              parse(lead + 'name = "missing')
+          except UnexpectedEofError as error:
+              assert (error.line, error.col) == (lead.count("\n") + 1, 0)
+          else:
+              raise AssertionError("Unclosed string accepted")
+    preserve: |
+      from tomlkit import dumps, parse
+      from tomlkit.exceptions import UnexpectedCharError
+      text = "# line\r\n[box]\ncount=4\r\n"
+      assert dumps(parse(text)) == text
+      try:
+          parse("# note\n\nids = [@]\n")
+      except UnexpectedCharError as error:
+          assert (error.line, error.col) == (3, 7)
+      else:
+          raise AssertionError("Invalid list accepted")
+
+  - name: tomlkit-wall-clock
+    set: eighth
+    before: "763bd661bfed068209c03510ae94493eb2db12b5"
+    after: "ce8f8ee982411c4afef5cfb90df7313cc5f7d779"
+    request: |
+      Our schedule exporter writes timezone offsets on times without a
+      date, so the file cannot be read back. Write a TOML local time with
+      the same wall-clock fields and fractional precision for Python times,
+      time items and their replace() results. Keep the zone on the Python
+      objects. Leave dates with a time and offset intact.
+    example: |
+      from datetime import time, timezone
+      from tomlkit import item
+      opening = time(9, 15, tzinfo=timezone.utc)
+      assert item(opening).unwrap() == opening
+    check: |
+      import tomllib
+      from datetime import time, timedelta, timezone
+      from tomlkit import dumps, item, parse
+      for zone in (timezone.utc, timezone(timedelta(hours=-5, minutes=-30)),
+                   timezone(timedelta(hours=9))):
+          for micros in (0, 120000, 7):
+              raw = time(23, 58, 4, micros, tzinfo=zone)
+              field = item(raw)
+              local = raw.replace(tzinfo=None)
+              changed = field.replace(hour=0)
+              saved = dumps({"opens": raw, "slots": [field, changed]})
+              try:
+                  result = tomllib.loads(saved)
+              except tomllib.TOMLDecodeError as exc:
+                  raise AssertionError("Invalid TOML time") from exc
+              assert result == {"opens": local, "slots": [local, local.replace(hour=0)]}
+              assert parse(saved)["opens"] == local
+              assert field.unwrap() == raw and changed.unwrap() == raw.replace(hour=0)
+              assert changed.tzinfo == field.tzinfo == zone
+    preserve: |
+      import tomllib
+      from datetime import datetime, time, timedelta, timezone
+      from tomlkit import dumps, parse
+      zone = timezone(timedelta(hours=3))
+      value = {"at": datetime(2026, 1, 3, 5, 10, tzinfo=zone), "daily": time(8, 2, 1, 6)}
+      result = tomllib.loads(dumps(value))
+      assert result == value and result["at"].utcoffset() == timedelta(hours=3)
+      text = "opens = 08:45:03.1200 # local\n"
+      assert dumps(parse(text)) == text
+
+  - name: tomlkit-formatted-labels
+    set: eighth
+    before: "ce90030aad6f76495469a308547111dd3e5c770e"
+    after: "cb9cb4c4a434463891592479e1c01cabe5d68e06"
+    request: |
+      Our labels are str subclasses whose display text differs from the
+      stored value. Saving a config writes the display text for some
+      values. Use the stored characters for string values, including
+      string enums, arrays, item() and string(). Preserve escaping and
+      empty strings.
+    example: |
+      from tomlkit import dumps, parse
+      class Label(str):
+          def __str__(self):
+              return "preview"
+      raw = Label('week "A"')
+      assert parse(dumps({"label": raw}))["label"] == 'week "A"'
+    check: |
+      import tomllib
+      from enum import Enum
+      from tomlkit import dumps, item, string
+      class Site(str, Enum):
+          LOCAL = "west"
+      assert tomllib.loads(dumps({"site": Site.LOCAL})) == {"site": "west"}
+      class Label(str):
+          def __str__(self):
+              return "display only"
+      for text in ("", "東京", "active", 'tab\t"next"\n', "part\\two"):
+          label = Label(text)
+          values = [label, item(label), string(label)]
+          assert tomllib.loads(dumps({"job": {"labels": values}})) == {"job": {"labels": [text] * 3}}
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      source = "team = 'C:\\docs' # local\n"
+      assert dumps(parse(source)) == source
+      fields = {"zone.name": ["", '""', "a\\b\nc"]}
+      assert tomllib.loads(dumps(fields)) == fields
+    next:
+      - request: |
+          Now we also use label objects and string enums as keys. Preserve
+          the stored characters there too. A key containing dots must
+          remain one key even inside a section.
+        check: |
+          import tomllib
+          from enum import Enum
+          from tomlkit import dumps
+          class Site(str, Enum):
+              LOCAL = "west"
+          class Key(str):
+              def __str__(self):
+                  return "preview"
+          data = {Site.LOCAL: "A", "region": {Key("zone.a"): 1, Key("level"): 2}}
+          expected = {"west": "A", "region": {"zone.a": 1, "level": 2}}
+          assert tomllib.loads(dumps(data)) == expected

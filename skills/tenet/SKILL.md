@@ -14,54 +14,46 @@ files. Read `tenet rules <path>` before editing.
 
 ## Review a change
 
-1. Pick a case from the request that could expose a mistake and a nearby case that must still work.
-   For a membership suspension, try a link issued before suspension. Check that it stops working
-   during suspension and works again after restoration. Try the same person’s other studio too.
-2. Run `tenet` before committing. Allow two minutes. It reviews the whole diff from the merge base with
-   the main branch, including uncommitted work. Run your checks before reading the verdict. They can
-   run alongside Tenet if they leave the reviewed files unchanged.
-3. Check the comparison, paths and any uncovered files. Read the whole report before editing.
-   If Tenet names `.tenet/issues.txt`, open it for the full list.
-   Several findings can share one issue number. Follow each from caller to result. Reproduce the
-   failure or pinpoint the rule the change breaks. Check “Done when” against the request.
-4. Combine your results with the report. Trace the same case through other routes even if the first
-   works. An old link might bypass the check on the timeline. Fix related problems together and
-   test each failure and the cases you need to preserve.
-5. Run `tenet` again **or** use `tenet reply` to check the edits and explain exceptions.
-   You can include several issue numbers and questions in one reply.
+1. Fix known mistakes first. Before committing, run `tenet` alongside any remaining checks that
+   leave the reviewed files unchanged. Allow two minutes. Tenet reviews the whole diff from the
+   merge base with the main branch, including uncommitted work.
+2. Before reading the verdict, check the request and a nearby working case at the public entry
+   point. Reuse passing results when the inputs still match. For example, suspending a membership
+   should block an old link to that studio and keep links to the member’s other studio working.
+3. Read the full report, including `.tenet/issues.txt` if named. Compare “Done when” with the
+   contract and request. Reproduce the failure or locate the design breach. A wrong example
+   can still point to a broken rule.
+4. Ask what could still fail after the obvious fix. Check that case and the one that should
+   keep working. For duplication, trace who makes each decision and why the callers must agree.
+   Fix related issues together. Check the diff. Run `tenet` once for the batch alongside affected tests.
+
+   For questions, corrections or exceptions, use `tenet reply` instead. It checks edits too.
 
        tenet reply "1 is needed because earlier messages still load that URL. What would settle 2?"
 
-   Use the numbers you saw. Give a fact the checker can verify or name the owner decision and its limits.
-   A checker considers the reason separately under each contract for findings still open after the edits.
-   A fix removes the problem. An accepted exception depends on its stated conditions. Check whether
-   a new caller or a change to a rule invalidates them.
+   Use the displayed issue numbers. Give a fact the checker can verify or name the owner’s decision
+   and its limits. The reason goes to every original finding in the issue still open after edits.
+   A checker judges each separately. “Narrowed” means only part of the finding remains.
+   Follow the updated “Done when” under the same number. Keep the case you already proved.
+   An accepted exception lasts only while its conditions hold.
 
-## When to keep editing
+## When to stop
 
-- Finish when the whole change has passed and your own checks cover the request and prior behavior.
-  If nothing changed, Tenet can reuse its answers. If a check exposes a specific failure,
-  fix it, rerun that check and review the edited files.
-- If a review was interrupted, resume with the printed command. An unanswered question alone
-  does not mean a fixed problem has returned.
-- After edits, Tenet checks the repair and the full selected diff. For a late finding, identify
-  what the repair broke, which assumption changed or what the earlier review missed. A real
-  violation still needs a fix or an explanation, even if the line has stayed the same.
-  Before undoing a working fix, test the original case and the new one together.
-- If the same dispute repeats, explain the exception or ask once for the missing example. If the answer
-  adds no evidence that changes the fix, pause edits on that issue and leave it open. A new number or
-  wording alone changes nothing. Tell the owner what you tried, what the evidence shows and which decision
-  remains. Continue independent work.
-- If two rules genuinely conflict, name the choice for the owner. Keep both requirements visible.
+- Finish when the whole change passes and your checks confirm the request and prior behavior.
+  If a test still fails, reproduce it on the current files and check the test’s assumptions.
+- Keep earlier examples and owner decisions across reports. For a late finding, identify what changed
+  or what the earlier review missed. Test the new case alongside the original before undoing a fix.
+- If a dispute repeats, explain the exception or ask once for the missing example. Without new
+  evidence, leave the issue open. Show the owner what you tried, any conflicting rules and the
+  decision you need. Continue independent work.
 
 ## Before landing
 
-A reply uses the last review’s paths and comparison on this branch. After `tenet src/mail` it reviews only
-changes there. After `tenet --all src/mail` it reviews all existing code there. A focused pass leaves issues
-elsewhere open. After committing, compare the tree ID in the summary with the start of
-`git rev-parse HEAD^{tree}`. If the ID differs or the scope omitted part of the change, run
-`tenet` on the whole change. Include the summary and accepted reasons in the pull request, especially any
-Tenet could not verify. Follow the repository's checks.
+A reply keeps the last review’s paths and comparison on this branch, including `--all`.
+A focused pass leaves issues elsewhere open. Check for uncovered files and follow the repository’s
+checks. After committing, compare the summary’s tree ID with the start of `git rev-parse HEAD^{tree}`.
+If the ID differs or the review covered only part of the change, run `tenet` on the whole change.
+Include the summary and accepted reasons in the pull request, especially any Tenet could not verify.
 
 | Exit | Next step |
 | --- | --- |

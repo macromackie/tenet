@@ -1,0 +1,310 @@
+repo: andialbrecht/sqlparse
+source: sqlparse
+cases:
+  - name: sql-dialect-switch
+    set: seventh
+    before: "8b789f286e1b6cbf05c15020ea7544cb7f02f8f7"
+    after: "9a1cb5dddd1545c30b1e3a2c6f5d3514d079d93e"
+    request: |
+      Our warehouse alternates between standard SQL and a custom dialect.
+      Share one active configuration across Lexer(), tokenize, parse and
+      format. Let Lexer().add_keywords(mapping) register uppercase names
+      in lookup order. Match without regard to case and keep the original
+      spelling. The first registration wins. Support clear() to drop both
+      rules and keywords, set_SQL_REGEX(rules) to replace the ordered match
+      rules in the same format as keywords.SQL_REGEX, and default_initialization()
+      to restore the stock configuration. Unknown words still have type Name.
+    example: |
+      from sqlparse import lexer, tokens as T
+      assert list(lexer.tokenize("sElect")) == [(T.Keyword.DML, "sElect")]
+    check: |
+      import re, sqlparse
+      from sqlparse import keywords, lexer, tokens as T
+      dialect = lexer.Lexer()
+      assert hasattr(dialect, "add_keywords")
+      dialect.add_keywords({"LATERALIZE": T.Keyword, "SELECT": T.Name})
+      assert list(lexer.tokenize("select")) == [(T.Keyword.DML, "select")]
+      assert list(lexer.Lexer().get_tokens("LatEralize")) == [(T.Keyword, "LatEralize")]
+      dialect.clear()
+      dialect.set_SQL_REGEX([(re.compile(r"@[0-9]+").match, T.Name.Placeholder),
+                             *keywords.SQL_REGEX])
+      assert list(lexer.tokenize("lateralize")) == [(T.Name, "lateralize")]
+      dialect.add_keywords({"SYNC": T.Keyword.DML})
+      dialect.add_keywords({"SYNC": T.Name, "LATERALIZE": T.Keyword})
+      text = "sync sku @157 lateralize where"
+      assert [(t.ttype, t.value) for t in sqlparse.parse(text)[0].flatten()
+              if not t.is_whitespace] == [
+          (T.Keyword.DML, "sync"), (T.Name, "sku"), (T.Name.Placeholder, "@157"),
+          (T.Keyword, "lateralize"), (T.Name, "where")]
+      assert sqlparse.format(text, keyword_case="upper") == "SYNC sku @157 LATERALIZE where"
+      dialect.set_SQL_REGEX(keywords.SQL_REGEX)
+      assert (T.Name.Placeholder, "@157") not in list(lexer.tokenize(text))
+      assert sqlparse.format("sync", keyword_case="upper") == "SYNC"
+      lexer.Lexer().default_initialization()
+      assert sqlparse.format("select sync lateralize", keyword_case="upper") == "SELECT sync lateralize"
+    preserve: |
+      import sqlparse
+      from sqlparse import lexer, tokens as T
+      assert list(lexer.tokenize("'select'")) == [(T.String.Single, "'select'")]
+      query = "select 'résumé' from bins"
+      assert sqlparse.format(query.encode(), keyword_case="upper") == "SELECT 'résumé' FROM bins"
+      assert sqlparse.split("select ';'; select 9") == ["select ';';", "select 9"]
+
+  - name: sql-interval-arithmetic
+    set: seventh
+    before: "aa0b85e3f754284244f6900fe90cee505a3509f5"
+    after: "e9729390c0274392f2c1883f629e473a6914ce60"
+    request: |
+      Our billing inspector walks arithmetic expressions. It loses the
+      date and duration in date '2025-01-01' + interval '1' month. Expose
+      each DATE or INTERVAL and its single-quoted value as a sql.TypedLiteral.
+      Include a trailing year, month, day, hour, minute or second in the
+      interval. Group these operands with + or - as sql.Operation, also
+      beside current_date, current_time and current_timestamp. Handle
+      parentheses and aliases. Preserve the SQL text and ordinary strings.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      statement = sqlparse.parse("select qty + 1 from stock")[0]
+      assert any(isinstance(t, sql.Operation) for t in statement.tokens)
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      assert hasattr(sql, "TypedLiteral")
+      def groups(parent, kind):
+          for group in parent.get_sublists():
+              if isinstance(group, kind):
+                  yield group
+              yield from groups(group, kind)
+      def check(left, op, right, literals):
+          expr = f"{left} {op} {right}"
+          text = f"select ({expr}) as expiry from orders"
+          stmt, = sqlparse.parse(text)
+          assert str(stmt) == text
+          assert any(t.get_alias() == "expiry" for t in groups(stmt, sql.Identifier))
+          ops = list(groups(stmt, sql.Operation))
+          assert list(map(str, ops)) == [expr]
+          assert list(map(str, groups(ops[0], sql.TypedLiteral))) == literals
+      day = "DaTe '2026-02-28'"
+      check(day, "+", "interval '1' MONTH", [day, "interval '1' MONTH"])
+      check("CURRENT_DATE", "-", "INTERVAL '2 weeks'", ["INTERVAL '2 weeks'"])
+      for unit in ("year", "DAY", "hour", "minute", "Second"):
+          delta = f"interval '9' {unit}"
+          check("current_timestamp", "+", delta, [delta])
+      check("current_time", "-", "interval '30' minute", ["interval '30' minute"])
+      assert not list(groups(sqlparse.parse("select 'interval' as label")[0], sql.TypedLiteral))
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select qty * cost from orders")
+      assert [str(g) for g in stmt.get_sublists() if isinstance(g, sql.Operation)] == ["qty * cost"]
+      assert sqlparse.format("select 'day' as label", keyword_case="upper") == "SELECT 'day' AS label"
+    next:
+      - request: |
+          Our change log compares timestamps to a cutoff. Support TIMESTAMP
+          followed by a quoted value as a TypedLiteral on the right of a
+          comparison. Keep the field and the complete timestamp together
+          as one sql.Comparison. Leave plain string comparisons alone.
+        check: |
+          import sqlparse
+          from sqlparse import sql
+          for kind in ("timestamp", "TiMeStamp"):
+              cutoff = f"{kind} '2026-03-01 12:00:00'"
+              stmt, = sqlparse.parse(f"select * from log where sent_at >= {cutoff}")
+              where = next(g for g in stmt.get_sublists() if isinstance(g, sql.Where))
+              comparisons = [g for g in where.get_sublists() if isinstance(g, sql.Comparison)]
+              assert [str(c) for c in comparisons] == [f"sent_at >= {cutoff}"]
+              assert isinstance(comparisons[0].right, sql.TypedLiteral)
+          stmt, = sqlparse.parse("select code = '12'")
+          comp = next(t for t in stmt.get_sublists() if isinstance(t, sql.Comparison))
+          assert not isinstance(comp.right, sql.TypedLiteral)
+
+  - name: sql-materialized-aggregates
+    set: seventh
+    before: "f80af6a4007f11ada847218df8c29dc859238290"
+    after: "111b35cffcfe44b16fbdd27507f165bafd52a2a1"
+    request: |
+      Our lineage scanner misses aggregates in CREATE TABLE AS SELECT
+      whenever the writer uses lowercase or mixed-case keywords. Return
+      the same sql.Function groups as in uppercase SQL, including nested
+      calls and aliased columns. Preserve the spelling in the source.
+      A table name followed by column declarations is still a table.
+    example: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("CREATE TABLE summary AS SELECT count(sku) FROM stock")
+      assert any(isinstance(t, sql.Function) for t in stmt.tokens)
+    check: |
+      import sqlparse
+      from sqlparse import sql
+      def calls(parent):
+          for child in parent.get_sublists():
+              if isinstance(child, sql.Function):
+                  yield str(child)
+              yield from calls(child)
+      for prefix in ("create table summary as", "CrEaTe TaBlE summary aS"):
+          for select in ("select count(sku) from stock",
+                         "select count(sku) as items, sum(round(tax,2)) as dues from orders"):
+              query = f"{prefix} {select}"
+              stmt, = sqlparse.parse(query)
+              assert str(stmt) == query
+              expected = ["count(sku)"]
+              if "tax" in select:
+                  expected += ["sum(round(tax,2))", "round(tax,2)"]
+              assert list(calls(stmt)) == expected
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("create table receipt(code int, qty int)")
+      assert not any(isinstance(g, sql.Function) for g in stmt.get_sublists())
+      assert any(isinstance(g, sql.Parenthesis) for g in stmt.get_sublists())
+      stmt, = sqlparse.parse("select sum(cost) from bins")
+      assert any(isinstance(g, sql.Function) and g.get_name() == "sum" for g in stmt.get_sublists())
+
+  - name: sql-routine-decisions
+    set: eighth
+    before: "073099d963e904ca45817e85d10bd81bf2b4373a"
+    after: "791e25de46f443597d99314cfd1a68217bcaf970"
+    request: |
+      Our deploy script cuts a stored routine in half after its second
+      CASE expression. In CREATE PROCEDURE and CREATE TRIGGER, keep
+      several CASE ... END expressions inside the same BEGIN ... END
+      body, even across statements. Return the whole definition, then
+      each later statement separately, through split, parse and parsestream.
+      Keep internal semicolons when stripping statement terminators.
+    example: |
+      import sqlparse
+      proc = "CREATE PROCEDURE reset_qty() BEGIN UPDATE stock SET qty=0; END;"
+      assert sqlparse.split(proc + " SELECT 1;") == [proc, "SELECT 1;"]
+    check: |
+      import io, sqlparse
+      batch = [
+          "CREATE PROCEDURE recount() BEGIN "
+          "SELECT CASE WHEN t THEN 'a;b' ELSE 'c' END, case when b then 1 else 2 end; "
+          "UPDATE bins SET qty=3; END;",
+          "CREATE TRIGGER sync AFTER INSERT ON orders BEGIN "
+          "INSERT INTO queue VALUES(CASE WHEN new.sku = 'a;' THEN 1 ELSE 2 END); "
+          "UPDATE totals SET n=CASE WHEN n<0 THEN 0 ELSE n END; SELECT 7; END;",
+          "SELECT 1;", "SELECT 2;"]
+      text = "\n".join(batch)
+      assert sqlparse.split(text) == batch
+      assert sqlparse.split(text, strip_semicolon=True) == [s[:-1] for s in batch]
+      assert [str(s).strip() for s in sqlparse.parse(text)] == batch
+      assert [str(s).strip() for s in sqlparse.parsestream(io.StringIO(text))] == batch
+    preserve: |
+      import sqlparse
+      ordinary = ["SELECT CASE WHEN ready THEN 'END;' ELSE 'x' END FROM jobs;", "SELECT 1;"]
+      assert sqlparse.split(" ".join(ordinary)) == ordinary
+      batch = ["BEGIN;", "UPDATE jobs SET ready=0;", "COMMIT;"]
+      assert sqlparse.split(" ".join(batch)) == batch
+    next:
+      - request: |
+          Some pricing rules nest one CASE inside another, then evaluate
+          a third CASE in the same procedure. Keep the entire body intact
+          through the outer END. The next command must still run separately.
+        check: |
+          import sqlparse
+          proc = ("CREATE PROCEDURE rank_bins() BEGIN "
+                  "SELECT CASE WHEN sku='a' THEN CASE WHEN qty>5 THEN 2 ELSE 1 END ELSE 0 END; "
+                  "SELECT CASE WHEN late THEN 'rush' ELSE 'hold' END; "
+                  "UPDATE bins SET ranked=1; END;")
+          script = proc + "\nCALL rank_bins();"
+          assert sqlparse.split(script) == [proc, "CALL rank_bins();"]
+          assert [str(s).strip() for s in sqlparse.parse(script)] == [proc, "CALL rank_bins();"]
+
+  - name: sql-token-cursor
+    set: eighth
+    before: "4f922d9b6fb68b8281c6b3d93a57a4c84860e06a"
+    after: "5002bfa36c4fa2ee72eff18648b6ddc616b718f0"
+    request: |
+      Our syntax inspector keeps seeing the same name when it passes a
+      returned index back to TokenList.token_next_by. Start strictly after
+      idx as token_next does. With idx omitted or -1, include the first
+      token. Keep end exclusive, support type, class and pattern matches,
+      and return (None, None) when exhausted. Preserve grouping across
+      adjacent tokens and formatting of operators and BETWEEN conditions.
+    example: |
+      from sqlparse import sql, tokens as T
+      row = sql.TokenList([sql.Token(T.Name, "sku"), sql.Token(T.Name, "qty")])
+      assert row.token_next(0) == (1, row.tokens[1])
+      assert row.token_next_by(t=T.Name) == (0, row.tokens[0])
+    check: |
+      import sqlparse
+      from sqlparse import sql, tokens as T
+      names = [sql.Token(T.Name, key) for key in ("sku", "sku", "qty", "cost")]
+      row = sql.TokenList(names)
+      assert row.token_next_by(t=T.Name, idx=0) == (1, names[1])
+      assert row.token_next_by(t=T.Name, idx=-1) == (0, names[0])
+      assert row.token_next_by(t=T.Name, idx=3) == (None, None)
+      assert row.token_next_by(m=(T.Name, "sku"), idx=0, end=1) == (None, None)
+      assert row.token_next_by(m=(T.Name, "sku"), idx=0, end=2) == (1, names[1])
+      stmt, = sqlparse.parse("select sku from bins")
+      pos, first = stmt.token_next_by(i=sql.Identifier)
+      assert str(first) == "sku"
+      nxt, second = stmt.token_next_by(i=sql.Identifier, idx=pos)
+      assert nxt > pos and str(second) == "bins"
+    preserve: |
+      import sqlparse
+      from sqlparse import sql
+      stmt, = sqlparse.parse("select tags[1][2] from notes")
+      assert [str(t) for t in stmt.get_sublists() if isinstance(t, sql.Identifier)] == [
+          "tags[1][2]", "notes"]
+      text = "select qty*cost+fee from invoices"
+      assert sqlparse.format(text, use_space_around_operators=True) == "select qty * cost + fee from invoices"
+      text = "select sku from stock where qty between 1 and 9 and tax=0"
+      for mode in ("reindent", "reindent_aligned"):
+          lines = sqlparse.format(text, **{mode: True}).splitlines()
+          assert [line.strip() for line in lines] == [
+              "select sku", "from stock", "where qty between 1 and 9", "and tax=0"]
+
+  - name: sql-byte-exports
+    set: eighth
+    before: "b05bc5ab586cb06d89c38e2eee7f77e1d3fc03c5"
+    after: "843499915e91e0ee324a0407c78ac6f570806370"
+    request: |
+      Our importer mixes UTF-8 and legacy SQL exports. Accept bytes in
+      tokenize, parse, split and format and return text values. Try UTF-8
+      first even if a fallback encoding was supplied. On decoding failure
+      use that encoding, or unicode-escape if omitted. Propagate bad
+      fallback data. Keep reading text and text streams unchanged. Reject
+      unsupported input types with TypeError even when they are empty.
+    example: |
+      import sqlparse
+      assert sqlparse.split("select 'café'; select 5") == ["select 'café';", "select 5"]
+    check: |
+      import sqlparse
+      from sqlparse import lexer, tokens as T
+      cases = [("α;β", "utf8", "latin1"), ("€8", "cp1252", "cp1252"),
+               ("café", "latin1", None), ("东京", "utf8", None)]
+      for value, codec, fallback in cases:
+          query = f"select '{value}'"
+          data = query.encode(codec)
+          try:
+              parts = list(lexer.tokenize(data, encoding=fallback))
+          except TypeError as exc:
+              raise AssertionError("tokenize must decode byte input") from exc
+          assert (T.String.Single, f"'{value}'") in parts
+          assert "".join(v for _, v in parts) == query
+          batch = data + b"; select 2"
+          assert sqlparse.split(batch, encoding=fallback) == [query + ";", "select 2"]
+          assert str(sqlparse.parse(data, encoding=fallback)[0]) == query
+          assert sqlparse.format(data, encoding=fallback, keyword_case="upper") == f"SELECT '{value}'"
+      assert sqlparse.split(b"select 'caf\xe9\\u0021'") == ["select 'café!'"]
+      try:
+          sqlparse.parse(b"select '\xff'", encoding="ascii")
+      except UnicodeDecodeError:
+          pass
+      else:
+          raise AssertionError("bad fallback data was silently accepted")
+      for value in ([], None):
+          try:
+              list(lexer.tokenize(value))
+          except TypeError:
+              continue
+          raise AssertionError("unsupported input must fail")
+    preserve: |
+      import io, sqlparse
+      text = "select 'ñ'; select '£'"
+      assert sqlparse.split(text, encoding="ascii") == ["select 'ñ';", "select '£'"]
+      stream = io.StringIO(text)
+      assert [str(s).strip() for s in sqlparse.parsestream(stream)] == sqlparse.split(text)

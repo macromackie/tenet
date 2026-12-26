@@ -2,13 +2,15 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { TranscriptContext } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { plan } from "../src/plan.ts";
 import { checkChange, type Report } from "../src/check.ts";
 import { loadContracts } from "../src/contracts.ts";
 import { freeze } from "../src/git.ts";
 import { Memory, tenetFolder } from "../src/memory.ts";
-import { MODELS } from "../src/reviewer.ts";
+import { ANSWERS, MODELS, type Role } from "../src/reviewer.ts";
 
 export const contract = (title: string, text = "Do it this way.") =>
   `---\napplies: "src/**"\n---\n\n# ${title}\n\n${text}\n\n## Bad\n\nAnything else.\n`;
@@ -100,9 +102,9 @@ export function answering(model: Script) {
       reasoning: true,
     })),
   });
-  const respond = async (context: unknown, options?: { signal?: AbortSignal }) => {
+  const respond = async (context: TranscriptContext, options?: { signal?: AbortSignal }) => {
     const transcript = JSON.stringify(context);
-    const role = roleOf(transcript);
+    const role = roleOf(context);
     asked.push(role);
     const stopped = new Promise((_resolve, reject) => {
       options?.signal?.addEventListener("abort", () => reject(new Error("stopped")));
@@ -119,7 +121,6 @@ export function answering(model: Script) {
 }
 
 export type Run = { report: Report; memory: Memory; asked: string[]; broken: string[] };
-type Role = "review" | "check" | "arrange" | "hear" | "compare" | "examples";
 /** Gives each role's answer, or [tool, arguments] to look something up first. The number counts requests to that role. */
 type Script = { [R in Role]?: (transcript: string, time: number) => unknown };
 
@@ -146,13 +147,16 @@ const KEPT: Record<Role, unknown> = {
   examples: { examples: [{ number: 1, breaks: true, why: "The rule says so." }] },
 };
 
-function roleOf(transcript: string): Role {
-  if (transcript.includes("You review one change")) return "review";
-  if (transcript.includes("by trying to disprove it")) return "check";
-  if (transcript.includes("You put their findings together")) return "arrange";
-  if (transcript.includes("You speak for the reviewers")) return "hear";
-  if (transcript.includes("examples in no particular order")) return "examples";
-  return "compare";
+function roleOf({ messages }: TranscriptContext): Role {
+  for (const message of messages) {
+    if (message.role !== "system") continue;
+    const verdict = message.toolsAdded?.find((tool) => tool.name === "verdict");
+    if (!verdict) continue;
+    for (const role of Object.keys(ANSWERS) as Role[]) {
+      if (isDeepStrictEqual(verdict.parameters, ANSWERS[role])) return role;
+    }
+  }
+  throw new Error("No known verdict schema in the request.");
 }
 
 export const problem = (path: string, quote: string) => ({

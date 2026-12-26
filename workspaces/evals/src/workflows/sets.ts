@@ -2,6 +2,7 @@ import type { Project } from "./project.ts";
 import { calendar } from "./calendar.ts";
 import { catalog } from "./catalog.ts";
 import { delivery } from "./delivery.ts";
+import { dispatch } from "./dispatch.ts";
 import { imports } from "./imports.ts";
 import { ledger } from "./ledger.ts";
 import { publishing } from "./publishing.ts";
@@ -20,7 +21,12 @@ function tasksOf(projects: Project[], set: string) {
 
 export const workflows = tasksOf([delivery, studio, ledger, warehouse], "original");
 
-export const sessionWorkflows = [...workflows, ...tasksOf(fresh, "fresh"), ...tasksOf(large, "large")];
+export const sessionWorkflows = [
+  ...workflows,
+  ...tasksOf(fresh, "fresh"),
+  ...tasksOf(large, "large"),
+  ...tasksOf([dispatch], "dispatch"),
+];
 export type Workflow = (typeof sessionWorkflows)[number];
 
 export function findWorkflow(name: string, choices = workflows) {

@@ -1,0 +1,278 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-card-captions
+    set: seventh
+    before: "513de8a0db81c840f917488af7078a45f74542bf"
+    after: "f2b9fd10f1fc7b0683f226e6a82da8e8375bccf5"
+    request: |
+      In a section with markdown="1", our generator puts a caption directly after
+      each child div's closing tag on the same line. md_in_html drops the caption
+      and later links. Parse the rest of the line as Markdown, including a heading
+      if it starts with ##. Keep sibling content in order, exactly once. Preserve
+      raw children and let nested elements with their own markdown flag opt in.
+    example: |
+      from markdown import markdown
+      from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+      page = '<section markdown="1">\n<div>Badge</div>\n\n**Open**\n</section>'
+      html = markdown(page, extensions=[MarkdownInHtmlExtension()])
+      assert '<div>Badge</div>' in html and '<strong>Open</strong>' in html
+    check: |
+      from markdown import markdown
+      from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+      from xml.etree.ElementTree import fromstring
+      page = """<section markdown="1">
+      <div>**Raw**</div>**New**<div>Tag</div>[Details](/plan)
+
+      <div markdown="1">*North*</div>## Board
+
+      Last
+      </section>
+
+      After"""
+      doc = fromstring('<main>' + markdown(page, extensions=[MarkdownInHtmlExtension()]) + '</main>')
+      section, footer = doc
+      assert ''.join(''.join(section.itertext()).split()) == '**Raw**NewTagDetailsNorthBoardLast'
+      assert section.find('div').text == '**Raw**'
+      assert section.findtext('.//strong') == 'New'
+      assert section.find('.//a').get('href') == '/plan'
+      assert section.findtext('.//em') == 'North'
+      assert section.findtext('h2') == 'Board'
+      assert footer.tag == 'p' and footer.text == 'After'
+    preserve: |
+      from markdown import markdown
+      from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+      page = '<section>\n<div>**Raw**</div>*Still raw*\n</section>\n\n*Outside*'
+      html = markdown(page, extensions=[MarkdownInHtmlExtension()])
+      assert '<div>**Raw**</div>*Still raw*' in html and '<em>Outside</em>' in html
+
+  - name: markdown-leading-permalinks
+    set: seventh
+    before: "47c978d8c18d0cd216bbd67c706a4f7c7cc4e8db"
+    after: "6662053f15cb94a31bab1ad425d1505b09899e60"
+    request: |
+      Put heading permalinks in the left margin of our guides. Add the boolean
+      TocExtension option permalink_leading. When true, place enabled permalinks
+      before all heading content, including a separate anchorlink. Keep inline
+      formatting, surrounding text, link targets and navigation labels intact.
+      Support the usual string booleans. Keep trailing links by default.
+    example: |
+      from markdown import markdown
+      from markdown.extensions.toc import TocExtension
+      html = markdown('# Dock', extensions=[TocExtension(permalink='Jump')])
+      assert 'Dock<a' in html and 'href="#dock"' in html
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      from xml.etree.ElementTree import fromstring
+      for flag, anchor in [(True, False), ('yes', True), ('false', False)]:
+          try:
+              toc = TocExtension(permalink='Jump', permalink_leading=flag, anchorlink=anchor)
+          except KeyError as error:
+              raise AssertionError('Missing permalink_leading') from error
+          md = Markdown(extensions=[toc])
+          title = fromstring(md.convert('# North *Bay* east'))
+          links = title.findall('a')
+          assert len(links) == 1 + anchor
+          assert all(a.get('href') == '#north-bay-east' for a in links)
+          assert md.toc_tokens[0]['name'] == 'North Bay east'
+          text = ''.join(title.itertext())
+          if flag == 'false':
+              assert text == 'North Bay eastJump'
+          else:
+              assert text == 'JumpNorth Bay east' and title[0].text == 'Jump'
+          assert title.findtext('a/em' if anchor else 'em') == 'Bay'
+      md = Markdown(extensions=[TocExtension(permalink_leading=True)])
+      assert fromstring(md.convert('# Dock')).find('a') is None
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=[TocExtension(permalink='Jump', permalink_title='Copy', toc_depth=1)])
+      doc = fromstring('<main>' + md.convert('# Bay\n\n## Bay') + '</main>')
+      assert all(h.text == 'Bay' and h[-1].get('title') == 'Copy' for h in doc)
+      assert doc[1][-1].get('href') == '#bay_1' and not md.toc_tokens[0]['children']
+    next:
+      - request: |
+          Let TocExtension accept permalink_separator, a literal string between the
+          permalink and the heading content in either order. Default to no gap.
+          Keep the separator outside both links and out of navigation. Omit it
+          when permalinks are disabled.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.toc import TocExtension
+          from xml.etree.ElementTree import fromstring
+          for first in (True, False):
+              try:
+                  ext = TocExtension(permalink='Up', permalink_leading=first,
+                                     permalink_separator=' & ', anchorlink=True)
+              except KeyError as error:
+                  raise AssertionError('Missing separator option') from error
+              md = Markdown(extensions=[ext])
+              title = fromstring(md.convert('# Lake'))
+              assert [a.text for a in title] == (['Up', 'Lake'] if first else ['Lake', 'Up'])
+              assert ''.join(title.itertext()) == ('Up & Lake' if first else 'Lake & Up')
+              assert md.toc_tokens[0]['name'] == 'Lake'
+          md = Markdown(extensions=[TocExtension(permalink_separator=' | ')])
+          assert fromstring(md.convert('# Lake')).text == 'Lake'
+
+  - name: markdown-answer-blanks
+    set: seventh
+    before: "e97ffebc9d22f6dc84087caaf11978d4548c617c"
+    after: "939a2fe70580c8e6b7e10af82ebdd6c8c72e019a"
+    request: |
+      Our puzzles mark missing letters with runs of one to three underscores
+      or asterisks. Several blanks separated by spaces turn into emphasis.
+      In inline text, keep a run literal when whitespace or the text boundary
+      surrounds it on both sides. Leave genuine emphasis, strong text,
+      repeated spaces, intraword underscores and horizontal rules intact.
+    example: |
+      from markdown import markdown
+      assert markdown('Draw _ then *red*') == '<p>Draw _ then <em>red</em></p>'
+    check: |
+      from markdown import markdown
+      for marker in '*_':
+          for width in (1, 2, 3):
+              blank = marker * width
+              text = f'Fill {blank} {blank}  {blank} {blank} now'
+              assert markdown(text) == f'<p>{text}</p>'
+      for text in ('_ _ _ _ _ end', 'go _ _ _ _ _', 'A ** ** ___ ___ B'):
+          assert markdown(text) == f'<p>{text}</p>'
+      assert markdown('**Name** *** *** *Date*') == '<p><strong>Name</strong> *** *** <em>Date</em></p>'
+    preserve: |
+      from markdown import markdown
+      assert markdown('_red_ **blue** a_b_c') == '<p><em>red</em> <strong>blue</strong> a_b_c</p>'
+      assert markdown('* * *').startswith('<hr')
+      assert markdown('___').startswith('<hr')
+
+  - name: markdown-missing-navigation-label
+    set: eighth
+    before: "4177c1b8f38541b40111f0258919e000d1a76a50"
+    after: "2c96e36ba4750cf18583d62e2fcecff49e077419"
+    request: |
+      Our templates can emit a bare data-toc-label on a heading. With attr_list
+      and toc this crashes the build. Treat a bare label like an absent one,
+      including on headings outside toc_depth. Keep an explicitly empty string
+      empty and honor a supplied label. Remove the label attribute from rendered
+      headings without losing IDs, classes, inline markup or navigation links.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[AttrListExtension(), TocExtension()])
+      md.convert('# Field notes {: data-toc-label="Notes"}')
+      assert md.toc_tokens[0]['name'] == 'Notes'
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      from markdown.extensions.toc import TocExtension
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=[AttrListExtension(), TocExtension(toc_depth=1)])
+      source = """# Bay *Path* {: data-toc-label .blue}
+
+      ## Details {: #det data-toc-label}
+
+      # Bay Path
+
+      # Notes {: data-toc-label=""}
+
+      # List {: data-toc-label="Map"}"""
+      try:
+          body = md.convert(source)
+      except TypeError as error:
+          raise AssertionError('Bare navigation label crashed conversion') from error
+      headings = fromstring('<main>' + body + '</main>')
+      assert 'data-toc-label' not in body
+      assert headings[0].get('class') == 'blue' and headings[0].findtext('em') == 'Path'
+      assert headings[1].get('id') == 'det'
+      assert [t['name'] for t in md.toc_tokens] == ['Bay Path', 'Bay Path', '', 'Map']
+      assert md.toc_tokens[0]['data-toc-label'] == ''
+      ids = [h.get('id') for h in headings if h.tag == 'h1']
+      assert len(set(ids)) == 4
+      assert [a.get('href') for a in fromstring(md.toc).iter('a')] == ['#' + i for i in ids]
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[AttrListExtension(), TocExtension()])
+      md.convert('# One {: data-toc-label=""}\n\n# Two {: #manual data-toc-label="Index"}')
+      assert [(t['name'], t['id']) for t in md.toc_tokens] == [('', 'one'), ('Index', 'manual')]
+
+  - name: markdown-inline-file-paths
+    set: eighth
+    before: "93054dd9f7e6e2f555537873a3ec76d99e82326a"
+    after: "d60c16f712e5caf806e3c0ed40eac385a9d2e18a"
+    request: |
+      Our help pages contain raw inline HTML with Windows paths. A backslash
+      followed by a dot can turn into a control character and digits. Restore
+      the original backslash and punctuation in raw tag attributes, including
+      repeated escapes and multiple attributes. Keep ordinary Markdown
+      backslash escapes, code spans and emphasis working around those tags.
+    example: |
+      from markdown import markdown
+      assert 'src="pics/photo.png"' in markdown('Map <img src="pics/photo.png">')
+    check: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      path = r'..\..\images\_old\plan.png'
+      hint = r'preview\*1\*'
+      text = rf'Open <a href="{path}" title="{hint}">**page**</a>, <i data-id="\#2">\*new\*</i>.'
+      html = markdown(text)
+      assert '\x02' not in html and '\x03' not in html
+      doc = fromstring(html)
+      link, flag = doc
+      assert link.get('href') == path and link.get('title') == hint
+      assert link.findtext('strong') == 'page'
+      assert flag.get('data-id') == r'\#2' and flag.text == '*new*'
+      assert rf'src="{path}"' in markdown(rf'Icon <img src="{path}">')
+    preserve: |
+      from markdown import markdown
+      assert markdown(r'Print \*tag\* and *read*') == '<p>Print *tag* and <em>read</em></p>'
+      assert markdown(r'`\*tag\*`') == r'<p><code>\*tag\*</code></p>'
+
+  - name: markdown-mixed-underlines
+    set: eighth
+    before: "e7a0efb3a7c36d6b8005403122705662bc17c904"
+    after: "ddead47873e7918829e1d8b0eaee6ab725793cc9"
+    request: |
+      Our plain text charts use dividers like =--= below a caption. They turn
+      the caption into a heading and add it to navigation. Only a uniform run
+      of equals signs or of hyphens may underline a heading. Keep mixed
+      dividers and their surrounding text together as prose, including inside
+      block quotes. Keep short underlines, trailing spaces and standalone
+      horizontal rules working.
+    example: |
+      from markdown import markdown
+      assert markdown('Title\n===') == '<h1>Title</h1>'
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension
+      from xml.etree.ElementTree import fromstring
+      for line in ('=-', '-=', '===-===', '--=-', '===-', '-=-='):
+          md = Markdown(extensions=[TocExtension()])
+          html = md.convert(f'North\n{line}\nSouth\n\n> Key\n> {line}\n\nRoute\n-')
+          doc = fromstring('<main>' + html + '</main>')
+          assert doc.findtext('p', '').split() == ['North', line, 'South']
+          assert doc.findtext('blockquote/p', '').split() == ['Key', line]
+          assert [t['name'] for t in md.toc_tokens] == ['Route']
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      html = markdown('**One**\n=   \nmore\n\nTwo\n- \n\n---')
+      doc = fromstring('<main>' + html + '</main>')
+      assert [e.tag for e in doc] == ['h1', 'p', 'h2', 'hr']
+      assert doc[0].findtext('strong') == 'One' and doc[1].text == 'more'
+    next:
+      - request: |
+          Our imported files can indent an underline by one to three spaces.
+          Accept that indentation for both heading levels. Keep mixed runs
+          literal and leave indented code blocks alone.
+        check: |
+          from markdown import markdown
+          from xml.etree.ElementTree import fromstring
+          for indent in (' ', '  ', '   '):
+              for underline, tag in [('==', 'h1'), ('--', 'h2')]:
+                  title = fromstring(markdown('Table\n' + indent + underline))
+                  assert title.tag == tag and title.text == 'Table'
+              assert fromstring(markdown('Table\n' + indent + '==-')).tag == 'p'
+          assert fromstring(markdown('    Table\n    ===')).find('code') is not None

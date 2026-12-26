@@ -1,0 +1,484 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-option-boundary
+    set: seventh
+    before: "71bcb936281a8649cc2fd29caa3c89bd5666af77"
+    after: "bc28ba9b990378ae74de9243aba5adcad562f9f7"
+    request: |
+      We're moving records from dataclasses. Let an annotation of attr.KW_ONLY
+      or dataclasses.KW_ONLY make later fields in the same class keyword-only
+      by default. Support the marker in attr.define and attr.s(auto_attribs=True),
+      including string annotations like "KW_ONLY" and "attr.KW_ONLY". Omit
+      the marker from the fields. Honor explicit kw_only=False and keep
+      __match_args__ aligned with the positional fields. Reject two markers
+      or a marker assigned attr.field() with TypeError.
+    example: |
+      import attr
+
+      @attr.define
+      class Fare:
+          miles: int
+          rate: int = attr.field(kw_only=True)
+
+      assert Fare(7, rate=3).rate == 3
+    check: |
+      import attr
+      import dataclasses
+
+      assert hasattr(attr, "KW_ONLY")
+
+      @attr.define
+      class Fare:
+          miles: int
+          options: attr.KW_ONLY
+          rate: int
+          region: str = attr.field(kw_only=False)
+
+      @attr.define
+      class Trip(Fare):
+          driver: str
+          more: "KW_ONLY"
+          toll: int = 0
+
+      trip = Trip(7, "west", "Eli", rate=3)
+      assert attr.asdict(trip) == dict(miles=7, region="west", driver="Eli", rate=3, toll=0)
+      assert Trip.__match_args__ == ("miles", "region", "driver")
+      try:
+          Fare(7, "west", 3)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("rate is keyword-only")
+
+      for marker in (dataclasses.KW_ONLY, "attr.KW_ONLY"):
+          @attr.s(auto_attribs=True)
+          class Zone:
+              name: str
+              _: marker
+              limit: int
+
+          assert attr.fields(Zone).limit.kw_only
+          assert attr.astuple(Zone("A", limit=4)) == ("A", 4)
+
+      for fields in ({"left": attr.KW_ONLY, "right": "KW_ONLY"}, {"bad": attr.KW_ONLY}):
+          namespace = {"__annotations__": fields}
+          if "bad" in fields:
+              namespace["bad"] = attr.field()
+          try:
+              attr.define(type("Bad", (), namespace))
+          except TypeError:
+              continue
+          raise AssertionError("invalid marker accepted")
+    preserve: |
+      import attr
+
+      @attr.define
+      class Tariff:
+          zone: str
+          rate: int = attr.field(kw_only=True)
+          limit: int = 9
+
+      assert attr.astuple(Tariff("A", 7, rate=2)) == ("A", 2, 7)
+
+  - name: attrs-abstract-records
+    set: seventh
+    before: "536ddc57e25228655e78634db91d6ebd23dbb5d1"
+    after: "c58ffd4e4cba5d5e58356722b985fc362358c48e"
+    request: |
+      Our plugin loader skips records as abstract even when attrs supplies
+      every required method. On Python 3.10 and later, generated methods
+      should satisfy abstract bases in both attr.s and attr.define, also
+      when slots are off. Leave classes with missing methods abstract.
+      Keep the original class object for non-slotted records.
+    example: |
+      import attr
+      from abc import ABC, abstractmethod
+
+      class Charge(ABC):
+          @abstractmethod
+          def __init__(self, amount): ...
+
+      @attr.define
+      class Fee(Charge):
+          amount: int
+
+      assert Fee(8).amount == 8
+    check: |
+      import attr
+      import inspect
+      from abc import ABC, abstractmethod
+
+      class Charge(ABC):
+          @abstractmethod
+          def __init__(self, amount): ...
+          @abstractmethod
+          def __repr__(self): ...
+
+      for decorate in (attr.s, attr.define):
+          class Fee(Charge):
+              amount = attr.ib(converter=int)
+
+          assert decorate(slots=False)(Fee) is Fee
+          assert not inspect.isabstract(Fee)
+          assert Fee("7").amount == 7 and "amount=7" in repr(Fee(7))
+
+          @decorate(slots=False)
+          class Invoice(Charge):
+              amount = attr.ib()
+              @abstractmethod
+              def total(self): ...
+
+          assert Invoice.__abstractmethods__ == {"total"}
+
+          class Ticket(Invoice):
+              def total(self):
+                  return 2 * self.amount
+
+          assert Ticket(5).total() == 10
+      assert inspect.isabstract(Charge)
+    preserve: |
+      import attr
+      from abc import ABC, abstractmethod
+
+      class Report(ABC):
+          @abstractmethod
+          def __repr__(self): ...
+
+      @attr.s(repr=False)
+      class Missing(Report):
+          title = attr.ib()
+
+      try:
+          Missing("Sales")
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("missing repr")
+
+  - name: attrs-alternative-validators
+    set: seventh
+    before: "37ac3ef0888bbd9235d17cbc6d284856f5276b44"
+    after: "7c9b31ea7b5565f2ef4a582999dfa6afd7e0f16b"
+    request: |
+      A shipment can have an old numeric ID or a new tracking code. Add
+      attr.validators.or_(*validators). Try each check in order until one
+      returns normally. Continue after any Exception. If none pass, raise
+      ValueError naming the alternatives and rejected value. Treat nested
+      alternatives like one flat group, including validator equality. Support
+      construction and reassignment without replacing good IDs on failure.
+    example: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Shipment:
+          code: int = attr.field(validator=v.and_(v.instance_of(int), v.gt(0)))
+
+      assert Shipment(42).code == 42
+    check: |
+      import attr
+      from attr import validators as v
+
+      assert hasattr(v, "or_")
+      visited = []
+
+      def legacy(record, field, value):
+          visited.append((field.name, value))
+          if value != 77:
+              raise LookupError("not imported")
+
+      def scanner(record, field, value):
+          visited.append((field.name, value))
+          if value != "AB":
+              raise ValueError("invalid code")
+
+      def spare(record, field, value):
+          visited.append(("spare", value))
+          raise TypeError("inactive")
+
+      rule = v.or_(legacy, v.or_(scanner, spare))
+      assert rule == v.or_(legacy, scanner, spare)
+
+      @attr.define
+      class Shipment:
+          code: object = attr.field(validator=rule)
+
+      parcel = Shipment(77)
+      assert visited == [("code", 77)]
+      parcel.code = "AB"
+      assert visited[1:] == [("code", "AB")] * 2
+      try:
+          parcel.code = "XX"
+      except ValueError as error:
+          assert all(name in str(error) for name in ("legacy", "scanner", "spare", "XX"))
+      else:
+          raise AssertionError("rejected by all checks")
+      assert parcel.code == "AB"
+    preserve: |
+      import attr
+      from attr import validators as v
+
+      @attr.define
+      class Shipment:
+          code: int = attr.field(validator=v.and_(v.instance_of(int), v.gt(0)))
+
+      with v.disabled():
+          item = Shipment(-1)
+      try:
+          attr.validate(item)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("validate skipped second check")
+    next:
+      - request: |
+          Our scanner failures must not fall through to a more permissive
+          format. Add an optional keyword exc_types to or_ so only exceptions
+          of those types count as rejections. Accept one class or a tuple.
+          Keep the default. Nested groups should respect their own settings.
+        check: |
+          from attr import validators as v
+
+          def scanner(*args):
+              raise OSError("scanner unavailable")
+
+          def allow(*args):
+              pass
+
+          try:
+              strict = v.or_(scanner, allow, exc_types=ValueError)
+              group = v.or_(strict, allow, exc_types=(ValueError, TypeError))
+          except TypeError as error:
+              raise AssertionError("cannot select rejection types") from error
+          try:
+              group(None, None, "A")
+          except OSError:
+              pass
+          else:
+              raise AssertionError("lost scanner error")
+          retry = v.or_(scanner, allow, exc_types=(OSError, ValueError))
+          v.or_(retry, exc_types=TypeError)(None, None, "A")
+
+  - name: attrs-record-converters
+    set: eighth
+    before: "57b314c0dc8e0b80c0ed8f61c0be81965137ea41"
+    after: "0f758fe54a8742110f730ebbaf146e79f3937c8d"
+    request: |
+      Our invoice converter needs another field on the same row. Allow
+      @amount.converter on an attr.field or attr.ib declaration. Pass
+      (self, attribute, value) to the decorated method and use its result.
+      Run any converter supplied at declaration first, then decorated ones
+      in order, before validation. Keep the method callable as written and
+      honor conversion on assignment where enabled.
+    example: |
+      import attr
+
+      @attr.define
+      class Invoice:
+          units: int
+          amount: int = attr.field(converter=int)
+
+      item = Invoice(2, "3")
+      item.amount = "4"
+      assert item.amount == 4
+    check: |
+      import attr
+
+      try:
+          @attr.define
+          class Invoice:
+              units: int
+              amount: int = attr.field(converter=int, validator=attr.validators.ge(10))
+
+              @amount.converter
+              def multiply(self, field, value):
+                  assert field is attr.fields(type(self)).amount
+                  return self.units * value
+
+              @amount.converter
+              def delivery(self, field, value):
+                  return value + 1
+      except TypeError as error:
+          raise AssertionError("cannot register invoice converters") from error
+
+      item = Invoice(3, "3")
+      assert item.amount == 10
+      assert item.multiply(attr.fields(Invoice).amount, 5) == 15
+      item.amount = "5"
+      assert item.amount == 16
+      try:
+          item.amount = "1"
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("validator did not reject low amount")
+      assert item.amount == 16
+
+      @attr.s
+      class Label:
+          text = attr.ib()
+
+          @text.converter
+          def trim(self, field, value):
+              return field.name + "=" + value.strip()
+
+      assert Label(" box ").text == "text=box"
+    preserve: |
+      import attr
+
+      @attr.define
+      class Product:
+          sku: str = attr.field(converter=[str.strip, str.upper])
+
+          @sku.validator
+          def check(self, field, value):
+              assert value.startswith("A")
+
+      assert Product(" ab ").sku == "AB"
+
+  - name: attrs-export-filters
+    set: eighth
+    before: "e4c9f2796c70cc25a74198cdbd7c9a6f9e1c548f"
+    after: "c4c6fdd658dde6b0cac11875d296665c89328953"
+    request: |
+      Our export settings list fields by name across different record types.
+      Accept strings in attr.filters.include and exclude. Match declared names
+      exactly, including leading underscores. Ignore constructor aliases.
+      Combine names with existing type and Attribute selectors. Include a field
+      if any selector matches and exclude it under the same condition. Apply
+      this throughout nested asdict and astuple exports.
+    example: |
+      import attr
+
+      @attr.define
+      class Item:
+          sku: str
+          qty: int
+
+      assert attr.asdict(Item("A", 2), filter=attr.filters.include(str)) == {"sku": "A"}
+    check: |
+      import attr
+      from attr.filters import include, exclude
+
+      @attr.define
+      class Item:
+          sku: str
+          _note: str = attr.field(alias="comment")
+          qty: int
+          active: bool
+
+      @attr.define
+      class Cart:
+          sku: str
+          item: Item
+          owner: str
+
+      record = Cart("case", Item("unit", "sku", 8, True), "Jo")
+      selectors = ("sku", attr.fields(Cart).item, int)
+      assert attr.asdict(record, filter=include(*selectors)) == {
+          "sku": "case", "item": {"sku": "unit", "qty": 8}
+      }
+      assert attr.astuple(record, filter=exclude("_note", attr.fields(Cart).owner, int)) == (
+          "case", ("unit", True)
+      )
+      assert attr.astuple(record.item, filter=include("_note")) == ("sku",)
+      assert attr.asdict(record.item, filter=include("SKU", "comment", "note")) == {}
+      assert attr.asdict(record.item, filter=exclude(*selectors)) == {"_note": "sku", "active": True}
+    preserve: |
+      import attr
+
+      @attr.define
+      class Count:
+          active: bool
+          qty: int
+
+      order = Count(True, 2)
+      assert attr.astuple(order, filter=attr.filters.include(int)) == (2,)
+      assert attr.astuple(order, filter=attr.filters.exclude(attr.fields(Count).qty)) == (True,)
+    next:
+      - request: |
+          Some saved export settings use constructor keywords. Add aliases=True
+          to both filters to accept field aliases as additional names, including
+          those derived from private fields. Keep output keys unchanged.
+        check: |
+          import attr
+
+          @attr.define
+          class Line:
+              _qty: int
+              unit: str = attr.field(alias="code")
+              cost: int
+
+          row = Line(4, "kg", 3)
+          try:
+              select = attr.filters.include("qty", "code", aliases=True)
+              drop = attr.filters.exclude("qty", "unit", aliases=True)
+          except TypeError as error:
+              raise AssertionError("cannot match aliases") from error
+          assert attr.asdict(row, filter=select) == {"_qty": 4, "unit": "kg"}
+          assert attr.asdict(row, filter=drop) == {"cost": 3}
+          assert attr.asdict(row, filter=attr.filters.include("qty", "code")) == {}
+
+  - name: attrs-standalone-pipeline
+    set: eighth
+    before: "2a76643e36aa7e07d13f9438857a7cff48b4a1d6"
+    after: "1e07f46897488350bb44ed88f1c70d4d7461dde0"
+    request: |
+      We reuse field converters with map before building records. Make
+      attr.converters.pipe return a plain one-argument callable for ordinary
+      functions, including nested pipelines. An empty pipeline should return
+      its input unchanged. Preserve type annotations from the first input and
+      final result. Keep returning an attr.Converter if any stage is one.
+      Run the stages in order with the right field and record context.
+    example: |
+      import attr
+
+      @attr.define
+      class Import:
+          value: int = attr.field(converter=attr.converters.pipe(str.strip, int))
+
+      assert Import(" 7 ").value == 7
+    check: |
+      import attr
+      import inspect
+      from attr.converters import pipe
+
+      def parse(raw: str) -> int:
+          return int(raw)
+
+      def scale(cents: int) -> float:
+          return cents / 100
+
+      price = pipe(pipe(parse, abs), scale)
+      assert not isinstance(price, attr.Converter)
+      assert list(map(price, ["-250", "+400"])) == [2.5, 4.0]
+      signature = inspect.signature(price)
+      assert [p.annotation for p in signature.parameters.values()] == [str]
+      assert signature.return_annotation is float
+      token = object()
+      assert pipe()(token) is token
+
+      basic = pipe(attr.Converter(str.strip), str.lower)
+      assert isinstance(basic, attr.Converter)
+      assert basic(" A ", None, None) == "a"
+    preserve: |
+      import attr
+      from attr.converters import pipe
+
+      def lookup(text, row, field):
+          return row.prefix + field.name + text
+
+      contextual = attr.Converter(lookup, takes_self=True, takes_field=True)
+      route = pipe(str.strip, contextual, str.upper)
+      assert isinstance(route, attr.Converter)
+
+      @attr.define
+      class Delivery:
+          prefix: str
+          port: str = attr.field(converter=route)
+
+      entry = Delivery("uk-", " 7 ")
+      assert entry.port == "UK-PORT7"
+      entry.port = " 8 "
+      assert entry.port == "UK-PORT8"

@@ -1,0 +1,528 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-callback-siblings
+    set: ninth
+    before: "ea70da487b05d6bb758d472a3a9ffab4a5b7fcd5"
+    after: "437e1e3295c7ec979fc1bf285bb402ca20d847e7"
+    request: >
+      Our option callback treats omitted arguments as supplied because
+      ctx.params exposes Click's unset marker. During a parameter callback,
+      show previously processed unset values as None. The callback must
+      see the current context. Keep the distinction between unset and
+      explicit None for subsequent parameter processing. On a normal
+      return, retain any changes or deletions the callback made and use
+      its return value as usual.
+    example: |
+      import click
+
+      def label(ctx, param, value):
+          return ctx.params["zone"] + "-" + value
+
+      cmd = click.Command("tag", params=[
+          click.Option(["--zone"], default="west"),
+          click.Option(["--label"], default="blue", callback=label)])
+      with cmd.make_context("tag", []) as ctx:
+          assert ctx.params["label"] == "west-blue"
+    check: |
+      import click
+
+      missing = click.Option(["--unused"]).default
+      class Inspect(click.Option):
+          def process_value(self, ctx, value):
+              assert ctx.params["file"] is missing and ctx.params["tag"] is missing
+              result = super().process_value(ctx, value)
+              assert ctx.params["tag"] is missing
+              assert ctx.params["file"] == "report"
+              assert "zone" not in ctx.params and ctx.params["limit"] is None
+              return result
+
+      def fill(ctx, param, value):
+          assert value is None
+          assert ctx.params == dict(file=None, tag=None, limit=None, zone=None)
+          assert click.get_current_context() is ctx
+          ctx.params["file"] = "report"
+          del ctx.params["zone"]
+          ctx.params["batch"] = 0
+          return "filled"
+
+      cmd = click.Command("tag", params=[
+          click.Argument(["file"], required=False),
+          click.Option(["--tag"]), click.Option(["--limit"], default=None),
+          click.Option(["--zone"]), Inspect(["--state"], callback=fill)])
+      with cmd.make_context("tag", []) as ctx:
+          assert ctx.params == dict(file="report", tag=None, limit=None, batch=0, state="filled")
+
+      def inspect(ctx, param, value):
+          assert ctx.params["prefix"] is None
+          return "draft"
+      cmd = click.Command("tag", params=[
+          click.Option(["--prefix"], is_eager=True),
+          click.Argument(["title"], required=False, callback=inspect)])
+      with cmd.make_context("tag", []) as ctx:
+          assert ctx.params["title"] == "draft"
+    preserve: |
+      import click
+
+      def note(ctx, param, value):
+          assert ctx.params == {"copies": 0, "tags": ()}
+          assert value == "yes"
+          ctx.params["approved"] = True
+
+      cmd = click.Command("tag", params=[
+          click.Option(["--copies"], default=0),
+          click.Option(["--tags"], multiple=True),
+          click.Option(["--ok"], default="yes", callback=note, expose_value=False)])
+      with cmd.make_context("tag", []) as ctx:
+          assert ctx.params == {"copies": 0, "tags": (), "approved": True}
+    next:
+      - request: >
+          A plugin catches validation errors and retries processing on the
+          same context. Restore untouched unset values even if a callback
+          raises. Preserve edits and propagate the original exception.
+        check: |
+          import click
+
+          missing = click.Option(["--unused"]).default
+          problem = click.BadParameter("try again")
+          def reject(ctx, param, value):
+              assert ctx.params["region"] is None
+              ctx.params["mode"] = "retry"
+              del ctx.params["label"]
+              raise problem
+
+          option = click.Option(["--name"], callback=reject)
+          with click.Context(click.Command("plan")) as ctx:
+              ctx.params.update(region=missing, mode=missing, label=missing, extra=None)
+              try:
+                  option.process_value(ctx, "west")
+              except click.BadParameter as exc:
+                  assert exc is problem
+              else:
+                  raise AssertionError("error lost")
+              assert ctx.params == dict(region=missing, mode="retry", extra=None)
+              assert click.get_current_context() is ctx
+
+  - name: click-prompt-labels
+    set: ninth
+    before: "878de46100e9c29aea9dab5b385b8116863cb5e3"
+    after: "607316f9dea85ee81f8a215f5d5ae20f7f4fff71"
+    request: >
+      Our help page describes where the default comes from, but the prompt
+      prints the actual value. Honor a custom show_default string in
+      click.prompt and prompted value options. Put the label in parentheses
+      inside the usual brackets, even when no default is set. Keep the
+      label separate from choice hints, input conversion and the value
+      selected by pressing Enter. Preserve boolean show_default behavior.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.option("--size", prompt=True, type=int, default=7)
+      def pack(size):
+          return size
+      result = CliRunner().invoke(pack, input="8\n", standalone_mode=False)
+      assert result.return_value == 8
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.option("--size", default=lambda: 42, type=int, show_default="profile", prompt=True)
+      def pack(size):
+          return size
+
+      runner = CliRunner()
+      for answer, size in [("\n", 42), ("9\n", 9)]:
+          result = runner.invoke(pack, input=answer, standalone_mode=False)
+          assert "[(profile)]" in result.output and "42" not in result.output
+          assert result.return_value == size
+
+      @click.command()
+      def route():
+          mode = click.prompt("Mode", default="rail", type=click.Choice(["rail", "air"]),
+                              show_default="dispatch", prompt_suffix=" > ")
+          count = click.prompt("Count", type=int, show_default="manual")
+          return mode, count
+
+      result = runner.invoke(route, input="\n\n3\n", standalone_mode=False)
+      assert "Mode (rail, air) [(dispatch)] > " in result.output
+      assert result.output.count("Count [(manual)]") == 2
+      assert result.return_value == ("rail", 3)
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.option("--city", prompt=True, default="Paris", show_default=False)
+      def route(city):
+          return city, click.prompt("Miles", default=5, show_default=True)
+      result = CliRunner().invoke(route, input="\n\n", standalone_mode=False)
+      assert result.return_value == ("Paris", 5)
+      assert "Paris" not in result.output and "[5]" in result.output
+    next:
+      - request: >
+          Our prompted yes/no flags also need custom labels. Honor a
+          string or False for show_default on boolean options. Keep the
+          usual yes/no hint when omitted and preserve how Enter selects
+          a boolean.
+        check: |
+          import click
+          from click.testing import CliRunner
+
+          for settings, hint in [({"show_default": "profile"}, "[(profile)]"),
+                                 ({"show_default": False}, ""), ({}, "[Y/n]")]:
+              @click.command()
+              @click.option("--ship/--hold", prompt="Ship", default=True, **settings)
+              def dispatch(ship):
+                  return ship
+              for answer, expected in [("\n", True), ("no\n", False)]:
+                  result = CliRunner().invoke(dispatch, input=answer, standalone_mode=False)
+                  assert result.return_value is expected
+                  assert result.output.partition(":")[0].strip() == ("Ship " + hint).strip()
+
+  - name: click-parameter-shapes
+    set: ninth
+    before: "82a83fda1fafd4a43c67755140555bfd5afbd592"
+    after: "11b28625b94cabf3a0abaa1aaddc0292e24929a4"
+    request: >
+      Our CLI accepts malformed coordinate defaults at startup. Some values
+      later get split into characters or raise TypeError in a command.
+      Raise ValueError at declaration for a composite type with conflicting
+      nargs or a non-callable default with the wrong shape. Check the first
+      item for repeated options. During conversion, reject strings used
+      in place of repeated values or groups of scalar values. Report
+      those errors and wrong group lengths, including configured tuples,
+      as BadParameter with the parameter and context. Keep callable
+      defaults lazy and allow empty collections for repeated options.
+    example: |
+      import click
+
+      point = click.Option(["--point"], type=int, nargs=2, multiple=True)
+      cmd = click.Command("draw", params=[point])
+      with cmd.make_context("draw", ["--point", "5", "7"]) as ctx:
+          assert ctx.params["point"] == ((5, 7),)
+    check: |
+      import click
+
+      for declare in [
+          lambda: click.Option(["--line"], type=(str, int), nargs=3),
+          lambda: click.Argument(["origin"], nargs=2, default=[1]),
+          lambda: click.Option(["--tag"], multiple=True, default="red"),
+          lambda: click.Option(["--offset"], nargs=2, default="12"),
+          lambda: click.Option(["--pair"], type=(str, int), multiple=True, default=[("a",)]),
+          lambda: click.Option(["--pair"], multiple=True, nargs=2, default=[1, 2]),
+      ]:
+          try:
+              declare()
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("invalid declaration accepted")
+
+      for param, bad in [
+          (click.Option(["--tag"], multiple=True), "red"),
+          (click.Argument(["items"], nargs=-1), "red"),
+          (click.Option(["--point"], nargs=2), iter([1])),
+          (click.Option(["--point"], nargs=2, multiple=True), [(1, 2), "34"]),
+          (click.Option(["--point"], type=(str, int), multiple=True), [("x", 2), ("y",)]),
+      ]:
+          cmd = click.Command("draw", params=[param])
+          with click.Context(cmd) as ctx:
+              try:
+                  param.type_cast_value(ctx, bad)
+              except click.BadParameter as exc:
+                  assert exc.param is param and exc.ctx is ctx
+              else:
+                  raise AssertionError(param.name)
+
+      cmd = click.Command("draw", params=[click.Option(["--axis"], type=(str, int))])
+      try:
+          cmd.make_context("draw", [], default_map={"axis": ["x"]})
+      except click.BadParameter as exc:
+          assert "--axis" in exc.format_message()
+      else:
+          raise AssertionError("incomplete configured tuple accepted")
+    preserve: |
+      import click
+
+      calls = []
+      def make_points():
+          calls.append(True)
+          return [("1", "2"), ("3", "4")]
+      cmd = click.Command("draw", params=[
+          click.Option(["--point"], type=int, nargs=2, multiple=True, default=make_points),
+          click.Option(["--axes"], type=(str, int), multiple=True, default=[])])
+      assert not calls
+      with cmd.make_context("draw", []) as ctx:
+          assert ctx.params == {"point": ((1, 2), (3, 4)), "axes": ()}
+          assert len(calls) == 1
+    next:
+      - request: >
+          Our plugin supplies repeated coordinate defaults as lists and
+          tuples. Validate every row of those collections at declaration
+          so a bad later row is caught before anyone runs the command.
+          Keep callable defaults lazy.
+        check: |
+          import click
+
+          for kind in (int, (int, str)):
+              for rows in ([(1, "2"), (3,)], ((1, "2"), "45"), [(1, "2"), 5]):
+                  try:
+                      click.Option(["--point"], multiple=True, type=kind, nargs=2, default=rows)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError(rows)
+              click.Option(["--point"], multiple=True, type=kind, nargs=2,
+                           default=[(1, "2"), (3, "4")])
+
+  - name: click-input-transcript
+    set: tenth
+    before: "0dc6d74df5c984ff923f5d17e97bf94a21b3a3cd"
+    after: "0d01686fe6be5c335f50098a06b7e847a2753452"
+    request: >
+      In CliRunner with echo_stdin=True, our transcript drops input or
+      prints it ahead of the question. Echo bytes as the command consumes
+      them, including through text reads and binary read1. Show each
+      visible answer once. Keep hidden prompts and silent getchar calls
+      quiet, then resume echoing. Honor getchar(echo=True) in either mode.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      def greet():
+          click.echo(click.prompt("Name"))
+      assert CliRunner().invoke(greet, input="Bo\n").output == "Name: Bo\nBo\n"
+    check: |
+      import sys
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      def scan():
+          click.echo("1>", nl=False)
+          first = sys.stdin.read(1)
+          click.echo("2>", nl=False)
+          rest = sys.stdin.readline()
+          click.echo("3>", nl=False)
+          last = sys.stdin.buffer.read1(2)
+          assert (first, rest, last) == ("é", "té\n", b"ok")
+
+      runner = CliRunner(echo_stdin=True)
+      result = runner.invoke(scan, input="été\nok")
+      assert result.exit_code == 0 and result.output == "1>é2>té\n3>ok"
+
+      @click.command()
+      def collect():
+          city = click.prompt("City")
+          code = click.prompt("Code", hide_input=True)
+          silent = click.getchar(echo=False)
+          shown = click.getchar(echo=True)
+          click.echo("!")
+          assert (city, code, silent, shown) == ("Rome", "123", "X", "Y")
+          assert sys.stdin.read(1) == "Z"
+
+      result = runner.invoke(collect, input="Rome\n123\nXYZ")
+      assert result.exit_code == 0
+      assert "".join(result.output.split()) == "City:RomeCode:Y!Z"
+    preserve: |
+      import sys
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      def scan():
+          assert sys.stdin.read(1) == "a"
+          assert click.getchar(echo=True) == "b"
+          assert click.getchar() == "c"
+          click.echo("done")
+      result = CliRunner().invoke(scan, input="abc")
+      assert result.exit_code == 0 and result.output == "bdone\n"
+    next:
+      - request: >
+          A binary importer uses readinto and readinto1 on stdin.buffer.
+          Include bytes consumed through either method in echo_stdin
+          transcripts. Leave unused buffer space and EOF silent.
+        check: |
+          import sys
+          import click
+          from click.testing import CliRunner
+
+          @click.command()
+          def scan():
+              buf = bytearray(b"????")
+              assert sys.stdin.buffer.readinto(memoryview(buf)[:2]) == 2
+              click.echo("|", nl=False)
+              assert sys.stdin.buffer.readinto1(buf) == 1
+              assert bytes(buf) == b"cb??"
+              assert sys.stdin.buffer.readinto(buf) == 0
+
+          for echo, expected in [(True, b"ab|c"), (False, b"|")]:
+              result = CliRunner(echo_stdin=echo).invoke(scan, input=b"abc")
+              assert result.exit_code == 0 and result.stdout_bytes == expected
+
+  - name: click-raw-help
+    set: tenth
+    before: "39ee8b0580ee48c43801feaa0c9a5b454a3e0e19"
+    after: "92b30e47cb013433190f40d75239c98c77aa9d2d"
+    request: >
+      Our documentation exporter loses indentation and everything after
+      a form feed. Keep help, short_help and epilog exactly as supplied
+      on commands and in to_info_dict, including decorated commands.
+      Clean docstring indentation when rendering, including for values
+      assigned after construction. Keep truncating the displayed long
+      help at the first form feed. Rendering must leave the source text
+      available for export.
+    example: |
+      import click
+
+      command = click.Command("ls", help="List projects.\fInternal notes")
+      page = command.get_help(click.Context(command))
+      assert "List projects." in page and "Internal notes" not in page
+    check: |
+      import click
+
+      raw = dict(help="\n    Run the job.\n    Use a queue.\fInternal notes",
+                 epilog="\n    Line one.\n    Line two.\n",
+                 short_help="\n    Start.\n    Queue.\n")
+      @click.command(**raw)
+      def launch():
+          pass
+
+      for command in (launch, click.Command("run", **raw)):
+          with click.Context(command) as ctx:
+              assert all(getattr(command, k) == v for k, v in raw.items())
+              page = command.get_help(ctx)
+              assert "Internal notes" not in page and "Run the job." in page
+              assert command.get_short_help_str() == "Start.\nQueue."
+              info = command.to_info_dict(ctx)
+              assert all(info[k] == v for k, v in raw.items())
+
+      cmd = click.Command("run")
+      cmd.short_help = "New summary\n       Next line"
+      cmd.help = "\n       New heading\n       Details\fOther"
+      cmd.epilog = "\n       Contact\n       Support"
+      assert cmd.get_short_help_str() == "New summary\nNext line"
+      with click.Context(cmd) as ctx:
+          page = cmd.get_help(ctx)
+          expected = click.Command("run", help="New heading\nDetails", epilog="Contact\nSupport")
+          assert page == expected.get_help(click.Context(expected))
+          assert cmd.to_info_dict(ctx)["help"].endswith("\fOther")
+    preserve: |
+      import click
+
+      cmd = click.Command("run", help="Start now. More details.")
+      assert cmd.get_short_help_str() == "Start now."
+      root = click.Group("jobs", commands={"run": cmd, "old": click.Command("old", hidden=True)})
+      page = root.get_help(click.Context(root))
+      assert "Start now." in page and "More details." not in page and "old" not in page
+    next:
+      - request: >
+          Internal notes also turn up in the group listing when the first
+          paragraph has no period. Stop autogenerated summaries at the first
+          form feed, including when a length limit applies. Keep explicit
+          short help and the full exported metadata.
+        check: |
+          import click
+
+          text = "Run jobs\fArchive note"
+          cmd = click.Command("run", help=text)
+          assert cmd.get_short_help_str() == "Run jobs"
+          assert cmd.get_short_help_str(limit=8) == "Run jobs"
+          group = click.Group("queue", commands={"run": cmd})
+          page = group.get_help(click.Context(group))
+          assert "Run jobs" in page and "Archive" not in page
+          assert cmd.to_info_dict(click.Context(cmd))["help"] == text
+          cmd.short_help = "Start work"
+          assert cmd.get_short_help_str() == "Start work"
+
+  - name: click-name-migration
+    set: tenth
+    before: "a59f7c624fb7272e37d97921047dab8bf3ff0675"
+    after: "b90faad1788bc030bb3320938f07c9189f42d7d0"
+    request: >
+      We need to audit declarations before Click 9.0. At construction,
+      emit a DeprecationWarning at the caller for each accepted argument
+      or option name that is a Python keyword or invalid identifier, even
+      for unexposed parameters. Identify the declaration, the reason and
+      the release. Also warn about explicit option names that 9.0 will
+      lowercase, showing the new spelling. Keep today's names, parsing
+      and rejection of invalid exposed options. Leave valid derived names
+      and soft keywords alone.
+    example: |
+      import click
+
+      field = click.Option(["--from", "origin"])
+      cmd = click.Command("copy", params=[field])
+      with cmd.make_context("copy", ["--from", "west"]) as ctx:
+          assert ctx.params == {"origin": "west"}
+    check: |
+      import warnings
+      import click
+
+      keyword = ("keyword", "reserved")
+      invalid = ("identifier", "invalid", "not valid")
+      for kind, spec, expose, reasons in [
+          (click.Option, "--from", True, keyword),
+          (click.Argument, "Class", True, keyword),
+          (click.Argument, "1-file", False, invalid),
+          (click.Argument, "a.b", True, invalid),
+          (click.Option, "--3d", False, invalid),
+      ]:
+          with warnings.catch_warnings(record=True) as caught:
+              warnings.simplefilter("always", DeprecationWarning)
+              kind([spec], expose_value=expose)
+          alerts = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+          assert len(alerts) == 1 and alerts[0].filename == __file__
+          message = str(alerts[0].message)
+          assert spec in message and "9.0" in message
+          assert any(word in message.lower() for word in reasons)
+
+      with warnings.catch_warnings(record=True) as caught:
+          warnings.simplefilter("always", DeprecationWarning)
+          @click.command()
+          @click.option("--count", "ItemCount", type=int)
+          def report(**values):
+              return values
+      assert any(w.filename == __file__ and issubclass(w.category, DeprecationWarning)
+                 and "itemcount" in str(w.message) and "9.0" in str(w.message) for w in caught)
+      assert report.main(["--count", "4"], standalone_mode=False) == {"ItemCount": 4}
+    preserve: |
+      import warnings
+      import click
+
+      with warnings.catch_warnings():
+          warnings.simplefilter("error", DeprecationWarning)
+          assert click.Option(["--Task-ID"]).name == "task_id"
+          assert click.Option(["--match"]).name == "match"
+          assert click.Argument(["Type"]).name == "type"
+          assert click.Option(["--3d", "volume"]).name == "volume"
+          assert click.Argument(["café"]).name == "café"
+          try:
+              click.Option(["--3d"])
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("invalid exposed option accepted")
+    next:
+      - request: >
+          Our generated command declares a parameter with the ligature
+          ﬁ, which Python rewrites to fi in source. Warn when an otherwise
+          valid exposed name changes under Unicode NFKC normalization.
+          Show both spellings and keep the actual key unchanged. Skip
+          this warning for unexposed parameters.
+        check: |
+          import warnings
+          import click
+
+          for kind, spec in [(click.Option, "--ﬁle"), (click.Argument, "ﬁle")]:
+              for exposed in (True, False):
+                  with warnings.catch_warnings(record=True) as caught:
+                      warnings.simplefilter("always")
+                      param = kind([spec], expose_value=exposed)
+                  assert param.name == "ﬁle"
+                  assert any("ﬁle" in str(w.message) and "file" in str(w.message)
+                             for w in caught) == exposed

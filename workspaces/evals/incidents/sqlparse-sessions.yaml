@@ -242,6 +242,9 @@ cases:
       assert lines("SELECT sku -- note\n\nFROM sales") == ["SELECT sku", "", "FROM sales"]
       query = "SELECT (SELECT sku-- key\nFROM stock) AS item -- label\nFROM sales"
       assert lines(query) == ["SELECT (SELECT sku", "FROM stock) AS item", "FROM sales"]
+      for indent in ["", " "]:
+          query = f"SELECT (SELECT 1 -- note\n\n{indent}FROM stock) AS item"
+          assert lines(query) == ["SELECT (SELECT 1", "", "FROM stock) AS item"]
     preserve: |
       import sqlparse
       query = "SELECT '-- keep' /* omit */ FROM sales"

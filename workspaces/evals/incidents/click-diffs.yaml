@@ -1,0 +1,508 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-interrupted-exit
+    set: fifth
+    before: "08a7bc6d2a2af02268b09b3b5fd8079546c81c03"
+    after: "fc518e41218b447e875fe27244ae692c269bcb77"
+    request: >
+      Pressing Ctrl-C again while our command reports an abort can leak a
+      traceback. In standalone mode, keep the intended exit status if a
+      KeyboardInterrupt or EOFError interrupts an abort message, a Click
+      error report or the exit itself. The message may be cut short.
+      Keep normal error reporting and embedded calls working as before.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      def batch():
+          raise click.UsageError("missing manifest")
+      result = CliRunner().invoke(batch)
+      assert result.exit_code == 2 and "missing manifest" in result.stderr
+    check: |
+      import io
+      from contextlib import redirect_stderr
+      from unittest.mock import patch
+      import click
+
+      def status(callback):
+          try:
+              click.Command("batch", callback=callback).main([], prog_name="batch")
+          except SystemExit as exc:
+              return exc.code
+          except (KeyboardInterrupt, EOFError):
+              return "escaped"
+
+      class InterruptedStream(io.StringIO):
+          def write(self, text):
+              raise interruption()
+
+      class Offline(click.ClickException):
+          exit_code = 9
+
+      for interruption in (KeyboardInterrupt, EOFError):
+          for failure, expected in [(click.Abort(), 1), (KeyboardInterrupt(), 1),
+                                    (click.UsageError("missing"), 2), (Offline("busy"), 9)]:
+              def fail():
+                  raise failure
+              with redirect_stderr(InterruptedStream()):
+                  assert status(fail) == expected
+
+          for failure, code in [(None, 0), (None, 12), (click.Abort(), 1), (Offline("busy"), 9)]:
+              def finish():
+                  if failure is not None:
+                      raise failure
+                  if code:
+                      click.get_current_context().exit(code)
+              attempts = []
+              def interrupted_exit(actual=0):
+                  attempts.append(actual)
+                  if len(attempts) == 1:
+                      raise interruption()
+                  raise SystemExit(actual)
+              with redirect_stderr(io.StringIO()), patch("sys.exit", interrupted_exit):
+                  assert status(finish) == code
+    preserve: |
+      import click
+      from unittest import TestCase
+      from click.testing import CliRunner
+
+      @click.command()
+      def cancel():
+          raise click.Abort()
+      result = CliRunner().invoke(cancel)
+      assert result.exit_code == 1 and "Aborted" in result.stderr
+      with TestCase().assertRaises(click.Abort):
+          cancel.main([], standalone_mode=False)
+
+      def interrupt():
+          raise KeyboardInterrupt()
+      with TestCase().assertRaises(click.Abort):
+          click.Command("read", callback=interrupt).main([], standalone_mode=False)
+
+      def fail():
+          raise click.BadParameter("wrong format")
+      with TestCase().assertRaises(click.BadParameter):
+          click.Command("read", callback=fail).main([], standalone_mode=False)
+
+      def end():
+          click.get_current_context().exit(4)
+      assert click.Command("end", callback=end).main([], standalone_mode=False) == 4
+  - name: click-prompt-retry
+    set: fifth
+    before: "98e471fb871f211dd40b1bea80942acb7bb9f176"
+    after: "05c38db227a84e1d92d814003f1339a9a2fae0d1"
+    request: >
+      A bad answer at our option prompt ends the whole command when the
+      option's callback rejects it. Let the user try again after a callback
+      raises BadParameter, just as for a type error. Validate the converted
+      answer before asking for confirmation. Show the reason for a visible
+      prompt and run the command only with the accepted value. Keep rejecting
+      bad values supplied directly without starting a conversation.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.option("--copies", type=int, prompt=True)
+      def print_job(copies):
+          click.echo(f"copies={copies}")
+      result = CliRunner().invoke(print_job, input="three\n3\n")
+      assert result.exit_code == 0 and "copies=3" in result.output
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      jobs = []
+      rejected = []
+      def bundles(ctx, param, value):
+          if value % 4:
+              rejected.append(value)
+              raise click.BadParameter("order full bundles")
+          return value
+
+      @click.command()
+      @click.option("--sheets", type=int, prompt=True, confirmation_prompt=True, callback=bundles)
+      def order(sheets):
+          jobs.append(sheets)
+      result = CliRunner().invoke(order, input="six\n6\n10\n12\n12\n")
+      assert result.exit_code == 0 and jobs == [12]
+      assert rejected == [6, 10] and "order full bundles" in result.output
+
+      @click.command()
+      @click.option("--sheets", type=int, prompt=True, default=5, callback=bundles)
+      def repeat(sheets):
+          jobs.append(sheets)
+      result = CliRunner().invoke(repeat, input="\n8\n")
+      assert result.exit_code == 0 and jobs == [12, 8] and rejected[-1] == 5
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      def ready(ctx, param, value):
+          if value == "draft":
+              raise click.BadParameter("proof required")
+          return value.upper()
+
+      @click.command()
+      @click.option("--stage", envvar="JOB_STAGE", prompt=True, callback=ready)
+      def order(stage):
+          click.echo(f"sent {stage}")
+      runner = CliRunner()
+      for args, env in [(["--stage", "draft"], {}), ([], {"JOB_STAGE": "draft"})]:
+          result = runner.invoke(order, args, env=env, input="ready\n")
+          assert result.exit_code == 2 and "proof required" in result.output
+          assert "sent" not in result.output
+      result = runner.invoke(order, ["--stage", "ready"])
+      assert result.exit_code == 0 and "sent READY" in result.output
+    next:
+      - request: >
+          We now convert bundles to individual sheets in the callback. A
+          prompted order gets multiplied twice. Apply the callback once per
+          converted answer, keeping the result from the accepted attempt.
+          Keep retrying rejected answers and leave explicit options alone.
+        check: |
+          import click
+          from click.testing import CliRunner
+
+          seen = []
+          def expand(ctx, param, value):
+              seen.append(value)
+              if value < 1:
+                  raise click.BadParameter("empty")
+              return value * 4
+
+          @click.command()
+          @click.option("--packs", type=int, prompt=True, callback=expand)
+          def order(packs):
+              click.echo(f"total={packs}")
+          runner = CliRunner()
+          result = runner.invoke(order, input="0\n2\n")
+          assert result.exit_code == 0 and "total=8" in result.output
+          assert seen == [0, 2]
+          result = runner.invoke(order, ["--packs", "3"])
+          assert result.exit_code == 0 and "total=12" in result.output
+          assert seen == [0, 2, 3]
+  - name: click-variadic-overrides
+    set: fifth
+    before: "6c9179c93435853bd7bd6fde2b0609641fb2df5c"
+    after: "83af9bb52ef2d6865fb2d4543e45b59fd7108f0a"
+    request: >
+      Our batch tool processes the jobs in JOBS even when we list other
+      jobs on the command line. For an argument with nargs=-1 and envvar,
+      use the entire command line selection when present, including an
+      explicit empty string. Convert and validate that selection and report
+      its source correctly. Use environment or configured defaults only
+      when the user supplied no values for that argument.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.argument("jobs", nargs=-1, envvar="JOBS", type=int)
+      def queue(jobs):
+          return jobs
+      result = CliRunner().invoke(queue, env={"JOBS": "7 8"}, standalone_mode=False)
+      assert result.return_value == (7, 8)
+    check: |
+      import click
+      from click.core import ParameterSource
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.argument("jobs", nargs=-1, envvar=["JOBS", "OLD_JOBS"], type=int)
+      @click.argument("target")
+      @click.pass_context
+      def route(ctx, jobs, target):
+          return jobs, target, ctx.get_parameter_source("jobs")
+      runner = CliRunner()
+      for env in ({"OLD_JOBS": "4 5"}, {"JOBS": "bad"}, {}):
+          result = runner.invoke(route, ["--", "-8", "0", "-8", "west"], env=env,
+                                 default_map={"jobs": [3]}, standalone_mode=False)
+          assert result.return_value == ((-8, 0, -8), "west", ParameterSource.COMMANDLINE)
+      bad = runner.invoke(route, ["1", "bad", "west"], env={"JOBS": "4 5"})
+      assert bad.exit_code == 2 and "bad" in bad.output
+
+      @click.command()
+      @click.argument("tags", nargs=-1, envvar="TAGS")
+      def tag(tags):
+          return tags
+      result = runner.invoke(tag, [""], env={"TAGS": "old"}, standalone_mode=False)
+      assert result.return_value == ("",)
+    preserve: |
+      import os
+      import click
+      from click.core import ParameterSource
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.argument("files", nargs=-1, envvar=["INPUTS", "OLD_INPUTS"], type=click.Path())
+      @click.pass_context
+      def pack(ctx, files):
+          return files, ctx.get_parameter_source("files")
+      runner = CliRunner()
+      config = {"files": ["config"]}
+      paths = os.pathsep.join(["one two", "three"])
+      result = runner.invoke(pack, env={"INPUTS": "", "OLD_INPUTS": paths},
+                             default_map=config, standalone_mode=False)
+      assert result.return_value == (("one two", "three"), ParameterSource.ENVIRONMENT)
+      result = runner.invoke(pack, default_map=config, standalone_mode=False)
+      assert result.return_value == (("config",), ParameterSource.DEFAULT_MAP)
+      assert runner.invoke(pack, standalone_mode=False).return_value[0] == ()
+    next:
+      - request: >
+          One of our commands no longer declares an environment variable.
+          Let a variadic argument use a sequence from default_map when no
+          command line values are present, even without an envvar. Keep the
+          source accurate for an explicitly configured empty list too.
+        check: |
+          import click
+          from click.core import ParameterSource
+
+          @click.command()
+          @click.argument("ids", nargs=-1, type=int)
+          @click.pass_context
+          def export(ctx, ids):
+              return ids, ctx.get_parameter_source("ids")
+          for saved, expected in [(["2", "7"], (2, 7)), ([], ())]:
+              settings = {"ids": saved}
+              result = export.main([], default_map=settings, standalone_mode=False)
+              assert result == (expected, ParameterSource.DEFAULT_MAP)
+              result = export.main(["3"], default_map=settings, standalone_mode=False)
+              assert result == ((3,), ParameterSource.COMMANDLINE)
+  - name: click-unset-config
+    set: sixth
+    before: "1339fd3323357119a9c7a6326c788f80295954ce"
+    after: "6de212151893e4072ca21779b7b6f4cb82452f51"
+    request: >
+      Our config loader copies defaults from Click parameters into
+      default_map. When a parameter had no default, its unset marker now
+      suppresses the receiving command's own default. Treat that marker as
+      a missing entry in Context.lookup_default, parameter default lookups
+      and parsing. Keep callable defaults lazy when requested, report the
+      right source and respect explicit None and other false values.
+    example: |
+      import click
+      size = click.Option(["--size"], type=int, default=10)
+      cmd = click.Command("pack", params=[size])
+      with cmd.make_context("pack", [], default_map={"size": "6"}) as ctx:
+          assert ctx.params["size"] == 6
+    check: |
+      import click
+      from click.core import ParameterSource
+
+      missing = click.Option(["--size"]).default
+      settings = {"size": missing, "label": missing}
+      calls = []
+      def capacity():
+          calls.append("capacity")
+          return "12"
+
+      size = click.Option(["--size"], type=int, default=capacity)
+      label = click.Argument(["label"], default="bulk")
+      cmd = click.Command("pack", params=[size, label])
+      with click.Context(cmd, default_map=settings) as ctx:
+          assert ctx.lookup_default("size") is None
+          assert ctx.lookup_default("label", call=False) is None
+          assert size.get_default(ctx, call=False) is capacity and not calls
+          assert label.get_default(ctx) == "bulk"
+      with cmd.make_context("pack", [], default_map=settings) as ctx:
+          assert ctx.params == {"size": 12, "label": "bulk"}
+          assert calls == ["capacity"]
+          for name in ("size", "label"):
+              assert ctx.get_parameter_source(name) is ParameterSource.DEFAULT
+    preserve: |
+      import click
+      from click.core import ParameterSource
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.option("--size", type=int, default=10, envvar="SIZE")
+      @click.pass_context
+      def pack(ctx, size):
+          return size, ctx.get_parameter_source("size")
+      runner = CliRunner()
+      for value in (None, 0):
+          result = runner.invoke(pack, default_map={"size": value}, standalone_mode=False)
+          assert result.return_value == (value, ParameterSource.DEFAULT_MAP)
+
+      def unexpected():
+          raise AssertionError("lower priority default was evaluated")
+      for args, expected, source in [([], 5, ParameterSource.ENVIRONMENT),
+                                     (["--size", "7"], 7, ParameterSource.COMMANDLINE)]:
+          result = runner.invoke(pack, args, env={"SIZE": "5"},
+                                 default_map={"size": unexpected}, standalone_mode=False)
+          assert result.return_value == (expected, source)
+    next:
+      - request: >
+          The config loader now supplies a callable in default_map that can
+          return the same unset marker. If it does, use the parameter's own
+          default and report that source. Call the provider at most once
+          per parse. Keep treating a returned None as explicit and let
+          call=False retrieve the provider without running it.
+        check: |
+          import click
+          from click.core import ParameterSource
+
+          missing = click.Option(["--size"]).default
+          size = click.Option(["--size"], type=int, default=lambda: "14")
+          cmd = click.Command("pack", params=[size])
+          for output, expected, source in [(missing, 14, ParameterSource.DEFAULT),
+                                           (None, None, ParameterSource.DEFAULT_MAP),
+                                           ("5", 5, ParameterSource.DEFAULT_MAP)]:
+              calls = []
+              def read():
+                  calls.append("read")
+                  return output
+              with click.Context(cmd, default_map={"size": read}) as ctx:
+                  assert ctx.lookup_default("size", call=False) is read
+                  assert not calls
+              with cmd.make_context("pack", [], default_map={"size": read}) as ctx:
+                  assert ctx.params["size"] == expected
+                  assert ctx.get_parameter_source("size") is source
+                  assert calls == ["read"]
+  - name: click-command-aliases
+    set: sixth
+    before: "329b1001755452c96dcefcf4a3c799a2463710e0"
+    after: "0db91e220517c767e1e81fd37d1dd7ce83fa77b7"
+    request: >
+      We register the same command under two names with different settings.
+      Both now read defaults under the command's original name and print
+      that name in usage. Use the matched registration name, after token
+      normalization if needed, for help, the invocation context, default_map
+      and automatic environment variables. Keep aliases independent even in
+      a chain. Keep the command's own name and any existing registration
+      under that name intact.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.option("--copies", default=1)
+      def print_job(copies):
+          return copies
+      group = click.Group("shop", commands=[print_job])
+      result = CliRunner().invoke(group, ["print-job"], standalone_mode=False,
+                                  default_map={"print-job": {"copies": 3}})
+      assert result.return_value == 3
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.option("--copies", default=1)
+      @click.pass_context
+      def render(ctx, copies):
+          return ctx.command_path, ctx.parent.invoked_subcommand, copies
+
+      defaults = {"proof": {"copies": 2}, "run": {"copies": 40}, "render": {"copies": 3}}
+      runner = CliRunner()
+      for chain in (False, True):
+          shop = click.Group("shop", chain=chain)
+          shop.add_command(render, "proof")
+          shop.add_command(render, "run")
+          if chain:
+              result = runner.invoke(shop, ["proof", "run", "proof"], default_map=defaults,
+                                     standalone_mode=False)
+              assert result.return_value == [
+                  ("shop proof", "*", 2), ("shop run", "*", 40), ("shop proof", "*", 2)
+              ]
+          else:
+              result = runner.invoke(shop, ["PROOF"], default_map=defaults,
+                                     token_normalize_func=str.lower, standalone_mode=False)
+              assert result.return_value == ("shop proof", "proof", 2)
+              result = runner.invoke(shop, ["run"], default_map=defaults, auto_envvar_prefix="SHOP",
+                                     env={"SHOP_RUN_COPIES": "5"}, standalone_mode=False)
+              assert result.return_value == ("shop run", "run", 5)
+              help_page = runner.invoke(shop, ["proof", "--help"])
+              assert help_page.exit_code == 0 and "shop proof" in help_page.output
+          assert render.name == "render"
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      @click.pass_context
+      def render(ctx):
+          return ctx.command_path
+      shop = click.Group("shop", commands=[render])
+      shop.add_command(render, "proof")
+      runner = CliRunner()
+      result = runner.invoke(shop, ["render"], standalone_mode=False)
+      assert result.return_value == "shop render"
+      unknown = runner.invoke(shop, ["PREVIEW"], token_normalize_func=str.lower)
+      assert unknown.exit_code == 2 and "PREVIEW" in unknown.output
+  - name: click-completion-symbols
+    set: sixth
+    before: "d251cb0abc9b0dbda2402d4d831c18718cfb51bf"
+    after: "f2e579ab187ca8fdfbe6ce86de08f0e9f62fe4ae"
+    request: >
+      Tab completion skips recipients like @ops and +night because it
+      treats punctuation as the start of an option. Complete values for
+      options and arguments unless the character actually starts an option
+      for this command. Honor custom option prefixes, attached values and
+      the end-of-options marker. A count flag like -v takes no value, so
+      the next word can still complete a positional argument.
+    example: |
+      import click
+      from click.shell_completion import ShellComplete
+
+      target = click.Option(["--to"], type=click.Choice(["sales", "team"]))
+      shell = ShellComplete(click.Command("send", params=[target]), {}, "send", "_SEND_COMPLETE")
+      assert [i.value for i in shell.get_completions(["--to"], "sa")] == ["sales"]
+    check: |
+      import click
+      from click.shell_completion import ShellComplete
+
+      to = click.Option(["--to", "-t"], type=click.Choice(["@ops", "+night", ".local", "@id=3"]))
+      topic = click.Argument(["topic"], type=click.Choice(["@all", "daily", "/publish-notes"]))
+      verbose = click.Option(["-v"], count=True)
+      publish = click.Option(["/publish"], is_flag=True)
+      cmd = click.Command("send", params=[to, topic, verbose, publish])
+      shell = ShellComplete(cmd, {}, "send", "_SEND_COMPLETE")
+      def choices(words, prefix):
+          return [item.value for item in shell.get_completions(words, prefix)]
+      assert choices(["--to"], "@o") == ["@ops"]
+      assert choices(["-t"], "+n") == ["+night"]
+      assert choices([], "--to=.l") == [".local"]
+      assert choices(["--to"], "@id=") == ["@id=3"]
+      assert choices([], "@a") == ["@all"]
+      assert choices(["-v"], "da") == ["daily"]
+      assert choices([], "/pub") == ["/publish"]
+      assert choices(["--"], "/pub") == ["/publish-notes"]
+    preserve: |
+      import click
+      from click.shell_completion import ShellComplete
+
+      topic = click.Argument(["topic"], type=click.Choice(["--today", "/docs"]))
+      mode = click.Option(["--tone"], type=click.Choice(["soft", "loud"]))
+      cmd = click.Command("send", params=[mode, topic])
+      shell = ShellComplete(cmd, {}, "send", "_SEND_COMPLETE")
+      def choices(words, prefix):
+          return [item.value for item in shell.get_completions(words, prefix)]
+      assert choices([], "--to") == ["--tone"]
+      assert choices(["--"], "--to") == ["--today"]
+      assert choices([], "/d") == ["/docs"]
+      assert choices([], "--tone=so") == ["soft"]
+    next:
+      - request: >
+          Our new --route option takes two values. When a flag comes right
+          before --route, completion suggests topics before we have entered
+          both recipients. Complete each slot using the most recent option,
+          then switch back to the positional argument after both values.
+        check: |
+          import click
+          from click.shell_completion import ShellComplete
+
+          route = click.Option(["--route", "-r"], nargs=2, type=click.Choice(["@ops", "@web"]))
+          topic = click.Argument(["topic"], type=click.Choice(["@weekly"]))
+          quiet = click.Option(["-q"], is_flag=True)
+          cmd = click.Command("send", params=[route, quiet, topic])
+          shell = ShellComplete(cmd, {}, "send", "_SEND_COMPLETE")
+          for option in ("--route", "-r"):
+              args = ["-q", option]
+              for expected in ("@web", "@web", "@weekly"):
+                  items = shell.get_completions(args.copy(), "@w")
+                  assert [i.value for i in items] == [expected]
+                  args.append("@ops")

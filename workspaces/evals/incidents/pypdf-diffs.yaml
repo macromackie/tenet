@@ -1,0 +1,549 @@
+repo: py-pdf/pypdf
+source: pypdf
+cases:
+  - name: pdf-incremental-generations
+    set: fifth
+    before: "f7c3742848ab4db6c2016ec454b3567950bd4ac6"
+    after: "9722a7b382e0d7498a2a831051906a321973033d"
+    request: |
+      Our archive reuses PDF object numbers. A page stored at a nonzero
+      generation reads correctly, but PdfWriter in incremental mode can lose
+      the page or its edits. Keep the original object number and generation,
+      including generations above 255. After saving, the original references
+      must resolve to the edited pages. Keep the original bytes intact and
+      let us add new pages alongside the edits.
+    example: |
+      from io import BytesIO
+      from pypdf import PdfWriter
+      document = PdfWriter()
+      document.add_blank_page(210, 310)
+      source = BytesIO()
+      document.write(source)
+      update = PdfWriter(source, incremental=True)
+      assert update.pages[0].mediabox.width == 210
+    check: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      from pypdf.errors import PdfReadError
+      data = bytearray(b"%PDF-1.7\n")
+      entries = [
+          (0, "/Type /Catalog /Pages 2 0 R"),
+          (0, "/Type /Pages /Count 2 /Kids [3 4 R 4 513 R]"),
+          (4, "/Type /Page /Parent 2 0 R /MediaBox [0 0 90 210] /Resources <<>>"),
+          (513, "/Type /Page /Parent 2 0 R /MediaBox [0 0 145 210] /Resources <<>>"),
+      ]
+      xref = "xref\n0 5\n0000000000 65535 f \n"
+      for number, (generation, body) in enumerate(entries, 1):
+          xref += f"{len(data):010} {generation:05} n \n"
+          data.extend(f"{number} {generation} obj\n<<{body}>>\nendobj\n".encode())
+      data.extend(f"{xref}trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n{len(data)}\n%%EOF\n".encode())
+      assert [p.mediabox.width for p in PdfReader(BytesIO(data)).pages] == [90, 145]
+      try:
+          update = PdfWriter(BytesIO(data), incremental=True)
+          update.pages[0].rotate(90)
+          update.pages[1].rotate(180)
+          update.add_blank_page(200, 210)
+          saved = BytesIO()
+          update.write(saved)
+      except PdfReadError as exc:
+          raise AssertionError("Incremental edit lost a page with a reused number") from exc
+      assert saved.getvalue().startswith(data)
+      pages = PdfReader(saved, strict=True).pages
+      assert [(p.mediabox.width, p.rotation) for p in pages] == [(90, 90), (145, 180), (200, 0)]
+      refs = [pages[i].indirect_reference for i in (0, 1)]
+      assert [(r.idnum, r.generation) for r in refs] == [(3, 4), (4, 513)]
+      assert pages[2].indirect_reference.generation == 0
+    preserve: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      original = PdfWriter()
+      original.add_blank_page(180, 260)
+      original.add_metadata({"/Title": "Index"})
+      source = BytesIO()
+      original.write(source)
+      for angle in (90, 180):
+          update = PdfWriter(source, incremental=True)
+          update.pages[0].rotate(90)
+          output = BytesIO()
+          update.write(output)
+          assert output.getvalue().startswith(source.getvalue())
+          reader = PdfReader(output)
+          assert reader.pages[0].rotation == angle
+          assert reader.metadata.title == "Index"
+          source = output
+
+  - name: pdf-outline-order
+    set: fifth
+    before: "8de3108398bf8b2faddfcce6eb68e44afd109cf9"
+    after: "9dec168c33b6e36b40d55dabb3512a059ac16ef1"
+    request: |
+      We insert missing bookmarks with PdfWriter.add_outline_item(before=...).
+      Some disappear and others land at the end. Place each new bookmark
+      immediately before the specified sibling, even the first or only one,
+      at any outline level. Keep the destinations, counts and navigation
+      in both directions consistent after saving. As before, append when
+      the target is absent or belongs to a different parent.
+    example: |
+      from pypdf import PdfWriter
+      book = PdfWriter()
+      book.add_blank_page(400, 520)
+      chapter = book.add_outline_item(title="Maps", page_number=0)
+      book.add_outline_item(title="Roads", page_number=0, parent=chapter)
+      assert chapter.get_object()["/First"]["/Title"] == "Roads"
+    check: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      book = PdfWriter()
+      for _ in range(8):
+          book.add_blank_page(250, 350)
+      maps = book.add_outline_item(title="Maps", page_number=1)
+      book.add_outline_item(title="Cover", page_number=0, before=maps)
+      book.add_outline_item(title="Index", page_number=7)
+      bay = book.add_outline_item(title="Bay", page_number=3, parent=maps)
+      mill = book.add_outline_item(title="Mill", page_number=5, parent=maps)
+      book.add_outline_item(title="Port", page_number=6, parent=maps)
+      book.add_outline_item(title="Lake", page_number=4, parent=maps, before=mill)
+      book.add_outline_item(title="Arch", page_number=2, parent=maps, before=bay)
+      output = BytesIO()
+      book.write(output)
+      reader = PdfReader(output)
+      outline = reader.outline
+      assert [item.title for item in outline if not isinstance(item, list)] == ["Cover", "Maps", "Index"]
+      assert [item.title for item in outline[2]] == ["Arch", "Bay", "Lake", "Mill", "Port"]
+      ordered = outline[:2] + outline[2] + outline[3:]
+      assert [reader.get_destination_page_number(item) for item in ordered] == list(range(8))
+      root = reader.root_object["/Outlines"]
+      chapter = root["/First"]["/Next"]
+      for parent, reverse, count in (
+          (root, ["Index", "Maps", "Cover"], 8),
+          (chapter, ["Port", "Mill", "Lake", "Bay", "Arch"], 5),
+      ):
+          assert parent["/Count"] == count
+          node = parent["/Last"]
+          assert "/Next" not in node
+          for title in reverse:
+              assert node["/Title"] == title
+              assert node["/Parent"].indirect_reference == parent.indirect_reference
+              node = node["/Prev"] if "/Prev" in node else None
+          assert node is None
+    preserve: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      book = PdfWriter()
+      book.add_blank_page(110, 200)
+      first = book.add_outline_item(title="A", page_number=0)
+      second = book.add_outline_item(title="B", page_number=0)
+      book.add_outline_item(title="One", page_number=0, parent=first)
+      other = book.add_outline_item(title="Other", page_number=0, parent=second)
+      book.add_outline_item(title="Two", page_number=0, parent=first, before=other)
+      output = BytesIO()
+      book.write(output)
+      outline = PdfReader(output).outline
+      assert [item.title for item in outline[1]] == ["One", "Two"]
+      assert [item.title for item in outline[3]] == ["Other"]
+    next:
+      - request: |
+          Our editor also inserts bookmarks immediately after a selected
+          sibling. Let add_outline_item take an after reference at any
+          level, including after the last sibling. Reject a call that
+          specifies both before and after with ValueError, leaving the
+          outline unchanged.
+        check: |
+          from io import BytesIO
+          from pypdf import PdfReader, PdfWriter
+          writer = PdfWriter()
+          writer.add_blank_page(100, 220)
+          def mark(title, **options):
+              return writer.add_outline_item(title=title, page_number=0, **options)
+          folder = mark("Photos")
+          end = mark("Index")
+          first = mark("Portrait", parent=folder)
+          last = mark("Detail", parent=folder)
+          try:
+              mark("Key", parent=folder, after=first)
+              mark("Credits", parent=folder, after=last)
+              mark("Notes", after=folder)
+          except TypeError as exc:
+              raise AssertionError("Can't insert after the selected bookmark") from exc
+          try:
+              mark("Extra", before=end, after=folder)
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Both positions were accepted")
+          saved = BytesIO()
+          writer.write(saved)
+          outline = PdfReader(saved).outline
+          assert [item.title for item in outline[1]] == ["Portrait", "Key", "Detail", "Credits"]
+          assert [item.title for item in outline if not isinstance(item, list)] == ["Photos", "Notes", "Index"]
+
+  - name: pdf-selected-form-pages
+    set: fifth
+    before: "cf5cec2e49b9da8fae0d82a0f99f1bfe9eceb8ed"
+    after: "a92443848fda10cc2a65a7b6397fd8e1986c17d2"
+    request: |
+      A few selected pages from a long form still bring the omitted
+      pages and their fields into our output file. This happens when
+      widgets on different pages belong to the same field hierarchy.
+      For both append and merge, keep only the selected widgets and pages.
+      Keep their shared ancestors, values and links back to the right
+      pages. Field siblings should stay in the form's original order
+      even when we rearrange pages. Keep ordinary standalone fields working.
+    example: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      form = PdfWriter()
+      for width in (300, 310, 320):
+          form.add_blank_page(width, 400)
+      source = BytesIO()
+      form.write(source)
+      booklet = PdfWriter()
+      booklet.append(PdfReader(source), pages=[2, 0])
+      assert [p.mediabox.width for p in booklet.pages] == [320, 300]
+    check: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      from pypdf.generic import IndirectObject
+      objects = [
+          "/Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] >>",
+          "/Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /Resources <<>>",
+          *[f"/Type /Page /Parent 2 0 R /Annots [{8+i} 0 R] /MediaBox [0 0 {200+i} 300]"
+            for i in range(3)],
+          "/T (Order) /Kids [7 0 R]",
+          "/T (Address) /Parent 6 0 R /Kids [8 0 R 9 0 R 10 0 R]",
+          *[f"/Type /Annot /Subtype /Widget /Parent 7 0 R /P {3+i} 0 R "
+            f"/Rect [5 10 90 30] /FT /Tx /T ({key}) /V ({value})"
+            for i, (key, value) in enumerate([("Street", "Elm"), ("City", "Dover"), ("State", "DE")])],
+      ]
+      data = bytearray(b"%PDF-1.5\n")
+      xref = "xref\n0 11\n0000000000 65535 f \n"
+      for number, body in enumerate(objects, 1):
+          xref += f"{len(data):010} 00000 n \n"
+          data.extend(f"{number} 0 obj\n<< {body} >>\nendobj\n".encode())
+      data.extend(f"{xref}trailer\n<< /Root 1 0 R /Size 11 >>\nstartxref\n{len(data)}\n%%EOF\n".encode())
+      for insert in (True, False):
+          source = PdfReader(BytesIO(data))
+          booklet = PdfWriter()
+          booklet.add_blank_page(90, 150)
+          if insert:
+              booklet.merge(0, source, pages=[2, 0])
+          else:
+              booklet.append(source, pages=[2, 0])
+          saved = BytesIO()
+          booklet.write(saved)
+          reader = PdfReader(saved)
+          assert [p.mediabox.width for p in reader.pages] == ([202, 200, 90] if insert else [90, 202, 200])
+          fields = reader.root_object["/AcroForm"]["/Fields"]
+          assert len(fields) == 1
+          order = fields[0].get_object()
+          assert order["/T"] == "Order" and len(order["/Kids"]) == 1
+          address = order["/Kids"][0].get_object()
+          assert address["/T"] == "Address" and address.raw_get("/Parent") == fields[0]
+          widgets = [ref.get_object() for ref in address["/Kids"]]
+          assert [(w["/T"], w["/V"]) for w in widgets] == [("Street", "Elm"), ("State", "DE")]
+          offset = 0 if insert else 1
+          for index, widget in enumerate(reversed(widgets), offset):
+              page = reader.pages[index]
+              assert widget.raw_get("/P") == page.indirect_reference
+              assert widget.raw_get("/Parent") == address.indirect_reference
+              assert page.annotations == [widget.indirect_reference]
+          stored = [reader.get_object(IndirectObject(number, generation, reader))
+                    for generation, entries in reader.xref.items() for number in entries if number]
+          assert sum(isinstance(obj, dict) and obj.get("/Type") == "/Page" for obj in stored) == 3
+          assert not any(obj.get("/T") == "City" or obj.get("/V") == "Dover"
+                         for obj in stored if isinstance(obj, dict))
+    preserve: |
+      from io import BytesIO
+      from pypdf import PdfReader, PdfWriter
+      source = PdfWriter()
+      source.add_blank_page(250, 330)
+      source.add_annotation(0, {"/Type": "/Annot", "/Subtype": "/Widget", "/FT": "/Tx",
+                                "/T": "Driver", "/V": "Jo", "/Rect": [0, 10, 95, 40]})
+      source.reattach_fields()
+      file = BytesIO()
+      source.write(file)
+      result = PdfWriter()
+      result.append(PdfReader(file))
+      saved = BytesIO()
+      result.write(saved)
+      reader = PdfReader(saved)
+      assert reader.get_form_text_fields() == {"Driver": "Jo"}
+      assert reader.pages[0].annotations[0].get_object()["/V"] == "Jo"
+
+  - name: pdf-flatten-checkboxes
+    set: sixth
+    before: "e875b85e691c6861eb4738c6c67961c9355111a5"
+    after: "c0cf9db06867533d0247a207988f4402d0a70a14"
+    request: |
+      When we print completed forms with update_page_form_field_values,
+      passing None for a checkbox with flatten=True clears the check.
+      Stamp its existing appearance without changing or adding /AS or /V.
+      Use the widget's /AS when present, otherwise its field value.
+      Use the off appearance for an unknown state. Explicit updates must
+      still change the value and appearance.
+    example: |
+      from pypdf import PdfWriter
+      writer = PdfWriter()
+      page = writer.add_blank_page(240, 400)
+      writer.add_annotation(page, {"/Type": "/Annot", "/Subtype": "/Widget",
+                                   "/FT": "/Btn", "/T": "Gift", "/Rect": [4, 8, 20, 24],
+                                   "/V": "/Yes", "/AS": "/Yes"})
+      writer.reattach_fields()
+      assert page.annotations[0].get_object()["/V"] == "/Yes"
+    check: |
+      from pypdf import PdfWriter
+      from pypdf.generic import ContentStream, DecodedStreamObject, NameObject, RectangleObject
+      def appearance(data):
+          stream = DecodedStreamObject()
+          stream[NameObject("/Subtype")] = NameObject("/Form")
+          stream[NameObject("/BBox")] = RectangleObject((0, 0, 16, 16))
+          stream.set_data(data)
+          return stream
+      checked = b"2 2 12 12 re f"
+      empty = b"1 1 14 14 re S"
+      for state, value, expected in [
+          ("/Paid", "/Paid", checked),
+          (None, "/Paid", checked),
+          ("/Off", "/Paid", empty),
+          ("/Paid", None, checked),
+          ("/Old", "/Paid", empty),
+      ]:
+          writer = PdfWriter()
+          page = writer.add_blank_page(240, 400)
+          button = {"/Type": "/Annot", "/Subtype": "/Widget", "/FT": "/Btn",
+                    "/T": "Receipt", "/Rect": [8, 20, 24, 36],
+                    "/AP": {"/N": {"/Paid": appearance(checked), "/Off": appearance(empty)}}}
+          if state is not None:
+              button["/AS"] = state
+          if value is not None:
+              button["/V"] = value
+          writer.add_annotation(page, button)
+          writer.reattach_fields()
+          writer.update_page_form_field_values(page, {"Receipt": None}, flatten=True)
+          field = page.annotations[0].get_object()
+          assert (field.get("/AS"), field.get("/V")) == (state, value)
+          marks = []
+          for args, op in page.get_contents().operations:
+              if op == b"Do":
+                  form = page["/Resources"]["/XObject"][args[0]]
+                  marks.extend(ContentStream(form, writer).operations)
+              else:
+                  marks.append((args, op))
+          paints = [op for _, op in marks if op in (b"f", b"S")]
+          assert paints == ([b"f"] if expected == checked else [b"S"])
+    preserve: |
+      from pypdf import PdfWriter
+      from pypdf.generic import DecodedStreamObject, NameObject, RectangleObject
+      writer = PdfWriter()
+      page = writer.add_blank_page(240, 400)
+      normal = {}
+      for key, data in [("/Yes", b"1 1 9 9 re f"), ("/Off", b"1 1 9 9 re S")]:
+          stream = DecodedStreamObject()
+          stream[NameObject("/Subtype")] = NameObject("/Form")
+          stream[NameObject("/BBox")] = RectangleObject((0, 0, 12, 12))
+          stream.set_data(data)
+          normal[key] = stream
+      field = writer.add_annotation(page, {"/Subtype": "/Widget", "/FT": "/Btn", "/T": "Rush",
+                                           "/Rect": [2, 4, 14, 16], "/AP": {"/N": normal},
+                                           "/V": "/Off", "/AS": "/Off"})
+      writer.reattach_fields()
+      writer.update_page_form_field_values(page, {"Rush": "/Yes"})
+      assert field["/V"] == field["/AS"] == "/Yes"
+      assert page.get_contents() is None
+      writer.update_page_form_field_values(page, {"Rush": "/Off"}, flatten=True)
+      assert field["/V"] == field["/AS"] == "/Off"
+      assert page.get_contents().get_data().strip()
+
+  - name: pdf-mixed-deletions
+    set: sixth
+    before: "33f29dc968ed04b42e3a97d4bcd1f3fd8379596e"
+    after: "c1294374251cd59b6315350e61316a429499b341"
+    request: |
+      Preparing print proofs with PdfWriter.remove_objects_from_page
+      sometimes leaves links, attachments, drawings or draft text behind.
+      Honor all requested ObjectDeletionFlag values whether combined with
+      | or passed as a list or tuple. Apply text_filters to text only.
+      Keep other fonts, unselected annotations and any drawings we did
+      not ask to remove.
+    example: |
+      from pypdf import ObjectDeletionFlag, PdfWriter
+      from pypdf.annotations import Link
+      writer = PdfWriter()
+      page = writer.add_blank_page(300, 400)
+      writer.add_annotation(page, Link(rect=(8, 9, 20, 21), url="https://example.org"))
+      writer.remove_objects_from_page(page, ObjectDeletionFlag.LINKS)
+      assert not page.annotations
+    check: |
+      from io import BytesIO
+      from pypdf import ObjectDeletionFlag as Flag, PdfReader, PdfWriter
+      from pypdf.annotations import Link
+      from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+      choices = [Flag.LINKS, Flag.ATTACHMENTS, Flag.TEXT, Flag.DRAWING_IMAGES]
+      for flags in (Flag.LINKS | Flag.ATTACHMENTS | Flag.TEXT | Flag.DRAWING_IMAGES,
+                    Flag.TEXT | Flag.DRAWING_IMAGES, choices, tuple(reversed(choices))):
+          writer = PdfWriter()
+          page = writer.add_blank_page(240, 320)
+          writer.add_annotation(page, Link(rect=(0, 0, 8, 8), url="https://example.org"))
+          writer.add_annotation(page, {"/Type": "/Annot", "/Subtype": "/FileAttachment",
+                                       "/Rect": [8, 0, 16, 8], "/FS": "proof.csv"})
+          writer.add_annotation(page, {"/Type": "/Annot", "/Subtype": "/Text",
+                                       "/Rect": [16, 0, 24, 8], "/Contents": "Align"})
+          font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                                   NameObject("/Subtype"): NameObject("/Type1"),
+                                   NameObject("/BaseFont"): NameObject("/Helvetica")})
+          page["/Resources"][NameObject("/Font")] = DictionaryObject(
+              {NameObject(key): font for key in ("/Draft", "/Body")})
+          stream = DecodedStreamObject()
+          stream.set_data(b"BT /Draft 9 Tf (Rev) Tj [(One)] TJ /Body 12 Tf (Map) Tj ET "
+                          b"20 30 10 50 re S BT /Draft 9 Tf (Review) Tj ET")
+          page.replace_contents(stream)
+          writer.remove_objects_from_page(page, flags, text_filters={"font_ids": ["/Draft"]})
+          saved = BytesIO()
+          writer.write(saved)
+          page = PdfReader(saved).pages[0]
+          types = sorted(a.get_object()["/Subtype"] for a in page.annotations or [])
+          if flags == (Flag.TEXT | Flag.DRAWING_IMAGES):
+              assert types == ["/FileAttachment", "/Link", "/Text"]
+          else:
+              assert types == ["/Text"]
+          ops = page.get_contents().operations
+          assert not any(op in (b"re", b"S") for _, op in ops)
+          assert page.extract_text().strip() == "Map"
+    preserve: |
+      from pypdf import ObjectDeletionFlag as Flag, PdfWriter
+      from pypdf.annotations import Link
+      from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+      writer = PdfWriter()
+      page = writer.add_blank_page(220, 300)
+      writer.add_annotation(page, Link(rect=(1, 2, 30, 40), url="https://example.org/map"))
+      font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                               NameObject("/Subtype"): NameObject("/Type1"),
+                               NameObject("/BaseFont"): NameObject("/Helvetica")})
+      page["/Resources"][NameObject("/Font")] = DictionaryObject(
+          {NameObject(key): font for key in ("/Title", "/Note")})
+      stream = DecodedStreamObject()
+      stream.set_data(b"BT /Title 12 Tf (Map) Tj /Note 8 Tf (Check) Tj ET 5 6 7 8 re f")
+      page.replace_contents(stream)
+      writer.remove_objects_from_page(page, Flag.TEXT, text_filters={"font_ids": ["/Note"]})
+      ops = page.get_contents().operations
+      assert page.extract_text().strip() == "Map"
+      assert any(op == b"re" and args == [5, 6, 7, 8] for args, op in ops)
+      assert page.annotations[0].get_object()["/A"]["/URI"] == "https://example.org/map"
+    next:
+      - request: |
+          Our page designer changes fonts inside nested graphics states.
+          When filtering text by font ID, respect the font restored by
+          each Q. This can bring back either a font to keep or one to remove.
+        check: |
+          from pypdf import ObjectDeletionFlag, PdfWriter
+          from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+          writer = PdfWriter()
+          page = writer.add_blank_page(220, 300)
+          font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                                   NameObject("/Subtype"): NameObject("/Type1"),
+                                   NameObject("/BaseFont"): NameObject("/Helvetica")})
+          page["/Resources"][NameObject("/Font")] = DictionaryObject(
+              {NameObject(key): font for key in ("/Main", "/Guide")})
+          stream = DecodedStreamObject()
+          stream.set_data(b"BT /Main 11 Tf (One) Tj ET q BT /Guide 8 Tf (Grid) Tj ET "
+                          b"q BT /Main 12 Tf (Two) Tj ET Q BT (Guide) Tj ET Q BT (Three) Tj ET")
+          page.replace_contents(stream)
+          writer.remove_objects_from_page(page, ObjectDeletionFlag.TEXT, text_filters={"font_ids": ["/Guide"]})
+          assert "".join(page.extract_text().split()) == "OneTwoThree"
+
+  - name: pdf-form-text-visits
+    set: sixth
+    before: "df5397d680b11619ed2c9498eb4ad9d1cc245aaa"
+    after: "f0b34a2879173df71467a889ce848e7064bbfb34"
+    request: |
+      Our text index uses extract_text(visitor_text=...). Text in a
+      Form XObject reaches the callback more than once per drawing,
+      even though the returned text looks right. Report each occurrence
+      once with its own font and size, including nested forms. If we
+      actually draw a form twice, keep both copies in reading order.
+      Preserve the returned text and the operand callbacks.
+    example: |
+      from pypdf import PdfWriter
+      from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+      page = PdfWriter().add_blank_page(240, 300)
+      font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                               NameObject("/Subtype"): NameObject("/Type1"),
+                               NameObject("/BaseFont"): NameObject("/Helvetica")})
+      page["/Resources"][NameObject("/Font")] = DictionaryObject({NameObject("/F"): font})
+      stream = DecodedStreamObject()
+      stream.set_data(b"BT /F 12 Tf (Ticket) Tj ET")
+      page.replace_contents(stream)
+      visits = []
+      text = page.extract_text(visitor_text=lambda text, *args: visits.append(text))
+      assert text.strip() == "".join(visits).strip() == "Ticket"
+    check: |
+      from pypdf import PdfWriter
+      from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, RectangleObject
+      def resources(font, child=None):
+          face = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                                   NameObject("/Subtype"): NameObject("/Type1"),
+                                   NameObject("/BaseFont"): NameObject(font)})
+          result = DictionaryObject()
+          result[NameObject("/Font")] = DictionaryObject({NameObject("/F"): face})
+          if child is not None:
+              result[NameObject("/XObject")] = DictionaryObject({NameObject("/Part"): child})
+          return result
+      def form(data, font, child=None):
+          stream = DecodedStreamObject()
+          stream.set_data(data)
+          stream[NameObject("/Type")] = NameObject("/XObject")
+          stream[NameObject("/Subtype")] = NameObject("/Form")
+          stream[NameObject("/BBox")] = RectangleObject((0, 0, 80, 40))
+          stream[NameObject("/Resources")] = resources(font, child)
+          return stream
+      price = form(b"BT /F 9 Tf (Ten) Tj ET", "/Courier")
+      ticket = form(b"BT /F 14 Tf (Seat) Tj ET /Part Do", "/Helvetica", price)
+      page = PdfWriter().add_blank_page(240, 300)
+      page[NameObject("/Resources")] = resources("/Times-Roman", ticket)
+      stream = DecodedStreamObject()
+      stream.set_data(b"BT /F 16 Tf (Show) Tj ET /Part Do q 1 0 0 1 0 60 cm /Part Do Q "
+                      b"BT /F 8 Tf (End) Tj ET")
+      page.replace_contents(stream)
+      visits = []
+      def visit(text, cm, tm, font, size):
+          for char in text:
+              if not char.isspace():
+                  visits.append((char, font.get("/BaseFont") if font else None, size))
+      runs = [("Show", "/Times-Roman", 16),
+              *[("Seat", "/Helvetica", 14), ("Ten", "/Courier", 9)] * 2,
+              ("End", "/Times-Roman", 8)]
+      plain = page.extract_text()
+      assert "".join(plain.split()) == "ShowSeatTenSeatTenEnd"
+      before, after = [], []
+      def collect(target):
+          def operand(op, args, cm, tm):
+              if op == b"Tj":
+                  text = args[0]
+                  target.append(text.decode("ascii") if isinstance(text, bytes) else text)
+          return operand
+      assert page.extract_text(
+          visitor_text=visit,
+          visitor_operand_before=collect(before),
+          visitor_operand_after=collect(after),
+      ) == plain
+      assert before == after == [text for text, _, _ in runs]
+      assert visits == [(char, font, size) for text, font, size in runs for char in text]
+    preserve: |
+      from pypdf import PdfWriter
+      from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+      page = PdfWriter().add_blank_page(160, 300)
+      font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                               NameObject("/Subtype"): NameObject("/Type1"),
+                               NameObject("/BaseFont"): NameObject("/Helvetica")})
+      page["/Resources"][NameObject("/Font")] = DictionaryObject({NameObject("/F"): font})
+      stream = DecodedStreamObject()
+      stream.set_data(b"BT /F 11 Tf (Row) Tj ET BT /F 11 Tf (Row) Tj ET")
+      page.replace_contents(stream)
+      before, after, visits = [], [], []
+      text = page.extract_text(
+          visitor_operand_before=lambda op, *args: before.append(op),
+          visitor_operand_after=lambda op, *args: after.append(op),
+          visitor_text=lambda text, *args: visits.append(text),
+      )
+      assert before == after == [b"BT", b"Tf", b"Tj", b"ET"] * 2
+      assert "".join(text.split()) == "".join("".join(visits).split()) == "RowRow"

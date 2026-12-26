@@ -1,0 +1,430 @@
+repo: marshmallow-code/marshmallow
+source: src/marshmallow
+cases:
+  - name: marshmallow-hook-policy
+    set: seventh
+    before: "15f12041ce2422af7c8299eb0b327275924836e5"
+    after: "356e21b9ee5a9f8a0a739b96a1bc58fc073e53ab"
+    request: |
+      Our import hooks need to tell which unknown-field policy applies to
+      this call. Pass it as the unknown keyword to pre_load, validates_schema
+      and post_load for records and collections. Honor per-call overrides
+      without changing later calls. Keep many, partial and pass_original
+      working. Validation alone must still skip post_load. Leave dump hooks
+      and individual field validators alone.
+    example: |
+      from marshmallow import EXCLUDE, INCLUDE, Schema, fields
+      class Invoice(Schema):
+          units = fields.Int()
+      row = {"units": "3", "tag": "new"}
+      schema = Invoice(unknown=EXCLUDE)
+      assert schema.load(row) == {"units": 3}
+      assert schema.load(row, unknown=INCLUDE) == {"units": 3, "tag": "new"}
+    check: |
+      from collections import Counter
+      from marshmallow import EXCLUDE, INCLUDE, RAISE, Schema, fields
+      from marshmallow import pre_load, validates_schema, post_load
+
+      seen = []
+      class Invoice(Schema):
+          units = fields.Int()
+
+          @pre_load(pass_collection=True)
+          def before_batch(self, data, **kw):
+              seen.append(("batch", kw.get("unknown"), kw["many"], kw["partial"]))
+              return data
+
+          @pre_load
+          def before(self, data, **kw):
+              seen.append(("row", kw.get("unknown")))
+              return data
+
+          @validates_schema(pass_original=True)
+          def check_row(self, data, original, **kw):
+              assert int(original["units"]) == data["units"]
+              seen.append(("check", kw.get("unknown")))
+
+          @validates_schema(pass_collection=True)
+          def check_batch(self, data, **kw):
+              seen.append(("audit", kw.get("unknown")))
+
+          @post_load(pass_collection=True, pass_original=True)
+          def finish_batch(self, data, original, **kw):
+              seen.append(("close", kw.get("unknown")))
+              return data
+
+          @post_load
+          def finish(self, data, **kw):
+              seen.append(("done", kw.get("unknown")))
+              return data
+
+      row = {"units": "8", "tag": "manual"}
+      schema = Invoice(unknown=EXCLUDE)
+      assert schema.load([row, row], many=True, partial=True, unknown=INCLUDE) == [
+          {"units": 8, "tag": "manual"}
+      ] * 2
+      assert Counter(seen) == Counter({
+          ("batch", INCLUDE, True, True): 1, ("row", INCLUDE): 2,
+          ("audit", INCLUDE): 1, ("check", INCLUDE): 2,
+          ("close", INCLUDE): 1, ("done", INCLUDE): 2,
+      })
+      seen.clear()
+      assert schema.validate(row) == {}
+      assert Counter(seen) == Counter({
+          ("batch", EXCLUDE, False, None): 1, ("row", EXCLUDE): 1,
+          ("audit", EXCLUDE): 1, ("check", EXCLUDE): 1,
+      })
+      seen.clear()
+      assert Invoice().loads('{"units":"1"}') == {"units": 1}
+      assert ("done", RAISE) in seen
+    preserve: |
+      from marshmallow import Schema, fields, post_dump, validates
+      class Receipt(Schema):
+          amount = fields.Int()
+
+          @validates("amount")
+          def positive(self, value):
+              assert value > 0
+
+          @post_dump
+          def finish(self, data, *, many):
+              return (data["amount"], many)
+
+      assert Receipt().load({"amount": "3"}) == {"amount": 3}
+      assert Receipt().dump({"amount": 2}) == (2, False)
+      assert "tax" in Receipt().validate({"tax": 2})
+    next:
+      - request: |
+          Let validate accept a per-call unknown keyword just like load.
+          Apply it to validation hooks and unknown field errors. Keep the
+          schema's original policy for subsequent calls.
+        check: |
+          from marshmallow import EXCLUDE, RAISE, Schema, validates_schema
+          seen = []
+          class Row(Schema):
+              @validates_schema
+              def audit(self, data, *, unknown, **kw):
+                  seen.append(unknown)
+          schema = Row(unknown=RAISE)
+          try:
+              assert schema.validate([{"extra": 2}], many=True, unknown=EXCLUDE) == {}
+          except TypeError as error:
+              raise AssertionError("Cannot override the validation policy") from error
+          assert seen == [EXCLUDE]
+          assert "extra" in schema.validate({"extra": 2})
+
+  - name: marshmallow-field-declarations
+    set: seventh
+    before: "c7152171fbe7c12f5ac77800a43dc7ad8ae2e2cf"
+    after: "de5e842aeaf7eacfa42e9231f8b18e0792851c45"
+    request: |
+      Our plugin scanner builds schema classes at startup. We discover a
+      bare Field class in place of an instance only when we load a record.
+      Raise TypeError at class creation for declared fields, including
+      custom fields inherited from ordinary mixins and schemas built with
+      from_dict. Name the offending attribute and suggest calling the field
+      class. Leave unrelated class attributes and valid field bindings alone.
+    example: |
+      from marshmallow import Schema, fields
+      class Order(Schema):
+          units = fields.Integer()
+      assert Order().load({"units": "8"}) == {"units": 8}
+    check: |
+      from marshmallow import Schema, fields
+
+      class Units(fields.Integer):
+          pass
+
+      class Legacy:
+          packs = Units
+
+      def mixin():
+          class Package(Legacy, Schema):
+              name = fields.Str()
+
+      def direct():
+          class Product(Schema):
+              label = fields.String
+
+      for build, name, hint in [
+          (direct, "label", "String()"),
+          (mixin, "packs", "Units()"),
+          (lambda: Schema.from_dict({"total": Units}), "total", "Units()"),
+      ]:
+          try:
+              build()
+          except TypeError as error:
+              assert name in str(error) and hint in str(error).replace(" ", "")
+          else:
+              raise AssertionError(f"Accepted bare field {name}")
+    preserve: |
+      from marshmallow import Schema, fields
+      class Legacy:
+          count = fields.Int(data_key="Qty")
+      class Import(Legacy, Schema):
+          record_type = dict
+          class Options:
+              mode = "batch"
+      Product = Import.from_dict({"kind": fields.String()})
+      assert Product.record_type is dict
+      assert Product.Options.mode == "batch"
+      assert Product().load({"Qty": "4", "kind": "blue"}) == {"count": 4, "kind": "blue"}
+      assert Import().dump({"count": 3, "kind": "red"}) == {"Qty": 3}
+
+  - name: marshmallow-lazy-messages
+    set: seventh
+    before: "70141f4180fb94ced3544cdefdaff89172dd3956"
+    after: "36f87877d0e889e682386a0121eabe030cde57b1"
+    request: |
+      We attach lazy translation objects to ValidationError messages.
+      Some can't be copied. When collecting field and schema errors,
+      keep each message object intact. Isolate the surrounding dicts
+      and lists so editing one row's errors cannot change another row
+      or a validator's reused template. Keep merging errors by field.
+    example: |
+      from marshmallow import Schema, ValidationError, validates_schema
+      class Upload(Schema):
+          @validates_schema
+          def report(self, data, **kw):
+              raise ValidationError({"line": ["missing"]})
+      assert Upload().validate({}) == {"line": ["missing"]}
+    check: |
+      from marshmallow import Schema, ValidationError, fields, validates_schema
+
+      class Translation:
+          def __deepcopy__(self, memo):
+              raise AssertionError("The translation belongs to a live session")
+
+      message = Translation()
+      template = {"labels": [{"title": [message]}]}
+      class Upload(Schema):
+          @validates_schema
+          def report(self, data, **kw):
+              raise ValidationError(template)
+
+      reports = Upload().validate([{}, {}], many=True)
+      first = reports[0]["labels"][0]["title"]
+      assert first[0] is message
+      first.append("reviewed")
+      assert reports[1]["labels"] == [{"title": [message]}]
+      assert template == {"labels": [{"title": [message]}]}
+
+      def reject(value):
+          raise ValidationError([message])
+      class Item(Schema):
+          title = fields.Str(validate=reject)
+      assert Item().validate({"title": "hat"})["title"][0] is message
+    preserve: |
+      from marshmallow import Schema, ValidationError, fields, validates_schema
+      notes = {"qty": ["out of stock"]}
+      class Inventory(Schema):
+          qty = fields.Int(required=True, error_messages={"required": "missing"})
+
+          @validates_schema(skip_on_field_errors=False)
+          def report(self, data, **kw):
+              raise ValidationError(notes)
+
+      errors = Inventory().validate({})
+      assert sorted(errors["qty"]) == ["missing", "out of stock"]
+      assert notes == {"qty": ["out of stock"]}
+
+  - name: marshmallow-validator-columns
+    set: eighth
+    before: "f8b86b93b3885d3ed2d19cb35889c78d1ac6aa01"
+    after: "5a8fa1a95dd92b2fc38d7efc1ee3b4159d9b773f"
+    request: |
+      When a schema validator names a field in ValidationError, put the
+      message under the external data_key so we can annotate the original
+      spreadsheet. Use the bound alias when available and the declared
+      alias for excluded columns. Even a blank header is a real alias.
+      Keep row indices, valid data, unaliased names, custom error keys
+      and schema-wide messages.
+    example: |
+      from marshmallow import Schema, fields
+      class Order(Schema):
+          count = fields.Int(data_key="Units", required=True)
+      assert "Units" in Order().validate({})
+    check: |
+      from marshmallow import Schema, ValidationError, fields, validates_schema
+
+      class Order(Schema):
+          count = fields.Int(attribute="stock", data_key="Units")
+          fee = fields.Int(data_key="")
+          code = fields.Str()
+
+          @validates_schema(pass_original=True)
+          def audit(self, data, original, **kw):
+              if "code" in data:
+                  raise ValidationError("inspect", field_name=data["code"])
+
+      rows = [{"Units": "3"}, {"code": "count", "Units": "0"}, {"code": "fee", "": "6"}]
+      try:
+          Order().load(rows, many=True)
+      except ValidationError as error:
+          assert error.messages == {1: {"Units": ["inspect"]}, 2: {"": ["inspect"]}}
+          assert error.valid_data == [
+              {"stock": 3}, {"stock": 0, "code": "count"}, {"code": "fee", "fee": 6}
+          ]
+      else:
+          raise AssertionError("Lost the validator failures")
+
+      assert Order(exclude=("count",)).validate({"code": "count"}) == {"Units": ["inspect"]}
+
+      class Partner(Order):
+          def on_bind_field(self, field_name, field):
+              if field_name == "count":
+                  field.data_key = "Cases"
+
+      assert Partner().validate({"code": "count"}) == {"Cases": ["inspect"]}
+    preserve: |
+      from marshmallow import Schema, ValidationError, fields, validates_schema
+      class Entry(Schema):
+          note = fields.Str()
+
+          @validates_schema
+          def report(self, data, **kw):
+              if data:
+                  raise ValidationError("check", field_name=data["note"])
+              raise ValidationError("incomplete")
+
+      assert Entry().validate({}) == {"_schema": ["incomplete"]}
+      for key in ("note", "custom"):
+          assert Entry().validate({"note": key}) == {key: ["check"]}
+    next:
+      - request: |
+          Schema validators can now report a nested column by a dotted
+          field_name such as item.count. When it names a Nested field
+          and one of its children, return the two external keys joined
+          by a dot. Leave unresolved names intact.
+        check: |
+          from marshmallow import Schema, ValidationError, fields, validates_schema
+
+          class Product(Schema):
+              count = fields.Int(data_key="Units")
+          class Shipment(Schema):
+              item = fields.Nested(Product, data_key="Product")
+              target = fields.Str()
+
+              @validates_schema
+              def audit(self, data, **kw):
+                  raise ValidationError("inspect", field_name=data["target"])
+
+          errors = Shipment().validate([{"target": "item.count"}, {"target": "item.none"}], many=True)
+          assert errors == {0: {"Product.Units": ["inspect"]}, 1: {"item.none": ["inspect"]}}
+
+  - name: marshmallow-unmatched-rows
+    set: eighth
+    before: "7eefd04c7ca6f4cf386e464f536f9e5265efe7c2"
+    after: "944f6de1b7528d87f190e20f132348be360b6e3c"
+    request: |
+      A collection hook can append a summary or drop a trailing row.
+      Our per-item hooks with pass_original silently lose the unmatched
+      tail. On load and dump, visit every position in the longer sequence,
+      supplying None on the missing side. Keep the positional pairs and
+      return the hook results in order. Hooks that only see processed data
+      should continue to see just those rows.
+    example: |
+      from marshmallow import Schema, fields, post_load
+      class Sale(Schema):
+          qty = fields.Int()
+
+          @post_load(pass_original=True)
+          def audit(self, item, original, **kw):
+              return (item["qty"], original["qty"])
+      assert Sale().load([{"qty": "2"}], many=True) == [(2, "2")]
+    check: |
+      from marshmallow import Schema, fields, post_load, pre_dump, post_dump
+
+      class Report(Schema):
+          qty = fields.Int()
+
+          @post_load(pass_collection=True)
+          @pre_dump(pass_collection=True)
+          def totals(self, rows, **kw):
+              if len(rows) > 1:
+                  return rows[:-1]
+              return rows + [{"qty": 8}, {"qty": 9}]
+
+          @post_load(pass_original=True)
+          @post_dump(pass_original=True)
+          def pair(self, item, original, *, many, **kw):
+              assert many
+              return (item["qty"] if item else None, original["qty"] if original else None)
+
+      report = Report(many=True)
+      for convert in (report.load, report.dump):
+          assert convert([{"qty": "1"}]) == [(1, "1"), (8, None), (9, None)]
+          assert convert([{"qty": "1"}, {"qty": "3"}]) == [(1, "1"), (None, "3")]
+          assert convert([]) == [(8, None), (9, None)]
+    preserve: |
+      from marshmallow import Schema, fields, post_load
+
+      class Detail(Schema):
+          id = fields.Int()
+
+          @post_load(pass_collection=True)
+          def trim(self, data, *, many, **kw):
+              return data[:1] if many else data
+
+          @post_load
+          def unpack(self, data, **kw):
+              return data["id"]
+
+      assert Detail().load([{"id": "1"}, {"id": "2"}], many=True) == [1]
+      assert Detail().load({"id": "6"}) == 6
+
+  - name: marshmallow-required-constant
+    set: eighth
+    before: "fea5428567960f15be0c9a3a4b99c0d9bb63848c"
+    after: "070dde08bad456e743a0d2e1842c142a799a9568"
+    request: |
+      Our schema generator marks every column required. Let Constant
+      accept required=True and retain that flag for introspection.
+      On a full load, supply the constant even if the column is absent.
+      Keep replacing supplied values and dumping the preset. A None
+      constant should allow null by default. Respect explicit null rules
+      and partial loads. Keep ordinary required field rules unchanged.
+    example: |
+      from marshmallow import Schema, fields
+      class Export(Schema):
+          version = fields.Constant(2)
+      assert Export().load({}) == {"version": 2}
+      assert Export().dump({"version": 1}) == {"version": 2}
+    check: |
+      from marshmallow import Schema, fields
+      try:
+          class Invoice(Schema):
+              paid = fields.Constant(False, required=True, data_key="Paid")
+              note = fields.Constant(None, required=True)
+      except ValueError as error:
+          raise AssertionError("Required constants cannot be declared") from error
+
+      schema = Invoice()
+      assert schema.fields["paid"].required
+      record = {"paid": False, "note": None}
+      assert schema.load([{}, {"Paid": True, "note": None}], many=True) == [record, record]
+      assert schema.load({"note": "ignore"}) == record
+      assert schema.dump({"paid": True}) == {"Paid": False, "note": None}
+      assert schema.load({}, partial=("paid",)) == {"note": None}
+      assert "Paid" in schema.validate({"Paid": None})
+      strict = fields.Constant(None, required=True, allow_none=False)
+      Strict = Schema.from_dict({"value": strict})
+      assert "value" in Strict().validate({"value": None})
+      assert Strict().load({}) == {"value": None}
+      optional = fields.Constant(0, required=True, allow_none=True)
+      assert Schema.from_dict({"value": optional})().load({"value": None}) == {"value": None}
+    preserve: |
+      from marshmallow import Schema, fields
+      class Row(Schema):
+          code = fields.Int(required=True)
+          source = fields.Constant("import", load_only=True)
+
+      assert "code" in Row().validate({})
+      assert Row().load({"code": "5"}) == {"code": 5, "source": "import"}
+      assert Row().dump({"code": 5}) == {"code": 5}
+      try:
+          fields.Int(required=True, load_default=7)
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("Allowed a default on a required integer")

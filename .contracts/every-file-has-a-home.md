@@ -4,9 +4,11 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # Every file has a home
 
-Give each responsibility one owner. Check where the work happens, even after a move with no line edits.
-A forwarding export leaves the work where it was. If there is a module map, follow it, add a row for a new
-responsibility and update it when ownership moves. Otherwise use the code that already does the job to identify its owner.
+Put each responsibility in the module that owns it. Follow the module map when present.
+Add a row for a new responsibility and update it when ownership moves.
+Where the map gives no answer, show where the same job already lives. Similar work or
+duplicate code alone cannot establish ownership. Check moves even when the lines stay
+the same. A forwarding export leaves the work where it was.
 
 | Module | Job |
 | --- | --- |
@@ -30,13 +32,14 @@ responsibility and update it when ownership moves. Otherwise use the code that a
 | `workspaces/evals` | Changes with known answers, and what Tenet makes of them |
 | `workspaces/evals/src/cases.ts` | Supply caller contracts and build, freeze and clean up temporary checkouts |
 | `workspaces/evals/src/model.ts` | Pin the author model and ask for structured answers |
-| `workspaces/evals/src/turn.ts` | Apply edits, run probes, track review commands within budget and identify incomplete attempts |
+| `workspaces/evals/src/turn.ts` | Offer valid actions and run both editors through tests, reviews and submission within budget |
 | `workspaces/evals/src/parallel.ts` | Validate repetition counts, run trials in parallel and save completed results |
 | `workspaces/evals/src/review.ts` | Review drafts in process and find the trace written by either review method |
 | `workspaces/evals/src/sessions.ts` | Rotate authors, run the CLI versions, verify each tree, score repairs and decide when to try follow-ups |
 | `workspaces/evals/src/wording.ts` | Check when the repository’s plain language contract should block an edit |
 | `workspaces/evals/src/stability.ts` | Repeat one review and follow its issues through later edits |
 | `workspaces/evals/src/attention.ts` | Measure whether one fault hides another in the first review |
+| `workspaces/evals/src/contrasts.ts` | Compare review decisions when one requirement or exception changes |
 | `workspaces/evals/src/incidents/cases.ts` | Load and select public repair tasks and verify their independent checks |
 | `workspaces/evals/src/incidents/environment.ts` | Fetch a pinned package and run one Python check in isolation |
 | `workspaces/evals/src/incidents/author.ts` | Give a Python author search, reads, edits and probes |
@@ -47,7 +50,7 @@ responsibility and update it when ownership moves. Otherwise use the code that a
 | `workspaces/evals/src/sandbox.ts` | Run proposed code in isolation and enforce memory and time limits |
 | `workspaces/evals/src/premises.ts` | Check whether an exception holds after an edit and compare the answer with a fresh review |
 | `workspaces/evals/src/workflows` | Service examples, draft changes and checks of behavior across two tasks |
-| `workspaces/evals/src/workflows/sets.ts` | Select the original, fresh and large session cases |
+| `workspaces/evals/src/workflows/sets.ts` | Register workflows and select cases by set or name |
 | `workspaces/evals/src/workflows/project.ts` | Apply edits to source files in memory and check their behavior |
 | `workspaces/evals/src/workflows/run.ts` | Manage JavaScript author turns, charge the budget and grade handoffs |
 | `workspaces/evals/src/workflows/sessions.ts` | Compare JavaScript submissions and report the results |

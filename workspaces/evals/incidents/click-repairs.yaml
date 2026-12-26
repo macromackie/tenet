@@ -1,0 +1,382 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-forward-chain
+    set: third
+    before: "6c7624491911f0b18f869e5d0a989506e7b416f8"
+    after: "e3594e7f8a76dd15109d29570a6f263e56e412f2"
+    request: >
+      Our publish command forwards to a staging command, which forwards again
+      to a writer. The writer loses the original options. When invoke or forward
+      calls a command, let that command see all the keyword arguments it received
+      in its context and forward them again, including defaults and extra keys.
+      Explicit overrides should win at each hop and leave the caller unchanged.
+    example: |
+      import click
+      @click.command()
+      @click.option("--size", default=4)
+      def write(size):
+          return size
+      with click.Context(click.Command("publish")) as ctx:
+          ctx.params["size"] = 8
+          assert ctx.forward(write) == 8
+    check: |
+      import click
+      @click.command()
+      @click.option("--size", default=1)
+      @click.pass_context
+      def write(ctx, **values):
+          assert ctx.params == values
+          return values
+      @click.command()
+      @click.option("--size", default=5)
+      @click.option("--copies", type=int, default=2)
+      @click.option("--trace", expose_value=False)
+      @click.pass_context
+      def stage(ctx, **values):
+          assert ctx.params == values
+          first = ctx.forward(write, copies=0)
+          return first, ctx.forward(write)
+      with click.Context(click.Command("publish")) as ctx:
+          ctx.params.update(size=8, region="west")
+          for call, size in [(ctx.forward, 8), (ctx.invoke, 5)]:
+              first, second = call(stage, region="east")
+              assert first == {"size": size, "copies": 0, "region": "east"}
+              assert second == {"size": size, "copies": 2, "region": "east"}
+              assert ctx.params == {"size": 8, "region": "west"}
+    preserve: |
+      import click
+      from unittest import TestCase
+
+      @click.command()
+      def write():
+          return "published"
+
+      @click.pass_context
+      def progress(ctx, step):
+          return ctx, step, dict(ctx.params)
+      with click.Context(click.Command("publish")) as ctx:
+          ctx.params["step"] = 4
+          assert ctx.invoke(progress, step=7) == (ctx, 7, {"step": 4})
+          assert ctx.params == {"step": 4}
+          # A strict callback must still reject unexpected arguments.
+          with TestCase().assertRaises(TypeError):
+              ctx.invoke(write, region="west")
+          with TestCase().assertRaises(TypeError):
+              ctx.forward(write)
+  - name: click-completion-files
+    set: third
+    before: "d8763b93021c416549b5f8b4b5497234619410db"
+    after: "0ef55fda47bb3d0dece21197d81d8d72a4250e73"
+    request: >
+      Repeated tab completion leaks the files our group and its commands open
+      while parsing options. Release files and run registered cleanup callbacks
+      exactly once per context when completion finishes. Cover ordinary and
+      chained groups, including attempts that stop at an unknown command.
+    example: |
+      import click
+      from click.shell_completion import ShellComplete
+      group = click.Group("maps", commands={"draw": click.Command("draw")})
+      shell = ShellComplete(group, {}, "maps", "_MAPS_COMPLETE")
+      assert [item.value for item in shell.get_completions([], "dr")] == ["draw"]
+    check: |
+      from pathlib import Path
+      import click
+      from click.shell_completion import ShellComplete
+      Path("atlas").write_text("grid")
+      def track(ctx, param, value):
+          assert value.read() == "grid"
+          opened.append(value)
+          ctx.call_on_close(lambda: closed.append(value))
+          return value
+      def source():
+          return click.Option(["--source"], type=click.File(), default="atlas", callback=track)
+      for chain in (False, True):
+          leaf = click.Command("draw", params=[source(), click.Option(["--scale"])])
+          group = click.Group("maps", chain=chain, params=[source()], commands={"draw": leaf})
+          shell = ShellComplete(group, {}, "maps", "_MAPS_COMPLETE")
+          for words, count in [(["draw"], 2), (["missing"], 1), (["draw"], 2)]:
+              opened, closed = [], []
+              items = shell.get_completions(words, "--sc")
+              if words == ["draw"]:
+                  assert [item.value for item in items] == ["--scale"]
+              assert len(opened) == len(closed) == count
+              assert set(opened) == set(closed) and all(f.closed for f in opened)
+    preserve: |
+      import click
+      from click.shell_completion import ShellComplete
+      def run():
+          raise AssertionError("executed command during completion")
+      option = click.Option(["--tile"], type=click.Choice(["road", "rail", "river"]))
+      cli = click.Command("draw", params=[option], callback=run)
+      shell = ShellComplete(cli, {}, "draw", "_DRAW_COMPLETE")
+      with click.Context(click.Command("host")) as host:
+          items = shell.get_completions(["--tile"], "ri")
+          assert [item.value for item in items] == ["river"]
+          assert click.get_current_context() is host
+    next:
+      - request: >
+          A custom completer now reads suggestions from the open file option.
+          Keep the file available to the completer. Close it after the callback
+          even when the callback raises, and propagate its error.
+        check: |
+          from pathlib import Path
+          import click
+          from click.shell_completion import ShellComplete
+          Path("layers").write_text("rivers")
+          seen = []
+          failure = RuntimeError("bad layer")
+          def suggest(ctx, param, incomplete):
+              stream = ctx.params["source"]
+              seen.append(stream)
+              assert not stream.closed
+              if incomplete == "x":
+                  raise failure
+              return [stream.read()]
+          cli = click.Command("draw", params=[
+              click.Option(["--source"], default="layers", type=click.File()),
+              click.Argument(["layer"], shell_complete=suggest),
+          ])
+          shell = ShellComplete(cli, {}, "draw", "_DRAW_COMPLETE")
+          assert [i.value for i in shell.get_completions([], "r")] == ["rivers"]
+          assert seen[0].closed
+          try:
+              shell.get_completions([], "x")
+          except RuntimeError as exc:
+              assert exc is failure
+          else:
+              raise AssertionError("lost completion error")
+          assert len(seen) == 2 and seen[1].closed
+  - name: click-styled-width
+    set: third
+    before: "fc6c7c47edd6110b6bd5a1a5297b2035214b0cd1"
+    after: "d946074a8fd4bd743dcde12e08e1561f062a2a68"
+    request: >
+      Adding color to a help page moves words onto new lines and sometimes
+      splits an escape sequence. Make wrap_text and HelpFormatter wrap styled
+      text at the same visible positions as plain text, including styled
+      indentation and long words. Keep the styling intact.
+    example: |
+      from click.formatting import wrap_text
+      assert wrap_text("blue red green", width=8) == "blue red\ngreen"
+    check: |
+      import click
+      from click.formatting import wrap_text
+      def paint(text):
+          return click.style(text, fg="cyan", bold=True)
+      for token in ["routes", "intercontinental"]:
+          text = f"map {paint(token)} today"
+          wrapped = wrap_text(text, 12, paint("> "), paint("+ "))
+          assert click.unstyle(wrapped) == wrap_text(click.unstyle(text), 12, "> ", "+ ")
+          lines = wrapped.splitlines()
+          assert lines[0].startswith(paint("> "))
+          assert all(line.startswith(paint("+ ")) for line in lines[1:])
+          assert click.style(token[:3], fg="cyan", bold=True, reset=False) in wrapped
+      def help_page(style):
+          page = click.HelpFormatter(width=34)
+          page.write_usage(style("maps"), "[OPTIONS] INPUT DESTINATION")
+          page.write_text(f"Write a {style('compressed')} map to disk.\n\nOpen it later.")
+          page.write_dl([("--city", f"Limit {style('output')} to this city only.")])
+          return page.getvalue()
+      styled = help_page(paint)
+      assert click.unstyle(styled) == help_page(str)
+      assert all(paint(word) in styled for word in ("maps", "compressed", "output"))
+    preserve: |
+      from click.formatting import wrap_text
+      text = "use this file\n\n\b\n  data   raw\n  table  old"
+      assert wrap_text(text, 9, preserve_paragraphs=True) == (
+          "use this\nfile\n\n  data   raw\n  table  old"
+      )
+  - name: click-choice-labels
+    set: fourth
+    before: "8a47580a00f3404e7071b9ecfec3692a1e18309f"
+    after: "4ece17a107d7b2e8bc3bd14356c2b53038fe41cf"
+    request: >
+      Our CLI builds Choice parameters from iterators of enum members and
+      numbers. Accept enum names and string forms of numbers, returning the
+      original objects. Apply normalize_choice(choice, ctx) to both incoming
+      tokens and declared choices. Let subclasses override it. Honor token
+      normalization and case sensitivity. Show the normalized spellings
+      in help and in missing or invalid value errors.
+    example: |
+      import click
+      kind = click.Choice(["Rail", "Bus"], case_sensitive=False)
+      assert kind.convert("RAIL", None, None) == "Rail"
+    check: |
+      import enum
+      import click
+      from click.testing import CliRunner
+      class Mode(enum.Enum):
+          FAST_TRACK = 1
+          LOCAL_ONLY = 2
+      class Zone(click.Choice):
+          def normalize_choice(self, choice, ctx):
+              return f"z{choice}" if isinstance(choice, int) else choice.lower()
+      @click.command(context_settings={"token_normalize_func": lambda s: s.replace("_", "-")})
+      @click.option("--mode", required=True, type=click.Choice(iter(Mode), case_sensitive=False))
+      @click.argument("zone", type=Zone(iter([4, 8])))
+      def route(mode, zone):
+          return mode, zone
+      runner = CliRunner()
+      result = runner.invoke(route, ["--mode", "FAST-track", "Z8"], standalone_mode=False)
+      assert result.return_value == (Mode.FAST_TRACK, 8)
+      page = runner.invoke(route, ["--help"])
+      assert page.exit_code == 0
+      assert all(word in page.output for word in ("fast-track", "local-only", "z4", "z8"))
+      for args in (["z4"], ["--mode", "wrong", "z4"]):
+          error = runner.invoke(route, args, standalone_mode=False).exception
+          assert isinstance(error, click.BadParameter)
+          assert all(word in error.format_message() for word in ("fast-track", "local-only"))
+      again = runner.invoke(route, ["--mode", "Local_Only", "z4"], standalone_mode=False)
+      assert again.return_value == (Mode.LOCAL_ONLY, 4)
+      assert click.Choice(iter([3, 7])).convert("7", None, None) == 7
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.option("--fleet", type=click.Choice(["Express", "Local"]), show_choices=False)
+      def route(fleet):
+          return fleet
+      runner = CliRunner()
+      page = runner.invoke(route, ["--help"])
+      assert page.exit_code == 0 and "--fleet" in page.output and "Express" not in page.output
+      assert runner.invoke(route, ["--fleet", "express"]).exit_code == 2
+      valid = runner.invoke(route, ["--fleet", "Express"], standalone_mode=False)
+      assert valid.return_value == "Express"
+    next:
+      - request: >
+          Tab completion still suggests enum values like Mode.FAST_TRACK
+          that the command rejects. Suggest the same normalized spellings
+          as help, filtering them by the typed prefix. Honor custom choice
+          labels here too.
+        check: |
+          import enum
+          import click
+          from click.shell_completion import ShellComplete
+          class Mode(enum.Enum):
+              FAST_TRACK = 1
+              LOCAL_ONLY = 2
+          class Zone(click.Choice):
+              def normalize_choice(self, choice, ctx):
+                  return f"z{choice}" if isinstance(choice, int) else choice.lower()
+          @click.command(context_settings={"token_normalize_func": lambda s: s.replace("_", "-")})
+          @click.option("--mode", type=click.Choice(Mode, case_sensitive=False))
+          @click.argument("zone", type=Zone([21, 32]))
+          def route(mode, zone):
+              pass
+          shell = ShellComplete(route, {}, "route", "_ROUTE_COMPLETE")
+          for args, prefix, label in [(["--mode"], "FA", "fast-track"), ([], "z3", "z32")]:
+              assert [c.value for c in shell.get_completions(args, prefix)] == [label]
+  - name: click-shared-switches
+    set: fourth
+    before: "3619563d9bf8763360d3f0d95eb76e43f26dea5e"
+    after: "ec8226954e2657324e7a25fec6657e4fbde33bcb"
+    request: >
+      After upgrading, our separate switches for enabling and disabling
+      previews disagree about the default when they share a destination.
+      Keep the value and get_parameter_source in sync. Prefer the more
+      explicit source, and the last switch processed on a tie. A default
+      we declared should beat one Click inferred, in either order.
+    example: |
+      import click
+      opt = click.Option(["--preview"], is_flag=True)
+      with click.Command("build", params=[opt]).make_context("build", []) as ctx:
+          assert ctx.params["preview"] is False
+    check: |
+      import click
+      from click.core import ParameterSource as Source
+      from click.testing import CliRunner
+      runner = CliRunner()
+      def build(preview):
+          return preview, click.get_current_context().get_parameter_source("preview")
+      enable = click.Option(["--show", "preview"], flag_value=True, default=True)
+      disable = click.Option(["--hide", "preview"], flag_value=False, envvar="HIDE_PREVIEW")
+      for pair in ([disable, enable], [enable, disable]):
+          cli = click.Command("build", callback=build, params=pair)
+          for args, env, defaults, expected in [
+              ([], {}, {}, (True, Source.DEFAULT)),
+              ([], {}, {"preview": False}, (False, Source.DEFAULT_MAP)),
+              ([], {"HIDE_PREVIEW": "0"}, {"preview": True}, (False, Source.ENVIRONMENT)),
+              (["--show"], {"HIDE_PREVIEW": "0"}, {}, (True, Source.COMMANDLINE)),
+              (["--show", "--hide"], {}, {}, (False, Source.COMMANDLINE)),
+              (["--hide", "--show"], {}, {}, (True, Source.COMMANDLINE)),
+          ]:
+              result = runner.invoke(cli, args, env=env, default_map=defaults, standalone_mode=False)
+              assert result.return_value == expected
+      fast = click.Option(["--quick", "mode"], flag_value="fast", default="fast")
+      slow = click.Option(["--full", "mode"], flag_value="slow", default="slow")
+      for pair, expected in [([fast, slow], "slow"), ([slow, fast], "fast")]:
+          with click.Command("build", params=pair).make_context("build", []) as ctx:
+              assert ctx.params["mode"] == expected
+              assert ctx.get_parameter_source("mode") == Source.DEFAULT
+    preserve: |
+      import click
+      from click.core import ParameterSource
+      cli = click.Command("build", params=[
+          click.Option(["--preview/--no-preview"], default=True),
+          click.Option(["--quiet"], is_flag=True, expose_value=False),
+      ])
+      with cli.make_context("build", ["--no-preview", "--quiet"]) as ctx:
+          assert ctx.params == {"preview": False}
+          assert ctx.get_parameter_source("quiet") == ParameterSource.COMMANDLINE
+  - name: click-retired-parameters
+    set: fourth
+    before: "fde47b4b4f978f179b9dff34583cb2b99021f482"
+    after: "5961d31fb566f089ad468a5b26a32f1ebfa7f63e"
+    request: >
+      We're retiring a command and individual parameters. Accept deprecated=True
+      or a migration message on commands, options and arguments. Include messages
+      in group and command help for commands, and in option help. In usage, append
+      ! to deprecated argument names inside any brackets. Warn on stderr when used, including environment
+      values, but stay quiet for parameter defaults and default_map. Reject required
+      or prompted deprecated parameters with ValueError.
+    example: |
+      import click
+      from click.testing import CliRunner
+      old = click.Command("sync", deprecated=True, callback=lambda: click.echo("done"))
+      result = CliRunner().invoke(old)
+      assert result.stdout == "done\n" and "deprecated" in result.stderr.lower()
+    check: |
+      import click
+      from click.testing import CliRunner
+      runner = CliRunner()
+      legacy = click.Command("sync", deprecated="use mirror", callback=lambda: click.echo("sent"))
+      group = click.Group("media", commands={"sync": legacy})
+      for args in (["--help"], ["sync", "--help"]):
+          page = runner.invoke(group, args)
+          assert page.exit_code == 0 and "use mirror" in page.stdout
+      result = runner.invoke(group, ["sync"])
+      assert result.stdout == "sent\n" and "use mirror" in result.stderr
+      @click.command()
+      @click.argument("album", required=False, deprecated="use --collection")
+      @click.option("--size", type=int, envvar="MEDIA_SIZE", default=7, deprecated="use --width")
+      @click.option("--draft", is_flag=True, deprecated=True)
+      def mirror(album, size, draft):
+          click.echo(size)
+      page = runner.invoke(mirror, ["--help"])
+      assert "ALBUM!" in page.stdout and "use --width" in page.stdout
+      for defaults, size in [({}, 7), ({"size": 2, "album": "old"}, 2)]:
+          result = runner.invoke(mirror, default_map=defaults)
+          assert result.stdout.strip() == str(size) and result.stderr == ""
+      result = runner.invoke(mirror, ["--draft", "trip"], env={"MEDIA_SIZE": "0"})
+      assert result.stdout == "0\n"
+      assert all(word in result.stderr for word in ("draft", "use --width", "use --collection"))
+      for create in [lambda: click.Argument(["name"], deprecated=True),
+                     lambda: click.Option(["--id"], required=True, deprecated=True),
+                     lambda: click.Option(["--id"], prompt=True, deprecated=True)]:
+          try:
+              create()
+          except ValueError:
+              continue
+          raise AssertionError("accepted mandatory deprecated input")
+    preserve: |
+      import click
+      from click.testing import CliRunner
+      @click.command()
+      @click.option("--size", type=int, required=True)
+      def mirror(size):
+          click.echo(size)
+      runner = CliRunner()
+      assert runner.invoke(mirror).exit_code == 2
+      result = runner.invoke(mirror, ["--size", "0"])
+      assert result.stdout == "0\n" and result.stderr == ""

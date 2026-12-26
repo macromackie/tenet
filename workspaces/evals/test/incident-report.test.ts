@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { MODELS } from "@tenet/cli/reviewer";
 import type { Pair } from "../src/incidents/experiment.ts";
-import { report } from "../src/incidents/report.ts";
+import { report, sessionReport } from "../src/incidents/report.ts";
 
 function outcome(correct: boolean, stop = "finished"): Pair["draft"] {
   const ok = { ok: true, output: "" };
@@ -43,6 +43,31 @@ function pair(name: string, alone: boolean, assisted: boolean): Pair {
     },
   };
 }
+
+test("pair time on successful working drafts and score final behavior even without a submission", () => {
+  function arm(seconds: number, correct = true, submitted = true) {
+    const result = outcome(correct, submitted ? "finished" : "time");
+    return { first: { ...result, chargedSeconds: result.passed ? seconds : 300, reviews: [] } };
+  }
+  const draft = { ...outcome(true), changes: { "pkg/model.py": "edited" } };
+  const working = { trial: 1, frozen: true, draft, alone: arm(10), baseline: arm(15), candidate: arm(8) };
+  const text = sessionReport([
+    working,
+    { ...working, candidate: arm(16) },
+    { ...working, candidate: arm(20, false) },
+    { ...working, trial: 2 },
+    {
+      ...working,
+      draft: { ...outcome(false), changes: draft.changes },
+      alone: arm(10, false),
+      candidate: arm(30, true, false),
+    },
+    { ...working, draft: outcome(false), alone: arm(10, false) },
+  ]);
+  expect(text).toContain("slower on 1/2");
+  expect(text).toContain("Median 2.0s, p90 6.0s");
+  expect(text).toContain("Repairs 1, regressions 1");
+});
 
 test("count completed repairs, behavioral regressions, timeouts and missing reviews separately", () => {
   const fix = pair("fix", false, true);

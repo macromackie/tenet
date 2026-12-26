@@ -40,7 +40,7 @@ export type Snapshot = ReturnType<typeof open>;
 
 // Whoever runs Tenet may have told git to print colours, columns or converted text. "diff-tree" is for scripts, and does not listen.
 const COMPARE = ["diff-tree", "-r", "-M", "--no-ext-diff"];
-const SEARCH = ["grep", "-n", "-I", "-E", "--no-color", "--no-column"];
+const SEARCH = ["grep", "-n", "-I", "--no-color", "--no-column"];
 
 /** Where snapshots are kept. They go when this process does, also when it is stopped halfway. */
 const stores = new Set<string>();
@@ -138,7 +138,8 @@ export function open(frozen: Frozen) {
     const name = (each: string) => `${ref}:${each}`;
     if (!texts.has(name(path))) {
       // Whoever wants one of the changed files soon wants the others, and git reads them all in the time it needs for one.
-      const wanted = [path, ...changes.map((change) => change.path)].filter((each) => !texts.has(name(each)));
+      const wanted = new Set([path]);
+      for (const change of changes) if (!texts.has(name(change.path))) wanted.add(change.path);
       const found = readAll(wanted, ref);
       for (const each of wanted) texts.set(name(each), found.get(each));
     }
@@ -180,34 +181,39 @@ export function open(frozen: Frozen) {
         .get(path)
         ?.replaceAll(/^(@@.*\n|\\.*\n?|[+-])/gm, "");
     },
-    /** Every line that holds one of these names as a whole word. */
+    /** Candidate lines for the identifiers collected by the measurement pass. */
     mentions(names: string[]): Line[] {
       if (names.length === 0) return [];
       // One pattern, because git tries a list of them one by one.
-      const pattern = names.map((name) => name.replaceAll("$", "\\$")).join("|");
-      const found = attempt(() => git([...SEARCH, "-f", "-", tree], pattern));
+      const found = attempt(() => git([...SEARCH, "-E", "-f", "-", tree], names.join("|")));
       return split(found ?? "", "\n").map((match) => {
         const [, path = "", line, code = ""] = match.slice(tree.length + 1).match(/^(.+?):(\d+):(.*)$/) ?? [];
         return { path, line: Number(line), code };
       });
     },
-    /** Lines that match an extended regular expression, as `path:line:text`. `path=line=text` says what they are in. */
+    /** Lines that match a pattern, as `path:line:text`. `path=line=text` says what they are in. */
     async search(pattern: string, within = ""): Promise<string> {
       // Reviewers like to write "src/{a,b}/**", and git takes a brace for part of a name.
       const scope = within ? Bun.$.braces(within).map((path) => `:(glob)${path}`) : [];
-      const grep = (...how: string[]) => startGit(root, [...SEARCH, ...how, tree, "--", ...scope], env);
+      // Git's extended expressions can silently treat a word boundary as a literal b.
+      const dialect = /\\[bBdDsSwW]/.test(pattern.replaceAll("\\\\", "")) ? "-P" : "-E";
+      const grep = (...how: string[]) =>
+        startGit(root, [...SEARCH, dialect, ...how, tree, "--", ...scope], env);
       const { status, stdout, stderr } = await grep("--show-function", "-e", pattern);
       if (status === 1) {
         const nothingThere = within && (await grep("-q", "-e", "")).status === 1;
         return nothingThere ? `No file matches ${within}, so nothing was searched.` : "No matches.";
       }
-      if (status !== 0) return `Search failed: ${stderr.trim() || "it took too long"}`;
+      if (status !== 0) return `Search failed: ${stderr.trim() || "it took too long"}. Try a plain name.`;
       const lines = split(stdout, "\n").map((line) => line.slice(tree.length + 1, tree.length + 300));
       const rest = lines.length - SEARCH_LINES;
       if (rest > 0) lines.splice(SEARCH_LINES, rest, `(${rest} more lines; narrow the search)`);
       return lines.join("\n");
     },
-    [Symbol.dispose]: () => rmSync(env.GIT_OBJECT_DIRECTORY, { recursive: true, force: true }),
+    [Symbol.dispose]() {
+      rmSync(env.GIT_OBJECT_DIRECTORY, { recursive: true, force: true });
+      stores.delete(env.GIT_OBJECT_DIRECTORY);
+    },
   };
 }
 

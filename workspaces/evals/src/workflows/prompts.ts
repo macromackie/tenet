@@ -1,9 +1,8 @@
 // Compare first reports on the same change. A block counts only for the causes the author can see.
 import { parseArgs } from "node:util";
-import { requireAccess } from "@tenet/cli/reviewer";
 import { apply, changedFiles, type Files, withDraft } from "../cases.ts";
-import { inParallel, repeatCount } from "../parallel.ts";
-import { binaries, comparisonOptions, orderFor, review } from "../sessions.ts";
+import { inParallel } from "../parallel.ts";
+import { comparisonOptions, review, reviewTrials } from "../sessions.ts";
 import { patch } from "./project.ts";
 import { assignment } from "./run.ts";
 import { findWorkflow, sessionWorkflows } from "./sets.ts";
@@ -161,19 +160,10 @@ if (import.meta.main) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: comparisonOptions });
   const names = positionals.length ? positionals : Object.keys(cases);
   if (new Set(names).size !== names.length) throw new Error("Select each workflow only once.");
-  const pairs = names.flatMap(comparisons);
-  const repeat = repeatCount(values.repeat);
-  const { paths, versions } = binaries(values);
-  await requireAccess();
-  const jobs = Array.from({ length: repeat }, (_, i) =>
-    pairs.flatMap((pair, j) => {
-      const order = orderFor(i + j).filter((arm) => arm !== "alone");
-      return order.map((arm) => ({ arm, trial: i + 1, pair }));
-    }),
-  ).flat();
+  const { paths, versions, reviews } = await reviewTrials(names.flatMap(comparisons), values);
   const results = await inParallel(
-    jobs,
-    async ({ arm, trial, pair }) => {
+    reviews,
+    async ({ arm, trial, task: pair }) => {
       const { base, changes, ...condition } = pair;
       const result = await withDraft(base, changes, ({ root }) =>
         review(paths[arm], root, "", performance.now() + 120_000, []),

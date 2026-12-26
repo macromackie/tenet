@@ -56,11 +56,12 @@ export async function review(
   if (repair && report.open.length && !unfinished.length) {
     applyChanges(snapshot.root, repair);
     using after = freeze(snapshot.root);
-    const { report: verified } = await checkDraft(after, folder, models);
+    const rerun = await checkDraft(after, folder, models);
+    for (const why of rerun.unfinished) unfinished.push(`After scripted repair: ${why}`);
     resolution = {
       seconds: (performance.now() - started) / 1000,
-      clear: verified.status === 0,
-      cost: report.cost + verified.cost,
+      clear: rerun.report.status === 0,
+      cost: report.cost + rerun.report.cost,
     };
   }
   return { ...result, trace, seconds, cost: report.cost, unfinished, resolution };

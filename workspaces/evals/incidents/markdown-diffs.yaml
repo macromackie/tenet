@@ -1,0 +1,334 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-deep-exports
+    set: fifth
+    before: "0ffbf00cf667971d46f43aafba825e8d25098bc5"
+    after: "b2125dae9ab769618df76944e122c17c96cc7591"
+    request: |
+      Our tree processor turns a trace into nested sections. Long traces exceed
+      Python's recursion limit when we export the tree as HTML or XHTML. Let both
+      serializers handle trees deeper than that limit without changing it or
+      consuming the tree. Keep text after each child, sibling order, escaping
+      and each format's handling of empty elements intact.
+    example: |
+      from markdown.serializers import to_html_string
+      from xml.etree.ElementTree import Element, SubElement
+      root = Element("section")
+      SubElement(root, "b").text = "Opened"
+      assert to_html_string(root) == "<section><b>Opened</b></section>"
+    check: |
+      from markdown.serializers import to_html_string, to_xhtml_string
+      from sys import getrecursionlimit
+      from xml.etree.ElementTree import Element, SubElement, fromstring
+      from unittest.mock import patch
+      limit = getrecursionlimit()
+      root = node = Element("main")
+      depth = limit + 50
+      for index in range(depth):
+          child = SubElement(node, "section")
+          child.text = str(index)
+          child.tail = f"done {index}"
+          SubElement(node, "i").text = f"after {index}"
+          node = child
+      SubElement(node, "br").tail = "A & B"
+      for export, line_break in [(to_html_string, "<br>"), (to_xhtml_string, "<br/>")]:
+          try:
+              with patch("sys.setrecursionlimit") as set_limit:
+                  html = export(root)
+              set_limit.assert_not_called()
+          except RecursionError as error:
+              raise AssertionError("Could not export the entire trace") from error
+          assert getrecursionlimit() == limit
+          assert line_break in html.replace(" />", "/>")
+          parent = fromstring(html.replace("<br>", "<br/>"))
+          assert parent.tag == "main"
+          for index in range(depth):
+              child, sibling = parent
+              assert child.tag == "section" and child.text == str(index)
+              assert child.tail == f"done {index}"
+              assert sibling.tag == "i" and sibling.text == f"after {index}"
+              parent = child
+          assert parent[0].tag == "br" and parent[0].tail == "A & B"
+    preserve: |
+      from markdown.serializers import to_html_string, to_xhtml_string
+      from xml.etree.ElementTree import Comment, Element, SubElement
+      root = Element("div")
+      root.append(Comment("preview"))
+      SubElement(root, "style").text = "b > i {color: red}"
+      SubElement(root, "input", disabled="disabled").tail = "5 < 7"
+      for export, field in [(to_html_string, "<input disabled>"), (to_xhtml_string, '<input disabled="disabled"/>')]:
+          html = export(root).replace(" />", "/>")
+          assert "<!--preview-->" in html and "<style>b > i {color: red}</style>" in html
+          assert field + "5 &lt; 7" in html
+
+  - name: markdown-footnote-captions
+    set: fifth
+    before: "0f5f8af08b415af7647cbc484f0408695e019d3a"
+    after: "efec51ac92059fc5b72f08832b481919a3ded6f3"
+    request: |
+      Our printed handbooks use superscripts like [Note 2]. Let footnotes accept
+      SUPERSCRIPT_TEXT and use {} for the note number there and in BACKLINK_TITLE.
+      Both settings should also accept a fixed phrase with no number. Keep older
+      titles with %d working. Use the existing definition numbers even for repeated
+      references and preserve every return link and the default labels.
+    example: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      html = markdown("See[^a]\n\n[^a]: Survey", extensions=["markdown.extensions.footnotes"])
+      assert fromstring(f"<doc>{html}</doc>").findtext("p/sup/a") == "1"
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.footnotes import FootnoteExtension
+      from xml.etree.ElementTree import fromstring
+      source = "One[^b], two[^a], three[^b].\n\n[^a]: Notes\n[^b]: Survey"
+      for caption, title, expected_titles in [
+          ("[Note {}]", "Return to {}", ["Return to 1", "Return to 2"]),
+          ("See note", "Go back", ["Go back", "Go back"]),
+          ("Ref {}", "Back %d", ["Back 1", "Back 2"]),
+      ]:
+          try:
+              ext = FootnoteExtension(SUPERSCRIPT_TEXT=caption, BACKLINK_TITLE=title)
+              html = Markdown(extensions=[ext]).convert(source)
+          except (KeyError, TypeError) as error:
+              raise AssertionError("Footnote labels could not be configured") from error
+          page = fromstring(f"<doc>{html}</doc>")
+          refs = page.findall("p/sup")
+          assert [r.findtext("a") for r in refs] == [caption.format(n) for n in (2, 1, 2)]
+          assert [r.find("a").get("href") for r in refs] == ["#fn:b", "#fn:a", "#fn:b"]
+          assert len({r.get("id") for r in refs}) == 3
+          for note, expected_title in zip(("a", "b"), expected_titles):
+              back = page.findall(f".//li[@id='fn:{note}']//a")
+              targets = ["#" + r.get("id") for r in refs if r.find("a").get("href") == "#fn:" + note]
+              assert sorted(a.get("href") for a in back) == sorted(targets)
+              assert all(a.get("title") == expected_title for a in back)
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.footnotes import FootnoteExtension
+      from xml.etree.ElementTree import fromstring
+      for options, title in [({}, "Jump back to footnote 2 in the text"), ({"BACKLINK_TITLE": "Return %d"}, "Return 2")]:
+          md = Markdown(extensions=[FootnoteExtension(**options)])
+          html = md.convert("See[^b].\n\n[^a]: Notes\n[^b]: Record")
+          page = fromstring(f"<doc>{html}</doc>")
+          assert page.findtext("p/sup/a") == "2"
+          link = page.find(".//li[@id='fn:b']//a")
+          assert link.get("title") == title and link.text == "↩"
+    next:
+      - request: |
+          Our print stylesheet also needs numbered text on the return links.
+          Support {} in BACKLINK_TEXT with the same note number on every
+          return link for that note. Keep fixed text and the titles working.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.footnotes import FootnoteExtension
+          from xml.etree.ElementTree import fromstring
+          for text in ["Return to {}", "Back"]:
+              ext = FootnoteExtension(BACKLINK_TEXT=text, BACKLINK_TITLE="Go to %d")
+              source = "Cite[^m] and [^c] again[^m].\n\n[^c]: Cart\n[^m]: Map"
+              html = Markdown(extensions=[ext]).convert(source)
+              page = fromstring(f"<doc>{html}</doc>")
+              links = page.findall(".//li//a")
+              assert [a.text for a in links] == [text.format(n) for n in (1, 2, 2)]
+              assert [a.get("title") for a in links] == ["Go to 1", "Go to 2", "Go to 2"]
+
+  - name: markdown-unfinished-glossary
+    set: fifth
+    before: "5a9c1ae993458784b6fa7aced2a3457dfd7ac9f3"
+    after: "8d20c3b4fef8098272aab06960623ce4201aeef2"
+    request: |
+      While editing a glossary with abbr enabled, a line starting with *[ can
+      make the rest of the paragraph and the next definition vanish. Keep
+      parsing unfinished entries and similar prose as ordinary Markdown.
+      Require the term and its ]: delimiter on one line. Let a valid definition
+      put the title on the next line and keep supporting ] or ^ inside terms.
+      Preserve later abbreviations and link references in the same block.
+    example: |
+      from markdown import markdown
+      html = markdown("ETA\n\n*[ETA]: Arrival", extensions=["markdown.extensions.abbr"])
+      assert '<abbr title="Arrival">ETA</abbr>' in html
+    check: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=["markdown.extensions.abbr"])
+      for opening in ["*[TODO", "*[draft] marker", "*[one\n*[two"]:
+          for defs in ["*[LEO]: Low Earth orbit\n[map]: /plot", "[map]: /plot\n*[LEO]:\n Low Earth orbit"]:
+              source = f"{opening}\n*See* [chart][map] for LEO.\n{defs}\nNext entry"
+              page = fromstring(f"<doc>{md.reset().convert(source)}</doc>")
+              expected = f"{opening} See chart for LEO. Next entry"
+              assert " ".join("".join(page.itertext()).split()) == " ".join(expected.split())
+              assert page.findtext("p/em") == "See"
+              link = page.find("p/a")
+              assert link.text == "chart" and link.get("href") == "/plot"
+              assert [(a.text, a.get("title")) for a in page.iter("abbr")] == [("LEO", "Low Earth orbit")]
+    preserve: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=["markdown.extensions.abbr"])
+      source = "X]Y or V^2 and `X]Y`\n\n*[X]Y]: Axis\n*[V^2]:\n Velocity squared"
+      p = fromstring(md.convert(source))
+      assert [(a.text, a.get("title")) for a in p.iter("abbr")] == [("X]Y", "Axis"), ("V^2", "Velocity squared")]
+      assert p.findtext("code") == "X]Y"
+      assert "<abbr" not in md.reset().convert("X]Y or V^2")
+
+  - name: markdown-quoted-formatting
+    set: sixth
+    before: "8f793ecab1477687c66deba02888db4017ab9892"
+    after: "48677d24d11abb9b55b1f67f85bab3b743d3ec51"
+    request: |
+      Smarty turns the final quote in "Pick *one*" the wrong way. Close single
+      or double quotes, including pairs, immediately after formatted text at
+      the end of a block or before a hard line break. This includes headings,
+      links and code spans. Honor our quote substitutions and the smart_quotes
+      setting. Keep escaped quotes literal and allow a quote between inline
+      elements to open a new quotation as before.
+    example: |
+      from html import unescape
+      from markdown import markdown
+      html = markdown('"Pick one"', extensions=["markdown.extensions.smarty"])
+      assert "“Pick one”" in unescape(html)
+    check: |
+      from html import unescape
+      from markdown import Markdown
+      from markdown.extensions.smarty import SmartyExtension
+      from xml.etree.ElementTree import fromstring
+      custom = {"right-single-quote": "›", "right-double-quote": "»"}
+      for options, double, single in [({}, "”", "’"), (custom, "»", "›")]:
+          md = Markdown(extensions=[SmartyExtension(substitutions=options)])
+          source = '"Pick *one*"  \n\'Choose [two](/two)\'\n\n# "Try \'`three`\'"'
+          page = fromstring(unescape(f"<doc>{md.convert(source)}</doc>"))
+          p = page.find("p")
+          assert p.findtext("em") == "one" and p.findtext("a") == "two"
+          assert p.find("br") is not None and p.find("a").get("href") == "/two"
+          assert "".join(p.itertext()).split() == f"“Pick one{double} ‘Choose two{single}".split()
+          heading = page.find("h1")
+          assert heading.findtext("code") == "three"
+          assert "".join(heading.itertext()) == f"“Try ‘three{single}{double}"
+          assert "“Read <strong>more</strong>" + double in unescape(md.reset().convert('"Read **more**"'))
+    preserve: |
+      from html import unescape
+      from markdown import Markdown
+      from markdown.extensions.smarty import SmartyExtension
+      md = Markdown(extensions=[SmartyExtension()])
+      html = unescape(md.convert(r'*Title*"**Next**" and \"*last*\"'))
+      assert '<em>Title</em>“<strong>Next</strong>” and "<em>last</em>"' in html
+      plain = Markdown(extensions=[SmartyExtension(smart_quotes=False)])
+      assert '"<em>still</em>"' in unescape(plain.convert('"*still*"'))
+
+  - name: markdown-inline-labels
+    set: sixth
+    before: "f5b151ac899dd0e71bc689ecfce17ac6018789eb"
+    after: "a63e6f3416f2e4fc7c2d5edb2768ceed9218df20"
+    request: |
+      Our release plugin replaces version tags with an AtomicString. Rendering
+      then crashes even though returning plain text works. Accept str subclasses
+      as text from InlineProcessor.handleMatch, including inside links and bold
+      spans. Render replacement text literally with normal HTML escaping, even
+      for repeated tags. Keep surrounding formatting, code spans and processors
+      that return elements working.
+    example: |
+      from markdown import Markdown
+      from markdown.inlinepatterns import InlineProcessor
+      class Label(InlineProcessor):
+          def handleMatch(self, match, data):
+              return "Beta", match.start(), match.end()
+      md = Markdown()
+      md.inlinePatterns.register(Label(r"@build", md), "build", 175)
+      assert md.convert("@build") == "<p>Beta</p>"
+    check: |
+      from markdown import Markdown
+      from markdown.inlinepatterns import InlineProcessor
+      from markdown.util import AtomicString
+      from xml.etree.ElementTree import fromstring
+      class ReleaseName(str):
+          pass
+      class Label(InlineProcessor):
+          def handleMatch(self, match, data):
+              return kind("*RC* <3 & 4"), match.start(), match.end()
+      md = Markdown()
+      md.inlinePatterns.register(Label(r"@build", md), "build", 175)
+      for kind in (AtomicString, ReleaseName):
+          try:
+              html = md.reset().convert("@build [see @build](/notes) **ship @build** *now* @build `@build`")
+          except AttributeError as error:
+              raise AssertionError("Inline labels should render as text") from error
+          p = fromstring(html)
+          assert [e.tag for e in p] == ["a", "strong", "em", "code"]
+          assert p.find("a").get("href") == "/notes" and p.findtext("a") == "see *RC* <3 & 4"
+          assert p.findtext("strong") == "ship *RC* <3 & 4"
+          assert p.findtext("em") == "now" and p.findtext("code") == "@build"
+          assert "".join(p.itertext()) == "*RC* <3 & 4 see *RC* <3 & 4 ship *RC* <3 & 4 now *RC* <3 & 4 @build"
+    preserve: |
+      from markdown import Markdown
+      from markdown.inlinepatterns import InlineProcessor
+      from xml.etree.ElementTree import Element, fromstring
+      class Badge(InlineProcessor):
+          def handleMatch(self, match, data):
+              badge = Element("mark")
+              badge.text = "*Preview*"
+              return badge, match.start(), match.end()
+      md = Markdown()
+      md.inlinePatterns.register(Badge(r"@badge", md), "badge", 175)
+      p = fromstring(md.convert("Use @badge with **care**."))
+      assert p.findtext("mark/em") == "Preview" and p.findtext("strong") == "care"
+      assert "".join(p.itertext()) == "Use Preview with care."
+
+  - name: markdown-literal-separators
+    set: sixth
+    before: "6762c6f5747d8b247c88ffe31216753f7b35c6ae"
+    after: "7a497db2f5f225f9828a35cf814711a447de18cc"
+    request: |
+      Our old manuals join words in heading IDs with a caret. The toc
+      extension now drops the words, and a backslash separator fails outright.
+      Use the configured separator verbatim between words in slugify and
+      slugify_unicode, including punctuation like ] and --.
+      Keep duplicate IDs distinct and use the same fragments for permalinks,
+      in-page navigation and the sidebar built from toc and toc_tokens.
+      Preserve explicit IDs and the normal collapsing of repeated separators.
+    example: |
+      from markdown.extensions.toc import slugify
+      assert slugify("Early   access", "-") == "early-access"
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension, slugify, slugify_unicode
+      from xml.etree.ElementTree import fromstring
+      for sep in ["^", "\\", "]", "--"]:
+          for slug, city in [(slugify, "malmo"), (slugify_unicode, "malmö")]:
+              first = city + sep + "trips"
+              assert slug("Malmö   Trips", sep) == first
+              md = Markdown(extensions=[TocExtension(separator=sep, slugify=slug, permalink="Link")])
+              source = "[TOC]\n\n# Malmö *Trips*\n\n## Day One\n\n# Malmö Trips"
+              page = fromstring(f"<doc>{md.convert(source)}</doc>")
+              ids = [first, "day" + sep + "one", first + "_1"]
+              headings = [e for e in page if e.tag in ("h1", "h2")]
+              assert [e.get("id") for e in headings] == ids
+              assert [e.find("a").get("href") for e in headings] == ["#" + i for i in ids]
+              for toc in (page.find("div"), fromstring(md.toc)):
+                  assert [a.get("href") for a in toc.iter("a")] == ["#" + i for i in ids]
+              top, last = md.toc_tokens
+              assert [top["id"], top["children"][0]["id"], last["id"]] == ids
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.toc import TocExtension, slugify
+      from xml.etree.ElementTree import fromstring
+      assert slugify("North -- road", "-") == "north-road"
+      md = Markdown(extensions=[TocExtension(separator="_"), "markdown.extensions.attr_list"])
+      page = fromstring("<doc>" + md.convert("# My Name {#fixed}\n\n# My__ Name") + "</doc>")
+      assert [h.get("id") for h in page] == ["fixed", "my_name"]
+    next:
+      - request: |
+          We now join words with a double hyphen or double underscore. Treat
+          a multi-character separator as a whole. Collapse repeated copies
+          and adjacent whitespace together but leave single hyphens and
+          underscores inside a word intact. Keep duplicate numbering.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.toc import TocExtension, slugify, slugify_unicode
+          from xml.etree.ElementTree import fromstring
+          for sep, phrase in [("--", "Day-trip"), ("__", "Day_trip")]:
+              expected = phrase.lower() + sep + "map"
+              title = phrase + " " + sep * 2 + " Map"
+              assert slugify(title, sep) == expected
+              md = Markdown(extensions=[TocExtension(separator=sep, slugify=slugify_unicode)])
+              source = f"# {title}\n\n# {phrase} Map"
+              page = fromstring(f"<doc>{md.convert(source)}</doc>")
+              assert [h.get("id") for h in page] == [expected, expected + "_1"]

@@ -1,0 +1,485 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-legacy-cache
+    set: third
+    before: "882805e173ba970f381ed8f162b650eb7fbc1160"
+    after: "c9150d278ced32056d73c239ff64034e5056bcb6"
+    request: |
+      After upgrading to 22.2 our slotted objects come back from the cache
+      with missing attributes. Read the tuple state written by older versions
+      in field order, including inherited fields and frozen keys with cached
+      hashes. Keep writing named state so we can refresh the cache gradually.
+    example: |
+      import attr
+      import pickle
+
+      @attr.define
+      class Entry:
+          label: str
+
+      entry = Entry("west")
+      assert pickle.loads(pickle.dumps(entry)) == entry
+    check: |
+      import attr
+      import pickle
+
+      @attr.frozen
+      class Region:
+          zone: str
+
+      @attr.frozen(cache_hash=True)
+      class CacheKey(Region):
+          _location: str
+          version: int
+
+      key = CacheKey.__new__(CacheKey)
+      key.__setstate__(("east", "pier", 0))
+      assert getattr(key, "zone", None) == "east"
+      assert {key: "ready"}[CacheKey("east", "pier", 0)] == "ready"
+      assert key.__getstate__() == {"zone": "east", "_location": "pier", "version": 0}
+      assert pickle.loads(pickle.dumps(key)) == key
+
+      @attr.s(slots=True)
+      class Entry:
+          label = attr.ib()
+          payload = attr.ib()
+
+      entry = Entry.__new__(Entry)
+      entry.__setstate__(("payload", None))
+      assert (entry.label, entry.payload) == ("payload", None)
+    preserve: |
+      import attr
+
+      @attr.define
+      class Entry:
+          label: str
+          count: int
+
+      entry = Entry.__new__(Entry)
+      entry.__setstate__({"count": 0, "obsolete": 9, "label": "west"})
+      assert entry == Entry("west", 0)
+      assert entry.__getstate__() == {"label": "west", "count": 0}
+
+  - name: attrs-assignment-hooks
+    set: third
+    before: "d3a98cf05ab15769003dcca3eae91cdd6504b83b"
+    after: "4b5b295bb815bf845fa3570bf63781a88212db40"
+    request: |
+      Our change log needs the old value before a write and the stored value
+      afterward. Allow a generator function as the class or field on_setattr
+      hook. Store its one yielded value, then resume it. A failure before the
+      yield must leave the old value intact. Report failures after the write
+      without undoing it, including a RuntimeError for a second yield.
+    example: |
+      import attr
+
+      @attr.define
+      class Display:
+          title: str = attr.field(on_setattr=lambda obj, field, value: value.strip())
+
+      screen = Display("old")
+      screen.title = " new "
+      assert screen.title == "new"
+    check: |
+      import attr
+
+      log = []
+
+      def record(obj, field, raw):
+          old = getattr(obj, field.name)
+          yield int(raw)
+          log.append((field.name, old, getattr(obj, field.name)))
+          if raw == "8":
+              raise LookupError("log offline")
+
+      def duplicate(obj, field, raw):
+          yield raw
+          yield raw + 1
+
+      @attr.define(on_setattr=record)
+      class Board:
+          points: int
+          count: int = attr.field(on_setattr=duplicate)
+
+      board = Board(5, 1)
+      board.points = "0"
+      assert log == [("points", 5, 0)]
+      try:
+          board.points = "bad"
+      except ValueError:
+          assert board.points == 0
+      else:
+          raise AssertionError("invalid write accepted")
+      try:
+          board.points = "8"
+      except LookupError:
+          assert board.points == 8
+      else:
+          raise AssertionError("lost the log failure")
+      board.points = "9"
+      assert log[1:] == [("points", 0, 8), ("points", 8, 9)]
+      try:
+          board.count = 2
+      except RuntimeError:
+          assert board.count == 2
+      else:
+          raise AssertionError("second yield accepted")
+    preserve: |
+      import attr
+
+      def stream(obj, field, raw):
+          return (row.strip() for row in raw)
+
+      @attr.define(on_setattr=stream)
+      class Feed:
+          rows: object
+          label: str = attr.field(on_setattr=attr.setters.NO_OP)
+
+      feed = Feed([], "first")
+      feed.rows = [" small ", "large "]
+      feed.label = "second"
+      assert list(feed.rows) == ["small", "large"]
+      assert feed.label == "second"
+
+  - name: attrs-generic-schemas
+    set: third
+    before: "9cf2ed5a6b1c6977a7f545f84d87b3dd63befe0a"
+    after: "4fcd15bddbc96fd23d3218493c831a0e38b1cd86"
+    request: |
+      Our schema registry gets parameterized classes such as Envelope[str].
+      attr.has drops them and attr.fields rejects direct lookups. Support
+      both entry points independently. Return the generic class's declared
+      fields, including their type variables. Reject unrelated generics as
+      non-attrs classes.
+    example: |
+      import attr
+      from typing import Generic, TypeVar
+
+      T = TypeVar("T")
+
+      @attr.define
+      class Envelope(Generic[T]):
+          body: T
+
+      assert attr.has(Envelope)
+      assert attr.fields(Envelope).body.type is T
+    check: |
+      import attr
+      from typing import Generic, TypeVar
+
+      T = TypeVar("T")
+
+      @attr.define
+      class Record:
+          key: int
+
+      @attr.define
+      class Envelope(Record, Generic[T]):
+          payload: T = attr.field(metadata={"column": "data"})
+
+      assert attr.has(Envelope[str])
+      for schema in (Envelope[bytes], Envelope[str], Envelope[bytes]):
+          fields = attr.fields(schema)
+          assert [f.name for f in fields] == ["key", "payload"]
+          assert fields.payload.type is T and fields.payload.metadata["column"] == "data"
+          assert attr.has(schema)
+
+      class Plain(Generic[T]):
+          pass
+
+      assert not attr.has(Plain[int])
+      try:
+          attr.fields(Plain[int])
+      except attr.exceptions.NotAnAttrsClassError:
+          pass
+      else:
+          raise AssertionError("accepted a non-attrs schema")
+    preserve: |
+      import attr
+
+      @attr.define
+      class Empty:
+          pass
+
+      assert attr.has(Empty) and attr.fields(Empty) == ()
+      assert not attr.has(dict)
+      try:
+          attr.fields(Empty())
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("an instance was treated as a class")
+    next:
+      - request: |
+          The column editor uses attr.fields_dict. Give it the same support
+          for parameterized classes, even on first lookup. Keep field order
+          and let callers edit their own dictionary without affecting later reads.
+        check: |
+          import attr
+          from typing import Generic, TypeVar
+
+          T = TypeVar("T")
+
+          @attr.define
+          class Envelope(Generic[T]):
+              key: str
+              body: T
+
+          try:
+              columns = attr.fields_dict(Envelope[int])
+          except TypeError as error:
+              raise AssertionError("column lookup rejected the schema") from error
+          assert list(columns) == ["key", "body"]
+          assert columns.pop("body").type is T
+          assert attr.fields_dict(Envelope[int]) == attr.fields_dict(Envelope)
+          assert attr.has(Envelope[str])
+          assert attr.fields_dict(Envelope[str]) == attr.fields_dict(Envelope)
+
+  - name: attrs-named-ranges
+    set: fourth
+    before: "a37b556f7d762b7a6229b1fbf985965539571cd2"
+    after: "0bf0678a224dc89f150eb55861700864bec85cf6"
+    request: |
+      Our export rows hold named tuples with several required fields.
+      Both attr.asdict and attr.astuple raise TypeError with
+      retain_collection_types=True. Keep each named tuple's type and
+      positions while converting the records inside it. Existing field
+      filters should still apply to those records.
+    example: |
+      import attr
+      from collections import namedtuple
+
+      Span = namedtuple("Span", "start stop")
+
+      @attr.define
+      class Trip:
+          miles: Span
+
+      assert attr.asdict(Trip(Span(1, 4))) == {"miles": [1, 4]}
+    check: |
+      import attr
+      from typing import NamedTuple
+
+      @attr.define
+      class Stop:
+          name: str
+          draft: bool
+
+      class Leg(NamedTuple):
+          start: Stop
+          distance: int
+          end: Stop
+
+      @attr.define
+      class Route:
+          leg: Leg
+
+      route = Route(Leg(Stop("A", False), 7, Stop("B", True)))
+      keep = lambda field, value: field.name != "draft"
+      try:
+          mapping = attr.asdict(route, filter=keep, retain_collection_types=True)
+          sequence = attr.astuple(route, filter=keep, retain_collection_types=True)
+      except TypeError as error:
+          raise AssertionError("cannot export a named tuple") from error
+      assert type(mapping["leg"]) is Leg and type(sequence[0]) is Leg
+      assert mapping["leg"] == Leg({"name": "A"}, 7, {"name": "B"})
+      assert sequence[0] == Leg(("A",), 7, ("B",))
+      assert route.leg.end.draft
+    preserve: |
+      import attr
+
+      @attr.define
+      class Route:
+          stops: tuple
+
+      route = Route(("A", "B"))
+      for export in (attr.asdict, attr.astuple):
+          key = "stops" if export is attr.asdict else 0
+          assert export(route)[key] == ["A", "B"]
+          assert export(route, retain_collection_types=True)[key] == ("A", "B")
+    next:
+      - request: |
+          Our new rows use single-field named tuples and named tuples with
+          trailing defaults. Both exporters must preserve each supplied value
+          in its original position, even if the tuple accepts just one argument.
+        check: |
+          import attr
+          from collections import namedtuple
+
+          Ticket = namedtuple("Ticket", "ref")
+          Fare = namedtuple("Fare", "amount currency", defaults=["EUR"])
+
+          @attr.define
+          class Sale:
+              ticket: Ticket
+              fare: Fare
+
+          sale = Sale(Ticket("a2"), Fare(0, "JPY"))
+          mapping = attr.asdict(sale, retain_collection_types=True)
+          sequence = attr.astuple(sale, retain_collection_types=True)
+          for ticket, fare in (sequence, (mapping["ticket"], mapping["fare"])):
+              assert type(ticket) is Ticket and ticket.ref == "a2"
+              assert type(fare) is Fare and fare == Fare(0, "JPY")
+
+  - name: attrs-subclass-registry
+    set: fourth
+    before: "fd7538f0e23a49ec34b636484de2d1b4b690c7fb"
+    after: "dbb25ce34787a30e2ffa65685f6c689a269c3521"
+    request: |
+      Our plugin registry uses __init_subclass__, which runs before attrs
+      finishes a class and can register the wrong class with slots. Support
+      an inherited __attrs_init_subclass__ classmethod. Call it once on each
+      finished attrs subclass, with its fields and constructor ready, through
+      both attr.define and attr.s. Skip the class that defines the hook.
+    example: |
+      import attr
+
+      @attr.define
+      class Plugin:
+          name: str
+
+      @attr.define
+      class Tool(Plugin):
+          rank: int = 1
+
+      assert Tool("sort").rank == 1
+    check: |
+      import attr
+
+      registry = []
+
+      @attr.define
+      class Plugin:
+          name: str
+
+          @classmethod
+          def __attrs_init_subclass__(cls):
+              labels = [f.name for f in attr.fields(cls)]
+              registry.append((cls, labels, cls("probe")))
+
+      assert registry == []
+
+      @attr.define
+      class Sorter(Plugin):
+          rank: int = 2
+
+      @attr.s(slots=False)
+      class Local(Sorter):
+          path = attr.ib(default="home")
+
+      assert registry == [
+          (Sorter, ["name", "rank"], Sorter("probe", 2)),
+          (Local, ["name", "rank", "path"], Local("probe", 2, "home")),
+      ]
+
+      @attr.define
+      class Family(Plugin):
+          @classmethod
+          def __attrs_init_subclass__(cls):
+              registry.append(cls)
+
+      assert len(registry) == 2
+
+      @attr.define
+      class Widget(Family):
+          pass
+
+      assert registry[2:] == [Widget]
+    preserve: |
+      import attr
+
+      registered = []
+
+      class Plugin:
+          def __init_subclass__(cls):
+              registered.append(cls)
+
+      @attr.define(slots=False)
+      class Sorter(Plugin):
+          priority: int
+
+      assert registered == [Sorter]
+      assert Sorter(5).priority == 5
+
+  - name: attrs-pre-init-values
+    set: fourth
+    before: "94caa57142c057ce52504cdf239ae0ed3168f9b5"
+    after: "937b1e232803cc4ec9b9375ef525fc57c24ec498"
+    request: |
+      Our __attrs_pre_init__ hook forwards settings to a base client.
+      It gets defaults even when a caller overrides them. Pass the actual
+      inputs before conversion, including overrides of factory defaults
+      and aliased fields. Keep keyword-only options working and use the
+      same behavior when attr.evolve builds a replacement.
+    example: |
+      import attr
+
+      seen = []
+
+      @attr.define
+      class Client:
+          region: str
+
+          def __attrs_pre_init__(self, region):
+              seen.append(region)
+
+      Client("east")
+      assert seen == ["east"]
+    check: |
+      import attr
+
+      calls = []
+
+      @attr.define
+      class Client:
+          host: str
+          _limit: int = attr.field(default=3, alias="cap", converter=int)
+          routes: list = attr.field(factory=list)
+          mode: str = attr.field(kw_only=True, default="all")
+
+          def __attrs_pre_init__(self, host, cap, routes, *, mode):
+              calls.append((host, cap, routes, mode))
+
+      routes = ["primary"]
+      client = Client("edge", "0", routes, mode="local")
+      assert calls == [("edge", "0", routes, "local")]
+      assert client._limit == 0 and calls[0][2] is routes
+
+      backup = Client("backup", routes=[], cap="7")
+      assert calls[-1] == ("backup", "7", [], "all")
+      changed = attr.evolve(backup, cap="9", mode="remote")
+      assert calls[-1] == ("backup", "9", backup.routes, "remote")
+      assert changed._limit == 9 and backup._limit == 7
+    preserve: |
+      import attr
+
+      events = []
+
+      def make_routes():
+          events.append("factory")
+          return []
+
+      @attr.define
+      class Client:
+          cap: int = 3
+          routes: list = attr.field(factory=make_routes)
+
+          def __attrs_pre_init__(self):
+              events.append("opening")
+
+      client = Client()
+      assert events == ["opening", "factory"]
+      assert client.cap == 3 and client.routes == []
+
+      # Required arguments reach the hook by position even if the field and parameter names differ.
+      @attr.define
+      class RegionalClient:
+          region: str
+
+          def __attrs_pre_init__(self, value):
+              events.append(value)
+
+      original = RegionalClient("east")
+      attr.evolve(original, region="west")
+      assert events[-2:] == ["east", "west"]

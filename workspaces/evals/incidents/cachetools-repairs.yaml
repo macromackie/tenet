@@ -1,0 +1,440 @@
+repo: tkem/cachetools
+source: src/cachetools
+cases:
+  - name: stacked-cache-controls
+    set: third
+    before: "952e3bbd70de9d0a5d7699621b69219503ddbe6a"
+    after: "41e4b1616a292e26ebac3c5f68a8c5d5e43edc68"
+    request: |
+      We put a small local cache in front of a shared one. Clearing the
+      local cache clears the shared one and leaves stale local results.
+      When we stack @cached or cachetools.func decorators, each layer should
+      expose its own cache, key, synchronization settings and statistics.
+      Clearing one layer should reset only that layer.
+    example: |
+      from cachetools import cached
+      calls = []
+      @cached({})
+      @cached({})
+      def quote(code):
+          calls.append(code)
+          return code.upper()
+      assert quote("ink") == quote("ink") == "INK"
+      assert calls == ["ink"]
+    check: |
+      from threading import Condition, Lock
+      from cachetools import cached
+      from cachetools.func import lru_cache
+      for stats in (True, False):
+          for options in ({}, {"lock": Lock()}, {"condition": Condition()}):
+              local, shared = {}, {}
+              @cached(local, key=str.upper, info=stats, **options)
+              @cached(shared, key=str.lower, info=True)
+              def quote(code):
+                  return object()
+              remote = quote.__wrapped__
+              first = quote("ink")
+              assert quote("INK") is first
+              assert quote.cache is local and quote.cache_key("ink") in local
+              assert quote.cache_lock is options.get("lock", options.get("condition"))
+              assert quote.cache_condition is options.get("condition")
+              if stats:
+                  assert quote.cache_info().hits == 1
+              quote.cache_clear()
+              assert not local and remote.cache_info().misses == 1
+              assert quote("Ink") is first and remote.cache_info().hits == 1
+              remote.cache_clear()
+              assert not shared and quote("ink") is first
+              if stats:
+                  assert quote.cache_info().misses == 1
+      @lru_cache(2, typed=True)
+      @lru_cache(10)
+      def price(n):
+          return n * 5
+      assert price(1) == price(1.0) == 5
+      assert price.cache_info().currsize == 2
+      price.cache_clear()
+      assert price.cache_info().currsize == 0
+      assert price.__wrapped__.cache_info().currsize == 1
+    preserve: |
+      from cachetools import cached
+      def read(page):
+          return page.title()
+      read.section = "books"
+      pages = {}
+      lookup = cached(pages, info=True)(read)
+      assert lookup.__wrapped__ is read and lookup.section == "books"
+      assert lookup.__name__ == "read"
+      assert lookup("news") == lookup("news") == "News"
+      assert pages[lookup.cache_key("news")] == "News"
+      lookup.cache_clear()
+      assert not pages and lookup.cache_info().hits == 0
+    next:
+      - request: |
+          We reuse one cachetools.func decorator on several functions.
+          A lookup can return another function's result for the same input.
+          Give each function its own cache and counters while retaining the
+          configured policy. Keep sharing caches passed explicitly to @cached.
+        check: |
+          from cachetools import cached, func
+          for policy in (func.lru_cache, func.fifo_cache, func.lfu_cache,
+                         func.rr_cache, func.ttl_cache):
+              for size in (3, None):
+                  memo = policy(maxsize=size, typed=True)
+                  tax = memo(lambda amount: amount * 2)
+                  fee = memo(lambda amount: amount + 1)
+                  assert tax(4) == 8 and fee(4) == 5
+                  assert tax(4.0) == 8 and tax.cache_info().misses == 2
+                  assert tax.cache_info().maxsize == size
+                  tax.cache_clear()
+                  assert fee(4) == 5 and fee.cache_info().hits == 1
+          shared = cached({})
+          assert shared(str)(5) == shared(int)(5) == "5"
+
+  - name: lfu-restore-history
+    set: third
+    before: "115d06c7eba238efce3aabb878354aab23a8cecd"
+    after: "a14178f0cd3d03db5604e1518e0954cf4bd04645"
+    request: |
+      Our workers snapshot an LFUCache with deepcopy or pickle. Both fail
+      with RecursionError after the entries have accumulated many different
+      use counts. Restore the data, size accounting and eviction order,
+      including ties. Each worker needs to be able to keep updating its
+      copy independently.
+    example: |
+      import pickle
+      from cachetools import LFUCache
+      pages = LFUCache(4)
+      pages["intro"] = "Welcome"
+      assert pickle.loads(pickle.dumps(pages))["intro"] == "Welcome"
+    check: |
+      import pickle
+      from copy import deepcopy
+      from cachetools import LFUCache
+      pages = LFUCache(603, getsizeof=len)
+      for rank in reversed(range(600)):
+          pages[rank] = [rank]
+          for _ in range(rank):
+              pages[rank]
+      pages["cold"] = ["x", "y", "z"]
+      for snapshot in (deepcopy, lambda cache: pickle.loads(pickle.dumps(cache))):
+          try:
+              worker = snapshot(pages)
+          except RecursionError as error:
+              raise AssertionError("Snapshot failed after normal reads") from error
+          assert worker.maxsize == worker.currsize == 603
+          worker[599][0] = -1
+          worker["feed"] = [1, 2, 3, 4]
+          assert 0 not in worker and "cold" not in worker
+          assert worker.currsize == 603
+          assert worker.popitem() == ("feed", [1, 2, 3, 4])
+          assert worker[1] == [1]
+          assert [worker.popitem()[0] for _ in range(4)] == [2, 1, 3, 4]
+          assert worker[599] == [-1] and pages[599] == [599]
+      assert pages.popitem() == (0, [0])
+      assert pages.popitem() == ("cold", ["x", "y", "z"])
+    preserve: |
+      from copy import deepcopy
+      from cachetools import LFUCache
+      pages = LFUCache(3)
+      pages.update(a=1, b=2, c=3)
+      assert pages["a"] == 1
+      trial = deepcopy(pages)
+      trial["b"] = 4
+      assert trial.popitem() == ("c", 3)
+      assert pages.popitem() == ("b", 2)
+      trial.clear()
+      trial["d"] = 4
+      assert trial.popitem() == ("d", 4)
+
+  - name: ttl-failed-deadline
+    set: third
+    before: "ec0b97b8a43dbd61fa83d702dadd2ff21131bd26"
+    after: "7cfc8121722879e31fd82aa748f915690c336100"
+    request: |
+      When our clock cannot compute a deadline, a failed TTLCache write
+      can leave a broken entry or evict good data. Propagate the error
+      without changing the cache, even on a refresh or midway through an
+      update. Keep earlier successful writes and let us retry.
+    example: |
+      from cachetools import TTLCache
+      from datetime import datetime, timedelta
+      now = datetime(2026, 4, 1)
+      rates = TTLCache(3, timedelta(days=1), timer=lambda: now)
+      rates["city"] = 4
+      now += timedelta(days=1)
+      assert rates.get("city") is None
+    check: |
+      from cachetools import TTLCache
+      class Tick(int):
+          def __add__(self, duration):
+              if self == 11:
+                  raise OverflowError("no deadline")
+              return int(self) + duration
+      for target in ("new", "port"):
+          now = 10
+          rates = TTLCache(6, 5, timer=lambda: Tick(now), getsizeof=len)
+          rates["port"] = "10"
+          rates["town"] = "20"
+          def changes():
+              global now
+              yield "city", "30"
+              now = 11
+              yield target, "44"
+          try:
+              rates.update(changes())
+          except OverflowError:
+              pass
+          else:
+              raise AssertionError("The caller must see the failed deadline")
+          assert list(rates) == ["port", "town", "city"]
+          assert rates.currsize == 6
+          assert rates.popitem() == ("port", "10")
+          now = 12
+          rates[target] = "44"
+          now = 15
+          assert dict(rates.expire()) == {"town": "20", "city": "30"}
+          assert dict(rates) == {target: "44"} and rates.currsize == 2
+    preserve: |
+      from cachetools import TTLCache, cached
+      now = 3
+      rates = TTLCache(2, 4, timer=lambda: now)
+      @cached(rates, key=str, info=True)
+      def quote(place):
+          return now
+      assert quote("port") == quote("town") == 3
+      now = 5
+      assert quote("port") == 3 and quote("city") == 5
+      assert set(rates) == {"port", "city"}
+      now = 7
+      assert quote("port") == 7 and quote.cache_info().hits == 1
+
+  - name: cached-method-invalidation
+    set: fourth
+    before: "98ec79ff8be24ce1346d6a96602f11ccbda4f76f"
+    after: "18e5930ced2cf107c273b81d949dbab8ce3f48e1"
+    request: |
+      Our refresh job calls a bound cached method's cache_key with the
+      same arguments as the lookup. We can't reliably remove that one
+      result. Make the helper return the actual lookup key, including
+      for custom keys that use the instance. Keep other entries usable
+      with or without locks, conditions and statistics.
+    example: |
+      from cachetools import cachedmethod
+      class Store:
+          def __init__(self):
+              self.results = {}
+          @cachedmethod(lambda shop: shop.results)
+          def price(self, item):
+              return item.upper()
+      shop = Store()
+      assert shop.price("hat") == "HAT" and len(shop.price.cache) == 1
+    check: |
+      from threading import Condition, Lock
+      from cachetools import cachedmethod
+      class Index:
+          __hash__ = None
+          def __init__(self):
+              self.records = {}
+          @cachedmethod(lambda index: index.records)
+          def page(self, name, **options):
+              return object()
+      index = Index()
+      old = index.page("dogs", sort="age")
+      target = index.page.cache_key("dogs", sort="age")
+      assert index.records.get(target) is old
+      for stats in (True, False):
+          for options in ({}, {"lock": lambda shop: shop.guard},
+                          {"condition": lambda shop: shop.ready}):
+              shared = {}
+              class Shop:
+                  def __init__(self, region):
+                      self.region, self.rate = region, 3
+                      self.guard, self.ready = Lock(), Condition()
+                  @cachedmethod(lambda shop: shared, info=stats, **options,
+                                key=lambda shop, item, *, qty: (shop.region, item, qty))
+                  def price(self, item, *, qty):
+                      return self.rate * qty
+              east, west = Shop("E"), Shop("W")
+              assert east.price("tea", qty=2) == west.price("tea", qty=2) == 6
+              east.rate = west.rate = 5
+              del shared[east.price.cache_key("tea", qty=2)]
+              assert east.price("tea", qty=2) == 10
+              assert west.price("tea", qty=2) == 6
+              if stats:
+                  assert east.price.cache_info().misses == 2
+                  assert west.price.cache_info().hits == 1
+    preserve: |
+      from cachetools import cachedmethod
+      from cachetools.keys import typedmethodkey
+      class Index:
+          def __init__(self):
+              self.records = {}
+          @cachedmethod(lambda index: index.records, key=typedmethodkey, info=True)
+          def page(self, number):
+              return str(number)
+      item = Index()
+      assert item.page(1) == "1" and item.page(1.0) == "1.0"
+      assert item.page(1) == "1" and item.page.cache_info().hits == 1
+      item.page.cache_clear()
+      assert not item.records and item.page.cache_info().misses == 0
+    next:
+      - request: |
+          We added a keyword-only pending filter to a cached method.
+          With a condition, passing pending now raises TypeError. Let
+          us cache and invalidate both filter values independently.
+        check: |
+          from threading import Condition
+          from cachetools import cachedmethod
+          for stats in (False, True):
+              class Inbox:
+                  def __init__(self):
+                      self.ready, self.pages = Condition(), {}
+                  @cachedmethod(lambda box: box.pages, condition=lambda box: box.ready,
+                                info=stats)
+                  def count(self, *, pending):
+                      return 4 if pending else 7
+              box = Inbox()
+              try:
+                  assert box.count(pending=True) == 4
+                  assert box.count(pending=False) == 7
+              except TypeError as error:
+                  raise AssertionError("A valid pending filter was rejected") from error
+              del box.pages[box.count.cache_key(pending=True)]
+              assert list(box.pages.values()) == [7]
+              assert box.count(pending=False) == 7
+              if stats:
+                  assert box.count.cache_info().hits == 1
+
+  - name: tlru-stale-overwrite
+    set: fourth
+    before: "978d34d40cdbf3b4cbfce104f3166032cc4ea028"
+    after: "c0fdf6abab38040947d6fe2e38c507401d5e2350"
+    request: |
+      We replace a feed entry in TLRUCache when a publisher sends an
+      update. If the replacement expires now or already expired, the old
+      story stays visible. Treat that key as absent immediately, including
+      during a bulk update. Release its space and keep a later correction
+      safe from the old expiry.
+    example: |
+      from cachetools import TLRUCache
+      feed = TLRUCache(2, lambda key, story, now: story[0], timer=lambda: 5)
+      feed["sports"] = (5, "final")
+      assert "sports" not in feed
+    check: |
+      from cachetools import TLRUCache, cached
+      for deadline in (9, 10):
+          now = 8
+          feed = TLRUCache(6, lambda key, story, t: story[0],
+                           timer=lambda: now, getsizeof=lambda story: len(story[1]))
+          feed.update(city=(15, "old"), arts=(30, "act"))
+          now = 10
+          assert feed["city"] == (15, "old")
+          if deadline < now:
+              feed["city"] = (deadline, "gone")
+              assert feed.currsize == 3 and "city" not in feed
+              feed["jobs"] = (25, "new")
+          else:
+              feed.update(city=(deadline, "gone"), jobs=(25, "new"))
+          assert "city" not in feed and feed.get("city") is None
+          assert set(feed) == {"arts", "jobs"} and feed.currsize == 6
+          @cached(feed, key=str, info=True)
+          def read(section):
+              return (40, "fix")
+          assert read("city") == (40, "fix") and read.cache_info().misses == 1
+          assert set(feed) == {"jobs", "city"}
+          now = 15
+          assert not list(feed.expire()) and read("city") == (40, "fix")
+          now = 25
+          feed["jobs"] = (24, "late")
+          assert feed.currsize == 3 and feed.popitem() == ("city", (40, "fix"))
+    preserve: |
+      from cachetools import TLRUCache
+      now = 1
+      feed = TLRUCache(2, lambda key, story, t: story[0], timer=lambda: now)
+      feed.update(city=(3, "tip"), arts=(4, "act"))
+      now = 2
+      feed["city"] = (5, "update")
+      feed["jobs"] = (1, "late")
+      now = 4
+      assert list(feed.expire()) == [("arts", (4, "act"))]
+      assert dict(feed) == {"city": (5, "update")}
+
+  - name: recursive-cache-condition
+    set: fourth
+    before: "fe539c4b14118dd95ef470f96acf736d92751c99"
+    after: "77ae12cea3a4f883fd118274ac64a2c09046b568"
+    request: |
+      Our renderer can request a fallback with the same cache key while
+      building a result. With a condition, the thread waits for itself.
+      Run those nested calls uncached and count them as misses when we
+      collect statistics. Only a successful outer call should publish the
+      result. Keep other threads waiting for it. This affects @cached,
+      @cachedmethod and the cachetools.func decorators.
+    example: |
+      from threading import Condition
+      from cachetools import cached
+      @cached({}, condition=Condition())
+      def total(n):
+          return n + total(n - 1) if n else 0
+      assert total(3) == total(3) == 6
+    check: |
+      from threading import Condition
+      from cachetools import cached, cachedmethod
+      from cachetools.func import lru_cache
+      class SingleThread(Condition):
+          def wait(self, timeout=None):
+              raise AssertionError("The renderer waited for its own result")
+      for stats in (True, False):
+          @cached({}, key=lambda name, mode: name, condition=SingleThread(), info=stats)
+          def render(name, mode):
+              if mode == "base":
+                  return name.upper()
+              base = render(name, "base")
+              if mode == "fail":
+                  raise LookupError(name)
+              return "[" + base + "]"
+          try:
+              render("map", "fail")
+          except LookupError:
+              pass
+          else:
+              raise AssertionError("The outer failure was swallowed")
+          assert not render.cache
+          assert render("map", "full") == render("map", "base") == "[MAP]"
+          if stats:
+              assert render.cache_info().misses == 4 and render.cache_info().hits == 1
+          class Page:
+              def __init__(self):
+                  self.ready, self.rows = SingleThread(), {}
+              @cachedmethod(lambda page: page.rows, key=lambda page, level: 0,
+                            condition=lambda page: page.ready, info=stats)
+              def title(self, level):
+                  return "#" + self.title(level - 1) if level else "News"
+          page = Page()
+          assert page.title(2) == page.title(0) == "##News"
+          if stats:
+              assert page.title.cache_info().misses == 3
+      labels = iter(("expand", "default"))
+      @lru_cache(2)
+      def label(name):
+          return label(name).upper() if next(labels) == "expand" else name
+      assert label("oak") == label("oak") == "OAK"
+      assert label.cache_info().misses == 2
+    preserve: |
+      from concurrent.futures import ThreadPoolExecutor
+      from threading import Condition, Event
+      from cachetools import cached
+      waiting = Event()
+      class Queue(Condition):
+          def wait(self, timeout=None):
+              waiting.set()
+              return super().wait(timeout)
+      @cached({}, condition=Queue(), info=True)
+      def build(key):
+          assert waiting.wait(3)
+          return object()
+      with ThreadPoolExecutor(2) as workers:
+          first, second = [workers.submit(build, "map") for _ in range(2)]
+          assert first.result() is second.result()
+      assert build.cache_info().misses == build.cache_info().hits == 1

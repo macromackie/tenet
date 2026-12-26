@@ -1,0 +1,359 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: streaming-count-callbacks
+    set: fifth
+    before: "ae32ef57502b9def6e2362cff43a453901fc1f4f"
+    after: "2641f21a17b2dff8599eca8d7ee2f570f74b4876"
+    request: |
+      Our importer waits for the whole file before strictly_n hands it a
+      single row. Return an iterator that delivers each of the first n rows
+      on demand. Report a short file when it ends and an overrun on the
+      first extra row. Keep the default ValueError. Give too_short the row
+      count and too_long the count n + 1. If the callback returns, stop
+      there and leave any later rows unread.
+    example: |
+      from more_itertools import strictly_n
+      assert list(strictly_n(iter(["sku", "price"]), 2)) == ["sku", "price"]
+    check: |
+      from unittest import TestCase
+      from more_itertools import strictly_n
+      reads = []
+      def rows():
+          for row in [0, None, "extra", "next"]:
+              reads.append(row)
+              yield row
+      source = rows()
+      reports = []
+      batch = strictly_n(source, 2, too_long=reports.append)
+      assert not reads and not reports
+      assert next(batch) == 0 and reads == [0]
+      assert next(batch) is None and reads == [0, None] and not reports
+      assert list(batch) == [] and reports == [3]
+      assert list(source) == ["next"]
+      batch = strictly_n([0, None], 2)
+      assert next(batch) == 0 and list(batch) == [None]
+      short = []
+      assert list(strictly_n(iter([7]), 4, too_short=short.append, too_long=reports.append)) == [7]
+      assert list(strictly_n(iter([1]), 0, too_short=short.append, too_long=reports.append)) == []
+      assert short == [1] and reports == [3, 1]
+      for count in (1, 3):
+          batch = strictly_n(iter([8, 9]), count)
+          assert next(batch) == 8
+          if count == 3:
+              assert next(batch) == 9
+          with TestCase().assertRaises(ValueError):
+              next(batch)
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import strictly_n
+      for rows in ([], [1], [1, 2, 3]):
+          with TestCase().assertRaises(ValueError):
+              list(strictly_n(iter(rows), 2))
+      def interrupted():
+          yield "title"
+          raise OSError("read failed")
+      with TestCase().assertRaises(OSError):
+          list(strictly_n(interrupted(), 2))
+
+  - name: failed-export-stream
+    set: fifth
+    before: "5d130e559cbaef45013e7176ade91eb5d9c4d823"
+    after: "468755cbb6e40cce1d015d57129ae6137ae1f19e"
+    request: |
+      We combine exports that sometimes disappear or fail midway. Add
+      iter_suppress(iterable, *exceptions) to more_itertools and its more
+      module. Stream each export lazily until it ends or raises one of
+      those errors, even if it fails while opening. End just that export
+      so the next one can start. Propagate other failures unchanged.
+      Keep map_except skipping individual bad rows.
+    example: |
+      from more_itertools import map_except
+      assert list(map_except(int, ["4", "?", "2"], ValueError)) == [4, 2]
+    check: |
+      from itertools import chain
+      from unittest import TestCase
+      import more_itertools as tools
+      class Missing:
+          def __iter__(self):
+              opened.append(self)
+              raise FileNotFoundError("gone")
+      failure = RuntimeError("read failed")
+      def broken():
+          yield None
+          raise failure
+      for api in (tools, tools.more):
+          assert hasattr(api, "iter_suppress"), "No way to stop a failed export"
+          wrap = api.iter_suppress
+          opened = []
+          missing = Missing()
+          data = iter(["9", "invalid", "12"])
+          exports = chain(wrap(missing, OSError), wrap(map(int, data), OSError, ValueError),
+                          wrap(broken(), RuntimeError), wrap([0, 7], OSError))
+          assert not opened
+          assert list(exports) == [9, None, 0, 7]
+          assert opened == [missing]
+          assert list(data) == ["12"]
+          for errors in ((), (OSError,)):
+              stream = wrap(broken(), *errors)
+              assert next(stream) is None
+              with TestCase().assertRaises(RuntimeError) as caught:
+                  next(stream)
+              assert caught.exception is failure
+    preserve: |
+      from more_itertools import iter_except, map_except
+      rows = iter([0, "invalid", None, "12"])
+      assert list(map_except(int, rows, TypeError, ValueError)) == [0, 12]
+      pending = ["west", "east"]
+      assert list(iter_except(pending.pop, IndexError, first=lambda: "all")) == ["all", "east", "west"]
+    next:
+      - request: |
+          We need to log incomplete exports. Give iter_suppress an optional
+          on_error callback. Pass it the original error once when suppressing
+          it. Leave successful exports and unhandled failures out of the log.
+          Let errors from the logger reach the caller.
+        check: |
+          from unittest import TestCase
+          from more_itertools import iter_suppress
+          reports = []
+          failure = OSError("disconnected")
+          def interrupted():
+              yield 6
+              raise failure
+          try:
+              rows = iter_suppress(interrupted(), OSError, on_error=reports.append)
+          except TypeError as error:
+              raise AssertionError("Cannot report a suppressed error") from error
+          assert next(rows) == 6 and not reports
+          assert list(rows) == [] and reports == [failure]
+          assert list(iter_suppress([2], OSError, on_error=reports.append)) == [2]
+          with TestCase().assertRaises(OSError):
+              list(iter_suppress(interrupted(), ValueError, on_error=reports.append))
+          assert reports == [failure]
+          missing = FileNotFoundError("export removed")
+          opened = []
+          class Missing:
+              def __iter__(self):
+                  opened.append(self)
+                  raise missing
+          source = Missing()
+          reports.clear()
+          rows = iter_suppress(source, OSError, on_error=reports.append)
+          assert not opened and not reports
+          assert list(rows) == [] and opened == [source]
+          assert len(reports) == 1 and reports[0] is missing
+          def log(error):
+              raise PermissionError("log unavailable")
+          with TestCase().assertRaises(PermissionError):
+              list(iter_suppress(interrupted(), OSError, on_error=log))
+
+  - name: rolling-mean-after-spike
+    set: fifth
+    before: "df68281d88520d7814eff0afd97d0cc0d496550e"
+    after: "f661ed5adececb4dae2a94da964060aedcbf62c0"
+    request: |
+      Our running_mean chart loses a small reading when it arrives just
+      as a large spike leaves the window. With zeros between the two, the
+      new reading should count in full as soon as the spike drops out.
+      A one-sample window should also track each finite reading even after
+      consecutive values near the float limit. Keep delivering results as
+      samples arrive, including during warmup.
+    example: |
+      from more_itertools import running_mean
+      assert list(running_mean(iter([4, 8, 10]), maxlen=2)) == [4, 6, 9]
+    check: |
+      from math import fsum
+      from more_itertools import recipes, running_mean
+      for mean in (running_mean, recipes.running_mean):
+          values = [9.5e307, 9.5e307, 0.125, -8.0]
+          assert list(mean(iter(values), maxlen=1)) == values
+          for width in (1, 2, 4):
+              for spike in (-1e30, 1e30):
+                  values = [spike] + [0.0] * (width - 1) + [3.5, -2.25, 0.5]
+                  results = mean(iter(values), maxlen=width)
+                  for end in range(1, len(values) + 1):
+                      window = values[max(0, end - width):end]
+                      assert next(results) == fsum(window) / len(window)
+                  assert list(results) == []
+    preserve: |
+      from fractions import Fraction
+      from unittest import TestCase
+      from more_itertools import running_mean
+      source = iter([5, 0, 4, 8])
+      results = running_mean(source, maxlen=3)
+      assert next(results) == 5
+      assert list(source) == [0, 4, 8]
+      data = [Fraction(n, 7) for n in (3, 5, 9)]
+      assert list(running_mean(data)) == [data[0], Fraction(4, 7), Fraction(17, 21)]
+      assert list(running_mean(data, maxlen=2)) == [data[0], Fraction(4, 7), 1]
+      with TestCase().assertRaises(ValueError):
+          list(running_mean([], maxlen=0))
+
+  - name: multidimensional-export-blocks
+    set: sixth
+    before: "5e0a7f46d69156389511d61314e3d737ab2d6b82"
+    after: "21d3d88359437146a6d8882328df4bd73edd685c"
+    request: |
+      Our exporter receives arrays of different ranks. Let reshape take
+      an iterable of dimensions as its second argument or by keyword
+      as shape. Keep accepting a positional column count. Read uniformly
+      nested values in row order, treating text and bytes as single cells.
+      Yield each outer block as soon as it fills, using tuples for inner
+      dimensions. A vector should yield cells directly. Leave surplus cells
+      unread and keep a partial final block if the input runs short.
+    example: |
+      from more_itertools import reshape
+      assert list(reshape([[3, 1], [4, 1]], 3)) == [(3, 1, 4), (1,)]
+    check: |
+      from more_itertools import recipes, reshape
+      for convert in (reshape, recipes.reshape):
+          reads = []
+          def export():
+              for value in range(10):
+                  reads.append(value)
+                  yield value
+          cells = export()
+          try:
+              blocks = convert(cells, shape=iter([2, 2, 2]))
+          except TypeError as error:
+              raise AssertionError("Cannot supply an array shape") from error
+          assert next(blocks) == ((0, 1), (2, 3))
+          assert reads == [0, 1, 2, 3]
+          assert list(blocks) == [((4, 5), (6, 7))]
+          assert list(cells) == [8, 9]
+          data = [[["north", b"ab"], [None, 8]], [["west", b"cd"], [0, 9]]]
+          assert list(convert(iter(data), (5,))) == ["north", b"ab", None, 8, "west"]
+          assert list(convert(iter(data), (2, 3, 2))) == [
+              (("north", b"ab"), (None, 8), ("west", b"cd")), ((0, 9),)
+          ]
+          assert list(convert(iter(range(5)), (3, 2))) == [(0, 1), (2, 3), (4,)]
+          assert list(convert([], (2, 3))) == []
+    preserve: |
+      from more_itertools import reshape
+      cell = ["legacy", "aliases"]
+      rows = iter([["id", cell], [0, None]])
+      assert list(reshape(rows, 3)) == [("id", cell, 0), (None,)]
+      assert list(reshape([], 2)) == []
+
+  - name: release-slice-frames
+    set: sixth
+    before: "2b42a8d95d32466916eecaf18b25916d8a711abb"
+    after: "6950f63572fea3c0f2da4e57507183ce709e3269"
+    request: |
+      We process large frames from the tail of a recording. A forward
+      islice_extended with a negative start holds every frame until we
+      finish. Let each frame go as soon as the caller drops it, even
+      while the slice is paused. Release skipped frames as we pass them.
+      Keep both calling forms and the usual slice bounds and strides.
+    example: |
+      from more_itertools import islice_extended
+      assert list(islice_extended(iter(range(9)), -5, None, 2)) == [4, 6, 8]
+    check: |
+      import gc
+      import weakref
+      from more_itertools import islice_extended
+      class Frame:
+          pass
+      def recording(refs, size, start):
+          for index in range(size):
+              if index in (16, 32):
+                  gc.collect()
+                  assert sum(ref() is not None for ref in refs) <= -start + 2
+              frame = Frame()
+              refs.append(weakref.ref(frame))
+              yield frame
+      for size, start, stop, step in [(10, -8, -2, 2), (48, -6, None, 1), (10, -20, 8, 3)]:
+          refs = []
+          frames = recording(refs, size, start)
+          if stop is None:
+              result = islice_extended(frames, start, stop, step)
+          else:
+              result = islice_extended(frames)[start:stop:step]
+          for index in range(size)[start:stop:step]:
+              frame = next(result)
+              assert frame is refs[index]()
+              del frame
+              gc.collect()
+              assert all(ref() is None for ref in refs[:index + 1])
+          assert list(result) == []
+    preserve: |
+      from more_itertools import islice_extended
+      data = list(range(14))
+      for part in (slice(-9, -3, 2), slice(-2, 1, -3), slice(-1, -5, 1)):
+          assert list(islice_extended(iter(data))[part]) == data[part]
+      source = iter(data)
+      assert next(islice_extended(source, 2, 9, 3)) == 2
+      assert next(source) == 3
+    next:
+      - request: |
+          The live preview has the same retention problem with a nonnegative
+          start and a negative stop. Release each returned frame as soon as
+          the caller drops it. Keep streaming with just enough lookahead to
+          exclude the last few frames.
+        check: |
+          import gc
+          import weakref
+          from more_itertools import islice_extended
+          class Frame:
+              pass
+          for start, stop, step in [(0, -2, 1), (2, -3, 2)]:
+              seen = []
+              def decode(index):
+                  frame = Frame()
+                  seen.append(weakref.ref(frame))
+                  return frame
+              source = map(decode, range(11))
+              frames = islice_extended(source, start, stop, step)
+              for index in range(11)[start:stop:step]:
+                  frame = next(frames)
+                  assert len(seen) == index + 1 - stop
+                  assert frame is seen[index]()
+                  del frame
+                  gc.collect()
+                  assert seen[index]() is None
+              assert list(frames) == []
+
+  - name: strict-rank-order
+    set: sixth
+    before: "b2b3bf6ddc5cb652201545ba191d07400c4e89cf"
+    after: "e733192454b73bbea8645e4dcbee95b13eba714c"
+    request: |
+      Our ranking keys sort fine with sorted but is_sorted raises TypeError
+      when we check for strict order. They provide only a less-than
+      comparison. Support them directly and through key in both directions.
+      Strict order requires each pair to advance, so reject ties even
+      between different objects. Keep stopping at the first bad pair.
+    example: |
+      from more_itertools import is_sorted
+      assert is_sorted(iter([9, 4, 1]), reverse=True, strict=True)
+    check: |
+      from more_itertools import is_sorted
+      class Rank:
+          def __init__(self, priority):
+              self.priority = priority
+          def __lt__(self, other):
+              return self.priority < other.priority
+      for reverse in (False, True):
+          ordered = [3, 2, 1] if reverse else [1, 2, 3]
+          try:
+              ok = is_sorted(map(Rank, ordered), strict=True, reverse=reverse)
+          except TypeError as error:
+              raise AssertionError("Strict checks reject sortable ranks") from error
+          assert ok
+          rows = [(priority, str(i)) for i, priority in enumerate(ordered)]
+          key = lambda row: Rank(row[0])
+          tied = rows[:2] + [(2, "retry")] + rows[2:]
+          assert is_sorted(iter(tied), key=key, reverse=reverse)
+          for bad in (tied, rows[:2] + rows[:1] + rows[2:]):
+              stream = iter(bad)
+              assert not is_sorted(stream, key=key, strict=True, reverse=reverse)
+              assert list(stream) == rows[2:]
+          assert is_sorted(iter(rows), key=key, strict=True, reverse=reverse)
+    preserve: |
+      from more_itertools import is_sorted
+      for strict in (False, True):
+          assert is_sorted([], strict=strict)
+          assert is_sorted([None], reverse=True, strict=strict)
+          assert not is_sorted(iter(["a", "ccc", "bb"]), key=len, strict=strict)
+      assert is_sorted(["ab", "cd", "e"], key=len, reverse=True)
+      assert not is_sorted(["ab", "cd", "e"], key=len, reverse=True, strict=True)

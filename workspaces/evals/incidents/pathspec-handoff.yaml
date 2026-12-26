@@ -1,0 +1,440 @@
+repo: cpburnz/python-pathspec
+source: pathspec
+cases:
+  - name: pathspec-first-result
+    set: ninth
+    before: "be417120c034e1533a410fcb28db8813e3a2d068"
+    after: "382f1bccbf795ca9e09984b802a7962b041b7b22"
+    request: |
+      Our preview stops after the first matching file. PathSpec.match_files
+      and match_entries both read the entire inventory before showing it.
+      Yield each result as soon as a match is known. Keep input order,
+      repeated occurrences and the original objects even when different
+      spellings normalize to the same path. Keep the module-level match_files
+      function's set result for existing clients.
+    example: |
+      from pathspec import PathSpec
+      spec = PathSpec.from_lines("gitwildmatch", ["*.png", "!test.png"])
+      assert list(spec.match_files(["test.png", "logo.png"])) == ["logo.png"]
+    check: |
+      from pathlib import Path, PurePosixPath
+      from pathspec import PathSpec
+      from pathspec.util import TreeEntry
+
+      spec = PathSpec.from_lines("gitwildmatch", ["/img/*.png", "!img/blank.png"])
+      files = ["img:blank.png", "img:top.png", PurePosixPath("img/end.png"), "img/top.png"]
+      info = Path(".").stat()
+      entries = [TreeEntry(Path(f).name, str(f), info, info) for f in files]
+      for match, items in [(spec.match_files, files), (spec.match_entries, entries)]:
+          seen = []
+          def inventory():
+              for item in [*items, items[1]]:
+                  seen.append(item)
+                  yield item
+
+          results = iter(match(inventory(), separators=[":"]))
+          first = next(results, None)
+          assert len(seen) == 2, "Preview read past the first match"
+          assert first is items[1]
+          assert list(results) == [items[2], items[3], items[1]]
+    preserve: |
+      from pathspec import PathSpec, match_files
+      spec = PathSpec.from_lines("gitwildmatch", ["*.png", "# logos", "!old/*", "old/icon.png"])
+      names = ["old/icon.png", "old/raw.png", "logo.png", "logo.png"]
+      assert match_files(spec.patterns, iter(names)) == {"old/icon.png", "logo.png"}
+      assert spec.match_file("./old/icon.png") and not spec.match_file("old/raw.png")
+    next:
+      - request: |
+          Our storage client now yields os.PathLike objects whose display name
+          differs from the filesystem path. Use the filesystem path when
+          normalizing and matching files, including with custom separators.
+          Keep yielding the original objects.
+        check: |
+          from os import PathLike
+          from pathspec import PathSpec
+          from pathspec.util import normalize_file
+
+          class Asset(PathLike):
+              def __init__(self, path):
+                  self.path = path
+              def __fspath__(self):
+                  return self.path
+              def __str__(self):
+                  return "preview.png"
+
+          spec = PathSpec.from_lines("gitwildmatch", ["/img/*.png"])
+          cover, notes = Asset("img:cover.png"), Asset("img:notes.md")
+          assert normalize_file(cover, [":"]) == "img/cover.png"
+          assert spec.match_file(cover, separators=[":"])
+          assert list(spec.match_files([notes, cover], separators=[":"])) == [cover]
+
+  - name: pathspec-rule-diagnostics
+    set: ninth
+    before: "811bde1c624e85accee683b9cbf07c01538afacb"
+    after: "3ceb237ff97ffad067b35c98a512cf975232f0b1"
+    request: |
+      Our rule editor needs to flag malformed gitignore lines while the
+      importer can skip them. Accept errors="raise" for GitIgnorePatternError,
+      "null" for inactive rules and "literal" to match unclosed brackets or
+      unknown POSIX classes as text. A dangling backslash should raise in
+      strict mode and leave the rule inactive otherwise.
+      Support both gitignore pattern constructors and their pattern_to_regex
+      methods, including bytes. By default the basic pattern should treat
+      unclosed brackets as text and the spec pattern should ignore the rule.
+    example: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["*.log", "!keep.log"])
+      assert list(spec.match_files(["keep.log", "old.log"])) == ["old.log"]
+    check: |
+      from functools import partial
+      from pathspec import PathSpec
+      from pathspec.patterns.gitignore import GitIgnorePatternError
+      from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+      from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+
+      for factory in (GitIgnoreBasicPattern, GitIgnoreSpecPattern):
+          try:
+              skip = partial(factory, errors="null")
+              spec = PathSpec.from_lines(skip, ["*.log", "!temp[.log", "!keep.log"])
+          except TypeError as exc:
+              raise AssertionError("The importer cannot skip malformed lines") from exc
+          assert [(r.include, r.index) for r in spec.check_files(["temp[.log", "keep.log"])] == [
+              (True, 0), (False, 2)
+          ]
+          for bad in ("temp[.log", b"job[[:missing:]].log", "temp\\"):
+              assert factory.pattern_to_regex(bad, errors="null") == (None, None)
+              for compile_rule in (factory, factory.pattern_to_regex):
+                  try:
+                      compile_rule(bad, errors="raise")
+                  except GitIgnorePatternError:
+                      pass
+                  else:
+                      raise AssertionError("Editor accepted a malformed rule")
+          assert factory("temp[.log", errors="literal").match_file("temp[.log")
+          literal = factory(b"job[[:missing:]].log", errors="literal")
+          assert literal.match_file(b"job[[:missing:]].log") and not literal.match_file(b"jobm.log")
+          assert factory("temp\\", errors="literal").include is None
+    preserve: |
+      from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+      from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+      assert GitIgnoreBasicPattern("temp[").match_file("temp[")
+      assert GitIgnoreSpecPattern("temp[").include is None
+      for factory in (GitIgnoreBasicPattern, GitIgnoreSpecPattern):
+          rule = factory(b"!run[0-9]")
+          assert rule.include is False and rule.match_file(b"run2")
+          assert factory("# note").include is None
+    next:
+      - request: |
+          While a user edits an exception we sometimes receive a line with
+          only an exclamation mark and trailing spaces. Both pattern types
+          should treat that placeholder as a no-op even in strict mode.
+          Keep escaped exclamation marks and real exceptions working.
+        check: |
+          from pathspec.patterns.gitignore import GitIgnorePatternError
+          from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+          from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+          for factory in (GitIgnoreBasicPattern, GitIgnoreSpecPattern):
+              try:
+                  for line in ("!", b"!   \n"):
+                      assert factory(line, errors="raise").include is None
+                      assert factory.pattern_to_regex(line) == (None, None)
+              except GitIgnorePatternError as exc:
+                  raise AssertionError("An empty exception stopped the editor") from exc
+              assert factory(r"\!", errors="raise").match_file("!")
+              assert factory("!ready", errors="raise").include is False
+
+  - name: pathspec-copy-plugins
+    set: ninth
+    before: "3dfbd9192ae36b0058b0e306ea44da132a5a025c"
+    after: "b90fffe3d924e1b63dd3f207c52922a48a72a182"
+    request: |
+      Our preview copies RegexPattern instances before editing them. Plugin
+      rules lose their metadata or fail to copy when their constructor takes
+      different arguments. Make copy.copy preserve the rule's type, matching
+      behavior and subclass state, including slots. Keep shallow copies
+      independent when attributes are reassigned and share referenced objects.
+    example: |
+      from copy import copy
+      from pathspec import RegexPattern
+      rule = RegexPattern(r"\.log$")
+      assert copy(rule).match_file("build.log")
+    check: |
+      from copy import copy
+      from pathspec import RegexPattern, PathSpec
+
+      class Tagged(RegexPattern):
+          __slots__ = ("tags", "owner")
+          def __init__(self, text, include=None):
+              super().__init__(text, include)
+              self.tags = []
+
+      class Regional(Tagged):
+          def __init__(self, text, *, region):
+              super().__init__(text)
+              self.region = region
+          def match_file(self, file):
+              if file.startswith(self.region + "/"):
+                  return super().match_file(file)
+
+      original = Tagged(r"\.csv$")
+      original.tags.append("daily")
+      draft = copy(original)
+      assert draft is not original and draft.tags is original.tags
+      assert not hasattr(draft, "owner")
+      live = Regional(r"\.csv$", region="west")
+      try:
+          preview = copy(live)
+      except TypeError as exc:
+          raise AssertionError("The preview cannot copy a regional rule") from exc
+      assert type(preview) is Regional and preview.tags is live.tags
+      assert preview.region == "west" and preview.pattern == live.pattern
+      preview.region = "east"
+      files = ["east/list.csv", "west/list.csv", "east/readme.txt"]
+      assert list(PathSpec([live]).match_files(files)) == ["west/list.csv"]
+      assert list(PathSpec([preview]).match_files(files)) == ["east/list.csv"]
+    preserve: |
+      import re
+      from copy import copy
+      from pathspec import RegexPattern
+      from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+      saved = RegexPattern(re.compile(r"\.log$", re.I), False)
+      draft = copy(saved)
+      assert draft.include is False and draft.match_file("APP.LOG")
+      draft.include = True
+      assert saved.include is False
+      assert copy(GitIgnoreSpecPattern("# comment")).include is None
+    next:
+      - request: |
+          A disabled rule can still highlight a match in the preview when it
+          holds a compiled expression. With include=None, RegexPattern should
+          produce no direct or batch matches. Keep the expression available
+          so the user can re-enable it as an inclusion or an exclusion.
+        check: |
+          import re
+          from copy import copy
+          from pathspec import RegexPattern
+          saved = RegexPattern(re.compile(r"\.csv$", re.I), True)
+          draft = copy(saved)
+          draft.include = None
+          assert draft.match_file("DATA.CSV") is None
+          assert list(draft.match(["data.csv", "notes.md"])) == []
+          for state in (False, True):
+              draft.include = state
+              assert draft.match_file("DATA.CSV")
+              assert list(draft.match(["notes.md", "data.csv"])) == ["data.csv"]
+          assert saved.include is True
+
+  - name: pathspec-unmatched-inventory
+    set: tenth
+    before: "933dd7da982551300a584c98570993402a56bc27"
+    after: "fb2246c0b50b95803b8abee2b2bfbdca39850918"
+    request: |
+      Our uploader needs the files left over after applying ignore rules.
+      Let us pass negate=True to match_files, match_entries and the tree
+      matching methods, including the match_tree alias. Return the complement
+      of each final decision, including unmentioned paths and exceptions.
+      Keep the original objects and input order. The same spec must still
+      work normally on the next call.
+    example: |
+      from pathspec import PathSpec
+      spec = PathSpec.from_lines("gitwildmatch", ["*.tmp", "!publish.tmp"])
+      assert list(spec.match_files(["publish.tmp", "draft.tmp"])) == ["draft.tmp"]
+    check: |
+      from pathlib import Path
+      from pathspec import PathSpec, GitIgnoreSpec
+      from pathspec.util import iter_tree_entries
+
+      root = Path("export")
+      (root / "set").mkdir(parents=True)
+      for name in ("first.tmp", "publish.tmp", "title.md"):
+          (root / "set" / name).touch()
+      entries = list(iter_tree_entries(root))
+      rules = ["*.tmp", "!set/publish.tmp"]
+      paths = ["set:first.tmp", Path("set/title.md"), "set:publish.tmp", "set:title.md"]
+      for spec in (PathSpec.from_lines("gitwildmatch", rules), GitIgnoreSpec.from_lines(rules)):
+          try:
+              selected = list(spec.match_files(iter(paths), separators=[":"], negate=True))
+          except TypeError as exc:
+              raise AssertionError("Cannot request the remaining files") from exc
+          assert selected == paths[1:] and selected[0] is paths[1]
+          assert list(spec.match_files(paths, [":"], negate=False)) == paths[:1]
+          wanted = {"set/title.md", "set/publish.tmp"}
+          assert set(spec.match_tree_files(root, negate=True)) == wanted
+          assert set(spec.match_tree(root, negate=True)) == wanted
+          assert {e.path for e in spec.match_tree_entries(root, negate=True)} == wanted | {"set"}
+          assert list(spec.match_entries(iter(entries), negate=True)) == [
+              e for e in entries if e.path != "set/first.tmp"
+          ]
+          assert list(spec.match_tree_files(root)) == ["set/first.tmp"]
+      assert list(PathSpec([]).match_files(paths, negate=True)) == paths
+    preserve: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["*.tmp", "!publish.tmp", "private/publish.tmp"])
+      files = ["publish.tmp", "private/publish.tmp", "readme"]
+      assert list(spec.match_files(iter(files))) == ["private/publish.tmp"]
+      assert not spec.match_file("readme")
+    next:
+      - request: |
+          We also receive single-file notifications. Support negate=True
+          on match_file so the uploader can apply the same filter to one
+          event as to a whole inventory, including custom separators.
+        check: |
+          from pathspec import PathSpec, GitIgnoreSpec
+          lines = ["cache/*.dat", "!cache/latest.dat"]
+          files = ["cache:latest.dat", "cache:old.dat", "other:x.dat"]
+          for spec in (PathSpec.from_lines("gitwildmatch", lines), GitIgnoreSpec.from_lines(lines)):
+              try:
+                  decisions = [spec.match_file(f, [":"], negate=True) for f in files]
+              except TypeError as exc:
+                  raise AssertionError("Single-file events cannot use the filter") from exc
+              assert decisions == [True, False, True]
+              assert spec.match_file(files[1], [":"], negate=False) is True
+              assert not spec.match_file(files[2], [":"])
+
+  - name: pathspec-quoted-slashes
+    set: tenth
+    before: "a72c745e18392fc3a530c524e10ad684bea25997"
+    after: "47ea6a5b02bc968f8afe1f3b1a9cfa77a6493e4c"
+    request: |
+      A generator quotes internal slashes in gitignore rules. Both matchers
+      miss rules like reports\/daily/*.pdf and exceptions written the same
+      way. An escaped slash still separates path segments, even after **
+      where the slash must actually occur. Keep paired backslashes literal.
+      Handle text and byte patterns. An escaped final slash is invalid and
+      should follow the existing error policy.
+    example: |
+      from pathspec import GitIgnoreSpec
+      spec = GitIgnoreSpec.from_lines(["reports/daily/*.pdf", "!reports/daily/index.pdf"])
+      files = ["reports/daily/a.pdf", "reports/daily/index.pdf"]
+      assert list(spec.match_files(files)) == files[:1]
+    check: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      from pathspec.patterns.gitignore import GitIgnorePatternError
+      from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+      from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+
+      rules = [r"reports\/daily\/*.pdf", r"!reports\/daily/index.pdf", r"logs/**\/old"]
+      files = ["reports/daily/a.pdf", "reports/daily/index.pdf", "tmp/reports/daily/a.pdf",
+               "logs/old", "logs/east/old", "logs/a/b/old/note"]
+      for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+          assert list(spec.match_files(files)) == [files[0], files[4], files[5]]
+          result = spec.check_file(files[1])
+          assert result.include is False and result.index == 1
+      for factory in (GitIgnoreSpecPattern, GitIgnoreBasicPattern):
+          rule = factory(rb"data\\\/part[12].csv", errors="raise")
+          assert rule.match_file(rb"data\/part2.csv")
+          assert not rule.match_file(b"data/part2.csv")
+          assert factory(r"cache\/").include is None
+          try:
+              factory(r"cache\/", errors="raise")
+          except GitIgnorePatternError:
+              pass
+          else:
+              raise AssertionError("An escaped final slash is invalid")
+    preserve: |
+      from pathspec import GitIgnoreSpec, PathSpec
+      rules = [r"jobs\\/index", "logs/**/old"]
+      files = ["jobs/index", r"jobs\/index", "logs/old", "logs/x/old"]
+      for spec in (GitIgnoreSpec.from_lines(rules), PathSpec.from_lines("gitignore", rules)):
+          assert list(spec.match_files(files)) == files[1:]
+    next:
+      - request: |
+          Our exported rules can name files ending in a carriage return.
+          Strip one line ending before trimming unescaped spaces, so a
+          carriage return before padding or before CRLF stays in the name.
+          Keep escaped spaces when reading both text and byte rules.
+        check: |
+          from pathspec.patterns.gitignore.basic import GitIgnoreBasicPattern
+          from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+          for factory in (GitIgnoreBasicPattern, GitIgnoreSpecPattern):
+              for line in ("tag\r  \n", "tag\r\r\n"):
+                  pattern = factory(line)
+                  assert pattern.match_file("tag\r") and not pattern.match_file("tag")
+              raw = factory(b"stamp\r  \r\n")
+              assert raw.match_file(b"stamp\r") and not raw.match_file(b"stamp")
+              assert factory(b"stamp\\  \r\n").match_file(b"stamp ")
+              assert factory("ready\r\n").match_file("ready")
+
+  - name: pathspec-subtree-walk
+    set: tenth
+    before: "6568072c2703c72796cd02467feb924540157c92"
+    after: "df3de4595df6e8a1cfa5782b01926b4fe461a864"
+    request: |
+      We only refresh the changed project in a large workspace. Add subdir
+      to iter_tree_files and iter_tree_entries so they walk just that subtree
+      while returning paths relative to the workspace root. Accept a relative
+      or absolute directory and path objects. Allow the root itself and raise
+      ValueError for paths outside it. Skip unrelated directories entirely.
+    example: |
+      from pathlib import Path
+      from pathspec.util import iter_tree_files
+      root = Path("workspace")
+      (root / "dev").mkdir(parents=True)
+      (root / "dev/page.md").touch()
+      assert list(iter_tree_files(root)) == ["dev/page.md"]
+    check: |
+      from pathlib import Path
+      from pathspec.util import iter_tree_entries, iter_tree_files
+      root = Path("packages")
+      project = root / "docs"
+      (project / "en").mkdir(parents=True)
+      (project / "en/index.md").touch()
+      (root / "other").mkdir()
+      sibling = Path("packages-old")
+      sibling.mkdir()
+      for walk in (iter_tree_entries, iter_tree_files):
+          def paths(subdir):
+              try:
+                  return {getattr(e, "path", e) for e in walk(root, subdir=subdir)}
+              except TypeError as exc:
+                  raise AssertionError("Cannot select a subtree") from exc
+          assert paths(root.resolve()) == paths(".") == {getattr(e, "path", e) for e in walk(root)}
+          (root / "other/loop").symlink_to(".")
+          wanted = {"docs/en/index.md"}
+          if walk is iter_tree_entries:
+              wanted.add("docs/en")
+          assert paths("docs") == paths(project.resolve()) == wanted
+          assert paths(Path("docs/en")) == {"docs/en/index.md"}
+          for outside in ("../packages-old", sibling.resolve()):
+              try:
+                  paths(outside)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Accepted a different workspace")
+          (root / "other/loop").unlink()
+    preserve: |
+      from pathlib import Path
+      from pathspec.util import iter_tree_files, iter_tree_entries
+      root = Path("reports")
+      (root / "live").mkdir(parents=True)
+      (root / "live/index").touch()
+      (root / "copy").symlink_to("live")
+      assert set(iter_tree_files(root)) == {"copy/index", "live/index"}
+      entries = {e.path for e in iter_tree_entries(root, follow_links=False)}
+      assert entries == {"live", "live/index", "copy"}
+    next:
+      - request: |
+          Let callers pass subdir directly to PathSpec.match_tree_files,
+          match_tree_entries and check_tree_files. Evaluate anchored rules
+          against the workspace paths and keep exception indices and
+          inverted matches when limiting a scan.
+        check: |
+          from pathlib import Path
+          from pathspec import PathSpec
+          root = Path("work")
+          for project in ("web", "app"):
+              (root / project).mkdir(parents=True)
+              for name in ("test.js", "main.js", "readme"):
+                  (root / project / name).touch()
+          spec = PathSpec.from_lines("gitignore", ["/web/*.js", "!web/test.js"])
+          try:
+              matches = list(spec.match_tree_files(root, subdir="web"))
+          except TypeError as exc:
+              raise AssertionError("Cannot filter a single project") from exc
+          assert matches == ["web/main.js"]
+          entries = spec.match_tree_entries(root, subdir=(root / "web").resolve(), negate=True)
+          assert {e.path for e in entries} == {"web/test.js", "web/readme"}
+          assert {r.file: (r.include, r.index) for r in spec.check_tree_files(root, subdir="web")} == {
+              "web/main.js": (True, 0), "web/test.js": (False, 1), "web/readme": (None, None)
+          }

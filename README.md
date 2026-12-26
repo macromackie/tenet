@@ -24,7 +24,7 @@ your contracts link to and any code they look up through OpenRouter. Model calls
     tenet
 
 mise skips releases less than a day old by default. To install this release now, run
-`mise use -g github:macromackie/tenet@2.7.0`. Leave out `-g` to pin it for one repository.
+`mise use -g github:macromackie/tenet@2.8.0`. Leave out `-g` to pin it for one repository.
 Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To build from source, use `bun install --frozen-lockfile`, `bun run build` and `bun link`
 with [Bun](https://bun.sh) 1.5.
@@ -34,38 +34,44 @@ write new contracts or pin the version you have.
 
 ## Finish a review
 
-Run `tenet` for the whole change since the merge base with the main branch, including uncommitted work.
-Before reading the report, pick a case likely to break your change and a nearby case that should still
-work. If the server always returns 503, the queue should stop after three requests. An immediate
-success should take just one. Run these checks while Tenet works if they leave the reviewed files
-unchanged.
+Fix known mistakes first. Run `tenet` alongside any remaining checks that leave the reviewed
+files unchanged. Tenet reviews the whole diff from the merge base with the main branch,
+including uncommitted work.
 
-An independent checker challenges findings. Findings that one edit settles can share an issue number.
-Read the whole report before editing. If Tenet names `.tenet/issues.txt`, open it for the full list.
-Compare the findings with your test results and trace the same decision through other paths. Does
-the queue still retry if the connection fails before the server responds? Fix related problems
-together and test the whole repair.
+1. **Test what the caller sees.** Before reading the report, check the request and a nearby
+   case that should still work. Reuse results that still cover this draft. For mail delivery,
+   assert that delivery fails after three requests if the server always returns 503 and
+   that immediate success takes one.
+2. **Check the evidence.** Read the whole report, including `.tenet/issues.txt` if named.
+   Compare “Done when” with the request and contract. Trace who decides to retry. A second
+   loop in the sender breaks the rule even if the tests pass. Check what could still fail
+   after the obvious fix. With the loop gone, does a failed connection reach the queue?
+3. **Fix related issues together.** Check the diff. Run `tenet` once for the batch while
+   you rerun affected tests. Check new cases against earlier examples and owner decisions.
+   For questions, corrections or exceptions, use `tenet reply` instead. It checks edits too.
 
-Run `tenet` again or use `tenet reply` to check the edits, ask questions and explain exceptions in one run.
+Several findings can share one fix and one issue number. Suppose issue 1 says the sender
+retries both HTTP errors and failed connections. You can dispute just the second claim.
 
-    tenet reply "I removed the loop. Where do failed jobs retry now?"
+    tenet reply "In 1, send() already reports connection failures on the first attempt."
+
+Your reason goes to each finding in the issue still open after edits. The checker judges
+each separately. Here, remove the extra HTTP retries and keep reporting connection failures.
+An accepted exception lasts only while its conditions hold.
+
+“Narrowed” means only part of the finding remains. Follow the updated “Done when”
+under the same issue number. If a later report asks for more, check what changed or
+what the earlier review missed before undoing a working fix.
 
 A reply keeps the last review’s paths and comparison on this branch. After `tenet --all src/mail`,
-it checks all of `src/mail` again. Issues elsewhere stay open. After a focused review, run `tenet` for
-the whole change before landing.
+it checks all of `src/mail` again. Issues elsewhere stay open. After a focused review, run `tenet`
+on the whole change before landing.
 
-Use the issue numbers you saw. A checker considers your reason for each finding still open after the
-edits. A fix removes the problem. An accepted exception allows it under the conditions you explained.
-A new caller or a change to a rule can invalidate that reason.
+If a dispute repeats, ask once for a concrete example or explain the exception. Without new
+evidence, leave the issue open and show the owner which decision remains. Continue independent work.
 
-Once the whole change passes and you have verified the request, finish. If nothing changed,
-Tenet can reuse its answers. An earlier pass does not cover later edits.
-
-After an edit, Tenet checks the repair and the full selected diff. A late finding can point to a
-regression, a changed assumption or a real violation the earlier review missed. Check the evidence
-and keep the original fix working. If a dispute repeats, ask once for a concrete example or explain
-the exception. If the answer adds nothing that changes the fix, leave the issue open. Show the owner
-the evidence, what you tried and the decision you need. Continue independent work.
+**Finish when the whole change passes and your checks agree.** If a test fails, reproduce it on
+the reviewed files and check its assumptions before editing. Later edits need review.
 
 - **Exit 0.** Check the scope, uncovered files and any exceptions. Verify the original request separately.
 - **Exit 1.** Fix or explain open issues. If the review was interrupted, resume with the printed command.

@@ -1,0 +1,511 @@
+repo: urllib3/urllib3
+source: src/urllib3
+cases:
+  - name: urllib3-json-bodies
+    set: ninth
+    before: "0a40a2b35db04eddf8063d274e01042df483554c"
+    after: "c5bc7163022c0ac2e765cdb7309937a53e32d368"
+    request: >
+      Our clients hand-encode every JSON payload. Support json= on urllib3.request
+      and the request methods of managers and pools. Send non-None values as
+      compact UTF-8 with literal Unicode and default to application/json.
+      Respect an existing content type regardless of case and keep the manager's
+      default headers usable for later non-JSON calls. Reject simultaneous body
+      and json arguments with TypeError. Let callers use response.json() on
+      cached or streamed data and see the usual UTF-8 and JSON decoding errors.
+    example: |
+      from unittest.mock import patch
+      import urllib3
+
+      with patch.object(urllib3.PoolManager, "urlopen") as send:
+          urllib3.request("POST", "http://reports.test/", body=b'{"id":2}')
+          assert send.call_args.kwargs["body"] == b'{"id":2}'
+    check: |
+      import io, json
+      from unittest.mock import patch
+      import urllib3
+      from urllib3.response import HTTPResponse
+
+      url = "http://reports.test/"
+      with patch.object(urllib3.PoolManager, "urlopen") as send:
+          try:
+              urllib3.request("POST", url, json={"city": "Lyon", "tags": ["été"]})
+          except TypeError:
+              raise AssertionError("The top-level call must accept json") from None
+          sent = send.call_args.kwargs
+          assert sent["body"] == '{"city":"Lyon","tags":["été"]}'.encode()
+          assert urllib3.HTTPHeaderDict(sent["headers"])["content-type"] == "application/json"
+          manager = urllib3.PoolManager(headers={"Accept": "text/plain"})
+          manager.request("PATCH", url, json=False)
+          sent = send.call_args.kwargs
+          assert sent["body"] == b"false" and sent["headers"]["Accept"] == "text/plain"
+          assert urllib3.HTTPHeaderDict(sent["headers"])["content-type"] == "application/json"
+          manager.request("POST", url, json=None, body=b"raw")
+          plain = send.call_args.kwargs
+          assert plain["body"] == b"raw" and plain["headers"]["Accept"] == "text/plain"
+          assert "content-type" not in urllib3.HTTPHeaderDict(plain["headers"])
+
+      pool = urllib3.HTTPConnectionPool("reports.test")
+      with patch.object(pool, "urlopen") as send:
+          pool.request("PUT", "/", json=[], headers={"content-TYPE": "application/vnd.reports+json"})
+          sent = send.call_args.kwargs
+          assert sent["body"] == b"[]"
+          assert urllib3.HTTPHeaderDict(sent["headers"])["Content-Type"] == "application/vnd.reports+json"
+          try:
+              pool.request("POST", "/", json=0, body=b"")
+          except TypeError:
+              pass
+          else:
+              raise AssertionError("Two request bodies were accepted")
+          assert send.call_count == 1
+
+      for preload in (False, True):
+          result = HTTPResponse(body=io.BytesIO('[1,"été"]'.encode()), preload_content=preload)
+          assert result.json() == [1, "été"]
+          assert result.json() == [1, "été"]
+      for data, error in [(b"[", json.JSONDecodeError), (b'"\xff"', UnicodeDecodeError)]:
+          try:
+              HTTPResponse(body=data).json()
+          except error:
+              continue
+          raise AssertionError("Invalid JSON response was accepted")
+    preserve: |
+      from unittest.mock import patch
+      import urllib3
+
+      manager = urllib3.PoolManager()
+      with patch.object(manager, "urlopen") as send:
+          manager.request("POST", "/submit", fields={"name": "A B"}, encode_multipart=False)
+          sent = send.call_args.kwargs
+          assert sent["body"] == "name=A+B"
+          assert sent["headers"]["Content-Type"] == "application/x-www-form-urlencoded"
+          manager.request("get", "/search", fields={"q": "x+y"})
+          assert send.call_args.args[:2] == ("GET", "/search?q=x%2By")
+    next:
+      - request: >
+          Accounting needs decimal prices. Let response.json forward standard
+          JSON decoder options such as parse_float and object_hook on each
+          call. Keep the cached response bytes available for other callers.
+        check: |
+          from decimal import Decimal
+          from io import BytesIO
+          from urllib3.response import HTTPResponse
+
+          response = HTTPResponse(body=BytesIO(b'{"usd":0.10}'), preload_content=False)
+          try:
+              amount = response.json(parse_float=Decimal, object_hook=lambda row: row["usd"])
+          except TypeError:
+              raise AssertionError("The caller could not choose a decoder") from None
+          assert isinstance(amount, Decimal) and str(amount) == "0.10"
+          assert response.json() == {"usd": 0.1}
+
+  - name: urllib3-pool-lifetime
+    set: ninth
+    before: "dd188963de6dcf51bd81b78f3fac10a79a7215bf"
+    after: "a80c248c34a77e106551bf997e726457b03f42b5"
+    request: >
+      A worker can still be using a pool when another host pushes it out
+      of the manager's cache. On eviction or clear(), forget the old pool
+      immediately but let existing holders keep using it. Close all its
+      idle connections when the last reference to the pool goes away,
+      including connections returned after eviction. Explicit pool.close()
+      should still take effect immediately.
+    example: |
+      from urllib3 import PoolManager
+
+      manager = PoolManager(num_pools=1)
+      pool = manager.connection_from_host("reports.test")
+      assert manager.connection_from_url("http://reports.test/data") is pool
+      manager.clear()
+      assert manager.connection_from_host("reports.test") is not pool
+    check: |
+      import gc, weakref
+      from unittest.mock import Mock
+      from urllib3 import PoolManager
+
+      for operation in ("evict", "clear"):
+          manager = PoolManager(num_pools=1, maxsize=3)
+          held = manager.connection_from_host("reports.test")
+          idle, busy = held._get_conn(), held._get_conn()
+          idle.close, busy.close = Mock(), Mock()
+          held._put_conn(idle)
+          if operation == "evict":
+              manager.connection_from_host("events.test")
+          else:
+              manager.clear()
+          assert not idle.close.called
+          replacement = manager.connection_from_host("reports.test")
+          assert replacement is not held
+          held._put_conn(busy)
+          assert not busy.close.called
+          old = weakref.ref(held)
+          del held
+          gc.collect()
+          assert old() is None
+          assert idle.close.call_count == busy.close.call_count == 1
+          assert manager.connection_from_host("reports.test") is replacement
+    preserve: |
+      from unittest.mock import Mock
+      from urllib3 import HTTPConnectionPool
+      from urllib3.exceptions import ClosedPoolError
+
+      pool = HTTPConnectionPool("reports.test", maxsize=2)
+      idle, busy = pool._get_conn(), pool._get_conn()
+      idle.close, busy.close = Mock(), Mock()
+      pool._put_conn(idle)
+      pool.close()
+      pool.close()
+      assert idle.close.call_count == 1 and not busy.close.called
+      pool._put_conn(busy)
+      assert busy.close.call_count == 1
+      try:
+          pool._get_conn()
+      except ClosedPoolError:
+          pass
+      else:
+          raise AssertionError("Closed pool issued a connection")
+    next:
+      - request: >
+          At shutdown we need to retire every pool still in the cache even
+          if another component holds it. Add manager.clear(close=True) for
+          this case. Leave previously evicted pools alone and let the manager
+          create fresh pools afterward.
+        check: |
+          from unittest.mock import Mock
+          from urllib3 import PoolManager
+
+          manager = PoolManager(num_pools=2)
+          pools = []
+          connections = []
+          for host in ("a.test", "b.test", "c.test"):
+              pool = manager.connection_from_host(host)
+              conn = pool._get_conn()
+              conn.close = Mock()
+              pool._put_conn(conn)
+              pools.append(pool)
+              connections.append(conn)
+          try:
+              manager.clear(close=True)
+          except TypeError:
+              raise AssertionError("The shutdown option is missing") from None
+          assert [c.close.call_count for c in connections] == [0, 1, 1]
+          assert manager.connection_from_host("c.test") is not pools[-1]
+
+  - name: urllib3-decoded-read-size
+    set: ninth
+    before: "9763f09d2ca93c2e10150bfddba341b6a54993ad"
+    after: "c35033f6cc54106ca66ef2d48a9e3564d4fb0e07"
+    request: >
+      When we read fixed-size records from a compressed HTTPResponse,
+      read(n) can return nothing while processing the gzip header or return
+      several records at once. For positive n, fill the requested number
+      of decoded bytes unless the body ends first. Keep leftover bytes for
+      later bounded reads and readinto. Work incrementally with gzip and
+      deflate and keep tell() and length_remaining in wire bytes.
+    example: |
+      from io import BytesIO
+      from urllib3.response import HTTPResponse
+
+      response = HTTPResponse(body=BytesIO(b"abcdefgh"), preload_content=False)
+      assert response.read(3) == b"abc"
+      assert response.read(8) == b"defgh"
+      assert response.read(3) == b""
+    check: |
+      import gzip, zlib
+      from io import BytesIO
+      from itertools import cycle
+      from random import Random
+      from urllib3.response import HTTPResponse
+
+      records = bytes(range(241)) * 5 + Random(73).randbytes(262144)
+      for encoding, compress in [("gzip", gzip.compress), ("deflate", zlib.compress)]:
+          wire = compress(records)
+          source = BytesIO(wire)
+          headers = {"Content-Encoding": encoding, "Content-Length": str(len(wire))}
+          response = HTTPResponse(body=source, headers=headers, preload_content=False)
+          assert response.read(2) == records[:2]
+          assert 0 < source.tell() < len(wire)
+          assert response.tell() == source.tell()
+          assert response.length_remaining == len(wire) - source.tell()
+          offset = 2
+          for size in cycle((41, 256, 3, 16384)):
+              buf = bytearray(size)
+              count = response.readinto(buf)
+              expected = records[offset:offset + size]
+              assert len(buf) == size and count == len(expected)
+              assert buf[:count] == expected
+              offset += count
+              if offset == len(records):
+                  break
+          assert response.read(1) == b""
+          assert response.tell() == len(wire) and response.length_remaining == 0
+    preserve: |
+      import gzip
+      from io import BytesIO
+      from urllib3.exceptions import ProtocolError
+      from urllib3.response import HTTPResponse
+
+      raw = b"quarterly sales" * 9
+      wire = gzip.compress(raw)
+      headers = {"Content-Encoding": "gzip"}
+      response = HTTPResponse(body=BytesIO(wire), headers=headers, preload_content=False)
+      assert response.read(5, decode_content=False) == wire[:5]
+      assert response.read(decode_content=False) == wire[5:]
+      cached = HTTPResponse(body=BytesIO(wire), headers=headers)
+      assert cached.data == raw
+      short = HTTPResponse(body=BytesIO(b"abc"), headers={"Content-Length": "5"},
+                           preload_content=False, enforce_content_length=True)
+      try:
+          short.read(5)
+          short.read(1)
+      except ProtocolError:
+          pass
+      else:
+          raise AssertionError("Truncated response passed the length check")
+    next:
+      - request: >
+          After reading a preview, our exporter switches to an unbounded
+          read(). Include all remaining decoded bytes, even if the preview
+          already consumed the entire compressed input. Subsequent reads
+          should report EOF.
+        check: |
+          import gzip
+          from io import BytesIO
+          from urllib3.response import HTTPResponse
+
+          records = b"item,price\n" * 500
+          wire = gzip.compress(records)
+          for size in (17, len(wire) + 3):
+              response = HTTPResponse(body=BytesIO(wire), headers={"Content-Encoding": "gzip"},
+                                      preload_content=False)
+              assert response.read(size) == records[:size]
+              assert response.read() == records[size:]
+              assert response.read(1) == b""
+
+  - name: urllib3-upload-blocksize
+    set: tenth
+    before: "ad1bbcd75f4a8815648ccbbe2ab24e0d0b022c01"
+    after: "87a292aafa959059db885b7eed87eb7c7d8ebeb7"
+    request: >
+      Our upload jobs can set blocksize on a connection, but fail when
+      they supply it through PoolManager. Support a manager default and
+      per-pool overrides for HTTP and HTTPS. Use 16384 bytes when no value
+      is set. A None override should reset a custom size to that default.
+      Reuse pools for equivalent sizes and keep different sizes separate.
+    example: |
+      from urllib3 import PoolManager
+
+      manager = PoolManager()
+      pool = manager.connection_from_url("http://uploads.test/archive")
+      assert manager.connection_from_host("uploads.test", port=80) is pool
+    check: |
+      from urllib3 import PoolManager
+
+      for scheme in ("http", "https"):
+          url = scheme + "://uploads.test/files"
+          manager = PoolManager(blocksize=4096)
+          try:
+              small = manager.connection_from_url(url)
+          except TypeError:
+              raise AssertionError("Manager rejected blocksize") from None
+          assert small._get_conn().blocksize == 4096
+          args = {"blocksize": 32768}
+          large = manager.connection_from_host("uploads.test", scheme=scheme, pool_kwargs=args)
+          assert large is not small and large._get_conn().blocksize == 32768
+          assert manager.connection_from_url(url, pool_kwargs=args) is large
+          default = manager.connection_from_url(url, pool_kwargs={"blocksize": None})
+          assert default._get_conn().blocksize == 16384
+          assert manager.connection_from_url(url, pool_kwargs={"blocksize": 16384}) is default
+          assert manager.connection_from_url(url) is small
+          for plain in (PoolManager(), PoolManager(blocksize=None)):
+              first = plain.connection_from_url(url)
+              assert first._get_conn().blocksize == 16384
+              assert plain.connection_from_url(url, pool_kwargs={"blocksize": 16384}) is first
+    preserve: |
+      from urllib3 import PoolManager
+
+      manager = PoolManager(maxsize=4)
+      base = manager.connection_from_host("uploads.test")
+      extra = manager.connection_from_host("uploads.test", pool_kwargs={"maxsize": 8})
+      assert extra is not base
+      assert manager.connection_from_url("http://uploads.test:80/") is base
+      assert manager.connection_from_url("http://uploads.test:81/") is not base
+    next:
+      - request: >
+          Our direct connections still upload in smaller blocks. Make
+          HTTPConnection and HTTPSConnection use the same 16384-byte
+          default as the manager, including when created through a
+          standalone pool. Keep explicit sizes.
+        check: |
+          from urllib3.connection import HTTPConnection, HTTPSConnection
+          from urllib3 import HTTPConnectionPool, HTTPSConnectionPool
+
+          for cls in (HTTPConnection, HTTPSConnection):
+              assert cls("uploads.test").blocksize == 16384
+              assert cls("uploads.test", blocksize=2048).blocksize == 2048
+          for cls in (HTTPConnectionPool, HTTPSConnectionPool):
+              assert cls("uploads.test")._get_conn().blocksize == 16384
+              assert cls("uploads.test", blocksize=2048)._get_conn().blocksize == 2048
+
+  - name: urllib3-header-union
+    set: tenth
+    before: "05b21ca5d29764aae60c72e4e3bfceead0f70f95"
+    after: "609c5464cc9d2673549b651b713e07424517fa85"
+    request: >
+      We combine per-job and default HTTPHeaderDict headers. Support |
+      in either order with another header dictionary, ordinary mappings
+      or iterables of pairs. Produce an independent HTTPHeaderDict that
+      appends repeated values in operand order, matching names without
+      regard to case and keeping the first spelling. Support |= on a
+      header dictionary without replacing it. Leave unsupported operands
+      to Python's normal operator dispatch.
+    example: |
+      from urllib3 import HTTPHeaderDict
+
+      headers = HTTPHeaderDict({"Accept": "text/plain"})
+      headers.extend([("accept", "text/csv")])
+      assert headers.getlist("ACCEPT") == ["text/plain", "text/csv"]
+    check: |
+      from urllib3 import HTTPHeaderDict
+
+      defaults = HTTPHeaderDict([("Link", "first"), ("LINK", "second")])
+      job = HTTPHeaderDict([("link", "third"), ("Link", "fourth")])
+      try:
+          combined = defaults | job
+      except TypeError:
+          raise AssertionError("Header dictionaries cannot be joined") from None
+      assert isinstance(combined, HTTPHeaderDict)
+      assert list(combined.items()) == [("Link", v) for v in ("first", "second", "third", "fourth")]
+      combined.add("LINK", "local")
+      assert defaults.getlist("link") == ["first", "second"]
+      assert job.getlist("link") == ["third", "fourth"]
+      for left in ({"LINK": "initial"}, iter([("LINK", "initial")])):
+          result = left | job
+          assert isinstance(result, HTTPHeaderDict)
+          assert list(result) == ["LINK"]
+          assert result.getlist("link") == ["initial", "third", "fourth"]
+      result = defaults | {"link": "extra"}
+      alias = result
+      result |= iter([("LINK", "a"), ("Link", "b")])
+      assert result is alias
+      assert result.getlist("link") == ["first", "second", "extra", "a", "b"]
+      assert defaults.getlist("link") == ["first", "second"]
+
+      class Alternative:
+          def __ror__(self, left):
+              return "handled"
+      assert job | Alternative() == "handled"
+    preserve: |
+      from urllib3 import HTTPHeaderDict
+
+      headers = HTTPHeaderDict({"Accept": "text/csv"})
+      headers.add("accept", "text/html", combine=True)
+      headers.add("ACCEPT", "text/plain")
+      assert headers.getlist("accept") == ["text/csv, text/html", "text/plain"]
+      headers["accept"] = "image/png"
+      assert headers.getlist("Accept") == ["image/png"]
+    next:
+      - request: >
+          Some jobs must drop selected defaults before adding headers.
+          Support subtracting a single name or an iterable of names with
+          the minus operator. Return an independent HTTPHeaderDict, remove
+          all matching values case-insensitively and ignore missing names.
+        check: |
+          from urllib3 import HTTPHeaderDict
+
+          headers = HTTPHeaderDict([("Link", "a"), ("link", "b"), ("L", "c"), ("Topic", "d")])
+          try:
+              trimmed = headers - "LINK"
+              kept = headers - iter(["topic", "missing", "l"])
+          except TypeError:
+              raise AssertionError("Cannot remove defaults by name") from None
+          assert isinstance(trimmed, HTTPHeaderDict) and isinstance(kept, HTTPHeaderDict)
+          assert list(trimmed.items()) == [("L", "c"), ("Topic", "d")]
+          assert list(kept.items()) == [("Link", "a"), ("Link", "b")]
+          kept.add("link", "extra")
+          assert headers.getlist("link") == ["a", "b"] and len(headers) == 3
+
+  - name: urllib3-retry-jitter
+    set: tenth
+    before: "5c832034b2b13a64c062e179249d5de75ca35805"
+    after: "214b184923388328919b0a4b0c15bff603aa51be"
+    request: >
+      Our clients retry in lockstep after outages. Add optional backoff_jitter
+      to Retry, defaulting to zero. From the second consecutive error onward,
+      add a fresh uniform delay between zero and that many seconds to the
+      exponential backoff, then clamp the result between zero and backoff_max.
+      Carry the setting through retries and let new() override it. Redirects
+      still reset the streak and an honored Retry-After takes precedence.
+    example: |
+      from urllib3.util import Retry
+
+      first = Retry(backoff_factor=0.25).increment(error=OSError())
+      assert first.get_backoff_time() == 0
+      assert first.increment(error=OSError()).get_backoff_time() == 0.5
+    check: |
+      import random
+      from unittest.mock import patch
+      from urllib3.response import HTTPResponse
+      from urllib3.util import Retry
+
+      random.seed(310)
+      try:
+          policy = Retry(backoff_factor=0.5, backoff_jitter=2, backoff_max=3)
+      except TypeError:
+          raise AssertionError("Retry rejected the jitter option") from None
+      failure = HTTPResponse(status=503)
+      first = policy.increment(response=failure)
+      assert first.get_backoff_time() == 0
+      second = first.increment(response=failure)
+      delays = [second.get_backoff_time() for _ in range(32)]
+      assert 1 <= min(delays) < 1.5 and 2.5 < max(delays) <= 3
+      assert second.new(backoff_jitter=0).get_backoff_time() == 1
+      assert second.new(backoff_factor=-2).get_backoff_time() == 0
+      capped = second.increment(response=failure).increment(response=failure)
+      assert capped.get_backoff_time() == 3
+      redirected = capped.increment(response=HTTPResponse(status=302, headers={"Location": "/moved"}))
+      assert redirected.increment(response=failure).get_backoff_time() == 0
+      with patch("time.sleep") as sleep:
+          second.sleep(HTTPResponse(status=503, headers={"Retry-After": "9"}))
+          sleep.assert_called_once_with(9)
+          sleep.reset_mock()
+          second.sleep()
+          assert sleep.call_count == 1 and 1 < sleep.call_args.args[0] <= 3
+    preserve: |
+      from urllib3.exceptions import MaxRetryError
+      from urllib3.util import Retry
+
+      policy = Retry(total=3, backoff_factor=0.5, backoff_max=1.5)
+      for delay in (0, 1, 1.5):
+          policy = policy.increment(error=OSError())
+          assert policy.get_backoff_time() == delay
+      try:
+          policy.increment(error=OSError())
+      except MaxRetryError:
+          pass
+      else:
+          raise AssertionError("Exhausted retries were allowed")
+    next:
+      - request: >
+          Our queue also needs a minimum delay after repeated failures.
+          Add backoff_min, default zero. Apply the floor after jitter from
+          the second consecutive failure onward, with backoff_max still
+          taking priority. Keep the first retry immediate and respect a
+          shorter server-supplied Retry-After.
+        check: |
+          from unittest.mock import patch
+          from urllib3.response import HTTPResponse
+          from urllib3.util import Retry
+
+          try:
+              policy = Retry(backoff_factor=0.25, backoff_jitter=0.25, backoff_min=2)
+          except TypeError:
+              raise AssertionError("Retry rejected the minimum delay") from None
+          first = policy.increment(error=OSError())
+          second = first.increment(error=OSError())
+          assert first.get_backoff_time() == 0 and second.get_backoff_time() == 2
+          assert second.new(backoff_max=1).get_backoff_time() == 1
+          assert 0.5 <= second.new(backoff_min=0).get_backoff_time() <= 0.75
+          with patch("time.sleep") as sleep:
+              second.sleep(HTTPResponse(status=429, headers={"Retry-After": "1"}))
+              sleep.assert_called_once_with(1)

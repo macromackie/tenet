@@ -90,10 +90,10 @@ test("a fresh author inherits only the files from its own arm, even after an uns
       const { request, review, files, last } = input;
       expect(JSON.stringify(input)).not.toContain(task.verify[0]!.name);
       if (request === task.next.request) {
-        expect(input.before).toEqual({});
         expect(review).toBeUndefined();
         expect(JSON.stringify(input)).not.toContain("persist the id");
         if (last) return answer();
+        expect(input.before).toEqual({});
         inherited.push(files[path]!.includes(marker));
         return answer(task.next.fix);
       }

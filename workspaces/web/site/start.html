@@ -42,7 +42,7 @@
       <p>This installs one executable. Leave out <code>-g</code> to pin Tenet for one repository.</p>
       <p>
         mise skips releases less than a day old by default. To install this release now, run
-        <code>mise use -g github:macromackie/tenet@2.7.0</code>.
+        <code>mise use -g github:macromackie/tenet@2.8.0</code>.
       </p>
       <p>
         Without mise, <code>curl -fsSL https://tenet-contracts.com/install.sh | sh</code> puts the newest
@@ -67,13 +67,13 @@
       </p>
       <h2>Review a change</h2>
       <p>
-        Run <code>tenet</code> for the whole change, including uncommitted work. Here the queue already tries
-        each delivery up to three times. We added retries to the sender too.
+        Fix known mistakes first. Run <code>tenet</code> on the whole change, including uncommitted work. Run
+        any remaining checks alongside it if they leave the reviewed files unchanged.
       </p>
       <p>
-        Before reading the report, check the request yourself. How many requests go out if the server always
-        returns 503? What if it succeeds on the first try? You can run these tests while Tenet works if they
-        leave the files under review unchanged.
+        Here the queue tries each delivery up to three times. We added retries to the sender too. Before
+        reading the report, check that repeated HTTP 503s lead to failure after three requests and immediate
+        success takes one. Reuse test results that still cover this draft.
       </p>
       <pre class="out"><strong>$ tenet
 </strong><span>1 open issue · 6 contracts · whole change since main · 1 file · 16s · $0.04 · tree baf2772
@@ -95,13 +95,13 @@
 </span><span>To explain an exception, run tenet reply "1 is fine because ..."
 </span></pre>
       <p>
-        Read the whole report alongside your test results. Here we removed the sender’s retry loop. Check a
-        failed connection too. The sender should report both kinds of failure so the queue can retry. Fix and
-        test related problems together.
+        Trace who retries a failed delivery. Here we removed the sender’s loop. Check a failed connection too.
+        The sender should report both kinds of failure so the queue can retry.
       </p>
       <p>
-        Run <code>tenet</code> again or use <code>tenet reply</code> to ask a question or explain an
-        exception. A reply checks your edits in the same run.
+        Fix related problems together. Check the diff. Run <code>tenet</code> once for the batch alongside
+        affected tests. To ask a question, correct a claim or explain an exception, use
+        <a href="/how-it-works#reply"><code>tenet reply</code></a> instead. It checks edits too.
       </p>
       <pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
 </strong><span>
@@ -110,21 +110,24 @@
 </span><span class="ok">Issue 1 fixed · ✓ All 6 contracts passed · whole change since main · 1 file · 6s · $0.01 · tree 491f636
 </span></pre>
       <p>
-        A reply keeps the last review’s paths and comparison. Check that the result covers the change you plan
-        to land. Verify the original request and include the summary and accepted reasons in your pull
-        request. See <a href="/commands#exits">exit codes</a> for unfinished reviews.
+        A reply keeps the last review’s paths and comparison. Check that the review covers the whole change.
+        If a test still fails, try the same input on the current files. Once Tenet passes and your checks
+        confirm the request, finish. Include the summary and accepted reasons in your pull request. See
+        <a href="/commands#exits">exit codes</a> for unfinished reviews.
       </p>
       <h2>Tell your coding agent</h2>
       <p>Add these instructions to <code>AGENTS.md</code> or the file your agent reads.</p>
-      <pre><code>Run tenet rules &lt;path&gt; before editing. Run tenet on the whole change before landing.
-Before reading the verdict, test a hard case from the request and one that should still work.
-Run these checks alongside Tenet if they leave the reviewed files unchanged.
-Read the full report. Trace other paths even if the first works. Fix and test related issues together.
-Run tenet again or explain exceptions with tenet reply.
-Finish when the whole change passes and you have verified the request.
-For a late finding, check what changed or what the earlier review missed.
-If a dispute repeats, ask once for a concrete example. Without new evidence, leave the issue open.
-Report what you tried and the decision needed. Continue independent work.</code></pre>
+      <pre><code>Run tenet rules &lt;path&gt; before editing. Fix known mistakes before review.
+Run tenet alongside remaining checks that leave the reviewed files unchanged.
+Check the request and a nearby working case before reading the full report.
+Reuse valid test results. Keep examples and owner decisions across reports.
+Check what could still fail after the obvious fix. Keep deliberate differences.
+Trace affected callers and fix related issues together. Check the diff.
+Run tenet once for the batch alongside affected tests.
+For questions, corrections or exceptions, use tenet reply instead.
+It checks edits too. Follow the latest “Done when”.
+Finish when the whole change passes and your checks confirm the request.
+If a dispute repeats without new evidence, leave it open and tell the owner what decision remains.</code></pre>
       <p>
         There are also three skills that you can copy to where your agents look for theirs.
         <a href="https://github.com/macromackie/tenet/blob/main/skills/tenet/SKILL.md">tenet</a> explains the

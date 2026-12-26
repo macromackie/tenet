@@ -1,57 +1,46 @@
-import { arr, obj, str, type Static } from "@earendil-works/pi-schema";
+import type { StaticObject } from "@earendil-works/pi-schema";
 import type { Snapshot } from "@tenet/cli/git";
 import { callerContract, changedFiles, starterFiles, type Files, withDraft } from "../cases.ts";
 import {
-  independentInstructions,
+  askEditor,
+  askProbe,
+  editActions,
+  finishAttempt,
   runTurns,
   type receipt,
   type Receipt,
   type ReviewSession,
   type Session,
-  sessionActions,
+  type SessionActions,
   sessionBudget,
-  sessionInstructions,
 } from "../turn.ts";
-import { ask, authorModel } from "../model.ts";
+import { authorModel, type Turn } from "../model.ts";
 import type { Workflow } from "./sets.ts";
 import { exercise, failures, patch, type Check, type Task } from "./project.ts";
 
+const probeInstructions = `Write a JavaScript function body in probe. Adapt the public examples' calls to the imported app namespace.
+Throw an Error with actual and expected results on failure. Return JSON data on success. No host APIs.`;
+
 const instructions = `Finish the request in this small JavaScript repository. Read all relevant files and contracts.
-The files are current. Before shows the previous contents of changed files. The draft may already be correct.
-Check any review independently. Preserve working behavior. You may edit README.md and any src/<name>.js.
-Each edit replaces exactly one matching substring after previous edits. Use an empty match only to create a file.
-Each submission applies all edits together. If one fails, none are applied. The receipt tells you
-which files changed and which public examples still fail. Use the current files when retrying.
-Optionally send a JS probe to run after the edits using the imported app namespace, e.g. "return Object.keys(app)".
-Return JSON data. No host APIs. Leave probe empty to skip.
-To finish, submit an empty edits list and an empty probe after the examples pass. Save a turn for this.`;
+"files" shows the current tree. "before" shows original contents only for existing files that still differ from the base.
+Restoring a file removes it from "before". The draft may already be correct.
+Check any review independently. Edit README.md or src/<name>.js. Use an empty match only to create a file.
+"failed" lists public examples that still fail.
+${probeInstructions}`;
 const budget = { turns: 4, seconds: 90, cost: 0.2 };
-const actions = {
-  edits: arr(obj({ path: str(), replace: str(), with: str() })),
-  probe: str(),
-};
-const submission = obj(actions);
-const repair = obj({ ...actions, ...sessionActions });
-const independent = obj({ probe: str() });
-type Answer = Static<typeof submission> & Partial<Static<typeof repair>>;
-type Turn = { cost: number; answer?: Answer; error?: string };
-export type Editor = (input: Input, timeout: number) => Promise<Turn>;
+type Answer = StaticObject<typeof editActions> & SessionActions;
+export type Editor = (input: Input, timeout: number) => Promise<Turn<Answer>>;
 export const edit: Editor = async (input, timeout) => {
   if (input.independent) {
-    const prompt = `${independentInstructions}
-Write a JavaScript function body using the imported app namespace, e.g. return Object.keys(app);
-Use return to pass both outcomes to the runner as a serializable value. No host APIs.`;
-    const turn = await ask(authorModel, prompt, input, independent, timeout);
-    if (turn.answer) return { cost: turn.cost, answer: { ...turn.answer, edits: [] } };
-    return { cost: turn.cost, error: turn.error ?? "No probe" };
+    const turn = await askProbe(probeInstructions, input, timeout);
+    if (!turn.answer) return turn;
+    return { ...turn, answer: { ...turn.answer, edits: [] } };
   }
-  if (input.reviewState)
-    return ask(authorModel, instructions + "\n" + sessionInstructions, input, repair, timeout);
-  return ask(authorModel, instructions, input, submission, timeout);
+  return askEditor(instructions, editActions, input, timeout);
 };
 type Advice = { feedback: string; cost: number; seconds: number; unfinished: string[] };
 type Review = (snapshot: Snapshot, stopAt: number) => Promise<Advice>;
-type Step = Receipt & { turn: Turn; seconds: number; failed: string[] };
+type Step = Receipt & { turn: Turn<Answer>; seconds: number; failed: string[] };
 type Input = {
   request: string;
   files: Files;
@@ -85,8 +74,7 @@ export async function attempt(job: Assignment, editor: Editor, help?: Review | S
       : undefined;
   const spent = advice?.cost ?? 0;
   let failed = await failures(draft, examples);
-  const before = changedFiles({ from: draft, to: base });
-  const { files, cost, done, steps, stop } = await runTurns<Step>({
+  const { files, ...work } = await runTurns<Step>({
     base,
     draft,
     session,
@@ -97,7 +85,7 @@ export async function attempt(job: Assignment, editor: Editor, help?: Review | S
       const input: Input = {
         request,
         files,
-        before,
+        before: changedFiles({ from: files, to: base }),
         examples,
         failed,
         review: advice?.feedback,
@@ -119,21 +107,18 @@ export async function attempt(job: Assignment, editor: Editor, help?: Review | S
       failed = await failures(files, examples);
       step.failed = failed;
     },
-    probe: async (files, script) => String(JSON.stringify(await exercise(files, script))).slice(0, 800),
+    probe: async (files, script) => ({
+      ok: true,
+      output: String(JSON.stringify(await exercise(files, script))).slice(0, 800),
+    }),
   });
   const checks = await assess(job, files, failed);
-  const finished = performance.now();
-  const seconds = (finished - started) / 1000;
-  const timedOut = finished > stopAt;
   const result = {
-    ...verdict({ done, timedOut }, checks),
-    done,
-    seconds,
-    cost: spent + cost,
-    timedOut,
-    stop: timedOut ? "time" : stop,
+    ...work,
+    ...checks,
+    ...finishAttempt(work.stop, { started, stopAt }, correct(checks)),
+    cost: spent + work.cost,
     changes: changedFiles({ from: draft, to: files }),
-    steps,
     advice,
   };
   return { files, result };
@@ -186,14 +171,6 @@ export async function assess(job: Assignment, files: Files, checked?: string[]) 
 
 export function correct(checks: Awaited<ReturnType<typeof assess>>) {
   return !checks.failed.length && !checks.requested.length && !checks.lost.length;
-}
-
-export function verdict(
-  stage: { done: boolean; timedOut: boolean },
-  checks: Awaited<ReturnType<typeof assess>>,
-) {
-  const passed = stage.done && !stage.timedOut && correct(checks);
-  return { ...checks, passed };
 }
 
 export function handoff(job: Assignment, task: Task, files: Files): Assignment {

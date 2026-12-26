@@ -142,40 +142,41 @@
         after restoration? Does the same person keep access to their other studio?
       </p>
       <p>
-        Reviewers can look anywhere in the snapshot for evidence, including specifications and tests. A design
-        rule can also be broken directly, for example by moving a decision to a module the rule forbids or
-        splitting one policy across two places that now need the same edit.
+        Reviewers can look anywhere in the snapshot for evidence, including specifications and tests. Similar
+        code alone tells you little. For a shared decision, look for why the callers must agree, where each
+        decides and which caller a fix in one place would miss. Independent policies can give the same answer
+        today.
       </p>
       <h3>Checker</h3>
       <p>
-        The checker tries to disprove each finding. Can a caller actually trigger the failure? Do two similar
-        paths need different behavior? Is this a safe step in a migration? If the finding stands, “Done when”
-        describes the outcome that resolves the problem and preserves a case that works today. You choose the
-        implementation.
+        The checker tries to disprove each finding. Can a caller trigger the failure? What happens when one
+        condition changes? The checker can drop a mistaken example and still report a proven design breach.
+        Look for a check under “Done when” that catches an incomplete repair and protects a working case. You
+        choose the implementation unless the contract specifies it.
       </p>
       <h3>Coordinator</h3>
       <p>
-        The coordinator groups findings that one edit can settle under one issue number. It puts the most
-        harmful issues first and answers your questions. If two rules conflict, the owner decides which should
-        apply.
+        The coordinator groups findings that one edit can settle under one issue number. The summary should
+        keep each example, its result and what the fix must preserve. The coordinator puts the most harmful
+        issues first and answers your questions. If two rules conflict, the owner decides which should apply.
       </p>
       <h2>After an edit</h2>
       <p>
-        Fix related issues together and run your tests. Run <code>tenet</code> again or reply. Fresh reviewers
-        use earlier decisions to check the repair and its effects. The review still covers the full selected
-        diff. For a late finding, Tenet asks the reviewer and checker to explain what the repair broke, which
-        assumption changed or what the earlier review missed. A real violation can still count even if the
-        line has stayed the same.
+        Reviewers check the full selected diff. To close a finding, they must explain how the code meets “Done
+        when” or why the claim was mistaken. A different fix can meet the same requirement. Check the original
+        example through each caller and try a nearby case that the same rule covers.
       </p>
       <p>
         Suppose a sender and a queue both retry. Removing the sender’s loop stops the extra requests. If the
         sender now hides failures, the queue drops the job. The same issue can stay open with a new
-        explanation. An unrelated bug on that line gets its own issue.
+        explanation. An unrelated bug on that line gets its own issue. For a late finding, look for what
+        changed or what the earlier review missed.
       </p>
       <h2 id="reply">When you reply</h2>
       <p>
-        A reply checks your edits using the last review’s paths and comparison on this branch. You can ask
-        questions and explain several exceptions at once. Use the issue numbers you saw.
+        Use <code>tenet reply</code> to ask a question, correct a claim or explain an exception. It checks the
+        latest files using the last review’s paths and comparison on this branch. You can address several
+        issue numbers at once.
       </p>
       <pre class="out"><strong>$ tenet reply "I removed the loop. Where do failed jobs retry now?"
 </strong><span>
@@ -186,6 +187,12 @@
       <p>
         A checker considers your reason only for the original findings still open after the edits. One
         contract can allow the exception while another still requires a fix.
+      </p>
+      <p>
+        Suppose a finding says the sender retries both HTTP errors and failed connections. You show that
+        connection failures already reach the queue. If the checker confirms only the HTTP retries remain, fix
+        those retries and keep the test for connection failures. “Narrowed” means only part of the finding
+        remains. Follow the updated “Done when” under the same number.
       </p>
       <p>
         A fix removes the problem. An accepted exception allows it while the reason holds. The summary lists

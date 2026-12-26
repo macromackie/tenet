@@ -126,3 +126,17 @@ test("a search looks in every place it was asked to, and says so when there is n
   );
   expect(await snapshot.search("limit", "lib/**")).toContain("No file matches lib/**");
 });
+
+test("a search for whole names finds exported symbols even beside a plain alternative", async () => {
+  using repository = new Repository({
+    "options.py": '__all__ = [\n    "Option",\n    "Optional",\n]\n',
+  });
+  using snapshot = freeze(repository.root);
+  let result = await snapshot.search("\\bOption\\b|__all__");
+  if (result.startsWith("Search failed:")) {
+    expect(result).toContain("PCRE");
+    result = await snapshot.search('"Option"|__all__');
+  }
+  expect(result).toContain('options.py:2:    "Option"');
+  expect(result).not.toContain("Optional");
+});

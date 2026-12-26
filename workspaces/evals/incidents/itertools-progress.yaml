@@ -1,0 +1,372 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: live-offset-requests
+    set: seventh
+    before: "68a4c96b547378831f4ddffc6a5d1675715422cd"
+    after: "582e9fa013091c756e2a8d98cae1ba1af4a9a389"
+    request: |
+      Our log reader sends extract a second stream of offsets that never
+      ends. Add a keyword-only monotonic=True mode for nondecreasing
+      offsets. Read one offset per result and only enough rows to reach
+      it. Repeat a row for equal offsets. Raise ValueError on a negative
+      or decreasing offset and IndexError beyond the data, after yielding
+      all earlier results. Keep arbitrary finite order as the default.
+    example: |
+      from more_itertools import extract
+      assert list(extract(iter("abcd"), [3, 0, 3])) == ["d", "a", "d"]
+    check: |
+      from unittest import TestCase
+      from more_itertools import extract
+      reads = []
+      def offsets():
+          for n in [0, 0, 2, 2, 1]:
+              reads.append(n)
+              yield n
+      marker = object()
+      consumed = []
+      def records():
+          for value in [None, "skip", marker, "tail"]:
+              consumed.append(value)
+              yield value
+      rows = records()
+      try:
+          result = extract(rows, offsets(), monotonic=True)
+      except TypeError:
+          raise AssertionError("extract rejected monotonic mode")
+      assert not reads and not consumed
+      for n, expected in enumerate([None, None, marker, marker], 1):
+          assert next(result) is expected and len(reads) == n
+          assert len(consumed) == (1 if n <= 2 else 3)
+      with TestCase().assertRaises(ValueError):
+          next(result)
+      assert list(rows) == ["tail"]
+      with TestCase().assertRaises(ValueError):
+          list(extract("abc", [-1], monotonic=True))
+      short = extract(iter("abc"), iter([1, 3]), monotonic=True)
+      assert next(short) == "b"
+      with TestCase().assertRaises(IndexError):
+          next(short)
+      assert list(extract([], [], monotonic=True)) == []
+      with TestCase().assertRaises(TypeError):
+          list(extract("abc", [0], True))
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import extract
+      rows = iter("abcde")
+      assert list(extract(rows, iter([2, 1, 2, 0]))) == ["c", "b", "c", "a"]
+      assert list(rows) == ["d", "e"]
+      for offset, error in [(-1, ValueError), (3, IndexError)]:
+          with TestCase().assertRaises(error):
+              list(extract("abc", [offset]))
+    next:
+      - request: |
+          Some logs end early. Let extract accept a keyword-only default
+          for each offset beyond the data, including repeated offsets in
+          both modes. Allow None as the default. Keep rejecting invalid
+          offsets even after the data ends.
+        check: |
+          from unittest import TestCase
+          from more_itertools import extract
+          try:
+              rows = extract(iter("ab"), [4, 1, 4, 0], default=None)
+          except TypeError:
+              raise AssertionError("cannot supply a default")
+          assert list(rows) == [None, "b", None, "a"]
+          with TestCase().assertRaises(TypeError):
+              list(extract("abc", [5], "missing"))
+          missing = object()
+          rows = extract("a", [0, 1, 1, 4, 3], monotonic=True, default=missing)
+          assert next(rows) == "a"
+          for _ in range(3):
+              assert next(rows) is missing
+          with TestCase().assertRaises(ValueError):
+              next(rows)
+          with TestCase().assertRaises(ValueError):
+              list(extract("", [-1], default=None))
+
+  - name: serialized-generator-control
+    set: seventh
+    before: "bd8475cc1e9b2efdbc055ab4af4d4693a9c5cb7a"
+    after: "18d98893df45e0014bf316ca7832d441dd94aa4f"
+    request: |
+      We wrap a generator with serialize so several workers can read
+      from it. They also need to send replies, throw exceptions into it
+      and close it. Serialize send, throw and close with next on the
+      same wrapper, including generators returned by @synchronized.
+      Forward arguments, results and exceptions. Calling an unsupported
+      operation on a plain iterator should raise AttributeError.
+    example: |
+      from more_itertools import serialize
+      stream = serialize(iter("AB"))
+      assert next(stream) == "A" and list(stream) == ["B"]
+    check: |
+      from concurrent.futures import ThreadPoolExecutor
+      from threading import Event
+      from unittest import TestCase
+      from more_itertools import serialize, synchronized
+      closed = []
+      @synchronized
+      def session():
+          try:
+              reply = yield "ready"
+              try:
+                  yield reply
+              except LookupError as exc:
+                  yield exc
+          finally:
+              closed.append(True)
+      stream = session()
+      assert next(stream) == "ready"
+      assert hasattr(stream, "send")
+      assert stream.send(0) == 0
+      reason = LookupError("retry")
+      assert stream.throw(reason) is reason
+      assert stream.close() is None and closed == [True]
+      with TestCase().assertRaises(StopIteration):
+          next(stream)
+      for method, args in [("send", (1,)), ("throw", (reason,)), ("close", ())]:
+          with TestCase().assertRaises(AttributeError):
+              getattr(serialize(iter([])), method)(*args)
+
+      def worker():
+          started.set()
+          assert release.wait(3)
+          try:
+              yield (yield "ready")
+          except LookupError:
+              yield "retry"
+      def control():
+          calling.set()
+          return getattr(stream, method)(*args)
+      with ThreadPoolExecutor(2) as pool:
+          for method, args, expected in [("send", ("ack",), "ack"),
+                                         ("throw", (reason,), "retry"), ("close", (), None)]:
+              started, release, calling = Event(), Event(), Event()
+              stream = serialize(worker())
+              read = pool.submit(next, stream)
+              try:
+                  assert started.wait(2)
+                  reply = pool.submit(control)
+                  assert calling.wait(2)
+                  assert not reply.done()
+              finally:
+                  release.set()
+              assert read.result() == "ready" and reply.result() == expected
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import serialize, synchronized
+      @synchronized
+      def messages():
+          yield "ping"
+          raise OSError("offline")
+      stream = messages()
+      assert next(stream) == "ping"
+      with TestCase().assertRaises(OSError):
+          next(stream)
+      assert list(stream) == []
+      rows = serialize([0, None])
+      assert iter(rows) is rows and list(rows) == [0, None]
+
+  - name: sensor-window-widths
+    set: seventh
+    before: "d634820be7a23b6a85441ee67051530fb0a8a960"
+    after: "1da45ae4b61a832ed080f08a8833784aad0a9534"
+    request: |
+      Our sensor supplies maxlen through Python's index protocol.
+      running_median accepts it, while the other running summaries
+      disagree. Apply the same rules to running_min, running_max,
+      running_mean and running_statistics. Read the supplied width
+      once per call, including the combined report. Reject non-index
+      values with TypeError and nonpositive widths with ValueError
+      before reading a sample. Keep None unbounded.
+    example: |
+      from more_itertools import running_median
+      class Width:
+          def __index__(self):
+              return 2
+      assert list(running_median(iter([1, 5, 7]), maxlen=Width())) == [1, 3, 6]
+    check: |
+      from unittest import TestCase
+      from more_itertools import running_min, running_max, running_mean, running_statistics, Stats
+      class Sensor:
+          def __init__(self, value):
+              self.value = value
+              self.reads = 0
+          def __index__(self):
+              self.reads += 1
+              return self.value
+      summaries = [Stats(1, 5, 5, 5, 5), Stats(2, 1, 3, 5, 3), Stats(2, 1, 2, 3, 2)]
+      for function, expected in [(running_min, [5, 1, 1]), (running_max, [5, 5, 3]),
+                                 (running_mean, [5, 3, 2]), (running_statistics, summaries)]:
+          width = Sensor(2)
+          try:
+              values = list(function(iter([5, 1, 3]), maxlen=width))
+          except TypeError:
+              raise AssertionError(function.__name__)
+          assert values == expected and width.reads == 1
+          for bad, error in [(2.0, TypeError), ("3", TypeError), (Sensor(0), ValueError),
+                             (Sensor(-2), ValueError), (Sensor(1.5), TypeError)]:
+              source = iter([7])
+              with TestCase().assertRaises(error):
+                  list(function(source, maxlen=bad))
+              assert next(source) == 7
+    preserve: |
+      from more_itertools import running_statistics, running_min, running_max, running_mean
+      values = [2, 7, 3]
+      assert [s.size for s in running_statistics(values, maxlen=None)] == [1, 2, 3]
+      assert list(running_min(values)) == [2, 2, 2]
+      assert list(running_max(values, maxlen=1)) == values
+      assert list(running_mean(values, maxlen=2)) == [2, 4.5, 5]
+
+  - name: aligned-report-columns
+    set: eighth
+    before: "1ae91eb4ff6ee9c326bc1ceb52e2d6edbdb0c3a8"
+    after: "2ff5c5a2df0ba40f4ec44cd91b9ffeef8ae67014"
+    request: |
+      Our export loses rows when the columns have different lengths.
+      Give sort_together a strict=True option. With it, raise
+      UnequalIterablesError for mismatched columns before calling the
+      sort key, even for streams with no known length. Keep truncation
+      by default and retain stable reverse sorting and multi-column
+      key functions in both modes.
+    example: |
+      from more_itertools import sort_together
+      assert sort_together([[2, 1], ["B", "A", "C"]]) == [(1, 2), ("A", "B")]
+    check: |
+      from unittest import TestCase
+      from more_itertools import sort_together, UnequalIterablesError
+      calls = []
+      for columns in [([1], ["a", "b"]), (iter("ab"), iter([0])),
+                      (iter([]), [1], [None]), (iter("ab"), [1, 2], iter("xyz"))]:
+          try:
+              with TestCase().assertRaises(UnequalIterablesError):
+                  sort_together(columns, strict=True, key=calls.append)
+          except TypeError:
+              raise AssertionError("strict sorting failed")
+      assert not calls
+      for strict in (False, True):
+          columns = [iter("ABCD"), [2, 1, 3, 2], iter([3, 2, 2, 4])]
+          result = sort_together(columns, key_list=(1, 2), reverse=True,
+                                 key=lambda units, cost: units * cost, strict=strict)
+          assert result == [("D", "A", "C", "B"), (2, 2, 3, 1), (4, 3, 2, 2)]
+      bad = ValueError("missing rate")
+      def fail(value):
+          raise bad
+      with TestCase().assertRaises(ValueError) as caught:
+          sort_together([[2, 1], ["a", "b"]], key=fail, strict=True)
+      assert caught.exception is bad
+    preserve: |
+      from more_itertools import sort_together
+      assert sort_together([iter("cab"), [1, 2]]) == [("a", "c"), (2, 1)]
+      assert sort_together([[], [1]]) == []
+      assert sort_together(["abc", [2, 1, 2]], (1,), None, True) == [("a", "c", "b"), (2, 2, 1)]
+    next:
+      - request: |
+          Some exports should keep every row. Accept a keyword-only
+          fillvalue to pad short columns before sorting, even when the
+          supplied value is None. Reject combining fillvalue with
+          strict=True with ValueError.
+        check: |
+          from unittest import TestCase
+          from more_itertools import sort_together
+          try:
+              result = sort_together([[2, 1], iter("ABCD")], fillvalue=0)
+          except TypeError:
+              raise AssertionError("column padding unavailable")
+          assert result == [(0, 0, 1, 2), ("C", "D", "B", "A")]
+          with TestCase().assertRaises(TypeError):
+              sort_together([[2], ["A"]], (0,), None, False, False, 0)
+          assert sort_together([iter("A"), [1, 3, 2]], key_list=(1,), fillvalue=None) == [
+              ("A", None, None), (1, 2, 3)
+          ]
+          with TestCase().assertRaises(ValueError):
+              sort_together([[1], ["A"]], fillvalue=None, strict=True)
+
+  - name: event-repeat-flags
+    set: eighth
+    before: "10b69b34b6619876c835559312a7b5346ccfcd86"
+    after: "c38bdf331e7a8ed59d2172cd7447c95e3b87abc2"
+    request: |
+      We need to distinguish adjacent retries from events that reappear
+      later. Export classify_unique(iterable, key=None) from more_itertools.
+      Yield (original event, differs from previous, first ever) for every
+      event. Both flags start true. Compare by key when provided, calling
+      it once per event on demand. Support a mix of hashable and unhashable
+      keys and let errors from the key function reach the caller.
+    example: |
+      from more_itertools import duplicates_justseen, duplicates_everseen
+      assert list(duplicates_justseen("ABBA")) == ["B"]
+      assert list(duplicates_everseen("ABBA")) == ["B", "A"]
+    check: |
+      from unittest import TestCase
+      import more_itertools as tools
+      assert hasattr(tools, "classify_unique")
+      classify = tools.classify_unique
+      rows = [{"id": i} for i in [None, None, ["x"], 0, ["x"], ["x"], None]]
+      seen = []
+      def identify(row):
+          seen.append(row)
+          return row["id"]
+      stream = classify(iter(rows), key=identify)
+      assert not seen
+      flags = [(True, True), (False, False), (True, True), (True, True),
+               (True, False), (False, False), (True, False)]
+      for index, expected in enumerate(flags):
+          row, changed, new = next(stream)
+          assert row is rows[index] and (changed, new) == expected
+          assert seen == rows[:index + 1]
+      assert list(stream) == []
+      assert list(classify([[1], [1], [], [1]])) == [
+          ([1], True, True), ([1], False, False), ([], True, True), ([1], True, False)
+      ]
+      def broken(row):
+          raise TypeError("invalid key")
+      with TestCase().assertRaisesRegex(TypeError, "invalid key"):
+          list(classify([{}], broken))
+    preserve: |
+      from more_itertools import unique_everseen, unique_justseen, duplicates_everseen
+      assert list(unique_everseen([[1], [2], [1]])) == [[1], [2]]
+      assert list(unique_justseen("Aaba", str.lower)) == ["A", "b", "a"]
+      assert list(duplicates_everseen("Aaba", str.lower)) == ["a", "a"]
+
+  - name: deep-distinct-selections
+    set: eighth
+    before: "f7ab3089568f98bdcdfa1e027368456e3bfea9bb"
+    after: "88841e9f83ea523ccb1076f0eff10a23a4e24c70"
+    request: |
+      Large selections in distinct_combinations hit Python's recursion
+      limit before we see a single result. Support selections deeper than
+      that limit without changing it. We often need just the first few.
+      Keep yielding distinct tuples in the original order, even with
+      repeated lists as items. Preserve zero and invalid sizes.
+    example: |
+      from more_itertools import distinct_combinations
+      assert list(distinct_combinations("aba", 2)) == [("a", "b"), ("a", "a"), ("b", "a")]
+    check: |
+      import sys
+      from itertools import islice
+      from more_itertools import distinct_combinations
+      sys.setrecursionlimit(128)
+      try:
+          choices = distinct_combinations(iter(range(240)), 160)
+          first = list(islice(choices, 2))
+      except RecursionError:
+          raise AssertionError("cannot preview a deep selection")
+      assert sys.getrecursionlimit() == 128
+      assert first == [tuple(range(160)), (*range(159), 160)]
+      assert list(distinct_combinations(["A"] * 180, 160)) == [("A",) * 160]
+      a, b = [1], [2]
+      assert list(distinct_combinations(iter([a, b, [1], [2]]), 2)) == [
+          (a, b), (a, a), (b, a), (b, b)
+      ]
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import distinct_combinations
+      assert list(distinct_combinations([], 0)) == [()]
+      assert list(distinct_combinations([1], 2)) == []
+      with TestCase().assertRaises(ValueError):
+          list(distinct_combinations([], -1))
+      assert list(distinct_combinations([1, 2, 1, 2], 3)) == [
+          (1, 2, 1), (1, 2, 2), (1, 1, 2), (2, 1, 2)
+      ]

@@ -19,7 +19,7 @@ Under "worst", list the findings that would do the most harm if they stayed, to 
 
 const HEAR = `You speak for the reviewers of a change. Each finding below says how the change breaks a contract, and the author of the change has written back. Sort what they wrote:
 
-- The number is an issue number. Several findings can share one issue. When the author explains an exception, put the issue number and their reason under "reasons" once for the entire issue. Keep their words, include everything they said that bears on it, and add nothing. Someone else decides whether the reason holds, so do not say what you think of it. If one reason covers several issues, list each issue once.
+- The number is an issue number. Several findings can share one issue. When the author disputes any part of a finding or explains an exception, put the issue number and their reason under "reasons" once for the entire issue. Keep their words, include everything they said that bears on it, and add nothing. Someone else decides whether the reason holds, so do not say what you think of it. If one reason covers several issues, list each issue once.
 - Answer what they ask, under "answer", in one to three plain sentences. Use "search" and "read" first if the answer is in the code. If the contracts demand incompatible outcomes, name the decision their owner needs to make.
 - Leave "answer" empty when they ask nothing. Do not mention a finding that they did not ask about, or that they say is fixed.
 
@@ -53,9 +53,12 @@ export async function arrange(
   open: Finding[],
   { contracts, memory, reviewers }: Desk,
 ): Promise<Item[] | Unfinished> {
-  const key = digest(ARRANGE, rules(contracts, open), list(open));
-  if (open.length > 1 && memory.arranged.key !== key) {
-    const question = `${rules(contracts, open)}\n\n${list(open)}`;
+  if (open.length < 2) return items(open, memory.arranged);
+  const contractsText = rules(contracts, open);
+  const findingsText = list(open);
+  const key = digest(ARRANGE, contractsText, findingsText);
+  if (memory.arranged.key !== key) {
+    const question = `${contractsText}\n\n${findingsText}`;
     const reply = await reviewers.ask({ role: "arrange", instructions: ARRANGE, question });
     if ("unfinished" in reply) return reply;
     memory.arranged = { key, ...reply.answer };

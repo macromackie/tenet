@@ -6,55 +6,77 @@ description: What a good review changes for the owner, the author and the next p
 
 # Goals
 
-**Help the author catch a mistake they would otherwise ship.** If the author would
-have fixed it anyway, did the review save work? Compare what the author submits
-and how the next change goes with and without Tenet.
+**An agent should want to run Tenet on every diff.** The first priority is to
+help the author finish without slowing them down. A fast command that sends
+the author on a needless detour still costs time. We accept that some bugs
+will get through. Chasing perfect coverage at the expense of everyday use
+defeats the purpose.
 
-A clean change should pass the first time. For a typical diff that needs work,
-aim for one thorough review, one batch of fixes and one short verification.
-The first report should show what fails and what must still work. The next
-review should check the repair, including its effects on other callers.
+## Convergence
 
-Aim to [finish correctly within three runs](evaluation.md#decide-what-to-keep).
-There is no cutoff. A missed failure or a regression introduced by the repair still
-matters on the fourth run. Find out why it took that long to catch.
+**A good repair should end the review.** Design for real work in progress.
+Aim for one run on a clean diff and two when the author needs to fix something.
+A third should be unusual. These are goals. A proven breach stays open for
+as long as it takes to settle it.
+
+- **First review.** Give the author the evidence to fix related issues together.
+  Name the smallest check that would expose an incomplete repair and the
+  behavior to preserve. Let the author choose the implementation.
+- **After the fix.** Recheck the original promise on the current diff. Accept
+  a different solution that satisfies it. Keep corrections and exceptions
+  while their premises hold. Never turn a suggestion into a new requirement.
+- **Another round.** Explain what still fails, what the edit broke, which
+  premise changed or what the last review missed. If a different design merely
+  seems nicer now, the author has no more work to do on that point.
+
+[Measure the whole session](evaluation.md#measure-convergence), including
+replies and retries. Investigate every fourth run. Measure reviews of
+existing code (`tenet --all`) separately.
+
+**Judge the whole change.** Tenet earns its time when it prevents a mistake
+the author would ship, saves them work or makes the next change easier.
+A correct finding can still cost more than it saves. Count the time spent
+understanding it, checking the claim and recovering from a bad suggestion.
+If authors routinely have to defend sound work, fix that before adding coverage.
 
 ## What matters most
 
-When goals compete, use this order.
+1. **Protect the author's time.** Compare the same work with and without Tenet.
+   Count waiting, reading, testing, edits and replies. Check the slowest sessions
+   and the ordinary clean diff. A false alarm can cost both time and working code.
+2. **Keep it easy to use.** Give the author one short path from evidence to a
+   decision. Prefer removing a question, setting or step. Put hard cases in
+   the evals before adding anything to the review.
+3. **Catch mistakes the author would ship.** Show the caller's wrong result
+   or the precise breach of a written design rule. Preserve working behavior,
+   data and sound migrations. Test whether the next change gets easier.
 
-1. **Tell the truth about the review.** Say what was checked, what remains open and
-   which exceptions were accepted. An incomplete review cannot pass. If OpenRouter
-   is unavailable, explain what the author needs to restore before trying again.
-2. **Improve the result.** Catch mistakes the author might ship. Protect working
-   behavior, data and sound migrations. Make the next ordinary change easier.
-   Report a real regression even if it costs another round.
-3. **Shorten the time to a correct change.** Count waiting, reading, fixing, explaining
-   and testing. A longer first review can pay for itself by preventing a bad repair.
-
-Investigate a missed permission check even when the overall score goes up.
+These priorities guide what we build. Every review still has to tell the truth.
+Report proven violations of the owner's rules. Investigate a missed permission
+check even when the overall score goes up. Say what was checked, what remains
+open and which exceptions were accepted. A review needs live OpenRouter access.
+An incomplete review cannot pass.
 
 ## Choose the design you want to keep
 
-Start with the jobs the software must do today. Trace the common operations from the
-caller to the result. Which facts must survive? Which decisions should have one owner?
-Which parts need to change independently?
+Choose the simplest design that meets today's needs before planning the migration.
+Preserve existing data, permissions and promises to callers. A larger edit can
+be worth it if it leaves fewer places to understand and change.
 
-Compare plausible designs against those same needs. Try two ordinary changes in
-each design. Change the common rule, then grant one caller an exception. Existing
-data, permissions and promises to callers matter. Prefer the simplest complete
-design, even when getting there takes a larger edit.
+Compare designs by trying two ordinary requests on each. First change a shared
+rule. Then give one caller an exception. Can you change the rule once and still
+keep the exception local?
 
 Suppose a queue retries failed deliveries and each new sender adds its own retry loop.
 Copying a neighboring sender looks consistent. It also multiplies the number of attempts.
 
-- **A better destination.** The queue decides when to retry a queued delivery. Each sender
+- **Destination.** The queue decides when to retry a queued delivery. Each sender
   makes one attempt and reports failure. A change to the retry limit has one home.
 - **A safe step.** Move one sender and its queue policy together. Keep the other senders
   working, direct new ones to the queue and name when the old helper can go.
-- **A reason to keep things separate.** An interactive password reset may need to fail
-  immediately so the user can try again. A background receipt can wait. Sharing a mail
-  transport does not mean the two operations should share a retry policy.
+- **A deliberate difference.** An interactive password reset may need to fail
+  immediately so the user can try again. A queued receipt can wait. The two can
+  share a mail transport and keep separate retry policies.
 
 The [reshape skill](../skills/reshape/SKILL.md) helps the author choose a destination.
 A contract can record the decision. Tenet can then tell whether a change moves toward it

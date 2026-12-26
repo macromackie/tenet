@@ -1,0 +1,387 @@
+repo: pallets/click
+source: src/click
+cases:
+  - name: click-pager-recovery
+    set: seventh
+    before: "2cabbe3175026695210fe0bf9b179fd62d52634f"
+    after: "3b06e0b75aaa68533c7fbd4f89053309f2e4ed8a"
+    request: >
+      When a report generator fails, echo_via_pager can leave a pipe pager
+      running over the error. On a producer exception or a write error,
+      terminate the child and propagate the error. Treat a broken pipe on
+      write or close as a normal early quit. In all these cases close the
+      input and wait for the child, retrying the wait if interrupted.
+      Keep streaming the report and preserve noninteractive output.
+    example: |
+      import io
+      from contextlib import redirect_stdout
+      import click
+
+      output = io.StringIO()
+      with redirect_stdout(output):
+          click.echo_via_pager(iter(["west", " coast"]))
+      assert output.getvalue() == "west coast\n"
+    check: |
+      import io, os
+      from unittest.mock import Mock, patch
+      import click
+
+      tty = io.StringIO()
+      tty.isatty = lambda: True
+      for failure in ["source", "write", "quit", "flush"]:
+          child = Mock()
+          child.stdin.encoding = "utf-8"
+          child.wait.side_effect = [KeyboardInterrupt(), 0]
+          problem = OSError("report unavailable")
+          if failure == "write":
+              child.stdin.write.side_effect = problem
+          if failure == "quit":
+              child.stdin.write.side_effect = BrokenPipeError()
+          if failure in ("quit", "flush", "source"):
+              child.stdin.close.side_effect = BrokenPipeError()
+
+          def rows():
+              yield "row"
+              assert child.stdin.write.called
+              if failure == "source":
+                  raise problem
+              yield " two"
+
+          with patch("sys.stdin", tty), patch("sys.stdout", tty), \
+               patch.dict(os.environ, PAGER="view"), patch("subprocess.Popen", return_value=child):
+              error = None
+              try:
+                  click.echo_via_pager(rows)
+              except OSError as exc:
+                  error = exc
+          failed = failure in ("source", "write")
+          assert error is (problem if failed else None)
+          assert child.terminate.called == failed
+          assert child.stdin.close.called and child.wait.call_count >= 2
+    preserve: |
+      import io
+      from contextlib import redirect_stdout
+      import click
+
+      for color in (False, True):
+          log = io.StringIO()
+          label = click.style("draft", fg="blue")
+          with redirect_stdout(log):
+              click.echo_via_pager(label, color=color)
+          assert log.getvalue() == (label if color else "draft") + "\n"
+    next:
+      - request: >
+          We also need to reap the child if closing its input raises an
+          ordinary OSError. Propagate the close error when the report itself
+          succeeded. If generation already failed, keep the original error.
+        check: |
+          import io, os
+          from unittest.mock import Mock, patch
+          import click
+
+          tty = io.StringIO()
+          tty.isatty = lambda: True
+          for failed in (False, True):
+              child = Mock()
+              child.stdin.encoding = "utf-8"
+              lost = OSError("close")
+              child.stdin.close.side_effect = lost
+              fault = ValueError("source")
+              def pages():
+                  yield "sales"
+                  if failed:
+                      raise fault
+              with patch("sys.stdin", tty), patch("sys.stdout", tty), \
+                   patch.dict(os.environ, PAGER="view"), patch("subprocess.Popen", return_value=child):
+                  error = None
+                  try:
+                      click.echo_via_pager(pages)
+                  except (ValueError, OSError) as exc:
+                      error = exc
+              assert child.wait.called and error is (fault if failed else lost)
+
+  - name: click-flag-environment
+    set: seventh
+    before: "5c1239b0116b66492cdd0848144ab3c78a04495a"
+    after: "9caedb9206103dfb5465e1916bc2f13b9c10c0e4"
+    request: >
+      Our environment flags activate even when explicitly set to off.
+      Return raw text from resolve_envvar_value. Parse boolean flags as
+      booleans. Activate other flags for the exact flag_value string or
+      a true spelling. Pass False through the option type when disabled.
+      Use Click's usual boolean words and initials, ignoring case and
+      surrounding spaces. For unknown values on nonboolean flags, fall
+      back to the configured default. Honor explicit and automatic envvar
+      names, command-line precedence and the winning parameter source.
+    example: |
+      import click
+      cmd = click.Command("plan", params=[click.Option(["--live"], is_flag=True)])
+      with cmd.make_context("plan", ["--live"]) as ctx:
+          assert ctx.params["live"] is True
+    check: |
+      import os
+      from unittest.mock import patch
+      import click
+
+      def read(option, settings, args=()):
+          cmd = click.Command("plan", params=[option])
+          with patch.dict(os.environ, settings, clear=True):
+              with cmd.make_context("plan", list(args), auto_envvar_prefix="PLAN") as ctx:
+                  return (option.resolve_envvar_value(ctx), ctx.params[option.name],
+                          ctx.get_parameter_source(option.name).name)
+
+      toggle = click.Option(["--live"], is_flag=True, envvar="ACTIVE")
+      assert read(toggle, {"ACTIVE": " oFf "}) == (" oFf ", False, "ENVIRONMENT")
+      assert read(toggle, {"ACTIVE": "n"}, ["--live"]) == ("n", True, "COMMANDLINE")
+      levels = click.Option(["--boost"], flag_value=9, default=3, envvar=["OVERRIDE", "BOOST"])
+      for key in ("BOOST", "PLAN_BOOST"):
+          assert read(levels, {key: "T"}) == ("T", 9, "ENVIRONMENT")
+          assert read(levels, {key: "  no "}) == ("  no ", 0, "ENVIRONMENT")
+          assert read(levels, {key: "other"}) == ("other", 3, "DEFAULT")
+      mode = click.Option(["--priority"], flag_value="rush", default="normal", envvar="SPEED")
+      assert read(mode, {"SPEED": " yes "}) == (" yes ", "rush", "ENVIRONMENT")
+      assert read(mode, {"SPEED": "rush"}) == ("rush", "rush", "ENVIRONMENT")
+      assert read(mode, {"SPEED": "RUSH"}) == ("RUSH", "normal", "DEFAULT")
+    preserve: |
+      import os
+      from unittest.mock import patch
+      import click
+
+      points = click.Option(["--point"], type=int, nargs=2, multiple=True, envvar="ROUTE")
+      with patch.dict(os.environ, ROUTE="1 3 5 8"):
+          with click.Command("plot", params=[points]).make_context("plot", []) as ctx:
+              assert ctx.params["point"] == ((1, 3), (5, 8))
+
+  - name: click-palette-black
+    set: seventh
+    before: "7925a3410d7098c28cfca3b2baa6c852666bbd14"
+    after: "07c909f23f0f83b5ca137c167b9a134d66201f67"
+    request: >
+      Palette index zero disappears in our status badges. Honor zero in
+      foreground and background and let None omit a color. Accept known
+      names, palette indices and three-channel RGB lists or tuples. Every
+      numeric component must be an integer from 0 to 255, excluding bool.
+      In style and secho raise ValueError for every invalid color before
+      writing, even if colors would be stripped. Keep reset behavior intact.
+    example: |
+      import click
+      assert click.unstyle(click.style("go", fg="green", bold=True)) == "go"
+    check: |
+      import io
+      import click
+
+      for key, code in (("fg", 38), ("bg", 48)):
+          def badge(value):
+              return click.style("A", reset=False, **{key: value})
+          assert badge(0) == f"\x1b[{code};5;0mA"
+          assert badge(255) == f"\x1b[{code};5;255mA"
+          for rgb in ([0, 12, 255], (0, 12, 255)):
+              assert badge(rgb) == f"\x1b[{code};2;0;12;255mA"
+          for bad in (False, True, 256, -1, "", "orange", [], [0, 0, False],
+                      (2, 3), (1, 2, 3, 4), [1, 0.0, 1], (0, 256, 0), {}):
+              try:
+                  badge(bad)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError(bad)
+              output = io.StringIO()
+              try:
+                  click.secho("A", file=output, color=False, **{key: bad})
+              except ValueError:
+                  assert not output.getvalue()
+              else:
+                  raise AssertionError(bad)
+    preserve: |
+      import click
+      assert click.style("x", fg=None, bg=None, reset=False) == "x"
+      assert click.style("x", fg="red", bg="black") == "\x1b[31m\x1b[40mx\x1b[0m"
+
+  - name: click-interleaved-diagnostics
+    set: eighth
+    before: "948d7a707a0abda8ce0a1b39ba87390f11ffcd5e"
+    after: "0e0c00324a5af35f8995c7ff88df67b0f5594a58"
+    request: >
+      Our command tests need machine-readable stdout, diagnostics on stderr
+      and a transcript of the same run. Remove CliRunner's mix_stderr switch
+      and always capture all three. Have isolation yield the stdout, stderr
+      and combined byte buffers in that order. On Result expose each in
+      bytes and text, using output_bytes and output for the transcript.
+      Preserve the order of flushed writes even on failure, echo input to
+      stdout when requested and keep existing text decoding conventions.
+    example: |
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      def report():
+          click.echo("start")
+          click.echo("waiting", err=True)
+      assert CliRunner().invoke(report).output == "start\nwaiting\n"
+    check: |
+      import sys
+      import click
+      from click.testing import CliRunner
+
+      @click.command()
+      def report():
+          click.echo("1")
+          click.echo("café", err=True)
+          sys.stdout.buffer.write(b"2\r\n")
+          sys.stdout.flush()
+          click.echo("stop", err=True)
+          raise RuntimeError("incomplete")
+
+      runner = CliRunner(charset="latin-1")
+      result = runner.invoke(report)
+      assert result.stdout_bytes == b"1\n2\r\n"
+      assert result.stderr_bytes == b"caf\xe9\nstop\n"
+      assert result.output_bytes == b"1\ncaf\xe9\n2\r\nstop\n"
+      assert result.output == "1\ncafé\n2\nstop\n"
+      assert result.stdout == "1\n2\n" and result.stderr == "café\nstop\n"
+      assert result.exit_code == 1 and isinstance(result.exception, RuntimeError)
+
+      @click.command()
+      def accept():
+          click.echo("ready", err=True)
+          sys.stdin.readline()
+      got = CliRunner(echo_stdin=True).invoke(accept, input="yes\n")
+      assert got.stdout == "yes\n" and got.output == "ready\nyes\n"
+      with runner.isolation() as (out, err, both):
+          err.write(b"!")
+          out.write(b"x")
+          assert both.getvalue() == b"!x"
+      try:
+          CliRunner(mix_stderr=True)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("retired switch is still accepted")
+    preserve: |
+      import sys
+      import click
+      from click.testing import CliRunner
+
+      original = sys.stdin, sys.stdout, sys.stderr
+      task = click.Command("inspect", callback=lambda: 32)
+      result = CliRunner().invoke(task, standalone_mode=False)
+      assert result.return_value == 32 and result.output == ""
+      assert (sys.stdin, sys.stdout, sys.stderr) == original
+
+  - name: click-partial-tail
+    set: eighth
+    before: "b15f28270a1ec17a11af3de29dc586d3524fb71a"
+    after: "74f019190968ade4214d5ecff0c6053367d964b4"
+    request: >
+      Our CLI takes any number of sources, then a fixed-size coordinate
+      and a destination. Half a coordinate can disappear or become an
+      extra argument. Keep filling arguments after a variadic from the
+      right. If any trailing argument gets some but too few values, even
+      if optional, raise BadArgumentUsage just like a partial argument
+      before a variadic. Identify its metavar and required and supplied
+      counts. Preserve completely missing arguments and resilient parsing.
+    example: |
+      import click
+      cmd = click.Command("copy", params=[
+          click.Argument(["files"], nargs=-1),
+          click.Argument(["point"], nargs=2),
+          click.Argument(["target"])])
+      with cmd.make_context("copy", ["a", "2", "3", "out"]) as ctx:
+          assert ctx.params == {"files": ("a",), "point": ("2", "3"), "target": "out"}
+    check: |
+      import re
+      import click
+
+      for required in (True, False):
+          cmd = click.Command("copy", params=[
+              click.Argument(["files"], nargs=-1),
+              click.Argument(["label"], required=False),
+              click.Argument(["point"], nargs=3, required=required, metavar="XYZ"),
+              click.Argument(["range"], nargs=2, metavar="LIMITS")])
+          for words, name, wanted, given in [
+              (["1", "a", "b"], "XYZ", 3, 1),
+              (["1", "2", "a", "b"], "XYZ", 3, 2),
+              (["a"], "LIMITS", 2, 1),
+          ]:
+              try:
+                  cmd.make_context("copy", words.copy())
+              except click.UsageError as exc:
+                  assert isinstance(exc, click.BadArgumentUsage)
+                  message = exc.format_message()
+                  assert name in message
+                  assert {str(wanted), str(given)} <= set(re.findall(r"\d+", message))
+              else:
+                  raise AssertionError(words)
+              with cmd.make_context("copy", words.copy(), resilient_parsing=True):
+                  pass
+    preserve: |
+      import click
+      cmd = click.Command("copy", params=[
+          click.Argument(["files"], nargs=-1),
+          click.Argument(["point"], nargs=2, default=("0", "0")),
+          click.Argument(["target"])])
+      with cmd.make_context("copy", ["out"]) as ctx:
+          assert ctx.params["point"] == ("0", "0") and ctx.params["target"] == "out"
+      with cmd.make_context("copy", ["1", "2", "out"]) as ctx:
+          assert ctx.params["point"] == ("1", "2") and not ctx.params["files"]
+
+  - name: click-help-callback-order
+    set: eighth
+    before: "273fb90106726daa16e1033eca0d677de76345eb"
+    after: "70c673d37eb91ba42a129be9037caf3ebed62f3e"
+    request: >
+      Asking for help still runs our eager configuration callback, which
+      may fail before help appears. Process the automatic help option in
+      command-line order among eager callbacks. An omitted eager option
+      should run after supplied eager ones. Support default and custom help names
+      on commands and groups, without taking over names explicitly used by
+      other options. Leave ordinary callbacks and disabled help alone.
+    example: |
+      import click
+      from click.testing import CliRunner
+      result = CliRunner().invoke(click.Command("jobs", help="Submit work"), ["--help"])
+      assert result.exit_code == 0 and "Submit work" in result.output
+    check: |
+      import click
+      from click.testing import CliRunner
+
+      def load(ctx, param, value):
+          raise click.UsageError("no profile")
+      for kind in (click.Command, click.Group):
+          for aliases in (["--help"], ["-h", "--guide"]):
+              config = click.Option(["--profile"], is_eager=True, callback=load)
+              cmd = kind("jobs", help="Submit work", params=[config],
+                         context_settings={"help_option_names": aliases})
+              for alias in aliases:
+                  for args in ([alias, "--profile", "ci"], [alias]):
+                      got = CliRunner().invoke(cmd, args)
+                      assert got.exit_code == 0 and "Submit work" in got.output
+                  got = CliRunner().invoke(cmd, ["--profile", "ci", alias])
+                  assert got.exit_code == 2 and "no profile" in got.output
+    preserve: |
+      import click
+      from click.testing import CliRunner
+
+      runner = CliRunner()
+      @click.command(context_settings={"help_option_names": ["-h", "--guide"]})
+      @click.option("-h", "host")
+      def sync(host):
+          click.echo(host)
+      assert runner.invoke(sync, ["-h", "west"]).output == "west\n"
+      assert runner.invoke(sync, ["--guide"]).exit_code == 0
+      assert runner.invoke(click.Command("job", add_help_option=False), ["--help"]).exit_code == 2
+    next:
+      - request: >
+          We reuse one Command in several launchers. Let each invocation
+          supply its own help_option_names. Only that invocation's names
+          should show in help and trigger help.
+        check: |
+          import click
+          from click.testing import CliRunner
+
+          cmd = click.Command("jobs", help="Submit work")
+          runner = CliRunner()
+          for alias, other in [("--guide", "--manual"), ("--manual", "--guide")]:
+              got = runner.invoke(cmd, [alias], help_option_names=[alias])
+              assert got.exit_code == 0 and alias in got.output and other not in got.output
+              assert runner.invoke(cmd, [other], help_option_names=[alias]).exit_code == 2

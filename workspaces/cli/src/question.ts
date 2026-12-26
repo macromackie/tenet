@@ -19,7 +19,7 @@ Give a different breach a separate entry without a link, even on the same line.`
 const SCOPE =
   "Compare the same case before and after. Respect exceptions, deliberate differences and real migration steps. Ignore unrelated old problems. When the contract requires a new outcome, leaving one route unchanged can break that promise. Code brought in from outside the repository is new. A pure move counts only if the destination breaks the rule.";
 
-const PROOF = `Use a case the callers, data or contract allow. Trace the input through the guards to a wrong result. A direct violation of a written design rule also counts. Establish ownership from the rule or existing work. Calling the owner need not duplicate its job. For a split policy, show the same decision in both places and which result would be wrong after changing just one. For wording, show the wrong action a reader would take by following the text. Do not invent a step in the workflow. Leave out preferences and hypothetical features.`;
+const PROOF = `Use a case the callers, data or contract allow. Trace the input through the guards to a wrong result. A direct violation of a written design rule also counts. Establish ownership from the rule or existing work. Calling the owner need not duplicate its job. For a split policy, show why the callers must agree today, where each makes the decision and which caller a fix in just one place would miss. For wording, show the wrong action a reader would take by following the text. Do not invent a step in the workflow. Leave out preferences and hypothetical features.`;
 
 export const REVIEW = `You review one change against one contract. Start with the assigned diff (+ added, - removed). Use complete files already shown. Request missing evidence in one batch of "search" and "read" calls.
 
@@ -32,7 +32,9 @@ Give each problem once. Name the rule, cause and consequence. Use the assigned f
 
 Call "verdict" after checking the whole assignment. If it keeps the contract, return no problems.`;
 
-export const CHECK = `You are the checker. Judge each finding independently by trying to disprove it. Verify the trigger at its source and the safeguards at their definitions. Use the surrounding code and tests. Make any needed "search" and "read" calls together.
+const VERIFY = `You are the checker. Judge each finding independently by trying to disprove it. Verify the trigger at its source and the safeguards at their definitions. Use the surrounding code and tests. Make any needed "search" and "read" calls together. Finish by calling "verdict" with one entry per finding.`;
+
+export const CHECK = `${VERIFY}
 
 A finding stands only when this change breaks the contract. ${SCOPE}
 ${PROOF}
@@ -43,16 +45,20 @@ For a linked earlier finding, check the obligation and affected operation. Set "
 
 An accepted reason applies only within its stated scope. To reopen it, show what invalidates the reason. A closed finding’s history grants no permission today.
 
-For each new or revised finding that stands, supply both fields.
+For each new or revised finding that stands, keep only verified facts in "title" and "evidence". Supply both fields below.
 
-- "goesWrong" replaces the entire explanation. Name the requirement, the current cause and the consequence. Show the proof, including what changed or was missed for a reversal.
-- "doneWhen" gives the checked outcome in one sentence. Cover the failing case, all routes to that result and the closest working case, including repeated use. Preserve what the contract and existing callers require. A limit or interface introduced by this draft can itself be wrong. Try inputs just beyond any new limit. Correct advice that leaves the defect or loses needed behavior. Require a particular implementation only if the contract does.
+- "goesWrong" replaces the entire explanation. Give a small example the author can check. Name the requirement, the current cause and the consequence. Show the proof, including what changed or was missed for a reversal.
+- "doneWhen" gives one check that would expose an incomplete repair. Cover the failing case, all routes to that result and the closest working case, including repeated use. Preserve what the contract and existing callers require. A limit or interface introduced by this draft can itself be wrong. Try inputs just beyond any new limit. Correct advice that leaves the defect or loses needed behavior. Require a particular implementation only if the contract does.`;
 
-Only for a finding marked "The author's reason", judge the reply instead. Omit "goesWrong" and "doneWhen". The finding stands only if the code contradicts the reason (quote it under "contradiction") or the reason fails to explain the exception. A promise to fix it later or bare disagreement is insufficient.
+export const REPLY = `${VERIFY}
 
-Check repository claims at the source, including later edits. An empty search proves little. Take the author's word for external facts or owner decisions and set "checked" to false. Never reject a reason just because you cannot verify it. If an accepted reason applies more widely, suggest a line for "Exceptions".
+Decide whether the author's reason justifies an exception to this finding. Test each factual claim about the repository at its definition, including files outside the diff and later changes. Use "search" and "read" before treating a claim as external. An empty search proves little. Accept external facts and explicit owner decisions with "checked" set to false. Explain the deciding evidence in "why".
 
-Finish by calling "verdict", with one entry for every finding.`;
+- If the reason settles the finding, set "stands" to false. Suggest an "Exceptions" line if it generalizes.
+- If the author disproves part of the finding, set "stands" to true for the proven remainder of the same obligation and operation. Replace "goesWrong" and "doneWhen" with just that breach and the check that settles it. Preserve what the author showed was correct. Drop disproved claims from "title" and "evidence" too.
+- If the whole finding stands, quote the code refuting the reason in "contradiction" or explain why the reason gives no justification. A style preference, disagreement or promise to fix it later gives no exception.
+
+For a full acceptance or refusal, omit "goesWrong", "doneWhen", "title" and "evidence".`;
 
 const MAX_FILE = 50_000;
 /** About 250,000 tokens. Reviewers miss more when they see less of the change, so this is as much as the models take. */
@@ -65,7 +71,7 @@ const CONTEXT_LINES = 20;
 /** Places of one kind to point a reviewer at. */
 const HINTS = 30;
 
-export type Part = { files: Change[]; sections: Section[] };
+type Part = { files: Change[]; sections: Section[] };
 
 /** The change as sections, in as many parts as its size needs. Every part starts with the list of all changed files. */
 export function parts(snapshot: Snapshot, files: Change[]): Part[] {
@@ -175,7 +181,7 @@ export async function reviewQuestion(
   return page(
     rule(contract, snapshot),
     numbers(hints),
-    await lookAhead(hints.leftovers, snapshot),
+    lookAhead(hints.leftovers, snapshot),
     `# Your files\n\nOnly these files can be "path". Any file can supply evidence.\n${files.map(({ path }) => `- ${path}`).join("\n")}`,
     files.length < snapshot.changes.length &&
       `# Assigned lines against the base\n\n${assignedLines(files, snapshot)}`,
@@ -185,10 +191,9 @@ export async function reviewQuestion(
       `${priorDecisions(previous)}\n\nLeave closed findings out of the "earlier" list. If the same breach returns, link its number in "problems" and explain why.`,
     earlier.length > 0 && `# Found earlier\n\n${EARLIER}\n\n${earlier.map(recall).join("\n\n")}`,
     earlier.some((finding) => finding.state === "accepted") &&
-      `Check the original operation first. For example, suppose finding 4 was excused only while A was the sole caller. B now uses the same code. If both operations break the rule:
-- In "problems", report A's failure with "earlier": 4 and explain in "why" how the exception expired.
-- Add B's failure to "problems" without a number.
-- Leave 4 out of the "earlier" list.`,
+      `The number stays with the original operation. Suppose finding 4 was excused only while A was the sole caller. B now shares the code and both break the rule.
+- Report A first in "problems" with "earlier": 4, even if A is unchanged. Explain why the exception expired.
+- Report B separately without a number. Leave 4 out of the "earlier" list.`,
   );
 }
 
@@ -208,9 +213,9 @@ function priorDecisions(previous: Finding[]) {
 const recall = (finding: Finding) =>
   `${finding.number} (${finding.state}): ${describeProblem(finding)}${finding.reason ? `\nAccepted because: ${finding.reason}` : ""}${finding.resolution ? `\nHistory: ${finding.resolution}` : ""}`;
 
-export const describeProblem = ({ path, quote, problem, evidence, doneWhen }: Problem) => {
+export const describeProblem = ({ title, path, quote, problem, evidence, doneWhen }: Problem) => {
   const seen = evidence ? `See ${evidence.path}\n> ${evidence.quote.trim()}\n` : "";
-  return `${path}\n> ${quote.trim()}\n${problem}\n${seen}Done when: ${doneWhen}`;
+  return `${title ? title + "\n" : ""}${path}\n> ${quote.trim()}\n${problem}\n${seen}Done when: ${doneWhen}`;
 };
 
 const LABELS = {
@@ -251,7 +256,7 @@ function numbers({ copies, surprising, leftovers }: ReturnType<typeof evidence>)
 
 /** Something to check: a problem that a reviewer found, and why the author says it is fine if they did. */
 export type Claim = {
-  problem: Problem & Pick<Finding, "refused">;
+  problem: Problem & Pick<Finding, "replies">;
   previous?: Finding;
   why?: string;
   reason?: string;
@@ -269,21 +274,21 @@ export const checkQuestion = (
     repair(changes),
     changes &&
       !claims[0]?.reason &&
-      "Verify the reason for raising each claim now, even if the reviewer omitted it. Include the specific evidence in goesWrong for each claim that stands.",
+      "Verify why each claim arises now, even if no reason was given. Include the specific evidence in goesWrong for each claim that stands.",
     priorDecisions(prior),
     ...claims.map(({ problem, previous, why, reason }, at) =>
       page(
         `# Finding ${at + 1}\n\n${describeProblem(problem)}`,
         previous && `Earlier finding\n${recall(previous)}`,
-        why && `Reviewer’s explanation: ${why}`,
+        why && `Why this was raised: ${why}`,
         changes &&
           !why &&
           !reason &&
           "No explanation for raising this now. Establish the missed evidence or changed premise yourself.",
         reason && `The author's reason: ${reason}`,
         reason &&
-          problem.refused &&
-          `Reasons refused before:\n${problem.refused.map((past) => `- "${past.reason}" was refused: ${past.why}`).join("\n")}`,
+          problem.replies &&
+          `Earlier replies:\n${problem.replies.map((past) => `- ${past.narrowed ? "Finding narrowed" : "Reason refused"} after "${past.reason}": ${past.why}`).join("\n")}`,
       ),
     ),
   );
@@ -298,25 +303,20 @@ const AROUND = 30;
  * Looks up what a reviewer would look up first, because every round of lookups makes the run longer. For leftovers that is the
  * code around every line that still has one of the names.
  */
-async function lookAhead(leftovers: Hint[], snapshot: Snapshot): Promise<string> {
+function lookAhead(leftovers: Hint[], snapshot: Snapshot): string {
   const places = leftovers.flatMap(({ lines }) => lines);
   const byPath = Map.groupBy(places, ({ path }) => path);
   for (const { path } of snapshot.changes) byPath.delete(path);
-  const all = await Promise.all(
-    Array.from(byPath, async ([path, found]) => {
-      const lines = found.map(({ line }) => line);
-      const from = Math.max(1, Math.min(...lines) - AROUND);
-      const lookup = {
-        tool: "read" as const,
-        args: { path, from, lines: Math.max(...lines) + AROUND - from },
-      };
-      return { ...lookup, seen: await look(snapshot, lookup) };
-    }),
-  );
+  const sections = Array.from(byPath, ([path, found]) => {
+    const lines = found.map(({ line }) => line);
+    const from = Math.max(1, Math.min(...lines) - AROUND);
+    const count = Math.max(...lines) + AROUND - from;
+    return `## ${path}\n\n${numberedRead(snapshot, { path, from, lines: count })}`;
+  });
   return page(
-    all.length > 0 &&
+    sections.length > 0 &&
       "# Around those names\n\nThe code around each of the lines above that is in a file the change did not touch. There is no need to read it again.",
-    ...all.map(({ args, seen }) => `## ${args.path}\n\n${seen}`),
+    ...sections,
   );
 }
 
@@ -326,6 +326,10 @@ export async function look(
   { tool, args }: Lookup,
 ): Promise<string> {
   if (tool === "search") return snapshot.search(String(args.pattern ?? ""), String(args.within ?? ""));
+  return numberedRead(snapshot, args);
+}
+
+function numberedRead(snapshot: Pick<Snapshot, "read">, args: Lookup["args"]) {
   const text = snapshot.read(String(args.path ?? ""));
   if (text === undefined) return `There is no text file at ${args.path}.`;
   const lines = text.split("\n");

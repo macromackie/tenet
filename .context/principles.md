@@ -1,103 +1,137 @@
 ---
 type: strategy
 title: Principles
-description: How to decide what belongs in Tenet and what to do when good aims compete.
+description: How to keep Tenet simple, decide when to interrupt an author and recognize a complete repair.
 ---
 
 # Principles
 
+## What belongs in Tenet?
+
+**Keep the everyday decision simple.** An author runs `tenet` on the diff,
+reads the evidence and either fixes the problem or explains an exception.
+A better review should ask less of the author.
+
+**Give each job one owner.** Git supplies snapshots and searches.
+[Pi](https://github.com/earendil-works/pi) runs the agents. Code selects work,
+validates answers and tracks decisions. Reviewers and checkers judge the change
+against the owner's contracts. The author runs tests and chooses the repair.
+
+**Fix a miss at its source.** Reproduce the problem. Read the rule and the
+[trace](design.md#watching-a-run). Was the rule unclear? Did a reviewer miss a
+caller, a checker drop a fact or the report lose a condition? Did the author
+receive the evidence in time to act on it?
+
+- Use a type, test or linter for a decision it can make reliably.
+- For a mistaken judgment, try a clearer contract first. Then check the
+  evidence, the question and the model. Replace unclear wording before
+  adding instructions.
+- **Keep the core stable.** Start with what the author or reviewer read.
+  Prefer a clearer rule, prompt or step in the agent's instructions.
+  Before adding a command, model call or saved state, name the demonstrated
+  failure that better guidance cannot solve. Retire the path it replaces.
+
+**Keep experiments in the [evaluation suite](../workspaces/evals/README.md).**
+Try an unfamiliar failure and a correct alternative. Check the next change too.
+If the only gain is speed, say how much time the author saved. If the benefit
+is unclear, keep the simpler design.
+
 ## What deserves a finding?
 
-**Name the rule and the cause.** Show how the selected change breaks a contract
-the owner chose. A change can promise a new result and deliver it to only some
-callers. Point to the edit that creates that obligation and the route that escapes
-it, even if that route lies outside the selected files. Leave unrelated old defects
-out of a diff review. Use `tenet --all` to judge existing code in its own right.
+**Show how the diff breaks the owner's rule.** Point to the selected edit
+that breaks a promise or leaves it only partly fulfilled. An unchanged route
+can still bypass a new requirement. Evidence can come from any file.
+Leave unrelated old defects for `tenet --all`.
 
-**Show the consequence.** Trace an input the caller can actually supply. Check the
-guards that might prevent the failure. Compare the result before and after the change.
-Any of these can establish a breach.
+**Prove each claim.** An independent checker should try to disprove it.
+Start with the owner's words. Which result did they ask to change? Which
+nearby case should still work? A difference from the old code can be the
+point of the change. A search that found no callers can miss a public export.
 
-| Evidence | What to show |
+| Claim | Evidence |
 | --- | --- |
-| A new promise is only partly kept | The contract requires suspension to block member access. The new guard closes the timeline but an existing link still opens the file. |
-| Working behavior breaks | The active loan list used to return all rows. A new default limit hides loan 201. |
-| The change breaks an explicit design rule | The contract assigns fee policy to loans. The change moves the calculation into the queue and leaves only a forwarding function in loans. |
-| One policy now needs two edits | The booking email formats pickup and return dates separately. Change the existing date format in one place and the email shows two styles. |
+| A caller gets the wrong result | Follow a possible input through guards and helpers to the code that uses the result. Compare the same case before and after. |
+| The change breaks a written design rule | Identify the rule and where the work happens. If loans must own fee policy, moving the calculation into the queue breaks that rule even when every fee is correct. |
+| A policy now has two implementations | Give a reachable input where each site decides the outcome. A check that repeats an earlier guarantee may be redundant without deciding anything. Show which caller a fix to one site would miss. |
 
-A rule against unused options needs evidence about today's callers. Inventing a future
-caller adds nothing. Similar code can serve different jobs. Allow a migration that moves
-real work toward a clear destination, protects callers and says when the old path can go.
+**Show why the decisions must agree today.** A quote for our locker and
+the final charge for that locker must follow the same tariff. If each computes
+the price independently, changing only the charge leaves a customer with a
+stale quote. A partner's warehouse can have its own tariff even when the math
+is identical. Leave it alone. A written design rule can still require a
+particular owner for the calculation even when every price is right.
 
 ## What does the author need?
 
-**Check each route.** Trace the same case through every path to a required
-result, even if the first one works. Include routes that bypass the edited code.
-Follow the next call with earlier state still in place. Compare the nearest
-case the rule allows to differ.
+**Make the next check obvious.** Ask what would still fail after the most
+obvious partial fix. Lead with a small example the author can try. Point
+to the decision and the next caller that uses its result.
+For a shared operation, identify the other site and which differences
+to preserve. Let the author choose the implementation.
+[Staged migrations](goals.md#choose-the-design-you-want-to-keep) can move one
+caller at a time.
 
-Suppose a guest may see only events since joining. An editor downloads the full
-history, then becomes a guest. With the same account and events, a fresh export
-may respect the cutoff while a cached download still returns everything. Check
-both routes again when the editor role returns.
+**Try the next call with existing state.** Suppose guests may see only events
+since joining. An editor downloads the full history, then becomes a guest.
+A fresh export may respect the cutoff while a cached download still returns
+everything. Check both routes as a guest and again when the editor role returns.
 
-**Give the author one batch.** Combine findings one edit can settle. Keep independent
-defects separate even on the same line. If the rules conflict, name the decision the
-owner must make. Show complete diagnoses in order. On a long report, index the remaining
-issues and tell the author where to read them.
+For example, a validator misses a negative quantity in a batch.
 
-**Test the advice.** Have an independent checker look for the strongest evidence against
-the finding. Would the proposed fix solve the failure and preserve nearby behavior?
-Show the relevant line, the consequence and [an example the author can try](research/repair.md#compare-the-advice).
-Distinguish tracing the code from running a test.
-State the required outcome under “Done when”. Leave the implementation open unless the rule specifies it.
+> Loading writes `Qty` at `.count`. Validation looks for `count` at the root,
+> so `-1` gets through. Trace both paths to the same field. Check that row 1
+> reports an error for `Qty` and keeps the valid field beside it.
 
-For the [loan lists](../workspaces/evals/cases/loans-that-have-ended.yaml), hard-coding
-200 removes the unused option but still hides loan 201. Give the author a way to check both lists.
+The example gives the author a way to check their own fix. Requiring a
+particular helper would make them defend other valid solutions.
 
-> **Done when** the unused limit option is gone, all active loans appear in due date
-> order even with 201 loans, and all ended loans appear latest first.
+**Keep the evidence when combining findings.** Show the line and
+[an example the author can try](research/repair.md#compare-the-advice).
+For behavior, give the input, what the caller gets and what they should get.
+Distinguish reading code from running a test. Drop unsupported claims from
+the title, evidence, explanation and completion condition together.
+Combine findings one fix settles. Keep independent defects separate.
+
+**A correction must reach the author.** If a reply disproves part of
+a finding, check the remaining request against the original example.
+The [Rich review](../workspaces/evals/README.md#what-got-in-the-way)
+conceded that the default should stay and still told the author to
+change it. A valid objection to a new option cannot justify that demand.
+
+“Done when” states the required outcome. Leave the implementation open unless
+the rule specifies it. For the [loan lists](../workspaces/evals/cases/loans-that-have-ended.yaml),
+hard-coding 200 would remove an unused option but still hide loan 201.
+
+> **Done when** the unused limit option is gone, all active loans appear in due
+> date order even with 201 loans, and all ended loans appear latest first.
 
 ## What changes after an edit?
 
-**Start with the repair.** Try the original trigger and the closest case that should
-still work. Follow the edits through callers, including unchanged ones. Check the
-whole selected diff for other failures too. For a continuing breach, link the earlier
-finding and refresh the title, evidence, consequence and outcome together.
+**Keep the finish line stable.** “Done when” describes the owner's rule.
+If the reviewer got it wrong, correct it. Otherwise close the finding as
+soon as the repair meets it. Never require the author's fix to resemble
+the reviewer's suggestion.
 
-**Explain a late finding.** Compare the repair with the last complete review.
-Which failure did the edit introduce? Which premise changed? Which failure or
-explicit design rule did the earlier review miss? A list of edited files alone
-cannot establish when a line changed. If the comparison is unavailable, check
-the full assignment and say what the current code proves.
+**Check the original promise.** Trace the example and each named caller
+through the repair. If the patch singles out one case, try another that
+should work for the same reason. A parser that handles a semicolon can
+still [break on a comma](research/next-case.md). Keep the original
+working case too. For a design repair, locate the
+decision and follow each caller to it. Check the full selected diff.
+Link any continuing breach to its earlier finding and refresh the evidence.
 
-Have a fresh checker verify the claim and supply any missing proof it can establish.
-A real breach still matters when the reviewer left out the explanation. A change
-of preference alone cannot justify another edit.
+**Explain a late finding.** Show what the repair broke, which premise changed
+or what the previous review missed. A checker can supply missing proof. When
+the previous tree is unavailable, say what the current code proves. File names
+alone cannot date an edit. A change of preference cannot justify another round.
 
-**Keep exceptions within their scope.** A comment edit leaves an exception for an
-interactive sender intact. If a new queued caller uses that sender, check the queued
-path against the rule. An exception for the interactive command can still be valid.
-If the owner allowed it only while that command was the sole caller, the exception
-expires. Reopen the original operation under its number and report any separate
-failure in the new caller as its own finding.
+**Keep exceptions within their scope.** Suppose the owner allowed retries
+only while an interactive command was the sole caller. A comment edit leaves
+that reason intact. A new queued caller invalidates it. Reopen the original
+operation under its number and report a separate breach in the new caller
+as its own finding.
 
-**Keep the limits visible.** A reviewer can confirm a fix. A checker can accept a reason
-for an exception. State its scope and flag facts the checker could not verify. Explain
-closures when a file leaves the change or a contract disappears. Repeating or narrowing
-the review cannot settle a finding. A pass requires at least one contract and no open
-issues or unanswered questions in scope. Name uncovered files. If a checker cannot
-finish, report the incomplete review.
-
-## What belongs in Tenet?
-
-**Keep the smallest system that does the job.** Git owns snapshots and searches.
-[Pi](https://github.com/earendil-works/pi) runs the agents. Types, tests and linters handle
-what they can decide reliably. Keep experiments in the [evaluation suite](../workspaces/evals/README.md).
-A new option, agent or abstraction needs a real job that the simpler design cannot do.
-
-**Fix the source of the mistake.** Reproduce the failure. Use the code and the owner's rule
-to decide what the reviewer should have concluded. Then examine the contract, the
-evidence the reviewer saw, the question and the model. Fix the part that failed.
-Add code only when simpler remedies fall short. Try the fix on a different incident
-and on a change that should pass.
+**Keep the limits visible.** Explain closures and accepted exceptions. Flag
+facts the checker could not verify. Narrowing a review cannot settle a finding.
+A pass needs at least one contract and no open issues or unanswered questions
+in scope. Report gaps in coverage and interruptions.

@@ -80,14 +80,23 @@ test("the starter contracts load without Tenet's own module map", () => {
 test("an oversized diagnosis stays complete in the full report while the terminal shows its index", async () => {
   using repository = new Repository(FILES);
   repository.write({ "src/a.ts": "first();\n", "src/b.ts": "second();\n" });
+  const failure = {
+    stands: true,
+    why: "Both callers ignore errors.",
+    goesWrong: "The request failed. ".repeat(400),
+    doneWhen: "Report failed requests.",
+  };
   const { report } = await repository.check({
-    review: () => ({
-      problems: [
-        problem("src/a.ts", "first();"),
-        { ...problem("src/b.ts", "second();"), title: "Second problem" },
-      ],
-    }),
-    check: () => ({ goesWrong: "The request failed. ".repeat(400), doneWhen: "Report failed requests." }),
+    review: () => ({ problems: [problem("src/a.ts", "first();"), problem("src/b.ts", "second();")] }),
+    check: () => [
+      "verdict",
+      {
+        findings: [
+          { ...failure, number: 1 },
+          { ...failure, number: 2, title: "Second problem" },
+        ],
+      },
+    ],
   });
   using snapshot = freeze(repository.root);
   const page = issuePage({ ...report, plan: { ...report.plan, snapshot } });

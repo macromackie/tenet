@@ -1,0 +1,322 @@
+repo: python-poetry/tomlkit
+source: tomlkit
+cases:
+  - name: tomlkit-cleared-lists
+    set: third
+    before: "229ee8660872df482a56c93c83b14ac98fedf864"
+    after: "6b5f079099d4bd77b442f4fae96a10790ba3d55c"
+    request: |
+      An empty list disables our default alerts. When we remove the last
+      entry from an array of tables, the saved file loses the key and the
+      defaults come back. Save an empty list at the same path, even after
+      another section or inside one account in an array of accounts.
+      We need to be able to add alerts again after saving.
+    example: |
+      from tomlkit import parse
+      doc = parse("[[alerts]]\nlevel = 2\n")
+      doc["alerts"].pop()
+      assert doc.unwrap() == {"alerts": []}
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      plan = "[account.plan]\nlimit=10\n"
+      for header, path in [
+          ("[plan]\nlimit=10\n[[alerts]]", ("alerts",)),
+          ("[[mail.alerts]]", ("mail", "alerts")),
+          ("[account]\nid=3\n" + plan + "[[account.alerts]]", ("account", "alerts")),
+          ("[account]\n" + plan + "[[account.mail.alerts]]", ("account", "mail", "alerts")),
+          ("[[account]]\nid=1\n[[account.alerts]]\nlevel=4\n[[account]]\nid=2\n"
+           + plan + "[[account.alerts]]", ("account", 1, "alerts")),
+      ]:
+          text = header + "\nlevel=2\n"
+          doc = parse(text)
+          expected = tomllib.loads(text)
+          items, wanted = doc, expected
+          for key in path:
+              items, wanted = items[key], wanted[key]
+          items.pop()
+          wanted.clear()
+          assert tomllib.loads(dumps(doc)) == expected
+          items.append({"level": 5})
+          wanted.append({"level": 5})
+          assert doc.unwrap() == tomllib.loads(dumps(doc)) == expected
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "[[alerts]]\nlevel=1 # local\n[[alerts]]\nlevel=2\n"
+      doc = parse(text)
+      assert dumps(doc) == text
+      del doc["alerts"][1]
+      assert "[[alerts]]" in dumps(doc) and "# local" in dumps(doc)
+      assert tomllib.loads(dumps(doc)) == {"alerts": [{"level": 1}]}
+      del doc["alerts"]
+      assert tomllib.loads(dumps(doc)) == {}
+
+  - name: tomlkit-derived-comments
+    set: third
+    before: "eec255e2bdf7719f40a8a01f25085e63b4658893"
+    after: "e781ee0418c3713a47807b041887d76f8afcf755"
+    request: |
+      We preview revised settings by doing arithmetic on numbers, dates and
+      timestamps, replacing parts of a time, and adding suffixes to strings.
+      Changing the comment or indentation on a preview also changes the
+      file we started from. Let each result inherit the original formatting
+      and let us edit either one independently.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("  count = +4 # seats\n")
+      assert dumps({"next": doc["count"] + 1}) == "  next = +5 # seats\n"
+    check: |
+      import tomllib
+      from datetime import timedelta
+      from tomlkit import dumps, parse
+      for raw, revise in [
+          ("+7", lambda v: v - 2),
+          ("2.5", lambda v: v * 3),
+          ("'audit'", lambda v: v + "-new"),
+          ("2024-03-01", lambda v: v - timedelta(days=1)),
+          ("2024-02-29T19:00:00Z", lambda v: v + timedelta(hours=7)),
+          ("08:30:00", lambda v: v.replace(hour=9)),
+      ]:
+          text = f"  current = {raw} # approved\n"
+          doc = parse(text)
+          proposed = revise(doc["current"])
+          preview = {"next": proposed}
+          assert dumps(preview).startswith("  next") and "# approved" in dumps(preview)
+          proposed.comment("draft").indent(4)
+          assert dumps(doc) == text
+          doc["current"].comment("released").indent(0)
+          output = dumps(preview)
+          assert output.startswith("    next") and "# draft" in output
+          assert tomllib.loads(output)["next"] == revise(tomllib.loads(text)["current"])
+    preserve: |
+      from tomlkit import dumps, parse
+      doc = parse("  price = +4 # retail\n")
+      doc["price"].comment("wholesale").indent(1)
+      assert dumps(doc) == " price = +4 # wholesale\n"
+      doc["price"] += 3
+      assert dumps(doc) == " price = +7 # wholesale\n"
+
+  - name: tomlkit-late-stop-details
+    set: third
+    before: "c46482be9b036c935a193f553c258e4e6e8e3abe"
+    after: "de68fd06eef61aab0d50d69fb589a43f00a046bf"
+    request: |
+      Our route files put a map section between the last [[stop]] and
+      [stop.window]. Parsing reports a duplicate stop. Attach later
+      subtables to the most recent stop, even several levels down or
+      across multiple sections. Keep every stop and its details on save.
+    example: |
+      from tomlkit import parse
+      doc = parse("[[stop]]\nid=1\n[stop.window]\nstart=9\n")
+      assert doc["stop"][0]["window"]["start"] == 9
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      from tomlkit.exceptions import ParseError
+      text = ("[[stop]]\nid=1\n[stop.window]\nstart=9\n[[stop]]\nid=2\n"
+              "[map]\nscale=3\n[stop.window]\nstart=12\n"
+              "[route]\nkm=4\n[stop.fee.local]\nrate=2\n")
+      expected = tomllib.loads(text)
+      try:
+          doc = parse(text)
+      except ParseError as error:
+          raise AssertionError("Rejected details for the last stop") from error
+      assert doc.unwrap() == expected
+      doc["stop"][-1]["window"]["start"] = 15
+      expected["stop"][-1]["window"]["start"] = 15
+      assert tomllib.loads(dumps(doc)) == expected
+    preserve: |
+      from tomlkit import parse
+      from tomlkit.exceptions import ParseError
+      text = "[[stop]]\nid=1\n[map]\nscale=9\n"
+      for invalid in ("[stop]\nid=2\n", "[stop.id]\nname='bad'\n"):
+          try:
+              parse(text + invalid)
+          except ParseError:
+              continue
+          raise AssertionError("Accepted a conflicting definition")
+    next:
+      - request: |
+          The exporter reads doc.value. When [[tour.stop]] entries are
+          separated by other sections it sees only the last group. Include
+          every entry in file order, even for deeper paths, and keep repeated
+          reads consistent with the file.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          for path in ("tour.stop", "tour.plan.stop"):
+              text = (f"[[{path}]]\nid=1\n[[{path}]]\nid=2\n[map]\nscale=9\n"
+                      f"[[{path}]]\nid=3\n[route]\nkm=4\n[[{path}]]\nid=4\n")
+              doc = parse(text)
+              expected = tomllib.loads(text)
+              for _ in range(2):
+                  assert doc.value == expected
+              assert tomllib.loads(dumps(doc)) == expected
+
+  - name: tomlkit-commented-appends
+    set: fourth
+    before: "c923a4e08755c6fab3f81fe7c374e38b731ec7a3"
+    after: "3cbff92ce475dbf130bfd15ca4bb5609fac9d70d"
+    request: |
+      Our editor loses new port numbers when the last line of an array
+      has several values followed by a comment. This affects parsed files
+      and rows built with add_line. For append, extend and insert at the
+      end, keep the comment and start the next value on a fresh line with
+      the same indentation and line ending.
+    example: |
+      import tomllib
+      from tomlkit import dumps, parse
+      doc = parse("ports = [\n  81, 82,\n]\n")
+      doc["ports"].append(83)
+      assert tomllib.loads(dumps(doc))["ports"] == [81, 82, 83]
+    check: |
+      import tomllib
+      from tomlkit import array, dumps, parse
+      for newline, indent in [("\n", "  "), ("\r\n", "\t")]:
+          text = f"ports = [{newline}{indent}81, 82, # local{newline}]{newline}"
+          for mode in ("append", "extend", "insert"):
+              ports = parse(text)["ports"]
+              built = array()
+              built.add_line(81, 82, indent=indent, comment="local")
+              for values in (ports, built):
+                  if mode == "append":
+                      values.append(83)
+                  elif mode == "extend":
+                      values.extend([83, 84])
+                  else:
+                      values.insert(len(values), 83)
+                  output = dumps({"ports": values})
+                  ending = newline if values is ports else "\n"
+                  assert "# local" + ending + indent + "83" in output
+                  expected = [81, 82, 83, 84] if mode == "extend" else [81, 82, 83]
+                  assert tomllib.loads(output)["ports"] == expected
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      doc = parse("ports = [81, 83]\n")
+      doc["ports"].insert(1, 82)
+      doc["ports"].append(84)
+      assert dumps(doc) == "ports = [81, 82, 83, 84]\n"
+      doc = parse("ports = [\n  81, # local\n]\n")
+      doc["ports"].append(82)
+      assert tomllib.loads(dumps(doc))["ports"] == [81, 82]
+      assert "# local" in dumps(doc)
+
+  - name: tomlkit-literal-paths
+    set: fourth
+    before: "56bf1586ea64019a6f59089c169fd94e69eee4f1"
+    after: "e67098d549788d7383064102ec38d82aaddfb09a"
+    request: |
+      Replacing a single-quoted path with a Python string switches it to
+      double quotes and doubles all the backslashes. Keep single quotes
+      and comments when the new value fits, including at the root, in ordinary
+      and inline tables and in an array of tables. Use escaping when needed
+      and respect the quoting style of an explicit TOML string.
+    example: |
+      from tomlkit import dumps, parse
+      doc = parse("path = 'old' # local\n")
+      assert dumps(doc) == "path = 'old' # local\n"
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = ("path = 'old' # local\ncache = {path = 'old'}\n"
+              "[logs]\npath = 'old'\n[[mount]]\npath = 'old'\n")
+      doc = parse(text)
+      expected = tomllib.loads(text)
+      def roots(data):
+          return data, data["cache"], data["logs"], data["mount"][0]
+      for i, (entry, target) in enumerate(zip(roots(doc), roots(expected))):
+          path = rf'C:\work\set{i}'
+          entry["path"] = target["path"] = path
+          assert "'" + path + "'" in dumps(doc)
+      assert "# local" in dumps(doc) and tomllib.loads(dumps(doc)) == expected
+      for value in ("O'Brien", "first\nsecond"):
+          doc = parse(text)
+          for entry, target in zip(roots(doc), roots(expected)):
+              entry["path"] = target["path"] = value
+          assert tomllib.loads(dumps(doc)) == expected
+    preserve: |
+      import tomllib
+      from unittest import TestCase
+      from tomlkit import dumps, parse, string
+      from tomlkit.exceptions import ConvertError
+      doc = parse("path = 'old'\n[cache]\npath = \"old\"\n")
+      doc["path"] = string("chosen", literal=False)
+      doc["cache"]["path"] = "new"
+      output = dumps(doc)
+      assert '"chosen"' in output and '"new"' in output
+      assert tomllib.loads(output) == {"path": "chosen", "cache": {"path": "new"}}
+
+      source = "paths.home = 'local'\nport = 80\npaths.log = 'app'\n"
+      doc = parse(source)
+      with TestCase().assertRaises(ConvertError):
+          doc["paths"] = None
+      assert dumps(doc) == source, dumps(doc)
+
+  - name: tomlkit-root-settings
+    set: fourth
+    before: "21a4942ed31e773061c9fc047d55b1bb3c637ee3"
+    after: "495a42ecc9119eaaeb895def0fd025a71cd1cf60"
+    request: |
+      Our migration reads dotted settings like pump.flow.speed, adds a
+      limits table under pump.flow and then writes a file revision at the
+      root. On reload the revision belongs to limits. Keep new root values
+      at the root for shallow and deep dotted keys, including when limits
+      is an array of tables. Keep comments and leave plain dotted settings
+      in place when no table header is needed.
+    example: |
+      import tomllib
+      from tomlkit import dumps, parse
+      doc = parse("pump.speed = 2\n")
+      doc["revision"] = 3
+      assert tomllib.loads(dumps(doc))["revision"] == 3
+    check: |
+      import tomllib
+      from tomlkit import dumps, parse
+      for prefix in ("pump", "pump.flow", "pump.flow.inlet"):
+          for limits in ({"low": 1}, [{"low": 1}, {"low": 2}]):
+              text = f"unit = 'm'\n{prefix}.speed = 4 # nominal\n"
+              doc = parse(text)
+              expected = tomllib.loads(text)
+              for data in (doc, expected):
+                  branch = data
+                  for part in prefix.split("."):
+                      branch = branch[part]
+                  branch["limits"] = limits
+                  data["revision"] = 3
+                  data.update({"enabled": True})
+              assert doc.unwrap() == expected
+              assert tomllib.loads(dumps(doc)) == expected
+              assert "# nominal" in dumps(doc)
+    preserve: |
+      import tomllib
+      from tomlkit import dumps, parse
+      text = "pump.flow.speed = 4\n"
+      doc = parse(text + "[report]\nrows = 8\n")
+      doc["revision"] = 3
+      output = dumps(doc)
+      assert output.startswith(text)
+      assert tomllib.loads(output) == {**tomllib.loads(text), "revision": 3, "report": {"rows": 8}}
+    next:
+      - request: |
+          We now import files that put [pump.flow.limits] first, then
+          declare flow.speed under [pump]. Let those dotted settings
+          extend an implicit parent while still rejecting a second
+          definition of an explicitly declared table.
+        check: |
+          import tomllib
+          from tomlkit import dumps, parse
+          from tomlkit.exceptions import ParseError
+          for gap in ("", "[report]\nrows=2\n"):
+              text = "[pump.flow.limits]\nlow=3\n" + gap + "[pump]\nflow.speed=4\n"
+              try:
+                  doc = parse(text)
+              except ParseError as error:
+                  raise AssertionError("Rejected a new setting in an implicit table") from error
+              assert doc.unwrap() == tomllib.loads(dumps(doc)) == tomllib.loads(text)
+              try:
+                  parse(text.replace("[pump.flow.limits]", "[pump.flow]"))
+              except ParseError:
+                  continue
+              raise AssertionError("Accepted a redefinition of an explicit table")

@@ -1,0 +1,584 @@
+repo: marshmallow-code/marshmallow
+source: src/marshmallow
+cases:
+  - name: marshmallow-typed-imports
+    set: ninth
+    before: "e28da9afd4249f00bfb568bf69cbdf30110c93b5"
+    after: "b047565aec9a76a877197f0edd2c62cc5ec9b236"
+    request: |
+      Our scheduling service runs the same schema on JSON records and on
+      records that have already been decoded. Let Date, Time, DateTime,
+      TimeDelta and Enum load their native Python values even with a custom
+      input format or a typed enum value. Keep timezone rules and validators
+      in force. Mixed batches should still parse ordinary wire values and
+      report bad input at its original position.
+    example: |
+      from datetime import date, timedelta
+      from marshmallow import Schema, fields
+
+      class Shift(Schema):
+          day = fields.Date(format="%d/%m/%Y")
+          length = fields.TimeDelta(precision="minutes")
+
+      assert Shift().load({"day": "02/06/2026", "length": 20}) == {
+          "day": date(2026, 6, 2), "length": timedelta(minutes=20)
+      }
+    check: |
+      from datetime import date, datetime, time, timedelta, timezone
+      from enum import Enum
+      from marshmallow import Schema, ValidationError, fields
+
+      class Duty(Enum):
+          ON = 1
+          OFF = 0
+
+      def check_day(value):
+          if value.weekday() > 4:
+              raise ValidationError("closed")
+
+      class Shift(Schema):
+          day = fields.Date(format="%d/%m/%Y", validate=check_day)
+          start = fields.Time(format="%H:%M")
+          length = fields.TimeDelta(precision="minutes")
+          duty = fields.Enum(Duty, by_value=fields.Int())
+          logged = fields.DateTime(format="timestamp_ms")
+
+      shift = Shift(many=True)
+      native = {"day": date(2026, 6, 2), "start": time(8, 30, 1),
+                "length": timedelta(seconds=90), "duty": Duty.OFF,
+                "logged": datetime(2026, 6, 2, 8, 29)}
+      mixed = {"start": "17:15", "duty": "1", "length": native["length"]}
+      assert shift.validate([native, mixed]) == {}
+      assert shift.load([native, mixed]) == [
+          native, {"start": time(17, 15), "duty": Duty.ON, "length": timedelta(seconds=90)}
+      ]
+      assert shift.validate([native, {"day": date(2026, 6, 6)}]) == {1: {"day": ["closed"]}}
+      assert fields.Enum(Duty).deserialize(Duty.ON) is Duty.ON
+
+      utc = timezone.utc
+      local = datetime(2026, 6, 2, 8, tzinfo=timezone(timedelta(hours=2)))
+      assert fields.NaiveDateTime(timezone=utc).deserialize(local) == datetime(2026, 6, 2, 6)
+      aware = fields.AwareDateTime(default_timezone=utc).deserialize(native["logged"])
+      assert aware.tzinfo == utc
+      for field, value in [(fields.AwareDateTime(), native["logged"]), (fields.NaiveDateTime(), local)]:
+          try:
+              field.deserialize(value)
+          except ValidationError:
+              pass
+          else:
+              raise AssertionError("Timezone restriction bypassed")
+    preserve: |
+      from datetime import datetime, timezone
+      from marshmallow import Schema, fields
+
+      class Log(Schema):
+          stamps = fields.List(fields.AwareDateTime())
+          duration = fields.TimeDelta(precision="minutes")
+
+      row = {"stamps": ["2026-01-01T00:00:00+00:00"], "duration": 0.5}
+      schema = Log()
+      loaded = schema.load(row)
+      assert loaded["stamps"] == [datetime(2026, 1, 1, tzinfo=timezone.utc)]
+      assert schema.dump(loaded) == row
+      errors = schema.validate([row, {"stamps": ["2026-06-01T09:00:00"]}], many=True)
+      assert set(errors[1]["stamps"]) == {0}
+    next:
+      - request: |
+          A datetime loaded into Date keeps the time and later dumps it
+          into a date-only column. Keep just its local calendar date, even
+          with a UTC offset, before running Date validators. Keep DateTime
+          values intact.
+        check: |
+          from datetime import date, datetime, timedelta, timezone
+          from marshmallow import Schema, fields
+
+          seen = []
+          class Shift(Schema):
+              day = fields.Date(validate=seen.append)
+              stamp = fields.DateTime()
+
+          local = datetime(2026, 1, 1, 0, 30, tzinfo=timezone(timedelta(hours=6)))
+          shift = Shift()
+          row = shift.load({"day": local, "stamp": local})
+          assert seen == [date(2026, 1, 1)]
+          assert row == {"day": date(2026, 1, 1), "stamp": local}
+          assert shift.dump(row)["day"] == "2026-01-01"
+
+  - name: marshmallow-policy-choices
+    set: ninth
+    before: "e3e00836d64dc928ae7172dc180b50b381a7e929"
+    after: "50b2849ccaf6659fcfc362111102d2b62d0165f1"
+    request: |
+      Our configuration editor reads Python type hints to list the supported
+      unknown-field policies. Expose exclude, include and raise as literal
+      choices on Schema.Meta, schema construction, load, loads, Nested and
+      Pluck. Keep None for optional overrides. Leave enforcement to type
+      checkers so existing plugins can pass their own policy strings at
+      runtime. Preserve the normal policies and their precedence.
+    example: |
+      from marshmallow import EXCLUDE, INCLUDE, Schema, fields
+
+      class Import(Schema):
+          units = fields.Int()
+          class Meta:
+              unknown = EXCLUDE
+
+      row = {"units": "1", "source": "legacy"}
+      assert Import().load(row) == {"units": 1}
+      assert Import(unknown=INCLUDE).load(row) == {"units": 1, "source": "legacy"}
+    check: |
+      from types import UnionType
+      from typing import ClassVar, Literal, Union, get_args, get_origin, get_type_hints
+      from marshmallow import EXCLUDE, INCLUDE, RAISE, Schema, fields, pre_load
+      from marshmallow.schema import SchemaMeta
+
+      def options(hint):
+          if hint is type(None):
+              return {None}
+          if get_origin(hint) is Literal:
+              return set(get_args(hint))
+          if get_origin(hint) in (ClassVar, Union, UnionType):
+              return set().union(*(options(item) for item in get_args(hint)))
+          raise AssertionError(f"Cannot enumerate policy choices from {hint}")
+
+      choices = {EXCLUDE, INCLUDE, RAISE}
+      assert options(get_type_hints(Schema.Meta)["unknown"]) == choices
+      names = {"Schema": Schema, "SchemaMeta": SchemaMeta}
+      for caller in (Schema.__init__, Schema.load, Schema.loads, fields.Nested.__init__, fields.Pluck.__init__):
+          assert options(get_type_hints(caller, localns=names)["unknown"]) == choices | {None}
+
+      seen = []
+      class Plugin(Schema):
+          class Meta:
+              unknown = "audit"
+
+          @pre_load
+          def track(self, row, *, unknown, **kw):
+              seen.append(unknown)
+              return row
+
+      Plugin().load({})
+      schema = Plugin(unknown="import")
+      schema.loads("{}", unknown="preview")
+      schema.load({}, unknown=None)
+      class Batch(Schema):
+          event = fields.Nested(Plugin, unknown="trace")
+      Batch().load({"event": {}})
+      assert seen == ["audit", "preview", "import", "trace"]
+    preserve: |
+      from marshmallow import EXCLUDE, INCLUDE, RAISE, Schema, ValidationError, fields
+
+      class Row(Schema):
+          count = fields.Int()
+          class Meta:
+              unknown = INCLUDE
+
+      schema = Row(unknown=EXCLUDE)
+      text = '{"count":"4", "tag":"external"}'
+      assert Row().loads(text) == {"count": 4, "tag": "external"}
+      try:
+          schema.loads(text, unknown=RAISE)
+      except ValidationError as error:
+          assert set(error.messages) == {"tag"}
+          assert error.valid_data == {"count": 4}
+      else:
+          raise AssertionError("An unexpected field was accepted")
+      assert schema.loads(text) == {"count": 4}
+    next:
+      - request: |
+          Let Schema.from_dict take an optional unknown keyword with
+          the same typed choices as the constructor. Use it as the generated
+          schema's default without changing the base class, other generated
+          schemas or unrelated Meta settings. Keep instance overrides.
+        check: |
+          from typing import get_type_hints
+          from marshmallow import EXCLUDE, INCLUDE, RAISE, Schema, fields
+
+          class Source(Schema):
+              class Meta:
+                  unknown = RAISE
+                  many = True
+
+          policy = get_type_hints(Source.from_dict).get("unknown")
+          assert policy == get_type_hints(Schema.__init__)["unknown"]
+          Feed = Source.from_dict({"n": fields.Int()}, unknown=EXCLUDE)
+          rows = [{"n": "2", "extra": 0}]
+          assert Feed().load(rows) == [{"n": 2}]
+          assert Feed(unknown=INCLUDE).load(rows) == [{"n": 2, "extra": 0}]
+          assert Source().unknown == RAISE
+          assert Source.from_dict({})().unknown == RAISE
+
+  - name: marshmallow-localized-links
+    set: ninth
+    before: "28f911b1240f127cc37b0d400a47e3ae5d573faa"
+    after: "c1e727e16bed9851c6e77dde0119ee2d4f1ba08d"
+    request: |
+      Our translated catalog links fail URL validation when a hostname
+      contains accented letters or a non-Latin alphabet. Accept these in
+      subdomains, ordinary labels and top-level domains. Support single
+      labels where require_tld is disabled. Both the URL validator and URL
+      fields should return the original spelling. Count the 63-character
+      label limit on the input text. Keep the existing hyphen, scheme and
+      relative URL rules.
+    example: |
+      from marshmallow import fields, validate
+
+      link = "https://store.example.org/café"
+      assert validate.URL()(link) == link
+      assert fields.Url().deserialize(link) == link
+    check: |
+      from marshmallow import Schema, ValidationError, fields, validate
+
+      class Catalog(Schema):
+          published = fields.List(fields.Url(schemes={"https"}))
+          draft = fields.URL(require_tld=False, relative=True)
+
+      links = ["https://例え.テスト/新刊",
+               "https://fr.île-du-livre.fr:8443/a?x=1", "https://shop.рф",
+               "https://" + "é" * 63 + ".example"]
+      row = {"published": links, "draft": "http://bücher/neu"}
+      schema = Catalog()
+      assert schema.validate(row) == {}
+      assert schema.load(row) == row
+      assert validate.URL()(links[0]) == links[0]
+      assert validate.URL(require_tld=False)(row["draft"]) == row["draft"]
+      bad = ["https://L'été.example.org", "https://-münchen.de", "https://é-.fr",
+             "https://" + "é" * 64 + ".example", "http://münchen.de", "https://bücher"]
+      errors = schema.validate({"published": bad})
+      assert set(errors["published"]) == set(range(len(bad)))
+      try:
+          validate.URL(relative=True, absolute=False)(links[0])
+      except ValidationError:
+          pass
+      else:
+          raise AssertionError("An absolute link passed relative-only validation")
+    preserve: |
+      from marshmallow import Schema, fields, validate
+
+      class Listing(Schema):
+          public = fields.Url(error_messages={"invalid": "bad link"})
+          local = fields.Url(absolute=False, relative=True)
+
+      row = {"public": "https://xn--bcher-kva.de", "local": "/books?sort=title"}
+      assert Listing().load(row) == row
+      assert Listing().validate({"public": "/docs"}) == {"public": ["bad link"]}
+      assert validate.URL()("http://[::1]:8080/") == "http://[::1]:8080/"
+      assert validate.URL()("http://localhost/") == "http://localhost/"
+    next:
+      - request: |
+          Some catalog editors type the ideographic full stop (。) between
+          host labels. Treat it like a dot when checking the domain, including
+          the TLD requirement and empty labels. Keep the URL text unchanged.
+        check: |
+          from marshmallow import Schema, fields, validate
+
+          class Listing(Schema):
+              link = fields.Url()
+
+          link = "https://店。日本/商品。一覧"
+          assert Listing().validate({"link": link}) == {}
+          assert validate.URL()(link) == link
+          assert Listing().load({"link": link}) == {"link": link}
+          for host in ("店。。日本", "店。.com", "店。-abc.com"):
+              assert "link" in Listing().validate({"link": "https://" + host})
+
+  - name: marshmallow-hook-flags
+    set: tenth
+    before: "8b1d061825bbf2b7125a5b178155497e2cac4c91"
+    after: "6c7b3fe007d179abd00843a0aa507624bcd76c25"
+    request: |
+      Our schema generator swapped two positional booleans and silently
+      changed which records get validated. Require keyword arguments for
+      all flags on pre_load, post_load, pre_dump, post_dump and
+      validates_schema. Apply the same rule to many on set_hook. Reject
+      positional flags at registration, including on decorator factories.
+      Keep direct calls with the function first, bare decorators, positional
+      field names on validates and positional tags on set_hook working.
+    example: |
+      from marshmallow import Schema, fields, post_dump
+
+      class Report(Schema):
+          count = fields.Int()
+
+          @post_dump(pass_collection=True)
+          def wrap(self, rows, **kw):
+              return {"rows": rows}
+
+      assert Report().dump([{"count": "2"}], many=True) == {"rows": [{"count": 2}]}
+    check: |
+      from marshmallow import pre_dump, post_dump, pre_load, post_load, validates_schema
+      from marshmallow.decorators import PRE_LOAD, set_hook
+
+      def prepare(self, data, **kw):
+          return data
+
+      for register in (pre_load, post_load, pre_dump, post_dump, validates_schema):
+          for fn in (None, prepare):
+              try:
+                  register(fn, False)
+              except TypeError:
+                  pass
+              else:
+                  raise AssertionError(f"{register.__name__} accepted a positional flag")
+
+      try:
+          set_hook(prepare, PRE_LOAD, True)
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("set_hook accepted positional many")
+    preserve: |
+      from marshmallow import Schema, fields, post_load, pre_dump, validates, validates_schema
+      from marshmallow.decorators import PRE_LOAD, set_hook
+
+      events = []
+      def before(self, rows, **kw):
+          events.append(("batch", len(rows)))
+          return rows
+
+      def after(self, row, original, **kw):
+          return (row["n"], original["n"])
+
+      class Feed(Schema):
+          n = fields.Int()
+          begin = set_hook(before, PRE_LOAD, many=True)
+          finish = post_load(after, pass_original=True)
+
+          @validates("n")
+          def record(self, value):
+              events.append(("value", value))
+
+          @validates_schema(pass_collection=True, pass_original=True, skip_on_field_errors=False)
+          def audit(self, rows, original, **kw):
+              events.append(("audit", original[0]["n"]))
+
+          @pre_dump
+          def bump(self, row, **kw):
+              return {"n": row["n"] + 1}
+
+      feed = Feed(many=True)
+      assert feed.load([{"n": "4"}]) == [(4, "4")]
+      assert events == [("batch", 1), ("value", 4), ("audit", "4")]
+      assert feed.dump([{"n": 3}]) == [{"n": 4}]
+      assert feed.validate([{"n": "bad"}])
+      assert events[-1] == ("audit", "bad")
+    next:
+      - request: |
+          The generator can also send strings like "false" for named flags.
+          Reject non-boolean pass_collection, pass_original and
+          skip_on_field_errors values with TypeError at registration,
+          including when the function hasn't been supplied yet.
+        check: |
+          from marshmallow import pre_dump, post_dump, pre_load, post_load, validates_schema
+
+          for register in (pre_dump, post_dump, pre_load, post_load, validates_schema):
+              flags = ["pass_collection"]
+              if register in (post_dump, post_load, validates_schema):
+                  flags.append("pass_original")
+              if register is validates_schema:
+                  flags.append("skip_on_field_errors")
+              for flag in flags:
+                  assert callable(register(**{flag: False}))
+                  for value in ("false", 0, None):
+                      try:
+                          register(**{flag: value})
+                      except TypeError:
+                          pass
+                      else:
+                          raise AssertionError(f"{register.__name__} accepted {flag}={value!r}")
+
+  - name: marshmallow-pluck-header
+    set: tenth
+    before: "d08471b17880c62b789971ada638707a11d3f8d4"
+    after: "5761beab3985d654d712f9326e08bfb2e2ec9c4c"
+    request: |
+      Our importer assigns the blank column header to a nested identifier.
+      A regular Nested field honors data_key="" but Pluck looks for the
+      Python field name. Use the child field's bound data_key even when
+      it is empty, on both load and dump. Keep the declared name as the
+      fallback when no alias is set. Cover a single identifier and a list,
+      keeping error keys and item positions intact.
+    example: |
+      from marshmallow import Schema, fields
+
+      class Code(Schema):
+          number = fields.Integer(data_key="")
+      class Entry(Schema):
+          code = fields.Nested(Code)
+
+      entry = Entry()
+      assert entry.load({"code": {"": "7"}}) == {"code": {"number": 7}}
+      assert entry.dump({"code": {"number": 7}}) == {"code": {"": 7}}
+    check: |
+      from marshmallow import Schema, fields
+
+      class Code(Schema):
+          number = fields.Int(attribute="id", data_key="", required=True)
+          label = fields.Str()
+
+      class Legacy(Schema):
+          number = fields.Int(data_key="old", required=True)
+
+          def on_bind_field(self, name, field):
+              field.data_key = ""
+
+      class Shipment(Schema):
+          lead = fields.Pluck(Code, "number", data_key="Lead")
+          parts = fields.Pluck(lambda: Legacy, "number", many=True, data_key="Parts")
+
+      schema = Shipment()
+      row = {"Lead": "0", "Parts": ["3", "4"]}
+      assert schema.validate(row) == {}
+      record = {"lead": {"id": 0}, "parts": [{"number": 3}, {"number": 4}]}
+      assert schema.load(row) == record
+      assert schema.dump(record) == {"Lead": 0, "Parts": [3, 4]}
+      assert schema.load({"Parts": []}) == {"parts": []}
+      errors = schema.validate({"Parts": ["1", "bad", "2"]})
+      assert set(errors["Parts"]) == {1}
+      assert set(errors["Parts"][1]) == {""}
+    preserve: |
+      from marshmallow import Schema, fields
+
+      class Product(Schema):
+          sku = fields.Str()
+          weight = fields.Int(data_key="grams")
+      class Box(Schema):
+          item = fields.Pluck(Product, "sku", allow_none=True)
+          weights = fields.Pluck(Product, "weight", many=True)
+
+      box = Box()
+      row = {"item": "AA", "weights": [4, 0]}
+      record = {"item": {"sku": "AA"}, "weights": [{"weight": 4}, {"weight": 0}]}
+      assert box.load(row) == record
+      assert box.dump(record) == row
+      assert box.dump({"item": None}) == {"item": None}
+      assert box.dump({}) == {}
+    next:
+      - request: |
+          Our draft shipments sometimes lack the optional child identifier.
+          When Pluck dumps a present child with no selected value, emit
+          None in its place. Keep the positions in a collection and still
+          omit a missing parent field. Honor child dump defaults.
+        check: |
+          from marshmallow import Schema, fields
+
+          class Item(Schema):
+              code = fields.Int(data_key="")
+              label = fields.Str(dump_default="unnamed")
+          class Box(Schema):
+              lead = fields.Pluck(Item, "code")
+              items = fields.Pluck(Item, "code", many=True)
+              caption = fields.Pluck(Item, "label")
+
+          box = Box()
+          try:
+              row = box.dump({"lead": {}, "items": [{"code": 0}, {}, {"code": 2}], "caption": {}})
+          except KeyError:
+              raise AssertionError("Optional identifier missing") from None
+          assert row == {"lead": None, "items": [0, None, 2], "caption": "unnamed"}
+          assert box.dump({}) == {}
+
+  - name: marshmallow-nullable-enums
+    set: tenth
+    before: "3265c13945a9533f9a3ade8d47eb9b32412c4c27"
+    after: "ec2178c26b1a0b46e162a48a4aa5fd9840c0de59"
+    request: |
+      Our surveys store a skipped answer as an enum member whose value
+      is None. Dumping by value emits null, but loading that output fails.
+      For by-value fields with a None-valued member, default allow_none
+      to true and load null as Python None. Include fields that use a field
+      class or instance for value conversion. Keep explicit null policies,
+      missing-value rules, name lookup and other enums working as before.
+    example: |
+      from enum import Enum
+      from marshmallow import Schema, fields
+
+      class Reply(Enum):
+          SKIP = None
+          YES = 1
+      class Survey(Schema):
+          answer = fields.Enum(Reply, by_value=True)
+
+      assert Survey().dump({"answer": Reply.SKIP}) == {"answer": None}
+      assert Survey().load({"answer": 1}) == {"answer": Reply.YES}
+    check: |
+      from enum import Enum
+      from marshmallow import Schema, fields
+
+      class Choice(Enum):
+          NO = 0
+          SKIP = None
+          YES = 1
+
+      class Survey(Schema):
+          main = fields.Enum(Choice, by_value=True, required=True)
+          extras = fields.List(fields.Enum(Choice, by_value=fields.Integer))
+          backup = fields.Enum(Choice, by_value=fields.Integer(), load_default=Choice.NO)
+          strict = fields.Enum(Choice, by_value=True, allow_none=False)
+
+      survey = Survey()
+      row = {"main": None, "extras": ["1", None, "0"], "backup": None}
+      assert survey.validate(row) == {}
+      assert survey.load(row) == {
+          "main": None, "extras": [Choice.YES, None, Choice.NO], "backup": None
+      }
+      assert survey.load({"main": None}) == {"main": None, "backup": Choice.NO}
+      assert survey.dump({"main": Choice.SKIP, "extras": [Choice.NO, Choice.SKIP]}) == {
+          "main": None, "extras": [0, None]
+      }
+      assert set(survey.validate({})) == {"main"}
+      assert set(survey.validate(dict(row, strict=None))) == {"strict"}
+      assert survey.fields["main"].allow_none is True
+    preserve: |
+      from enum import Enum
+      from marshmallow import Schema, fields
+
+      class Category(Enum):
+          OTHER = None
+          FIRST = 1
+
+      class Rank(Enum):
+          LAST = 0
+
+      class Entry(Schema):
+          label = fields.Enum(Category)
+          rank = fields.Enum(Rank, by_value=True)
+          optional = fields.Enum(Rank, by_value=True, allow_none=True)
+          fallback = fields.Enum(Rank, by_value=True, load_default=None)
+
+      entry = Entry()
+      assert set(entry.validate({"label": None, "rank": None})) == {"label", "rank"}
+      assert entry.load({"label": "OTHER", "rank": 0, "optional": None}) == {
+          "label": Category.OTHER, "rank": Rank.LAST, "optional": None, "fallback": None
+      }
+      assert "rank" in entry.validate({"rank": 1})
+    next:
+      - request: |
+          Some analyses distinguish a missing answer from an explicit
+          skip. Add null_as_member=True to Enum so a by-value field can
+          load an allowed null as the None-valued member instead. Run its
+          validators on that member. Keep missing fields absent and leave
+          explicit allow_none=False in force.
+        check: |
+          from enum import Enum
+          from marshmallow import Schema, fields
+
+          class Answer(Enum):
+              YES = 1
+              SKIP = None
+
+          seen = []
+          try:
+              class Survey(Schema):
+                  review = fields.Enum(Answer, by_value=fields.Int(), null_as_member=True,
+                                       validate=seen.append)
+                  strict = fields.Enum(Answer, by_value=True, null_as_member=True, allow_none=False)
+          except TypeError:
+              raise AssertionError("Cannot request the skip member") from None
+
+          survey = Survey()
+          assert survey.load({"review": None}) == {"review": Answer.SKIP}
+          assert seen == [Answer.SKIP]
+          assert survey.dump({"review": Answer.SKIP}) == {"review": None}
+          assert survey.load({}) == {}
+          assert set(survey.validate({"strict": None})) == {"strict"}

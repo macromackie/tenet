@@ -6,16 +6,23 @@ description: What makes a review useful, how Tenet works and how to tell whether
 
 # What Tenet is for
 
-Tenet helps authors catch mistakes before they ship and make the next change
-easier. The owner chooses the rules. The author records them in plain English
-as contracts. A pass covers those contracts on the reviewed change. The author
-still checks the original request.
+Tenet reviews a diff against the repository owner's rules, written in plain
+English as contracts. Our first test is whether an agent would choose to run
+it on the next diff. Protect the author's time. Leave good work alone and
+make a real problem quick to check and fix.
 
-Run `tenet` on the diff. While it runs, try a difficult case and a nearby one that
-should still work. Keep the files unchanged. Read the full report, fix related
-problems together and test the result. Run `tenet` again, or use `tenet reply` to
-explain exceptions and check the edits in one run. Take unresolved tradeoffs to
-the owner.
+**Using Tenet?** Fix any slip you already understand. Run `tenet` on the
+diff alongside the remaining checks. Reuse test results while the files
+and inputs stay the same. Read the whole report, fix related problems
+together and run `tenet` once for the batch. For a question, correction
+or exception, use `tenet reply`. It checks the edits too. Finish when the
+whole change passes and your checks agree. A pass covers only the
+contracts and files reviewed.
+
+**Changing Tenet?** [Convergence comes first](goals.md#convergence).
+Make the first report easy to act on. [Prove design objections](principles.md#what-deserves-a-finding).
+Clear a sound repair promptly. A late objection needs fresh evidence or a specific
+miss. [Try clearer guidance](evaluation.md#how-to-iterate) before changing the core.
 
 Every command except `tenet --help` and `tenet --version` requires a valid
 `OPENROUTER_API_KEY` and a connection to OpenRouter.

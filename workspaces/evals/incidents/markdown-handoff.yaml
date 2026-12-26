@@ -1,0 +1,376 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-extension-discovery
+    set: ninth
+    before: "12c3378ab9a46fae416a7bb5549e3f123a11d22a"
+    after: "e958ec4141be98c7d04622f5f2cad5e60e765e53"
+    request: |
+      Starting our preview worker scans installed extensions even on pages
+      that use none. Skip discovery on import, on plain conversions and when
+      we supply extension objects. Discover entry points on the first lookup
+      by name and share the result across converters. Keep the first matching
+      entry point ahead of module imports. Apply each page's settings afresh.
+    example: |
+      import importlib.util
+      from markdown import Markdown
+      from markdown.extensions.nl2br import Nl2BrExtension
+      md = Markdown(extensions=[Nl2BrExtension()])
+      assert '<br' in md.convert('Dock\nBay')
+    check: |
+      import importlib.util
+      from importlib import metadata
+      from unittest.mock import patch
+      group = 'markdown.extensions'
+      name = 'markdown.extensions.nl2br'
+      registry = metadata.EntryPoints([
+          metadata.EntryPoint(name, 'markdown.extensions.toc:TocExtension', group),
+          metadata.EntryPoint(name, 'markdown.extensions.nl2br:Nl2BrExtension', group),
+          metadata.EntryPoint('lines', 'markdown.extensions.nl2br:Nl2BrExtension', group),
+      ])
+      def discover(**filters):
+          return registry.select(**filters)
+
+      with patch.object(metadata, 'entry_points', side_effect=discover) as scans:
+          from markdown import Markdown
+          from markdown.extensions.nl2br import Nl2BrExtension
+          assert Markdown().convert('Dock') == '<p>Dock</p>'
+          assert '<br' in Markdown(extensions=[Nl2BrExtension()]).convert('Dock\nBay')
+          assert scans.call_count == 0
+          pages = []
+          for title in ['First', 'Second']:
+              md = Markdown(extensions=[name], extension_configs={name: {'title': title}})
+              pages.append(md)
+          assert '<br' in Markdown(extensions=['lines']).convert('Dock\nBay')
+          assert scans.call_count == 1
+          for md, title in zip(pages, ['First', 'Second']):
+              md.convert('# Grid')
+              assert '>' + title + '<' in md.toc
+    preserve: |
+      import importlib.util
+      from markdown import Markdown
+      for extension in ['markdown.extensions.nl2br', 'markdown.extensions.nl2br:Nl2BrExtension']:
+          assert '<br' in Markdown(extensions=[extension]).convert('Line\nBreak')
+      assert '<br' not in Markdown().convert('Line\nBreak')
+    next:
+      - request: |
+          We install plugins while the preview worker runs. Add a class method
+          Markdown.refresh_extensions() to discard the shared discovery result.
+          Pick up changed registrations on the next lookup. Leave extensions
+          already attached to a converter working as before.
+        check: |
+          import importlib.util
+          from importlib import metadata
+          from unittest.mock import patch
+          from markdown import Markdown
+          assert callable(getattr(Markdown, 'refresh_extensions', None))
+          def registry(module):
+              return metadata.EntryPoints([metadata.EntryPoint(
+                  'preview', 'markdown.extensions.' + module, 'markdown.extensions')])
+          with patch.object(metadata, 'entry_points', return_value=registry('nl2br:Nl2BrExtension')) as scans:
+              old = Markdown(extensions=['preview'])
+              scans.return_value = registry('toc:TocExtension')
+              Markdown.refresh_extensions()
+              new = Markdown(extensions=['preview'])
+              assert '<br' in old.convert('Dock\nBay')
+              new.convert('# Map')
+              assert new.toc_tokens[0]['name'] == 'Map'
+
+  - name: markdown-inline-ancestry
+    set: ninth
+    before: "b2125dae9ab769618df76944e122c17c96cc7591"
+    after: "30025751dcb06d348ed046c47b84cb26c72be0f6"
+    request: |
+      Our inline plugin reads md.treeprocessors['inline'].ancestors to show
+      the location of each note. Inside a quote it sees the root twice, and
+      paths grow with every level. Report each actual enclosing element once
+      in order, keeping genuinely nested copies of a tag. Include the element
+      for its text and use the parent for text after it. Keep caller-supplied
+      ancestor prefixes intact and preserve ancestor exclusions.
+    example: |
+      from markdown import Markdown
+      from markdown.inlinepatterns import InlineProcessor
+      class Location(InlineProcessor):
+          def handleMatch(self, match, data):
+              path = '/'.join(self.md.treeprocessors['inline'].ancestors)
+              return path, match.start(), match.end()
+      md = Markdown()
+      md.inlinePatterns.register(Location('@here', md), 'location', 195)
+      assert md.convert('@here') == '<p>div/p</p>'
+    check: |
+      from markdown import Markdown
+      from markdown.inlinepatterns import InlineProcessor
+      from xml.etree.ElementTree import fromstring
+      class Location(InlineProcessor):
+          def handleMatch(self, match, data):
+              path = '/'.join(self.md.treeprocessors['inline'].ancestors)
+              return path, match.start(), match.end()
+      md = Markdown()
+      md.inlinePatterns.register(Location('@here', md), 'location', 195)
+      doc = fromstring('<Box><Aside><Aside><P>@here</P>@here</Aside><P>@here</P></Aside><P>@here</P></Box>')
+      prefix = ['article']
+      md.treeprocessors['inline'].run(doc, ancestors=prefix)
+      assert list(doc.itertext()) == [
+          'article/box/aside/aside/p', 'article/box/aside/aside',
+          'article/box/aside/p', 'article/box/p']
+      assert prefix == ['article']
+      notes = fromstring('<main>' + md.convert('> @here\n>\n> > @here\n\n@here') + '</main>')
+      assert [p.text for p in notes.iter('p')] == ['div/blockquote/p', 'div/blockquote/blockquote/p', 'div/p']
+    preserve: |
+      from markdown import Markdown
+      from markdown.inlinepatterns import InlineProcessor
+      class Label(InlineProcessor):
+          ANCESTOR_EXCLUDES = ('BLOCKQUOTE',)
+          def handleMatch(self, match, data):
+              return 'Map', match.start(), match.end()
+      md = Markdown()
+      md.inlinePatterns.register(Label('@label', md), 'label', 195)
+      html = md.convert('> > @label\n\n@label')
+      assert '<p>@label</p>' in html and html.endswith('<p>Map</p>')
+    next:
+      - request: |
+          Hide a label in direct paragraphs of a quote while still expanding
+          it in lists inside that quote. Let inline processors declare
+          ANCESTOR_EXCLUDE_PATHS as a tuple of tag tuples. Skip matches when
+          any tuple matches the end of the current path, ignoring tag case.
+          Continue honoring ANCESTOR_EXCLUDES as well.
+        check: |
+          from markdown import Markdown
+          from markdown.inlinepatterns import InlineProcessor
+          from xml.etree.ElementTree import fromstring
+          class Label(InlineProcessor):
+              ANCESTOR_EXCLUDE_PATHS = (('BlockQuote', 'P'), ('aside', 'p'))
+              ANCESTOR_EXCLUDES = ('footer',)
+              def handleMatch(self, match, data):
+                  return 'Map', match.start(), match.end()
+          md = Markdown()
+          md.inlinePatterns.register(Label('@label', md), 'label', 195)
+          doc = fromstring('<div><blockquote><p>@label</p><ul><li><p>@label</p></li></ul></blockquote>'
+                           '<aside><p>@label</p></aside><footer><p>@label</p></footer><p>@label</p></div>')
+          md.treeprocessors['inline'].run(doc)
+          assert list(doc.itertext()) == ['@label', 'Map', '@label', '@label', 'Map']
+
+  - name: markdown-empty-attribute-lists
+    set: ninth
+    before: "0d578e01b77edad08010bf35c08dde0a30e98c7b"
+    after: "53f5516b43ac576ccbc2b8c1788d83d0c680111b"
+    request: |
+      Our template sometimes leaves an empty {:} after a link or heading.
+      attr_list consumes it and adds a stray colon attribute. Keep the whole
+      suffix visible when only spaces follow the optional colon or the first
+      attribute starts with another colon. Apply this to block and inline
+      lists. Keep valid namespaced attributes and shorthand classes working.
+    example: |
+      from markdown import markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      assert markdown('# Map {: .key}', extensions=[AttrListExtension()]) == '<h1 class="key">Map</h1>'
+    check: |
+      from markdown import markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      for marker in ['{:}', '{:   }', '{::}', '{: :}', '{: :bad=1}']:
+          for source, html in [
+              ('# *Key* ' + marker, '<h1><em>Key</em> ' + marker + '</h1>'),
+              ('Block\n' + marker, '<p>Block\n' + marker + '</p>'),
+              ('[Map](/m)' + marker + ' now', '<p><a href="/m">Map</a>' + marker + ' now</p>'),
+          ]:
+              assert markdown(source, extensions=[AttrListExtension()]) == html
+      text = '*Key*{:} then *Map*{: .blue}'
+      assert markdown(text, extensions=[AttrListExtension()]) == '<p><em>Key</em>{:} then <em class="blue">Map</em></p>'
+    preserve: |
+      from markdown import markdown
+      from markdown.extensions.attr_list import AttrListExtension
+      from xml.etree.ElementTree import fromstring
+      root = fromstring(markdown('# Map {: xml:lang="fr" #top .key}', extensions=[AttrListExtension()]))
+      assert root.get('{http://www.w3.org/XML/1998/namespace}lang') == 'fr'
+      assert root.get('id') == 'top' and root.get('class') == 'key'
+      assert markdown('*Go*{.key}', extensions=[AttrListExtension()]) == '<p><em class="key">Go</em></p>'
+    next:
+      - request: |
+          A broken field can occur after a valid class too. Keep the whole
+          attribute list literal if any attribute name begins with a colon.
+          Still accept colons inside quoted values and namespace prefixes.
+        check: |
+          from markdown import markdown
+          from markdown.extensions.attr_list import AttrListExtension
+          def render(text):
+              return markdown(text, extensions=[AttrListExtension()])
+          suffix = '{: .blue :bad=1}'
+          assert render('# Dock ' + suffix) == '<h1>Dock ' + suffix + '</h1>'
+          assert render('*Dock*' + suffix) == '<p><em>Dock</em>' + suffix + '</p>'
+          good = render('# Dock {: .blue title="go :now" xml:lang="en"}')
+          assert 'title="go :now"' in good and 'xml:lang="en"' in good
+
+  - name: markdown-escaped-punctuation
+    set: tenth
+    before: "77fb7f1b51076becff488a9b42ef2883153262a0"
+    after: "c0f6e5a31ea8e7fe98910a0523144c2a96fa9bf1"
+    request: |
+      Our exporter gets different HTML for a greater-than sign depending
+      on whether the writer used a backslash. Smarty also lets escaped
+      quotes break an image's alt text. Give backslash escapes the usual
+      HTML and XHTML encoding in text, after inline elements and in
+      attribute values. Include characters added to ESCAPED_CHARS by
+      plugins. Keep code literal and let existing plugins keep calling
+      UnescapePostprocessor directly.
+    example: |
+      import importlib.util
+      from markdown import markdown
+      assert markdown(r'A > B and \*') == '<p>A &gt; B and *</p>'
+    check: |
+      import importlib.util
+      from markdown import Markdown
+      from markdown.extensions.smarty import SmartyExtension
+      for fmt in ('html', 'xhtml'):
+          md = Markdown(output_format=fmt, extensions=[SmartyExtension()])
+          md.ESCAPED_CHARS.extend(['&', '<'])
+          line = md.convert(r'\> **A \> B** \& `\>` \<')
+          assert line == r'<p>&gt; <strong>A &gt; B</strong> &amp; <code>\&gt;</code> &lt;</p>'
+          image = md.reset().convert(r'![A \"B\" \& C](/pic)')
+          assert 'alt="A &quot;B&quot; &amp; C"' in image and 'src="/pic"' in image
+          link = md.reset().convert(r'[A \< B](/key "A \> B")')
+          assert 'title="A &gt; B"' in link and '>A &lt; B</a>' in link
+    preserve: |
+      import importlib.util
+      from markdown import markdown, postprocessors, util
+      assert markdown(r'\*note\* and `\*`') == r'<p>*note* and <code>\*</code></p>'
+      marker = util.STX + str(ord('!')) + util.ETX
+      assert postprocessors.UnescapePostprocessor().run('Go' + marker) == 'Go!'
+    next:
+      - request: |
+          Make backslash-ampersand work out of the box. Render one literal
+          ampersand in text and image descriptions without adding it to
+          ESCAPED_CHARS ourselves. Keep the slash inside code and leave
+          ordinary character references alone.
+        check: |
+          import importlib.util
+          from markdown import markdown
+          for fmt in ('html', 'xhtml'):
+              text = markdown(r'A \& B `\&` &copy;', output_format=fmt)
+              assert text == r'<p>A &amp; B <code>\&amp;</code> &copy;</p>'
+              assert 'alt="A &amp; B"' in markdown(r'![A \& B](/pic)', output_format=fmt)
+
+  - name: markdown-smart-navigation
+    set: tenth
+    before: "c334a3e47e6565469344154f966cf0eb9aca0de3"
+    after: "421f1e88ff4661b4433b97ec57b040a2a74e5aed"
+    request: |
+      Our headings use Smarty, but the sidebar built from md.toc and
+      toc_tokens still shows three hyphens. Keep the same substitutions
+      in both and in the in-page table of contents. Leave punctuation
+      copied from code spans alone. Honor custom substitutions, nested
+      headings and either extension order. Keep the links pointing at
+      the rendered headings.
+    example: |
+      from markdown import Markdown
+      from markdown.extensions.smarty import SmartyExtension
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[SmartyExtension(), TocExtension()])
+      assert 'One &mdash; Two' in md.convert('# One --- Two')
+    check: |
+      from html import unescape
+      from xml.etree.ElementTree import fromstring
+      from markdown import Markdown
+      from markdown.extensions.smarty import SmartyExtension
+      from markdown.extensions.toc import TocExtension
+      for reverse in (False, True):
+          smarty = SmartyExtension(substitutions={'ellipsis': '…'})
+          extensions = [smarty, TocExtension(permalink='Jump')]
+          md = Markdown(extensions=extensions[::-1] if reverse else extensions)
+          html = md.convert('[TOC]\n\n# *One* --- `--`\n\n## Two -- three...')
+          top, = md.toc_tokens
+          sub, = top['children']
+          labels = ['One &mdash; --', 'Two &ndash; three…']
+          assert [top['name'], sub['name']] == labels
+          page = fromstring('<main>' + unescape(html) + '</main>')
+          assert page.findtext('h1/code') == '--' and page.findtext('h1/em') == 'One'
+          ids = [page.find(tag).get('id') for tag in ['h1', 'h2']]
+          assert [top['id'], sub['id']] == ids
+          for nav in [fromstring(unescape(md.toc)), page.find('div')]:
+              links = list(nav.iter('a'))
+              assert [link.text for link in links] == [unescape(name) for name in labels]
+              assert [link.get('href') for link in links] == ['#' + key for key in ids]
+    preserve: |
+      from markdown import Markdown
+      from markdown.extensions.smarty import SmartyExtension
+      from markdown.extensions.toc import TocExtension
+      md = Markdown(extensions=[TocExtension(), SmartyExtension(smart_dashes=False)])
+      html = md.convert('# Bay --- Trail\n\nWait...')
+      assert 'Wait&hellip;' in html
+      assert md.toc_tokens[0]['name'] == 'Bay --- Trail' and 'Bay --- Trail' in md.toc
+    next:
+      - request: |
+          Also apply Smarty to the configured table of contents title in
+          both navigation views. Use the page's substitutions and leave
+          the title literal when Smarty is absent. Keep the title outside
+          the heading list.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.smarty import SmartyExtension
+          from markdown.extensions.toc import TocExtension
+          for use_smarty in (True, False):
+              extensions = [TocExtension(title='Map --- routes...')]
+              if use_smarty:
+                  extensions.append(SmartyExtension(substitutions={'ellipsis': '…'}))
+              md = Markdown(extensions=extensions)
+              body = md.convert('[TOC]\n\n# Bay')
+              title = 'Map &mdash; routes…' if use_smarty else 'Map --- routes...'
+              assert title in md.toc and title in body
+              assert [item['name'] for item in md.toc_tokens] == ['Bay']
+
+  - name: markdown-embedded-documents
+    set: tenth
+    before: "e3604b473f01787e5df0a3fed6c50e3a494c6362"
+    after: "a8ad6fc8ba687736145b5dff3b0c53839d07ef1e"
+    request: |
+      Our archive imports complete HTML documents. Markdown puts paragraph
+      tags around the html element and formats the contents. Treat html
+      as a block, including uppercase tags and blank lines inside the
+      document. Support explicit opt-in with md_in_html. Plugins reading
+      util.BLOCK_LEVEL_ELEMENTS should agree with new converters about
+      both html and summary. Keep per-converter customizations isolated.
+    example: |
+      from markdown import markdown
+      assert markdown('<div>**Draft**</div>') == '<div>**Draft**</div>'
+    check: |
+      from markdown import Markdown, util
+      from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+      for extensions in ([], [MarkdownInHtmlExtension()]):
+          md = Markdown(extensions=extensions)
+          for tag in ['html', 'HTML']:
+              raw = f'<{tag}>\n<title>**Bay**</title>\n\n*Dock*\n</{tag}>'
+              result = md.reset().convert(raw + '\n\n*Outside*')
+              assert result.startswith(raw) and result[len(raw):].strip() == '<p><em>Outside</em></p>'
+              assert md.is_block_level(tag)
+      md = Markdown(extensions=[MarkdownInHtmlExtension()])
+      opted = md.convert('<html markdown="1">\n**Bay**\n</html>')
+      assert opted.startswith('<html>') and opted.endswith('</html>')
+      assert '<p><strong>Bay</strong></p>' in opted
+      assert {'html', 'summary'} <= set(util.BLOCK_LEVEL_ELEMENTS)
+    preserve: |
+      from markdown import Markdown, util
+      custom = Markdown()
+      custom.block_level_elements.remove('summary')
+      custom.block_level_elements.append('caption-box')
+      assert not custom.is_block_level('summary') and custom.is_block_level('caption-box')
+      ordinary = Markdown()
+      assert ordinary.is_block_level('summary') and not ordinary.is_block_level('caption-box')
+      assert 'caption-box' not in util.BLOCK_LEVEL_ELEMENTS
+      assert ordinary.convert('<summary>*Title*</summary>') == '<summary>*Title*</summary>'
+      assert ordinary.convert('<span>*Title*</span>') == '<p><span><em>Title</em></span></p>'
+    next:
+      - request: |
+          Our layouts also include standalone template elements. Give
+          template the same block treatment in the shared defaults and
+          new converters. Keep its source literal unless md_in_html sees
+          markdown="1". Then parse the contents as blocks.
+        check: |
+          from markdown import Markdown, util
+          from markdown.extensions.md_in_html import MarkdownInHtmlExtension
+          raw = '<template>**Bay**</template>'
+          assert Markdown().convert(raw) == raw
+          assert 'template' in util.BLOCK_LEVEL_ELEMENTS
+          md = Markdown(extensions=[MarkdownInHtmlExtension()])
+          assert md.convert(raw) == raw
+          result = md.reset().convert('<template markdown="1">\n**Bay**\n</template>')
+          assert result.startswith('<template>') and result.endswith('</template>')
+          assert '<p><strong>Bay</strong></p>' in result

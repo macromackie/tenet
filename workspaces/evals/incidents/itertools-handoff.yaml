@@ -1,0 +1,531 @@
+repo: more-itertools/more-itertools
+source: more_itertools
+cases:
+  - name: oversized-picks
+    set: ninth
+    before: "6b32fbfba127d6b4aaf57d6b254b2ab5fc80ae76"
+    after: "881095e4b2041f9c32bb714cf53d7a193232c4b1"
+    request: |
+      Our configurator uses indexed lookups into itertools results.
+      Asking for more picks than options breaks both nth_permutation
+      and nth_combination_with_replacement. Repetition can make valid
+      results possible. For either lookup, raise IndexError for a
+      missing result and reserve ValueError for a negative pick count.
+      Match itertools for empty inputs too, including nth_product with
+      no pools. Keep direct lookup from either end for large catalogs.
+    example: |
+      from more_itertools import nth_permutation, nth_combination_with_replacement
+      assert nth_permutation("ab", 2, 0) == ("a", "b")
+      assert nth_combination_with_replacement("ab", 2, -1) == ("b", "b")
+    check: |
+      from itertools import combinations_with_replacement
+      from unittest import TestCase
+      from more_itertools import nth_combination_with_replacement as pick
+      from more_itertools import nth_permutation, nth_product
+      try:
+          first = pick(iter("ba"), 4, 0)
+      except ValueError:
+          raise AssertionError("four picks with replacement should be valid") from None
+      assert first == ("b",) * 4
+      for pool, size in [("ba", 4), ("abb", 5), ("", 0), ("", 1)]:
+          choices = list(combinations_with_replacement(pool, size))
+          for index, expected in enumerate(choices):
+              assert pick(iter(pool), size, index) == expected
+              assert pick(iter(pool), size, index - len(choices)) == expected
+          for index in [len(choices), -len(choices) - 1]:
+              with TestCase().assertRaises(IndexError):
+                  pick(iter(pool), size, index)
+      assert pick(range(24), 40, -2) == (22,) + (23,) * 39
+      for index in [0, -1]:
+          for pool in ["", "ab"]:
+              with TestCase().assertRaises(IndexError):
+                  nth_permutation(iter(pool), 3, index)
+          assert nth_product(index) == ()
+          assert nth_product(index, "ab", repeat=0) == ()
+      for index in [1, -2]:
+          with TestCase().assertRaises(IndexError):
+              nth_product(index)
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import nth_combination_with_replacement as pick
+      from more_itertools import nth_permutation, nth_product, nth_combination
+      for lookup in (pick, nth_permutation, nth_combination):
+          with TestCase().assertRaises(ValueError):
+              lookup("abc", -1, 0)
+          assert lookup("abc", 0, -1) == ()
+      assert nth_permutation("bac", None, -1) == ("c", "a", "b")
+      assert nth_product(-2, [1, 2], "ab") == (2, "a")
+      with TestCase().assertRaises(IndexError):
+          nth_product(0, "ab", [])
+    next:
+      - request: |
+          Let our preview supply a keyword-only default for a missing
+          index in nth_product, nth_permutation, nth_combination and
+          nth_combination_with_replacement. Accept None. Keep reporting
+          invalid sizes and errors raised by the input itself.
+        check: |
+          from unittest import TestCase
+          from more_itertools import nth_combination_with_replacement as pick
+          from more_itertools import nth_permutation, nth_product, nth_combination
+          missing = object()
+          try:
+              assert nth_product(1, default=missing) is missing
+          except TypeError:
+              raise AssertionError("no fallback for a missing product") from None
+          assert nth_product(0, default=None) == ()
+          assert nth_product(-5, "ab", repeat=2, default=None) is None
+          def broken():
+              yield 0
+              raise IndexError("source")
+          for lookup in (pick, nth_permutation, nth_combination):
+              assert lookup("ab", 1, -3, default=missing) is missing
+              assert lookup("ab", 1, 2, default=None) is None
+              assert lookup("ab", 1, -1, default=None) == ("b",)
+              with TestCase().assertRaises(ValueError):
+                  lookup("ab", -1, 0, default=None)
+              with TestCase().assertRaisesRegex(IndexError, "source"):
+                  lookup(broken(), 1, 0, default=None)
+              with TestCase().assertRaises(TypeError):
+                  lookup("ab", 1, 2, None)
+          with TestCase().assertRaisesRegex(IndexError, "source"):
+              nth_product(0, broken(), default=None)
+
+  - name: nested-feed-depth
+    set: ninth
+    before: "b67ab031df5177c46e837662ef8b2cb756bc3068"
+    after: "419e5246d08ef0f1f4d902cda5e6ea98117e4585"
+    request: |
+      collapse hits Python's recursion limit on deeply nested imports.
+      Handle nesting beyond that limit without changing it. Our inputs
+      mix lists and live iterators. Deliver leaves in order as soon as
+      they arrive, resume each enclosing stream, and keep respecting
+      levels and base_type even deep in a branch.
+    example: |
+      from more_itertools import collapse
+      assert list(collapse([iter([1, [2]]), "end"])) == [1, 2, "end"]
+    check: |
+      import sys
+      from more_itertools import collapse
+      limit = sys.getrecursionlimit()
+      depth = limit + 50
+      def wrap(node):
+          for i in range(depth):
+              node = iter([node, i]) if i % 2 else [node, i]
+          return node
+      reads = []
+      def stream():
+          for item in ["first", b"second"]:
+              reads.append(item)
+              yield item
+      result = collapse(wrap(stream()))
+      try:
+          assert next(result) == "first"
+      except RecursionError:
+          raise AssertionError("cannot reach the first leaf") from None
+      assert sys.getrecursionlimit() == limit and reads == ["first"]
+      assert next(result) == b"second"
+      assert list(result) == list(range(depth))
+      leaf = ("a", "b")
+      assert next(collapse(wrap(leaf), base_type=tuple)) is leaf
+      assert next(collapse(wrap(leaf), levels=depth - 1)) is leaf
+      assert next(collapse(wrap(leaf), levels=depth)) == "a"
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import collapse
+      child = [1, [], None]
+      assert list(collapse([child, child])) == [1, None, 1, None]
+      assert list(collapse([child, "ab"], levels=0)) == [child, "ab"]
+      assert list(collapse([b"xy", (1, 2)], base_type=tuple)) == [b"xy", (1, 2)]
+      def broken():
+          yield 1
+          raise TypeError("malformed")
+      stream = collapse([broken(), 2])
+      assert next(stream) == 1
+      with TestCase().assertRaisesRegex(TypeError, "malformed"):
+          next(stream)
+    next:
+      - request: |
+          A malformed feed can contain itself. Have collapse raise
+          ValueError when it would descend into a container already
+          on the current path. Keep any earlier output. Shared branches
+          are valid, and a cycle beyond the depth limit is harmless.
+        check: |
+          from unittest import TestCase
+          from more_itertools import collapse
+          root = ["start"]
+          child = ["inside", root]
+          root.append(child)
+          stream = collapse(root)
+          assert next(stream) == "start" and next(stream) == "inside"
+          with TestCase().assertRaises(ValueError):
+              next(stream)
+          direct = [0]
+          direct.append(direct)
+          stream = collapse(direct)
+          assert next(stream) == 0
+          with TestCase().assertRaises(ValueError):
+              next(stream)
+          assert list(collapse(root, levels=1))[-1] is root
+          shared = [1, 2]
+          assert list(collapse([shared, [shared]])) == [1, 2, 1, 2]
+
+  - name: short-packet-errors
+    set: ninth
+    before: "8376bab5d2474bfa177a48c0b21dedcc87643554"
+    after: "190f44a5ec6e6789413217d30326485261317cad"
+    request: |
+      Our encoder takes packets from chunked for streams and sliced
+      for buffers. Add an optional third argument strict to both.
+      With strict=True, deliver full packets as usual, then raise
+      ValueError in place of a short final packet. Don't read ahead.
+      Keep lists for streams and the original slice type for buffers.
+      Some buffers only support slicing. By default we still need
+      the short packet.
+    example: |
+      from more_itertools import chunked, sliced
+      assert list(chunked(iter("ABC"), 2)) == [["A", "B"], ["C"]]
+      assert list(sliced(b"ABC", 2)) == [b"AB", b"C"]
+    check: |
+      from unittest import TestCase
+      from more_itertools import chunked, sliced
+      reads = []
+      def frames():
+          for frame in range(5):
+              reads.append(frame)
+              yield frame
+      try:
+          packets = chunked(frames(), 2, strict=True)
+      except TypeError:
+          raise AssertionError("strict packet checking unavailable") from None
+      assert not reads
+      assert next(packets) == [0, 1] and reads == [0, 1]
+      assert next(packets) == [2, 3] and reads == [0, 1, 2, 3]
+      with TestCase().assertRaises(ValueError):
+          next(packets)
+      assert reads == list(range(5))
+      class Buffer:
+          def __getitem__(self, region):
+              if (region.start or 0) >= 2:
+                  assert sent
+              return memoryview(b"abc")[region]
+      sent = False
+      packets = sliced(Buffer(), 2, strict=True)
+      first = next(packets)
+      assert isinstance(first, memoryview) and first == b"ab"
+      sent = True
+      with TestCase().assertRaises(ValueError):
+          next(packets)
+      for split in (chunked, sliced):
+          assert list(split([], 2, True)) == []
+          assert list(split([1], 2, strict=False)) == [[1]]
+          with TestCase().assertRaises(ValueError):
+              next(split([1], 2, True))
+      assert list(sliced((1, 2, 3, 4), 2, True)) == [(1, 2), (3, 4)]
+      assert list(chunked(iter([None, 1]), 1, True)) == [[None], [1]]
+    preserve: |
+      from more_itertools import chunked, sliced, side_effect
+      assert list(sliced("abcde", 3)) == ["abc", "de"]
+      assert list(chunked(iter("abcde"), 3)) == [["a", "b", "c"], ["d", "e"]]
+      sent = []
+      assert list(side_effect(sent.append, iter(range(3)), 2)) == [0, 1, 2]
+      assert sent == [[0, 1], [2]]
+    next:
+      - request: |
+          Our encoder now sends packets through side_effect. Give it
+          a strict=True option for chunked calls. Reject a short last
+          packet before invoking the callback or yielding any of its
+          items. The after hook must still run. With no chunk_size,
+          keep calling the callback once per item.
+        check: |
+          from unittest import TestCase
+          from more_itertools import side_effect
+          events = []
+          def start():
+              events.append("open")
+          def end():
+              events.append("closed")
+          try:
+              packets = side_effect(events.append, iter("abc"), 2, start, end, strict=True)
+          except TypeError:
+              raise AssertionError("cannot check packet sizes in side_effect") from None
+          assert next(packets) == "a" and events == ["open", ["a", "b"]]
+          assert next(packets) == "b"
+          with TestCase().assertRaises(ValueError):
+              next(packets)
+          assert events == ["open", ["a", "b"], "closed"]
+          events.clear()
+          assert list(side_effect(events.append, "ab", strict=True)) == ["a", "b"]
+          assert events == ["a", "b"]
+          events.clear()
+          assert list(side_effect(events.append, "ab", 2, strict=True)) == ["a", "b"]
+          assert events == [["a", "b"]]
+
+  - name: parallel-feed-readers
+    set: tenth
+    before: "4cbe6f9d1c78780d024fa626407015448d4fd049"
+    after: "04d266400d31920c65f26e9e57fa17bef9d45679"
+    request: |
+      Our workers currently take turns reading from serialize. Each
+      worker now needs every event, at its own pace. Export
+      concurrent_tee(iterable, n=2) from more_itertools and its more
+      module. Return a tuple of lazy iterators, one per worker. A
+      single generator must be safe to read through different copies
+      at the same time. Forking a copy should start at its current
+      position and leave it usable. Match itertools.tee for zero and
+      negative copy counts.
+    example: |
+      from more_itertools import serialize
+      stream = serialize(iter("ABC"))
+      assert next(stream) == "A" and list(stream) == ["B", "C"]
+    check: |
+      from concurrent.futures import ThreadPoolExecutor
+      from threading import Event
+      from unittest import TestCase
+      import more_itertools as tools
+      assert hasattr(tools, "concurrent_tee")
+      from more_itertools.more import concurrent_tee
+      started, calling, release = Event(), Event(), Event()
+      shared = object()
+      reads = []
+      def events():
+          started.set()
+          assert release.wait(4)
+          for value in (shared, None, 2, 3):
+              reads.append(value)
+              yield value
+      def second_reader():
+          calling.set()
+          return list(second)
+      copies = tools.concurrent_tee(events(), n=3)
+      assert isinstance(copies, tuple) and not started.is_set()
+      first, second, slow = copies
+      with ThreadPoolExecutor(2) as pool:
+          head = pool.submit(next, first)
+          try:
+              assert started.wait(2)
+              other = pool.submit(second_reader)
+              assert calling.wait(2)
+              assert not other.done()
+          finally:
+              release.set()
+          assert head.result() is shared
+          assert other.result() == [shared, None, 2, 3]
+      assert list(first) == [None, 2, 3]
+      assert next(slow) is shared
+      left, right = concurrent_tee(slow)
+      assert next(right) is None
+      assert list(left) == list(slow) == [None, 2, 3]
+      assert list(right) == [2, 3]
+      assert reads == [shared, None, 2, 3]
+      source = iter("abc")
+      assert concurrent_tee(source, 0) == ()
+      with TestCase().assertRaises(ValueError):
+          concurrent_tee(source, -1)
+      single, = concurrent_tee(source, 1)
+      assert next(single) == "a" and next(source) == "b"
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import serialize
+      source = iter([None, 1, 2])
+      left = serialize(source)
+      right = serialize(source)
+      assert iter(left) is left
+      assert next(left) is None and next(right) == 1 and list(left) == [2]
+      assert list(right) == []
+      def broken():
+          yield 0
+          raise OSError("unavailable")
+      rows = serialize(broken())
+      assert next(rows) == 0
+      with TestCase().assertRaises(OSError):
+          next(rows)
+    next:
+      - request: |
+          A transient source failure reaches only the worker that
+          happened to read first. Have every concurrent_tee copy see
+          the same error type and arguments at that position. A
+          recoverable iterator can then deliver more events. Keep
+          copies independent even when one worker runs far ahead.
+        check: |
+          from unittest import TestCase
+          from more_itertools import concurrent_tee
+          def decode(value):
+              if value == 1:
+                  raise OSError("missing record")
+              return value
+          fast, slow = concurrent_tee(map(decode, range(4)))
+          assert next(fast) == 0
+          with TestCase().assertRaises(OSError) as error:
+              next(fast)
+          assert error.exception.args == ("missing record",)
+          assert list(fast) == [2, 3]
+          assert next(slow) == 0
+          copy, = concurrent_tee(slow, 1)
+          for reader in (slow, copy):
+              with TestCase().assertRaises(OSError) as error:
+                  next(reader)
+              assert error.exception.args == ("missing record",)
+              assert list(reader) == [2, 3]
+
+  - name: retained-chunk-frames
+    set: tenth
+    before: "775e4974292431acbda362b208d6b9b78bf1b07c"
+    after: "b469c17e2bb48d7b9aca11365e112736b8e814f6"
+    request: |
+      Reading a large ichunked batch in order keeps every decoded
+      frame alive until the outer iterator advances. Our decoder can
+      afford at most one earlier frame after the reader drops its
+      references. Keep the chunks lazy. It's fine to save unread
+      frames when another reader asks for a later chunk first.
+    example: |
+      from more_itertools import ichunked
+      chunks = ichunked(iter("abcde"), 3)
+      assert list(next(chunks)) == ["a", "b", "c"]
+      assert list(next(chunks)) == ["d", "e"]
+    check: |
+      import gc
+      import weakref
+      from more_itertools import ichunked
+      frames = []
+      class Frame:
+          def __init__(self, number):
+              self.number = number
+              frames.append(weakref.ref(self))
+      chunks = ichunked(map(Frame, range(51)), 24)
+      for start in (0, 24, 48):
+          chunk = next(chunks)
+          assert len(frames) <= start + 1
+          for index in range(start, min(start + 24, 51)):
+              assert next(chunk).number == index
+              assert len(frames) == index + 1
+              if index % 8 == 7 or index == 50:
+                  gc.collect()
+                  assert sum(ref() is not None for ref in frames) <= 1
+          assert list(chunk) == []
+      assert list(chunks) == []
+    preserve: |
+      from unittest import TestCase
+      from more_itertools import ichunked
+      chunks = ichunked(iter(range(8)), 3)
+      first = next(chunks)
+      assert next(first) == 0
+      second = next(chunks)
+      last = next(chunks)
+      assert list(last) == [6, 7]
+      assert next(second) == 3
+      assert list(first) == [1, 2]
+      assert list(second) == [4, 5]
+      assert list(chunks) == []
+      def broken():
+          yield None
+          raise OSError("read failure")
+      chunks = ichunked(broken(), 2)
+      assert next(next(chunks)) is None
+      with TestCase().assertRaises(OSError):
+          next(chunks)
+    next:
+      - request: |
+          Setting the batch size to zero should pause decoding.
+          Have ichunked yield no chunks for zero and raise ValueError
+          for a negative size. Leave the source untouched in both
+          cases, even if it is empty.
+        check: |
+          from unittest import TestCase
+          from more_itertools import ichunked
+          for data in ("abc", ""):
+              source = iter(data)
+              marker = object()
+              assert next(ichunked(source, 0), marker) is marker
+              with TestCase().assertRaises(ValueError):
+                  next(ichunked(source, -3), marker)
+              assert list(source) == list(data)
+
+  - name: adjacent-run-totals
+    set: tenth
+    before: "38d070c9252d2138dbd86f8f85b9970741401cb6"
+    after: "78405e9b24d0ccdd67785136ecd56774f38ae95e"
+    request: |
+      Our meter can return to an earlier tariff. We need a subtotal
+      for each consecutive run, while map_reduce combines all runs
+      of a tariff. Give groupby_transform an optional fourth argument
+      reducefunc. Pass it each group's iterator of transformed values
+      and yield the key and its result. A reducer may read just the
+      first value. Transform only the values it asks for, and let
+      callback errors reach the consumer.
+    example: |
+      from more_itertools import groupby_transform
+      runs = groupby_transform("aaBA", str.lower)
+      assert [(key, list(group)) for key, group in runs] == [
+          ("a", ["a", "a"]), ("b", ["B"]), ("a", ["A"])
+      ]
+    check: |
+      from unittest import TestCase
+      from more_itertools import groupby_transform
+      rows = [("A", 2), ("A", -2), ("B", 4), ("A", 3)]
+      touched = []
+      def value(row):
+          touched.append(row)
+          return row[1] * 2
+      try:
+          totals = groupby_transform(iter(rows), lambda row: row[0], value, reducefunc=sum)
+      except TypeError:
+          raise AssertionError("cannot reduce consecutive groups") from None
+      assert not touched
+      assert next(totals) == ("A", 0) and touched == rows[:2]
+      assert list(totals) == [("B", 8), ("A", 6)]
+      assert touched == rows
+      touched.clear()
+      firsts = groupby_transform(iter(rows), lambda row: row[0], value, next)
+      assert list(firsts) == [("A", 4), ("B", 8), ("A", 6)]
+      assert touched == [rows[0], rows[2], rows[3]]
+      assert list(groupby_transform("aab", reducefunc=tuple)) == [
+          ("a", ("a", "a")), ("b", ("b",))
+      ]
+      assert list(groupby_transform("aab", valuefunc=str.upper, reducefunc="".join)) == [
+          ("a", "AA"), ("b", "B")
+      ]
+      def reject(group):
+          raise LookupError("bad run")
+      assert list(groupby_transform([], reducefunc=reject)) == []
+      with TestCase().assertRaisesRegex(LookupError, "bad run"):
+          next(groupby_transform("aa", reducefunc=reject))
+    preserve: |
+      from more_itertools import groupby_transform, map_reduce
+      rows = [("a", 2), ("b", 3), ("a", 4)]
+      key = lambda row: row[0]
+      value = lambda row: row[1]
+      assert map_reduce(iter(rows), key, value, sum) == {"a": 6, "b": 3}
+      groups = groupby_transform(iter(rows), key, value)
+      assert [(k, next(g)) for k, g in groups] == [("a", 2), ("b", 3), ("a", 4)]
+      groups = groupby_transform([1, 1, 2])
+      _, skipped = next(groups)
+      assert next(groups)[0] == 2 and list(skipped) == []
+    next:
+      - request: |
+          Long runs can last all day. Give groupby_transform an
+          optional max_size that splits each run into groups of at
+          most that many readings. Emit a full subtotal immediately,
+          without reading the next row. Support plain groups too.
+          Reject nonpositive limits before reading any rows.
+        check: |
+          from unittest import TestCase
+          from more_itertools import groupby_transform
+          rows = iter("aAabBA")
+          try:
+              totals = groupby_transform(rows, str.lower, str.upper, "".join, max_size=2)
+          except TypeError:
+              raise AssertionError("cannot bound a run") from None
+          assert list(totals) == [("a", "AA"), ("a", "A"), ("b", "BB"), ("a", "A")]
+          def live():
+              yield 3
+              yield 3
+              raise OSError("next reading not ready")
+          stream = groupby_transform(live(), reducefunc=sum, max_size=2)
+          assert next(stream) == (3, 6)
+          groups = groupby_transform("aaabb", max_size=2)
+          assert [(k, "".join(g)) for k, g in groups] == [("a", "aa"), ("a", "a"), ("b", "bb")]
+          for size in (0, -1):
+              source = iter("ab")
+              with TestCase().assertRaises(ValueError):
+                  list(groupby_transform(source, max_size=size))
+              assert next(source) == "a"

@@ -4,10 +4,13 @@ applies: "**/*.{ts,tsx,mts,js,jsx,mjs,py,rs,go,rb,java,kt,swift,c,h,cc,cpp,cs,ph
 
 # A change leaves nothing behind
 
-When a change replaces or removes something, remove everything that served it alone. Check callers, helpers, types,
-settings, tests, stored values, comments and documents. Trace any remaining uses, even under a different name.
-For a removed action, find and read the instructions and message templates for that workflow, even when they never name the code.
-They must stop promising the action. Check external readers and retention requirements before treating stored data as unused.
+When a change replaces or removes something, remove everything that served it alone.
+Trace callers, helpers, types, settings and tests, even under a different name.
+Check exports and read the public documentation. If the owner explicitly retires a public entry point,
+remove its exports and declarations too. Otherwise keep it even after its last local use.
+
+Read the workflow's instructions, comments and message templates, even when they never name the code.
+They must stop promising removed behavior. Check external readers and retention rules before discarding data.
 
 ## Why
 

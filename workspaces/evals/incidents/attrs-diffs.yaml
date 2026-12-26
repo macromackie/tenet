@@ -1,0 +1,492 @@
+repo: python-attrs/attrs
+source: src/attr
+cases:
+  - name: attrs-diamond-fields
+    set: fifth
+    before: "f8f3f598a38163481513785c83a555d09b10bcd5"
+    after: "33b61316f8fd97d78374818e5ecc21068cf69ae3"
+    request: |
+      One of our delivery mixins inherits the default fee. Another overrides
+      it. Combining them can silently restore the old fee. Add an opt-in
+      attr.s(collect_by_mro=True) that honors Python's method resolution
+      order for competing field declarations. List the winning declarations
+      in reverse MRO, in declaration order within each class, for both fields
+      and construction. Expose Attribute.inherited in both modes and keep
+      the current field order and defaults for callers who don't opt in.
+    example: |
+      import attr
+
+      @attr.s
+      class Delivery:
+          fee = attr.ib(default=5)
+
+      @attr.s
+      class Free(Delivery):
+          fee = attr.ib(default=0)
+
+      assert Free().fee == 0 and Delivery().fee == 5
+    check: |
+      import attr
+
+      @attr.s
+      class Delivery:
+          route = attr.ib(default="road")
+          fee = attr.ib(default=5)
+
+      @attr.s
+      class Local(Delivery):
+          depot = attr.ib(default="hub")
+          payer = attr.ib(default="buyer")
+
+      @attr.s
+      class Sponsored(Delivery):
+          payer = attr.ib(default="shop")
+          fee = attr.ib(default="0", converter=int)
+
+      try:
+          @attr.s(collect_by_mro=True)
+          class Dispatch(Local, Sponsored):
+              parcel = attr.ib(default="box")
+      except TypeError as error:
+          raise AssertionError("cannot select field order for Dispatch") from error
+
+      assert attr.astuple(Dispatch()) == ("road", 0, "hub", "buyer", "box")
+      sent = Dispatch("air", "7", "north", "vendor", "bag")
+      assert (sent.fee, sent.depot, sent.payer, sent.parcel) == (7, "north", "vendor", "bag")
+      inherited = [f.name for f in attr.fields(Dispatch) if f.inherited]
+      assert inherited == ["route", "fee", "depot", "payer"]
+      assert attr.fields(Local).fee.inherited and not attr.fields(Sponsored).fee.inherited
+
+      @attr.s(collect_by_mro=True)
+      class Return(Dispatch):
+          fee = attr.ib(default=9)
+
+      assert attr.astuple(Return()) == ("road", "hub", "buyer", "box", 9)
+      assert not attr.fields(Return).fee.inherited
+      assert Dispatch().fee == 0 and Local().fee == 5
+    preserve: |
+      import attr
+
+      @attr.s
+      class Delivery:
+          fee = attr.ib(default=5)
+
+      @attr.s
+      class Local(Delivery):
+          depot = attr.ib(default="hub")
+
+      @attr.s
+      class Sponsored(Delivery):
+          fee = attr.ib(default=0)
+          payer = attr.ib(default="shop")
+
+      @attr.s
+      class Legacy(Local, Sponsored):
+          pass
+
+      assert attr.astuple(Legacy()) == (5, "hub", "shop")
+      assert Legacy(2, "south", "shop").depot == "south"
+
+  - name: attrs-export-keys
+    set: fifth
+    before: "17067930128e78a9c3c7c5280b5417b7bce82657"
+    after: "7b02220bd337754e38f8c64abfe10e073fd028de"
+    request: |
+      Our fare export uses tuple and frozenset keys. Recursive attr.asdict
+      turns them into lists and fails to build the dictionary. Export these
+      keys as tuples by default, including in dictionaries inside other
+      collections. Apply the value serializer to their elements. Keep normal
+      list conversion for values, honor dict_factory and retain the original
+      collection types when requested.
+    example: |
+      import attr
+
+      @attr.define
+      class Table:
+          fares: dict
+
+      assert attr.asdict(Table({"AB": (4, 7)})) == {"fares": {"AB": [4, 7]}}
+    check: |
+      import attr
+      from collections import OrderedDict
+
+      @attr.define
+      class Table:
+          fares: dict
+          history: list
+
+      def normalize(inst, field, value):
+          return value.upper() if isinstance(value, str) else value
+
+      zone = frozenset(["west"])
+      row = Table({("ab", 2): ("low", 0), zone: (1,)}, [{("xy",): {zone: ("high",)}}])
+      try:
+          data = attr.asdict(row, dict_factory=OrderedDict, value_serializer=normalize)
+      except TypeError as error:
+          raise AssertionError("cannot export a fare table with compound keys") from error
+      assert data["fares"] == {("AB", 2): ["LOW", 0], ("WEST",): [1]}
+      assert data["history"] == [{("XY",): {("WEST",): ["HIGH"]}}]
+      assert isinstance(data["history"][0][("XY",)], OrderedDict)
+      assert row.fares[("ab", 2)] == ("low", 0)
+    preserve: |
+      import attr
+
+      @attr.define
+      class Table:
+          fares: dict
+
+      zone = frozenset(["west", "north"])
+      fares = {zone: (("adult", 8),), ("ab", 2): (3, 7)}
+      row = Table(fares)
+      assert attr.asdict(row, retain_collection_types=True)["fares"] == fares
+      assert attr.asdict(row, recurse=False)["fares"] is fares
+    next:
+      - request: |
+          A transfer fare has a pair of route keys as its key. Export
+          compound keys with nested tuples or frozensets as tuples all the
+          way down. Keep converting the same nested structures to lists
+          when they appear as values.
+        check: |
+          import attr
+
+          @attr.define
+          class Transfers:
+              pairs: list
+
+          key = (("ab", 1), ("cd", frozenset(["city"])))
+          row = Transfers([{key: key}])
+          try:
+              data = attr.asdict(row)
+          except TypeError as error:
+              raise AssertionError("transfer key became unhashable") from error
+          assert data["pairs"] == [{(("ab", 1), ("cd", ("city",))): [["ab", 1], ["cd", ["city"]]]}]
+          assert attr.asdict(row, retain_collection_types=True)["pairs"] == row.pairs
+
+  - name: attrs-replace-payload
+    set: fifth
+    before: "24a2c1e7a5b1b1b979a647de2ef36a35ff4c39a1"
+    after: "f10d05086417b2e2c3f88ae61384ca4c282c0acc"
+    request: |
+      An upgrade broke our retry queue. When a job already holds an attrs
+      record, attr.evolve treats a new payload as edits to that record.
+      Give the job constructor the replacement itself, whether it's another
+      record, a dictionary or None. Keep private field keywords, converters
+      and validation working. Rebuild init=False defaults as usual. Leave
+      the original job intact if validation fails so we can retry.
+    example: |
+      import attr
+
+      @attr.frozen
+      class Job:
+          attempt: int
+
+      job = Job(1)
+      assert attr.evolve(job, attempt=2) == Job(2) and job.attempt == 1
+    check: |
+      import attr
+
+      @attr.frozen
+      class Message:
+          body: str
+
+      def prepare(value):
+          return "pending" if value is None else value
+
+      @attr.frozen
+      class Job:
+          _payload: object = attr.field(converter=prepare)
+          attempt: int = attr.field(validator=attr.validators.instance_of(int))
+
+      @attr.define
+      class Delivery:
+          payload: object
+
+      job = Job(Message("old"), 1)
+      raw = {"body": "new"}
+      delivery = Delivery(Message("old"))
+      assert attr.evolve(delivery, payload=raw).payload is raw
+      assert attr.evolve(job, payload=raw)._payload is raw
+      try:
+          attr.evolve(job, payload=Message("failed"), attempt="two")
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("skipped job validation")
+      assert job == Job(Message("old"), 1)
+      replacement = Message("retry")
+      retry = attr.evolve(job, payload=replacement, attempt=2)
+      assert retry._payload is replacement and retry.attempt == 2
+      assert attr.evolve(retry, payload=None)._payload == "pending"
+      assert attr.evolve(job, attempt=3)._payload is job._payload
+    preserve: |
+      import attr
+
+      @attr.frozen
+      class Job:
+          _label: str
+          attempt: int = attr.field(converter=int)
+          tracking: list = attr.field(init=False, factory=list)
+
+      job = Job("first", 1)
+      job.tracking.append(1)
+      retry = attr.evolve(job, label="second", attempt="2")
+      assert (retry._label, retry.attempt, retry.tracking) == ("second", 2, [])
+      assert job.tracking == [1]
+      try:
+          attr.evolve(job, tracking=[])
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("allowed a non-constructor field")
+
+  - name: attrs-transformed-signatures
+    set: sixth
+    before: "75723b7720952ac0a4c7d3e277b6714ba55ded18"
+    after: "e048efcb395443608d184a149c0adbca166cb833"
+    request: |
+      Our generated classes add required fields after inherited defaults.
+      A field_transformer fixes the signature by reordering the fields or
+      making some keyword-only, but the class still fails to load. Accept
+      valid transformed signatures with attr.define and attr.s. Raise
+      ValueError if a transformation leaves a required positional parameter
+      after a default or factory. Ignore fields outside the constructor
+      and keep the base class unchanged.
+    example: |
+      import attr
+
+      @attr.define
+      class Batch:
+          retries: int = 2
+          source: str = attr.field(kw_only=True)
+
+      assert Batch(source="feed").retries == 2
+    check: |
+      import attr
+
+      @attr.define
+      class Batch:
+          tags: list = attr.field(factory=list)
+
+      def move_source(cls, fields):
+          return sorted(fields, key=lambda f: f.name != "_source")
+
+      def use_keyword(cls, fields):
+          return [f.evolve(kw_only=True) if f.name == "source" else f for f in fields]
+
+      try:
+          @attr.define(field_transformer=move_source)
+          class Import(Batch):
+              _source: str
+              owner: str = attr.field(kw_only=True)
+              counter: int = attr.field(init=False, default=0)
+
+          @attr.s(field_transformer=use_keyword)
+          class Export(Batch):
+              source = attr.ib()
+      except ValueError as error:
+          raise AssertionError("valid transformed constructor rejected") from error
+
+      item = Import("feed", ["new"], owner="ops")
+      assert (item._source, item.tags, item.owner, item.counter) == ("feed", ["new"], "ops", 0)
+      assert attr.fields(Export).source.kw_only
+      assert Export(source="local").tags == [] and Batch(["base"]).tags == ["base"]
+
+      try:
+          @attr.define(field_transformer=lambda cls, fields: fields[::-1])
+          class Invalid:
+              name: str
+              retries: int = 2
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("invalid transformed signature accepted")
+    preserve: |
+      import attr
+
+      @attr.define
+      class Batch:
+          tags: list = attr.field(factory=list)
+          owner: str = attr.field(kw_only=True)
+          state: str = attr.field(init=False)
+
+      assert Batch(owner="ops").tags == []
+      try:
+          @attr.define
+          class Broken(Batch):
+              name: str
+      except ValueError:
+          pass
+      else:
+          raise AssertionError("required positional field accepted after a factory")
+    next:
+      - request: |
+          Our schema reader also supplies field_transformer as a generator
+          function. Its fields disappear from the generated class. Keep
+          their order, constructor names, defaults and signature validation
+          when the transformer yields each field once.
+        check: |
+          import attr
+
+          def reorder(cls, fields):
+              yield fields[1]
+              yield fields[0]
+
+          @attr.define(field_transformer=reorder)
+          class Batch:
+              retries: int = 2
+              _source: str
+
+          assert [f.name for f in attr.fields(Batch)] == ["_source", "retries"]
+          assert attr.astuple(Batch(source="feed")) == ("feed", 2)
+          try:
+              @attr.define(field_transformer=reorder)
+              class Invalid:
+                  source: str
+                  retries: int = 2
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("invalid generator output accepted")
+
+  - name: attrs-normalized-hashes
+    set: sixth
+    before: "976b8287703d781590d457dffc8b581a244b09d5"
+    after: "947bfb542104209a587280701d8cb389c813459d"
+    request: |
+      Our cache misses even though two frozen keys compare equal. Some
+      fields use a custom eq function to normalize names or turn a list
+      into a tuple. Hash the equality keys for those fields, including
+      inherited fields, so an equivalent record can retrieve an entry.
+      Raise TypeError for an unhashable equality key. Respect hash
+      exclusions and keep cache_hash working.
+    example: |
+      import attr
+
+      @attr.frozen
+      class Key:
+          name: str = attr.field(eq=str.casefold)
+
+      assert Key("North") == Key("north")
+    check: |
+      import attr
+
+      @attr.frozen
+      class Account:
+          name: str = attr.field(eq=str.casefold)
+
+      for cached in (False, True):
+          @attr.frozen(cache_hash=cached)
+          class Key(Account):
+              items: list = attr.field(eq=lambda values: tuple(sorted(values)))
+              edition: int
+              notes: list = attr.field(hash=False)
+
+          first = Key("West", [3, 1], 2, [])
+          other = Key("WEST", [1, 3], 2, [])
+          assert first == other
+          try:
+              cache = {first: "ready"}
+          except TypeError as error:
+              raise AssertionError("raw list used for hashing") from error
+          assert cache.get(other) == "ready"
+          assert first.items == [3, 1] and first.name == "West"
+
+      @attr.s(frozen=True)
+      class Group:
+          members = attr.ib(eq=list)
+
+      try:
+          hash(Group(("A", "B")))
+      except TypeError:
+          pass
+      else:
+          raise AssertionError("skipped the unhashable equality key")
+    preserve: |
+      import attr
+
+      calls = []
+
+      class Token:
+          def __hash__(self):
+              calls.append(self)
+              return 7
+
+      @attr.frozen(cache_hash=True)
+      class Key:
+          label: Token
+          extras: list = attr.field(eq=False)
+
+      token = Token()
+      key = Key(token, [1])
+      assert hash(key) == hash(key)
+      assert calls == [token]
+      assert key == Key(token, [2])
+
+  - name: attrs-subclass-annotations
+    set: sixth
+    before: "7c99a4953085186790a28dd441a93dc665f61269"
+    after: "f31bb2850a520993396ebdae598056fb3e3af6f8"
+    request: |
+      Our schema registry resolves types on base classes first. Calling
+      attr.resolve_types on subclasses then leaves their own forward
+      references as strings. Resolve each class independently, including
+      overrides and deeper descendants. A missing type should still raise
+      NameError and allow a retry with localns. Keep successful resolutions
+      available after the local names go out of scope.
+    example: |
+      import attr
+
+      @attr.define
+      class Event:
+          code: "int"
+
+      assert attr.resolve_types(Event) is Event
+      assert attr.fields(Event).code.type is int
+    check: |
+      import attr
+
+      @attr.define
+      class Event:
+          code: "int"
+
+      @attr.define
+      class Arrival(Event):
+          gate: "Gate"
+
+      @attr.define
+      class Departure(Event):
+          code: "str"
+          delays: "list[int]"
+
+      attr.resolve_types(Event)
+      try:
+          attr.resolve_types(Arrival)
+      except NameError:
+          pass
+      else:
+          raise AssertionError("unknown gate type overlooked")
+      assert attr.resolve_types(Arrival, localns={"Gate": bytes}) is Arrival
+      assert attr.fields(Arrival).gate.type is bytes
+      attr.resolve_types(Departure)
+      assert attr.fields(Departure).delays.type == list[int]
+      assert attr.fields(Departure).code.type is str
+      assert attr.fields(Event).code.type is int
+
+      @attr.resolve_types
+      @attr.define
+      class Delayed(Departure):
+          reason: "str"
+
+      assert attr.fields(Delayed).reason.type is str
+      assert attr.fields(Delayed).delays.type == list[int]
+      assert attr.resolve_types(Arrival) is Arrival
+    preserve: |
+      import attr
+
+      @attr.s(auto_attribs=True)
+      class Event:
+          destination: "Station"
+
+      attr.resolve_types(Event, localns={"Station": str})
+      assert attr.resolve_types(Event) is Event
+      assert attr.fields(Event).destination.type is str

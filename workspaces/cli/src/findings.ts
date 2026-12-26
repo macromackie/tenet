@@ -38,20 +38,19 @@ export function record(
     memory.add({ ...finding, state: "disproved", note: verdict.why });
     return { finding: undefined, unanswered };
   }
-  const open = {
-    ...finding,
-    problem: verdict.goesWrong!,
-    doneWhen: verdict.doneWhen!,
-    state: "open" as const,
-  };
+  const open = { ...finding, state: "open" as const };
   if (!previous || verdict.different) return { finding: memory.add(open), unanswered };
-  // Keep the number and reply history, even if this time there is no title or supporting quote.
-  delete previous.evidence;
-  delete previous.title;
   forgetException(previous);
   delete previous.note;
   delete previous.resolution;
-  return { finding: Object.assign(previous, open), unanswered };
+  return { finding: revise(previous, open), unanswered };
+}
+
+/** Preserve the number and replies even when the new report omits the title or supporting quote. */
+function revise(finding: Finding, current: Problem) {
+  delete finding.evidence;
+  delete finding.title;
+  return Object.assign(finding, current);
 }
 
 function forgetException(finding: Finding) {
@@ -65,11 +64,32 @@ function close(finding: Finding, why: string) {
   forgetException(finding);
 }
 
-export function decide(finding: Finding, reason: string, verdict: Verdict) {
+export function checkedClaim(current: Problem, finding: Finding, verdict: Verdict) {
+  return { ...current, earlier: finding.number, why: verdict.why };
+}
+
+export function decide(
+  memory: Memory,
+  finding: Finding,
+  reason: string,
+  verdict: Verdict,
+  correction?: Problem,
+) {
   const { stands, checked = false, why, contradiction } = verdict;
+  if (!stands) {
+    Object.assign(finding, { state: "accepted", reason, checked });
+    return;
+  }
+  if (correction) {
+    revise(finding, correction);
+    const saved = finding.review && memory.answers[finding.review];
+    if (saved)
+      saved.answer.problems = saved.answer.problems.map((claim) =>
+        claim.earlier === finding.number ? checkedClaim(correction, finding, verdict) : claim,
+      );
+  }
   const proof = contradiction ? ` See ${contradiction.path}: ${contradiction.quote.trim()}` : "";
-  if (stands) (finding.refused ??= []).push({ reason, why: why + proof });
-  else Object.assign(finding, { state: "accepted", reason, checked });
+  (finding.replies ??= []).push({ reason, why: why + proof, narrowed: !!correction });
 }
 
 export function settle(

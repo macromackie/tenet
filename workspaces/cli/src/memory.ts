@@ -22,7 +22,7 @@ export type Finding = Problem & {
   /** Why it is fine, once accepted, and whether a reviewer could check that. */
   reason?: string;
   checked?: boolean;
-  refused?: { reason: string; why: string }[];
+  replies?: { reason: string; why: string; narrowed?: boolean }[];
   /** Why it was closed, when nobody said it was fixed. */
   note?: string;
   /** A past exception can explain a fix. It cannot authorize a recurrence. */
@@ -94,6 +94,11 @@ export class Memory {
     for (const finding of this.findings) {
       if ("proposal" in finding) delete finding.proposal;
       if ("confirmed" in finding) delete finding.confirmed;
+      const legacy = finding as Finding & { refused?: Finding["replies"] };
+      if (legacy.refused) {
+        (finding.replies ??= []).push(...legacy.refused);
+        delete legacy.refused;
+      }
     }
     // Legacy answers omit the checker’s dependencies. Keep the findings and discard only that cache.
     for (const [key, saved] of Object.entries(this.answers)) if ("lookups" in saved) delete this.answers[key];

@@ -4,22 +4,33 @@ type Arm = Pair["alone"];
 const both = (a: Arm) => a.first.passed && a.next.passed;
 
 function describe(a: Arm) {
-  const status = [a.first, a.next].map((s) => (s.passed ? "pass" : s.timedOut ? "timeout" : "fail"));
+  const status = [a.first, a.next].map((s) => (s.passed ? "pass" : s.stop === "time" ? "timeout" : "fail"));
   const paths = Object.keys(a.next.changes);
   return `${status.join("/")} in ${(a.first.seconds + a.next.seconds).toFixed(1)}s (next edited ${paths.join(", ") || "nothing"})`;
 }
 
 export function median(values: number[]) {
-  const sorted = values.toSorted((a, b) => a - b);
-  const mid = Math.floor(values.length / 2);
-  return values.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  return middle(values.toSorted((a, b) => a - b));
+}
+
+function middle(sorted: number[]) {
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+export const rank = (count: number, fraction: number) => Math.ceil(count * fraction) - 1;
+
+export function timing(seconds: number[]) {
+  const sorted = seconds.toSorted((a, b) => a - b);
+  const p90 = sorted[rank(sorted.length, 0.9)]!;
+  return `Median ${middle(sorted).toFixed(1)}s, p90 ${p90.toFixed(1)}s`;
 }
 
 type Stage = { cost: number; seconds: number };
 
 // All attempts contribute spend, including those that ran out of time or failed a check.
 export function totals(attempts: { first: Stage; next: Stage; passed: boolean }[], unit: string) {
-  const times = attempts.map(({ first, next }) => first.seconds + next.seconds).sort((a, b) => a - b);
+  const times = attempts.map(({ first, next }) => first.seconds + next.seconds);
   const cost = attempts.reduce((sum, { first, next }) => sum + first.cost + next.cost, 0);
   const passed = attempts.filter((a) => a.passed).length;
   const spending =

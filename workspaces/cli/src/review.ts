@@ -1,6 +1,6 @@
 // Ask reviewers and check the findings and the author’s reasons.
 import { isDeepStrictEqual } from "node:util";
-import { contains, settle, decide, record, unresolvedOriginal, issueOf } from "./findings.ts";
+import { checkedClaim, contains, settle, decide, record, unresolvedOriginal, issueOf } from "./findings.ts";
 import type { Contract } from "./contracts.ts";
 import type { Change, Snapshot } from "./git.ts";
 import type { Measure } from "./measure.ts";
@@ -12,6 +12,7 @@ import {
   describeFile,
   digest,
   parts,
+  REPLY,
   REVIEW,
   reviewQuestion,
   type Section,
@@ -121,12 +122,14 @@ async function review(task: Task, desk: Desk, tasks: Task[]): Promise<{ reused: 
   const active = new Set(earlier.filter((one) => one.state === "accepted"));
   const problems: Answers["review"]["problems"] = [];
   const disputed = new Set<number>();
-  for (const [at, { problem, previous, why }] of claims.entries()) {
-    const { finding, unanswered } = record(memory, contract, problem, verdicts[at]!, previous);
+  for (const [at, { problem, previous }] of claims.entries()) {
+    const verdict = verdicts[at]!;
+    const current = verdict.stands ? checkedProblem(problem, verdict, snapshot) : problem;
+    const { finding, unanswered } = record(memory, contract, current, verdict, previous);
     if (unanswered !== undefined) disputed.add(unanswered);
     if (!finding) continue;
     active.add(finding);
-    problems.push({ ...problem, earlier: finding.number, ...(why ? { why } : {}) });
+    problems.push(checkedClaim(current, finding, verdict));
   }
   if (disputed.size) {
     // A revision from this partial review no longer describes the previous tree.
@@ -149,13 +152,22 @@ function previousIssues(numbers: Set<number>) {
   return `${numbers.size === 1 ? "issue" : "issues"} ${[...numbers].join(", ")} from the previous review`;
 }
 
-/** Evidence only helps to see the problem. When it is not in the code it is left out, which is quicker than asking for it again. */
+/** A restored change should bring back only the claim the checker verified. */
+function checkedProblem({ path, quote }: Problem, verdict: Verdict, snapshot: Snapshot) {
+  const checked: Problem = { path, quote, problem: verdict.goesWrong!, doneWhen: verdict.doneWhen! };
+  if (verdict.title) checked.title = verdict.title;
+  if (verdict.evidence) checked.evidence = verdict.evidence;
+  return withEvidence(checked, snapshot);
+}
+
+/** Leave out a missing supporting quote without asking for another answer. */
 function withEvidence({ evidence, ...claim }: Problem, snapshot: Snapshot): Problem {
   const helps =
     evidence &&
     (evidence.path !== claim.path ||
       (!contains(evidence.quote, claim.quote) && !contains(claim.quote, evidence.quote))) &&
-    contains(`${snapshot.read(evidence.path)}\n${snapshot.readBase(evidence.path)}`, evidence.quote);
+    (contains(snapshot.read(evidence.path) ?? "", evidence.quote) ||
+      contains(snapshot.readBase(evidence.path) ?? "", evidence.quote));
   return helps ? { ...claim, evidence } : claim;
 }
 
@@ -170,7 +182,7 @@ async function check(
   const files = snapshot.changes.filter(({ path }) => paths.has(path));
   const reply = await reviewers.ask({
     role: "check",
-    instructions: CHECK,
+    instructions: claims[0]?.reason === undefined ? CHECK : REPLY,
     sections: parts(snapshot, files).flatMap((part) => part.sections),
     question: checkQuestion(contract, claims, history, snapshot, changes ?? ""),
     about: { contract: contract.id, problems: claims.map(({ problem }) => problem.problem) },
@@ -197,18 +209,36 @@ function validateCheck(
       reject(number, `There is no finding ${number}. Remove it.`);
       continue;
     }
-    if (stands && contradiction && !contains(snapshot.read(contradiction.path) ?? "", contradiction.quote))
+    if (contradiction && (!stands || !contains(snapshot.read(contradiction.path) ?? "", contradiction.quote)))
       reject(
         number,
-        `For finding ${number} this is not in ${contradiction.path}: "${contradiction.quote}". Copy the line exactly. If no code contradicts the reason and it explains why the contract need not hold, the finding does not stand.`,
+        `For finding ${number}, include "contradiction" only if you can quote the exact code that refutes the author's reason. In that case set "stands" to true. Otherwise omit "contradiction".`,
       );
     if (unresolvedOriginal(claim.previous, verdict) && resolved === undefined)
       reject(
         number,
         `For finding ${number}, explain in "resolved" why the original open problem is gone or was mistaken. Give an empty string if it remains or you are unsure.`,
       );
-    if (!stands || claim.reason !== undefined) continue;
     if (!verdict.why.trim()) reject(number, `Give the deciding evidence in "why" for finding ${number}.`);
+    if (claim.reason !== undefined) {
+      if (verdict.different)
+        reject(
+          number,
+          `Judge only the original operation and obligation for finding ${number}. A different fault needs its own finding.`,
+        );
+      if (goesWrong === undefined && doneWhen === undefined && !verdict.title && !verdict.evidence) continue;
+      if (contradiction)
+        reject(
+          number,
+          `For finding ${number}, omit the report if the code refutes the reply. If the author disproved part, omit "contradiction" and report only what remains.`,
+        );
+      if (!stands)
+        reject(
+          number,
+          `For finding ${number}, omit the report if the reason settles it. If part remains, set "stands" to true and report just that breach.`,
+        );
+    }
+    if (!stands) continue;
     if (!goesWrong?.trim()) {
       missing.add("goesWrong");
       reject(number, `Give the checked consequence in "goesWrong" for finding ${number}.`);
@@ -278,15 +308,21 @@ function validateReview(
     if (!why?.trim()) reject(number, `Explain the current evidence for finding ${number} in "why".`);
     return finding;
   }
-  function problemError({ path, quote, earlier, problem, doneWhen }: Answers["review"]["problems"][number]) {
+  function problemError(claim: Answers["review"]["problems"][number]) {
+    const { path, quote, earlier, problem, doneWhen } = claim;
     const assigned = files.find((file) => file.path === path);
     if (!assigned)
       return `${path} is outside your assigned files. Put it in "evidence". For "path" and "quote", give the assigned file and the line that shows how the change fails. Drop the claim if no assigned change caused it.`;
     if (!problem.trim() || !doneWhen.trim()) return `Give the current problem and "doneWhen" for ${path}.`;
     // A changed rule can leave an existing route open. The checker decides whether the edit caused the breach.
-    if ((corrected && earlier === undefined) || contains(snapshot.read(path) ?? "", quote)) return;
+    if (contains(snapshot.read(path) ?? "", quote)) return;
     const file = describeFile(assigned);
     if (contains(file, quote) || contains(snapshot.changedLines(path) ?? "", quote)) return;
+    // After one correction, let the checker judge a new claim without passing on an invented line.
+    if (corrected && earlier === undefined) {
+      claim.quote = file;
+      return;
+    }
     return `This quote does not match ${path}: "${quote}". Copy an exact current or removed line, or quote "${file}" if the location itself breaks the rule.`;
   }
   const valid = problems.filter((problem) => {
@@ -352,7 +388,8 @@ export async function judge(
   if ("unfinished" in verdicts) return disputes.map(({ finding }) => ({ finding, verdict: verdicts }));
   const judged = disputes.map(({ finding, reason }, at) => {
     const verdict = verdicts[at]!;
-    decide(finding, reason, verdict);
+    const correction = verdict.goesWrong ? checkedProblem(finding, verdict, desk.snapshot) : undefined;
+    decide(desk.memory, finding, reason, verdict, correction);
     return { finding, verdict };
   });
   desk.memory.save();

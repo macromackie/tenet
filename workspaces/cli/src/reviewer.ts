@@ -78,7 +78,6 @@ export const ANSWERS = {
   review: obj({
     problems: arr(
       obj({
-        title: opt(str({ description: "Short title naming the fault" })),
         path: str({ description: "The changed file that causes the problem" }),
         quote: str({
           description: "The line showing the failure in the assigned file, copied without the diff marker",
@@ -118,12 +117,14 @@ export const ANSWERS = {
     findings: arr(
       obj({
         number: int(),
+        title: opt(str({ description: "Short title naming only the fault that stands" })),
         goesWrong: opt(
           str({
             description:
-              "Give the current cause and consequence. Omit this when dismissing a claim or judging a current reply",
+              "Give the current cause and consequence. For a reply, supply this and doneWhen only when narrowing the finding.",
           }),
         ),
+        evidence: opt(Quote),
         doneWhen: opt(
           str({
             description:
@@ -188,7 +189,7 @@ export type Role = keyof typeof ANSWERS;
 export type Answers = { [R in Role]: Static<(typeof ANSWERS)[R]> };
 type Correction<R extends Role> = { retry: string; unfinished: string; keep?: Answers[R] };
 
-export type Question<R extends Role> = {
+type Question<R extends Role> = {
   role: R;
   instructions: string;
   /** The part that many reviewers share, such as the change. */
@@ -204,7 +205,7 @@ export type Question<R extends Role> = {
 };
 /** There is no answer, and this is why. */
 export type Unfinished = { unfinished: string };
-export type Reply<R extends Role> = { answer: Answers[R] } | Unfinished;
+type Reply<R extends Role> = { answer: Answers[R] } | Unfinished;
 
 export type Reviewers = {
   ask: <R extends Role>(question: Question<R>) => Promise<Reply<R>>;
@@ -287,9 +288,12 @@ function lookups(snapshot: Snapshot) {
   return [
     tool(
       "search",
-      "Find lines that match a pattern, anywhere in the code as it is after the change. A line marked with = is not a match. It says what the matches below it are in, such as a function.",
+      "Search the code after the change. Lines marked with : match. Lines marked with = give context.",
       {
-        pattern: str({ description: "Extended regular expression, matched against each line" }),
+        pattern: str({
+          description:
+            "Prefer plain names or POSIX extended expressions. Shorthand like \\b, \\s, \\w or \\d switches to Git's optional Perl-compatible syntax.",
+        }),
         within: opt(str({ description: "Only search paths matching this pattern, for example src/**/*.ts" })),
       },
     ),

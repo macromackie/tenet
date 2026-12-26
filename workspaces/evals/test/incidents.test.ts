@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { incidents, partials, selectIncidents } from "../src/incidents/cases.ts";
-import { inputs, restore, validate, type Pair } from "../src/incidents/experiment.ts";
+import { batches, incidents, partials, selectIncidents } from "../src/incidents/cases.ts";
+import { inputs, makeDraft, restore, validate, type Pair } from "../src/incidents/experiment.ts";
+import { frozenDrafts } from "../src/incidents/sessions.ts";
 
 const cases = incidents();
 
 test("each project contributes distinct pinned fixes to each comparison", () => {
-  const original = cases.filter((t) => t.set !== "first" && t.set !== "second");
+  const original = cases.filter((t) => ["tune", "hold", "fresh"].includes(t.set));
   const projects = Map.groupBy(original, (task) => task.repo);
   expect(projects.size).toBe(6);
   for (const tasks of projects.values()) {
@@ -13,7 +14,7 @@ test("each project contributes distinct pinned fixes to each comparison", () => 
     expect(tasks.filter((task) => task.set === "hold")).toHaveLength(6);
     expect(tasks.filter((task) => task.set === "fresh")).toHaveLength(5);
   }
-  for (const batch of ["first", "second"]) {
+  for (const batch of batches) {
     const selected = selectIncidents(batch, [], false);
     expect(selected).toHaveLength(30);
     const packages = Map.groupBy(selected, (task) => task.repo);
@@ -58,12 +59,39 @@ test("replay requires matching source, requests, checks and complete results", (
 });
 
 test("replaying a patch can only replace existing Python files and leaves the base intact", () => {
-  const base = { "pkg/main.py": "before", "pkg/data.txt": "data" };
+  const base = { "pkg/main.py": "before", "pkg/data.txt": "data", "pkg/main_test.pyi": "test" };
   expect(restore(base, { "pkg/main.py": "after" })).toEqual({ ...base, "pkg/main.py": "after" });
-  for (const path of ["../main.py", "pkg/new.py", "pkg/data.txt", "/tmp/main.py"]) {
+  for (const path of ["../main.py", "pkg/new.py", "pkg/data.txt", "/tmp/main.py", "pkg/main_test.pyi"]) {
     expect(() => restore(base, { [path]: "edit" })).toThrow("Invalid source edit");
   }
   expect(base["pkg/main.py"]).toBe("before");
+});
+
+test("frozen drafts cover each selected request once and stay attached to its pinned source", () => {
+  const entries = cases.map(({ name, repo, before, request }) => ({
+    name,
+    repo,
+    before,
+    request,
+    changes: { "pkg/main.py": name },
+  }));
+  const a = entries[0]!;
+  const b = entries[1]!;
+  const pair = [a, b];
+  expect(frozenDrafts(pair, undefined, []).map(({ task }) => task.name)).toEqual([a.name, b.name]);
+  expect(frozenDrafts(entries, "tune", [])).toHaveLength(12);
+  expect(frozenDrafts(entries, undefined, [b.name]).map(({ source }) => source)).toEqual([b.changes]);
+  expect(() => frozenDrafts([a], undefined, [a.name, b.name])).toThrow();
+  expect(() => frozenDrafts([a, b, b], undefined, [])).toThrow();
+  for (const field of ["repo", "before", "request"])
+    expect(() => frozenDrafts([a, { ...b, [field]: "changed" }], undefined, [])).toThrow();
+  for (const changes of [null, [], {}, "text"])
+    expect(() => frozenDrafts([a, { ...b, changes }], undefined, [])).toThrow();
+});
+
+test("an unchanged file cannot turn an empty start into a repair", async () => {
+  const base = { "pkg/main.py": "original" };
+  await expect(makeDraft(cases[0]!, base, { ...base })).rejects.toThrow("No changes");
 });
 
 test("every development incident has a separate partial fix and no held-out task has one", () => {

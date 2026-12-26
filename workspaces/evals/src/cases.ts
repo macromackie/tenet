@@ -84,7 +84,7 @@ function build(root: string, { change }: Case) {
   startChange(root, change);
 }
 
-export function startChange(root: string, change: Case["change"]) {
+function startChange(root: string, change: Case["change"]) {
   const git = (...args: string[]) => {
     const identity = ["-c", "user.name=eval", "-c", "user.email=eval@example.com"];
     const { success, stderr } = Bun.spawnSync(["git", "-C", root, ...identity, ...args]);

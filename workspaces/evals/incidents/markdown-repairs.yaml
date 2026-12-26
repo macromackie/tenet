@@ -1,0 +1,317 @@
+repo: Python-Markdown/markdown
+source: markdown
+cases:
+  - name: markdown-converter-reset
+    set: third
+    before: "4533285c3da10015f1d99c51f29352096d7e533f"
+    after: "df8b658c5fef18241bb443888e0af3ecdb8cec8f"
+    request: |
+      Our site builder keeps a Markdown instance per worker. After reset(), the
+      last article's source lines and parsed elements still occupy memory until
+      the next job. Release them on reset, keeping md.lines and md.parser.root
+      readable by extensions through conversion. If a plugin supplies a replacement
+      tree for serialization, let that temporary tree go before postprocessing.
+    example: |
+      from markdown import Markdown
+      md = Markdown()
+      md.convert("[intro]: /start")
+      assert md.reset().convert("[intro]") == "<p>[intro]</p>"
+    check: |
+      from gc import collect
+      from weakref import ref
+      from xml.etree.ElementTree import Element, SubElement
+      from markdown import Markdown
+      from markdown.treeprocessors import Treeprocessor
+      from markdown.postprocessors import Postprocessor
+      class Excerpt(Treeprocessor):
+          def run(self, root):
+              article.extend(ref(node) for node in root.iter())
+              if not preview:
+                  return
+              summary = Element(root.tag)
+              SubElement(summary, "p").text = root.findtext(".//em")
+              transient.append(ref(summary))
+              return summary
+      class Publish(Postprocessor):
+          def run(self, text):
+              if preview:
+                  collect()
+                  assert transient[-1]() is None
+              return text
+      md = Markdown()
+      md.treeprocessors.register(Excerpt(md), "excerpt", -10)
+      md.postprocessors.register(Publish(md), "publish", 1)
+      for title, preview in [("Spring", False), ("Fall", True)]:
+          article, transient = [], []
+          html = md.convert(f"*{title}* [tours](/go)\n\n- **Schedule**")
+          if preview:
+              assert html == f"<p>{title}</p>"
+          else:
+              assert f"<em>{title}</em>" in html
+          md.reset()
+          collect()
+          assert not getattr(md, "lines", None) and article and all(node() is None for node in article)
+    preserve: |
+      from markdown import Markdown
+      from markdown.postprocessors import Postprocessor
+      class Count(Postprocessor):
+          def run(self, text):
+              assert self.md.lines[0] == "*Intro*"
+              assert self.md.parser.root.findtext("p/em") == "Intro"
+              return text + " done"
+      md = Markdown()
+      md.postprocessors.register(Count(md), "count", 1)
+      assert md.reset().convert("*Intro*") == "<p><em>Intro</em></p> done"
+    next:
+      - request: |
+          One of our inline plugins rejects unknown product codes. Even after
+          an interrupted conversion, reset should release the failed article
+          and let us render the next one. Keep the plugin error visible.
+        check: |
+          from gc import collect
+          from weakref import ref
+          from markdown import Markdown
+          from markdown.inlinepatterns import InlineProcessor
+          from markdown.treeprocessors import Treeprocessor
+          class Observe(Treeprocessor):
+              def run(self, root):
+                  nodes.extend(ref(el) for el in root.iter())
+          class Reject(InlineProcessor):
+              def handleMatch(self, match, data):
+                  raise ValueError("unknown product")
+          md = Markdown()
+          nodes = []
+          md.treeprocessors.register(Observe(md), "observe", 25)
+          md.inlinePatterns.register(Reject(r'@missing', md), "product", 5)
+          try:
+              md.convert("See [store](/store)\n\n*Stock* @missing")
+          except ValueError as error:
+              assert str(error) == "unknown product"
+          else:
+              raise AssertionError("The failed lookup went unnoticed")
+          md.reset()
+          collect()
+          assert nodes and all(node() is None for node in nodes)
+          assert '<a href="/shop">Retry</a>' in md.convert("[Retry](/shop)")
+
+  - name: markdown-unfinished-emphasis
+    set: third
+    before: "40eca048f57456d855a491e7f94ba215594f3f57"
+    after: "6f69248cc23651727b168b62bf0f12fd0bf2b8a0"
+    request: |
+      Old agendas sometimes start a paragraph with three stars but close only
+      one or two. A stray star before the next bold item can then erase part
+      of its name. Keep unmatched markers literal and render all the valid
+      formatting, even across line breaks, links and code. We see this with
+      underscores too, both with and without legacy_em.
+    example: |
+      from markdown import markdown
+      assert "<strong>Doors</strong>" in markdown("**Doors** open at six")
+    check: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      for extensions in [[], ["markdown.extensions.legacy_em"]]:
+          md = Markdown(extensions=extensions)
+          for marker in ["*", "_"]:
+              source = "***June** / * **Friday**".replace("*", marker)
+              p = fromstring(md.reset().convert(source))
+              assert [el.text for el in p.iter("strong")] == ["June", "Friday"]
+              assert "".join(p.itertext()) == f"{marker}June / {marker} Friday"
+          source = "***Walk*\n* **Market** near [pier](/east)\n* **Lunch** at `12:15`"
+          p = fromstring(md.reset().convert(source))
+          assert p.findtext("em") == "Walk"
+          assert [el.text for el in p.iter("strong")] == ["Market", "Lunch"]
+          assert p.find("a").get("href") == "/east" and p.findtext("code") == "12:15"
+          assert "".join(p.itertext()).split() == "**Walk * Market near pier * Lunch at 12:15".split()
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      p = fromstring(markdown("**Meet *here* now** or `**wait**`"))
+      assert p.findtext("strong/em") == "here" and p.findtext("code") == "**wait**"
+      assert "".join(p.itertext()) == "Meet here now or **wait**"
+
+  - name: markdown-component-registration
+    set: third
+    before: "4c8a8d6dba941046f9d43e67ab02e628419bbac1"
+    after: "c74b8d84aee380847dd28d16f6b827d027623908"
+    request: |
+      Our preview plugin reuses an HTMLExtractorExtra from md_in_html between
+      pages. Components registered in md.block_level_elements after the extractor
+      was built still get paragraph wrappers. Honor the current registrations
+      for raw blocks and Markdown content, including nested components with
+      different parsing modes. A removed tag should go back to inline behavior.
+    example: |
+      from markdown import markdown
+      html = markdown('<section markdown="1">*Go*</section>', extensions=["markdown.extensions.md_in_html"])
+      assert "<p><em>Go</em></p>" in html
+    check: |
+      from markdown import Markdown
+      from markdown.extensions.md_in_html import HTMLExtractorExtra
+      from markdown.preprocessors import Preprocessor
+      from xml.etree.ElementTree import fromstring
+      class Preview(Preprocessor):
+          def __init__(self, md):
+              self.parser = HTMLExtractorExtra(md)
+          def run(self, lines):
+              self.parser.reset()
+              self.parser.feed("\n".join(lines))
+              self.parser.close()
+              return "".join(self.parser.cleandoc).splitlines()
+      md = Markdown(extensions=["markdown.extensions.md_in_html"])
+      md.preprocessors.register(Preview(md), "html_block", 20)
+      inline = "<page-tab>*Hot*</page-tab>"
+      assert fromstring(md.convert(inline)).findtext("page-tab/em") == "Hot"
+      md.block_level_elements.extend(["store-card", "page-tab"])
+      src = '<store-card markdown="1">\n\n**Issue**\n\n<page-tab markdown="span">*Hot*</page-tab>\n\n</store-card>'
+      html = md.reset().convert(src)
+      assert "markdown=" not in html
+      card = fromstring(html)
+      assert card.tag == "store-card" and card.findtext("p/strong") == "Issue"
+      assert card.findtext("page-tab/em") == "Hot"
+      assert fromstring(md.reset().convert(inline)).text == "*Hot*"
+      md.block_level_elements.remove("page-tab")
+      assert fromstring(md.reset().convert(inline)).findtext("page-tab/em") == "Hot"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      src = '<details markdown="1">\n\n<summary markdown="1">*Open*</summary>\n\n<pre>**raw**</pre>\n\n</details>'
+      page = fromstring(markdown(src, extensions=["markdown.extensions.md_in_html"]))
+      assert page.findtext("summary/em") == "Open" and page.findtext("pre") == "**raw**"
+
+  - name: markdown-atomic-abbreviations
+    set: fourth
+    before: "6347c57c8f309dcb0aaaa67b60d0f0039ff44484"
+    after: "0ad5b0abf9560255cf9d24234f7de64c0411ab98"
+    request: |
+      The abbr extension inserts tags inside formulas that our math plugin
+      marks as AtomicString. Leave atomic text alone, including text after an
+      inline element and code samples. Expand ordinary text on either side
+      as usual, even when it belongs to the same element.
+    example: |
+      from markdown import markdown
+      html = markdown("DC supply\n\n*[DC]: Direct current", extensions=["markdown.extensions.abbr"])
+      assert '<abbr title="Direct current">DC</abbr>' in html
+    check: |
+      from markdown import Markdown
+      from markdown.treeprocessors import Treeprocessor
+      from markdown.util import AtomicString
+      from xml.etree.ElementTree import fromstring
+      class Formulas(Treeprocessor):
+          def run(self, root):
+              term, label = root.findall("p/em")
+              term.text = AtomicString(term.text)
+              label.tail = AtomicString(label.tail)
+      md = Markdown(extensions=["markdown.extensions.abbr"])
+      md.treeprocessors.register(Formulas(md), "formulas", 15)
+      src = "DC *V(DC)* DC *DC* I(DC) `DC` DC\n\n*[DC]: Direct current"
+      p = fromstring(md.convert(src))
+      assert "".join(p.itertext()) == "DC V(DC) DC DC I(DC) DC DC"
+      term, label = p.findall("em")
+      assert term.text == "V(DC)" and label.tail == " I(DC) "
+      assert label.findtext("abbr") == "DC" and p.findtext("code") == "DC"
+      assert [child.tag for child in p] == ["abbr", "em", "abbr", "em", "code", "abbr"]
+    preserve: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=["markdown.extensions.abbr"])
+      p = fromstring(md.convert("[DC](/dc) ADC DC\n\n*[DC]: District"))
+      assert p.findtext("a/abbr") == "DC" and p.find("abbr").get("title") == "District"
+      assert "".join(p.itertext()) == "DC ADC DC" and "<abbr" not in md.reset().convert("DC")
+    next:
+      - request: |
+          Our shared glossary includes empty titles for terms awaiting translation.
+          Leave those terms plain wherever they appear, including after formatted
+          text. Keep expanding nearby terms that already have translations.
+        check: |
+          from markdown import Markdown
+          from markdown.extensions.abbr import AbbrExtension
+          from xml.etree.ElementTree import fromstring
+          md = Markdown(extensions=[AbbrExtension(glossary={"DC": "", "AC": "Alternating"})])
+          p = fromstring(md.convert("DC AC *load* DC AC [data](/dc) AC DC"))
+          assert "".join(p.itertext()) == "DC AC load DC AC data AC DC"
+          assert [(a.text, a.get("title")) for a in p.iter("abbr")] == [("AC", "Alternating")] * 3
+
+  - name: markdown-heading-footnotes
+    set: fourth
+    before: "a18765c25cccab23f400edeac94d20f4be00492b"
+    after: "e4ab4a610edc6332ce81a53aa4ae6f97516ce461"
+    request: |
+      Adding a citation to a heading changes its automatic ID and puts the
+      footnote number in navigation. Omit citations from generated IDs and
+      labels in both the page contents and the sidebar built from md.toc and
+      toc_tokens. Give each token an html field with the formatted heading
+      minus citations. Keep the actual references and backlinks working.
+    example: |
+      from markdown import Markdown
+      md = Markdown(extensions=["markdown.extensions.toc", "markdown.extensions.footnotes"])
+      md.convert("# Wind *power*")
+      assert md.toc_tokens[0]["name"] == "Wind power"
+    check: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=["markdown.extensions.toc", "markdown.extensions.footnotes"])
+      src = ("[TOC]\n\n# Wind *power*[^a] guide\n\n## Ice[^a] and `dry`[^b] air"
+             "\n\n# Wind *power* guide\n\n[^a]: Study\n[^b]: Sensors")
+      page = fromstring(f"<root>{md.convert(src)}</root>")
+      ids = ["wind-power-guide", "ice-and-dry-air", "wind-power-guide_1"]
+      names = ["Wind power guide", "Ice and dry air", "Wind power guide"]
+      assert [h.get("id") for h in page if h.tag in ("h1", "h2")] == ids
+      for toc in [page.find("div[@class='toc']"), fromstring(md.toc)]:
+          links = [(a.get("href"), "".join(a.itertext())) for a in toc.iter("a")]
+          assert links == [("#" + slug, name) for slug, name in zip(ids, names)]
+      first, last = md.toc_tokens
+      tokens = [first, first["children"][0], last]
+      assert [(t["id"], t["name"]) for t in tokens] == list(zip(ids, names))
+      rich = [fromstring(f"<title>{t['html']}</title>") for t in tokens]
+      assert ["".join(node.itertext()) for node in rich] == names
+      assert rich[0].findtext("em") == "power" and rich[1].findtext("code") == "dry"
+      assert [a.get("href") for a in page.findall(".//sup/a")] == ["#fn:a", "#fn:a", "#fn:b"]
+      backs = page.findall("div[@class='footnote']//a")
+      assert {a.get("href") for a in backs} == {"#fnref:a", "#fnref2:a", "#fnref:b"}
+    preserve: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      md = Markdown(extensions=["markdown.extensions.toc", "markdown.extensions.attr_list"])
+      h = fromstring(md.convert('# Ice 2 {#manual data-toc-label="Phase 2"}'))
+      assert h.get("id") == "manual" and h.text == "Ice 2"
+      a = fromstring(md.toc).find(".//a")
+      assert a.text == "Phase 2" and a.get("href") == "#manual"
+
+  - name: markdown-shell-redirection
+    set: fourth
+    before: "7a29324e03725fe279790c2f59d13ebda0eecbe1"
+    after: "7c265bc79d8946ac42bb61a39f9052c8e261340f"
+    request: |
+      Our command reference silently loses everything after a shell redirect
+      like </srv/input when there's no closing angle bracket. Keep that text
+      and render the rest of the document in prose, inline code and indented
+      examples. We publish with and without md_in_html. Complete HTML closing
+      tags should still work.
+    example: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      assert fromstring(markdown("Run `wc < input`")).findtext("code") == "wc < input"
+    check: |
+      from markdown import Markdown
+      from xml.etree.ElementTree import fromstring
+      for extensions in [[], ["markdown.extensions.md_in_html"]]:
+          md = Markdown(extensions=extensions)
+          for command, path, expected in [
+              ("Read </etc/hosts now.", "p", "Read </etc/hosts now."),
+              ("Use `wc </srv/data`.", "p/code", "wc </srv/data"),
+              ("    sort </Users/guest/list", "pre/code", "sort </Users/guest/list"),
+          ]:
+              html = md.reset().convert(command + "\n\n## Index\n\n[Next](/page) *today*")
+              assert "Index" in html
+              page = fromstring(f"<root>{html}</root>")
+              assert page.findtext(path).strip() == expected
+              assert page.findtext("h2") == "Index" and page.findtext("p/em") == "today"
+              assert page.find("p/a").get("href") == "/page"
+    preserve: |
+      from markdown import markdown
+      from xml.etree.ElementTree import fromstring
+      for extensions in [[], ["markdown.extensions.md_in_html"]]:
+          src = "<section>*raw*</section>\n\nOpen <span>port</span> or `</span>`."
+          page = fromstring(f"<root>{markdown(src, extensions=extensions)}</root>")
+          assert page.findtext("section") == "*raw*" and page.findtext("p/span") == "port"
+          assert page.findtext("p/code") == "</span>"
