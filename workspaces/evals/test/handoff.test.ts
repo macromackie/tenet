@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { author } from "../src/incidents/author.ts";
 import { selectIncidents } from "../src/incidents/cases.ts";
-import { assignment, inputs } from "../src/incidents/experiment.ts";
+import { assignment, contractsFor, inputs } from "../src/incidents/experiment.ts";
 import { modelRequest } from "../src/model.ts";
 import { sessionOptions, tenetSkill } from "../src/turn.ts";
 import { frozenDrafts } from "../src/incidents/sessions.ts";
@@ -20,23 +20,32 @@ test("the Python author gets a short list of relevant rules and can open a full 
     },
   };
   const rule = ".contracts/callers.md";
-  const result = await author({ ...source, ...assignment(task, session) }, deadline(), 0, {
+  const project = ".contracts/package.md";
+  const contracts = {
+    ...contractsFor(task, "session"),
+    [project]: "---\napplies: pkg/**\n---\n# Use UTC\n\n## Bad\n\nRead the local clock.",
+  };
+  const result = await author({ ...source, session, contracts }, deadline(), 0, {
     async submit(input) {
       const { skill } = sessionOptions(input);
       const { chars, rules } = modelRequest({ task: request, skill, actions: "" }, input, {});
       expect(skill).toContain("tenet rules");
-      expect(input.paths).not.toContain(".contracts/every-contract-can-be-broken.md");
+      expect(rules).not.toContain(".contracts/every-contract-can-be-broken.md");
       expect(rules).toContain(rule);
+      expect(rules).toContain(project);
       if (!input.last) {
+        expect(input.contracts?.[project]).toBe("Use UTC");
         expect(chars.contracts + chars.skill).toBeLessThan(1500);
-        return { cost: 0, answer: { read: [rule] } };
+        return { cost: 0, answer: { read: [rule, project] } };
       }
       expect(input.excerpts).toEqual([]);
       if (input.last.searched === undefined) {
         expect(input.contracts?.[rule]).toContain("## Good");
+        expect(input.contracts?.[project]).toContain("Read the local clock.");
         return { cost: 0, answer: { search: ["count"] } };
       }
       expect(input.contracts?.[rule]).not.toContain("## Good");
+      expect(input.contracts?.[project]).toBe("Use UTC");
       return { cost: 0, answer: { escalate: "Stop" } };
     },
     async execute() {

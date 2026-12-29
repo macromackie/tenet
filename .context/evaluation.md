@@ -35,6 +35,10 @@ files opened just to rediscover instructions and code pushed out by long
 reads. Keep full rules available to reviewers. In the author trace, record
 sizes and paths without copying the prompt.
 
+Check the installed workflow too. Compare what `tenet rules <path>`
+prints with what the eval author sees. A lean test harness can hide work
+the shipped tool still gives an agent.
+
 Use the same acceptance criteria on both sides. Take regression tests
 from the parent revision. Try the unseen checks on the original code,
 the upstream fix and a plausible partial repair. When a new check reveals
@@ -70,6 +74,11 @@ binary version, rules, skill wording and session records for each comparison.
 [Earlier results](evidence.md) in which every author saw the contracts
 measure a different question. Keep their original labels and scores.
 
+If a turn or review ends in an access denial, stop launching jobs.
+Keep completed trials, record which ones are missing and repeat the
+comparison with working access. A partial batch cannot establish speed
+or quality.
+
 ## Measure time
 
 - **Count the whole attempt.** Include reading, drafting, tests, review,
@@ -88,8 +97,11 @@ measure a different question. Keep their original labels and scores.
   author had to wait for it. Count each turn
   [after a pass](research/interruptions.md#would-an-instant-review-have-been-enough)
   through submission, even when the author never runs Tenet again.
-  Did a test fail? Did the author have to explain a working change?
-  Were they ready to submit when review began?
+  Count requests to open a contract again within the same attempt.
+  Count next-turn submissions, later edits and tests that failed alongside
+  the first correct pass. If the original also failed, check which assertion
+  stopped each run. Try it on the upstream fix and both submissions before
+  deciding the extra work was avoidable.
 - **Report actual spending separately.** Include both author and reviewer
   calls, even if the change never passed. Report the total for each
   author. Faster work can justify extra spend.
@@ -192,6 +204,16 @@ code reproduces it and the accepted change passes. Test valid alternatives.
 If the request admits two readings, exercise both owner decisions. Keep
 the original score when clarifying a case. Label rules written for the
 experiment separately from rules the maintainer actually adopted.
+
+When a request names a standard, run its example against the reference
+implementation and the pinned project. If they disagree, say which result
+the caller needs. Run the clarified request separately with the same tests.
+
+Check the expected result itself. An accepted patch can pass its tests
+and still lose a letter or drop a record. For a formatting change, strip
+the markup and compare the words. If a check rewards data loss, replace
+it with a case that still fails on the original bug. Report the old score
+and run the new test separately.
 
 For [rules from repository history](../workspaces/evals/README.md#rules-from-repository-history),
 use only evidence from an earlier release. Freeze each rule before reading

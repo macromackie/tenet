@@ -66,6 +66,20 @@ cases:
               from humanize import intword
           assert intword(10**36) == "1000.0 decillion"
           assert intword(str(-(10**36)), "%.2f") == "-1000.00 decillion"
+      - request: |
+          Our statement has two layouts. With an unsigned format like
+          %8.1f, put the withdrawal sign before the padding. With an
+          explicit sign like %+8.1f, replace the plus in place. Keep the
+          padding before that sign and the plus for deposits.
+        check: |
+          from unittest.mock import patch
+          with patch("importlib.metadata.version", return_value="0+source"):
+              from humanize import intword
+          assert intword("999999", "%8.1f") == "     1.0 million"
+          assert intword("-999999", "%8.1f") == "-     1.0 million"
+          assert intword(1500, "%+8.1f") == "    +1.5 thousand"
+          assert intword(-1500, "%+8.1f") == "    -1.5 thousand"
+          assert intword("-999999", "%+.1f") == "-1.0 million"
 
   - name: humanize-dispatch-time
     set: nineteenth

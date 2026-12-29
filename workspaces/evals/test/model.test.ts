@@ -33,11 +33,17 @@ test("request sizes include rules in the prompt, files and excerpts without reco
   expect(plain.chars.skill).toBe(0);
   expect(plain.chars.contracts).toBe(0);
   expect(plain.rules).toEqual([]);
-  const step = { seconds: 1, turn: { metrics: { ...sizes, seconds: 1 } } };
+  const answer = { read: [".contracts/a.md:1", edit.path], search: [edit.replace] };
+  const step = { seconds: 1, turn: { metrics: { ...sizes, seconds: 1 }, answer } };
   const summary = authorReport([{ name: "short-edit", steps: [{ seconds: 0 }, step, step] }]).join("\n");
   expect(summary).toContain("2/3");
   expect(summary).toContain("in short-edit, turn 2");
   expect(summary).toContain(".contracts/a.md ×2");
+  expect(summary).toContain("Requests to open contracts: 2. Repeats within an attempt: 1.");
+  expect(summary).toContain("Most turns reading or searching: 2/3 in short-edit.");
+  expect(authorReport([{ steps: [step] }, { steps: [step] }]).join("\n")).toContain(
+    "Repeats within an attempt: 0.",
+  );
   expect(summary).not.toContain(edit.replace);
 });
 
@@ -80,9 +86,16 @@ test("provider failures explain the cause without repeating private inputs", () 
   expect(rejected.error).toContain("rate limit");
   expect(rejected.error).not.toContain(edit.replace);
   expect(requestFailure(new Error(`429 ${edit.replace}`))).toBe(requestFailure(reply.errorMessage));
-  expect(requestFailure(Object.assign(new Error(edit.replace), { status: 401 }))).toContain("HTTP 401");
+  expect(() => requestFailure(Object.assign(new Error(edit.replace), { status: 401 }))).toThrow("HTTP 401");
   expect(requestFailure(new Error(edit.replace))).not.toContain(edit.replace);
   expect(readAnswer(fauxAssistantMessage(submit, { stopReason: "aborted" }), parameters).error).toContain(
     "stop=aborted",
   );
+});
+
+test("an author cannot fix a denied model request by spending another turn", () => {
+  const reply = fauxAssistantMessage(submit, { stopReason: "error" });
+  reply.errorMessage = `403 API key budget limit exceeded (${edit.replace})`;
+  expect(() => readAnswer(reply, parameters)).toThrow(/HTTP 403.*budget/i);
+  expect(() => readAnswer(reply, parameters)).not.toThrow(edit.replace);
 });

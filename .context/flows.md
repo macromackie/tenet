@@ -15,17 +15,22 @@ and a connection to OpenRouter.
 diff passes and your checks agree, finish. A reply that clears the whole
 diff counts. Skip a second manual review of the same rules.
 
-1. **Use the supplied rules.** Open examples to settle a specific question. If you need the rules, run
-   `tenet rules src/mail src/queue` with your paths. For a rename, looking up
-   either path shows the rules for both. Make the change,
-   include tests you plan to commit and fix known failures.
+1. **Start with the rule titles.** If you have none, run `tenet rules src/mail src/queue`
+   with your paths. Looking up either side of a rename includes both.
+   Tenet reads the full contracts. Open a listed file for a specific example or exception.
+   Pick a caller and the result the request promises. Use an existing test
+   if it covers that case. Make the change and fix known failures.
 2. **Start `tenet` when the diff is ready.** It reviews the diff from the
    merge base with the main branch, including uncommitted work. Leave the
    diff unchanged while you run the remaining checks. Keep temporary tests
    outside the checkout. Reuse passing results while the inputs match.
 3. **Read the whole report**, including `.tenet/issues.txt` if named. Check
    the comparison, paths and accepted reasons. Verify uncovered files yourself.
-   If the review stopped early, resume with the printed command before editing.
+   Use `tenet rules <path>` to check one file's coverage. Bare `tenet rules` lists all contracts.
+   If the review stopped early, fix the cause and resume with the printed
+   command before editing. For an access denial, check the key, spending
+   limit and model permissions first. If a limit blocks review, use an
+   approved increase or ask the owner before waiting for a reset.
 
 | Review exit | What to do |
 | --- | --- |
@@ -33,11 +38,12 @@ diff counts. Skip a second manual review of the same rules.
 | 1 | Fix related issues together or [reply](#reply-and-recheck). |
 | 2 | No verdict. Follow the message to restore access, check coverage or resume the review. |
 
-Before testing again, name what’s still in doubt. If a test fails, check
-the exact assertion against the request. For behavior that should stay the
-same, try that input on the original code. Change the assertion only when
-evidence disproves it. If the expected result is still in dispute, ask the
-owner. Fix real failures even after a pass.
+Before editing again, identify a failure or an unmet requirement. Isolate
+the failed assertion. The original code may stop earlier in the same test.
+Use the request for behavior that should change and the original result for
+behavior that should stay the same. Change the assertion only when evidence
+disproves it. Ask the owner about disputed expectations. Fix real failures
+even after a pass.
 
 Further edits need review. After committing, compare the summary’s tree ID
 with the start of `git rev-parse HEAD^{tree}`. If they differ, review the
@@ -58,7 +64,8 @@ reach it? Does success stop retries?
 
 After edits, check the diff and run `tenet` once for the batch. For a question,
 correction or exception, use `tenet reply` instead. It checks edits too. Rerun
-the failing check and any other affected tests alongside either command.
+the case that motivated the change alongside the one that failed review.
+A repair that handles the second case can still break the first.
 
     tenet reply "I removed the loop. Where do failed jobs retry now?"
 

@@ -33,6 +33,36 @@ test("reopening the same review file counts only this run's calls", async () => 
   }
 });
 
+for (const failures of [[403], [400, 403]]) {
+  test(`stop at an access denial and explain it (${failures.join(" then ")})`, async () => {
+    using repository = new Repository(FILES);
+    using snapshot = freeze(repository.root);
+    const faux = fauxProvider({ provider: "openrouter", models: [{ id: MODELS.check.modelId }] });
+    let calls = 0;
+    faux.setResponses([
+      ...failures.map((code) => async () => {
+        calls++;
+        throw new Error(
+          code === 403 ? "403 API key budget limit exceeded (private details)" : "400 request rejected",
+        );
+      }),
+      async () => {
+        calls++;
+        return fauxAssistantMessage(fauxToolCall("verdict", { findings: [] }), { stopReason: "toolUse" });
+      },
+    ]);
+    const reviewers = await openReviewers(":memory:", snapshot, { provider: faux.provider });
+    try {
+      const reply = await reviewers.ask({ role: "check", instructions: "Check a file.", question: "a.ts" });
+      expect(calls).toBe(failures.length);
+      expect("unfinished" in reply && reply.unfinished).toMatch(/HTTP 403.*budget.*reset/i);
+      expect(JSON.stringify(reply)).not.toContain("private details");
+    } finally {
+      await reviewers.close();
+    }
+  });
+}
+
 for (const failure of ["slow", "refused"]) {
   test(`only a refusal drops the final verdict requirement (${failure} request)`, async () => {
     using repository = new Repository(FILES);

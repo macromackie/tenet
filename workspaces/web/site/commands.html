@@ -32,12 +32,12 @@
   <dd>Add six starter contracts without overwriting existing files.</dd>
   <dt><code>tenet rules</code></dt>
   <dd>List contracts and the paths they cover.</dd>
-  <dt><code>tenet rules &lt;path&gt;</code></dt>
-  <dd>Show the rules for a file or directory. A renamed file keeps the rules for both paths.</dd>
+  <dt><code>tenet rules &lt;path&gt;…</code></dt>
+  <dd>List matching rules by title and file. A rename includes rules for both paths.</dd>
   <dt><code>tenet eval &lt;contract&gt;</code></dt>
   <dd>
-    Check the examples and <a href="/contracts#try">try the rule</a> on up to eight recent changes to files it
-    covers.
+    Use the ID or file path to check the examples and <a href="/contracts#try">try the rule</a> on up to eight
+    recent changes to files it covers.
   </dd>
   <dt><code>tenet eval &lt;contract&gt; --on &lt;commit&gt;</code></dt>
   <dd>
@@ -75,8 +75,8 @@
   </dd>
   <dt><code>2</code> No verdict</dt>
   <dd>
-    Follow the printed instructions. Check your key, connection and whether any contract covers the change. An
-    empty diff also gives this result.
+    Check for an empty diff, missing coverage or a connection problem. If OpenRouter denied access, check the
+    key, budget and model permissions before retrying.
   </dd>
 </dl>
 <p>

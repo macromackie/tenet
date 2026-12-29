@@ -214,6 +214,21 @@ export type Reviewers = {
   close: () => Promise<void>;
 };
 
+// Pi reports HTTP failures as either an exception or a message at the end of a stream.
+export function providerStatus(error: unknown) {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
+  const code = typeof status === "number" ? status : Number(message.match(/^(?:HTTP\s+)?([45]\d\d)\b/i)?.[1]);
+  let action;
+  if (code === 401) action = "Check your OPENROUTER_API_KEY before retrying.";
+  if (code === 402) action = "Check your OpenRouter credits before retrying.";
+  if (code === 403)
+    action = /budget limit exceeded/i.test(message)
+      ? "OpenRouter budget limit exceeded. Ask for a higher limit or retry after it resets."
+      : "OpenRouter denied access. Check the key’s budget and model permissions before retrying.";
+  return { code, denied: action ? new CannotRun(`HTTP ${code}. ${action}`) : undefined };
+}
+
 /** Even a fully cached review requires a working OpenRouter key. This request sends no code. */
 export async function requireAccess() {
   const key = process.env.OPENROUTER_API_KEY;
@@ -224,8 +239,8 @@ export async function requireAccess() {
     signal: AbortSignal.timeout(10_000),
     redirect: "error",
   }).catch(() => undefined);
-  if (response?.status === 401 || response?.status === 403)
-    throw new CannotRun("OpenRouter rejected OPENROUTER_API_KEY. Check your key and try again.");
+  const { denied } = providerStatus(response);
+  if (denied) throw denied;
   const body = response?.ok && (await response.json().catch(() => null));
   if (!body || typeof body !== "object" || !("data" in body) || !body.data)
     throw new CannotRun("Could not verify access to OpenRouter. Check your connection and try again.");
@@ -565,8 +580,9 @@ function inTurn(provider: Provider, watched: Watched): Provider {
         }
         return all;
       } catch (error) {
-        call?.failed(over.signal.aborted ? "The other copy answered first." : (error as Error).message);
-        throw error;
+        const failure = providerStatus(error).denied ?? error;
+        call?.failed(over.signal.aborted ? "The other copy answered first." : (failure as Error).message);
+        throw failure;
       }
     };
     try {
@@ -578,14 +594,17 @@ function inTurn(provider: Provider, watched: Watched): Provider {
       const retry = await Promise.race([
         first.then(
           () => undefined,
-          () => options,
+          (error) => (error instanceof CannotRun ? undefined : options),
         ),
         Bun.sleep(LIMITS.slowMs).then(() => requestOptions),
       ]);
       signal.throwIfAborted();
       // A second answer could win just by finding less than one already being written.
       if (retry && !isWriting(heard)) {
-        yield* await Promise.any([first, ask(true, retry)]).catch(() => first);
+        yield* await Promise.any([first, ask(true, retry)]).catch((failure: AggregateError) => {
+          for (const error of failure.errors) if (error instanceof CannotRun) throw error;
+          return first;
+        });
       } else {
         yield* await first;
       }

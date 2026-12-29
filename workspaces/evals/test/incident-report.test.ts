@@ -108,7 +108,10 @@ test("count only measured waits and keep failed sessions in the denominator", ()
         unfinished: [],
         correct: !passed || i === calls - 1,
       })),
-      steps: [...waits.map((reviewWaitSeconds) => ({ seconds: 10, reviewWaitSeconds })), { seconds: 4 }],
+      steps: [
+        ...waits.map((reviewWaitSeconds) => ({ seconds: 10, reviewWaitSeconds, applied: ["pkg/model.py"] })),
+        { seconds: 4, applied: [] },
+      ],
       clearedRepair: passed,
     };
     const arm = { first, next: [] };
@@ -123,6 +126,27 @@ test("count only measured waits and keep failed sessions in the denominator", ()
   expect(text).toContain("2/3 timed. Median 20.5s, p90 31.0s");
   expect(text).toContain("2/2 timed. Median 4.0s, p90 4.0s");
   expect(text).toContain("False passes 1");
+  expect(text).toContain("2 submitted next turn, 0 edited again");
+});
+
+test("show time spent after a correct pass alongside a failing test, including unfinished work", () => {
+  const failure = { ok: false, output: "assertion failed" };
+  const first = {
+    ...outcome(false, "time"),
+    reviews: [{ seconds: 6, clear: true, correct: true, falseGreen: false, unfinished: [] }],
+    steps: [
+      { seconds: 10, applied: ["a.py"] },
+      { seconds: 6, applied: [], reviewWaitSeconds: 0, probe: failure, original: failure },
+      { seconds: 12, applied: ["a.py"] },
+    ],
+    chargedSeconds: 300,
+    clearedRepair: null,
+  };
+  const arm = { first, next: [] };
+  const text = bundleReport([{ trial: 1, alone: arm, tenet: arm }]);
+  expect(text).toContain("0 submitted next turn, 1 edited again");
+  expect(text).toContain("1 failed a probe (1 also failed on the original)");
+  expect(text).toContain("12.0s of 12.0s");
 });
 
 test("each follow-up starts from the first submission and a failed start still counts", () => {

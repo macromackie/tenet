@@ -69,9 +69,10 @@ cases:
     after: "3d3df9dcfb68dc3680daa81ac0f747bb3703ad57"
     request: |
       In a report with EXTRACT(HOUR FROM shipped_at AT TIME ZONE 'UTC'),
-      reindent joins FROM to shipped_at. Keep them separate. An unaliased
-      time-zone conversion should also leave the next FROM or comma visible
-      at the top level of a SELECT. Keep explicit AS aliases working.
+      reindent joins FROM to shipped_at. Keep them separate. Our report
+      builder scans Statement.tokens directly. After an unaliased time-zone
+      conversion in a SELECT, it needs to see the next FROM or comma without
+      descending into a group. Keep explicit AS aliases working.
     example: |
       import sqlparse
       text = "select shipped_at from orders"

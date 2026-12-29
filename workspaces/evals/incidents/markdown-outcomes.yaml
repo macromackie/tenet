@@ -179,9 +179,11 @@ cases:
     tests: tests/test_syntax/inline/test_emphasis.py::TestNotEmphasis
     request: |
       Our editor joins runs of bold and italic text without spaces.
-      When a closing delimiter can also open emphasis, apply CommonMark's
-      rule of three using the original run lengths, including runs that
-      have already been partly consumed. Keep unmatched stars visible.
+      Apply the rule of three only when the closing run can also open
+      emphasis. If the two original lengths add up to a multiple of three,
+      skip the match unless both are multiples of three. Use the original
+      lengths even after consuming some stars. A run that can only close
+      stays free to match. Keep unmatched stars visible.
       For example, *a**b***c**d***e**f* ends with two separate italic
       words, e and f.
     example: |
@@ -194,12 +196,13 @@ cases:
       html = "<em>red<strong>ink</strong></em>gold<strong>sun</strong><em>sky</em><em>sea</em>"
       for tail in ("", "*"):
           assert md.reset().convert(line + tail) == f"<p>{html}{tail}</p>"
-      assert md.reset().convert("***a**b*cd*e**f*g*h***") == (
-          "<p><em><strong>a</strong>b</em>cd<em>e<strong>f</strong></em>h***</p>"
+      assert md.reset().convert("***red**ink**blue***sea*") == (
+          "<p><em><strong>red</strong>ink</em><em>blue</em>*<em>sea</em></p>"
       )
     preserve: |
       from markdown import markdown
       assert markdown("***hot*** and **cold**") == "<p><strong><em>hot</em></strong> and <strong>cold</strong></p>"
+      assert markdown("****urgent***") == "<p>*<strong><em>urgent</em></strong></p>"
       assert markdown("part_number_here") == "<p>part_number_here</p>"
 
   - name: markdown-isolated-builder

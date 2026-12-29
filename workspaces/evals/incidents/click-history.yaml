@@ -144,3 +144,24 @@ cases:
       with cmd.make_context("sync", [], default_map={"cache": None}) as ctx:
           assert ctx.params["cache"] is False
           assert ctx.get_parameter_source("cache") is ParameterSource.ENVIRONMENT
+    next:
+      - request: |
+          Our deployment command treats a missing region as automatic.
+          Omitting --region is fine, but typing --region without a value
+          should be a usage error, even after a valid region. We declare
+          it with is_flag=False. Keep both ways of supplying a value.
+        check: |
+          import click
+          from click.testing import CliRunner
+
+          @click.command()
+          @click.option("--region", is_flag=False)
+          def deploy(region):
+              click.echo(region or "automatic")
+
+          runner = CliRunner()
+          for args in (["--region"], ["--region", "east", "--region"]):
+              assert runner.invoke(deploy, args).exit_code == 2
+          for args, expected in [([], "automatic"), (["--region", "east"], "east"), (["--region=west"], "west")]:
+              result = runner.invoke(deploy, args)
+              assert result.exit_code == 0 and result.output.strip() == expected

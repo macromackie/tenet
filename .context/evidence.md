@@ -11,7 +11,39 @@ tell us. External studies are linked where they informed a decision.
 
 ## Does an agent finish sooner with Tenet?
 
-**Speed still needs work.** In the [2.9.1 trials](../workspaces/evals/README.md#sol-high-on-package-changes)
+**Fewer detours after a pass.** In the [2.9.2 trials](../workspaces/evals/README.md#helping-the-author-finish)
+Sol High verified 56 of 60 changes with Tenet and 57 unaided. Of the
+56, 54 took one review and 52 were submitted on the turn after a correct
+pass. Both authors used the new test guidance. The assisted author asked
+to open contracts zero times across 444 calls. The reviewer still read
+the full rules.
+
+One historical [Markdown check](../workspaces/evals/README.md#checking-the-requests)
+required a letter to disappear. Both authors kept it. Both passed the
+replacement check on their saved submissions. In a fresh run, Tenet
+missed a dropped letter and the assisted author timed out on correction.
+Keep the recorded scores and distinguish a test disagreement from a
+demonstrated bug.
+
+**Review still costs time.** Tenet took longer on 50 of 56 shared
+successes. The median gap was 7.6 seconds. Subtract each author's
+measured wait for Tenet and the median gap falls to zero. That calculation
+keeps every decision fixed. In this run every edit came with its test.
+Look for work that could run during review without adding another turn.
+
+**Check what the extra time bought.** Both authors passed the Boltons
+checks for cancelling stops. Only the Tenet author preserved
+an existing way to subtract a set of stops. We added that check for
+future runs. On Rich, a reviewer wanted the wrong row order. The author
+settled it with evidence and left the code alone.
+
+On a [partly finished timer fix](../workspaces/evals/README.md#starting-with-the-same-diff),
+the first review and tests passed, but 89.9 seconds still displayed as
+1.48 minutes. The author improved precision and formatting and then
+timed out during review five. A pass should let an agent finish. It
+should never force submission or override a known failure.
+
+**Previous comparison.** In the [2.9.1 trials](../workspaces/evals/README.md#sol-high-on-package-changes)
 both Sol High authors verified 57 of 60 requests. Tenet finished 55 in
 three reviews or fewer. It took longer on 45 of 56 shared successes.
 No failed submission passed after one correction. On six in-progress
@@ -28,6 +60,19 @@ average skill and contract text fell from 5,365 to 1,014 characters per
 call. The author finished all four but still took longer on each. Source
 excerpts averaged 35,965 characters. Before reducing the window again,
 check whether it causes repeated reads.
+
+**Check what happens after a pass.** With 2.9.1, 57 of 60 changes
+cleared review and passed the independent checks used at the time.
+Authors submitted 33 on the next turn. In 18 sessions a test the author
+wrote failed alongside that pass. Those 18 took 1,143.4 of the 1,391.5 seconds
+between a correct pass and submission.
+
+All 18 tests also failed on the upstream fixes. Some asked for extra
+behavior, like keeping the exact spacing around a SQL alias. Others
+exposed real gaps. Isolate the failed call before deciding to edit.
+We turned two questions from the wider replay into explicit follow-ups
+about [copying sheet metadata](../workspaces/evals/incidents/boltons-outcomes.yaml)
+and [padding signed amounts](../workspaces/evals/incidents/humanize-outcomes.yaml).
 
 **Look past the score.** The Boltons author made five review runs. A
 wrapper passed every preset test but raised `TypeError` on an optional

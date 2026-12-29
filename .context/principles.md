@@ -17,10 +17,11 @@ A better review should ask less of the author.
 validates answers and tracks decisions. Reviewers and checkers judge the change
 against the owner's contracts. The author runs tests and chooses the repair.
 
-**Let the author delegate.** While Tenet checks the rules in parallel, the
-author can run remaining tests. Investigate a specific objection or a gap
-in coverage. Repeating every review by hand costs the author time. Measure
-whether the author finishes sooner, including any work a finding creates.
+**Let the author delegate.** Give the author rule titles and a way to open
+the files. Give reviewers the full contracts. While they review, the author
+can test what callers see. Once the change passes, another edit needs a
+specific reason. A new feature suggested by a test can wait for a separate
+request. A regression needs a fix now.
 
 **Fix a miss at its source.** Reproduce the problem. Read the rule and the
 [trace](design.md#watching-a-run). Was the rule unclear? Did a reviewer miss a

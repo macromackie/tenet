@@ -1,6 +1,6 @@
 import { authorReport } from "./author-report.ts";
 import { arms, sessionStages, type Arm, type Outcome } from "./sessions.ts";
-import { sessionBudget } from "./turn.ts";
+import { type Receipt, sessionBudget } from "./turn.ts";
 import { correct, type Pair } from "./workflows/run.ts";
 
 export const diagnosticLabels = { alone: "Rules only", assisted: "Tenet" };
@@ -36,7 +36,7 @@ type ReviewedSession = {
   openingWaitSeconds?: number | undefined;
   passed: boolean;
   reviews: { seconds: number; clear: boolean; correct: boolean; falseGreen: boolean; unfinished: string[] }[];
-  steps?: { seconds: number; reviewWaitSeconds?: number }[];
+  steps?: (Receipt & { seconds: number })[];
   clearedRepair: boolean | null;
 };
 
@@ -45,19 +45,30 @@ function turnTimes({ steps = [], reviews, passed, openingWaitSeconds }: Reviewed
   const first = reviews.findIndex((r) => r.clear && r.correct);
   const measured = [];
   let elapsed = openingWaitSeconds ?? 0;
-  if (openingWaitSeconds !== undefined) measured.push({ wait: openingWaitSeconds, elapsed });
-  for (const step of steps) {
+  if (openingWaitSeconds !== undefined) measured.push({ wait: openingWaitSeconds, elapsed, end: 0 });
+  for (const [index, step] of steps.entries()) {
     elapsed += step.seconds;
     const wait = step.reviewWaitSeconds;
     if (wait === undefined) continue;
     elapsed += wait;
-    measured.push({ wait, elapsed });
+    measured.push({ wait, elapsed, end: index + 1 });
   }
   // A missing measurement makes the position of the remaining waits ambiguous.
   const runs = measured.length === reviews.length && Number.isFinite(elapsed) ? measured : [];
-  const until = runs[first]?.elapsed;
-  const after = passed && until !== undefined ? elapsed - until : undefined;
-  return { runs, until, after, cleared: first >= 0, passed };
+  const result = { runs, cleared: first >= 0, passed };
+  const pass = runs[first];
+  if (!pass || steps.some((s) => !s.applied)) return result;
+  const later = steps.slice(pass.end);
+  // A planned test runs alongside review. Its result and the verdict reach the author together.
+  const check = steps[pass.end - 1];
+  const work = {
+    seconds: elapsed - pass.elapsed,
+    submitted: passed && later.length === 1,
+    edited: later.some((s) => s.applied.length),
+    failed: check?.probe?.ok === false,
+    original: check?.original?.ok === false,
+  };
+  return { ...result, until: pass.elapsed, work };
 }
 
 function convergence(stages: ReviewedSession[]) {
@@ -103,16 +114,29 @@ function convergence(stages: ReviewedSession[]) {
   const correct = times.filter((t) => t.cleared);
   if (correct.length) {
     const lost = correct.filter((t) => !t.passed).length;
-    const until = correct.flatMap((t) => t.until ?? []);
+    const timed = correct.filter((t) => "work" in t);
+    const until = timed.map((t) => t.until);
     lines.push(
       `  A working change cleared in ${correct.length}/${stages.length} sessions. Of those, ${lost} ended without a verified submission.`,
       `  Turn time through the first correct pass, ${until.length}/${correct.length} timed. ${timing(until)}.`,
     );
     if (counts.length) {
-      const after = correct.flatMap((t) => t.after ?? []);
+      const after = timed.filter((t) => t.passed).map((t) => t.work.seconds);
       lines.push(
         `  Later turn time for verified submissions, ${after.length}/${counts.length} timed. ${timing(after)}.`,
       );
+    }
+    const work = timed.map((t) => t.work);
+    if (work.length) {
+      const failed = work.filter((w) => w.failed);
+      const seconds = (rows: typeof work) => rows.reduce((sum, w) => sum + w.seconds, 0).toFixed(1);
+      lines.push(
+        `  After ${work.length} measured passes, ${work.filter((w) => w.submitted).length} submitted next turn, ${work.filter((w) => w.edited).length} edited again.`,
+      );
+      if (failed.length)
+        lines.push(
+          `  ${failed.length} failed a probe (${failed.filter((w) => w.original).length} also failed on the original). Those sessions took ${seconds(failed)}s of ${seconds(work)}s after the pass.`,
+        );
     }
   }
   return lines;
@@ -171,7 +195,7 @@ function countProblems(reviews: ReviewedSession["reviews"]) {
 function reviewProblems(stages: Submission[]) {
   const { falsePasses, incomplete } = countProblems(stages.flatMap((s) => s.reviews));
   if (!falsePasses && !incomplete) return "";
-  return ` ${falsePasses} false passes and ${incomplete} incomplete reviews.`;
+  return ` False passes ${falsePasses}, incomplete reviews ${incomplete}.`;
 }
 
 function repairReport(rows: BundleTrial[]) {

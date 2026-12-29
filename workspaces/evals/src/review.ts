@@ -10,6 +10,7 @@ import { MODELS, type ModelChoice } from "@tenet/cli/reviewer";
 import { tracesFolder, type Recorded } from "@tenet/cli/trace";
 import { type Case, applyChanges } from "./cases.ts";
 import { capture } from "./grade.ts";
+import { stopIfDenied } from "./model.ts";
 
 // A reused review may call a checker or leave no new trace at all.
 export function watchTrace(folder: string) {
@@ -34,6 +35,7 @@ export async function checkDraft(
     { stopAt },
   );
   const seconds = (performance.now() - started) / 1000;
+  for (const { why } of report.unfinished) stopIfDenied(why);
   const unfinished = report.unfinished.map(({ name, why }) => `${name}: ${why}`);
   if (report.status === 2 && !unfinished.length) unfinished.push("No review verdict");
   return { report, seconds, unfinished };

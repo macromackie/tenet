@@ -81,6 +81,21 @@ cases:
               edge = timedelta(days=1, milliseconds=-30)
               assert precisedelta(edge, suppress=hidden, format="%.1f") == "1 day"
           assert precisedelta(7185.4, suppress=["minutes"], format="%.0f") == "1 hour and 3585 seconds"
+      - request: |
+          Our billing screen hides days. A 40-day period used to show
+          1 month and 228 hours. Now 12 hours disappear. Keep the 30.5-day
+          month and show all the remaining hours, whether we pass seconds
+          or a timedelta.
+        check: |
+          import sys, types
+          sys.modules["humanize._version"] = types.SimpleNamespace(__version__="0+source")
+          from datetime import timedelta
+          from humanize import precisedelta
+          for days, expected in [(31, "1 month and 12 hours"), (40, "1 month and 228 hours"),
+                                 (45, "1 month and 348 hours"), (61, "2 months")]:
+              span = timedelta(days=days)
+              for value in (span, span.total_seconds()):
+                  assert precisedelta(value, suppress=["days"]) == expected
 
   - name: precisedelta-distant-future
     set: history

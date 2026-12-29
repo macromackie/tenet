@@ -4,7 +4,7 @@ import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter";
 import { compile, type Static } from "@earendil-works/pi-schema";
 import { formats } from "@earendil-works/pi-schema/formats";
 import { isContractPath } from "@tenet/cli/contracts";
-import { requireTool, type ModelChoice } from "@tenet/cli/reviewer";
+import { providerStatus, requireTool, type ModelChoice } from "@tenet/cli/reviewer";
 
 type Choice = ModelChoice["review"] & { maxTokens?: number };
 
@@ -23,11 +23,17 @@ function label(name: string) {
   return /^[\w.-]{1,48}$/.test(name) ? name : "?";
 }
 
+// A new turn or a new trial cannot restore access. Stop the batch at the first denial.
+export function stopIfDenied(error: unknown) {
+  const { code, denied } = providerStatus(error);
+  if (denied) throw denied;
+  return code;
+}
+
 // Provider messages can echo private inputs. Return only a recognized cause or HTTP status.
 export function requestFailure(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
-  const code = typeof status === "number" ? status : Number(message.match(/^(?:HTTP\s+)?([45]\d\d)\b/i)?.[1]);
+  const code = stopIfDenied(error);
   if (code === 429) return "Model rate limit reached.";
   if (Number.isInteger(code) && code >= 400 && code < 600) return `Model request failed (HTTP ${code}).`;
   if (/rate[ -]?limit|too many requests/i.test(message)) return "Model rate limit reached.";

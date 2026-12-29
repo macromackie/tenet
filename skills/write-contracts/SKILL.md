@@ -23,8 +23,8 @@ or show where one policy already needs two edits. Speculation about a future fea
 
 - If a type, linter or test catches the mistake reliably, use it.
 - For a one-off mistake, fix the code. For a one-off exception, use `tenet reply` and give its limits.
-- Read `tenet rules <path>`. If a rule already covers the problem, fix what misled the reviewer.
-  Add a rule only when the owner wants the same judgment on future changes.
+- Run `tenet rules <path>`. If a title looks relevant, open the listed file.
+  If it covers this decision, clarify it. Add a rule only for a decision the owner wants repeated.
 
 ## Write the rule
 

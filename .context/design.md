@@ -14,6 +14,8 @@ owns the simulated authors, tasks, answer keys and scoring. None ship in the CLI
 
 Write one rule per Markdown file in `.contracts/`. The title states the rule.
 For example, `jobs/.contracts/attempts.md` has the ID `jobs/attempts`.
+`tenet rules <path>` lists titles and file paths relative to the current
+directory. Open the file for the full rule. `tenet eval` accepts its ID or path.
 
     ---
     applies: src/{queue,mail}/**
@@ -180,10 +182,14 @@ review. [Measured review times](evidence.md#where-did-the-time-go) include these
 - Reuse a review only for the same comparison tree, working tree, selected changes, contract, assignment,
   instructions, schemas, models and review method. A change anywhere in either tree can affect even a search
   that previously found nothing. This conservative choice costs extra calls on unrelated edits.
-- A run lasts as long as its slowest answer, so a question is asked a second time when nothing of its answer has come after four seconds, or
-  at once when a host refuses it. The first complete answer counts. An answer that is already being written gets no rival, because the
-  short one would win, and that is often the one that found nothing. Both copies ask for a final verdict
-  on the last turn. Only a failed request retries without forcing that tool.
+- If a model takes four seconds to start writing, send a second request.
+  Take the first complete answer. Once writing starts, a shorter answer
+  could win just by finding less. Both copies ask for a verdict on the
+  last turn. If the host rejects the tool format, retry without forcing
+  that tool. An access denial (HTTP 401, 402 or 403) never starts
+  another request. Both copies ask the same question. A valid answer
+  from a copy already in flight counts. If neither succeeds, report
+  the denial and leave the question unfinished.
 - Git is asked once for each thing. The first of 78 reviewers to need a changed file or its lines gets those of every changed file, and the
   others find them there.
 - A request that has been silent for 20 seconds is given up and sent again.

@@ -145,10 +145,7 @@ export async function author(task: Task, stopAt: number, spent: number, tools = 
     stopAt,
     async ask({ files, turnsLeft, remaining, independent, context, last }) {
       const contracts = Object.fromEntries(
-        rules.map(({ path, title, text }) => [
-          path,
-          opened.has(path) || path === ".contracts/package.md" ? text : title,
-        ]),
+        rules.map(({ path, title, text }) => [path, opened.has(path) ? text : title]),
       );
       const excerpts = pages
         .map((range) => page(range)!)

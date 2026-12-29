@@ -161,6 +161,42 @@ cases:
       pairs = [("zone", 1), ("type", "x"), ("zone", 2)]
       saved = pickle.dumps(OrderedMultiDict(pairs))
       assert pickle.loads(saved).items(multi=True) == pairs
+    next:
+      - request: |
+          Our label sheet now subclasses OrderedMultiDict. Its constructor
+          requires batch metadata. It saves that metadata alongside the
+          pairs with __getstate__ and restores both with __setstate__.
+          Copy the sheet without losing its type or calling its constructor.
+          Preserve sharing between the metadata and the label values.
+        check: |
+          from copy import copy, deepcopy
+          from boltons.dictutils import OrderedMultiDict
+
+          class Sheet(OrderedMultiDict):
+              def __init__(self, batch):
+                  super().__init__()
+                  self.batch = batch
+
+              def __getstate__(self):
+                  return self.batch, super().__getstate__()
+
+              def __setstate__(self, state):
+                  self.batch, pairs = state
+                  super().__setstate__(pairs)
+
+          batch = {"id": 7}
+          sheet = Sheet(batch)
+          sheet.add("sku", batch)
+          sheet.add("sku", {"id": 8})
+          for duplicate in (copy, deepcopy):
+              try:
+                  result = duplicate(sheet)
+              except TypeError as error:
+                  raise AssertionError(str(error)) from error
+              assert type(result) is Sheet
+              assert result.items(multi=True) == sheet.items(multi=True)
+              assert result.getlist("sku")[0] is result.batch
+              assert (result.batch is batch) == (duplicate is copy)
 
   - name: boltons-route-stops
     set: twentieth
@@ -209,13 +245,15 @@ cases:
           drop stops that appear in any batch, including one-shot iterators.
           Keep the remaining stops in order. With no batches, leave them alone.
         check: |
-          from boltons.setutils import IndexedSet
+          from boltons.setutils import IndexedSet, complement
 
           stops = IndexedSet(["dock", "yard", "gate", "farm", "market"])
           stops.difference_update(["gate", "farm"], iter(["market", "farm"]))
           assert list(stops) == ["dock", "yard"]
           stops.difference_update()
           assert stops[1] == "yard"
+          stops -= complement({"dock"})
+          assert list(stops) == ["dock"]
 
   - name: boltons-streamed-ticks
     set: twentieth

@@ -6,6 +6,7 @@ import { freeze } from "@tenet/cli/git";
 import { tenetFolder } from "@tenet/cli/memory";
 import { requireAccess } from "@tenet/cli/reviewer";
 import { applyChanges, changedFiles, type Files } from "./cases.ts";
+import { stopIfDenied } from "./model.ts";
 import { inParallel, repeatCount } from "./parallel.ts";
 import { watchTrace } from "./review.ts";
 import { type Attempt, incomplete, type Session, sessionBudget, tenetSkill } from "./turn.ts";
@@ -128,6 +129,8 @@ export async function review(
   if (stdout.includes(`Read ${relative(root, issues)} before editing.`) && existsSync(issues))
     feedback += "\n" + (await Bun.file(issues).text());
   const trace = readTrace();
+  if (!trace && status === 2) stopIfDenied(stderr);
+  for (const agent of trace?.agents ?? []) if (agent.unfinished) stopIfDenied(agent.unfinished);
   const requests = trace?.agents.flatMap((agent) => agent.calls) ?? [];
   const cost = requests.reduce((sum, call) => sum + (call.cost ?? 0), 0);
   const retries = requests.filter((call) => call.again).length;

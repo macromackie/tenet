@@ -5,21 +5,23 @@ description: Check a diff against the repository’s contracts and resolve findi
 
 # Tenet
 
-1. Use the supplied rules. If you have none, run `tenet rules src/mail` for your paths.
-   Open examples only to settle a specific question.
-2. Make the change and fix known failures. Start `tenet` when the diff is ready.
-3. While it runs, check what callers see. Keep the diff unchanged. Write temporary tests
-   outside the checkout. Reuse results for unchanged inputs.
-4. Read the full report. When the whole diff passes and your checks agree, finish.
-   A full pass from `tenet reply` counts. Review new edits.
+1. Use the supplied rule titles or run `tenet rules <path>`.
+   Skip reading `.contracts/` up front. Tenet checks the full rules for you.
+2. Identify what should change for the caller. Use an existing test if it covers that case.
+3. Fix known failures. Start `tenet` alongside the remaining checks. Keep the diff unchanged.
+4. Read the report. If the whole diff and your checks pass, finish.
+   Before editing again, identify the failure or unmet requirement.
 
 ## If something fails
 
-- **A test fails.** Check the expectation against the request and original behavior.
+- **Unclear rule.** Open the listed file for its examples and exceptions.
+- **A test fails.** Try the failing case on its own. What did the request change?
+  For behavior that should stay the same, compare with the original code.
   Fix real failures even if Tenet passed.
-- **Interrupted review.** Resume with the printed command before editing.
-- **Open issues (exit 1).** Try the input or check the design rule. Compare “Done when”
-  with the request. Fix related issues together. Run `tenet` once alongside affected tests.
+- **Interrupted review.** Check the key, budget or model permissions if OpenRouter denied access.
+  If you hit a limit, use an approved increase or ask the owner. Resume with the printed command.
+- **Open issues (exit 1).** Compare “Done when” with the request. Fix related issues
+  together. Run `tenet` once while you check both the original case and the reported one.
 - **Question, correction or exception.** Use `tenet reply` instead. It checks edits too.
   Give the issue number and evidence.
   `tenet reply "In 1, the worker retries failed jobs. Should the sender retry too?"`
@@ -29,8 +31,10 @@ description: Check a diff against the repository’s contracts and resolve findi
 
 ## Before landing
 
+Keep temporary tests outside the checkout. Reuse passing results for unchanged inputs.
+Skip a second manual review of the same rules.
 Read `.tenet/issues.txt` if named. Check the scope and accepted reasons.
-Verify uncovered files yourself. Skip a second manual review of the same rules.
+Verify uncovered files yourself. A full pass from `tenet reply` counts. Review new edits.
 
 `tenet` reviews the diff from the merge base with the main branch, including uncommitted
 work. A reply keeps the previous scope, including `--all`. After a filtered review, run

@@ -25,10 +25,12 @@ to OpenRouter. Build once and try a small JavaScript workflow.
 This checks whether a contractor's download links stop working when they
 leave a studio. The runner records the binary version and the skill text
 from this checkout. To test a skill change, keep the binary and contracts
-fixed. Use a new output file for each run. If a trial throws, the runner
-stops starting trials and saves completed work. Check for missing cases.
+fixed. Use a new output file for each run. If a turn or review ends in
+an access denial (HTTP 401, 402 or 403), the batch stops. Active trials
+can finish and the runner saves completed work. Restore access and check
+for missing cases before scoring.
 
-- [See the 2.9.1 results](#sol-high-on-package-changes), [Sol High pilot](#sol-high-pilot) and [earlier Haiku results](#does-the-agent-finish-sooner-with-tenet).
+- [See the 2.9.2 results](#helping-the-author-finish), [2.9.1 results](#sol-high-on-package-changes), [Sol High pilot](#sol-high-pilot) and [earlier Haiku results](#does-the-agent-finish-sooner-with-tenet).
 - [Score time and quality](#scoring) and [decide what to keep](../../.context/evaluation.md#decide-what-to-keep).
 - [Try rules written from earlier releases](#rules-from-repository-history).
 - [Diagnose a miss](#diagnose-a-miss), [combine independent faults](#independent-faults) or [check stability](#stability).
@@ -55,8 +57,10 @@ authors use [GPT-6.2 Sol at high effort](src/model.ts) with the same
 request, public examples and budget. The [review models](../cli/src/reviewer.ts)
 come from the compiled CLI.
 Only the Tenet author gets the opening steps of the skill and rules for
-files they can edit. Show generic rules by title and project rules in full.
-The CLI gets the full contracts and a caller rule linked to `REQUEST.md`.
+files they can edit. Python authors see titles and can open any rule.
+JavaScript authors get one file bundle with no read tool, so it includes
+the full project rules and titles for generic rules. The CLI gets the full
+contracts and a caller rule linked to `REQUEST.md`.
 Each Tenet session has its own checkout and review history.
 
 Authors send only the actions they need. They submit with `finish: true`
@@ -70,6 +74,11 @@ Either author can include a test with an edit or use `next="test"` to
 write one on the next turn. If the public check passes and there is room
 to submit afterward, the test writer sees the edit before any verdict.
 On the Tenet side, `verify` starts review alongside that work.
+The report counts how often the author submits on the turn after the first
+correct pass or edits again. It also shows how much time went to sessions
+where a probe failed alongside that pass. A probe can fail on both the
+original and edited code at different assertions.
+
 A reply also checks edits. The editor shows
 the current report and the latest reply. When the report asks for an
 owner and offers no further replies, the author can edit, ask the owner
@@ -84,6 +93,12 @@ the saved JSON. It records character counts, rule paths, model time and
 reported token usage. A request's size is the system prompt, input and tool
 description combined. The skill and contracts are parts of that total.
 Characters measure text sent, even when the provider caches tokens.
+
+The report counts requests to open listed contracts. Asking for the
+same file again in one attempt counts as a repeat, even at another line.
+Check the next turn to see what the author actually received. The report
+also names the attempt with the most turns spent reading or searching.
+A turn that does both counts once.
 
 Compare `exampleSeconds`, `probeSeconds` and `reviewWaitSeconds` on the steps.
 The wait starts when the author's work ends. Adding the full review duration
@@ -234,8 +249,8 @@ of the projects. Like the history set they replace the starter rules.
 
 Once both sets pass certification, run them separately.
 
-    bun "$sessions" --tenet bin/tenet --set nineteenth --at-once 7 --save "$runs/nineteenth.json"
-    bun "$sessions" --tenet bin/tenet --set twentieth --at-once 7 --save "$runs/twentieth.json"
+    bun "$sessions" --tenet bin/tenet --set nineteenth --at-once 4 --save "$runs/nineteenth.json"
+    bun "$sessions" --tenet bin/tenet --set twentieth --at-once 4 --save "$runs/twentieth.json"
 
 **Finish the same diff.** To isolate work after the first edit, capture
 a draft without Tenet materials. Both authors inherit the same files,
@@ -379,6 +394,195 @@ change “review” to “check”. Only one tells the author to merge unchecked
 
     bun workspaces/evals/src/wording.ts
 
+## Helping the author finish
+
+We repeated sets 19 and 20 on ten Python packages. Sol High started from
+the same parent on both sides, alternating who went first. We ran up to
+four pairs at once. These are known tasks. Both authors got the new test
+guidance. Only one got the skill, contracts and live Tenet 2.9.2 reviews.
+Times include grading and charge 300 seconds for failures. These scores
+include a [faulty Markdown expectation](#checking-the-requests) on both sides.
+
+| First submission | Unaided | Tenet | Tenet slower on shared successes |
+| --- | --- | --- | --- |
+| Set 19 | 28/30 · 21.3s median · 64.4s p90 | 27/30 · 28.3s · 116.0s | 25/27 |
+| Set 20 | 29/30 · 19.5s median · 44.6s p90 | 29/30 · 30.6s · 59.2s | 25/29 |
+| Combined | 57/60 · 19.9s median · 51.8s p90 | 56/60 · 28.8s · 84.0s | 50/56 |
+
+Tenet took a median 7.6s longer on the 56 shared successes. Those
+authors spent a median 6.9s waiting for review after their own checks.
+They put a test in every editing turn. None chose to write a separate
+test while review ran.
+
+| Package | Unaided verified and median | Tenet verified and median | Tenet slower |
+| --- | --- | --- | --- |
+| attrs | 6/6 in 20.9s | 6/6 in 33.1s | 6/6 |
+| boltons | 6/6 in 23.6s | 6/6 in 34s | 5/6 |
+| click | 6/6 in 21.2s | 6/6 in 27.4s | 6/6 |
+| humanize | 6/6 in 21.8s | 6/6 in 26.2s | 3/6 |
+| markdown | 5/6 in 27.4s | 4/6 in 38.3s | 4/4 |
+| more-itertools | 6/6 in 18.8s | 6/6 in 22.3s | 5/6 |
+| packaging | 6/6 in 24.5s | 6/6 in 31.1s | 6/6 |
+| rich | 6/6 in 17.8s | 6/6 in 32.8s | 6/6 |
+| sqlparse | 5/6 in 19.2s | 5/6 in 28s | 4/5 |
+| tomlkit | 5/6 in 17.9s | 5/6 in 24.2s | 5/5 |
+
+**After a pass.** Tenet verified 54 changes by run one, 55 by two and
+56 by three. No first attempt reached four. The first working change
+cleared immediately in 54 of 56 cases.
+
+| Assisted work | [2.9.1](#sol-high-on-package-changes) | 2.9.2 |
+| --- | ---: | ---: |
+| Reviews on first attempts | 87 | 64 |
+| Submitted the turn after a correct pass | 33/57 | 52/56 |
+| Edited again after that pass | 18 | 1 |
+| Total turn time after those passes | 1,391.5s | 149.0s |
+| Requests to open rules across all stages | 120 | 0 |
+| Mean skill and rule characters per call | 1,436 | 661 |
+
+On the 55 tasks both authors verified in both runs, next-turn submissions
+rose from 32 to 51. The first requests, revisions, budgets, contracts
+and author model matched. Concurrency, test guidance and some checks
+differed. The unaided author also took less time.
+
+Three of the four authors who kept working after a correct pass fixed
+their tests. One expected a different SQL token. Two Markdown probes
+failed to start. All three failed on the upstream fixes too.
+
+On Click, Tenet caught a default arriving as the string `"03"` instead
+of the integer `3`. After that fix passed, the author found a prompt
+converting its default twice. The unaided submission handled both. On
+Rich the reviewer mistook swapped row markers for the desired behavior.
+A reply settled it.
+
+**Where the authors got stuck.** On `tomlkit-ordered-mirrors`, both
+authors spent 17 of 18 turns looking things up and made a working edit
+too late to submit. Only unaided finished `markdown-lesson-outline`.
+The Tenet author also had working code on the final turn. Neither
+Tenet attempt reached review.
+
+Of 64 reviews on first attempts, five passed code the grader rejected.
+Two missed a comma inside a SQL identifier list. Three disagreed with
+the faulty Markdown check. Neither author recovered on correction. The
+same checks failed after three and six more passes respectively.
+
+**Next request.** Both authors completed 21 of 22 pairs. Unaided took
+a median 39.9s, Tenet 56.1s. Five unaided and six assisted submissions
+already met the next request. Tenet took longer on 19 of 21 shared
+successes. Tenet missed the sign placement error that cost both authors
+one pair. All stages cost $9.46 unaided and $11.81 with Tenet.
+
+On `boltons-route-stops`, cancelling batches worked in both submissions.
+With `IndexedSet(["dock", "yard"])`, subtracting `complement({"dock"})`
+raised `NotImplementedError` in the unaided submission and the first
+assisted draft. Tenet caught it. The repair kept `"dock"`, as before.
+In a fresh pair with the stronger check, only Tenet verified both
+requests. The author handled subtraction before seeing a review.
+
+### Checking the requests
+
+First we clarified three requests, kept every assertion and ran fresh sessions.
+Both authors passed the SQL task after we named the caller that scans
+`Statement.tokens` directly. Both passed the Humanize follow-up after
+we distinguished a separate sign column from replacing a plus in place.
+
+The Markdown example ends `*a**b***c**d***e**f*` with two italic words.
+[Python-Markdown](https://github.com/Python-Markdown/markdown/commit/a198bb39b2cfd0c6a976bc5498a31224fe3f05a0)
+does that. The [CommonMark reference parser](https://github.com/commonmark/commonmark.js/tree/0.31.2)
+leaves `*f*` literal. We spelled out the project's matching rule. Both
+authors still failed. Review also asked twice to reverse the nesting of
+`****x***`. The author showed that the original code agreed with the edit.
+
+The hidden check for `***a**b*cd*e**f*g*h***` copied the accepted patch’s
+output, which loses the letter `g`. Both original submissions kept it.
+We replaced that assertion with `***red**ink**blue***sea*`. The project
+and reference parser agree on the nesting and keep every letter. Both the
+original code and a version that counts only the remaining stars fail.
+We also checked that `****urgent***` keeps its original nesting.
+
+Both original submissions passed the revised test. It caught the loss
+of the final letter in `sea` in two earlier drafts that Tenet had passed,
+and in the unaided submission on the clarification run. These replays
+leave the historical scores unchanged.
+
+In a fresh pair with the corrected check, unaided finished in 208s.
+Tenet passed a patch that dropped the last letter of `sea`. The third
+review during correction cleared a working edit. The author then tested
+other delimiter combinations and kept editing. The fifth review ran out
+of time. That run exited 2 and counts as a loss.
+
+### Starting with the same diff
+
+On six partial Python changes (`--set history --partial`), unaided
+verified all six in a median 27.2s. Tenet verified five in 40.8s,
+all on the first review. Both authors passed the independent checks
+on all six. Unaided finished five follow-up pairs and Tenet three.
+The runs cost $1.43 and $0.82 respectively.
+
+The first `precisedelta-carry` repair passed. The next four edits each
+changed an observable result. In minutes, 89.9 seconds became 1.50
+instead of 1.48. Later edits fixed half a month, decimal places on a
+rounded second and a format with a literal prefix. Unaided handled all
+four. The fifth review timed out, so the runner exited 2 and the Tenet
+author lost both follow-ups. Keep that failure in the score.
+
+In the JavaScript workflows `offboard` and `retry-budget`, both authors
+finished both requests and both follow-ups. Through the follow-up, the
+median was 40.4s unaided and 57.0s with Tenet. On `offboard` both authors
+removed a cache. Tenet caught a stale reference in the README.
+
+### Pilot comparisons
+
+**Twelve difficult tasks.** We picked known slow changes and missed repairs
+before testing. These are development runs. The counts include timeouts
+and unfinished turns. Each author started from the parent revision.
+
+| Pilot | Unaided verified | Tenet verified | Contract reads / repeats |
+| --- | --- | --- | --- |
+| 2.9.1 | 9/12 in 36.8s | 10/12 in 66.0s | 3 / 0 |
+| Revised skill | 9/12 in 50.4s | 9/12 in 69.0s | 10 / 2 |
+| Same skill, rule titles | 10/12 in 32.9s | 10/12 in 52.2s | 100 / 70 |
+| 2.9.2 with both authors using the new test guidance | 10/12 in 32.2s | 9/12 in 48.4s | 0 / 0 |
+
+Times are medians, charging failures 300s. Reads include corrections and
+follow-ups. In the last pilot all nine successful Tenet authors submitted
+on the next turn after a correct pass. Seven took longer than unaided.
+The TOML author used up its turns searching and reading before any edit.
+Neither author passed the SQL and Markdown checks, even on correction.
+
+**List rules once.** Looking up four paths returned the same ten rules
+in 821 characters, down from 15,024. The reviewer reads the full text.
+
+    tenet rules workspaces/cli/src/{cli,question}.ts workspaces/evals/src/turn.ts workspaces/web/site/start.html
+
+On four pilot tasks, adding the first paragraph stopped the reads but
+exceeded the starter fixture’s size budget. Saying when to open a rule
+led to 20 reads. Delegating review to Tenet took 11. Explicitly skipping
+an up-front read took zero. All four passed, three slower than unaided.
+
+We tried two changes on saved diffs, reversing the order on a second run.
+
+- **Review wording.** Across 35 diffs, both prompts flagged 14 of 20
+  failing drafts over the two runs. The shorter prompt needed 403 model calls
+  versus 377 and was slower on 41 of 70 reviews. We kept the 2.9.1 prompt.
+- **Writing a test.** On the 34 diffs that passed the public example, we
+  asked Sol High to start with the smallest input that shows the reported
+  problem. Of 68 tests, 52 failed on the original and passed on the
+  upstream fix, up from 42. On the nine faulty drafts, 12 of 18 tests
+  caught the fault and passed upstream, up from 11. A test failing upstream
+  still deserves a look. An accepted patch can miss a case.
+
+**Replay extra findings.** In separate pilots, review helped preserve
+prereleases when combining `>=1.0.0` and `>=1.0` in Packaging, keep
+optional arguments in a Boltons wrapper and pass the factory result to
+an attrs hook. The Boltons repair lost a later positional argument.
+Three reviews passed it. The skill now asks the author to check both
+cases. Neither author preserved those three behaviors in the 60-task run.
+
+**Stop when access is denied.** One pilot received 105 HTTP 403 responses.
+We excluded it and reran with working access. On a single contract the
+same denial took two calls in 2.9.1 and one in 2.9.2. Both exited 2.
+
 ## Sol High on package changes
 
 We ran sets 19 and 20 once with the 2.9.1 candidate. Both sides used Sol
@@ -412,10 +616,10 @@ reviews after a working edit, often after a probe failed.
 | sqlparse | 5/6 in 19s | 5/6 in 86s | 4/5 |
 | tomlkit | 6/6 in 20s | 5/6 in 44s | 4/5 |
 
-**What escaped.** Neither author solved `sqlparse-zone-boundaries`
-or `markdown-joined-styles`. The SQL parse hid a comma and Markdown
-grouped adjacent emphasis incorrectly. Those two tasks accounted for all
-three false passes in 87 first-session reviews and eight more on correction.
+**What escaped.** Both authors failed `sqlparse-zone-boundaries`
+and `markdown-joined-styles`. We later [replaced one Markdown assertion](#checking-the-requests).
+Both submissions also fail the revised test. These tasks accounted for
+all three recorded false passes in 87 first-session reviews and eight more on correction.
 No correction recovered a submission. On `markdown-lesson-outline`
 the unaided author ran out of turns with working code. The Tenet author
 did the same on `tomlkit-inline-monitor`, losing its follow-up too.

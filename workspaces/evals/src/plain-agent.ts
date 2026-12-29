@@ -6,6 +6,7 @@ import { tenetFolder } from "@tenet/cli/memory";
 import { parts, REVIEW } from "@tenet/cli/question";
 import { MODELS, openReviewers } from "@tenet/cli/reviewer";
 import { message } from "./grade.ts";
+import { stopIfDenied } from "./model.ts";
 
 export async function plainAgent(snapshot: Snapshot, contracts: Contract[], model: string) {
   const started = performance.now();
@@ -21,6 +22,7 @@ export async function plainAgent(snapshot: Snapshot, contracts: Contract[], mode
       sections: parts(snapshot, snapshot.changes).flatMap(({ sections }) => sections),
       question: contracts.map(({ id, text }) => `# Contract [${id}]\n\n${text}`).join("\n\n"),
     });
+    if ("unfinished" in reply) stopIfDenied(reply.unfinished);
     const cost = await reviewers.cost();
     const visible =
       "unfinished" in reply

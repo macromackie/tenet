@@ -13,10 +13,11 @@
 </p>
 <pre><code><span class="command">tenet</span> init</code></pre>
 <p>Add this to <code>AGENTS.md</code> or the instructions your agent reads.</p>
-<pre><code>Use the supplied rules. If you have none, run `tenet rules &lt;path&gt;`.
+<pre><code>Use the supplied rules or run `tenet rules &lt;path&gt;`. Tenet reads the full contracts.
+Pick a test that shows the result the caller needs.
 Start `tenet` when the diff is ready. Run remaining tests alongside it.
-Read the report. Fix related issues together and rerun once.
-For questions or exceptions, use `tenet reply "&lt;issue and reason&gt;"`.
+Fix related issues together. Check the original case and the reported one.
+Rerun once, or use `tenet reply "&lt;issue and reason&gt;"` for questions or exceptions.
 Finish when the whole diff passes and your tests agree.</code></pre>
 <p>
   Install or update the skills separately for
@@ -66,6 +67,6 @@ retry rule. <b class="code">`send()`</b> makes one POST per call and rejects on 
 <p>Install the latest release in <code>~/.local/bin</code> with curl.</p>
 <pre><code><span class="command">curl</span> <span class="option">-fsSL</span> https://tenet-contracts.com/install.sh | sh</code></pre>
 <p>
-  To pin a release, use <code>mise use -g github:macromackie/tenet@2.9.1</code>. Omit <code>-g</code>
+  To pin a release, use <code>mise use -g github:macromackie/tenet@2.9.2</code>. Omit <code>-g</code>
   to pin it for this repository. By default, mise skips releases less than a day old.
 </p>

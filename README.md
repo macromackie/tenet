@@ -24,7 +24,7 @@ your contracts link to and any code they look up through OpenRouter. Model calls
     tenet
 
 mise skips releases less than a day old by default. To install this release now, run
-`mise use -g github:macromackie/tenet@2.9.1`. Leave out `-g` to pin it for one repository.
+`mise use -g github:macromackie/tenet@2.9.2`. Leave out `-g` to pin it for one repository.
 Without mise, `curl -fsSL https://tenet-contracts.com/install.sh | sh` puts the newest one in
 `~/.local/bin`. To build from source, use `bun install --frozen-lockfile`, `bun run build` and `bun link`
 with [Bun](https://bun.sh) 1.5.
@@ -34,21 +34,23 @@ write new contracts or pin the version you have.
 
 ## Finish a review
 
-1. **Start `tenet` as soon as the edits are ready.** Fix known mistakes first. Tenet takes a
+1. **Check what the caller needs.** Use the supplied rule titles or run `tenet rules <path>`.
+   Tenet reads the full contracts. Open a listed file if you need an example or exception.
+   Pick a test that shows the requested behavior.
+2. **Start `tenet` as soon as the edits are ready.** Fix known mistakes first. Tenet takes a
    snapshot of the whole diff from the merge base with the main branch, including uncommitted work.
-2. **Let Tenet check the contracts while you test the behavior.** Keep the diff unchanged.
-   Run temporary tests outside the checkout. Reuse passing results for unchanged inputs.
+   Run remaining tests alongside it. Keep the diff unchanged and temporary tests outside the checkout.
 3. **Read the whole report**, including `.tenet/issues.txt` if named. Check the scope, uncovered files
    and exceptions. When the whole change passes and your checks agree, finish. A full pass from
    `tenet reply` counts. Skip a second manual review of the same rules. Review new edits.
 
-If a test fails, check what the caller sees. Unsure what to expect? Try the same input on the
-original code and check whether the request changes that result. Fix real failures even after a pass.
+If a test fails, try that case on its own. A longer test can fail at a different step on the
+original code. Check the expected result against the request and fix real failures even after a pass.
 
 If Tenet finds a problem, try the reported input or check the design rule it names.
 Compare “Done when” with the request and contract. Fix related issues together and run
 `tenet` once. For questions, corrections or exceptions, use `tenet reply` instead. It checks
-edits too. Rerun the failing test alongside either command. With the loop gone, do both
+edits too. Check both the original case and the reported one. With the loop gone, do both
 failed connections and HTTP 503s reach the queue?
 
 Several findings can share one fix and one issue number. Suppose issue 1 says the sender
@@ -69,14 +71,16 @@ A reply keeps the last review’s paths and comparison on this branch. After `te
 it checks all of `src/mail` again. Issues elsewhere stay open. After a focused review, run `tenet`
 on the whole change before landing.
 
-Upgrading to 2.9.1? Tenet keeps earlier findings when it can identify their branch.
+Upgrading from 2.9.0 or earlier? Tenet keeps earlier findings when it can identify their branch.
 If an old filename could mean either `fix/ui` or `fix_ui`, run a fresh review before replying.
 If Tenet names an old file, check its open issues and archive it once you've accounted for them.
 
 - **Exit 0.** The review passed for the covered files. Check that your tests cover the request.
-- **Exit 1.** Fix or explain open issues. If the review was interrupted, resume with the printed command.
-- **Exit 2.** No verdict. Check the reported problem, such as a missing key or connection. For interrupted
-  reviews, run the printed command. If no contract applies, check `tenet rules <path>`.
+- **Exit 1.** Fix or explain open issues.
+- **Exit 2.** No verdict. Check the message. If no contract applies, check `tenet rules <path>`.
+
+If review stopped early, resolve the cause and run the printed command before editing.
+If OpenRouter denied access, check the key, its budget and model permissions first.
 
 Include the summary and accepted reasons in your pull request. The tree ID matches the start of `git rev-parse HEAD^{tree}` if you commit
 exactly what Tenet reviewed.

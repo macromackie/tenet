@@ -17,6 +17,7 @@ import { median, summarizeWorkflows } from "./report.ts";
 import { workflow } from "./workflows/run.ts";
 import { findWorkflow, workflows } from "./workflows/sets.ts";
 import { plainAgent } from "./plain-agent.ts";
+import { stopIfDenied } from "./model.ts";
 
 type Reason = { case: string; finding: Finding; reason: string; accept: boolean; because: string };
 const { values, positionals } = parseArgs({
@@ -74,8 +75,10 @@ async function runReason(name: string) {
       memory: new Memory(folder, "eval"),
       reviewers,
     });
+    const { verdict } = judged!;
+    if ("unfinished" in verdict) stopIfDenied(verdict.unfinished);
     const cost = await reviewers.cost();
-    return { name, known, verdict: judged!.verdict, cost, seconds: (performance.now() - started) / 1000 };
+    return { name, known, verdict, cost, seconds: (performance.now() - started) / 1000 };
   } finally {
     await reviewers.close();
   }

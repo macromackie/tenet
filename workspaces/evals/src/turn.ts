@@ -49,7 +49,8 @@ Use next="edit" while reading or if you can name a specific edit still needed.
 Use next="test" when ready to check the change. Omit probe and write the test next turn.
 Use next="finish" when no test remains to write. Supply any existing check in probe.`;
 
-const assertions = "Keep probes short. Check one input the examples miss and a nearby working case.";
+const assertions =
+  "Use the smallest input that shows the reported problem. Check the result the caller asked for and one nearby case that should keep working.";
 const independentInstructions = `Test this draft before editing or seeing any review.
 ${assertions}
 Put only executable code in probe. You will see the result next turn.`;
@@ -144,7 +145,7 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
     actions.escalate = sessionActions.escalate;
     if (last?.probe && !last.probe.ok)
       instructions.push(
-        "Trace the failed assertion. last.original shows the same probe before this change, when available. The request decides which differences are intended. Fix real failures even after a pass.",
+        "Isolate the failed assertion. The same probe on the original code (last.original) may have stopped earlier. Check the expected result against the request or prior behavior. Fix real failures even after a pass.",
       );
     instructions.push("Use escalate alone only for a decision the request and code cannot settle.");
   }
@@ -172,7 +173,7 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
       else
         submitError =
           reviewState === "open"
-            ? "Check 'Done when' against the request. If the code is right, reply with the rule and observed result. Otherwise fix related issues together and verify."
+            ? "Check 'Done when' against the request. If the code is right, reply with the rule and observed result. Otherwise fix related issues together and verify both the original case and the reported one."
             : "Send verify as soon as the batch is ready, including with its final edit. A probe can run alongside.";
       if (review !== undefined) {
         actions.reply = sessionActions.reply;
@@ -186,7 +187,7 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
   if (reviewState && reviewState !== "unfinished" && canPlanTest(turnsLeft)) {
     actions.next = opt(oneOf(["test"]));
     instructions.push(
-      'For a new test, send next="test" with the edit. Omit probe and write it next turn.' +
+      'Include a short probe with the edit if you know the case. For a separate test turn, send next="test" with the edit and omit probe.' +
         (assisted ? " Send verify with the edit to review it while you write the test." : ""),
     );
   }
@@ -194,7 +195,9 @@ export function sessionOptions({ reviewState, review, turnsLeft, last, firstEdit
   else if (submitError) instructions.push(submitError);
   else {
     actions.finish = sessionActions.finish;
-    instructions.push("If the request and checks agree, send finish=true by itself.");
+    instructions.push(
+      "If the request is met and checks pass, send finish=true by itself now. Continue only for a failing check or a specific unmet requirement.",
+    );
   }
   return { actions, skill: assisted ? skillPrompt : "", instructions: instructions.join("\n"), submitError };
 }
@@ -214,7 +217,7 @@ type Reviewed = {
   reply: string;
 };
 type ReviewState = "alone" | "pending" | Reviewed["state"];
-type Actions = SessionActions &
+export type Actions = SessionActions &
   StaticObject<typeof editActions> & {
     read?: string[];
     search?: string[];

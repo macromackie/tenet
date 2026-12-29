@@ -75,16 +75,15 @@ test("looking up a renamed file includes the rules from both paths", () => {
   });
   repository.write({ "src/a.ts": null, "lib/a.ts": FILES["src/a.ts"] });
   using snapshot = freeze(repository.root);
-  const ids = (path: string) =>
-    rulesForPaths(snapshot, [path])
-      .governing.map((rule) => rule.id)
-      .sort();
-  expect(ids("lib/a.ts")).toEqual(["destination", "names"]);
-  expect(ids("src/a.ts")).toEqual(["destination", "names"]);
-  expect(ids("lib")).toEqual(["destination", "names"]);
-  expect(ids("lib/planned.ts")).toEqual(["destination"]);
-  expect(rulesForPaths(snapshot, ["src/a.ts", "lib/a.ts"]).renames).toEqual(["src/a.ts → lib/a.ts"]);
-  expect(rulesForPaths(snapshot, ["lib/planned.ts"]).renames).toEqual([]);
+  for (const paths of [["lib/a.ts"], ["src/a.ts"], ["lib"], ["src/a.ts", "lib/a.ts"]]) {
+    const list = rulesForPaths(snapshot, paths, snapshot.root);
+    expect(list).toContain("src/a.ts → lib/a.ts");
+    expect(list).toContain(".contracts/destination.md");
+    expect(list).toContain(".contracts/names.md");
+    expect(list).not.toContain("## Bad");
+  }
+  const planned = rulesForPaths(snapshot, ["lib/planned.ts"], join(snapshot.root, "lib"));
+  expect(planned).toBe("Destination\n  ../.contracts/destination.md");
 });
 
 test("the starter contracts load without Tenet's own module map", () => {

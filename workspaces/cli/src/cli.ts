@@ -25,7 +25,7 @@ Every command except --help and --version needs a valid OPENROUTER_API_KEY.
 
   tenet [path...]          Review what changed since the main branch, committed or not
   tenet reply "<words>"    Answer issues and review the same paths and comparison again
-  tenet rules [path]       Show the contracts, or the ones that govern a path
+  tenet rules [path...]    List rules for the given paths, or all rules
   tenet eval <contract>    Try a contract on changes that already landed
   tenet init               Add six starting contracts
   tenet serve              Show earlier runs in a browser: reviewers, findings, time and cost
@@ -100,13 +100,14 @@ export async function main(args: string[], cwd: string): Promise<number> {
   const inRepository = (path: string) => toRepository(root, cwd, path);
   if (command === "rules") {
     using snapshot = freeze(cwd);
-    return rules(snapshot, rest.map(inRepository));
+    print(rulesForPaths(snapshot, rest.map(inRepository), cwd));
+    return KEPT;
   }
   const folder = tenetFolder(root);
   using _oneAtATime = lock(join(folder, "lock"));
   if (command === "eval") {
     using snapshot = freeze(cwd);
-    return await evaluate({ snapshot, contracts: loadContracts(snapshot), folder }, rest[0]!, values.on);
+    return await evaluate({ snapshot, folder, cwd }, rest[0]!, values.on);
   }
 
   const branch = branchReview(folder, currentBranch(root));
@@ -122,7 +123,7 @@ export async function main(args: string[], cwd: string): Promise<number> {
     if (wrong) throw new CannotRun(`There is no file, folder or command called "${wrong}". ${SEE_HELP}`);
   }
   const review = plan(snapshot, contracts, scope.paths);
-  const { changes, paths, reviews, uncovered } = review;
+  const { changes, paths, uncovered } = review;
   if (!reply) branch.remember(scope, snapshot.base);
   const { memory, warning } = branch.history(scope);
   if (warning) print(warning);
@@ -145,17 +146,12 @@ export async function main(args: string[], cwd: string): Promise<number> {
     for (const line of contractChanges(contracts, snapshot, changes)) print(line);
   if (uncovered.size) {
     const files =
-      [...uncovered].slice(0, 3).join(", ") +
+      [...uncovered].slice(0, 3).map(fromRepository(root, cwd)).join(", ") +
       (uncovered.size > 3 ? " and " + count(uncovered.size - 3, "more file") : "");
-    if (reviews.size)
-      print("No contract covers " + files + ". Run tenet rules to check coverage for the unreviewed paths.");
-    else
-      print(
-        "No contract governs this change (" +
-          files +
-          "). Run tenet rules to check coverage." +
-          unread(snapshot.paths),
-      );
+    const next = contracts.length
+      ? "Review uncovered files yourself. Check coverage with tenet rules <path>."
+      : "Run tenet init to add starter contracts.";
+    print("No contract covers " + files + ". " + next + (review.reviews.size ? "" : unread(snapshot.paths)));
   }
   present(report, flags, cwd, issuesFile(folder));
   return report.status;
@@ -213,10 +209,7 @@ function present(report: Report, flags: string[], cwd: string, issuesFile: strin
     }
   }
   if (open.length && !unfinished.length) {
-    const rerun = commandLine([
-      ...flags,
-      ...paths.map((path) => relative(cwd, join(snapshot.root, path)) || "."),
-    ]);
+    const rerun = commandLine([...flags, ...paths.map(fromRepository(snapshot.root, cwd))]);
     const first = open.find((item) => item.findings.some((f) => report.plan.includes(f) && !refusedTwice(f)));
     print(`\nAfter editing, run ${rerun}.`);
     if (first)
@@ -228,11 +221,15 @@ function present(report: Report, flags: string[], cwd: string, issuesFile: strin
 
 /** Shows what one contract finds in changes that already landed. Whoever wrote it decides whether that is what they meant. */
 async function evaluate(
-  { snapshot, contracts, folder }: { snapshot: Snapshot; contracts: Contract[]; folder: string },
+  { snapshot, folder, cwd }: { snapshot: Snapshot; folder: string; cwd: string },
   name: string,
   on: string | undefined,
 ): Promise<number> {
-  const contract = contracts.find(({ id, path }) => id === name || path === name);
+  const contracts = loadContracts(snapshot);
+  const file = toRepository(snapshot.root, cwd, name);
+  const contract =
+    contracts.find(({ path }) => path === file) ??
+    contracts.find(({ id, path }) => id === name || path === name);
   if (!contract) {
     if (!contracts.length)
       throw new CannotRun("No contracts found. Run tenet init or add a contract in .contracts/.");
@@ -273,10 +270,9 @@ async function evaluate(
 }
 
 function printUnfinished(unfinished: Report["unfinished"], again: string) {
-  print(
-    `Not finished. To continue, run\n  ${again}\n\nNo answer for ${unfinished.map(({ name }) => name).join(", ")}.`,
-  );
+  print(`Not finished. No answer for ${unfinished.map(({ name }) => name).join(", ")}.`);
   for (const why of new Set(unfinished.map((one) => one.why))) print(`  ${why.slice(0, 300)}`);
+  print(`\nTo continue, run\n  ${again}`);
 }
 
 /** The examples that did not show a fresh reader what they are there to show. */
@@ -512,32 +508,27 @@ function unread(paths: Set<string>): string {
   return old ? `\n${old} is for the first Tenet. This one reads .contracts/<name>.md.` : "";
 }
 
-export function rulesForPaths(snapshot: Snapshot, paths: string[]) {
+export function rulesForPaths(snapshot: Snapshot, paths: string[], cwd: string) {
   const contracts = loadContracts(snapshot);
-  if (!paths.length) return { governing: contracts, renames: [] };
+  if (!paths.length) {
+    if (!contracts.length) return `There are no contracts. Try "tenet init".` + unread(snapshot.paths);
+    const catalog = contracts.map(
+      ({ id, title, applies }) => `${id}\n  ${title}\n  applies: ${applies.join(", ")}`,
+    );
+    return [...catalog, ...unmatched(contracts, snapshot.paths)].join("\n");
+  }
   const selected = (path: string) => paths.some((under) => isUnder(path, under));
   const existing = [...snapshot.paths].filter(selected);
   const changes = snapshot.changes.filter(({ path, from }) => selected(path) || (from && selected(from)));
   const governing = contracts.filter(
     (rule) => paths.some(rule.governs) || existing.some(rule.governs) || governed(rule, changes).length > 0,
   );
-  const renames = changes.flatMap(({ path, from }) => (from ? [`${from} → ${path}`] : []));
-  return { governing, renames };
-}
-
-function rules(snapshot: Snapshot, paths: string[]): number {
-  const { governing, renames } = rulesForPaths(snapshot, paths);
-  if (renames.length) print(`Checking both paths of each rename:\n${renames.join("\n")}\n`);
-  for (const one of governing)
-    print(
-      paths.length > 0
-        ? `[${one.id}]\n${one.text}\n`
-        : `${one.id}\n  ${one.title}\n  applies: ${one.applies.join(", ")}`,
-    );
-  if (!paths.length) for (const line of unmatched(governing, snapshot.paths)) print(line);
-  const none = paths.length > 0 ? "No contract governs that." : `There are no contracts. Try "tenet init".`;
-  if (governing.length === 0) print(none + unread(snapshot.paths));
-  return KEPT;
+  const local = fromRepository(snapshot.root, cwd);
+  const renames = changes.flatMap(({ path, from }) => (from ? [`${local(from)} → ${local(path)}`] : []));
+  const lines = governing.map(({ title, path }) => `${title}\n  ${local(path)}`);
+  if (!lines.length) lines.push("No contract governs that." + unread(snapshot.paths));
+  if (renames.length) lines.unshift(`Checking both paths of each rename:\n${renames.join("\n")}\n`);
+  return lines.join("\n");
 }
 
 /** Tenet's own contracts, which are also the ones it gives away. */
@@ -567,13 +558,15 @@ async function init(cwd: string): Promise<number> {
       ? "Added " + count(added, "contract") + " in .contracts/."
       : "All starter contracts are already present.",
   );
-  print("Run tenet rules to see what applies. Edit a file, then run tenet.");
+  print("Run tenet rules <path> to see what applies. Edit a file, then run tenet.");
   return KEPT;
 }
 
 const count = (number: number, noun: string) => `${number} ${noun}${number === 1 ? "" : "s"}`;
 const toRepository = (root: string, cwd: string, path: string) =>
   relative(root, resolve(cwd, path)).replaceAll(sep, "/");
+const fromRepository = (root: string, cwd: string) => (path: string) =>
+  relative(cwd, join(root, path)) || ".";
 
 if (import.meta.main) {
   let exitCode = NO_VERDICT;
